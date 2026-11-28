@@ -38,6 +38,8 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 **Paged property cost**: `paged_apply_matches_whole_plain` seeds take 90-200 CPU-s each (ingest with its purge-on-replace snapshots about 30%, stored-state reloads after every step about 20%); the goal is the slowest large seed under a minute.
 
 **Small items**:
+- The engine harness's `local_peer::make_account` lays out an account as `osis-account` does by construction (one shared function), so harness tests run on the real commit layout.
+- `tools/merge-branch land`'s post-rebase crate tests filter tools/known_failures.txt as the gate does: a listed deterministic red otherwise blocks every land.
 - `tools/pertest.py run OUT MATCH` builds only the packages MATCH names (or takes `--bin PATH`), not every crate's tests first.
 - `tools/mutate.py` keeps each site's `FILE:LINE` through the rebuild after one mutation of a batch fails to build.
 - A shrink hook for the engine's seq cold-edit property (step skipping in `seq_cold_edits` under a shrink variable); meanwhile, for a placement give-up, probing the `false` returns of `Lin::plan`/`follow` beats shrinking.
