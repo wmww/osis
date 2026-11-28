@@ -148,6 +148,19 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
     holds_on(0, 3, 4, &script, String::new(), false);
 }
 
+// spec/sync-inbox.md §2 (delivery: it ends once a peer takes the fire), spec/permissions.md §8
+// (Removing): node 0 removes node 2 from its account and powers off before node 2 can learn
+// of it; node 1 grants the account sync on its thing and signals its inbox. Node 2, unaware,
+// takes the fire as the account's node, then learns of its removal and erases it: no node of
+// the account holds the signal, so the oracle counts it lost (failed: it counted only removals
+// made after the signal, and held the thing's stub at node 0).
+#[test]
+fn a_signal_taken_by_a_node_unaware_of_its_removal_is_lost_spec_sync_inbox_2() {
+    use crate::harness::history::{Gives, Holder};
+    let script = [Step::New(1), Step::Unpair(0, 2), Step::PowerOff(0), Step::Give(1, 0, Holder::Node(0), Gives::Syncs), Step::Run];
+    holds_on(0, 2, 3, &script, String::new(), false);
+}
+
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of

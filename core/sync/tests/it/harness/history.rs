@@ -129,10 +129,15 @@ pub struct Made {
     /// Things whose record grant a removal took (the roster then shows no mint admin either).
     record_gone: BTreeSet<usize>,
     /// The grants signalled (`give`): `(holder account, target)` to the holder's inbox then,
-    /// whether a node of the holder's account was removed since, and the wall time of its latest
+    /// whether a removed node of the holder's account may have taken its fire (removed since, or
+    /// removed before it and maybe unaware then, `unaware`), and the wall time of its latest
     /// fire. Held until `INBOX_LIFETIME_MS` past that fire (the inbox's setting keeps it so long,
     /// spec/sync-inbox.md §1), but one a removed node alone took is lost (`signal_lost`).
     signals: BTreeMap<(Tid, Tid), (Tid, bool, u64)>,
+    /// Removed nodes (`Step::Unpair`) that may not know of their removal: node j, with the
+    /// account it was removed from and its remover, until j shares a run on a clean network with
+    /// the remover (`ran`). Such a node still takes its account's fires, then erases them.
+    unaware: BTreeMap<usize, (Tid, usize)>,
     /// Grants to accounts and changes of keys, in the order made.
     events: Vec<Event>,
     /// Per node, the events it surely received: its own, and each held by a node it shared a run
@@ -318,6 +323,7 @@ pub fn ran(w: &mut World) {
             }
             k += 1;
         }
+        w.history.unaware.retain(|j, (_, by)| !(comp.contains(j) && comp.contains(by)));
         let all: BTreeSet<usize> = comp.iter().flat_map(|i| w.history.know[*i].clone()).collect();
         for i in comp {
             let h = &w.history;
@@ -537,6 +543,7 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
         // node j erases what it holds: the account's writes not surely received elsewhere may go
         freeze(w, i);
         w.nodes[j].account = None;
+        w.history.unaware.insert(j, (a, i));
         for ((h, _), (_, removed, _)) in w.history.signals.iter_mut() {
             *removed |= *h == a;
         }
@@ -545,9 +552,9 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
 }
 
 /// Whether grant signal `(holder, t)` is lost (spec/sync-inbox.md §2: a fire's delivery ends at
-/// the first peer taking it): a node of the holder's account was removed since it was made, and
-/// no node of the account holds its fire on the inbox it went to (the removed node took it alone,
-/// and erased it).
+/// the first peer taking it): a removed node of the holder's account may have taken it (removed
+/// since it was made, or before and maybe unaware, `Made::unaware`), and no node of the account
+/// holds its fire on the inbox it went to (the removed node took it alone, and erased it).
 fn signal_lost(w: &mut World, holder: Tid, t: Tid, inbox: Tid, removed: bool) -> bool {
     if !removed {
         return false;
@@ -690,7 +697,8 @@ fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String
     if r.is_ok() || (unknown && stands(w, i, &t, &holder, Some(g.role()))) {
         if let Some(inbox) = inbox.filter(|_| r.is_ok()) {
             let at = w.now().0;
-            w.history.signals.insert((holder, t), (inbox, false, at));
+            let removed = w.history.unaware.values().any(|(a, _)| *a == holder);
+            w.history.signals.insert((holder, t), (inbox, removed, at));
         }
         let account = matches!(h, Holder::Node(_)).then_some(holder);
         let hist = &mut w.history;
