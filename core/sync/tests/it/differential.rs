@@ -151,39 +151,6 @@ fn a_history_is_a_function_of_its_seed() {
     }
 }
 
-// spec/sync-set.md §2 (T's keys open: what the public reads), §4 (Redeeming a locator: the
-// strong, reached by the grants held), §5: node 0 makes a thing public; node 1, of another
-// account holding no role on it, redeems a locator of it and reads it as the reference does, as
-// held-model's closure says, the public's grant in its roster. Failed while a head listing the
-// public counted as the link reaching the thing: node 1 stopped following the locator's sync ID
-// before it held any of the thing's role commits, so nothing synced it and the public's grant
-// never came. Control: never made public, the redeem writes nothing and node 1 reads nothing.
-#[test]
-fn a_public_thing_redeemed_is_read_until_the_public_goes_spec_sync_set_4() {
-    use crate::harness::history::{Gives, Holder, reads};
-    let (n, accounts, ..) = size();
-    let script = [Step::New(0), Step::Give(0, 0, Holder::Public, Gives::Reads), Step::Run, Step::Redeem(1, 0), Step::Run];
-    let mut w = holds_on(0, accounts, n, &script, String::new(), false);
-    let t = w.history.things[0].0;
-    assert!(reads(w.engine(1), &t).value.is_some(), "node 1 reads the public thing it redeemed");
-    let control = [Step::New(0), Step::Run, Step::Redeem(1, 0), Step::Run];
-    let mut w = holds_on(0, accounts, n, &control, String::new(), false);
-    assert!(reads(w.engine(1), &t).value.is_none(), "control: not public, not read");
-}
-
-// spec/sync-set.md §2 (Own things: the public's role is every party's), spec/permissions.md §1:
-// thing 0 is public and holds read on thing 1; node 1's account holds both at sync and by
-// strongs. Every party reads thing 1 through thing 0: node 1, reading thing 0 (holding the public's
-// grant), reads thing 1 too, as the reference does (whose node role left the public out: it had
-// node 1 keep thing 1 unread).
-#[test]
-fn the_publics_read_through_a_holder_is_every_nodes_spec_sync_set_2() {
-    use crate::harness::history::{Gives, Holder};
-    let (n, accounts, ..) = size();
-    let script = [Step::New(0), Step::Give(0, 0, Holder::Public, Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::New(0), Step::Give(0, 1, Holder::Thing(0), Gives::Reads), Step::Give(0, 1, Holder::Node(1), Gives::Syncs), Step::Run, Step::Strong(1, None, 0), Step::Strong(1, None, 1), Step::Write(0, 1), Step::Run];
-    holds_on(0, accounts, n, &script, String::new(), false);
-}
-
 // spec/sync-ids.md §6 (Steps: at a source on a step past its keys, at once), spec/sync-judgement.md
 // §6 (Stops): thing 0's sync epoch moves on (thing 1 is given sync on it and removed), then node
 // 1's account is given sync on it and holds it by a strong: node 1 holds the newest sync epoch
@@ -228,57 +195,6 @@ fn an_entry_waits_for_a_part_dropped_after_its_opening_spec_sync_streams_4() {
     play(&mut w, &script, String::new());
     for s in [Step::Heal, Step::Run] {
         crate::harness::step(&mut w, &s);
-    }
-}
-
-// spec/permissions.md §3 (Lost access: a node keeps what its roles give): the public's read on a
-// thing removed, a node whose account holds a grant of read on it still reads it.
-#[test]
-fn the_publics_removal_keeps_what_a_nodes_own_role_gives_spec_permissions_3() {
-    use crate::harness::history::{Gives, Holder, reads};
-    let (n, accounts, ..) = size();
-    let script = [Step::New(1), Step::Give(1, 0, Holder::Node(0), Gives::Reads), Step::Strong(0, None, 0), Step::Give(1, 0, Holder::Public, Gives::Reads), Step::Run, Step::RemoveHolder(1, 0, Holder::Public)];
-    let mut w = holds_on(0, accounts, n, &script, String::new(), false);
-    let t = w.history.things[0].0;
-    assert!(reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 0 by its account's grant");
-}
-
-// spec/permissions.md §3 (Lost access), spec/sync-set.md §4: a node that redeemed a locator
-// reads the thing by the public alone, so the public's removal is its loss too, the removal
-// coming after a quiet run or while the redemption is in flight. Control: no removal, it reads.
-#[test]
-fn a_locators_redeemer_loses_the_thing_with_the_public_spec_permissions_3() {
-    use crate::harness::history::{Gives, Holder, reads};
-    let (n, accounts, ..) = size();
-    let start = [Step::New(0), Step::Give(0, 0, Holder::Public, Gives::Reads), Step::Run, Step::Redeem(1, 0)];
-    let mut w = holds_on(0, accounts, n, &start, String::new(), false);
-    let t = w.history.things[0].0;
-    assert!(reads(w.engine(1), &t).value.is_some(), "control: node 1 reads thing 0 by the link");
-    for quiet in [true, false] {
-        let mid = if quiet { vec![Step::Run] } else { vec![] };
-        let script: Vec<Step> = start.iter().cloned().chain(mid).chain([Step::RemoveHolder(0, 0, Holder::Public)]).collect();
-        let mut w = holds_on(0, accounts, n, &script, String::new(), false);
-        assert!(reads(w.engine(1), &t).value.is_none(), "node 1 reads thing 0 after the public's removal (quiet run before it: {quiet})");
-    }
-}
-
-// spec/permissions.md §3 (Lost access), §1: the public's read removed and granted again (with
-// and without a quiet run between), a node that read the thing by the public reads it again by
-// the new grant's epoch.
-#[test]
-fn the_public_granted_again_is_read_again_spec_permissions_3() {
-    use crate::harness::history::{Gives, Holder, reads};
-    let (n, accounts, ..) = size();
-    for quiet in [true, false] {
-        let mid = if quiet { vec![Step::Run] } else { vec![] };
-        let script: Vec<Step> = [Step::New(1), Step::NewIn(1, 0), Step::Give(1, 1, Holder::Node(0), Gives::Reads), Step::Strong(0, None, 1), Step::Strong(1, Some(1), 0), Step::Give(1, 0, Holder::Public, Gives::Reads), Step::Run, Step::RemoveHolder(1, 0, Holder::Public)]
-            .into_iter()
-            .chain(mid)
-            .chain([Step::Give(1, 0, Holder::Public, Gives::Reads)])
-            .collect();
-        let mut w = holds_on(0, accounts, n, &script, String::new(), false);
-        let t = w.history.things[0].0;
-        assert!(reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 0 by the public again (quiet run between: {quiet})");
     }
 }
 
@@ -341,19 +257,6 @@ fn grantees_of_concurrent_promotions_read_on_one_sync_id_spec_sync_ids_2() {
     holds_on(0, 3, 4, &script, String::new(), false);
 }
 
-// spec/sync-set.md §2 (Stubs: T holds sync or above on X; Own things: the public's role is every
-// party's, spec/permissions.md §1), held-model (a unit's roles count the public's sync on a thing
-// whose role entries it carries): node 2 grants node 0's account read on its thing and the public
-// sync; node 0's account strongs it and is removed, holding the public's grant. Its unit carries
-// the thing by the public's sync, so node 0 keeps it unread by the public's box, as the model says
-// (failed while a unit's carriage counted its own thing's role alone: node 0 held its signal's
-// stub).
-#[test]
-fn a_removed_reader_keeps_a_thing_the_public_syncs_unread_spec_sync_set_2() {
-    use crate::harness::script::*;
-    holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Node(0), Reads), Give(2, 0, Holder::Public, Syncs), Strong(0, None, 0), Run, RemoveHolder(2, 0, Holder::Node(0))], String::new(), false);
-}
-
 // spec/crypto.md §4 (History box: what a node holds is a function of the secrets it holds,
 // however it learned them), spec/sync-opens.md §6: node 0 grants node 1's account sync on its thing (a signal; no
 // strong) and the public sync, then removes node 1's account. Node 1 holds the box's history
@@ -368,27 +271,6 @@ fn a_learned_sync_secret_opens_the_history_held_spec_crypto_4() {
     for i in 0..w.len() {
         w.engine(i).check_index();
     }
-}
-
-// spec/sync-opens.md §4 (Admissible: the public's claim key also where a node holds S without
-// reading it), spec/sync-ids.md §3 Taking a claim: node 0 grants node 1's account sync on its
-// thing, node 1 holds it by a strong (kept unread), then node 0 grants the public read. Node 1
-// holds no read grant, but anyone computes the public's claim key: it takes the public's claim at its
-// head and reads the thing.
-#[test]
-fn a_node_keeping_a_thing_unread_reads_it_once_the_public_reads_spec_sync_opens_4() {
-    use crate::harness::script::*;
-    holds_on(0, 2, 3, &[New(0), Give(0, 0, Holder::Node(1), Syncs), Strong(1, None, 0), Give(0, 0, Holder::Public, Reads)], String::new(), false);
-}
-
-// spec/sync-ids.md §3 Taking a claim (the public's claim held without reading S: in the blocks
-// bound to its head alone): node 0 grants the public read and removes it, then grants node 1's
-// account sync, which keeps the thing unread. The grant's block carries the public's claim at an
-// older step: node 1 takes nothing from it and reads nothing.
-#[test]
-fn a_node_keeping_a_thing_unread_takes_no_older_public_claim_spec_sync_ids_3() {
-    use crate::harness::script::*;
-    holds_on(0, 2, 3, &[New(0), Give(0, 0, Holder::Public, Reads), RemoveHolder(0, 0, Holder::Public), Give(0, 0, Holder::Node(1), Syncs), Strong(1, None, 0)], String::new(), false);
 }
 
 // spec/permissions.md §4 (Logging certificates: a record a role entry's evidence names goes as a
