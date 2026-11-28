@@ -170,12 +170,6 @@ impl Mutation {
         }
     }
 
-    /// Whether this mutation puts a card of `t` on some thing (`flows::cards::put`).
-    pub(crate) fn writes_card_of(&self, t: &Tid) -> bool {
-        let card = osis_schema::core_types::card_ak(t);
-        self.aspects.iter().any(|((_, ak), a)| *ak == card && a.ops.iter().any(|o| !matches!(o.op, osis_crdt::Op::RemoveAspect)))
-    }
-
     /// Makes the aspect read `v` (structural diff, spec/crdt.md §9).
     pub fn set<K: RawKey>(&mut self, tid: Tid, key: &K, v: &K::T) -> Result<&mut Self> {
         let v = key.encode(v);

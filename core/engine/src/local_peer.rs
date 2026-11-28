@@ -776,19 +776,16 @@ pub fn make_account(e: &mut Engine) -> Result<(Account, crate::flows::Done)> {
         let mut setting = ct::RetentionSetting::default();
         setting.take_inbox_signals();
         signals.set(*inbox, &ct::RETENTION, &setting)?;
-        // A's card on the profile, acting as A; its keys filled in once A's `keys.0` is written
-        // (`Engine::refresh_cards`)
-        let card = crate::flows::cards::put(*profile, *a)?;
         // the node root's in commits of their own: it is local, under no sync ID
         let mut hold = Mutation::new();
         hold.op(root, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(*a)) })?;
         let mut settings = Mutation::new();
         settings.set(root, &ct::SETTINGS, &osis_base::Weak(*a))?;
-        Ok(vec![held, signals, card, hold, settings])
+        Ok(vec![held, signals, hold, settings])
     })?;
     let [thing, inbox, profile] = ts.as_slice() else { return Err(crate::Error::Misuse("three minted")) };
-    // the card carries A's keys and the inbox's
-    e.refresh_cards()?;
+    // A's card on the profile, carrying A's keys and the inbox's (its first entry puts it)
+    e.write_card(*profile, *thing)?;
     // the profile is public (spec/permissions.md §8), as the library's `Account::make` grants it
     let read = ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
     let mut done = done;
@@ -1246,9 +1243,10 @@ impl LocalPeer {
         let mut m = Mutation::new();
         m.set(t, &osis_schema::core_types::RETENTION, &setting).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
         self.peers[i].commit(m).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
-        // its card, its keys filled in once it has them (`Engine::take_cards`)
-        let card = crate::flows::cards::put(t, t).unwrap_or_else(|e| panic!("card of {t:?}: {e}"));
-        self.peers[i].commit(card).unwrap_or_else(|e| panic!("card of {t:?}: {e}"));
+        // its card (`t` made independent first where dependent)
+        if !self.peers[i].engine.write_card(t, t).unwrap_or_else(|e| panic!("card of {t:?}: {e}")) {
+            panic!("card of {t:?}: no keys of it");
+        }
         // keysets written before the card carry no KEM key it gives (spec/crypto.md §3): KEM key
         // due rotates them, here at once rather than at a pass's end
         if self.peers[i].engine.core.is_independent(&t) {

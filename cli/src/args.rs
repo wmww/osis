@@ -666,7 +666,8 @@ pub enum ContactCmd {
 pub enum CardCmd {
     /// Puts OF's card on ON; needs write on ON through OF
     Put { on: String, of: String },
-    /// Removes OF's card from ON
+    /// Removes this node's entry in OF's card on ON (the card goes with its last entry); needs
+    /// write on ON through OF
     Rm { on: String, of: String },
     /// Makes INBOX (a thing other than OF, taking its inbox signals) where grants to OF from
     /// outside go, on every card of OF; needs admin on OF

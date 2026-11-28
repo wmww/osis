@@ -758,7 +758,9 @@ impl Osis {
         Ok(())
     }
 
-    /// Removes `of`'s card from `on` (`put_card`). Needs write on `on`, else `Permission`.
+    /// Removes this node's entry in `of`'s card on `on` (`put_card`): the card goes with its last
+    /// entry; another node of `of` keeps its own, and this node writes its entry again while one
+    /// stands carrying less than it holds. Needs write on `on` through `of`, else `Permission`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_card(&self, on: Tid, of: Tid) -> Result<()> {
         if let Some(at) = self.process_at("remove_card")? {

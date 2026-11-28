@@ -130,13 +130,13 @@ impl Engine {
 /// Mints the things of `recs` independent (spec/permissions.md §3), in order, each one's record
 /// in its own-secrets rotation, ahead of `muts`, the commits the transaction writes for them.
 /// What the transaction gives each that a keyset written now carries a KEM key for (spec/crypto.md
-/// §3, Published KEM keys): admin on a thing minted after it (its record grant), a card of it
-/// (every role), a setting enabling a signal (`rotation::kem::by_setting`). What `muts` write in
+/// §3, Published KEM keys): admin on a thing minted after it (its record grant), a setting
+/// enabling a signal (`rotation::kem::by_setting`). What `muts` write in
 /// one's `keys.0` (its inbox, `flows::cards::put_inbox`) moves into its minting rotation: one
 /// commit, not a second role commit beside it.
 pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, muts: &mut [Mutation], done: &mut Done) -> Result<()> {
     for (i, t) in recs.iter().map(osis_base::CreationRecord::tid).enumerate() {
-        if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) || muts.iter().any(|m| m.writes_card_of(&t)) {
+        if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) {
             tx.publishing.push((t, Role::Admin));
         }
         if let Some(r) = muts.iter().rev().find_map(|m| m.setting_of(&t)).and_then(|s| rotation::kem::by_setting(&s)) {

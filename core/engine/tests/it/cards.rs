@@ -170,8 +170,8 @@ fn a_writers_refresh_keeps_the_admins_inbox_spec_sync_inbox_1() {
 // spec/permissions.md §5.2 (Compaction snapshot; card aspect): node 1, a writer of
 // C through its own account alone, holds A0's card on C. Its snapshot of the card aspect carries
 // the card off a path through A0: refused writer-side and, written anyway, invalid at node 0.
-// Node 0's own snapshot, acting as A0, is valid at node 1; once node 1 removes the card (any
-// writer's power), node 1's snapshot of the removed aspect is valid.
+// Node 0's own snapshot, acting as A0, is valid at node 1; once node 0 removes its entry, the
+// card's only one, node 1's snapshot of the aspect, carrying no card, is valid.
 #[test]
 fn a_card_snapshot_off_its_path_is_invalid_spec_permissions_5_2() {
     let (mut lp, accs) = LocalPeer::accounts(2, 0, T0).unwrap();
@@ -191,10 +191,11 @@ fn a_card_snapshot_off_its_path_is_invalid_spec_permissions_5_2() {
     lp.sync_all().unwrap();
     assert_eq!(lp.peers[0].engine.part_valid(&off, 0), Some(false), "off its path: invalid");
     assert_eq!(lp.peers[1].engine.part_valid(&on, 0), Some(true), "through A0: valid");
-    lp.peers[1].engine.remove_card(c, accs[0]).unwrap();
+    lp.peers[0].engine.remove_card(c, accs[0]).unwrap();
+    lp.sync_all().unwrap();
     let removed = lp.peers[1].engine.snapshot(&c, &ak).unwrap().unwrap();
     lp.sync_all().unwrap();
-    assert_eq!(lp.peers[0].engine.part_valid(&removed, 0), Some(true), "a removal's snapshot: any writer's");
+    assert_eq!(lp.peers[0].engine.part_valid(&removed, 0), Some(true), "a snapshot carrying no card: any writer's");
     assert!(!lp.peers[0].engine.cards_of(&accs[0]).unwrap().iter().any(|(h, _)| *h == c), "the card is gone at node 0");
 }
 
@@ -589,30 +590,72 @@ fn a_lowered_admins_card_points_no_stranger_at_its_inbox_spec_sync_inbox_1() {
     assert_eq!(q.engine.inbox_of(&t).unwrap(), Some(i1), "a stranger taking the card fires at T's own inbox");
 }
 
-// spec/permissions.md §5.2 (card aspect: each entry a delta writes into keyed by its signer):
-// node 1, a writer of A0, writes into node 0's entry in A0's card on C, and in another commit
-// replaces the whole card with one holding an entry keyed by node 0: both invalid at both nodes,
-// node 0's entry as it wrote it. Control: node 1's own entry counts.
+// spec/permissions.md §5.2 (card aspect: a delta writes or removes its signer's entry alone, no
+// reset): node 1, a writer of A0, writes into node 0's entry in A0's card on C, removes it, and
+// replaces or removes the whole card: with one holding an entry keyed by node 0, one holding only
+// its own entry, an empty card. Each is invalid at both nodes, node 0's entry as it wrote it.
+// Control: node 1's own entry and its removal count. Failed when a whole replace holding only the
+// signer's entry, or a reset, was valid: one write left the card with the writer's entry alone.
 #[test]
-fn a_card_entry_counts_only_written_by_its_node_spec_permissions_5_2() {
+fn a_card_delta_writes_only_its_signers_entry_spec_permissions_5_2() {
     let (mut lp, accs, c, _, _, _) = moved_then_rotated();
-    let n0 = osis_base::Weak(lp.peers[0].engine.tid());
+    let (n0, n1) = (osis_base::Weak(lp.peers[0].engine.tid()), osis_base::Weak(lp.peers[1].engine.tid()));
     let card = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.cards_of(&accs[0]).unwrap().into_iter().find(|(h, _)| *h == c).unwrap().1;
     let before = card(&mut lp, 0).get(&n0).cloned().expect("node 0's entry");
     let junk = ct::CardEntry::default();
-    let mut whole = Mutation::new();
-    whole.act_as(accs[0]);
-    whole.op(c, &ct::card_ak(&accs[0]), PathOp { path: vec![], op: Op::Replace(ct::Card::from([(n0, junk.clone())]).to_value()) }).unwrap();
+    let whole = |op: Op| {
+        let mut m = Mutation::new();
+        m.act_as(accs[0]);
+        m.op(c, &ct::card_ak(&accs[0]), PathOp { path: vec![], op }).unwrap();
+        m
+    };
     lp.peers[1].engine.core.skip_writer_rules = true;
-    let into = lp.peers[1].commit(cards::put_entry(c, accs[0], n0.0, &junk).unwrap()).unwrap().unwrap();
-    let replaced = lp.peers[1].commit(whole).unwrap().unwrap();
+    let mut bad = vec![("a write into another's entry", lp.peers[1].commit(cards::put_entry(c, accs[0], n0.0, &junk).unwrap()).unwrap().unwrap())];
+    bad.push(("a removal of another's entry", lp.peers[1].commit(cards::remove_entry(c, accs[0], n0.0).unwrap()).unwrap().unwrap()));
+    for (what, v) in [("a whole card holding another's entry", ct::Card::from([(n0, junk.clone())])), ("a whole card holding its own entry alone", ct::Card::from([(n1, junk.clone())])), ("an empty card", ct::Card::default())] {
+        bad.push((what, lp.peers[1].commit(whole(Op::Replace(v.to_value()))).unwrap().unwrap()));
+    }
+    bad.push(("a removal of the whole card", lp.peers[1].commit(whole(Op::RemoveAspect)).unwrap().unwrap()));
     lp.peers[1].engine.core.skip_writer_rules = false;
     let own = put_card(&mut lp, c, accs[0], &junk);
+    let gone = lp.peers[1].commit(cards::remove_entry(c, accs[0], n1.0).unwrap()).unwrap().unwrap();
     lp.sync_all().unwrap();
     for i in 0..2 {
-        assert_eq!(lp.peers[i].engine.part_valid(&into, 0), Some(false), "node {i}: a write into another's entry is invalid");
-        assert_eq!(lp.peers[i].engine.part_valid(&replaced, 0), Some(false), "node {i}: a whole card holding another's entry is invalid");
+        for (what, id) in &bad {
+            assert_eq!(lp.peers[i].engine.part_valid(id, 0), Some(false), "node {i}: {what} is invalid");
+        }
         assert_eq!(lp.peers[i].engine.part_valid(&own, 0), Some(true), "node {i}: control: its own entry counts");
+        assert_eq!(lp.peers[i].engine.part_valid(&gone, 0), Some(true), "node {i}: control: its own entry's removal counts");
         assert_eq!(card(&mut lp, i).get(&n0), Some(&before), "node {i}: node 0's entry as it wrote it");
     }
+}
+
+// spec/sync-inbox.md §1 (Card: an entry counts only while its node may write C along a path
+// through A, as the reader judges it): node 1, a writer of A0 through A1, writes its entry in A0's
+// card on C; once node 0 removes A1 from A0, node 1's entry, still in node 0's state and valid
+// as written, counts for nothing there, and node 0's own entry counts. Failed when every
+// entry of the state counted: a removed node's entry kept carrying its keys to every reader.
+#[test]
+fn a_removed_nodes_card_entry_counts_for_nothing_spec_sync_inbox_1() {
+    let (mut lp, accs) = LocalPeer::accounts(2, 0, T0).unwrap();
+    let c = thing(&mut lp, 0, accs[0], false);
+    lp.peers[0].engine.write_card(c, accs[0]).unwrap();
+    writer(&mut lp, &accs);
+    lp.hold_at(1, c);
+    lp.sync_all().unwrap();
+    let (n0, n1) = (osis_base::Weak(lp.peers[0].engine.tid()), osis_base::Weak(lp.peers[1].engine.tid()));
+    let before = ids(&lp, 1);
+    assert!(lp.peers[1].engine.write_card(c, accs[0]).unwrap());
+    let w = *ids(&lp, 1).difference(&before).next().expect("node 1's entry");
+    lp.sync_all().unwrap();
+    let card = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.cards_of(&accs[0]).unwrap().into_iter().find(|(h, _)| *h == c).map(|x| x.1).unwrap_or_default();
+    for i in 0..2 {
+        assert!(card(&mut lp, i).contains_key(&n1), "premise: node {i} counts node 1's entry");
+    }
+    lp.peers[0].engine.lower(&accs[0], &osis_engine::flows::Lowering { holder: accs[1], new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[0].engine.part_valid(&w, 0), Some(true), "premise: node 0 holds node 1's entry, valid as written");
+    let k = card(&mut lp, 0);
+    assert!(!k.contains_key(&n1), "the removed node's entry counts for nothing");
+    assert!(k.contains_key(&n0), "node 0's entry counts");
 }

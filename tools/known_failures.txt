@@ -12,3 +12,4 @@ held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:O
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=527365123461,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=940149075780,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: node \d+: entries waiting for a read secret, not parked
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=2592891347,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: opened from the persisted index .*the index Table\("secrets"
+osis-sync/holding::a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3 - issues/stub-removal-missed-by-layout.md Alice reads none of T1

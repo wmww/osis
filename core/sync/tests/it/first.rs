@@ -49,6 +49,9 @@ struct Cost {
     fetched: BTreeMap<(usize, usize), Fetches>,
     /// Blobs a node fetched and holds no entry of at the end (under any sync ID), per fetcher.
     unkept: BTreeMap<usize, Vec<BlobId>>,
+    /// Blobs fetched that the minting node (node 0) holds no entry of at the end: its record blob
+    /// that the grant made lose, which a reader fetches or not as timing has it.
+    lost: BTreeSet<BlobId>,
     /// Per node, the sync IDs it holds entries of, and those of them with no head logged.
     heads: Vec<(usize, Vec<osis_base::SyncId>)>,
     costs: Vec<(&'static str, u64)>,
@@ -77,10 +80,14 @@ fn first(w: &mut World) -> Cost {
     out.retain(|_, v| v.0 > 0);
     let costs = osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect();
     let mut unkept: BTreeMap<usize, Vec<BlobId>> = BTreeMap::new();
+    let mut lost = BTreeSet::new();
     for ((_, to), blobs) in &w.net.fetched {
         for b in blobs.keys() {
             if w.store(*to).naming(b).unwrap().is_empty() {
                 unkept.entry(*to).or_default().push(*b);
+            }
+            if w.store(0).naming(b).unwrap().is_empty() {
+                lost.insert(*b);
             }
         }
     }
@@ -91,7 +98,7 @@ fn first(w: &mut World) -> Cost {
             (held.len(), held.into_iter().filter(|s| store.head_at(s).unwrap().is_none()).collect())
         })
         .collect();
-    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, heads, costs }
+    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, lost, heads, costs }
 }
 
 /// `first` over the closure of `n` members, once per process (a world is a function of its seed).
@@ -160,13 +167,14 @@ fn a_blob_is_fetched_once_per_holding_whatever_sync_ids_carry_it_spec_sync_strea
 // held here or at a source, and one losing to another leaves the own store), spec/sync-streams.md §4
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,
-// which the store keeping the root unread still lists until that node's Delete reaches it), once per
-// holding of the sync ID it is under (spec/sync-judgement.md §6 Read and unread move: a raise
-// pulls S anew) and as many at 5n members as at n.
+// which the store keeping the root unread still lists until that node's Delete reaches it, left
+// out of the count: `Cost::lost`), once per holding of the sync ID it is under
+// (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
+// as at n.
 #[test]
 fn what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4() {
     let (small, large) = (cost(N), cost(LARGE));
-    let count = |c: &Cost| c.unkept.values().map(Vec::len).sum::<usize>();
+    let count = |c: &Cost| c.unkept.values().flatten().filter(|b| !c.lost.contains(b)).count();
     assert!(count(&large) <= count(&small), "fetched and not kept: {:?} at n, {:?} at 5n", small.unkept, large.unkept);
     for (to, blobs) in &large.unkept {
         let fetches: Fetches = blobs.iter().map(|b| (*b, large.fetched.iter().filter(|((_, t), _)| t == to).filter_map(|(_, m)| m.get(b)).flatten().copied().collect())).collect();

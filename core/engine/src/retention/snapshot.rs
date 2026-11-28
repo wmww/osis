@@ -1257,15 +1257,15 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 
 /// The thing a snapshot of `(tid, ak)` by this node acts as (spec/permissions.md §5.2): this node,
 /// but on A's card aspect (`card_of`) A where this node may write `tid` along a path through A,
-/// else this node only while the state carries no card (a removal is any writer's). `None`: this
-/// node may write no snapshot of it.
+/// else this node only while the state carries no card (spec/permissions.md §5.2: a snapshot
+/// carrying no card is judged as any). `None`: this node may write no snapshot of it.
 pub(crate) fn snapshot_actor(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Tid>> {
     let node = tx.core.tid();
     let Some(a) = osis_schema::core_types::card_of(ak.as_str()) else { return Ok(Some(node)) };
-    if a == *tid || crate::flows::cards::may_write_through(tx.core, &a, tid) {
+    if a == *tid || crate::flows::cards::may_write_through(tx.core, node, &a, tid) {
         return Ok(Some(if a == *tid { node } else { a }));
     }
-    Ok(tx.state(tid, ak)?.is_none_or(|f| f.written().is_none()).then_some(node))
+    Ok(tx.state(tid, ak)?.is_none_or(|f| !crate::flows::cards::carries_card(f)).then_some(node))
 }
 
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this

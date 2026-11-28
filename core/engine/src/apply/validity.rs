@@ -783,23 +783,26 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
 }
 
 /// Notes the card aspect parts among `parts` (each a part index and its delta or snapshot, read
-/// with view `view`) that write a card of a thing A that is neither the thing they are on nor
-/// among the members their commit states for it (spec/permissions.md §5.2): invalid
-/// (`Indexes::overreach`). A reset alone writes no card
-/// (removing a card is a writer's power, as removing data is); a snapshot is judged alike, so one
-/// carrying a card states a path through A. A part whose path is not known here is judged
-/// invalid until it is (`Judge::part`), then noted again.
-/// Invariant (security): a card of A counts only written along a path through A, so only A's
-/// writers put A's keys in it (A's inbox is A's `keys.0`, an admin's); judged from the part and its
-/// header alone, so every node judges it alike whatever it holds.
+/// with view `view`) invalid by spec/permissions.md §5.2 (`Indexes::overreach`): a delta that is
+/// no compaction snapshot, off a path through A (A neither the thing it is on nor among the
+/// members its commit states for it) or writing or removing anything but its signer's own entry
+/// (`own_entry`); a snapshot carrying any of a card (`flows::cards::carries_card`) off a path
+/// through A (a snapshot carries others' entries as copies; one carrying none is judged as any). A part whose path is not known here
+/// is judged invalid until it is (`Judge::part`), then noted again.
+/// Invariant (security): who writes each input. A card of A counts only written along a path
+/// through A, so only A's writers put A's keys in it (A's inbox is A's `keys.0`, an admin's), and
+/// each entry only by its own node, so no write resets the card or removes another's entry;
+/// judged from the part and its header alone, so every node judges it alike whatever it holds.
 pub(crate) fn note_cards(core: &mut Core, h: &Header, view: &View, id: &CommitId, parts: &[(usize, Decoded)]) {
     for (ai, d) in parts {
         let Some((a, of)) = h.aspects.get(*ai).and_then(|a| Some((a, ct::card_of(a.ak.as_str())?))) else { continue };
         let Some(members) = chain(h, view, &a.tid) else { continue };
         let f = d.fragment();
-        // any write but its own reset (`Fragment::written`) writes a card; a delta only its
-        // signer's own entry (a snapshot carries others' as copies)
-        let off = f.written().is_some() && (of != a.tid && !members.contains(&of) || !h.kind.is_compaction() && !own_entries(f, &h.signer));
+        let off_path = of != a.tid && !members.contains(&of);
+        let off = match h.kind.is_compaction() {
+            true => off_path && crate::flows::cards::carries_card(f),
+            false => off_path || !own_entry(f, &h.signer),
+        };
         let was = core.ix.overreach.contains(&(*id, *ai));
         if off != was {
             match off {
@@ -811,19 +814,19 @@ pub(crate) fn note_cards(core: &mut Core, h: &Header, view: &View, id: &CommitId
     }
 }
 
-/// Whether card delta `f` writes into no entry but the one keyed by `signer` (spec/permissions.md
-/// §5.2): no whole value written as a register (which would read as entries of its choosing),
-/// and each map entry it writes into keyed by `signer`; removing an entry writes nothing into it.
-///
-/// Invariant: who writes each input. An entry is its node's alone: a writer of the card's host
-/// along a path through its thing writes its own entry, so no node rewrites another's (the sides
-/// of a fork keep an entry each, spec/sync-inbox.md §1 Card).
-fn own_entries(f: &Fragment, signer: &Tid) -> bool {
-    if f.slot(osis_crdt::Encoding::Register).is_some() {
-        return false;
-    }
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = f.slot(osis_crdt::Encoding::Map) else { return true };
-    m.entries().all(|(_, _, k, e)| e.is_none() || k.is_some_and(|k| *k == Value::Weak(*signer)))
+/// Whether card delta `f` writes or removes the entry keyed by `signer` alone
+/// (spec/permissions.md §5.2): a map alone (no register or other encoding written over it), no
+/// reset of the value (a replace or removal of the whole card, which would leave only the
+/// entries of its choosing), each keyed record it writes keyed by `signer`, and each removal (a
+/// record with its key erased, spec/crdt.md §5.6) of a record `signer` wrote: its dot one of
+/// `signer`'s sessions.
+fn own_entry(f: &Fragment, signer: &Tid) -> bool {
+    let Some(m) = f.map_alone() else { return false };
+    let own = |d: &osis_crdt::Dot| d.src.author().as_session().is_some_and(|s| s.node == *signer);
+    !f.has_reset() && m.entries().all(|(d, _, k, frag)| match k {
+        Some(k) => *k == Value::Weak(*signer),
+        None => frag.is_none() && own(d),
+    })
 }
 
 /// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `actor`, at

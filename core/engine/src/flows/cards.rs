@@ -18,11 +18,11 @@
 //! admins and writers (judged), so where grants to A go is chosen by A's admins alone (the inbox
 //! field needs admin, `validity::rotation_required`), and an honest entry's keysets carry the
 //! lowerings of A's admins and writers (`holder_keys`), voiding a lowered party's later commits
-//! another entry carries. C's other writers may remove a card, never put one. A removed writer of
-//! A writes no valid entry once its removal applies; a stranger holding an old card seals to A's
-//! keysets as of that card until a newer one reaches it (spec/sync-inbox.md §2: what it seals is
-//! judged by A's readers). A card on a thing no node may write along a path through A any longer
-//! stays as written.
+//! another entry carries. No write resets a card or removes another's entry, and an entry counts
+//! only while its node may write C along a path through A as the reader judges it (`card_on`), so
+//! a removed or lowered node's entry counts for nothing and a card stands while an entry counts. A
+//! stranger holding an old card seals to A's keysets as of that card until a newer one reaches it
+//! (spec/sync-inbox.md §2: what it seals is judged by A's readers).
 
 use crate::engine::{Engine, Tx};
 use crate::error::Result;
@@ -34,10 +34,23 @@ use osis_schema::core_types::{self as ct, card_ak, card_of};
 use osis_schema::Codec;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `a`'s card on `host` as its state holds it here: none where it does not read as a card.
+/// `a`'s card on `host` as this node reads it (spec/sync-inbox.md §1 Card): the entries of its
+/// state that count, each keyed by a thing that may write `host` along a path through `a` as this
+/// node judges it now; none where no entry counts (no card stands there) or the state does not
+/// read as a card. Every reader of a card reads it so: taking its keys, keeping an entry, whether
+/// it stands.
 pub(crate) fn card_on(tx: &mut Tx<'_>, host: &Tid, a: &Tid) -> Result<Option<ct::Card>> {
     let v = tx.state(host, &card_ak(a))?.and_then(Fragment::read);
-    Ok(v.and_then(|v| ct::Card::from_value(&v).ok()))
+    let Some(mut card) = v.and_then(|v| ct::Card::from_value(&v).ok()) else { return Ok(None) };
+    card.retain(|n, _| may_write_through(tx.core, n.0, a, host));
+    Ok(Some(card).filter(|c| !c.is_empty()))
+}
+
+/// Whether card aspect fragment `f` carries any of a card (spec/permissions.md §5.2 Compaction
+/// snapshot): it is written and reads as no card without entries (an entry, or a value no card
+/// reads as). A snapshot carrying none is judged as any.
+pub(crate) fn carries_card(f: &Fragment) -> bool {
+    f.written().is_some() && !f.read().and_then(|v| ct::Card::from_value(&v).ok()).is_some_and(|c| c.is_empty())
 }
 
 /// The things whose `keys.0` held here names `t` their inbox: from the reference index (the
@@ -83,32 +96,31 @@ pub(crate) fn inbox_in(tx: &mut Tx<'_>, a: &Tid) -> Result<Option<Tid>> {
     Ok(named.map(Tid::from).filter(|i| i != a))
 }
 
-/// Whether this node may write `host` along a path through `a` (spec/sync-inbox.md §1): a path
-/// from it to `a`, then from `a` to `host`, each giving write.
-pub(crate) fn may_write_through(core: &crate::engine::Core, a: &Tid, host: &Tid) -> bool {
-    let me = core.tid();
+/// Whether `node` may write `host` along a path through `a` as this node judges it now
+/// (spec/sync-inbox.md §1): a path from it to `a`, then from `a` to `host`, each giving write.
+/// What lets a node keep its entry in `a`'s card on `host`, and what makes an entry count.
+pub(crate) fn may_write_through(core: &crate::engine::Core, node: Tid, a: &Tid, host: &Tid) -> bool {
     let ts = core.hlc.peek();
     let none: crate::engine::write::Records<'_> = &|_| None;
-    crate::engine::write::path_with(core, me, none, a, Need::Role(Role::Write), ts).is_some() && crate::engine::write::path_with(core, *a, none, host, Need::Role(Role::Write), ts).is_some()
-}
-
-/// Puts `a`'s card on `host`, with no entry yet (its nodes write theirs, `refresh_card`), into a
-/// mutation of its own, acting as `a`, so its stated path runs through `a` (spec/permissions.md
-/// §5.2).
-pub fn put(host: Tid, a: Tid) -> Result<Mutation> {
-    let mut m = Mutation::new();
-    m.act_as(a);
-    m.op(host, &card_ak(&a), PathOp { path: vec![], op: Op::Replace(ct::Card::default().to_value()) })?;
-    Ok(m)
+    crate::engine::write::path_with(core, node, none, a, Need::Role(Role::Write), ts).is_some() && crate::engine::write::path_with(core, *a, none, host, Need::Role(Role::Write), ts).is_some()
 }
 
 /// Writes `entry` as node `node`'s in `a`'s card on `host` into a mutation of its own, acting as
 /// `a`: replaced whole, so no replaced list leaves its elements behind in the state. Valid only
-/// signed as `node` (spec/permissions.md §5.2).
+/// signed as `node` (spec/permissions.md §5.2); the first entry puts the card.
 pub fn put_entry(host: Tid, a: Tid, node: Tid, entry: &ct::CardEntry) -> Result<Mutation> {
     let mut m = Mutation::new();
     m.act_as(a);
     m.op(host, &card_ak(&a), PathOp { path: vec![PathSeg::Key(Value::Weak(node))], op: Op::Replace(entry.to_value()) })?;
+    Ok(m)
+}
+
+/// Removes node `node`'s entry from `a`'s card on `host`, in a mutation of its own, acting as
+/// `a`. Valid only signed as `node` (spec/permissions.md §5.2); the last entry takes the card.
+pub fn remove_entry(host: Tid, a: Tid, node: Tid) -> Result<Mutation> {
+    let mut m = Mutation::new();
+    m.act_as(a);
+    m.op(host, &card_ak(&a), PathOp { path: vec![], op: Op::Remove(Value::Weak(node)) })?;
     Ok(m)
 }
 
@@ -262,12 +274,12 @@ impl Engine {
             return Ok(false);
         }
         let (a, host) = (*a, *host);
-        if !may_write_through(&self.core, &a, &host) {
+        let me = self.core.tid();
+        if !may_write_through(&self.core, me, &a, &host) {
             return Ok(false);
         }
         let inbox = self.read(|tx| inbox_in(tx, &a))?;
         let Some(mine) = self.card_keys(&a, inbox)? else { return Ok(false) };
-        let me = self.core.tid();
         let own = card.get(&Weak(me));
         if own.is_some_and(|e| carries(e, &mine)) {
             return Ok(false);
@@ -275,12 +287,7 @@ impl Engine {
         let other = card.iter().any(|(n, e)| n.0 != me && carries(e, &mine));
         let m = match (other, own) {
             (true, None) => return Ok(false),
-            (true, Some(_)) => {
-                let mut m = Mutation::new();
-                m.act_as(a);
-                m.op(host, &card_ak(&a), PathOp { path: vec![], op: Op::Remove(Value::Weak(me)) })?;
-                m
-            }
+            (true, Some(_)) => remove_entry(host, a, me)?,
             (false, _) => put_entry(host, a, me, &mine)?,
         };
         self.run(|tx| Engine::commit_tx(tx, m).map(|_| true))
@@ -362,18 +369,20 @@ impl Engine {
         self.commit(m)?;
         let hosts: Vec<Tid> = self.read(|tx| cards_of(tx, &a))?.into_iter().map(|x| x.0).collect();
         for host in hosts {
-            if self.core.ix.closure.holds(&host) && may_write_through(&self.core, &a, &host) {
+            if self.core.ix.closure.holds(&host) && may_write_through(&self.core, self.core.tid(), &a, &host) {
                 self.write_card(host, a)?;
             }
         }
         Ok(())
     }
 
-    /// Removes `a`'s card from `host`: any writer of `host` may (spec/sync-inbox.md §1 Card).
+    /// Removes this node's entry from `a`'s card on `host` (spec/sync-inbox.md §1 Card): the card
+    /// goes with its last entry. Acting as `a`: refused where this node may not write `host`
+    /// along a path through `a`. Another node's entry is its own; while one stands carrying less
+    /// than this node holds, this node writes its entry again (`refresh_card`).
     pub fn remove_card(&mut self, host: Tid, a: Tid) -> Result<()> {
-        let mut m = Mutation::new();
-        m.op(host, &card_ak(&a), PathOp { path: vec![], op: Op::RemoveAspect })?;
-        self.commit(m)?;
+        let me = self.core.tid();
+        self.commit(remove_entry(host, a, me)?)?;
         Ok(())
     }
 
