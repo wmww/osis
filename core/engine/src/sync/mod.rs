@@ -629,6 +629,11 @@ impl Engine {
         self.core.ix.commits.removals()
     }
 
+    /// A cursor over the commits this node comes to pend from now on (`memo::Feed`).
+    pub fn pending_feed(&self) -> osis_base::memo::Feed<CommitId> {
+        self.core.ix.pending.feed()
+    }
+
     /// A cursor over the commits this node stops pending from now on (`memo::Removals`): its
     /// pending copy forgotten, or held.
     pub fn unpending_feed(&self) -> osis_base::memo::Removals<CommitId> {

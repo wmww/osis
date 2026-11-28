@@ -29,9 +29,10 @@ pub struct Follow {
     parked: Parked,
     entries: Option<Feed<(SyncId, BlobId)>>,
     /// What `awaits` reads of an entry moving with no entry of the store moving: its commit
-    /// held or pending no more, or its blob noted no more (`awaits`: a commit neither held nor
-    /// pending, or a peer entry of a blob naming no commit, waits for S).
-    unheld: Option<Unheld>,
+    /// held or pending, or no more, by any route (another sync ID's entry of the same blob, lost
+    /// access), or its blob noted or no more (`awaits`: a commit neither held nor pending, or a
+    /// peer entry of a blob naming no commit, waits for S).
+    awaited: Option<Awaited>,
     /// The sync IDs pulled anew (`Store::anew_feed`): a pull anew fetches what is not held, so
     /// what is held and parked opens again here (spec/sync-judgement.md §3 Dropped bodies: it
     /// opens again each entry its store still holds).
@@ -40,25 +41,29 @@ pub struct Follow {
     carriers: Carriers,
 }
 
-/// The engine's cursors over what `awaits` reads (`Follow::unheld`).
+/// The engine's cursors over what `awaits` reads (`Follow::awaited`), each way.
 #[derive(Clone)]
-struct Unheld {
-    commits: Removals<CommitId>,
-    pending: Removals<CommitId>,
-    blobs: Removals<BlobId>,
+struct Awaited {
+    held: Feed<CommitId>,
+    unheld: Removals<CommitId>,
+    pending: Feed<CommitId>,
+    unpending: Removals<CommitId>,
+    noted: Feed<BlobId>,
+    unnoted: Removals<BlobId>,
 }
 
-impl Unheld {
-    fn new(engine: &Engine) -> Unheld {
-        Unheld { commits: engine.unheld_feed(), pending: engine.unpending_feed(), blobs: engine.unnoted_feed() }
+impl Awaited {
+    fn new(engine: &Engine) -> Awaited {
+        Awaited { held: engine.commit_feed(), unheld: engine.unheld_feed(), pending: engine.pending_feed(), unpending: engine.unpending_feed(), noted: engine.blob_feed(), unnoted: engine.unnoted_feed() }
     }
 
-    /// The blobs whose entries are judged again: those of each commit held or pending no more
-    /// (forgotten with lost access, its blobs still noted), and each blob noted no more (its
-    /// commit forgotten whole: a peer entry of it stays under a read S, and waits for S).
+    /// The blobs whose entries are judged again: those of each commit come to be held or
+    /// pending, or no more (held by another sync ID's entry of its blob, forgotten with lost
+    /// access with its blobs still noted), and each blob noted or no more (its commit forgotten
+    /// whole: a peer entry of it stays under a read S, and waits for S).
     fn moved(&mut self, engine: &mut Engine) -> Result<BTreeSet<BlobId>> {
-        let mut out: BTreeSet<BlobId> = self.blobs.removed().into_iter().collect();
-        for c in self.commits.removed().into_iter().chain(self.pending.removed()) {
+        let mut out: BTreeSet<BlobId> = self.unnoted.removed().into_iter().chain(self.noted.added()).collect();
+        for c in self.unheld.removed().into_iter().chain(self.unpending.removed()).chain(self.held.added()).chain(self.pending.added()) {
             out.extend(engine.commit_blobs(&c)?.iter().copied());
         }
         Ok(out)
@@ -330,7 +335,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, paths: Effects::new("store: paths"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, unheld: None, anew: None, read: BTreeMap::new(), carriers: Carriers::default() }
+        Follow { set: SyncsFollow::default(), caps, paths: Effects::new("store: paths"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeMap::new(), carriers: Carriers::default() }
     }
 }
 
@@ -361,10 +366,11 @@ impl Follow {
             }
             None => self.entries = Some(store.entry_feed()),
         }
-        // a commit forgotten (lost access) leaves its own entries waiting for it to open again,
-        // one forgotten whole its peer entries; a blob of it no entry names keeps no note
+        // a commit held by another route parks its entries under what they await now; one
+        // forgotten (lost access) leaves its own entries waiting for it to open again, one
+        // forgotten whole its peer entries; a blob of it no entry names keeps no note
         // (`Engine::unnamed_blob`)
-        match self.unheld.as_mut() {
+        match self.awaited.as_mut() {
             Some(u) => {
                 for b in u.moved(engine)? {
                     let naming = store.naming(&b)?;
@@ -376,7 +382,7 @@ impl Follow {
                     }
                 }
             }
-            None => self.unheld = Some(Unheld::new(engine)),
+            None => self.awaited = Some(Awaited::new(engine)),
         }
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
@@ -498,7 +504,7 @@ impl Follow {
                 park_read(engine, store, &self.read, &mut parked, &mut creds, s, b)?;
             }
         }
-        if let Some(mut u) = self.unheld.clone() {
+        if let Some(mut u) = self.awaited.clone() {
             for b in u.moved(engine)? {
                 for s in store.naming(&b)? {
                     park_read(engine, store, &self.read, &mut parked, &mut creds, s, b)?;

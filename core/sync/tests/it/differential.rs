@@ -121,6 +121,20 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
     assert!(!w.engine(1).lost_due(&t).unwrap(), "at quiet node 1 holds a secret the lost-access trigger drops");
 }
 
+// spec/sync-judgement.md §6 (Read and unread move): node 0 makes thing 0 and thing 1 with thing 0
+// as its admin, giving node 1's account read on thing 1 and sync on thing 0, which node 1 holds
+// kept unread by a strong; node 1 then holds thing 1 instead. Thing 1's minting is an entry under
+// both things' sync IDs, both read now; opening it under one makes the commit held with a part
+// still sealed for thing 0's secrets, and the other's entry is parked under that too, as an entry
+// waits for what it awaits now (failed: parked only when its own entries moved, it still waited
+// for its sync ID's secrets, which open nothing).
+#[test]
+fn an_entry_whose_commit_another_sync_id_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
+    use crate::harness::history::{Gives, Holder};
+    let script = [Step::New(0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
+    holds_on(0, 2, 3, &script, String::new(), false);
+}
+
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of
