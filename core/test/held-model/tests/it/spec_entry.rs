@@ -199,8 +199,8 @@ fn entry_a_sync_chain_is_learned_from_a_roster_readers_cut() {
         net.w.grants.insert((R, X), Role::Sync);
         net.strongs.extend([(A, R), (A, X)]);
         net.logged.extend([(A, R), (A, X)]);
-        if entry_only {
-            net.entry_only.insert((A, X));
+        if !entry_only {
+            net.named.insert((A, X), net.chain_holders(A, X));
         }
         let h = net.held(Rule::SPEC, 1);
         assert_eq!((h.unread.contains(&X), h.stubs.contains(&X)), (unread, false), "entry only: {entry_only}: {h:?}");

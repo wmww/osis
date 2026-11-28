@@ -8,9 +8,9 @@
 //! (`carry`, rule 2), judged from `u`'s own data alone: the grants it teaches (`Know`) tell `u`'s
 //! keys and roles (its owner's effective role over those grants, the public's read and sync on a
 //! thing whose sync ID it holds, never through holders): the role entries of what it carries whole
-//! or opens, its owner's own grants (its entries) on what it names, and the chain grants a cut
-//! logged by a reader of the target's role entries names; a thing logged by entries alone
-//! (`Net::entry_only`) teaches only the owner's grant.
+//! or opens, its owner's own grants (its entries) on what it names, and the chain grants the cuts
+//! readers of the target's role entries logged name, as each held them when it logged
+//! (`Net::named`); a thing logged by entries alone teaches only the owner's grant.
 //! - A strong to X that `u`'s keys open brings X whole (the walk goes on from it), a weak its
 //!   stub; a reference to an X they do not open, where `u`'s owner holds sync or above on it,
 //!   its stub; otherwise nothing.
@@ -35,8 +35,9 @@
 //!
 //! Abstracted: a reference to a dependent of another independent thing counts as one to that
 //! thing (its data is under that thing's sync ID; bridges are left out); every node follows the
-//! stubs it holds, so the grants it can learn of a thing are the world's current ones (a cut a
-//! roster reader logged stays current); the key-access graph has
+//! stubs it holds, so the grants it can learn of a thing are the world's current ones, but for a
+//! logged cut, which names what its logger held then (a later grant on a chain is learned only
+//! from a cut a roster reader logs after it); the key-access graph has
 //! no cycles (`keyless_of`), so a chain is any path of grants giving read; boxes, validity,
 //! rotation, timing and the wire are left out (`box_cut`, `copy_cut` and `evidence` cut and judge
 //! what a stub holds).
@@ -80,10 +81,11 @@ pub struct Net {
     /// `(u, x)`: X's stub logged under unit `u` (a thing, or a node root for its local part).
     /// History: `settle` keeps what the rule still carries and adds what nodes log.
     pub logged: BTreeSet<(T, T)>,
-    /// The entries of `logged` that only nodes holding X by entries alone logged (none reading
-    /// X's role entries): a sync-only cut naming no chain holder, so `u`'s readers learn of X's
-    /// grants only `u`'s owner's own (its entry).
-    pub entry_only: BTreeSet<(T, T)>,
+    /// Per entry of `logged`, the chain holders the cuts logged there by readers of X's role
+    /// entries name, each as its logger held X's grants when it logged (spec/permissions.md §4
+    /// Stub: a cut stays as logged; `chain_holders`). An entry only nodes holding X by entries
+    /// alone logged names none: `u`'s readers learn of X's grants only `u`'s owner's own (its entry).
+    pub named: BTreeMap<(T, T), Set>,
     /// `Rule::keep_fetched` (control): `(node, x)` stubs a node fetched by a signal and keeps.
     pub kept: BTreeSet<(usize, T)>,
 }
@@ -291,21 +293,28 @@ impl Net {
         }
     }
 
-    /// The grants on `x` a cut logged by a reader of its roster names for owner `o`: `o`'s and
-    /// those of each holder on `o`'s chains (`o` reaching it at sync or above), as that reader
-    /// holds them.
-    fn chain_edges(&self, o: T, x: T) -> BTreeSet<(T, T)> {
+    /// The holders a cut of `x` logged now under a unit of owner `o` by a reader of `x`'s roster
+    /// names: `o` and each holder on `o`'s chains (`o` reaching it at sync or above) with a grant
+    /// on `x`, as that reader holds them now.
+    pub fn chain_holders(&self, o: T, x: T) -> Set {
         let all: Set = (0..self.w.kinds.len()).collect();
         let on = self.reach(&Set::from([o]), &Know::all(&all), false, Role::Sync);
-        self.w.grants.iter().filter(|&(&(a, b), &r)| r >= Role::Sync && b == x && on.contains(&a) && !self.w.keyless.contains(&(a, b))).map(|(&e, _)| e).collect()
+        self.w.grants.iter().filter(|&(&(a, b), &r)| r >= Role::Sync && b == x && on.contains(&a) && !self.w.keyless.contains(&(a, b))).map(|(&(a, _), _)| a).collect()
     }
 
-    /// What unit `u` carries with `logged`, of which `entry_only` were logged by entries alone
-    /// (`view`: the judge's other role entries, read only under `Rule::reader_view`).
-    pub fn carry_with(&self, rule: Rule, u: T, logged: &BTreeSet<(T, T)>, entry_only: &BTreeSet<(T, T)>, view: &Set) -> Carried {
+    /// `named` with the cut a reader of each `(u, x)`'s roster logs now added.
+    fn name_now(&self, named: &mut BTreeMap<(T, T), Set>, rostered: impl IntoIterator<Item = (T, T)>) {
+        for (u, x) in rostered {
+            named.entry((u, x)).or_default().extend(self.chain_holders(self.indep(u), x));
+        }
+    }
+
+    /// What unit `u` carries with `logged`, its cuts naming `named` (`view`: the judge's other
+    /// role entries, read only under `Rule::reader_view`).
+    pub fn carry_with(&self, rule: Rule, u: T, logged: &BTreeSet<(T, T)>, named: &BTreeMap<(T, T), Set>, view: &Set) -> Carried {
         let o = self.indep(u);
         let logs: Set = logged.range((u, 0)..=(u, T::MAX)).map(|&(_, x)| x).collect();
-        let cut_edges: BTreeSet<(T, T)> = logs.iter().filter(|&&x| !entry_only.contains(&(u, x))).flat_map(|&x| self.chain_edges(o, x)).collect();
+        let cut_edges: BTreeSet<(T, T)> = logs.iter().flat_map(|&x| named.get(&(u, x)).into_iter().flatten().map(move |&a| (a, x))).collect();
         let mut c = Carried { whole: Set::from([u]), ..Carried::default() };
         loop {
             let before = c.clone();
@@ -377,7 +386,7 @@ impl Net {
     }
 
     pub fn carry(&self, rule: Rule, u: T, view: &Set) -> Carried {
-        self.carry_with(rule, u, &self.logged, &self.entry_only, view)
+        self.carry_with(rule, u, &self.logged, &self.named, view)
     }
 
     /// What node `i` holds with what is logged now.
@@ -455,16 +464,10 @@ impl Net {
         let mut out = BTreeMap::new();
         for &u in h.units.iter().filter(|&&u| rule.log_units || u == self.nodes[i].root) {
             let mut with = self.logged.clone();
-            let mut eo = self.entry_only.clone();
-            for &x in &entries {
-                if with.insert((u, x)) && !roster.contains(&x) {
-                    eo.insert((u, x));
-                }
-                if roster.contains(&x) {
-                    eo.remove(&(u, x));
-                }
-            }
-            let c = self.carry_with(rule, u, &with, &eo, &entries);
+            with.extend(entries.iter().map(|&x| (u, x)));
+            let mut named = self.named.clone();
+            self.name_now(&mut named, roster.iter().filter(|x| entries.contains(x)).map(|&x| (u, x)));
+            let c = self.carry_with(rule, u, &with, &named, &entries);
             out.extend(c.whole.iter().map(|&x| self.indep(x)).chain(c.stubs).filter(|x| *x != self.indep(u) && entries.contains(x)).map(|x| ((u, x), roster.contains(&x))));
         }
         out
@@ -472,13 +475,13 @@ impl Net {
 
     /// What every unit carries as far as `logged` goes: each logged entry the rule no longer
     /// carries dropped, until none is.
-    fn kept_by_rule(&self, rule: Rule, mut logged: BTreeSet<(T, T)>, entry_only: &BTreeSet<(T, T)>) -> BTreeSet<(T, T)> {
+    fn kept_by_rule(&self, rule: Rule, mut logged: BTreeSet<(T, T)>, named: &BTreeMap<(T, T), Set>) -> BTreeSet<(T, T)> {
         loop {
             let keep: BTreeSet<(T, T)> = logged
                 .iter()
                 .copied()
                 .filter(|&(u, x)| {
-                    let c = self.carry_with(rule, u, &logged, entry_only, &Set::new());
+                    let c = self.carry_with(rule, u, &logged, named, &Set::new());
                     c.stubs.contains(&x) || c.whole.iter().any(|&y| self.indep(y) == x)
                 })
                 .collect();
@@ -497,33 +500,35 @@ impl Net {
             let units = self.units();
             let all: Set = (0..self.w.kinds.len()).filter(|&x| self.w.independent(x)).collect();
             self.logged = units.iter().flat_map(|&u| all.iter().map(move |&x| (u, x))).collect();
+            let mut named = BTreeMap::new();
+            self.name_now(&mut named, self.logged.iter().copied());
+            self.named = named;
         }
         for _ in 0..8 * self.w.kinds.len() + 8 {
             let held: Vec<Held> = (0..self.nodes.len()).map(|i| self.held(rule, i)).collect();
             let logs: Vec<BTreeMap<(T, T), bool>> = (0..self.nodes.len()).map(|i| self.logs(rule, i, &held[i])).collect();
             let mut next: BTreeSet<(T, T)> = logs.iter().flat_map(|l| l.keys().copied()).collect();
-            // entry-only while no roster reader logs it
-            let rostered: BTreeSet<(T, T)> = logs.iter().flat_map(|l| l.iter().filter(|(_, r)| **r).map(|(e, _)| *e)).collect();
-            let mut eo: BTreeSet<(T, T)> = next.iter().copied().filter(|e| !self.logged.contains(e) || self.entry_only.contains(e)).collect();
+            // a roster reader logging an entry logs a cut naming the chains as it holds them now;
+            // the cuts logged before stay as they were
+            let mut named = self.named.clone();
+            self.name_now(&mut named, logs.iter().flat_map(|l| l.iter().filter(|(_, r)| **r).map(|(e, _)| *e)));
             if rule.fix == Fix::Least {
                 next.extend(self.logged.iter().copied());
-                eo.extend(self.entry_only.iter().copied());
             } else {
                 next.retain(|e| self.logged.contains(e));
             }
-            eo.retain(|e| !rostered.contains(e) && next.contains(e));
-            let next = self.kept_by_rule(rule, next, &eo);
-            eo.retain(|e| next.contains(e));
+            let next = self.kept_by_rule(rule, next, &named);
+            named.retain(|e, n| next.contains(e) && !n.is_empty());
             if rule.keep_fetched {
                 for (i, h) in held.iter().enumerate() {
                     self.kept.extend(h.fetched.iter().map(|s| (i, s.target)));
                 }
             }
-            if next == self.logged && eo == self.entry_only {
+            if next == self.logged && named == self.named {
                 return;
             }
             self.logged = next;
-            self.entry_only = eo;
+            self.named = named;
         }
         panic!("logging does not settle under {rule:?}");
     }
@@ -644,7 +649,9 @@ pub fn check(net: &Net, rule: Rule) -> Vec<Fail> {
     let mut ideal = net.clone();
     let units = net.units();
     ideal.logged = units.iter().flat_map(|&u| all.iter().map(move |&x| (u, x))).collect();
-    ideal.entry_only.clear();
+    let mut named = BTreeMap::new();
+    ideal.name_now(&mut named, ideal.logged.iter().copied());
+    ideal.named = named;
     for u in units {
         let c = ideal.carry(rule, u, &Set::new());
         let o = net.indep(u);

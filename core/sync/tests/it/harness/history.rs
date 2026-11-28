@@ -159,9 +159,12 @@ pub struct Made {
     /// writes the strong). A logged stub stays while rule 2 carries it: carriage outlives its
     /// carrier.
     logged: BTreeSet<(Tid, Tid)>,
-    /// The entries of `logged` whose loggers all held the thing by entries alone, its role
-    /// entries unread (`entry::Net::entry_only`).
-    entry_only: BTreeSet<(Tid, Tid)>,
+    /// Per entry of `logged`, the chain holders its cuts name (`entry::Net::named`): kept from
+    /// the model at each quiet run, as a cut stays as logged.
+    named: BTreeMap<(Tid, Tid), BTreeSet<Tid>>,
+    /// The entries of `logged` a strong's writer logged since the last quiet run while it read
+    /// the thing's role entries: named as the model holds the chains at the next quiet run.
+    rostered: BTreeSet<(Tid, Tid)>,
     /// The reference `quiet_model` reads, fed what was handed since its last quiet run (made at
     /// the first; a copy of the world copies it).
     quiet: Option<QuietRef>,
@@ -390,7 +393,8 @@ fn model_now(w: &mut World) -> Option<Model> {
     // a stub logged of a thing still dependent of its unit's is judged once it is independent
     let unjudged: Vec<(Tid, Tid)> = w.history.logged.iter().copied().filter(|e| m.judges(w, e) == Some(false)).collect();
     w.history.logged = m.logged_of(w);
-    w.history.entry_only = m.entry_only_of(w);
+    w.history.named = m.named_of(w);
+    w.history.rostered.clear();
     w.history.logged.extend(unjudged);
     w.history.quiet = Some(qr);
     Some(m)
@@ -780,13 +784,12 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
         e.commit(m)
     });
     // its writer, holding the thing, logs its stub under the source's sync ID: a sync-only cut
-    // naming no holder where it reads none of the thing's role entries
+    // naming no holder where it keeps the thing unread (holding some of its role entries, such as
+    // its own grant, is not reading them)
     if r.is_ok() && on && w.online(i) && w.engine(i).closure_holds(&t) {
-        let rostered = !w.engine(i).roster(&t).is_empty();
-        if w.history.logged.insert((from, t)) && !rostered {
-            w.history.entry_only.insert((from, t));
-        } else if rostered {
-            w.history.entry_only.remove(&(from, t));
+        w.history.logged.insert((from, t));
+        if w.engine(i).closure_reads(&t) {
+            w.history.rostered.insert((from, t));
         }
     }
     r.map(|_| String::new()).map_err(|e| e.to_string())
@@ -1152,7 +1155,18 @@ impl Model {
         net.signals = signals.filter(|(b, _)| *b < na).map(|(b, x)| entry::Signal { at: entry::At::Node(b), holder: b, target: x }).collect();
         let logged: Vec<(usize, usize)> = h.logged.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).collect();
         net.logged.extend(logged.into_iter().filter(|(u, x)| u != x));
-        net.entry_only = h.entry_only.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).filter(|e| net.logged.contains(e)).collect();
+        for ((u, x), names) in &h.named {
+            let (Some(u), Some(x)) = (index(u), index(x)) else { continue };
+            let e = (net.indep(u), net.indep(x));
+            if net.logged.contains(&e) {
+                net.named.entry(e).or_default().extend(names.iter().filter_map(index));
+            }
+        }
+        let rostered: Vec<(usize, usize)> = h.rostered.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).filter(|e| net.logged.contains(e)).collect();
+        for (u, x) in rostered {
+            let names = net.chain_holders(u, x);
+            net.named.entry((u, x)).or_default().extend(names);
+        }
         net.settle(entry::Rule::SPEC);
         Model { accounts, world, edges, net }
     }
@@ -1170,15 +1184,19 @@ impl Model {
         self.tids_of(w, &self.net.logged)
     }
 
-    /// `logged_of`'s entries logged by entries alone (`entry::Net::entry_only`).
-    fn entry_only_of(&self, w: &World) -> BTreeSet<(Tid, Tid)> {
-        self.tids_of(w, &self.net.entry_only)
+    /// The chain holders `logged_of`'s entries name (`entry::Net::named`), as their tids.
+    fn named_of(&self, w: &World) -> BTreeMap<(Tid, Tid), BTreeSet<Tid>> {
+        self.net.named.iter().filter_map(|(&(u, x), names)| Some(((self.tid(w, u)?, self.tid(w, x)?), names.iter().filter_map(|&a| self.tid(w, a)).collect()))).collect()
     }
 
     fn tids_of(&self, w: &World, of: &BTreeSet<(usize, usize)>) -> BTreeSet<(Tid, Tid)> {
+        of.iter().filter_map(|&(u, x)| Some((self.tid(w, u)?, self.tid(w, x)?))).collect()
+    }
+
+    /// Model thing `x`'s tid: an account's or a history thing's (`None` for a node's own).
+    fn tid(&self, w: &World, x: usize) -> Option<Tid> {
         let na = self.accounts.len();
-        let tid = |x: usize| if x < na { Some(self.accounts[x]) } else { w.history.things.get(x - na).map(|t| t.0) };
-        of.iter().filter_map(|&(u, x)| Some((tid(u)?, tid(x)?))).collect()
+        if x < na { Some(self.accounts[x]) } else { w.history.things.get(x - na).map(|t| t.0) }
     }
 
     /// What account `a`'s node holds (spec/sync-set.md §2): held-model's first entry

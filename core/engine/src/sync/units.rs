@@ -1587,6 +1587,12 @@ impl Engine {
         self.core.ix.closure.holds(t)
     }
 
+    /// Whether the node closure reads `t`: holds it in the local part or a read sync unit, so it
+    /// reads `t`'s role entries (spec/sync-set.md §2), not kept unread.
+    pub fn closure_reads(&self, t: &Tid) -> bool {
+        self.core.ix.closure.reads(t)
+    }
+
     /// Whether `t` is kept unread: in the node closure by a sync secret alone (spec/sync-set.md
     /// §2).
     pub(crate) fn kept_unread(&self, t: &Tid) -> bool {
