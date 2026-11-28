@@ -429,3 +429,33 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
 
+// spec/permissions.md §4 (Stub: a sync-only cut of X under each holder its logger judged),
+// spec/sync-set.md §2 (Stubs): U strongs X and H, reads H; H strongs X, which grants H sync, so
+// node 1, reading U and H, holds X's sync-only cuts under H and under U and nothing of X's roster.
+// Once H drops its strong its cut goes and U's stands: node 1 keeps X unread, and its live index
+// of the sync IDs cuts give X matches its store loaded afresh (failed when a cut going dropped
+// X's sync ID unless another cut equal to it whole stood, not one of that sync ID under another
+// holder).
+#[test]
+fn a_cut_going_keeps_the_sync_id_another_holders_cut_gives_spec_permissions_4() {
+    let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
+    let (mut w, _) = redeemed(|w, u| {
+        x = make(w, "x");
+        h = make(w, "h");
+        set_role(w, x, h, Some(Role::Sync));
+        set_role(w, h, u, Some(Role::Read));
+        refer(w, h, Value::Strong(x));
+        w.write(0, |e| {
+            let mut m = Mutation::new();
+            m.set(u, &Ak::new("x:ref2.0").unwrap(), &Value::Strong(h)).unwrap();
+            e.commit(m).unwrap();
+        });
+        refer(w, u, Value::Strong(x));
+    });
+    assert_eq!(reads(&mut w, 1, &h), Some(Value::Str("h".into())), "premise: node 1 reads H");
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "premise: X kept unread");
+    assert!(!w.engine(1).roster(&x).contains_key(&h), "premise: none of X's roster");
+    refer(&mut w, h, Value::Str("none".into()));
+    w.run();
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread by U's cut");
+}

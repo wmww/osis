@@ -799,7 +799,7 @@ impl Core {
     /// The own things holding something on `t` (spec/sync-set.md §2 Own things): `t` itself or
     /// the actor its secrets derive from, a role on either (by chains of grants: `roles_now`
     /// names every holder reaching it), or a sync-only cut of `t` taken under it. Whatever own
-    /// thing `keys_open`, `keyed_role_now` or `cut_under` find on `t` is one of them. Read per
+    /// thing `keys_open`, `keyed_role_now` or `cut_counts` find on `t` is one of them. Read per
     /// thing, never every own thing.
     pub(crate) fn own_on(&self, t: &Tid) -> BTreeSet<Tid> {
         let actor = self.secret_actor(t);
@@ -835,12 +835,6 @@ impl Core {
     /// what anyone may read is what `a`'s admins made public, nothing a unit's writers decide.
     pub(crate) fn public_reads(&self, a: &Tid) -> bool {
         self.roster_of(a).get(&Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
-    }
-
-    /// Whether the public holds sync or read on `a` by its own grant there, as `a`'s role commits
-    /// held here show it.
-    pub(crate) fn public_syncs(&self, a: &Tid) -> bool {
-        self.roster_of(a).get(&Tid::PUBLIC).is_some_and(|e| e.role >= Role::Sync)
     }
 
     /// Whether the node opens dependent thing `y` (spec/sync-set.md §2 local part): it holds a read
@@ -987,7 +981,7 @@ fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, ou
     let fired = !strong && core.followed_links.fired_on(&y, &x);
     // a sync-only cut of `y` under the unit's thing names `y` as independent (by its sync ID),
     // record or none (spec/permissions.md §4 Stub)
-    let cut = owners(core, c, &[y]).iter().any(|o| cut_under(core, c, o, &y));
+    let cut = owners(core, c, &[y]).iter().any(|o| cut_counts(core, c, o, &y));
     let Some(a) = (if independent || fired || cut { Some(y) } else { core.secret_actor(&y) }) else { return };
     // the unit's own thing, or the node's: no stub (read before the link keys, which the local
     // part's other owners are)
@@ -1005,7 +999,7 @@ fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, ou
     // dependent of an X they do not open names nothing the unit's readers know of X (spec/sync-ids.md
     // §2 What a sync holder learns), so it brings X's stub as a weak does
     let enters = strong && (independent || !opens.is_empty());
-    let carried = !opens.is_empty() || public_syncs(core, c, &a) || own.iter().any(|o| role_on(core, c, o, &a) >= Some(Role::Sync) || cut_under(core, c, o, &a));
+    let carried = !opens.is_empty() || own.iter().any(|o| unit_role(core, c, o, &a) >= Some(Role::Sync));
     // X's record naming an owner or a thing of the unit its mint admin: the record grant is X's
     // grant the unit's readers hold by that record, so they hold X's stub whatever became of it
     let record = !carried && own.iter().any(|o| record_admin(core, c, o, &a).is_some());
@@ -1015,12 +1009,10 @@ fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, ou
     for o in &own {
         let chain = if opens.contains(o) {
             chain_holders(core, c, o, &a, Role::Read)
-        } else if role_on(core, c, o, &a) >= Some(Role::Sync) || cut_under(core, c, o, &a) {
+        } else if unit_role(core, c, o, &a) >= Some(Role::Sync) {
             let mut hs = chain_holders(core, c, o, &a, Role::Sync);
             // a holder a cut names is independent by its role, as a cut names its own thing
-            if c != Ctx::Local || crate::sync::local_log::counts(core, &a) {
-                hs.extend(core.cut_named(o, &a).into_iter().filter(|h| h != o));
-            }
+            hs.extend(core.cut_named(o, &a).into_iter().filter(|h| h != o));
             hs
         } else {
             BTreeSet::new()
@@ -1116,8 +1108,23 @@ fn keys_open(core: &Core, c: Ctx, o: &Tid, x: &Tid) -> bool {
     a == *o || crate::sync::local_log::counts(core, &a) && (role_counted(core, o, &a, &counts) >= Some(Role::Read) || core.public_reads(&a))
 }
 
-/// Unit `c`'s owner `o`'s role on `a` (`Core::keyed_role_now`) as `c` judges it (`keys_open`).
-fn role_on(core: &Core, c: Ctx, o: &Tid, a: &Tid) -> Option<Role> {
+/// Unit `c`'s owner `o`'s role on thing `a` as `c` judges it (spec/sync-set.md §2 Stubs), what
+/// every site asking a unit's role asks: the greatest of `o`'s own over the grants `c` reads
+/// (`party_role`), the public's by its own grant on `a` (every party's, never through holders),
+/// and sync where a sync-only cut of `a` counts for `c` (`cut_counts`). The local part reads
+/// nothing of `a` its log does not count.
+pub(crate) fn unit_role(core: &Core, c: Ctx, o: &Tid, a: &Tid) -> Option<Role> {
+    if c == Ctx::Local && !crate::sync::local_log::counts(core, a) {
+        return None;
+    }
+    let public = core.roster_of(a).get(&Tid::PUBLIC).map(|e| e.role);
+    let cut = cut_counts(core, c, o, a).then_some(Role::Sync);
+    party_role(core, c, o, a).max(public).max(cut)
+}
+
+/// Unit `c`'s owner `o`'s own role on `a` (`Core::keyed_role_now`) as `c` judges it
+/// (`keys_open`): a hop of its chains, which the public's grant never is.
+fn party_role(core: &Core, c: Ctx, o: &Tid, a: &Tid) -> Option<Role> {
     if c != Ctx::Local {
         return core.keyed_role_now(o, a);
     }
@@ -1128,20 +1135,15 @@ fn role_on(core: &Core, c: Ctx, o: &Tid, a: &Tid) -> Option<Role> {
     role_counted(core, o, a, &counts)
 }
 
-/// Whether a sync-only cut of `y` taken under `o` counts for unit `c` (`Core::cut_under`): in the
-/// local part, of what its log counts, taken under `o` or under a holder `o` holds sync or above
-/// on as the local part judges it (the node's role is its own things' through the holders on the
-/// way, spec/sync-set.md §2 Own things: a node root's strong to a thing its account syncs).
-fn cut_under(core: &Core, c: Ctx, o: &Tid, y: &Tid) -> bool {
-    if c != Ctx::Local {
-        return core.cut_under(o, y);
+/// Whether a sync-only cut of `y` counts for unit `c`'s owner `o` (spec/sync-set.md §2 Stubs,
+/// spec/permissions.md §4 Stub): taken under `o`, or under a holder `o` holds sync or above on
+/// by its own role (`party_role`: the node's role is its own things' through the holders on the
+/// way, spec/sync-set.md §2 Own things), in the local part of what its log counts.
+fn cut_counts(core: &Core, c: Ctx, o: &Tid, y: &Tid) -> bool {
+    if c == Ctx::Local && !crate::sync::local_log::counts(core, y) {
+        return false;
     }
-    crate::sync::local_log::counts(core, y) && core.cut_holders(y).any(|h| h == *o || role_on(core, c, o, &h) >= Some(Role::Sync))
-}
-
-/// Whether the public syncs `y` by its grant (`Core::public_syncs`) as unit `c` reads it.
-fn public_syncs(core: &Core, c: Ctx, y: &Tid) -> bool {
-    core.public_syncs(y) && (c != Ctx::Local || crate::sync::local_log::counts(core, y))
+    core.cut_holders(y).any(|h| h == *o || h != *y && party_role(core, c, o, &h) >= Some(Role::Sync))
 }
 
 /// Whether a held strong reaches `y` where First entry carries it (spec/sync-set.md §2 Own
@@ -1171,15 +1173,13 @@ fn given_elsewhere_than(core: &Core, a: &Tid, c: Ctx) -> bool {
 
 /// Whether held vertex `v`'s unit carries `y`, a target of its thing's strongs (spec/sync-set.md
 /// §2 Stubs): `v` is in the read sync unit of a thing `u` other than `y`, or in the local part
-/// with `u` an own thing, whose keys open `y` (whole) or whose effective role on `y` is sync or
-/// above, the public's sync (by its grant, `public_syncs`) counting as every
-/// party's (its stub), as the role entries the node holds show it, or a sync-only cut of `y` taken
-/// under `u` says (spec/permissions.md §4 Stub). Local to the grant, so the tree
+/// with `u` an own thing, whose keys open `y` (whole) or whose role on `y` as the unit judges it
+/// is sync or above (`unit_role`: its stub). Local to the grant, so the tree
 /// founds it: an entry by `u`'s unit goes when `u`'s does, whatever `u` reaches back.
 /// Invariant: `y`'s own unit never carries it (`u != y`).
 fn grant_carries(core: &Core, v: Vx, y: &Tid) -> bool {
     let c = v.0;
-    owners(core, c, &[*y]).iter().any(|u| u != y && (keys_open(core, c, u, y) || role_on(core, c, u, y) >= Some(Role::Sync) || public_syncs(core, c, y) || cut_under(core, c, u, y)))
+    owners(core, c, &[*y]).iter().any(|u| u != y && (keys_open(core, c, u, y) || unit_role(core, c, u, y) >= Some(Role::Sync)))
 }
 
 /// Whether the node closure holds `t` within the local part or another thing's sync unit

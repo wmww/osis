@@ -123,7 +123,8 @@ pub(crate) fn drop_blob(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
     tx.core.ix.sync_cuts.remove(b);
     tx.core.ix.sync_cuts_under.remove(&c.under, b);
     tx.core.ix.sync_cuts_of.remove(&c.cut.thing, b);
-    let left = tx.core.ix.sync_cuts_of.get(&c.cut.thing).into_iter().flatten().any(|x| tx.core.ix.sync_cuts.get(x).is_some_and(|x| x.cut == c.cut)) || tx.core.ix.claim_syncs.get(&c.cut.thing).is_some_and(|x| x.iter().any(|(_, s)| *s == c.cut.sync_id));
+    // `sync_cut_ids` is per (thing, sync ID): another cut of that sync ID, under any holder, keeps it
+    let left = tx.core.ix.sync_cuts_of.get(&c.cut.thing).into_iter().flatten().any(|x| tx.core.ix.sync_cuts.get(x).is_some_and(|x| x.cut.sync_id == c.cut.sync_id)) || tx.core.ix.claim_syncs.get(&c.cut.thing).is_some_and(|x| x.iter().any(|(_, s)| *s == c.cut.sync_id));
     if !left {
         tx.core.ix.sync_cut_ids.remove(&c.cut.thing, &c.cut.sync_id);
         tx.core.ix.sync_cut_things.remove(&c.cut.sync_id, &c.cut.thing);
@@ -198,13 +199,9 @@ impl Core {
         Unread { secrets, candidates }
     }
 
-    /// Whether a sync-only cut of `x` was taken under `u` (spec/permissions.md §4 Stub: `u`'s unit
-    /// holds only sync on `x`, as a reader of `u` holding `x`'s role entries logged it).
-    pub(crate) fn cut_under(&self, u: &Tid, x: &Tid) -> bool {
-        self.cut_holders(x).any(|h| h == *u)
-    }
-
-    /// The holders a sync-only cut of `x` was taken under (`cut_under`), each once or more.
+    /// The holders a sync-only cut of `x` was taken under (spec/permissions.md §4 Stub: the unit of
+    /// each holds only sync on `x`, as a reader of it holding `x`'s role entries logged it), each
+    /// once or more.
     pub(crate) fn cut_holders(&self, x: &Tid) -> impl Iterator<Item = Tid> + '_ {
         let cuts = self.ix.sync_cuts_of.get(x).into_iter().flatten().filter_map(|b| self.ix.sync_cuts.get(b).map(|c| c.under));
         cuts.chain(self.ix.claim_syncs.get(x).into_iter().flatten().map(|(h, _)| *h))
