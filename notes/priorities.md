@@ -12,6 +12,7 @@
 ## First: an alpha candidate (Tess)
 Goal: a commit that, as far as known, behaves roughly correctly: no catastrophic known security issue, no completely broken functionality; performance problems are fine. Reach it in as few worker sessions as possible; once there, record its hash in notes/handoff.md as the point to back out to, then perf, review, API, wire and app work go in any order as Tess's time allows, and stabilizing after.
 Blocking, in order:
+0. Reachability (Tess: before the alpha): notes/reachability-design.md; cards go.
 1. Main red only with listed failures (the local-part log's landing and whatever else broke the sim and rotation tests).
 2. The full-size sync differential's classes: each fixed or judged a model question (issues/differential-full-size-classes.md).
 3. A dogfood smoke pass (notes/dogfood.md): chat between two accounts, pairing, removing a node, a link; fix what is broken.
