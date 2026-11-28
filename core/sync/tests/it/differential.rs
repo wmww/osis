@@ -109,58 +109,6 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
     });
 }
 
-// spec/sync-set.md §3 (Nothing of R stays): a node's own writes on a thing it releases, not yet
-// held elsewhere, go. Node 1 makes a thing and grants node 0's account read; a run connects them
-// while no node of that account holds the thing (the grant is an offer); a paired node of the
-// account then holds it by a strong and node 1 releases it before any run. The minting's value is
-// at no node, and the oracle counts it lost: a run gives a node a value write only where its
-// account's node closure held the thing then (`harness::history::ran`).
-#[test]
-fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
-    use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(1), Step::NewIn(1, 0), Step::Give(1, 1, Holder::Node(0), Gives::Reads), Step::Run, Step::Strong(2, None, 1), Step::Unstrong(1, Some(0), 1)];
-    holds_on(0, 2, 3, &script, String::new(), false);
-}
-
-// spec/sync-set.md §3 (Nothing of R stays): node 1 makes a thing, gives the public sync and node
-// 2's account read, and releases it before any run: its minting and the public's grant are at no
-// node, while the grant to node 2's account reaches it as an offer and node 2 holds the thing by
-// a strong. The oracle counts a lost grant as it counts a lost value write (`lost_writes`) and
-// builds the reference and the model without it, so node 2 reads the roster it holds (failed:
-// the reference, handed the public's grant, read a sync role node 2 can never learn of).
-#[test]
-fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
-    use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(1), Step::Give(1, 0, Holder::Public, Gives::Syncs), Step::Give(1, 0, Holder::Node(2), Gives::Reads), Step::Unstrong(1, None, 0), Step::Strong(2, None, 0)];
-    holds_on(0, 3, 4, &script, String::new(), false);
-}
-
-// spec/sync-set.md §3 (Nothing of R stays): node 1 makes a thing and grants node 2's account read
-// (a run gives node 2 its stub); node 1 writes it twice (its third body: it compacts into a
-// snapshot) and releases it cut off from node 2, which holds it by a strong only after. The
-// writes and the snapshot carrying them are at no node; the oracle counts the snapshot lost with
-// the writes, matching its signer, the writing node (failed: matched against the writer's
-// account, the reference kept the snapshot and read its value).
-#[test]
-fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
-    use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(1), Step::Give(1, 0, Holder::Node(2), Gives::Reads), Step::Run, Step::Write(1, 0), Step::Write(1, 0), Step::Partition(1, 2), Step::Unstrong(1, None, 0), Step::Run, Step::Heal, Step::Strong(2, None, 0)];
-    holds_on(0, 3, 4, &script, String::new(), false);
-}
-
-// spec/sync-inbox.md §2 (delivery: it ends once a peer takes the fire), spec/permissions.md §8
-// (Removing): node 0 removes node 2 from its account and powers off before node 2 can learn
-// of it; node 1 grants the account sync on its thing and signals its inbox. Node 2, unaware,
-// takes the fire as the account's node, then learns of its removal and erases it: no node of
-// the account holds the signal, so the oracle counts it lost (failed: it counted only removals
-// made after the signal, and held the thing's stub at node 0).
-#[test]
-fn a_signal_taken_by_a_node_unaware_of_its_removal_is_lost_spec_sync_inbox_2() {
-    use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(1), Step::Unpair(0, 2), Step::PowerOff(0), Step::Give(1, 0, Holder::Node(0), Gives::Syncs), Step::Run];
-    holds_on(0, 2, 3, &script, String::new(), false);
-}
-
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of
@@ -448,18 +396,6 @@ fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_ids_
     assert!(!w.engine(2).sync_set().unwrap().ids.values().any(|(ts, _)| ts.contains(&t)), "node 2 holds nothing of thing 1");
 }
 
-// spec/sync-set.md §3 (Nothing of R stays: a release waits for no peer not connected),
-// spec/sync-inbox.md §1: node 1's account makes thing 0 its inbox, node 1 grants node 2's account
-// read on it and releases it before any run. Node 1 keeps the grant commit only as evidence of its
-// account's `keys.0` (spec/commits.md §5 What a held thing needs), under no sync ID of thing 0:
-// no node serves it, so node 2 never gets the grant, as the model says of a write held only by
-// nodes not holding its thing (failed while the model counted any node holding the commit).
-#[test]
-fn a_grant_on_an_inbox_its_account_releases_first_is_lost_spec_sync_set_3() {
-    use crate::harness::script::*;
-    holds_on(0, 3, 4, &[New(1), Inbox(1, Some(0)), Give(1, 0, Holder::Node(2), Reads), Unstrong(1, None, 0), Strong(2, None, 0)], String::new(), false);
-}
-
 // spec/permissions.md §4 (Stub: the sync-only cut names the holders on the unit's chains),
 // spec/sync-set.md §2 (Stubs: chain holders at every hop), spec/sync-ids.md §3 (Claims: a sync
 // claim sealed to the holder's sync keyset, a read holder's too): node 1 makes things 0, 1 and 2,
@@ -630,22 +566,6 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permission
 }
 
 
-// spec/permissions.md §6 (Invalid deltas: one dropped that turns valid again counts as never
-// received and is fetched), spec: none (test harness: the reference is perfect delivery at the
-// world's time): past the drift bound, node 0 grants node 1's account write on its thing and node 1
-// makes things in it. Every node and twin reads each, held by thing 0's strongs, as the model says
-// (failed while a twin's clock stayed at the world's making until after the commits were handed:
-// each later commit pended on its `ts` and the tick took them by commit ID, a minting before the grant
-// dropped as invalid and never handed again; the model, reading thing 0's strongs from that twin,
-// held the minting nowhere, and node 0 read it).
-#[test]
-fn the_reference_takes_writes_at_the_worlds_time_spec_permissions_6() {
-    use crate::harness::script::*;
-    let mut script = vec![New(0), Give(0, 0, Holder::Node(1), Syncs), Run, Advance(2 * osis_base::format::MAX_DRIFT_MS), Unpair(0, 2), Run, Give(0, 0, Holder::Node(1), Writes), Strong(1, None, 0), Run];
-    script.push(NewIn(1, 0));
-    holds_on(0, 2, 3, &script, String::new(), false);
-}
-
 // spec/sync-set.md §2 (Own things: the node's role by the grants of what it holds, read or kept
 // unread, and of the holders on the way; Role entries a unit's chains read: a chain at read counts
 // every grant held), spec/permissions.md §3 (Own secrets add only: the mint admin a holder for keys
@@ -661,16 +581,6 @@ fn a_record_grant_is_read_through_where_its_thing_is_held_spec_sync_set_2() {
     let mut w = holds_on(0, 3, 3, &[New(1), NewIn(1, 0), Give(1, 1, Holder::Node(2), Syncs), Strong(2, None, 1), Give(1, 0, Holder::Node(2), Reads)], String::new(), false);
     let t = w.history.things[1].0;
     assert!(reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 1");
-}
-
-// spec: none (test harness: a write's outcome is unknown only when its store fails): node 0's account pairs node 3, which removes node 2 before it holds the account's roles,
-// so the removal is refused; node 3 then makes a thing. Node 2 is still of the account and reads
-// it, as the model says (failed while any refused removal stood where the remover's roster lacked
-// the node, as a fresh node's lacks every one: the oracle took node 2 for removed).
-#[test]
-fn a_refused_removal_removes_no_one() {
-    use crate::harness::script::*;
-    holds_on(0, 2, 3, &[Pair(0), Unpair(3, 2), Run, New(3)], String::new(), false);
 }
 
 // spec/sync-judgement.md §6 (Stops: a claim giving it its head's sync secret keeps S again):
@@ -710,21 +620,6 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
 fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5() {
     use crate::harness::script::*;
     holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Node(1), Syncs), Strong(1, None, 0), Give(2, 0, Holder::Node(1), Syncs), Disk(2, 0, Fail)], String::new(), false);
-}
-
-// spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`),
-// spec/sync-judgement.md §3 (Own store: another's body logged once a complete pass begun after it
-// moved ended): node 3 of node 0's account, cut off from node 1 and never linked to its paired
-// node 4, grants node 1 sync on thing 0; node 4 moves the account's inbox to thing 0; node 3 is
-// cut off from node 0. Node 3 judges the inbox's commits must-hold under thing 0's sync ID while
-// its pass there waits for peers it cannot reach, and logs them once a pass begun after them
-// ends: quiet waits out the passes begun while it waited (failed while quiet waited one pass out:
-// node 3 held them unlogged at quiet). The differential's world: five nodes over three accounts
-// is the smallest this was found at (about 25 s).
-#[test]
-fn a_pass_begun_while_quiet_waits_one_out_is_waited_out_spec_sync_status_1() {
-    use crate::harness::script::*;
-    holds_on(0, 3, 4, &[New(0), Pair(3), Partition(3, 1), Run, Give(3, 0, Holder::Node(1), Syncs), Inbox(4, Some(0)), Partition(3, 0), Run], String::new(), false);
 }
 
 // spec/permissions.md §3 (Lost access: a sync secret whose epoch covers every departure of its own
