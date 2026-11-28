@@ -659,18 +659,23 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.certificate_records(s)?)
     }
     fn cert_blobs_missing(&mut self, s: &SyncId) -> Result<CertBlobsMissing> {
-        let carried = (*self.cx.engine.certificate_records(s)?).clone();
+        // per rank, the records S carries there (spec/crypto.md §5 Who wraps under what): a
+        // record blob counts for the rank its wrap is under, and for nothing where S's records
+        // have no such rank
+        let ranks = self.cx.engine.record_ranks(s)?;
         let mut out = CertBlobsMissing::default();
-        // every certificate blob noted counts, whoever sealed it, by what it carries
-        // of S's; one loses to another carrying all it carries of S's, and more, or the same
-        // with fewer others, or the same under a lower ID (spec/permissions.md §4 Logging
-        // certificates)
         let rows = self.cx.engine.cert_blobs(s);
-        let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(&carried).copied().collect())).collect();
         let none = BTreeSet::new();
+        let carried_at = |b: &BlobId| rows.get(b).and_then(|c| c.under.as_ref()).and_then(|e| ranks.get(e)).unwrap_or(&none);
+        // every certificate blob noted counts, whoever sealed it, by what it carries of S's at
+        // its rank; one loses to another of its rank carrying all it carries of S's, and more, or
+        // the same with fewer others, or the same under a lower ID (spec/permissions.md §4
+        // Logging certificates)
+        let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
         let at = |b: &BlobId| of.get(b).unwrap_or(&none);
         let all = |b: &BlobId| rows.get(b).map_or(0, |c| c.tids.len());
-        let beats = |o: &BlobId, b: &BlobId| o != b && at(o).is_superset(at(b)) && (at(o).len(), std::cmp::Reverse(all(o)), std::cmp::Reverse(*o)) > (at(b).len(), std::cmp::Reverse(all(b)), std::cmp::Reverse(*b));
+        let rank = |b: &BlobId| rows.get(b).and_then(|c| c.under);
+        let beats = |o: &BlobId, b: &BlobId| o != b && rank(o) == rank(b) && at(o).is_superset(at(b)) && (at(o).len(), std::cmp::Reverse(all(o)), std::cmp::Reverse(*o)) > (at(b).len(), std::cmp::Reverse(all(b)), std::cmp::Reverse(*b));
         // counted: held in the own store or shown at a source; noted and neither, its row goes
         let mut held: BTreeMap<BlobId, Entry> = BTreeMap::new();
         let mut counted = BTreeSet::new();
@@ -688,13 +693,15 @@ impl Ground for Live<'_, '_> {
         // where shown, and a held blob leaves only for a held one beating it, so a source showing
         // a winner it never serves leaves the own store no poorer (spec/permissions.md §4)
         let wins = |b: &BlobId, mut among: &mut dyn Iterator<Item = &BlobId>| !at(b).is_empty() && !Iterator::any(&mut among, |o| beats(o, b));
-        let mut whole = false;
+        let mut whole = BTreeSet::new();
         for (b, e) in &held {
             if !wins(b, &mut held.keys()) {
                 out.unneeded.insert(*b);
                 continue;
             }
-            whole |= rows.get(b).is_some_and(|c| c.tids == carried);
+            if let Some(r) = rank(b).filter(|r| rows.get(b).is_some_and(|c| Some(&c.tids) == ranks.get(r))) {
+                whole.insert(r);
+            }
             if !self.under_head(s, e)? {
                 out.stale.insert(*b);
             }
@@ -704,8 +711,8 @@ impl Ground for Live<'_, '_> {
         }
         // nothing can be sealed under S yet (a rotation owed before encrypting): what is missing
         // is told once it can, so the effect acts then
-        if !whole && self.cx.engine.cert_wrap(s)? {
-            out.missing = carried;
+        if ranks.keys().any(|r| !whole.contains(r)) && self.cx.engine.cert_wrap(s)? {
+            out.missing = ranks.iter().filter(|(r, _)| !whole.contains(*r)).map(|(_, x)| x.clone()).collect();
         }
         // at a store, each blob shown there losing to another shown there, once this node's
         // view is S's sources' (spec/sync-ids.md §6 Delete); the sources read only where a blob

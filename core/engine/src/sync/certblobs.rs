@@ -7,6 +7,7 @@
 //! a restart, whoever logged it (spec/permissions.md §4: a record blob logged by any node counts).
 
 use super::Wrap;
+use crate::sync_ids::Cert;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, Unrecorded};
@@ -25,6 +26,9 @@ pub(crate) const CERT_BLOBS: &[u8] = b"cb/";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertBlob {
     pub tids: BTreeSet<Tid>,
+    /// The epoch its wrap is under (sealed here: its rank; opened: the one a held secret opened
+    /// it by), whose rank's records it counts for (spec/permissions.md §4 Logging certificates).
+    pub under: Option<osis_crypto::Epoch>,
     pub(crate) prefix: osis_blob::Prefix,
     pub(crate) blind: [u8; 16],
 }
@@ -36,25 +40,36 @@ impl CertBlob {
     pub(crate) fn of(bytes: &[u8], key: &osis_crypto::Secret32, tids: BTreeSet<Tid>) -> Option<CertBlob> {
         let prefix = osis_blob::Prefix::parse(bytes).ok()?;
         let shape = matches!(prefix.groups(), [g] if g.len() == 1 && prefix.key_at(0, DELETE_WRITER).is_some());
-        (shape && prefix.expiry().is_none() && prefix.class() == osis_blob::Class::Durable).then(|| CertBlob { tids, prefix, blind: osis_crypto::link_blind(key.expose()) })
+        (shape && prefix.expiry().is_none() && prefix.class() == osis_blob::Class::Durable).then(|| CertBlob { tids, under: None, prefix, blind: osis_crypto::link_blind(key.expose()) })
     }
 }
 
-/// Row bytes: the blind; the prefix's length (a byte) and bytes; tids (15 bytes each).
+/// Row bytes: the blind; the prefix's length (a byte) and bytes; the wrap's epoch (a byte, 1 if
+/// known, then n as le64 and the nonce; zeros if not); tids (15 bytes each).
 fn encode(c: &CertBlob) -> Vec<u8> {
     let prefix = c.prefix.to_bytes();
     // one group of one commitment: far below 256 bytes
     let len = u8::try_from(prefix.len()).unwrap_or(u8::MAX);
-    [c.blind.to_vec(), vec![len], prefix, c.tids.iter().flat_map(|t| *t.as_bytes()).collect()].concat()
+    let under = match &c.under {
+        Some(e) => [vec![1], e.n().to_le_bytes().to_vec(), e.nonce().to_vec()].concat(),
+        None => vec![0; 41],
+    };
+    [c.blind.to_vec(), vec![len], prefix, under, c.tids.iter().flat_map(|t| *t.as_bytes()).collect()].concat()
 }
 
 fn decode(v: &[u8]) -> Option<CertBlob> {
     let (blind, rest) = v.split_at_checked(16)?;
     let (len, rest) = rest.split_first()?;
-    let (prefix, tids) = rest.split_at_checked(usize::from(*len))?;
+    let (prefix, rest) = rest.split_at_checked(usize::from(*len))?;
     let prefix = osis_blob::Prefix::parse(prefix).ok()?;
+    let (under, tids) = rest.split_at_checked(41)?;
+    let under = match under.split_first()? {
+        (0, _) => None,
+        (1, e) => Some(osis_crypto::Epoch::new(u64::from_le_bytes(e.get(..8)?.try_into().ok()?), e.get(8..)?.try_into().ok()?).ok()?),
+        _ => return None,
+    };
     let tids = tids.len().is_multiple_of(15).then(|| tids.chunks(15).filter_map(|x| x.try_into().ok().map(Tid::from_bytes)).collect::<BTreeSet<Tid>>())?;
-    Some(CertBlob { tids, prefix, blind: blind.try_into().ok()? })
+    Some(CertBlob { tids, under, prefix, blind: blind.try_into().ok()? })
 }
 
 /// The certificate blobs noted here under one sync ID.
@@ -156,7 +171,7 @@ pub(crate) fn seal_cert_blob(w: &osis_crypto::Secret32, dk: &osis_crypto::Verify
     let (key, blob) = osis_blob::frame_under(key, &prefix, plain)?;
     let id = osis_blob::blob_id(&blob);
     let wrap = osis_crypto::wrap(w, &id, &key, 0)?;
-    Ok((id, blob, wrap, CertBlob { tids, prefix, blind }))
+    Ok((id, blob, wrap, CertBlob { tids, under: None, prefix, blind }))
 }
 
 /// The keys followed, taken out of `CertRecords` while they settle (their function reads the
@@ -229,6 +244,25 @@ impl Engine {
             out.extend(self.core.cert_records.rows.get(&t).into_iter().flat_map(|x| x.iter().copied()));
         }
         Ok(Arc::new(out))
+    }
+
+    /// The records `s` carries as certificates (`certificate_records`) by rank (spec/crypto.md §5
+    /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
+    /// rank), each ranked at the read thing whose certificates carry it (else the first): one no
+    /// commit giving read epochs needs at that thing's newest current read epoch held, a record
+    /// of no rank here (no such epoch held) in none.
+    pub fn record_ranks(&mut self, s: &SyncId) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
+        let carried = self.certificate_records(s)?;
+        let things = self.read_things_of(s)?;
+        let mut out: BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>> = BTreeMap::new();
+        for x in carried.iter() {
+            let t = things.iter().find(|t| self.core.cert_records.rows.get(*t).is_some_and(|row| row.contains(x))).or(things.first()).copied();
+            let Some(t) = t else { continue };
+            let Some(plain) = self.epochs(&t).and_then(|e| osis_keys::wrap_epoch(&e.read)) else { continue };
+            let rank = self.cert_rank(&t, Cert::Records(&BTreeSet::from([*x])), plain)?;
+            out.entry(rank).or_default().insert(*x);
+        }
+        Ok(out)
     }
 
     /// The read things naming record `x` (`Certified::namers`) whose sync IDs carry it as a
@@ -362,7 +396,7 @@ impl Engine {
     /// wrap under; none while, say, a rotation is owed before encrypting).
     pub fn cert_wrap(&mut self, s: &SyncId) -> Result<bool> {
         for t in self.read_things_of(s)? {
-            if self.cert_wrap_secret(&t, None)?.is_some() {
+            if self.cert_wraps(&t, None)? {
                 return Ok(true);
             }
         }
@@ -394,10 +428,11 @@ impl Engine {
             return Ok(None);
         }
         let plain = osis_commit::record_blob::encode_record_blob(&recs);
-        let Some(w) = self.cert_wrap_secret(&t, None)? else { return Ok(None) };
+        let Some((under, w)) = self.cert_wrap_under(&t, None, Cert::Records(records))? else { return Ok(None) };
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let tids: BTreeSet<Tid> = recs.iter().map(CreationRecord::tid).collect();
-        let (id, blob, wrap, c) = seal_cert_blob(&w, &dk, &plain, tids, rng)?;
+        let (id, blob, wrap, mut c) = seal_cert_blob(&w, &dk, &plain, tids, rng)?;
+        c.under = Some(under);
         let s = *s;
         self.run(|tx| note(tx, &s, &id, c))?;
         Ok(Some((id, blob, wrap)))

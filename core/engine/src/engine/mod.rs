@@ -904,6 +904,9 @@ pub struct Core {
     /// `Engine::holders_named` per commit (`memo`): an admin's pass reads it for every inbox
     /// copy, and it decodes role parts.
     pub(crate) holders_named: memo::Memo<CommitId, Arc<BTreeMap<usize, BTreeSet<Tid>>>>,
+    /// `Engine::cert_ranks` per read thing (`memo`): what a certificate blob is wrapped under
+    /// walks every commit giving read epochs' evidence.
+    pub(crate) cert_ranks: memo::Memo<Tid, Arc<crate::sync_ids::CertRanks>>,
     /// What a record's going brings per record (`Engine::record_certificates`): every
     /// certificate's records closure merges these, so a change derives the records it moved.
     pub(crate) record_certs: memo::Memo<Tid, Arc<crate::sync_ids::Certs>>,
@@ -1889,6 +1892,7 @@ impl Core {
             // built again from the journaled `ix.paths_unknown` (`apply::paths::Wait`)
             paths_wait: _,
             holders_named: _,
+            cert_ranks: _,
             record_certs: _,
             // followed (`Effects`): what a rollback restores moves its reads, so the next follow
             // indexes again
@@ -2156,6 +2160,7 @@ impl Core {
             own_roles: memo::Cutoff::new("own roles"),
             paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
+            cert_ranks: memo::Memo::new("certificate ranks: read"),
             record_certs: memo::Memo::new("certificates: a record's"),
             certified: Default::default(),
             evidence: Default::default(),

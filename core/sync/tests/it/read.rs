@@ -421,7 +421,7 @@ impl Ground for Fake {
     fn log_cert_blob(&mut self, s: &SyncId, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
         self.record_logs.push((*s, tids.clone()));
         let mut x = self.records.get(s).cloned().unwrap_or_default();
-        x.missing.retain(|t| !tids.contains(t));
+        x.missing.retain(|m| m != tids);
         self.records.insert(*s, x);
         Ok(())
     }
@@ -1854,7 +1854,7 @@ fn what_s_carries_is_logged_once_s_comes_to_be_read_spec_sync_judgement_3() {
     let mut w = W::new();
     let r1 = osis_base::Tid::from_bytes([1; 15]);
     w.g.set_reads(S, false);
-    w.g.records.insert(S, CertBlobsMissing { missing: [r1].into(), ..Default::default() });
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
     w.hold(cid(1), &[S], uncovered());
     assert_eq!(w.logs(S, cid(1)), 0);
     assert!(w.g.record_logs.is_empty());
@@ -1874,7 +1874,7 @@ fn missing_records_are_logged_once_a_reader_can_pull() {
     let mut w = W::new();
     let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
     w.g.unpullable.insert(S, ());
-    w.g.records.insert(S, CertBlobsMissing { missing: [r1].into(), ..Default::default() });
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
     w.hold(cid(1), &[S], uncovered());
     assert!(w.g.record_logs.is_empty(), "no reader can pull S yet");
     w.g.unpullable.remove(&S);
@@ -1882,7 +1882,7 @@ fn missing_records_are_logged_once_a_reader_can_pull() {
     assert_eq!(w.g.record_logs, vec![(S, [r1].into())]);
     w.settle();
     assert_eq!(w.g.record_logs.len(), 1, "once");
-    w.g.records.insert(S, CertBlobsMissing { missing: [r2].into(), gone: [BlobId([9; 32])].into(), ..Default::default() });
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r2].into()], gone: [BlobId([9; 32])].into(), ..Default::default() });
     w.settle();
     assert_eq!(w.g.record_logs, vec![(S, [r1].into()), (S, [r2].into())]);
     assert_eq!(w.g.records_forgotten, vec![(S, BlobId([9; 32]))]);
@@ -2612,12 +2612,12 @@ fn a_record_blob_waits_a_pass_after_the_records_last_moved_spec_sync_judgement_3
     w.g.done.insert(S, 0);
     w.g.place = 5;
     w.g.carried.insert(S, Arc::new([r1].into()));
-    w.g.records.insert(S, CertBlobsMissing { missing: [r1].into(), ..Default::default() });
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1].into()], ..Default::default() });
     w.hold(cid(1), &[S], uncovered());
     assert!(w.g.record_logs.is_empty(), "held back until a pass begun after place 5");
     w.g.place = 7;
     w.g.carried.insert(S, Arc::new([r1, r2].into()));
-    w.g.records.insert(S, CertBlobsMissing { missing: [r1, r2].into(), ..Default::default() });
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1, r2].into()], ..Default::default() });
     w.settle();
     w.pass(6);
     assert!(w.g.record_logs.is_empty(), "a pass begun before the records moved ends no wait");

@@ -337,7 +337,7 @@ impl Engine {
     fn derived_through(&self, t: &Tid, chain: &[Tid], last: &mut Option<(Vec<Tid>, Vec<Arc<ActorEpochs>>)>) -> Vec<Secret32> {
         let mut out: Vec<Secret32> = Vec::new();
         for e in self.chain_epochs(chain, last) {
-            for s in ActorEpochs::derived(&e, t).read.opening_newest_first() {
+            for (_, s) in ActorEpochs::derived(&e, t).read.opening_newest_first() {
                 if !out.iter().any(|x| x.expose() == s.expose()) {
                     out.push(s);
                 }
@@ -753,17 +753,76 @@ impl Engine {
     }
 
     /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
-    /// sync-only cut; `c` its commit and parts, if any) is wrapped under at a sync ID of `g`
-    /// (spec/crypto.md §5 Who wraps under what): it carries no content of `g`'s things, so it goes
-    /// as a commit giving the newest read epoch does, under the roles secret of the newest epoch
-    /// that one supersedes, else under its own. A holder that rotation removed opens it, so it
-    /// judges its removal by what it is served; a holder of a floor holds every earlier roles
-    /// secret. `None` where `wrap_secret` would wrap nothing.
-    pub fn cert_wrap_secret(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>) -> Result<Option<Secret32>> {
-        let Some((ep, _)) = self.wrap_under(g, c)? else { return Ok(None) };
+    /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a sync ID of
+    /// `g` (spec/crypto.md §5 Who wraps under what): the roles secret of its rank, the least epoch
+    /// a held commit giving read epochs whose evidence holds it is wrapped under (`cert_ranks`),
+    /// else of the newest current read epoch. So a holder any such commit removed opens all the
+    /// evidence judging it needs, whatever rotated since; a holder of a floor holds every earlier
+    /// roles secret. `None` where `wrap_secret` would wrap nothing.
+    pub fn cert_wrap_secret(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>, cert: Cert<'_>) -> Result<Option<Secret32>> {
+        Ok(self.cert_wrap_under(g, c, cert)?.map(|(_, s)| s))
+    }
+
+    /// Whether a certificate blob of `c` (its parts, if any) can be wrapped at a sync ID of `g`
+    /// (`cert_wrap_secret` gives one): where the plain rule lets the node wrap, its rank's roles
+    /// secret is held (a commit giving read epochs is wrapped under one whose roles secret it
+    /// holds; the newest current epoch's secret is held). Read without the ranks, so what judges
+    /// a body loggable moves with no other commit's evidence.
+    pub fn cert_wraps(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>) -> Result<bool> {
+        Ok(self.wrap_under(g, c)?.is_some())
+    }
+
+    /// `cert_wrap_secret` with the rank it wraps under.
+    pub(crate) fn cert_wrap_under(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>, cert: Cert<'_>) -> Result<Option<(Epoch, Secret32)>> {
+        let Some((plain, _)) = self.wrap_under(g, c)? else { return Ok(None) };
         let Some(e) = self.epochs(g) else { return Ok(None) };
-        let under = e.read.wrapped_under([&ep], |s| e.read.checked_roles(s).is_some()).unwrap_or(ep);
-        Ok(e.read.checked_roles(&under))
+        let under = self.cert_rank(g, cert, plain)?;
+        Ok(e.read.checked_roles(&under).map(|s| (under, s)))
+    }
+
+    /// The rank of certificate `cert` at a sync ID of `g` (`cert_wrap_secret`), `plain` that of
+    /// one no commit giving read epochs needs: of a record blob's records, the least.
+    pub(crate) fn cert_rank(&mut self, g: &Tid, cert: Cert<'_>, plain: Epoch) -> Result<Epoch> {
+        let ranks = self.cert_ranks(g)?;
+        let least = |a: Epoch, b: Option<&Epoch>| b.copied().filter(|b| rank_order(b) < rank_order(&a)).unwrap_or(a);
+        Ok(match cert {
+            Cert::Copy(c) => least(plain, ranks.commits.get(c)),
+            Cert::Records(rs) => rs.iter().fold(plain, |a, r| least(a, ranks.records.get(r))),
+            Cert::SyncCut => plain,
+        })
+    }
+
+    /// Per certificate of `g`'s sync IDs that the evidence of a held commit giving read epochs of
+    /// `g`'s secret actor holds (spec/permissions.md §4 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its rank
+    /// (spec/crypto.md §5 Who wraps under what). Kept while nothing it read moved (`memo`): each
+    /// such commit's evidence is walked once per change, never per blob sealed.
+    pub(crate) fn cert_ranks(&mut self, g: &Tid) -> Result<Arc<CertRanks>> {
+        Memo::get_in(self, |e| &e.core.cert_ranks, g, |e| e.cert_ranks_read(g).map(Arc::new))
+    }
+
+    fn cert_ranks_read(&mut self, g: &Tid) -> Result<CertRanks> {
+        let mut out = CertRanks::default();
+        let Some(a) = self.core.secret_actor(g) else { return Ok(out) };
+        let mut givers = BTreeSet::new();
+        for ak in ["secrets.0", "keys.0"] {
+            let Ok(ak) = osis_base::Ak::new(ak) else { continue };
+            givers.extend(self.core.ix.by_aspect.get(&(a, ak)).into_iter().flatten().map(|(_, c)| *c));
+        }
+        for c in givers {
+            // its parts on the actor held here, as its blob carries them
+            let Some(m) = self.core.ix.commits.get(&c) else { continue };
+            let parts: crate::sync_ids::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();
+            let listed: Vec<usize> = parts.iter().copied().collect();
+            let GivingWrap::Under(ep, _) = self.giving_wrap_epoch(g, &c, &listed)? else { continue };
+            let ev = self.evidence_of(&c, &parts)?;
+            for k in ev.commits.keys().chain(&ev.headers).chain(ev.mintings.keys()) {
+                lower(&mut out.commits, *k, ep);
+            }
+            for r in &ev.records {
+                lower(&mut out.records, *r, ep);
+            }
+        }
+        Ok(out)
     }
 
     /// Whether these deltas of `c` hold a role part (`osis_schema::core_types::under_roles`) of the actor `g`'s
@@ -871,17 +930,28 @@ impl Engine {
     /// Each epoch's roles secret follows its secret (spec/crypto.md §4, Roles secrets), and one
     /// held without its secret stands alone.
     pub fn read_secrets(&self, g: &Tid) -> Vec<Secret32> {
-        let mut v: Vec<Secret32> = self.epochs(g).map(|e| e.read.opening_newest_first()).unwrap_or_default();
+        self.read_secrets_by_epoch(g).into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// `read_secrets`, each with its epoch.
+    pub(crate) fn read_secrets_by_epoch(&self, g: &Tid) -> Vec<(Epoch, Secret32)> {
+        let mut v: Vec<(Epoch, Secret32)> = self.epochs(g).map(|e| e.read.opening_newest_first()).unwrap_or_default();
         // the mint admin's epochs
         let firsts: Vec<Arc<osis_keys::ActorEpochs>> = self.core.created(g).and_then(osis_base::CreationRecord::mint_admin).and_then(|up| self.epochs(&up)).into_iter().collect();
         for oe in firsts {
-            for s in osis_keys::ActorEpochs::derived(&oe, g).read.opening_newest_first() {
-                if !v.iter().any(|x| x.expose() == s.expose()) {
-                    v.push(s);
+            for (e, s) in osis_keys::ActorEpochs::derived(&oe, g).read.opening_newest_first() {
+                if !v.iter().any(|x| x.1.expose() == s.expose()) {
+                    v.push((e, s));
                 }
             }
         }
         v
+    }
+
+    /// The epoch of `g` whose secret or roles secret opens wrap `wrap` of blob `b`, if one held does
+    /// (`read_secrets_by_epoch`): what a certificate blob's rank is read by (spec/crypto.md §5).
+    pub(crate) fn wrap_opened_under(&self, g: &Tid, b: &BlobId, wrap: &[u8]) -> Option<Epoch> {
+        self.read_secrets_by_epoch(g).into_iter().find(|(_, s)| osis_crypto::unwrap(s, b, wrap).is_ok()).map(|(e, _)| e)
     }
 
     /// Whether these deltas of `c` hold the `secrets.0` or `keys.0` of the actor `g`'s secrets derive
@@ -1033,6 +1103,38 @@ impl WrapKey {
     /// The key for role parts (`roles`), else for the rest.
     fn of(self, roles: bool) -> Option<Secret32> {
         if roles { Some(self.roles) } else { self.secret }
+    }
+}
+
+/// What a certificate blob carries, as its rank reads it (`Engine::cert_rank`).
+#[derive(Clone, Copy, Debug)]
+pub enum Cert<'a> {
+    /// A certificate or header-only copy of the commit.
+    Copy(&'a CommitId),
+    /// A record blob of these records.
+    Records(&'a BTreeSet<Tid>),
+    /// A sync-only cut: in no commit's evidence.
+    SyncCut,
+}
+
+/// The ranks of the certificates of a thing's sync IDs that the evidence of a commit giving read
+/// epochs holds (`Engine::cert_ranks`), by commit and by record.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CertRanks {
+    pub commits: BTreeMap<CommitId, Epoch>,
+    pub records: BTreeMap<Tid, Epoch>,
+}
+
+/// The order ranks are least by (spec/crypto.md §5): n, ties by lowest nonce.
+pub(crate) fn rank_order(e: &Epoch) -> (u64, [u8; 32]) {
+    (e.n(), *e.nonce())
+}
+
+/// `m`'s rank at `k` lowered to `ep` where it is less (`rank_order`).
+fn lower<K: Ord>(m: &mut BTreeMap<K, Epoch>, k: K, ep: Epoch) {
+    let at = m.entry(k).or_insert(ep);
+    if rank_order(&ep) < rank_order(at) {
+        *at = ep;
     }
 }
 

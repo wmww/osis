@@ -266,9 +266,9 @@ pub trait Ground {
         let _ = s;
         Ok(Arc::default())
     }
-    /// What S carries as certificates that no certificate blob in the own store carries,
-    /// whoever logged it (spec/permissions.md §4 Logging certificates: the records missing), and
-    /// what becomes of each such blob the engine noted under S.
+    /// What S carries as certificates that no certificate blob of its rank in the own store
+    /// carries, whoever logged it (spec/permissions.md §4 Logging certificates: the records
+    /// missing, by rank), and what becomes of each such blob the engine noted under S.
     fn cert_blobs_missing(&mut self, s: &SyncId) -> Result<CertBlobsMissing> {
         let _ = s;
         Ok(CertBlobsMissing::default())
@@ -476,9 +476,9 @@ pub struct SyncCutsDue {
 /// `Ground::cert_blobs_missing`, of one kind under one S.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CertBlobsMissing {
-    /// Records, or things whose lists of the rotation, S carries, when no certificate blob of
-    /// the kind in the own store carries all of them: one blob of all of them is logged.
-    pub missing: BTreeSet<osis_base::Tid>,
+    /// The records of each rank S carries that no record blob of that rank in the own store
+    /// carries all of: one blob of each set is logged.
+    pub missing: Vec<BTreeSet<osis_base::Tid>>,
     /// Certificate blobs of the kind noted under S that neither the own store holds nor any
     /// source's stream shows: their rows go.
     pub gone: BTreeSet<osis_base::BlobId>,

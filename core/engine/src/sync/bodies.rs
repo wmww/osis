@@ -7,6 +7,7 @@
 
 use super::{BlobOf, BodyFacts, BodyId, BodyMeta, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
 use crate::engine::{DropFor, Engine, Tx};
+use crate::sync_ids::Cert;
 use crate::error::{Error, Result};
 use osis_base::{BlobId, CommitId, Role, SyncId, Tid, Time};
 use osis_crypto::NodeRng;
@@ -918,8 +919,9 @@ impl Engine {
     /// fresh encryption (`seal_body`): a copy or certificate of parts all held, or each
     /// part of the body (held as its body, or opened in a held genuine blob) sealed here
     /// (`section_secret`) or carried by a held genuine section none of whose parts strips; in
-    /// each case wrapped for `s` as `wrap_secret` says for the parts the blob carries. Only the
-    /// blobs of `held` (bytes in the sync store) count as passed on or carried.
+    /// each case where a wrap for `s` can be made for the parts the blob carries (`wrap_secret`; a
+    /// certificate's, `cert_wraps`). Only the blobs of `held` (bytes in the sync store) count as
+    /// passed on or carried.
     pub fn may_log(&mut self, s: &SyncId, id: &BodyId, held_blobs: &[BlobId]) -> Result<bool> {
         let c = &id.commit;
         let Some(t) = self.body_thing(s, id)? else { return Ok(false) };
@@ -964,10 +966,10 @@ impl Engine {
             let fits = (meta.certificate && row.copy && row.parts == meta.parts) || (!row.copy && !meta.copy);
             let parts: Vec<usize> = row.parts.iter().copied().collect();
             let wraps = match meta.certificate {
-                true => self.cert_wrap_secret(&t, Some((c, &parts)))?,
-                false => self.wrap_secret(&t, Some((c, &parts)))?,
+                true => self.cert_wraps(&t, Some((c, &parts)))?,
+                false => self.wrap_secret(&t, Some((c, &parts)))?.is_some(),
             };
-            if fits && wraps.is_some() {
+            if fits && wraps {
                 return Ok(true);
             }
         }
@@ -1007,10 +1009,9 @@ impl Engine {
             return Ok(false);
         }
         Ok(match meta.certificate {
-            true => self.cert_wrap_secret(&t, Some((c, &sealed)))?,
-            false => self.wrap_secret(&t, Some((c, &sealed)))?,
-        }
-        .is_some())
+            true => self.cert_wraps(&t, Some((c, &sealed)))?,
+            false => self.wrap_secret(&t, Some((c, &sealed)))?.is_some(),
+        })
     }
 
     /// Body `b`'s plaintext with the parts of `want` that a held genuine blob of its commit
@@ -1104,7 +1105,7 @@ impl Engine {
         if parts.iter().any(|p| !sealed.parts.contains(p)) {
             return Ok(None);
         }
-        let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)))? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)), Cert::Copy(c))? else { return Ok(None) };
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, meta.order)?;
         let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), seal: sealed.seal.clone() };
         let bid = sealed.id;
@@ -1137,7 +1138,7 @@ impl Engine {
         let Some((key, order)) = from_things.iter().find_map(|t| self.read_secrets(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
         let parts: Vec<usize> = self.blob_parts(b).map(|p| p.into_iter().collect()).unwrap_or_default();
         let w = match certificate {
-            true => self.cert_wrap_secret(&tt, Some((c, &parts)))?,
+            true => self.cert_wrap_secret(&tt, Some((c, &parts)), Cert::Copy(c))?,
             false => self.wrap_secret(&tt, Some((c, &parts)))?,
         };
         let Some(w) = w else { return Ok(None) };
@@ -1237,7 +1238,8 @@ impl Engine {
                     return Ok(if self.take_sync_cut(&t, blob, &pt)? { Opened::SyncOnlyCut } else { Opened::Bad });
                 }
                 if let Some(tids) = self.take_record_blob(blob, &pt)? {
-                    let Some(c) = super::certblobs::CertBlob::of(bytes, &key, tids.clone()) else { return Ok(Opened::Bad) };
+                    let Some(mut c) = super::certblobs::CertBlob::of(bytes, &key, tids.clone()) else { return Ok(Opened::Bad) };
+                    c.under = self.wrap_opened_under(&t, blob, wrap);
                     self.note_cert_blob(s, blob, c)?;
                     return Ok(Opened::Records(tids));
                 }

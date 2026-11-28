@@ -12,6 +12,6 @@ pub(crate) mod opened;
 pub(crate) mod steps;
 pub(crate) mod unread;
 
-pub use blobs::{Body, HeadKeys, OpenedBlob, Sealed, fetch_order, frame_envelope};
+pub use blobs::{Body, Cert, CertRanks, HeadKeys, OpenedBlob, Sealed, fetch_order, frame_envelope};
 pub use blobs::BodyCtx;
 pub use certs::{Certs, Parts};

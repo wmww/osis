@@ -319,7 +319,7 @@ impl Read {
             self.steps.want(s);
         }
         let mut acted = false;
-        // the records each S carries, as one record blob of those its own store lacks, while a
+        // the records each S carries, as one record blob per rank of those its own store lacks, while a
         // reader can pull it (spec/permissions.md §4, spec/sync-judgement.md §3 Own store)
         let mut unread = BTreeSet::new();
         // dated first, so a log they hold back is held back in the same settle
@@ -374,8 +374,8 @@ impl Read {
                 g.restamp(&s, b)?;
                 acted = true;
             }
-            if !now.missing.is_empty() {
-                g.log_cert_blob(&s, &now.missing)?;
+            for records in &now.missing {
+                g.log_cert_blob(&s, records)?;
                 acted = true;
             }
         }

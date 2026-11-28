@@ -1282,7 +1282,6 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
 #[test]
-#[ignore = "issues/removal-evidence-later-rotation.md"]
 fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1332,4 +1331,118 @@ fn a_thing_let_go_is_no_timed_loss_before_its_release_spec_sync_set_3() {
     w.run();
     assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
     assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
+}
+
+// spec/crypto.md §5 (Who wraps under what: a sync-only cut serves no commit giving read epochs, so
+// it ranks at the newest current epoch): Bob's node 1 mints T0 and X, grants Alice read on T0 and
+// T0 sync on X. Alice away, node 1 removes her, then strongs X from T0: T0's unit carries X's
+// sync-only cut, logged after her removal. No secret she held opens it (fails with the cut ranked
+// as a commit giving the newest epoch is wrapped: under the one she held).
+#[test]
+fn a_removed_reader_opens_no_sync_only_cut_logged_after_its_removal_spec_crypto_5() {
+    let mut w = siblings();
+    let t0 = make(&mut w, 1, None, "v1");
+    let x = make(&mut w, 1, None, "x");
+    let alice = w.node(0).account.unwrap();
+    w.write(1, |e| told(e, &t0, &alice, &grant(Role::Read))).unwrap();
+    w.write(1, |e| told(e, &x, &t0, &grant(Role::Sync))).unwrap();
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
+    let held = w.engine(0).read_secrets(&t0);
+    w.partition(0, 1);
+    w.partition(0, 2);
+    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.flush();
+    strong(&mut w, 1, Some(t0), x, true);
+    w.flush();
+    let s = w.engine(1).sync_id_of(&t0).unwrap().unwrap();
+    let cuts: Vec<osis_base::BlobId> = w.engine(1).sync_cut_rows(&s).into_keys().collect();
+    assert!(!cuts.is_empty(), "node 1 logged X's cut under T0");
+    for b in &cuts {
+        let e = w.store(1).entry(&s, b).unwrap().expect("logged");
+        assert!(held.iter().all(|k| osis_crypto::unwrap(k, b, &e.wrap).is_err()), "a secret Alice held opens the cut");
+    }
+}
+
+/// `a_reader_away_judges_its_removal_past_a_later_rotation_*`'s world after both rotations, all
+/// at node 1, with T3 (Bob's, granting K read, which node 2 wrote on before, so node 2's chain goes
+/// under T3's sync ID as a certificate copy too): the world, T0, T3, the secrets of T0 Alice held before her removal,
+/// and the bodies of node 2's chain on Bob's account (its grants naming node 2).
+fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret32>, Vec<osis_engine::sync::BodyId>) {
+    let mut w = siblings();
+    let t0 = make(&mut w, 1, None, "v1");
+    let t3 = make(&mut w, 1, None, "t3");
+    let alice = w.node(0).account.unwrap();
+    let bob = w.node(1).account.unwrap();
+    let k = make(&mut w, 1, None, "k");
+    for h in [alice, k] {
+        w.write(1, |e| told(e, &t0, &h, &grant(Role::Read))).unwrap();
+    }
+    // independent, so under a sync ID of its own
+    w.write(1, |e| told(e, &t3, &k, &grant(Role::Read))).unwrap();
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    w.write(2, |e| {
+        let mut m = Mutation::new();
+        m.set(t3, &ak(), &Value::Str("by node 2".into())).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.run();
+    let held = w.engine(0).read_secrets(&t0);
+    w.partition(0, 1);
+    w.partition(0, 2);
+    for (i, h) in [(2, alice), (1, k)] {
+        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: h, new: None, retain: None })).unwrap();
+        w.flush();
+    }
+    let node2 = w.engine(2).tid();
+    let e = w.engine(1);
+    let on_bob: Vec<osis_base::CommitId> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == bob && a.ak.as_str() == "roles.0"))).collect();
+    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).map(|c| osis_engine::sync::BodyId { commit: c, on: Some(bob) }).collect();
+    assert!(!chain.is_empty(), "node 2's chain on Bob's account");
+    (w, t0, t3, held, chain)
+}
+
+// spec/crypto.md §5 (Who wraps under what: a certificate blob ranks at the least epoch a commit
+// giving read epochs whose evidence holds it is wrapped under): node 2 removes Alice and node 1
+// then removes K; node 1 sealing node 2's chain under T0's sync ID afresh after both wraps it
+// under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
+// newest is wrapped under, or under the newest).
+#[test]
+fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
+    let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
+    let s0 = w.engine(1).sync_id_of(&t0).unwrap().unwrap();
+    let mut sealed = 0;
+    for id in &chain {
+        if !w.engine(1).sync_body(&s0, id).unwrap().is_some_and(|m| m.certificate) {
+            continue;
+        }
+        let (blob, wrap) = w.engine(1).seal_body(&s0, id, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
+        assert!(held.iter().any(|k| osis_crypto::unwrap(k, &blob.id, &wrap).is_ok()), "no secret Alice held opens {id:?}");
+        sealed += 1;
+    }
+    assert!(sealed > 0, "node 2's chain is a certificate under T0's sync ID");
+}
+
+// spec/crypto.md §5 (Who wraps under what), spec/sync-judgement.md §1 (Certificate blobs: one blob
+// wrapped under each sync ID needing the same cut): as above, node 1 passes node 2's chain copy
+// held under T3's sync ID on under T0's after both rotations; the wrap opens under an epoch Alice
+// held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
+// under the newest).
+#[test]
+fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
+    let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();
+    let s0 = w.engine(1).sync_id_of(&t0).unwrap().unwrap();
+    let s3 = w.engine(1).sync_id_of(&t3).unwrap().unwrap();
+    let mut passed = 0;
+    for id in &chain {
+        for b in w.engine(1).commit_blobs(&id.commit).unwrap().iter() {
+            let Some(e) = w.store(1).entry(&s3, b).unwrap() else { continue };
+            let Some(wrap) = w.engine(1).rewrap(id, b, &s3, &e.wrap, &s0).unwrap() else { continue };
+            assert!(held.iter().any(|k| osis_crypto::unwrap(k, b, &wrap).is_ok()), "no secret Alice held opens {id:?} passed on");
+            passed += 1;
+        }
+    }
+    assert!(passed > 0, "node 2's chain copy under T3's sync ID passes on under T0's");
 }

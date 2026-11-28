@@ -721,11 +721,12 @@ impl RoleEpochs {
     }
 
     /// What opens a wrap or section sealed under an epoch of this role (spec/crypto.md §5), newest
-    /// first: per epoch its secret, if held (reading-only included), then its roles secret.
-    pub fn opening_newest_first(&self) -> Vec<Secret32> {
+    /// first: per epoch its secret, if held (reading-only included), then its roles secret, each
+    /// with the epoch.
+    pub fn opening_newest_first(&self) -> Vec<(Epoch, Secret32)> {
         let mut v: Vec<(Epoch, &EpochInfo)> = self.map.iter().filter(|(_, i)| i.secret.is_some() || i.roles.is_some()).map(|(e, i)| (*e, i)).collect();
         v.sort_by_key(|(e, _)| Reverse(self.by_order(e)));
-        v.into_iter().flat_map(|(_, i)| i.secret.as_ref().map(|s| s.secret().clone()).into_iter().chain(i.secret.as_ref().map(|s| osis_crypto::roles_secret(s)).or_else(|| i.roles.clone()))).collect()
+        v.into_iter().flat_map(|(e, i)| i.secret.as_ref().map(|s| s.secret().clone()).into_iter().chain(i.secret.as_ref().map(|s| osis_crypto::roles_secret(s)).or_else(|| i.roles.clone())).map(move |s| (e, s))).collect()
     }
 
     /// Whether any secret is held, reading-only ones included.

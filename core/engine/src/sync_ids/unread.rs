@@ -345,7 +345,7 @@ impl crate::engine::Engine {
     pub fn seal_sync_cut(&mut self, s: &SyncId, key: &ContentKey, rng: &mut dyn osis_crypto::NodeRng) -> Result<Option<(BlobId, Vec<u8>, crate::sync::Wrap)>> {
         let carried = self.sync_cuts_carried(s)?;
         let Some((t, cut)) = carried.get(key).cloned() else { return Ok(None) };
-        let Some(w) = self.cert_wrap_secret(&t, None)? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(&t, None, crate::sync_ids::Cert::SyncCut)? else { return Ok(None) };
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let (id, blob, wrap, _) = crate::sync::certblobs::seal_cert_blob(&w, &dk, &cut.encode(), BTreeSet::new(), rng)?;
         let c = HeldCut { under: t, cut };
