@@ -1,2 +1,0 @@
-# sheave-c29-tools
-- A before/after test comparison in one worktree serializes everything: `cargo test` rebuilds on any edit, so no Rust edit can start until the baseline's last crate has run (here about 15 minutes for osis-engine, osis-sync, osis-sim on a cold target). What would help: a tool that builds the selected crates' test binaries at a revision and runs them from copies (as tools/mutate.py and tools/bin-at do), so a baseline runs beside the next edit.

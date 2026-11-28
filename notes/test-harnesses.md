@@ -212,3 +212,5 @@ Run a long by-hand job (a shrink, a sweep) from a copied test binary, as `tools/
 
 ## Replays without end checks
 `OSIS_NO_END_CHECKS=1` replays may end in another state than the failing check saw (a node judged lost in one, not the other); a shrink's printed state may come from an older binary. Reproducing by hand from the printed script is often faster than a full-size shrink, which waits behind gates for the heavy lock.
+
+A before/after comparison in one worktree blocks edits until the baseline run ends (`cargo test` rebuilds on any change): take the baseline with `tools/bin-at` (One test on origin/main) and keep editing.
