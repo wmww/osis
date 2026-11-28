@@ -30,7 +30,7 @@ mod tests_failed_writes;
 #[cfg(test)]
 mod tests_faults;
 
-pub(crate) use unindex::{unindex_commit, unindex_unreceived, unjudge_part};
+pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use waits::Wake;
 pub(crate) use waits::{awaited, awaits_record, next_at, pending_left, set_pending};
 pub use memory::PART_OVERHEAD;

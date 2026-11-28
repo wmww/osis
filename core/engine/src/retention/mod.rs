@@ -1739,6 +1739,40 @@ mod tests {
         assert_eq!(lp.peers[1].engine.get(&t, &x).unwrap(), None);
     }
 
+    // spec/commits.md §5 Forgetting, §7: a forgotten commit's mark (`f/`) stays while the aspect
+    // holds a body an undo could revert (an undo of it may have replaced what was forgotten) and
+    // goes with the last of them: storage as a node's that never held the forgotten commit
+    // (`apply::settle_forgotten`; sync `growth::releasing_own_things_*`).
+    #[test]
+    fn a_forgotten_mark_goes_with_the_last_revertible_body_spec_commits_5() {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let me = lp.peers[0].engine.tid();
+        let x = Ak::new("x:a.0").unwrap();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        lp.peers[0].commit(m).unwrap();
+        let cs: Vec<CommitId> = (0..3)
+            .map(|v| {
+                lp.advance(1000);
+                let mut m = Mutation::new();
+                m.set(t, &x, &Value::Int(v)).unwrap();
+                lp.peers[0].commit(m).unwrap().unwrap()
+            })
+            .collect();
+        let e = &mut lp.peers[0].engine;
+        e.snapshot(&t, &x).unwrap().unwrap();
+        e.drop_body(&cs[0], &t, &x).unwrap();
+        e.forget_commits(&[cs[0]]).unwrap();
+        let k = (t, x.clone());
+        assert!(e.core.ix.forgotten.get(&k).is_some(), "an undo of a later held body counts it");
+        assert!(e.local_census().unwrap().contains_key("f/"), "its row");
+        for c in &cs[1..] {
+            e.drop_body(c, &t, &x).unwrap();
+        }
+        assert_eq!(e.core.ix.forgotten.get(&k), None, "no body left to revert");
+        assert!(!e.local_census().unwrap().contains_key("f/"), "no row");
+    }
+
     // spec/commits.md §5 (replaced), scale: a reset killing every write of a filled map dates
     // the fill and a snapshot of it walking each held part a few times for its winners, never
     // once per death: the same count for 10 times the writes.

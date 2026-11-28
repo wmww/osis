@@ -1253,6 +1253,9 @@ pub struct Core {
     /// Aspects with a forgotten commit's name (`Indexes::forgotten_names`) whose held snapshots moved this
     /// transaction: judged at its end (`retention::names::settle_due`).
     pub forgotten_names_due: BTreeSet<(Tid, Ak)>,
+    /// Aspects with a forgotten mark (`Indexes::forgotten`) one of whose commits moved this
+    /// transaction: judged at its end (`apply::settle_forgotten`).
+    pub forgotten_due: BTreeSet<(Tid, Ak)>,
     /// Coverers that held parts named less this transaction, or held again: their kept covers
     /// (`Indexes::handed`) are judged at its end (`retention::handed::settle_due`).
     pub handed_due: BTreeSet<CommitId>,
@@ -1947,6 +1950,7 @@ impl Core {
             freed_due: _,
             carriers_due: _,
             forgotten_names_due: _,
+            forgotten_due: _,
             handed_due: _,
             freed_waits: _,
             refold: _,
@@ -2296,6 +2300,7 @@ impl Core {
             freed_due: BTreeSet::new(),
             carriers_due: BTreeSet::new(),
             forgotten_names_due: BTreeSet::new(),
+            forgotten_due: BTreeSet::new(),
             handed_due: BTreeSet::new(),
             freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
@@ -2449,6 +2454,7 @@ impl Core {
             self.handed_due.insert(id);
         }
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
+        self.note_forgotten_due(&m);
         self.ix.held.touch_commit(id);
         self.ix.commits.insert(id, m);
         self.addenda_moved(&id, &addenda);
@@ -2511,7 +2517,19 @@ impl Core {
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.note_none(&m);
         self.touches.note(id, &m);
+        self.note_forgotten_due(&m);
         Some(m)
+    }
+
+    /// The aspects of `m` with a forgotten mark: its owner, a body there an undo could revert,
+    /// may have gone (`apply::settle_forgotten`).
+    fn note_forgotten_due(&mut self, m: &Meta) {
+        for a in &m.view.aspects {
+            let k = (a.tid, a.ak.clone());
+            if self.ix.forgotten.contains_key(&k) {
+                self.forgotten_due.insert(k);
+            }
+        }
     }
 
     /// Notes every thing `m` is on for the pass's need judgement (`retention::needed`).
@@ -2927,6 +2945,10 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::names::settle_due(tx));
     }
     tx.core.forgotten_names_due.clear();
+    if !tx.core.forgotten_due.is_empty() {
+        r = then(r, || crate::apply::settle_forgotten(tx));
+    }
+    tx.core.forgotten_due.clear();
     if !tx.core.handed_due.is_empty() {
         r = then(r, || crate::retention::handed::settle_due(tx));
     }

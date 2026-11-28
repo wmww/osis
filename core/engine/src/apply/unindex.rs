@@ -112,6 +112,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             if !v.memory {
                 tx.txn.put_local(&records::aspect_key(records::FORGOTTEN, &a.tid, &a.ak), &v.ts.to_u64().to_be_bytes(), Shred::No)?;
             }
+            core.forgotten_due.insert(k.clone());
             core.ix.forgotten.insert(k, v.ts);
         }
     }
@@ -198,6 +199,31 @@ pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usi
     core.ix.overreach.remove(&(*c, ai));
 }
 
+/// Judges the forgotten marks on the aspects marked this transaction (`Core::forgotten_due`). A
+/// mark's owner is the aspect's held bodies an undo could revert (a part with own writes held
+/// here, `undo::undone_parts`): only an undo of one walks the aspect's history past what was
+/// forgotten (`undo::replaced_kept`), so the mark goes with the last of them. A body written
+/// after is stamped after every forgotten one, whose live writes the held snapshots it walks
+/// carry; one arriving late is judged as at a node that never held the forgotten ones.
+pub(crate) fn settle_forgotten(tx: &mut Tx<'_>) -> Result<()> {
+    for (tid, ak) in std::mem::take(&mut tx.core.forgotten_due) {
+        let k = (tid, ak.clone());
+        if !tx.core.ix.forgotten.contains_key(&k) || revertible_held(tx.core, &tid, &ak) {
+            continue;
+        }
+        tx.core.ix.forgotten.remove(&k);
+        tx.in_class(ak.ephemeral(), |tx| Ok(tx.txn.remove_local(&records::aspect_key(records::FORGOTTEN, &tid, &ak), Shred::No).map(|_| ())?))?;
+    }
+    Ok(())
+}
+
+/// Whether a commit on `(tid, ak)` holds its part there with own writes (newest first: a live
+/// write's body is held).
+fn revertible_held(core: &crate::engine::Core, tid: &Tid, ak: &osis_base::Ak) -> bool {
+    let held = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.view.kind.has_own_writes() && m.aspect(tid, ak).is_some_and(|ai| m.holds(ai)));
+    core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().rev().any(|(_, c)| held(c))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::engine::journal::Journaled;
@@ -205,20 +231,19 @@ mod tests {
     use crate::{Engine, Mutation};
     use osis_base::{Ak, Value, Time};
 
-    /// Every journaled index but `forgotten`, which keeps what forgetting leaves on purpose, and
-    /// perm's view.
+    /// Every journaled index and perm's view.
     fn digest(e: &Engine) -> String {
-        let ix: Vec<String> = e.core.ix.contents().lines().filter(|l| !l.starts_with("forgotten ")).map(String::from).collect();
-        format!("{}\n{}", ix.join("\n"), e.perm_digest(false))
+        format!("{}\n{}", e.core.ix.contents(), e.perm_digest(false))
     }
 
     fn ak(s: &str) -> Ak {
         Ak::new(s).unwrap()
     }
 
-    // Memory commits on a durable thing that
-    // are superseded, or whose last part vanishes, are forgotten: every journaled index (and perm's view) as if they had never applied, the
-    // state too, but for the newest forgotten `ts` per aspect. spec: none (internal)
+    // Memory commits on a durable thing that are superseded, or whose last part vanishes, are
+    // forgotten: every journaled index (and perm's view) as if they had never applied, the state
+    // too; the forgotten mark goes with the last body an undo could revert (`settle_forgotten`).
+    // spec: none (internal)
     #[test]
     fn forget_equals_never_indexed() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
@@ -245,7 +270,6 @@ mod tests {
         .unwrap();
         assert_eq!(digest(e), before);
         assert_eq!(e.get(&g, &ak("t:m+.0")).unwrap(), None);
-        assert!(e.core.ix.forgotten.get(&(g, ak("t:m+.0"))).is_some(), "an undo still counts them (`undo::replaced_kept`)");
     }
 
     // spec/commits.md §4 (counter ranges on one aspect overlap are both invalid): two opens of one store under
