@@ -553,18 +553,6 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
     r
 }
 
-/// Whether grant signal `(holder, t)` tells of a grant ended as the holder's nodes hold it
-/// (spec/sync-inbox.md §5 Grant signal): it tells of the grant made with it (`give`, commits
-/// `grant`), ended where a node applied that grant and the holder's grant on `t` there now gives
-/// none. A node that did not apply it follows the signal as one ahead of its grant.
-fn signal_ended(w: &mut World, holder: Tid, t: Tid, grant: &[CommitId]) -> bool {
-    let nodes: Vec<usize> = (0..w.len()).filter(|&j| w.online(j) && w.node(j).account == Some(holder)).collect();
-    !nodes.is_empty()
-        && nodes.into_iter().all(|j| {
-            w.engine(j).core.timelines().on(&t).is_some_and(|on| on.applied().any(|(c, op)| grant.contains(&c.id) && op.holder == osis_base::Holder::Thing(holder)) && !on.grant_at(&holder, None).is_some_and(|g| !g.says_retain()))
-        })
-}
-
 /// Whether grant signal `(holder, t)` is lost (spec/sync-inbox.md §2: a fire's delivery ends at
 /// the first peer taking it): a removed node of the holder's account may have taken it (removed
 /// since it was made, or before and maybe unaware, `Made::unaware`), and no node of the account
@@ -707,8 +695,6 @@ struct Signalled {
     removed: bool,
     /// The wall time of its latest fire.
     at: u64,
-    /// The commits of the grant it tells of (`signal_ended`).
-    grant: Vec<CommitId>,
 }
 
 /// Node `i` gives holder `h` role `g` on thing `k`; a grant to another account is signalled
@@ -723,10 +709,10 @@ fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String
     let unknown = r.as_ref().is_err_and(osis_engine::Error::is_store);
     let r = r.map_err(|e| e.to_string());
     if r.is_ok() || (unknown && stands(w, i, &t, &holder, Some(g.role()))) {
-        if let (Some(inbox), Ok(d)) = (inbox, &r) {
+        if let Some(inbox) = inbox.filter(|_| r.is_ok()) {
             let at = w.now().0;
             let removed = w.history.unaware.values().any(|(a, _)| *a == holder);
-            w.history.signals.insert((holder, t), Signalled { inbox, removed, at, grant: d.commits.clone() });
+            w.history.signals.insert((holder, t), Signalled { inbox, removed, at });
         }
         let account = matches!(h, Holder::Node(_)).then_some(holder);
         let hist = &mut w.history;
@@ -1051,7 +1037,7 @@ impl Model {
         }
         let na = accounts.len();
         let now = w.now().0;
-        let held: Vec<(Tid, Tid)> = w.history.signals.clone().into_iter().filter(|((holder, x), s)| now < s.at.saturating_add(osis_base::format::INBOX_LIFETIME_MS) && !signal_lost(w, *holder, *x, s.inbox, s.removed) && !signal_ended(w, *holder, *x, &s.grant)).map(|(k, _)| k).collect();
+        let held: Vec<(Tid, Tid)> = w.history.signals.clone().into_iter().filter(|((holder, x), s)| now < s.at.saturating_add(osis_base::format::INBOX_LIFETIME_MS) && !signal_lost(w, *holder, *x, s.inbox, s.removed)).map(|(k, _)| k).collect();
         let h = &w.history;
         let things: Vec<Tid> = h.things.iter().map(|x| x.0).collect();
         let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).or_else(|| things.iter().position(|x| x == t).map(|k| na + k)) };

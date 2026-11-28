@@ -112,14 +112,13 @@ fn a_signal_is_followed_where_its_holder_is_read_spec_sync_inbox_5() {
     assert_eq!(synced_under(&mut lp, 1, &s), None, "X let go");
 }
 
-// spec/sync-inbox.md §5 (Grant signal), spec/sync-set.md §2 (Own things: a role is the thing's
-// grants as the node holds them): a signal tells of the grant G held on X at its fire; once the
-// node holds that grant's removal, the signal is let go and the removed node's X goes with its
-// lost access (following it gave only X's role entries, showing G none). A re-grant's own
-// signal, fired where G held none, is followed. Fails with a signal followed until its fire
-// leaves the inbox's held history.
+// spec/sync-inbox.md §5 (Grant signal: followed while held in the inbox's held history and its
+// holder is read): a signal telling G of X is followed while the inbox's history holds its fire,
+// whatever became of the grant it told of: once G's grant on X is removed, X's stub stays (its
+// role entries, showing G none); once the inbox's setting holds no targets, X is let go. Fails
+// with a signal judged by the state of the grant it tells of.
 #[test]
-fn a_signal_is_let_go_once_its_grant_is_removed_spec_sync_inbox_5() {
+fn a_signals_stub_lasts_while_its_fire_is_held_spec_sync_inbox_5() {
     let mut lp = synced(2);
     let n = lp.peers[1].engine.tid();
     let x = own_thing(&mut lp, 0, false);
@@ -134,7 +133,6 @@ fn a_signal_is_let_go_once_its_grant_is_removed_spec_sync_inbox_5() {
     lp.sync_all().unwrap();
     lp.peers[1].engine.take_carried().unwrap();
     assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "X followed");
-    assert_eq!(lp.peers[1].engine.core.keyed_role_now(&g, &x), Some(Role::Read), "the grant held");
     lp.peers[0].engine.lower(&x, &super::Lowering { holder: g, new: None, retain: None }).unwrap();
     lp.sync_all().unwrap();
     lp.peers[1].engine.take_carried().unwrap();
@@ -142,10 +140,13 @@ fn a_signal_is_let_go_once_its_grant_is_removed_spec_sync_inbox_5() {
     lp.peers[1].engine.role_duties().unwrap();
     lp.peers[1].engine.drop_lost_secrets().unwrap();
     lp.peers[1].engine.take_carried().unwrap();
-    assert_eq!(synced_under(&mut lp, 1, &s), None, "X let go");
-    lp.peers[0].engine.grant(&x, &g, &grant(Role::Read)).unwrap();
-    signal(&mut lp, 1, inbox, x, s, g);
-    lp.sync_all().unwrap();
+    assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "the fire held: X still followed");
+    let mut setting = ct::RetentionSetting::default();
+    setting.take_inbox_signals();
+    setting.history_holds_targets = false;
+    let mut m = Mutation::new();
+    m.set(inbox, &ct::RETENTION, &setting).unwrap();
+    lp.peers[1].commit(m).unwrap();
     lp.peers[1].engine.take_carried().unwrap();
-    assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "the re-grant's signal followed");
+    assert_eq!(synced_under(&mut lp, 1, &s), None, "the inbox holds no targets: X let go");
 }
