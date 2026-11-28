@@ -123,3 +123,22 @@ fn a_signals_stub_lasts_while_its_fire_is_held_spec_sync_inbox_5() {
     lp.peers[1].engine.take_carried().unwrap();
     assert_eq!(synced_under(&mut lp, 1, &s), None, "the inbox holds no targets: X let go");
 }
+
+// spec/sync-inbox.md §5 (Grant signal: its fire's weak brings its thing's stub), spec/sync-set.md
+// §2 (Stubs): peer 1's inbox holds a strong to X, which brings nothing (peer 1 holds no secret of
+// X), and a signal naming X. The fire's weak brings X's stub all the same: X is followed. Fails
+// with the inbox's references to X judged as the strong alone.
+#[test]
+fn a_signals_weak_brings_its_stub_beside_a_strong_spec_sync_inbox_5() {
+    let mut lp = synced(2);
+    let n = lp.peers[1].engine.tid();
+    let x = own_thing(&mut lp, 0, false);
+    let s = lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID");
+    let inbox = own_thing(&mut lp, 1, true);
+    let mut m = Mutation::new();
+    m.op(inbox, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
+    lp.peers[1].commit(m).unwrap();
+    assert_eq!(synced_under(&mut lp, 1, &s), None, "the strong alone: X not followed");
+    signal(&mut lp, 1, inbox, x, s, n);
+    assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "the fire's weak: X followed");
+}
