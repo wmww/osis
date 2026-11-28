@@ -38,6 +38,7 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 **Paged property cost**: `paged_apply_matches_whole_plain` seeds take 90-200 CPU-s each (ingest with its purge-on-replace snapshots about 30%, stored-state reloads after every step about 20%); the goal is the slowest large seed under a minute.
 
 **Small items**:
+- `tools/mutate.py` credits a mutation as caught by a test that is a listed known failure (it fails with or without the mutation): exclude tests failing on the unmutated build.
 - `tools/heavy --short` prints "requeued into a hold behind <holder>" when it stops a run past its cap, instead of a log that just stops.
 - `World::view` shows a node's pending commits and what each waits on (`MissingChain`, keys): a removal pending for good on missing evidence would have shown at once.
 - Judgment vectors still missing: linked header lists (an aspect list past `CHUNK_THRESHOLD`) and the secrets-side rotation scenarios (core/test/vectors/README.md).
