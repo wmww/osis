@@ -1,7 +1,7 @@
 # The certificate rank memo walks every giving commit's evidence on each change
 > Summary: `Engine::cert_ranks` is one memo per read thing over every held commit giving read epochs (each grant, rotation, re-seal ever held); any change reruns it whole, so a change costs O(givers) evidence walks and a thing's life O(givers²). Per-commit evidence rows do not fix it: the givers' evidence itself grows with each later grant write on their edge.
 > Priority: normal
-> Tags: engine, sync, engine
+> Tags: engine, sync, performance
 
 Counted (osis-sync `holding::cert_rank_walks_grow_with_the_change_not_the_history_spec_crypto_5`, ignored on this issue): one more grant-and-removal of a holder after 3 such rounds walks 60 giving commits (5 reruns of 12), after 30 rounds 465 (5 of 93). Each walk is an `evidence_of` closure with its records closed.
 
