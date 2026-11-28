@@ -17,17 +17,13 @@ use osis_schema::core_types::{self as ct, KemKey};
 use osis_schema::{RawKey, Codec};
 
 /// The deposit seed `t`'s sync IDs derive from (spec/sync-ids.md §2): its secret actor's
-/// `keys.0`. The one derivation (`Engine::deposit_seed`,
-/// `step_due`). None while a valid part of that `keys.0` is still to fetch (a rotation taken
-/// header-only): lacking it is waiting, so no step is issued from an older seed, which a node
-/// holding the newer one would step past again, and so on.
+/// `keys.0` state held here. The one derivation (`Engine::deposit_seed`, `step_due`). A valid
+/// `keys.0` part known but not held (a superseded step commit a card or stub carries cut to its
+/// `sync.0` part, a rotation taken header-only) holds no read back: a party outside the thing
+/// never fetches such a part, and only a deposit-only step waits for it (`step_due`,
+/// `rotation::keys_write_unapplied`; spec/permissions.md §3).
 pub(crate) fn deposit_seed_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Secret32>> {
     let actor = tx.core.reader_of(t);
-    let keys = ak("keys.0")?;
-    let lacking = tx.core.ix.by_aspect.get(&(actor, keys.clone())).into_iter().flatten().any(|(_, c)| tx.core.ix.commits.get(c).is_some_and(|m| m.aspect(&actor, &keys).is_some_and(|ai| m.valid_at(ai) && m.missing(ai))));
-    if lacking {
-        return Ok(None);
-    }
     Ok(Core::keys_in(tx, &actor)?.and_then(|k| k.deposit_seed).map(Secret32::from_bytes))
 }
 

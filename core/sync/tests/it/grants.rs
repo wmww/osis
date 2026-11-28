@@ -128,6 +128,45 @@ fn a_card_made_after_pairing_carries_the_inbox_spec_sync_inbox_5() {
     assert_eq!(w.engine(0).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "the grant reached account 0");
 }
 
+// spec/sync-inbox.md §1-§2 (a party outside fires at the inbox by the cards it holds, signed with
+// the deposit key the inbox's deposit seed derives), spec/permissions.md §3 (only a deposit-only
+// step waits for a missed `keys.0` part): away from node 1, account 0 moves its inbox to X and
+// rotates X twice, so its card carries the first rotation's step commit cut to its `sync.0` part
+// (evidence of the steps), its superseded `keys.0` part known at node 1 but never held. Node 1, a
+// stranger to X holding only account 0's profile, finds the moved inbox through the card's entries
+// and its deposit seed, fires a grant there, and the grant reaches account 0.
+#[test]
+fn a_grant_reaches_an_inbox_whose_card_carries_a_superseded_step_spec_sync_inbox_2() {
+    let mut w = contacts();
+    let a0 = w.node(0).account.unwrap();
+    let x = make(&mut w, 0, "inbox");
+    w.partition(0, 1);
+    w.write(0, |e| -> osis_engine::Result<()> {
+        e.make_independent(&x)?;
+        let mut setting: ct::RetentionSetting = e.get_typed(&x, &ct::RETENTION)?.unwrap_or_default();
+        setting.take_inbox_signals();
+        let mut m = Mutation::new();
+        m.set(x, &ct::RETENTION, &setting)?;
+        e.commit(m)?;
+        e.set_inbox(a0, x)
+    })
+    .unwrap();
+    w.run();
+    for _ in 0..2 {
+        w.write(0, |e| e.rotate_leaving_out(&x, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap();
+        w.run();
+    }
+    w.heal();
+    w.run();
+    assert_eq!(w.engine(1).inbox_of(&a0).unwrap(), Some(x), "node 1 finds the moved inbox through the card");
+    assert!(w.engine(1).deposit_seed(&x).unwrap().is_some(), "node 1 holds the inbox's deposit seed");
+    let t = make(&mut w, 1, "hi");
+    w.write(1, |e| e.grant(&t, &a0, &grant(Role::Read)).and_then(|_| e.signal_grant(&t, &a0, &[]))).unwrap();
+    w.run();
+    root_strong(&mut w, 0, t, true);
+    assert_eq!(w.engine(0).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "the grant reached account 0");
+}
+
 // spec/sync-set.md §2, spec/sync-ids.md §5: a granted thing is entered at a strong, and the store
 // is the truth after a crash. Bob's node loses power at the durable write of its strong to
 // a granted thing (the write's outcome unknown) and restarts in place. With its strong, as the
