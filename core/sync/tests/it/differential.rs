@@ -104,6 +104,23 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
     });
 }
 
+// spec/permissions.md §3 (Lost access), spec/sync-ids.md §3 (Taking a claim): node 0 grants node
+// 1's account sync on its thing (node 1 holds it by a strong), then read, then removes the
+// account and grants it sync again. Node 1, holding the account's grants up to the removal and
+// reading no roster since, keeps a sync secret only where its epoch covers that removal, and the
+// first sync grant's claim gives an epoch that does not: it takes a claim's secret only where it
+// keeps it, so at quiet the lost-access trigger has nothing to drop (failed: it took every
+// claim's secret, holding at quiet what the trigger drops; at full size, dropped and given back
+// by each pull, a storm).
+#[test]
+fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_3() {
+    use crate::harness::history::{Gives, Holder};
+    let script = [Step::New(0), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Run, Step::RemoveHolder(0, 0, Holder::Node(1)), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Run];
+    let mut w = holds_on(0, 3, 4, &script, String::new(), false);
+    let t = w.history.things[0].0;
+    assert!(!w.engine(1).lost_due(&t).unwrap(), "at quiet node 1 holds a secret the lost-access trigger drops");
+}
+
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of

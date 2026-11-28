@@ -260,12 +260,22 @@ impl Engine {
                     WPayload::Sync { .. } if read.contains(&holder) => {}
                     WPayload::Sync { n, secret } if derives(&secret, block.sync_pk()) => {
                         let Ok(epoch) = Epoch::derive(&thing, Role::Sync, n, &secret) else { continue };
-                        self.run(|tx| {
+                        // taken only where the lost-access trigger keeps it (`sync_kept`): an
+                        // older grant's claim gives no epoch its holder's removal left behind
+                        const UNKEPT: &str = "a claim's sync secret not kept";
+                        let r = self.run(|tx| {
                             crate::apply::keys::edit_epochs(tx, thing, |ep| ep.role_mut(Role::Sync).set_secret(epoch, osis_crypto::RoleSecret::new(secret.clone())));
+                            if !crate::rotation::sync_kept(tx, &thing, &[epoch])? {
+                                return Err(crate::error::Error::Misuse(UNKEPT));
+                            }
                             tx.core.touch();
                             Ok(())
-                        })?;
-                        took.sync.push((thing, holder));
+                        });
+                        match r {
+                            Ok(()) => took.sync.push((thing, holder)),
+                            Err(crate::error::Error::Misuse(UNKEPT)) => {}
+                            Err(e) => return Err(e),
+                        }
                     }
                     _ => {}
                 }

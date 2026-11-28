@@ -205,17 +205,25 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     if ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any() && !holds_at(core, a, Role::Read)) {
         return Ok(true);
     }
-    if !e.role(Role::Sync).holds_any() || core.timelines().get(a).is_none() || holds_sync(core, a) {
-        return Ok(false);
-    }
     let held: Vec<osis_crypto::Epoch> = e.role(Role::Sync).held().map(|(k, _)| k).collect();
+    Ok(!sync_kept(tx, a, &held)?)
+}
+
+/// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): its
+/// roles give `a`'s sync secrets, it holds no timeline of `a`, or each epoch covers every
+/// departure of its own things from `a` known here. A claim's sync secret is taken only where it
+/// is kept (`Engine::take_claims`), so the trigger never drops what a claim just gave.
+pub(crate) fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool> {
+    if ks.is_empty() || tx.core.timelines().get(a).is_none() || holds_sync(tx.core, a) {
+        return Ok(true);
+    }
     let own: Vec<super::Departure> = super::departures(tx, a)?.into_iter().filter(|d| was_ours(tx.core, &d.holder)).collect();
-    for k in &held {
+    for k in ks {
         if super::uncovered(tx, a, Role::Sync, k, &own)? {
-            return Ok(true);
+            return Ok(false);
         }
     }
-    Ok(false)
+    Ok(true)
 }
 
 /// Whether sync epoch `k` of `a` covers every departure of `own` as this node knows it
