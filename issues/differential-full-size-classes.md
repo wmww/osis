@@ -1,5 +1,5 @@
 # Sync differential: failure classes beyond the gate's seeds
-> Summary: the sync differential at full size: seed 45 keeps a thing unread behind its readers' head; at small size: a sync holder reading a thing only through a read chain no reader logged, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head.
+> Summary: the sync differential at full size: seed 45 keeps a thing unread behind its readers' head; at small size: a stub the node holds that the model does not, a sync holder reading a thing only through a read chain no reader logged, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -7,6 +7,7 @@ Seeds move whenever commit bytes or delivery order change: work from the scripts
 
 | Class | Seeds (full size) |
 |---|---|
+| A stub the node holds that the model does not | small size `OSIS_SYNC_START=587438774350` ("node 1's sync set holds thing 0 as Some(Stub), the model None"; not diagnosed) |
 | A sync holder reads a thing through a read chain no reader logged ("node 1 reads thing 0 unlike the reference") | small size `OSIS_SYNC_START=527365123461` |
 | A node's live secrets index differs from its store opened afresh (`check_index`: `Table("secrets", ..)`) | small size: none fails now (`OSIS_SYNC_START=2592891347` passes) |
 | A node keeps a thing unread at a step behind its readers' head | 45 ("node 1 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep"); small size `OSIS_SYNC_START=881276323559` |
