@@ -1,5 +1,5 @@
 # Sync differential: failure classes beyond the gate's seeds
-> Summary: the sync differential at full size: seed 45 keeps a thing unread behind its readers' head; at small size: a stub the node holds that the model does not, a sync holder reading a thing only through a read chain no reader logged, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head, a caught-up reader lacking a must-hold body.
+> Summary: the sync differential: 14 of 100 full-size seeds fail (12 a stub the node holds that the model does not, from the grant-signal let-go pair; 3 a value the model does not read; 45 a thing kept unread behind its readers' head); at small size also a model's kept-unread thing the node lacks (seed 2, same pair), a read chain no reader logged, a caught-up reader lacking a must-hold body.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -7,13 +7,17 @@ Seeds move whenever commit bytes or delivery order change: work from the scripts
 
 | Class | Seeds (full size) |
 |---|---|
-| A stub the node holds that the model does not | small size `OSIS_SYNC_START=587438774350` ("node 1's sync set holds thing 0 as Some(Stub), the model None"; not diagnosed) |
+| A stub the node holds that the model does not | 0, 8, 17, 18, 23, 28, 30, 43, 58, 64, 78, 84 ("node N's sync set holds thing K as Some(Stub), the model None"); small size `OSIS_SYNC_START=587438774350` |
+| A thing the model keeps unread that the node does not hold | small size: the default seed 2 ("node 0's sync set holds thing 0 as None, the model Some(Unread)") |
+| A node reads a value the model does not | 3 ("node 1 reads thing 0: Some(Str(\"v16\")), the model does not"; not diagnosed) |
 | A sync holder reads a thing through a read chain no reader logged ("node 1 reads thing 0 unlike the reference") | small size `OSIS_SYNC_START=527365123461` |
-| A node's live secrets index differs from its store opened afresh (`check_index`: `Table("secrets", ..)`) | small size: none fails now (`OSIS_SYNC_START=2592891347` passes) |
 | A node keeps a thing unread at a step behind its readers' head | 45 ("node 1 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep"); small size `OSIS_SYNC_START=881276323559` |
 | A caught-up reader lacks a must-hold body at quiet | small size `OSIS_SYNC_START=684376802703` |
 
 Shrink from the seed with the property's shrinker: a replayed script does not shrink.
+
+## The grant-signal let-go pair (a stub the node holds that the model does not; a thing the model keeps unread that the node does not hold)
+Bisected: full-size seed 0 passes at 3f7b4c7fa5 and fails from 8bbc9a03fa (the oracle lets a signal go once the grant it tells of ended at the holder's node); small default seed 2 passes at 01cfc274be~1 and fails from 01cfc274be (the engine's let-go). The engine and the oracle judge "the grant has ended here" differently: read both against spec/sync-inbox.md §5 (Grant signal) before touching either. 587438774350 is likely the same class.
 
 ## A node keeps a thing unread at a step behind its readers' head
 Small size `OSIS_SYNC_START=881276323559` ("node 0 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep"). Not shrunk, not diagnosed. Full-size seed 45 reaches it too: node 1's account was given sync on thing 0, removed, given read, removed and given sync again (it reads no roster since); node 1 keeps thing 0 unread by the last grant's claim alone (the older claims' epochs do not cover the removal, so it takes none of them) and stays at that step while the readers' head moves two steps on.
