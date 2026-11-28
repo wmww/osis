@@ -1227,7 +1227,7 @@ fn a_bridge_carries_a_dependent_into_another_unit_spec_sync_set_2() {
 }
 
 // spec/crypto.md §5 (Who wraps under what: a certificate blob goes as a commit giving the newest
-// read epoch does), spec/sync-opens.md §6 (a removed holder is served its removal): Bob's node 1
+// read epoch does), spec/sync-opens.md §6 (ended: a removed holder is served its removal): Bob's node 1
 // mints T0 and grants Alice read; his node 2, whose authority on T0 (its grant on Bob's account)
 // Alice holds no evidence of, removes her. She judges the removal from what T0's sync ID serves
 // her: the rotation and its evidence open under the epoch she held.
