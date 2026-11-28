@@ -1,5 +1,5 @@
 # A stub's removal never reaches a reader, depending on its granter's account layout
-> Summary: `holding::a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3` passes only while the harness's `make_account` writes the account's card in its minting transaction; with the card's first entry written after minting (as `osis-account`'s `Account::make` does), Alice never holds Bob's sibling's removal of her on T0, which she holds as a stub in T1's unit, and keeps reading T1 through T0.
+> Summary: `holding::a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3` (ignored until fixed) passed only while the harness's `make_account` wrote the account's card in its minting transaction; with the card's first entry written after minting (as `osis-account`'s `Account::make` does, and the harness now does), Alice never holds Bob's sibling's removal of her on T0, which she holds as a stub in T1's unit, and keeps reading T1 through T0.
 > Priority: normal
 > Tags: sync, tests
 
