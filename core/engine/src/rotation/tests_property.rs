@@ -701,7 +701,9 @@ fn invalid_rotations(run: &Run) -> bool {
 }
 
 /// Syncs everything, then rounds of every node's re-seals (and, with `rotate`, due rotations) on
-/// every actor until nothing is written.
+/// every actor it holds until nothing is written: a node writes only what it holds
+/// (spec/sync-set.md §2 Writing), and a role through a holder on an actor no unit it syncs
+/// carries holds it nothing (§2 First entry).
 fn settle(run: &mut Run, seed: u64, rotate: bool) {
     run.lp.sync_all().unwrap();
     for _ in 0..16 {
@@ -709,10 +711,10 @@ fn settle(run: &mut Run, seed: u64, rotate: bool) {
         let concurrent = run.rng.next(2) == 0;
         for p in 0..N {
             for t in run.all() {
-                if run.hostile.contains(&p) || run.lp.peers[p].engine.core.role_now(&run.tids[p], &t).is_none() {
+                if run.hostile.contains(&p) || !run.lp.peers[p].engine.closure_holds(&t) || run.lp.peers[p].engine.core.role_now(&run.tids[p], &t).is_none() {
                     continue;
                 }
-                let a = run.reseal(p, t).unwrap();
+                let a = run.reseal(p, t).unwrap_or_else(|e| panic!("seed {seed}: peer {p} reseal {t:?}: {e:?}"));
                 if a > 0 {
                     run.note();
                 }
