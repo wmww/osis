@@ -46,12 +46,6 @@ pub(crate) fn card_on(tx: &mut Tx<'_>, host: &Tid, a: &Tid) -> Result<Option<ct:
     Ok(Some(card).filter(|c| !c.is_empty()))
 }
 
-/// Whether card aspect fragment `f` carries any of a card (spec/permissions.md §5.2 Compaction
-/// snapshot): it is written and reads as no card without entries (an entry, or a value no card
-/// reads as). A snapshot carrying none is judged as any.
-pub(crate) fn carries_card(f: &Fragment) -> bool {
-    f.written().is_some() && !f.read().and_then(|v| ct::Card::from_value(&v).ok()).is_some_and(|c| c.is_empty())
-}
 
 /// The things whose `keys.0` held here names `t` their inbox: from the reference index (the
 /// `inbox` field is a weak), each read (a `keys.0` names its box records' holders too).

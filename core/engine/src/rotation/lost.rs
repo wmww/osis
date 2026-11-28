@@ -105,11 +105,15 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
 /// so it gives no node a secret anyone else lacks, and an outdated grant held gives only the open
 /// boxes of epochs that were every party's.
 pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
-    let public = core.keyed_role_now(&Tid::PUBLIC, a);
     if !grants_count(core, a) {
-        return public;
+        return core.keyed_role_now(&Tid::PUBLIC, a);
     }
-    own_things(core).iter().map(|m| core.keyed_role_now(m, a)).chain([public]).max().flatten()
+    held_role(core, a)
+}
+
+/// The node's role on `a` by `a`'s grants as held (`role_here`), whether or not they count.
+fn held_role(core: &Core, a: &Tid) -> Option<Role> {
+    own_things(core).iter().chain([&Tid::PUBLIC]).map(|m| core.keyed_role_now(m, a)).max().flatten()
 }
 
 /// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 Own things:
@@ -255,14 +259,18 @@ fn held_need(core: &Core, a: &Tid) -> Role {
     if reads { Role::Read } else { Role::Sync }
 }
 
-/// Whether `a`'s grants as held give neither the node nor a held link key what it holds of `a`
-/// now (`held_need`), counted or not (`grants_count`): its role there ended, so a loss by time
-/// (`lost_by_time`) is an `until` that passed, not the grants ceasing to count as `a` leaves the
-/// node closure.
+/// Whether `a`'s grants as held, counted or not (`held_role`), give the node less than it holds
+/// of `a` now (`held_need`): its role there ended, so a loss by time (`lost_by_time`) is an
+/// `until` that passed, not the grants ceasing to count as `a` leaves the node closure (a thing
+/// let go loses no role: its release drops it).
 fn role_ended(core: &Core, a: &Tid) -> bool {
-    let need = held_need(core, a);
-    let role = |x: &Tid| core.role_now(x, a) >= Some(need);
-    !role(&core.tid()) && !core.link_keys.keys().any(role)
+    held_role(core, a) < Some(held_need(core, a))
+}
+
+/// Whether the node's role on `a` ended by an `until` passing alone (`lost_by_time`), ended by
+/// the grants held (`role_ended`): what a loss by time is (`timed_now`, `Leaving::timed`).
+fn timed_loss(core: &Core, a: &Tid) -> bool {
+    lost_by_time(core, a) && role_ended(core, a)
 }
 
 /// How long an actor lost by the time alone waits for node-sync to hear its sync IDs out before
@@ -699,9 +707,9 @@ fn due_now(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 }
 
 /// Whether held actor `a` is lost by an `until` passing alone, no own self-removal behind it
-/// (`Leaving::timed`).
+/// (`Leaving::timed`, `timed_loss`): a thing let go is none, before its release as at it.
 fn timed_now(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
-    Ok(!judge(tx, vec![*a])?.is_empty() && lost_by_time(tx.core, a) && own_leaving(tx, a)?.is_empty())
+    Ok(!judge(tx, vec![*a])?.is_empty() && timed_loss(tx.core, a) && own_leaving(tx, a)?.is_empty())
 }
 
 /// The held copies' marks judged now differ from the marks kept (`keeps`): a role commit moved
@@ -797,7 +805,7 @@ impl Engine {
                 let own = own_leaving(tx, &a)?;
                 if !own.is_empty() {
                     out.actors.insert(a, own);
-                } else if lost_by_time(tx.core, &a) {
+                } else if timed_loss(tx.core, &a) {
                     let since = timed_since(tx, a)?;
                     out.timed.insert(a, since);
                     again(&mut out, since.saturating_add(LOST_HEARD_WAIT_MS));
@@ -833,11 +841,10 @@ impl Engine {
     }
 
     /// Whether held actor `a`'s drop is due once its things are released (`Engine::released`):
-    /// due (`lost_due`), or lost by an `until` that passed (`lost_timed`, the role ended by the
-    /// grants held: `role_ended`), whose wait for its sync IDs heard out ends there, a released
-    /// thing's sync IDs being synced no more (`read_ids`). A loss waiting on own self-removals
-    /// waits on: they reach peers first. A thing merely let go loses no role: its release drops
-    /// it. Read as `lost_due` is.
+    /// due (`lost_due`), or lost by an `until` that passed (`lost_timed`), whose wait for its sync
+    /// IDs heard out ends there, a released thing's sync IDs being synced no more (`read_ids`). A
+    /// loss waiting on own self-removals waits on: they reach peers first. A thing merely let go
+    /// loses no role (`timed_now`): its release drops it. Read as `lost_due` is.
     pub fn lost_at_release(&mut self, a: &Tid) -> Result<bool> {
         let reach = reaching(&self.core, a);
         for x in &reach {
@@ -845,7 +852,7 @@ impl Engine {
         }
         let _horizon = self.core.bound_to_horizon(reach.into_iter());
         let a = *a;
-        Ok(self.core.ix.secrets.contains_key(&a) && self.read(|tx| Ok(due_now(tx, &a)? || timed_now(tx, &a)? && role_ended(tx.core, &a)))?)
+        Ok(self.core.ix.secrets.contains_key(&a) && self.read(|tx| Ok(due_now(tx, &a)? || timed_now(tx, &a)?))?)
     }
 
     /// Held actor `a` lost by an `until` passing alone, no own self-removal behind it

@@ -783,12 +783,12 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
 }
 
 /// Notes the card aspect parts among `parts` (each a part index and its delta or snapshot, read
-/// with view `view`) invalid by spec/permissions.md §5.2 (`Indexes::overreach`): a delta that is
-/// no compaction snapshot, off a path through A (A neither the thing it is on nor among the
-/// members its commit states for it) or writing or removing anything but its signer's own entry
-/// (`own_entry`); a snapshot carrying any of a card (`flows::cards::carries_card`) off a path
-/// through A (a snapshot carries others' entries as copies; one carrying none is judged as any). A part whose path is not known here
-/// is judged invalid until it is (`Judge::part`), then noted again.
+/// with view `view`) invalid by spec/permissions.md §5.2 (`Indexes::overreach`): any off a path
+/// through A (A neither the thing it is on nor among the members its commit states for it), a
+/// compaction snapshot's whatever it carries (its resets and removals join as any write, so one
+/// reading as no card would take every entry); a delta that is no compaction snapshot writing or
+/// removing anything but its signer's own entry (`own_entry`). A part whose path is not known
+/// here is judged invalid until it is (`Judge::part`), then noted again.
 /// Invariant (security): who writes each input. A card of A counts only written along a path
 /// through A, so only A's writers put A's keys in it (A's inbox is A's `keys.0`, an admin's), and
 /// each entry only by its own node, so no write resets the card or removes another's entry;
@@ -799,10 +799,7 @@ pub(crate) fn note_cards(core: &mut Core, h: &Header, view: &View, id: &CommitId
         let Some(members) = chain(h, view, &a.tid) else { continue };
         let f = d.fragment();
         let off_path = of != a.tid && !members.contains(&of);
-        let off = match h.kind.is_compaction() {
-            true => off_path && crate::flows::cards::carries_card(f),
-            false => off_path || !own_entry(f, &h.signer),
-        };
+        let off = off_path || !h.kind.is_compaction() && !own_entry(f, &h.signer);
         let was = core.ix.overreach.contains(&(*id, *ai));
         if off != was {
             match off {

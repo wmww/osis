@@ -168,10 +168,12 @@ fn a_writers_refresh_keeps_the_admins_inbox_spec_sync_inbox_1() {
 }
 
 // spec/permissions.md §5.2 (Compaction snapshot; card aspect): node 1, a writer of
-// C through its own account alone, holds A0's card on C. Its snapshot of the card aspect carries
-// the card off a path through A0: refused writer-side and, written anyway, invalid at node 0.
-// Node 0's own snapshot, acting as A0, is valid at node 1; once node 0 removes its entry, the
-// card's only one, node 1's snapshot of the aspect, carrying no card, is valid.
+// C through its own account alone, holds A0's card on C. Its snapshot of the card aspect, off a
+// path through A0, is refused writer-side and, written anyway, invalid at node 0, whatever it
+// carries: the card, or a reset alone reading as no card, which would take every entry (A0's
+// card still stands at node 0). Node 0's own snapshot, acting as A0, is valid at node 1; once
+// node 0 removes its entry, the card's only one, node 1 still writes no snapshot of the aspect.
+// Failed when a snapshot reading as no card was any writer's: one write ended the card for good.
 #[test]
 fn a_card_snapshot_off_its_path_is_invalid_spec_permissions_5_2() {
     let (mut lp, accs) = LocalPeer::accounts(2, 0, T0).unwrap();
@@ -191,12 +193,30 @@ fn a_card_snapshot_off_its_path_is_invalid_spec_permissions_5_2() {
     lp.sync_all().unwrap();
     assert_eq!(lp.peers[0].engine.part_valid(&off, 0), Some(false), "off its path: invalid");
     assert_eq!(lp.peers[1].engine.part_valid(&on, 0), Some(true), "through A0: valid");
+    // a reset alone, reading as no card, stated along node 1's own path to C
+    lp.advance(1_000);
+    let n1 = lp.peers[1].engine.tid();
+    let now = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let mut w = osis_crdt::Writer::new(now, crate::common::forged_session(n1).own_source(n1, osis_base::CommitId([0; 32])), 1);
+    let f = osis_crdt::replace(&mut w, &osis_crdt::AnyView, &ct::Card::default().to_value()).unwrap();
+    let reset = {
+        use osis_commit::{Form, Kind, writer_ctx};
+        let snap = osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: f, frontiers: Default::default() };
+        let bytes = osis_crdt::encode_snapshot(&snap, &writer_ctx(Form::Commit, Kind::ContentSnapshot, now, n1, 0, 0), None).unwrap();
+        let mut aw = osis_commit::AspectWrite::new(c, ak.clone(), 0, 0, bytes);
+        aw.purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
+        let mut cb = osis_commit::CommitBuilder::new(Kind::ContentSnapshot, now, n1, osis_commit::Path { purge: 0, things: vec![accs[1]], direct: 0 }, Form::Commit);
+        cb.aspects.push(aw);
+        crate::common::seal(&mut lp, 1, cb, &[c])
+    };
+    lp.peers[0].receive(&reset.encode(), Vec::new()).unwrap();
+    lp.peers[0].engine.refresh_cards().unwrap();
+    assert_eq!(lp.peers[0].engine.part_valid(&reset.id(), 0), Some(false), "a reset alone off its path: invalid");
+    assert!(lp.peers[0].engine.cards_of(&accs[0]).unwrap().iter().any(|(h, _)| *h == c), "A0's card stands at node 0");
     lp.peers[0].engine.remove_card(c, accs[0]).unwrap();
     lp.sync_all().unwrap();
-    let removed = lp.peers[1].engine.snapshot(&c, &ak).unwrap().unwrap();
-    lp.sync_all().unwrap();
-    assert_eq!(lp.peers[0].engine.part_valid(&removed, 0), Some(true), "a snapshot carrying no card: any writer's");
-    assert!(!lp.peers[0].engine.cards_of(&accs[0]).unwrap().iter().any(|(h, _)| *h == c), "the card is gone at node 0");
+    assert!(!lp.peers[1].engine.cards_of(&accs[0]).unwrap().iter().any(|(h, _)| *h == c), "premise: the card is gone at node 1");
+    assert!(lp.peers[1].engine.snapshot(&c, &ak).is_err(), "no card standing: still refused writer-side");
 }
 
 // spec/sync-inbox.md §1 (Card), spec/permissions.md §4 (current `keys.0` commits): a fresh node

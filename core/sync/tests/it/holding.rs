@@ -1305,3 +1305,31 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
+
+// spec/sync-set.md §3 (Release), spec/permissions.md §3 (Lost
+// access: a loss by an `until` alone): Alice lets T go, Bob holding it; until its release T is
+// no loss by time at her node (`lost_timed`), so no drop for one, which would keep a copy of
+// what she let go, races the release. Failed when only the release asked whether the role ended:
+// T read as a timed loss from the moment it left her node closure.
+#[test]
+fn a_thing_let_go_is_no_timed_loss_before_its_release_spec_sync_set_3() {
+    let mut w = contacts();
+    let t = make(&mut w, 0, None, "hi");
+    let bob = w.node(1).account.unwrap();
+    strong(&mut w, 1, None, t, true);
+    w.write(0, |e| told(e, &t, &bob, &grant(Role::Read))).unwrap();
+    w.run();
+    strong(&mut w, 0, None, t, false);
+    let mut waited = 0;
+    while w.engine(0).left_closure().contains_key(&t) {
+        assert!(w.engine(0).lost_timed(&t).unwrap().is_none(), "a thing let go is no timed loss");
+        waited += 1;
+        if !w.step() {
+            break;
+        }
+    }
+    assert!(waited > 0, "premise: T waited for its release");
+    w.run();
+    assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
+    assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
+}
