@@ -950,7 +950,7 @@ impl LocalPeer {
 
     /// Every other peer holding no role on `t` is granted read on it through the flow by peer
     /// `admin`, an admin of it, which signals each (`Engine::set_signal_grants`), and holds it
-    /// (`hold`): each enters `t` by the signal it follows and its strong, at its next sync.
+    /// (`hold`): each enters `t` by its signal's stub and its strong, at its next sync.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a grant that fails fails the test (and a peer index past the net)
     pub fn share(&mut self, admin: usize, t: Tid) {
         for j in (0..self.peers.len()).filter(|j| *j != admin) {

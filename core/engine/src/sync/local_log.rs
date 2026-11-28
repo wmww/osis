@@ -39,7 +39,7 @@ pub(crate) fn counts(core: &Core, y: &Tid) -> bool {
 }
 
 /// Whether the node holds independent `a`'s role entries by a route other than the local part's
-/// carriage of it: a link it redeems or a grant signal it follows naming `a` (a share link's K,
+/// carriage of it: a link it redeems naming `a` (a share link's K,
 /// its record naming `a` the link's target, holding a role on it, spec/permissions.md §7), its own
 /// commits minting `a` or giving it a keyset in the running transaction (`Core::made`), or a
 /// vertex of `a` that a grant of another unit gives on a path avoiding `a` (a unit it syncs

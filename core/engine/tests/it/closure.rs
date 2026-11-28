@@ -1692,8 +1692,8 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4(
 }
 
 // spec/sync-set.md §2 (The local part's log; First entry): a signal then a reference. Peer 0
-// makes T and grants peer 1's node thing read, signalling it; peer 1 follows the signal (T's
-// stub), then its node root strongs T: the local part carries T, logged there while the signal
+// makes T and grants peer 1's node thing read, signalling it; peer 1 holds T's stub by the signal's
+// fire, then its node root strongs T: the local part carries T, logged there while the signal
 // gave T's role entries. The signal then goes (its fire past the inbox's lifetime): T stays held,
 // the log carrying it, and stays so across a restart (held-model
 // `entry_a_signal_then_a_reference_outlives_the_signal`). Fails with the log kept nowhere: T

@@ -399,8 +399,8 @@ impl FollowedLinks {
     }
 }
 
-/// The sync IDs followed for thing `k` (a link being redeemed, a locator, held grant signals:
-/// `FollowedLinks`), each a hint with no recorded path while followed values are all this node
+/// The sync IDs followed for thing `k` (a link being redeemed, a locator: `FollowedLinks`; a
+/// sync-only cut, a held grant signal's among them), each a hint with no recorded path while followed values are all this node
 /// has of it (spec/sync-set.md §2), where `k` may be followed here (`followable`).
 ///
 /// The sync IDs `k` is followed by here: those of a link or locator (`FollowedLinks`), where `k` may be followed here (`followable`), and those the sync-only

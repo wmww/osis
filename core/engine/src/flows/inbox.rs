@@ -622,7 +622,7 @@ impl Engine {
         let applied = !matches!(ingested, crate::Ingested::Pending(..));
         match stranded {
             Some((s, holder, keys)) if applied => drop(self.take_stranded_from(&s, &holder, &keys, crate::apply::carriers::Carrier::Fire(id))?),
-            // a grant signal: followed while held
+            // a grant signal: its values taken while held
             None if applied => self.take_fire(&id)?,
             _ => {}
         }
