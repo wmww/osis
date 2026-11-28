@@ -2450,6 +2450,17 @@ fn a_reader_fetches_an_entry_refused_for_room_once_room_comes_spec_sync_compacti
 // held, never fetched again.
 #[test]
 fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again_spec_sync_compaction_2() {
+    refused_waiting(false);
+}
+
+// As above, node 2 apart from both peers when it is refused: no place passes the entry, so S is
+// not full (no room mark stands); met again with room, it is fetched again.
+#[test]
+fn a_waiting_ephemeral_commit_refused_apart_is_fetched_again_spec_sync_compaction_2() {
+    refused_waiting(true);
+}
+
+fn refused_waiting(apart: bool) {
     use crate::harness::World;
     use crate::harness::history::{Gives, three};
     use osis_base::{Ak, Value, Weak};
@@ -2481,13 +2492,22 @@ fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again_spec_sync_compac
     });
     w.run();
     assert!(w.engine(2).memory_pending(&id), "waits at node 2 for its ts");
+    let blobs = w.engine(2).commit_blobs(&id).unwrap();
+    if apart {
+        w.partition(0, 2);
+        w.partition(1, 2);
+        w.run();
+    }
     memory_cap(&mut w, Some(1));
     w.advance(120_000);
     w.run();
     assert!(!w.engine(2).memory_pending(&id) && w.engine(2).get_at(&t, &notes, &at).unwrap().is_none(), "refused for room");
-    assert!(w.store(2).waits_room(&s), "S full by its memory cap");
+    assert!(blobs.iter().all(|b| w.store(2).entry(&s, b).unwrap().is_none()), "no entry of it held");
+    assert_eq!(w.store(2).waits_room(&s), !apart, "S full by its memory cap while a room mark stands");
     w.horizon_ms = crate::harness::HORIZON_MS;
     memory_cap(&mut w, None);
+    w.heal();
+    w.run();
     assert_eq!(w.engine(2).get_at(&t, &notes, &at).unwrap(), Some(value), "fetched again once there is room");
 }
 

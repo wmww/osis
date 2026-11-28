@@ -169,7 +169,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | events `PER_PEER` 64 per `WINDOW_MS` 60 s, `DEDUP` 1024 | M (diagnostics) | |
 
 | osis `LIST_MAX` 64 (per `disputes()` call) | R (the list counts what it skipped) | the listing shows only recorded sides / one call builds every open dispute's line |
-| crdt `BLOCK` 256, `STEP` 8, `SIBS` 256, `isqrt().clamp(4, BLOCK)`, work `max(1024)` (`seq_lin.rs`), `LIN_MIN` 64, `MAX_D` 512, `CTX` 32 (`seq_diff.rs`) | P | |
+| crdt `BLOCK` 256, `STEP` 8, `SIBS` 256, `isqrt().clamp(4, BLOCK)`, work `max(1024)`, follow count cap `max(√n, 64)` new runs and moves a delta (0: each such delta laid out anew; infinity: their flat charges, never checked against the work budget, grow with the delta) (`seq_lin.rs`), `LIN_MIN` 64, `MAX_D` 512, `CTX` 32 (`seq_diff.rs`) | P | |
 | store `arity` 256, `depth` 5 | R: 2^40 unit slots, never reused; exhaustion refuses writes for good, after about 35 years at 1000 unit writes/s | |
 | store `page_max` 8 KiB, `spill_bytes` 16 MiB, `node_cache` 4096, `unit_cache_bytes` 16 MiB | P | |
 | store `MEM_ROW_COST` 160 B (a memory-overlay row or blob held, beside its bytes: B-tree slot, allocation headers, key stamp; `Store::memory_held`, osis-sync's memory caps charge it) | M (an estimate of the representation: memory caps off by a few dozen bytes a row) | only the bytes count / nothing fits |

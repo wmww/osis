@@ -1253,8 +1253,12 @@ impl Store {
     }
 
     /// Refusal `r`: S full by its memory cap, a room mark at each of `from` (the sources whose
-    /// place passes the entry), as `refused_room`.
+    /// place passes the entry), as `refused_room`. None: no place passed it (a connection lists
+    /// it again) and S is not full, as `R/` stands only while a mark does.
     pub fn mark_refused(&mut self, r: &RoomRefusal, from: &[Source]) -> Result<()> {
+        if from.is_empty() {
+            return Ok(());
+        }
         self.lock().wait_room(&r.s, Cap::Memory, r.need, r.expires, from)
     }
 
