@@ -374,6 +374,23 @@ The KEM rule judged by what the rotator holds needs the rotator to know of M's g
 
 Not modelled: forks of M's keysets (a foreign keyset makes nothing due; each side re-keys its own), several sealers (a no-candidate leave-out is no block: a sealer holding the KEM-less keyset's secret may box M there, which no record need stop).
 
+## StepKeys.tla: sealing a holder actor by its step path (spec/crypto.md §4 Holder actors; spec/sync-ids.md §3 Steps, §6 Head; notes/reachability-design.md)
+Holder actor M of A, read role. g, a writer of A holding no role on M, grants M with no keys and seals it by the keysets M's steps bind, learnt by Head: held = bound by a step on g's path, descends = bound at an ancestor step, stale = a later step on the path binds another, foreign = bound only off the path. x is removed from M by an admin (rotation and step at once) or a writer (no step binds it until an admin steps); with `Rogue`, x is a removed admin signing a branch off the last step whose delete key it held, and answering Head with it. Evidence of the removal (from a node holding M's role entries) reaches g fairly. `PathRule`: `evid` (store rule; a sibling met is judged by its steps' evidence), `store`, `deep`. `Bind`: steps bind keysets (else a Head answer's keyset is its answerer's word). `Cand`: `head`, `older` (no Stale), `any` (no Foreign). `TidBound`: the tid commits to the sync ID (else x hands g a stub naming its own sync ID). `Write`: g writes under A, sealing M at its target first. Invariants `NoLeak` (once g's head binds a keyset made knowing x's removal, nothing g seals opens to x), `NoForged`, `NoLeakAll`; property `Live` (once granted, M boxed at its newest step-bound keyset for good).
+
+| cfg | setting | result |
+|---|---|---|
+| `SK_evid` | evid, rogue admin | pass (1,785 states; `SK_evid_big`, MaxM 2, MaxR 3: 25,592) |
+| `SK_writer` | evid, writer removal | pass (`SK_writer_big`, MaxM 3: 2,632) |
+| `SK_writer_all` | writer removal; `NoLeakAll` | **fails**, the stated cost: g seals at the step-bound keyset x holds until an admin steps |
+| `SK_store` | store rule alone | **fails** `Live`: bootstrapped by x's branch (a child chain of g's head), the honest branch off a step bearing another delete key is refused for good |
+| `SK_deep` | deepest path | **fails** `NoLeak`: x's branch is deeper |
+| `SK_nobind` | no binding | **fails** `NoLeak`: x answers Head with the honest path and a keyset it opens |
+| `SK_older` | no Stale | **fails** `NoLeak` |
+| `SK_any` | no Foreign | **fails** `NoLeak`: x's sibling keyset taken |
+| `SK_tid` | tid unbound | **fails** `NoForged` |
+
+Every step binds its keysets' KEM keys, so no keyset lacks one to seal to. Bootstrap from x alone (g never meets an honest step) fools every rule, as with any first contact. Not modelled: honest siblings (two admins stepping at once; endorsements settle them as at a store), several roles, joint boxes.
+
 ## Entry.tla: how a holder gets secrets it cannot open by a wrap (notes/stubs.md, Rejected; spec/sync-ids.md §3, §6; spec/sync-opens.md §4)
 A holder that cannot open X's newest rotation by its wrap (a signalled grantee, a reader left out of a rotation or past a dropped claim set, a sync-only holder at each new sync secret) gets X's current secrets, nothing kept with the holder. One thing X, one admin (rotates, removes, issues and registers steps), a granter that is not the admin, holders: readers and sync-only holders. Read and sync rotate together. A step carries its claim set: readers listed by claim key, and (the `entry` design) claim-keyed boxes (found only by a holder holding that step with its claim set) and held credentials (a credential held as a value, found at the head knowing no step: Behind naming none). Readers walk as spec/sync-ids.md §6 says (open by a credential of the head, Behind one sync key past the newest step they hold a credential of); a superseded step's claim set may be dropped. Sync-only holders keep S unread: a reader registers the steps past the store's head (to one it judges departed, only the first past its keys); the store stops at a head whose sync key it lacks. `Hidden` holders are granted beside the admin's knowledge (left out of rotations until it learns them); `Late` ones are granted later, `Sig` ones signalled (`Expire` unfair).
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, firekey, kemkeys, entry, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, firekey, kemkeys, stepkeys, entry, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -171,6 +171,15 @@ instances=(
   "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no signal or stub): a KEM-less keyset leaves M out of A for good
   "kemkeys rotation KemKeys KK_sticky_untold.cfg pass"    # ... a keyset carrying a KEM key wherever the one it supersedes does: M boxed for good, untold
   "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale card
+  "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder actor by its step path: the store rule plus evidence on a sibling (notes/reachability-design.md)
+  "stepkeys rotation StepKeys SK_writer.cfg pass"          # ... a writer's removal, bound once an admin steps
+  "stepkeys rotation StepKeys SK_writer_all.cfg fail:NoLeakAll" # cost: an outsider lags a writer's rotation until an admin steps
+  "stepkeys rotation StepKeys SK_store.cfg fail:temporal"  # negative control: the store rule alone: bootstrapped by a removed admin's branch, stuck there
+  "stepkeys rotation StepKeys SK_deep.cfg fail:NoLeak"     # negative control: the deepest path: the removed admin grinds a deeper branch
+  "stepkeys rotation StepKeys SK_nobind.cfg fail:NoLeak"   # negative control: steps bind no keysets: a Head answerer names the keyset
+  "stepkeys rotation StepKeys SK_older.cfg fail:NoLeak"    # negative control: no Stale: a keyset an older step binds stays a candidate
+  "stepkeys rotation StepKeys SK_any.cfg fail:NoLeak"      # negative control: no Foreign: a keyset bound off the path is a candidate
+  "stepkeys rotation StepKeys SK_tid.cfg fail:NoForged"    # negative control: the tid commits to no sync ID: a forged path is taken as the thing's
   "entry rotation Entry NT_left.cfg pass"                 # a holder that cannot open X's newest rotation by its wrap (notes/stubs.md, Rejected), the design: the role commit boxing it also seals its blob key to it, served by a reader opening S toward it by role: a left-out reader, one past a dropped claim set, catch up; steps carry no per-holder box
   "entry rotation Entry NT_sync.cfg pass"                 # ... sync-only holders (one left out at first): no store stops for good
   "entry rotation Entry NT_sync_next.cfg fail:temporal" # negative control: a rotation not sealed to the sync-only holders it boxes: their stores stop
