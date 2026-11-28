@@ -68,6 +68,7 @@ A brief is the only context its agent has. Say the goal and why, what is already
 - **An issue's repro quotes the failing assertion** (file:line and message), checked by running it when the issue is written.
 - **An engine undo or retention change also runs `cargo test -p osis --test it -- undo::`**: the engine and sync crates don't run the undo tests.
 - **A fix's test asserts the fix's own effect, not a quiet end state** another rule also reaches: a trigger that repairs the bug before quiet makes an end-state check pass with the fix removed.
+- **Two routes to one behaviour get a test each**: removing one route once exposed a bug the other had masked. Fetch and rebase before a full-size run, not after.
 - **One agent per worktree**: two agents in one tree share one git index, so one's staged `git rm` lands in the other's commit. A worker that spawns helpers gives each its own claimed worktree.
 - **A test that fails without each fix**: with several fixes, `tools/mutate.py` with a revert-to-old expression per fix checks which a test needs, in one build.
 - **Main keeps compiling**, even while broken in behaviour: a job that changes an API other crates use (a test model included) runs `cargo test --workspace --no-run` before landing.

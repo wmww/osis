@@ -1,6 +1,0 @@
-# sheave-p16-signals
-> Summary: a hidden second route masked a gap in the general rule; heavy holds queued long behind others; a known_failures merge driver's report read backwards.
-
-- Removing `FollowedLinks`' signal route exposed a gap it had hidden: `units::refs_from` merges a thing's references to one target with a strong winning, so a fire's weak beside a strong to the same thing brought no stub (full-size seed 52). Two routes to one behaviour (the signal's sync ID followed directly, and the fire's weak bringing the stub) let the second be wrong unnoticed. A debug test per route (here, a weak beside a strong) would have shown it before the differential did.
-- Each `tools/heavy` hold for the full-size differential waited 10-20 minutes for another agent's all-core run, and a run started before a `git fetch` was on a stale base and had to be redone. Fetch and rebase before the first full-size run, not after.
-- During `git rebase`, the known_failures merge driver reports "removed on ours" for lines upstream removed (ours is upstream in a rebase). Comparing the result with `git diff origin/main -- tools/known_failures.txt` was the only reliable check; the driver could name the sides as "upstream" and "this branch".
