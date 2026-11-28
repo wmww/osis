@@ -668,14 +668,15 @@ impl Ground for Live<'_, '_> {
         let none = BTreeSet::new();
         let carried_at = |b: &BlobId| rows.get(b).and_then(|c| c.under.as_ref()).and_then(|e| ranks.get(e)).unwrap_or(&none);
         // every certificate blob noted counts, whoever sealed it, by what it carries of S's at
-        // its rank; one loses to another of its rank carrying all it carries of S's, and more, or
-        // the same with fewer others, or the same under a lower ID (spec/permissions.md §4
-        // Logging certificates)
+        // its rank; one loses to another carrying all it carries so, and more, or the same with
+        // fewer others, or the same under a lower ID (spec/permissions.md §4 Logging
+        // certificates). Ranks hold disjoint records, so a blob carrying some loses only to one of
+        // its rank, and one carrying none (its rank holds no record of S's any more) to any
         let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
         let at = |b: &BlobId| of.get(b).unwrap_or(&none);
         let all = |b: &BlobId| rows.get(b).map_or(0, |c| c.tids.len());
         let rank = |b: &BlobId| rows.get(b).and_then(|c| c.under);
-        let beats = |o: &BlobId, b: &BlobId| o != b && rank(o) == rank(b) && at(o).is_superset(at(b)) && (at(o).len(), std::cmp::Reverse(all(o)), std::cmp::Reverse(*o)) > (at(b).len(), std::cmp::Reverse(all(b)), std::cmp::Reverse(*b));
+        let beats = |o: &BlobId, b: &BlobId| o != b && at(o).is_superset(at(b)) && (at(o).len(), std::cmp::Reverse(all(o)), std::cmp::Reverse(*o)) > (at(b).len(), std::cmp::Reverse(all(b)), std::cmp::Reverse(*b));
         // counted: held in the own store or shown at a source; noted and neither, its row goes
         let mut held: BTreeMap<BlobId, Entry> = BTreeMap::new();
         let mut counted = BTreeSet::new();

@@ -809,6 +809,7 @@ impl Engine {
             givers.extend(self.core.ix.by_aspect.get(&(a, ak)).into_iter().flatten().map(|(_, c)| *c));
         }
         for c in givers {
+            let _s = osis_base::costs::span("certificate ranks: giver walked");
             // its parts on the actor held here, as its blob carries them
             let Some(m) = self.core.ix.commits.get(&c) else { continue };
             let parts: crate::sync_ids::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();

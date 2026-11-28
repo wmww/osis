@@ -1269,6 +1269,34 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_ids_6() {
     assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
 }
 
+// spec/permissions.md §4 (Logging certificates: one record blob per rank, a blob counting for
+// none losing to any counted one), spec/sync-ids.md §6 (Delete): node 0 grants node 2's account
+// read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
+// the same signer leaves the last newest-rank record blob counting for none; the store holds the
+// writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
+// one of its rank: the store keeps one per rotation).
+#[test]
+fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let k = w.node(2).account.unwrap();
+    let mut at_store = Vec::new();
+    for _ in 0..5 {
+        w.write(0, |e| crate::harness::told(e, &t, &k, &grant(Role::Read))).unwrap();
+        w.run();
+        w.write(0, |e| e.lower(&t, &Lowering { holder: k, new: None, retain: None })).unwrap();
+        w.run();
+        let noted = w.engine(0).cert_blobs(&s);
+        let held = |w: &mut World, i: usize| w.store(i).entries(&s).unwrap().iter().filter(|e| noted.contains_key(&e.blob)).count();
+        assert_eq!(held(&mut w, 1), held(&mut w, 0), "the store holds the writer's record blobs");
+        at_store.push(held(&mut w, 1));
+    }
+    assert_eq!(at_store[0], at_store[4], "record blobs at the store after each round: {at_store:?}");
+}
+
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
 /// (spec/sync-inbox.md §1). (bytes every other node sent it, distinct blobs fetched, fetches.)
