@@ -16,6 +16,7 @@ Rules for every test change:
 - Sizes are one function with a knob, never `_small`/`_large` twins of separate code; only the ignored sizes read `OSIS_*` ranges, and an override prints its range.
 - Oracles compare observables: reads, rosters, promised history (`history()` within kept history), errors. Best-effort APIs (undo availability, `commits()`, `changed()`, `Change.origin`) are never compared across nodes. An excuse comes from the generated history, never from the node under test; exchanges between nodes run through real sync.
 - A generator does not steer around a known difference; a failure is a design question.
+- A differential finding becomes a hand-built test of the product rule it broke, on a fixture (notes/principles.md, Never pin a seed). A finding fixed in the oracle or the harness alone gets no test: the oracle only judges differential runs, and undoing such a fix fails the differential wherever a history reaches the case.
 - A test asserting an absence (nothing reaches a node, nothing is read) first asserts the presence that makes it meaningful (the node entered, read before): absence tests passed vacuously when entry broke.
 - A test comment citing the spec (a spec file, section and `;` pieces) must use text of that section for each `;` piece: policy's spec-anchor check refuses it otherwise.
 - A disabled oracle answers "no model", never panics: a panic in a shared check breaks every test that plays.
