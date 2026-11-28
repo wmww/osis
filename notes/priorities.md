@@ -9,15 +9,10 @@
 
 **Structure first (Tess).** Get the code to the right shape as soon as possible; bugs and polish after. A fix in an area a structural piece will rewrite may be re-broken or fixed by it: leave it, or record it. Main need not work between pieces. Tests need not match what was there 1:1: a piece that reaches old tests or harnesses rewrites them slimmer. Combine or reshuffle work when it saves effort; non-colliding structural pieces run in parallel (two agents on the primary line).
 
-## First: an alpha candidate (Tess)
-Goal: a commit that, as far as known, behaves roughly correctly: no catastrophic known security issue, no completely broken functionality; performance problems are fine. Reach it in as few worker sessions as possible; once there, record its hash in notes/handoff.md as the point to back out to, then perf, review, API, wire and app work go in any order as Tess's time allows, and stabilizing after.
-Blocking, in order:
-0. Reachability (Tess: before the alpha): notes/reachability-design.md; cards go.
-1. Main red only with listed failures (the local-part log's landing and whatever else broke the sim and rotation tests).
-2. The full-size sync differential's classes: each fixed or judged a model question (issues/differential-full-size-classes.md).
-3. A dogfood smoke pass (notes/dogfood.md): chat between two accounts, pairing, removing a node, a link; fix what is broken.
-4. One full gate at the candidate, known failures each judged not blocking.
-Not blocking: perf and cost issues, low issues, the structural items below.
+## First (Tess)
+1. Reachability: notes/reachability-design.md; cards go (its tid question waits on Tess, notes/handoff.md).
+2. The sync differential's failing seeds and every other main red: issues/differential-full-size-classes.md, tools/known_failures.txt.
+Then wind down with a handoff; perf, design review, API, wire and app work follow in any order as Tess's time allows. No smoke passes for now.
 
 ## Failing on main
 Found by random seeds, each with its issue and a line in tools/known_failures.txt. They run beside the primary work, not before it; each starts with a hand-written minimal reproducer (notes/principles.md, Never pin a seed):

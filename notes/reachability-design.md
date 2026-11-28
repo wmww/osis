@@ -1,5 +1,5 @@
 # Reachability: granting to and signalling a thing without a role on it
-> Summary: The approved design (Tess, to build before the alpha) that deletes cards: anyone may grant any thing a role, sealed later if it lacks the keys; a thing's keys are proven by its sync ID's step path; a stub for a reader with no role carries the thing's sync ID; signals stay gated by the thing's own setting, mirrored in its steps.
+> Summary: The approved design (Tess, being built) that deletes cards: anyone may grant any thing a role, sealed later if it lacks the keys; a thing's keys are proven by its sync ID's step path; a stub for a reader with no role carries the thing's sync ID; signals stay gated by the thing's own setting, mirrored in its steps.
 
 **Principle:** granting a role is the granter's unilateral act on its own thing; being told is a separate act the grantee's own setting gates. Nothing is published for being granted, and nothing ties reachability to who admins what or how a thing was minted.
 
