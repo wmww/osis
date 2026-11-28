@@ -328,12 +328,12 @@ impl Engine {
         self.core.ix.unresolved.contains(c)
     }
 
-    /// The (target, AK) of each strong `source`'s held history holds (`refs::kept`; tests: the
-    /// reference index property).
+    /// The (target, AK) of each reference of `kind` `source`'s held history holds (`refs::kept`;
+    /// tests: the reference index property).
     #[doc(hidden)]
-    pub fn history_strongs_from(&mut self, source: &Tid) -> Result<Vec<(Tid, Ak)>> {
+    pub fn history_refs_from(&mut self, source: &Tid, kind: osis_base::RefKind) -> Result<Vec<(Tid, Ak)>> {
         let s = *source;
-        self.read(|tx| Ok(super::refs::kept::from(tx, &s)?.into_iter().filter(|r| r.1 == osis_base::RefKind::Strong).map(|r| (r.0, r.2)).collect()))
+        self.read(|tx| Ok(super::refs::kept::from(tx, &s)?.into_iter().filter(|r| r.1 == kind).map(|r| (r.0, r.2)).collect()))
     }
 
     /// How many bodies of `(tid, ak)` are held.

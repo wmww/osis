@@ -1101,14 +1101,20 @@ impl Model {
                 }
             }
         }
+        // a reference in held history counts as one in a current value (spec/data-model.md §8
+        // Held history: an inbox's setting holds its targets, so a fire's weak brings its stub)
+        let mut history_weaks: hc::Edges = BTreeSet::new();
         for s in accounts.iter().chain(&things) {
             let from = index(s).expect("a source");
             let held = refs.all().find_map(|r| r.engine.get_typed(s, &ct::HOLDS).ok().flatten()).unwrap_or_default();
             let mut to: Vec<Tid> = held.into_iter().filter_map(|x| if let Ref::Strong(y) = x { Some(y.0) } else { None }).collect();
-            // a strong in held history counts as one in a current value (spec/data-model.md §9
-            // Held history: an inbox's setting holds its targets)
             for r in refs.all() {
-                to.extend(r.engine.history_strongs_from(s).unwrap_or_default().into_iter().map(|(t, _)| t));
+                to.extend(r.engine.history_refs_from(s, osis_base::RefKind::Strong).unwrap_or_default().into_iter().map(|(t, _)| t));
+                for (t, _) in r.engine.history_refs_from(s, osis_base::RefKind::Weak).unwrap_or_default() {
+                    if let Some(k) = things.iter().position(|x| *x == t) {
+                        history_weaks.insert((from, na + k));
+                    }
+                }
             }
             for y in to {
                 if let Some(k) = things.iter().position(|t| *t == y) {
@@ -1120,7 +1126,8 @@ impl Model {
         edges.retain(|(_, y)| !h.gone.contains(&(y - na)));
         // each thing's creation record names its mint admin by a weak (spec/data-model.md §9
         // References in core aspects)
-        let weaks: hc::Edges = (0..things.len()).filter(|k| !h.gone.contains(k)).map(|k| (na + k, mint_admin(k))).filter(|(_, a)| *a < na || !h.gone.contains(&(a - na))).collect();
+        let mut weaks: hc::Edges = (0..things.len()).filter(|k| !h.gone.contains(k)).map(|k| (na + k, mint_admin(k))).filter(|(_, a)| *a < na || !h.gone.contains(&(a - na))).collect();
+        weaks.extend(history_weaks.into_iter().filter(|(_, y)| !h.gone.contains(&(y - na))));
         // the grants that read nothing (spec/crypto.md §4 Key access), as the twins order them
         let mut keyless = BTreeSet::new();
         for r in refs.all() {

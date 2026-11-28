@@ -169,7 +169,7 @@ fn a_strong_in_a_chunked_element_of_held_history_holds_its_target_spec_data_mode
     let mut m = Mutation::new();
     m.op(s, &a, PathOp { path: vec![], op: Op::Remove(elem) }).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
-    let held = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.history_strongs_from(&s).unwrap().contains(&(x, a.clone()));
+    let held = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.history_refs_from(&s, osis_base::RefKind::Strong).unwrap().contains(&(x, a.clone()));
     assert_eq!(rows(&mut lp, 0, &x), vec![], "removed: no backlink");
     assert!(held(&mut lp, 0) && lp.peers[0].engine.closure_holds(&x), "the writer's history holds X");
     let mut late = Vec::new();
@@ -326,7 +326,7 @@ type Kept = BTreeSet<(Tid, Tid, String)>;
 fn history_two_ways(e: &mut Engine, sources: &[Tid], targets: &[Tid]) -> (Kept, Kept) {
     let (mut index, mut scanned) = (BTreeSet::new(), BTreeSet::new());
     for s in sources {
-        index.extend(e.history_strongs_from(s).unwrap().into_iter().filter(|(t, a)| targets.contains(t) && app(a.as_str())).map(|(t, a)| (*s, t, a.as_str().to_string())));
+        index.extend(e.history_refs_from(s, osis_base::RefKind::Strong).unwrap().into_iter().filter(|(t, a)| targets.contains(t) && app(a.as_str())).map(|(t, a)| (*s, t, a.as_str().to_string())));
         if !e.get_typed(s, &ct::RETENTION).unwrap().is_some_and(|x| x.history_holds_targets) {
             continue;
         }
