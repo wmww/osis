@@ -988,6 +988,8 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
     w.heal();
     w.run();
     assert!(w.engine(1).roster(&t1).contains_key(&t0), "Bob holds the sibling's grant");
+    let ids: Vec<_> = (0..3).map(|i| w.engine(i).sync_id_of(&t1).unwrap()).collect();
+    assert!(ids[0].is_some() && ids.iter().all(|x| *x == ids[0]), "one sync ID for T1 at every node: {ids:?}");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's: {}", w.why_role(0, &t1));
 }

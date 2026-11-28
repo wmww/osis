@@ -471,3 +471,95 @@ fn a_link_joiners_write_reaches_another_reader_spec_commits_4() {
         assert_eq!(w.engine(i).get(&t, &ak()).unwrap(), Some(Value::Str("from 2".into())), "node {i} reads node 2's write");
     }
 }
+
+/// Node 0 removes node 1's account from `t`.
+fn remove_bob(w: &mut World, t: Tid) {
+    let bob = w.node(1).account.unwrap();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: None, retain: None })).unwrap();
+}
+
+/// Node 0 grants node 1's account `role` on `t`, told.
+fn give_bob(w: &mut World, t: Tid, role: Role) {
+    let bob = w.node(1).account.unwrap();
+    w.write(0, |e| crate::harness::told(e, &t, &bob, &grant(role))).unwrap();
+}
+
+/// What node 1 holds of `t`'s sync ID.
+fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
+    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    w.engine(1).sync_holder(&s).unwrap().map(|x| x.1)
+}
+
+// spec/sync-ids.md §4 (Owner: kept unread, the sync ID of its own reading is a hint while no step
+// bears a held key), spec/permissions.md §3 (Lost access): Alice grants Bob read on T, removes
+// him and grants him sync; Bob holds T by a strong. His sync secret comes by the grant's claim
+// alone, which no step his `keys.0` (of his reading) records bears: he keeps T unread, and never
+// drops the claim's secret for lost access.
+#[test]
+fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
+    let (mut w, t) = granted();
+    osis_base::costs::take();
+    remove_bob(&mut w, t);
+    give_bob(&mut w, t, Role::Sync);
+    w.run();
+    root_strong(&mut w, 1, t, true);
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    let dropped = osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "lost access: sync secrets alone dropped").count();
+    assert_eq!(dropped, 0, "a node holding sync secrets alone dropped them for lost access");
+}
+
+// spec/permissions.md §3 (Lost access: a sync secret whose epoch covers every departure of its own
+// things stays, a claim's, after a grant it cannot read): in one go, Alice grants Bob sync on T, removes him,
+// grants him read, removes him and grants him sync again; Bob then holds T by a strong. Losing
+// read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
+#[test]
+fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
+    let mut w = contacts();
+    let t = make(&mut w, 0, "hi");
+    for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
+        match role {
+            Some(r) => give_bob(&mut w, t, r),
+            None => remove_bob(&mut w, t),
+        }
+    }
+    w.run();
+    root_strong(&mut w, 1, t, true);
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let head = w.store(0).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
+    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Bob holds the head's sync secret");
+}
+
+// spec/permissions.md §4 (Logging certificates: a record a role entry's evidence names goes as a
+// record), spec/sync-set.md §2 (Holding a stub: role entries alone): Bob makes T1 in T0 and grants
+// Alice read on T1 (independent then); T1 holds T0 by a strong and the public reads T0, so T1's
+// readers open its minting from T0. Alice, holding T1 as a stub until her grant applies, shown its
+// role entries alone, judges them by the record blob carrying T1's record, and reads T1.
+#[test]
+fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
+    let mut w = contacts();
+    let t0 = make(&mut w, 1, "t0");
+    let t1 = w.write(1, |e| {
+        let mut m = Mutation::new();
+        let t = e.new_thing(&mut m, t0);
+        m.set(t, &ak(), &Value::Str("t1".into())).unwrap();
+        m.op(t0, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        e.commit(m).unwrap();
+        t
+    });
+    let alice = w.node(0).account.unwrap();
+    w.write(1, |e| crate::harness::told(e, &t1, &alice, &grant(Role::Read))).unwrap();
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t1)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        m.op(t1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t0)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.write(1, |e| e.grant(&t0, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(w.engine(0).get(&t1, &ak()).unwrap(), Some(Value::Str("t1".into())), "Alice reads T1 by her grant");
+}
