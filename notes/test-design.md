@@ -38,6 +38,7 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 **Paged property cost**: `paged_apply_matches_whole_plain` seeds take 90-200 CPU-s each (ingest with its purge-on-replace snapshots about 30%, stored-state reloads after every step about 20%); the goal is the slowest large seed under a minute.
 
 **Small items**:
+- `tools/mutate.py`'s per-mutation logs name the mutation they belong to (results lost to a `| tail` could not be matched back).
 - The known_failures merge driver names its sides "upstream" and "this branch", not ours/theirs (in a rebase "ours" is upstream, so its report reads backwards).
 - `tools/mutate.py` credits a mutation as caught by a test that is a listed known failure (it fails with or without the mutation): exclude tests failing on the unmutated build.
 - `tools/heavy --short` prints "requeued into a hold behind <holder>" when it stops a run past its cap, instead of a log that just stops.
