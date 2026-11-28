@@ -1037,6 +1037,30 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
 }
 
+// spec/permissions.md §2 (`retain`: an `until` passing saying retain), §3 (Retain), spec/sync-set.md
+// §3 (Release: a retained copy is excepted): Bob grants Alice read on T until a time, saying
+// retain; she holds T. The `until` passes while the two are cut off, so the release waits on no
+// pass and the timed loss's drop on hearing T's sync ID out: she keeps a copy of T that reads at
+// once. Failed when the release carried out first only a due loss: T was released, its content
+// gone, and the timed drop later kept a copy holding nothing.
+#[test]
+fn an_until_passing_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
+    let mut w = contacts();
+    let alice = w.node(0).account.unwrap();
+    let t = make(&mut w, 1, None, "bob");
+    let until = osis_base::Time(w.now().0 + 3 * crate::harness::HORIZON_MS);
+    w.write(1, |e| told(e, &t, &alice, &ct::Grant { until: Some(until), retain: true, ..grant(Role::Read) })).unwrap();
+    strong(&mut w, 0, None, t, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
+    assert!(w.now() < until, "premise: the until is ahead");
+    w.partition(0, 1);
+    w.advance(until.0 - w.now().0 + 1000);
+    w.run();
+    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept: {}", w.why_role(0, &t));
+    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
+}
+
 // spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
 // it drops), spec/permissions.md §3 (Lost access: a node syncing a sync ID of the thing waits for
 // a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
