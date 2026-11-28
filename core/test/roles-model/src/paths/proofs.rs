@@ -417,7 +417,7 @@ mod tests {
 
     /// The removed node's own counter-removal, carried as a copy: V holds N2's removal of N1 at 5
     /// (applied); N1 carries its removal of N2 at 3, made after it learned of its own. As written
-    /// (copies judged beside what V holds, no side recorded) N2's removal has no right and N1 is A
+    /// (copies judged beside what V holds, no side recorded) N2's removal holds no role and N1 is A
     /// again; taken in by sync, V would record N2's removal as trusted (held first) and N1 stays
     /// removed. The guard keeps V's own lowering.
     #[test]
@@ -436,7 +436,7 @@ mod tests {
     }
 
     /// A third party's removal of the remover, cherry-picked: N3 removed N2 at 3, but N1 had
-    /// removed N3 at 2 (so N3's removal has no right, and N2's removal of N1 at 5 applies). V holds
+    /// removed N3 at 2 (so N3's removal holds no role, and N2's removal of N1 at 5 applies). V holds
     /// N2's removal alone; N1 carries N3's removal and not its own of N3. No side helps (N3's
     /// removal is no seed of N2's): received or not, N1 is A again until V holds N1's removal of
     /// N3, which nothing brings it (the copies are kept with the connection alone).

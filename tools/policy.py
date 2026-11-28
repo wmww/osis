@@ -506,6 +506,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "own actor": r"(?i)\bown[ _-]?actors?\b",
     "link actor": r"(?i)\blink[ _-]?actors?\b",
     "UnknownActor": r"\bUnknownActor\b|\bUNKNOWN_ACTOR\b",
+    # a role named as a right (notes/terms.md, Right); "the admin right" alone is a purge right's class
+    "rights": r"(?i)\b(sync|read|write|admin)[ _-]rights\b|\bright to (sync|read|write|admin|administer|grant|rotate)\b",
     "public link": r"(?i)\bpublic[ _-]?links?\b|\bPUBLIC_LINKS?\b",
     # any case and inside identifiers (`MakerFl`, `X_hostile_nomaker`): no sense of it is ours
     "maker": r"(?i)maker",

@@ -525,7 +525,7 @@ fn a_sealed_fire_is_one_fire_of_its_thing_spec_sync_inbox_4() {
             for (t, ak) in &ops {
                 m.op(*t, *ak, PathOp { path: Vec::new(), op: Op::Set(Value::Int(n as i64)) })?;
             }
-            // built as a hostile sender would, its author's rights unchecked
+            // built as a hostile sender would, its author's roles unchecked
             m.sealed = true;
             m.commit_form().unchecked();
             let b = crate::engine::write::commit_or_build(tx, m)?.and_then(|x| x.1).expect("built");

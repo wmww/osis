@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Handle, keys, reads, the `Write` commit, rights, errors (notes/api.md Handle, Keys, Reads,
+//! Handle, keys, reads, the `Write` commit, roles, errors (notes/api.md Handle, Keys, Reads,
 //! Writes, Errors, Footguns closed).
 
 use osis::internals::CommitRaw as _;
@@ -342,7 +342,7 @@ fn an_unreadable_link_fails_only_its_position_spec_data_model_6() {
     assert!(rx.try_iter().any(|d| matches!(d, osis::Diagnostic::Unreadable { thing, .. } if thing == t)), "an unreadable link told");
 }
 
-// spec/permissions.md §1, notes/api.md Writes: rights are checked locally before signing:
+// spec/permissions.md §1, notes/api.md Writes: roles are checked locally before signing:
 // a node without write on a thing gets Permission; an unknown thing UnknownThing; nothing is
 // committed.
 #[test]

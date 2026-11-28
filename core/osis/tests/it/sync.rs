@@ -262,7 +262,7 @@ fn other_auths_and_calls_before_auth_are_refused_spec_wire_11() {
     assert!(ok_reply(&r[0]) && refused(&r[1]), "{r:?}");
 }
 
-// spec/wire.md §11.2 (A client's rights): a thing the client's thing may not read answers as a
+// spec/wire.md §11.2 (A client's roles): a thing the client's thing may not read answers as a
 // thing the node does not know (a GET of an unknown tid reads absent); an unknown method is
 // `[1, 11, text]`.
 #[test]

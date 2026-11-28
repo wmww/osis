@@ -1,7 +1,7 @@
 # Keys: who rotates and when
 > Summary: Why write or above rotates its roles and below (decided with Tess), lazily, with no periodic rotation; per-role secrets and the patterns they cover; dependent things deriving secrets until shared; the nesting cost; the stale `keys.0` window; a removal and its rotation in one role commit; what a removal reaches; re-seals (a SHOULD with a trigger) and the re-seal invariant with orphaned epochs. Rules: spec/permissions.md §3; key structure: notes/keys.md.
 
-Principle: **a removal rotates lazily: the next node that may rotate and is about to encrypt does it**, and the right to rotate is write or above (notes/keys.md, The right to rotate is keyed).
+Principle: **a removal rotates lazily: the next node that may rotate and is about to encrypt does it**, and the role to rotate is write or above (notes/keys.md, The role to rotate is keyed).
 
 ## Writes, reads and roles
 - Writes are node-signed plus a chain of role grants. Sharing a thing's signing key among holders erases which holder wrote (removal needs the author) and makes every removal a key rotation; it is reserved for deliberate anonymous writing (notes/permissions.md).

@@ -72,7 +72,7 @@ Kept for identities where privacy is the point and edits are few (decided). The 
 
 ## 4. What a removal keeps
 One rule for every removal of every holder and every key: **a write of the removed party is kept when the remover's list names it, or, for plain content, a remaining writer's addendum says it had received it by the removal**. A role write the list leaves out is discarded whoever else received it (decided, Tess: issues/role-vouch-contested.md). The rest is discarded, since nothing shows it was made before the removal [checked: spec/requirements.md Permissions]. The removal itself is judged in the world those statements make: once, at its key, and void where its own drops would take its author's authority (notes/write-path-design.md §1, Each lowering is judged once).
-- **Who may keep what**: the keeper remains (it holds the needed right after the removal), and the write is another thing's. No reader's rule asks whom a kept write benefits or which edge it sets.
+- **Who may keep what**: the keeper remains (it holds the needed role after the removal), and the write is another thing's. No reader's rule asks whom a kept write benefits or which edge it sets.
 - **Nobody vouches for its own commit**: an addendum names no commit signed as the thing that signs it (modelled: `no_own_addendum`). A second writer colluding with it still can: nothing checks receipt.
 - **Nothing is kept on a user's word** (decided): a removed node's writes that no remaining node had received are untrusted, with no exception.
 
@@ -132,7 +132,7 @@ roles-model `paths` is the oracle of this note and of notes/write-path-design.md
 - **Attacker moves** (X holds every header and every key and secret X held): backdated writes and removals of honest nodes, grants to a made-up thing, rotations of A boxing itself, equivocation in its own sessions, covers and purge requests, withholding and choosing whom to deliver to first, forged addenda, end dates and lowerings aimed at the remover's own path, a key of its own granted admin on A, a key removed long before; in hidden mode, swaps of K.
 - **Properties**:
   - Safety: an X write after R shows on the honest side only where a writer carried it before holding R, or a writer vouched for it by an addendum; an X role write R's list does not name shows nowhere.
-  - Liveness: every honest node's write shows at every node that held each honest removal before the writes it leaves out; X's writes that H, a writer (content) or a holder of the needed right (role writes) received before R show; N5 stays a member with every write it made.
+  - Liveness: every honest node's write shows at every node that held each honest removal before the writes it leaves out; X's writes that H, a writer (content) or a holder of the needed role (role writes) received before R show; N5 stays a member with every write it made.
   - N6: its grant and writes fall; a new grant restores only from the new grant; nothing written on a user's word counts.
   - The remover's own path: no write of the removed party the remover received ends or lowers it.
   - Lists: a removal by an honest node that had received the thief's earlier removal of it applies under a trust set holding it, and every other lowering the removed node made stays made; no addendum counts for a commit of its own signing thing; a re-granted writer's addendum written after its new grant keeps what it had received before R.

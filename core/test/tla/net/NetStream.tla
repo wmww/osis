@@ -5,7 +5,7 @@
    "a" talks to one peer node: "b", or "c", a copy of b's store taken at some
    instant. A rule of the design is a flag; turning it off must break a
    property. The shared set is NetShared.tla: here who may open is the ghost
-   `rights`. With Trim, a cursor or join position below the deletion horizon (the newest
+   `roles`. With Trim, a cursor or join position below the deletion horizon (the newest
    expired deletion event) is answered from the start, marked trimmed. With TrackPres, a node keeps
    the presence of entries at its peer (what the peer's stream showed present and not removed
    since); a listing from the start, when it completes, replaces the presence of its members
@@ -77,11 +77,11 @@ NoReply == [on |-> FALSE, items |-> {}, whole |-> FALSE, listing |-> FALSE, more
             lfrom |-> {}, ltrim |-> {}, snap |-> {}, acks |-> [took |-> {}, gone |-> {}, anc |-> NoCur]]
 
 VARIABLES st, link, dialer, inflight, active, cloned, cu, dirty, ever, written,
-          rights, cnt, unforced, lostW, badServe, dig, ctd
+          roles, cnt, unforced, lostW, badServe, dig, ctd
 \* ctd[s]: what s's peer on the connection up counts s holding from the sends s reported applied
 \* (Echo # "stream"): an entry with the position of s's event of it then. Kept with the connection:
 \* an Applied lost with it is no count, and the cursor its peer stored covers what it skipped.
-vars == <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+vars == <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 Init ==
     /\ st = [s \in Stores |-> IF s = "a" THEN Store0(1, 1) ELSE Store0(2, 2)]
@@ -94,7 +94,7 @@ Init ==
     /\ dirty = [s \in Stores |-> FALSE]
     /\ ever = {}
     /\ written = {}
-    /\ rights = [s \in Stores |-> [l \in Ls |-> TRUE]]
+    /\ roles = [s \in Stores |-> [l \in Ls |-> TRUE]]
     /\ cnt = [restart |-> 0, recloss |-> 0, delete |-> 0, expire |-> 0, clone |-> 0, drop |-> 0, remove |-> 0, rid |-> 0]
     /\ unforced = FALSE
     /\ lostW = {}
@@ -195,8 +195,8 @@ Pull(x) ==
                         ![x].rec.cur = IF CursorOnApply THEN @ ELSE inflight'[x].cur,
                         ![x].rec.everCur = IF CursorOnApply THEN @ ELSE TRUE]
     /\ unforced' = (unforced \/ (wholeNew /\ ~r.listing.on /\ ~Forced(r, s)))
-    /\ badServe' = (badServe \/ \E ev \in pg : ~rights[x][EL[ev.e]])
-    /\ UNCHANGED <<link, dialer, active, cloned, cu, dirty, ever, written, rights, cnt, lostW, dig, ctd>>
+    /\ badServe' = (badServe \/ \E ev \in pg : ~roles[x][EL[ev.e]])
+    /\ UNCHANGED <<link, dialer, active, cloned, cu, dirty, ever, written, roles, cnt, lostW, dig, ctd>>
 
 Apply(x) ==
     LET y == Other(x, link)
@@ -290,7 +290,7 @@ Apply(x) ==
     /\ cu' = [cu EXCEPT ![x] = [l \in Ls |-> ~rp.more /\ ~(Rearm /\ rp.stale) /\ mem2[l].st = "stream" /\ l \in rp.asked]]
     /\ dirty' = [dirty EXCEPT ![x] = @ \/ s2.end # st[x].end]
     /\ lostW' = lostW \cup (candidates \ ever)
-    /\ UNCHANGED <<link, dialer, active, cloned, ever, written, rights, cnt, unforced, badServe, dig>>
+    /\ UNCHANGED <<link, dialer, active, cloned, ever, written, roles, cnt, unforced, badServe, dig>>
 
 \* A push on the connection: whoever holds a change tells the peer's follow.
 Notify(x) ==
@@ -300,17 +300,17 @@ Notify(x) ==
     /\ dirty' = [dirty EXCEPT ![y] = FALSE]
     /\ cu' = [cu EXCEPT ![x] = [l \in Ls |-> FALSE]]
     /\ inflight' = [inflight EXCEPT ![x].stale = @ \/ inflight[x].on]
-    /\ UNCHANGED <<st, link, dialer, active, cloned, ever, written, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<st, link, dialer, active, cloned, ever, written, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 \* The shared set, abstracted ------------------------------------------------
 Open(y, l) ==
     LET x == Other(y, link) IN
     /\ y \in link
-    /\ rights[x][l]
+    /\ roles[x][l]
     /\ ~st[y].rec.srv[l]
     /\ st[y].rec.lostp = {}
     /\ st' = [st EXCEPT ![y].rec.srv[l] = TRUE]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 Join(x, l) ==
     LET y == Other(x, link) IN
@@ -319,23 +319,23 @@ Join(x, l) ==
     /\ st[x].rec.mem[l].st = "out"
     /\ st' = [st EXCEPT ![x].rec.mem[l].st = "join"]
     /\ cu' = [cu EXCEPT ![x][l] = FALSE]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 Remove(x, l) ==
     LET y == Other(x, link) IN
     /\ x \in link
     /\ cnt.remove < MaxRemove
-    /\ rights[x][l]
+    /\ roles[x][l]
     /\ st[y].rec.srv[l]
-    /\ rights' = [rights EXCEPT ![x][l] = FALSE]
+    /\ roles' = [roles EXCEPT ![x][l] = FALSE]
     /\ st' = [st EXCEPT ![y].rec.srv[l] = FALSE,
                         ![y].rec.lostp = @ \cup {[l |-> l, c |-> st[y].rec.last]}]
     /\ cnt' = [cnt EXCEPT !.remove = @ + 1]
     /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, unforced, lostW, badServe, dig, ctd>>
 
 Regrant(x, l) ==
-    /\ ~rights[x][l]
-    /\ rights' = [rights EXCEPT ![x][l] = TRUE]
+    /\ ~roles[x][l]
+    /\ roles' = [roles EXCEPT ![x][l] = TRUE]
     /\ UNCHANGED <<st, link, dialer, inflight, active, cloned, cu, dirty, ever, written, cnt, unforced, lostW, badServe, dig, ctd>>
 
 \* `Lost` is written in order after the replies before it.
@@ -352,7 +352,7 @@ DeliverLost(x) ==
                             ![x].rec.mem[it.l] = [st |-> "out", c |-> c2],
                             ![x].rec.plist[it.l] = "none"]
         /\ cu' = [cu EXCEPT ![x][it.l] = FALSE]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 \* Local events -------------------------------------------------------------
 Write(s, e) ==
@@ -362,7 +362,7 @@ Write(s, e) ==
     /\ st' = [st EXCEPT ![s] = LogAdd(@, e)]
     /\ written' = written \cup {e}
     /\ dirty' = [dirty EXCEPT ![s] = s \in link]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, ever, rights, cnt, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, ever, roles, cnt, unforced, lostW, badServe, dig, ctd>>
 
 Delete(s, e) ==
     /\ s \in active
@@ -372,7 +372,7 @@ Delete(s, e) ==
     /\ ever' = ever \cup {e}
     /\ cnt' = [cnt EXCEPT !.delete = @ + 1]
     /\ dirty' = [dirty EXCEPT ![s] = s \in link]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, written, rights, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, written, roles, unforced, lostW, badServe, dig, ctd>>
 
 \* TOMBSTONE_LIFETIME passes for the oldest deletion event. Unfair.
 Expire(s) ==
@@ -383,7 +383,7 @@ Expire(s) ==
        IN st' = [st EXCEPT ![s].log = @ \ {ev}, ![s].tomb = @ \ {ev.e},
                            ![s].hz = IF Trim /\ ev.pos > @ THEN ev.pos ELSE @]
     /\ cnt' = [cnt EXCEPT !.expire = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, rights, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, dig, ctd>>
 
 \* A start draws nothing until its first append (Drawn).
 Started(s) == [s EXCEPT !.pend = TRUE]
@@ -398,7 +398,7 @@ Drop ==
     /\ dig' = [s \in Stores |-> NoDig]
     /\ ctd' = IF Echo = "durable" THEN ctd ELSE [s \in Stores |-> {}]
     /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
-    /\ UNCHANGED <<st, dialer, active, cloned, ever, written, rights, unforced, lostW, badServe>>
+    /\ UNCHANGED <<st, dialer, active, cloned, ever, written, roles, unforced, lostW, badServe>>
 
 Restart(s) ==
     /\ s \in active
@@ -413,7 +413,7 @@ Restart(s) ==
             /\ dig' = [z \in Stores |-> NoDig]
             /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
        ELSE UNCHANGED <<link, inflight, cu, dirty, dig, ctd>>
-    /\ UNCHANGED <<dialer, active, cloned, ever, written, rights, unforced, lostW, badServe>>
+    /\ UNCHANGED <<dialer, active, cloned, ever, written, roles, unforced, lostW, badServe>>
 
 LoseRecord(s) ==
     /\ s \in active
@@ -421,7 +421,7 @@ LoseRecord(s) ==
     /\ cnt.recloss < MaxRecLoss
     /\ st' = [st EXCEPT ![s].rec = Rec0]
     /\ cnt' = [cnt EXCEPT !.recloss = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, rights, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe, dig, ctd>>
 
 \* The copy is taken at any instant, restored or started later.
 Clone ==
@@ -431,7 +431,7 @@ Clone ==
     /\ st' = [st EXCEPT !["c"] = [st["b"] EXCEPT !.sid = 3]]
     /\ cloned' = TRUE
     /\ cnt' = [cnt EXCEPT !.clone = @ + 1]
-    /\ UNCHANGED <<link, dialer, inflight, active, cu, dirty, ever, written, rights, unforced, lostW, badServe, dig, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cu, dirty, ever, written, roles, unforced, lostW, badServe, dig, ctd>>
 
 Activate ==
     /\ cloned
@@ -447,7 +447,7 @@ Activate ==
             /\ dig' = [z \in Stores |-> NoDig]
             /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
        ELSE UNCHANGED <<link, inflight, cu, dirty, dig, ctd>>
-    /\ UNCHANGED <<dialer, cloned, ever, written, rights, unforced, lostW, badServe>>
+    /\ UNCHANGED <<dialer, cloned, ever, written, roles, unforced, lostW, badServe>>
 
 Connect(x, y) ==
     LET same == st[x].rec.rid # 0 /\ st[x].rec.rid = st[y].rec.rid
@@ -472,7 +472,7 @@ Connect(x, y) ==
                THEN [on |-> TRUE, set |-> {l \in Ls : st[IF z = x THEN y ELSE x].rec.srv[l]}]
                ELSE NoDig]
     /\ ctd' = IF Echo = "durable" THEN ctd ELSE [z \in Stores |-> {}]
-    /\ UNCHANGED <<inflight, active, cloned, cu, dirty, ever, written, rights, unforced, lostW, badServe>>
+    /\ UNCHANGED <<inflight, active, cloned, cu, dirty, ever, written, roles, unforced, lostW, badServe>>
 
 \* The digest arrives first on a connection: a member the peer does not share leaves the
 \* stream with no lag, its rejoin a listing (a rare path). No Pull precedes it.
@@ -484,7 +484,7 @@ RecvDigest(x) ==
                         ![x].rec.plist = [l \in Ls |-> IF l \notin dig[x].set THEN "none" ELSE @[l]]]
     /\ dig' = [dig EXCEPT ![x] = NoDig]
     /\ cu' = [cu EXCEPT ![x] = [l \in Ls |-> FALSE]]
-    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, rights, cnt, unforced, lostW, badServe, ctd>>
+    /\ UNCHANGED <<link, dialer, inflight, active, cloned, dirty, ever, written, roles, cnt, unforced, lostW, badServe, ctd>>
 
 Honest ==
     \/ \E s \in Stores : Pull(s) \/ Apply(s) \/ Notify(s) \/ DeliverLost(s) \/ RecvDigest(s)
@@ -565,8 +565,8 @@ PresenceComplete ==
          /\ st[y].rec.srv[l] /\ ~inflight[x].on /\ ServeDone(x, y, l) /\ ~inflight[y].on)
         => \A e \in st[x].held \cap st[y].held : EL[e] = l => e \in st[x].rec.pres
 
-\* (3) Nothing is served for a sync ID the node has lost the right to.
-ServedRight == ~badServe
+\* (3) Nothing is served for a sync ID the node has lost its role on.
+ServedRole == ~badServe
 
 \* (6) A from-the-start reply happens only when the record or the history is
 \* really gone: an ordinary reconnect sends the changes.
@@ -579,6 +579,6 @@ Settled ==
         /\ ~inflight[x].on
         /\ ~dig[x].on
         /\ st[y].rec.lostp = {}
-        /\ \A l \in Ls : rights[x][l] => st[x].rec.mem[l].st = "stream" /\ cu[x][l]
+        /\ \A l \in Ls : roles[x][l] => st[x].rec.mem[l].st = "stream" /\ cu[x][l]
 Settles == <>[]Settled
 ====

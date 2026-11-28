@@ -186,7 +186,7 @@ fn purge_without_the_right_is_refused_spec_permissions_6() {
     deliver(&bob, &alice);
     commit_with(&alice, |w| w.at(g, k()).purge(osis::Purge::Commit(again)));
     // a write superseded with no history kept is forgotten: its commit is unknown, as one never
-    // received (no rights judged)
+    // received (no roles judged)
     let mut x = alice.write();
     x.at(g, k()).purge(osis::Purge::Commit(his)).unwrap();
     let r = x.commit();

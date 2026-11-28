@@ -23,7 +23,7 @@ fn role_of(proven: &[ProvenThing], t: &Tid) -> Option<Role> {
 // spec/sync-opens.md §2 (judged with the sides taking them in would record; A proof proves
 // nothing where the reading it is judged on undoes a lowering): b removed a (w) and peer 3
 // holds it; a carries as a copy its own removal of b, stamped earlier (r). Judged beside what
-// peer 3 holds with no side recorded, r leaves w no right and a is t's admin again. Taken in, peer
+// peer 3 holds with no side recorded, r leaves w no role and a is t's admin again. Taken in, peer
 // 3 sides with w (held first); the guard denies it too. And the trial keeps nothing.
 #[test]
 fn a_removed_nodes_counter_removal_proves_nothing_spec_sync_opens_2() {
@@ -97,7 +97,7 @@ fn remove(lp: &mut LocalPeer, i: usize, t: Tid, holder: Tid) -> Vec<osis_base::C
 // spec/sync-opens.md §2 (A proof proves nothing where the reading it is judged on undoes a lowering), roles-model `a_cherry_picked_removal_of_the_remover_proves_
 // nothing`: admins a, b, d of t (mint admin c, peer 3); a removes d first, d (not knowing it)
 // removes b, then b (knowing neither) removes a. Peer 4 holds b's removal of a alone. a carries
-// d's removal of b and not its own of d: read with it, b's removal has no right and a is admin
+// d's removal of b and not its own of d: read with it, b's removal holds no role and a is admin
 // again, which nothing will ever bring peer 4 to read (the copy is kept with the connection
 // alone). It undoes a lowering peer 4's reading applies: it proves nothing.
 #[test]

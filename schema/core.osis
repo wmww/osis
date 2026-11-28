@@ -57,8 +57,8 @@ aspect tag.0: struct {
     color 0: option<string>,
 };
 
-// ---- Rights ----
-// Who may read, write or administer a thing. Rights are granted to things (accounts, nodes,
+// ---- Roles ----
+// Who may read, write or administer a thing. Roles are granted to things (accounts, nodes,
 // organizations) and pass along chains of grants (spec/permissions.md).
 
 /// Each role includes the ones below it: sync < read < write < admin. Sync holds and serves the
@@ -91,7 +91,7 @@ type grant = struct {
     floor 4: option<int>,
 };
 
-/// Who holds which rights on the thing, by holder.
+/// Who holds which roles on the thing, by holder.
 aspect roles.0: map<weak, grant>;
 
 /// Which keys sign as the thing, with what grant (spec/permissions.md §1 Key grant): by key, its
@@ -103,7 +103,7 @@ type frontier = struct {
     commits 0: set<blob>,
 };
 
-/// Answers to removals of someone's rights: by the removal's commit ID, the commits the writer
+/// Answers to removals of someone's roles: by the removal's commit ID, the commits the writer
 /// of the answer vouches for (spec/permissions.md §5.2).
 aspect addenda.0: map<blob, frontier>;
 

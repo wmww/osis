@@ -1099,7 +1099,7 @@ fn second_admin_ignorant_fork_in_cycle_spec_crypto_4() {
     assert!(!c_y.is_empty());
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate; History box), spec/permissions.md §3: P writes A
+// spec/crypto.md §4 (rotating needs only the role to rotate; History box), spec/permissions.md §3: P writes A
 // only through holder actor M (mint admin: peer 2). A's mint admin rotates A's read leaving M
 // out (Seal found no keyset; here by hand), so P holds A's write but no current read. E, a
 // writer of A, leaves by itself: the read epoch P lacks, ordered before that, cannot cover it,
@@ -1166,7 +1166,7 @@ fn lacking_write() -> (LocalPeer, Tid, Tid) {
     (lp, a, m)
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate; History box), spec/permissions.md §3: F, an admin
+// spec/crypto.md §4 (rotating needs only the role to rotate; History box), spec/permissions.md §3: F, an admin
 // of A, leaves by itself. P rotates all three roles of A, the write epoch it lacks superseded
 // unread; A's mint admin, holding it, adds it to P's write epoch's history.
 #[test]
@@ -1207,7 +1207,7 @@ fn removal_lacking_rotated_secret_rotates_spec_permissions_3() {
     assert!(e.write.newest_held().is_some() && !e.write.is_current(&lacked), "the epoch P lacked is superseded");
 }
 
-// spec/permissions.md §3, spec/crypto.md §4 (Seal; rotating needs only the right to rotate): P
+// spec/permissions.md §3, spec/crypto.md §4 (Seal; rotating needs only the role to rotate): P
 // is A's admin only through holder actor M (mint admin: peer 2), which rotates M leaving P out,
 // so P holds M's new keyset but not its secret. P's removal of F carries A's rotation all the
 // same, sealing M to that keyset's KEM key: valid at every node, the departure covered.
@@ -1667,7 +1667,7 @@ fn rotation_through_a_keyless_grant_is_valid_spec_crypto_4() {
 }
 
 // spec/permissions.md §3 (Who rotates), spec/crypto.md §4 (orphaned): a role through a keyless
-// grant is no right to rotate. Cycle as above; X reads M directly and writes it only through G's
+// grant is no role to rotate. Cycle as above; X reads M directly and writes it only through G's
 // keyless grant on H. Peer 0 rotates M's read boxing X alone; at writer W (peer 2), lacking the
 // new secret, the epoch boxes no holder that may rotate read (X's rotation would be invalid):
 // orphaned, so W rotates it.

@@ -285,7 +285,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         let ts = w * MS + logical;
         let id = new_id(&mut r);
         let (thing, chief) = r.pick(&CONTENT);
-        // chiefs write most of the time, so most histories have valid writes and rights (an author
+        // chiefs write most of the time, so most histories have valid writes and roles (an author
         // nothing leads to the thing from waits)
         let named: Vec<NodeId> = commits
             .iter()

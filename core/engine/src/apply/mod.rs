@@ -309,7 +309,7 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 ///
 /// Invariant: the one source of a commit's key. Its signature is checked under this key and
 /// the walk rests the commit on this key's hop (`validity::signing_key`), so the key a part's
-/// right is judged by is exactly the key its signature verified with. Who writes each input: the
+/// role is judged by is exactly the key its signature verified with. Who writes each input: the
 /// header is the commit's sender's (a forged second form names a key it holds no signature
 /// of, and fails the check); the record is fixed by the signer's tid.
 pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<VerifyingKey> {

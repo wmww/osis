@@ -2,7 +2,7 @@
 //! any size, or fails before anything applies, naming what cannot share a commit (spec/commits.md
 //! §5, §6; `Engine::write`). `set` makes a value equal (structural diff, spec/crdt.md §9), `edit`
 //! writes only what changed between what the app showed and what the user produced, `overwrite`
-//! resets then writes, path ops change one position. Rights are checked locally before signing.
+//! resets then writes, path ops change one position. Roles are checked locally before signing.
 //!
 //! A `Write` records its API ops in wire-ready form (`WriteOp`, notes/client-port.md §1), checking
 //! each as it is recorded; `commit` builds the engine `Mutation` from them under the lock.
@@ -348,7 +348,7 @@ impl<'d> Write<'d> {
 
     /// Destroys `tid` for everyone by purging its creation: every node drops the thing, whole, and
     /// ignores what is written on it later. It cannot be undone. What depends on it
-    /// lives on: rights others held through it stand as they were, and what was signed as a
+    /// lives on: roles others held through it stand as they were, and what was signed as a
     /// destroyed thing still verifies. Only an admin of the thing may purge it (`Permission` otherwise); a
     /// thing purges itself. A thing created with an expiry is destroyed the same way then.
     pub fn purge(&mut self, tid: Tid) -> Result<()> {

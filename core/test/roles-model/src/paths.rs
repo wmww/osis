@@ -35,7 +35,7 @@
 //! - **Each lowering judged once, at its key** (`Rules::self_void`; finding 16): nothing is
 //!   exempt from a lowering's drops and no entry of its list is read as absent. A lowering (an
 //!   explicit grant write giving below admin at its `ts`) is judged the first time a pass reaches
-//!   it holding its right (its path giving admin) and taking its grant
+//!   it holding its role (its path giving admin) and taking its grant
 //!   from admin: where its own drops would take its authority (`keeps`: its path's grants read back
 //!   along the writes that set them, passing over its own drops) it is **void**; else it applies.
 //!   A commit of several grant writes takes effect part by part, each judged with the earlier
@@ -44,7 +44,7 @@
 //!   (`Rules::commit_drops`).
 //!   The verdict stands for the rest of the walk: a restart neither re-judges nor re-audits it,
 //!   and an applied lowering applies in every later pass unless a later lowering drops it. One
-//!   without its right, or taking nothing, has no verdict and is judged by a later pass. D only
+//!   without its role, or taking nothing, has no verdict and is judged by a later pass. D only
 //!   grows: nothing is undropped.
 //! - **Content.** A commit on T with path P is valid iff every grant of P gave write just before
 //!   its position (the start of its `ts`) and no applied lowering of a grant of P below write is
@@ -1182,9 +1182,9 @@ fn order(w: &World, held: &Set) -> Vec<Id> {
     o
 }
 
-/// A lowering's verdict, given the first time a pass reaches it holding the right (its path
+/// A lowering's verdict, given the first time a pass reaches it holding the role (its path
 /// giving admin) and taking its grant from admin, as restored, to
-/// below; kept for the rest of the walk. One that does not hold the right, or takes nothing (its
+/// below; kept for the rest of the walk. One that does not hold the role, or takes nothing (its
 /// grant below admin already), has no verdict and is walked like any write: a restart reaching it
 /// judges it again.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1237,7 +1237,7 @@ fn setter_keeps(w: &World, rules: &Rules, p: &Pass, gone: &dyn Fn(Id) -> bool, e
 }
 
 /// The walk from the seeds `d0` (notes/write-path-design.md §1): grant-class commits in key
-/// order, skipping D. A lowering is judged the first time a pass reaches it holding its right and
+/// order, skipping D. A lowering is judged the first time a pass reaches it holding its role and
 /// taking its grant from admin (`Verdict`), and keeps that verdict: in every later pass an applied
 /// one applies unjudged and unaudited, a void one is skipped. An applied lowering whose audit drops something adds its drops to D and restarts
 /// the walk from the earliest of them, once; the commits before that point replay unchanged and
@@ -1970,7 +1970,7 @@ fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
 
 /// Lowering `l` cannot stand beside lowering `r` (notes/write-path-design.md §1 F4): `r`'s
 /// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop of `r`'s own
-/// path (where it applies `r` has no right).
+/// path (where it applies `r` holds no role).
 pub fn against(w: &World, rules: &Rules, v: &View, r: Id, l: Id) -> bool {
     against_by(w, rules, r, l, &seeds_once(w, rules, v))
 }

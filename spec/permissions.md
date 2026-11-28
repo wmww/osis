@@ -3,7 +3,7 @@
 
 ## 1. Concepts
 - **Terms**:
-  - Rights are **roles** (sync < read < write < admin) given by **role grants** (**grants**, a key's grant and a record grant among them; a path's **hops** use them, the key hop first, below). A thing with a role on a thing is a **holder** of that role on it.
+  - **Roles** (sync < read < write < admin) given by **role grants** (**grants**, a key's grant and a record grant among them; a path's **hops** use them, the key hop first, below). A thing with a role on a thing is a **holder** of that role on it.
   - **Sync** gives the sync secret (§3) and nothing to read: its holder derives the thing's sync key (spec/sync-ids.md §2), so it keeps and serves the thing's sync IDs unread (spec/sync.md §3), and opens no section, roster or content of it.
   - A **role commit** (spec/commits.md §2) carries writes of **role-class aspects** (spec/data-model.md §9).
   - The **role timeline** (§5.1) orders grant writes (§2).
@@ -106,7 +106,7 @@
   - A lowering taking a party below write or below admin carries itself in the keysets of A's rotation in the same commit, and every later rotation of A carries it (spec/crypto.md §4, Carried lowerings).
 - A self-removal (§2) carries no rotation: the departure stays uncovered until the next node that may rotate does so. Things above the target leave it out meanwhile (spec/crypto.md §4, Seal), so a node that may rotate it SHOULD do so at the end of its next complete pass (below) of the target's sync IDs or of a thing it holds a role on, not only before its next write.
 - Every other rotation is required of whoever may make it, when it next encrypts under the secret (spec/crypto.md §4). Nobody is required to sync anything to find it.
-- **Who rotates**: a node with effective role write or above on a thing may rotate its roles at or below that role (a writer rotates sync, read and write, an admin all four). A role through a keyless grant or a destroyed thing (spec/crypto.md §4, Key access, Destroyed) is no right to rotate: wherever a rule reads "may rotate", the role counts over grants with key access held by no destroyed thing only. Validity counts every grant (§5.2).
+- **Who rotates**: a node with effective role write or above on a thing may rotate its roles at or below that role (a writer rotates sync, read and write, an admin all four). A role through a keyless grant or a destroyed thing (spec/crypto.md §4, Key access, Destroyed) is no role to rotate: wherever a rule reads "may rotate", the role counts over grants with key access held by no destroyed thing only. Validity counts every grant (§5.2).
   - A rotation seals the new secrets to every current holder of each rotated role, writes the history boxes and the rotated roles' keysets in `keys.0` (spec/crypto.md §3, §4). The other roles keep their epochs.
   - A holder that cannot open a rotation, grant or re-seal boxing it by the commit's wrap takes it by its claim there (spec/sync-ids.md §3 Taking a claim).
   - Its validity is the author's role at its key (§5.2), for its `keys.0` and `secrets.0` deltas alike: each is judged against the role it needs (below), a `keys.0` part's verdict reading nothing else of the commit and a `secrets.0` part's only its grant-class parts on the thing (§2 May-grant grant), so a copy holding one is judged as the whole commit (§4 Copies); a rotation whose author lacks the role is invalid whole, its keysets included.

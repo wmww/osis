@@ -3,7 +3,7 @@
 //! boxes to holder actors; holders boxed through a keyless grant; an epoch no rotator can
 //! re-seal), the cascade
 //! (`ensure_rotated`: the holder actors this node may rotate first, then the actor), making a
-//! thing independent, re-seals and history adds. Rotating needs only the right to rotate,
+//! thing independent, re-seals and history adds. Rotating needs only the role to rotate,
 //! never a prior secret: a rotation supersedes every current epoch, held or not, and any holder
 //! of a superseded secret adds it to the new epoch's history (`add_history`). Departures from an
 //! actor: `departures`; holder actors (key access, keysets, sealing, staleness): `members`;
@@ -38,7 +38,7 @@ pub(crate) use lost::{boxes_kept, load_lost, may_take_role, role_here, keys_writ
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Walk {
     /// For encrypting under, sealing a holder actor at a keyset included: through every holder
-    /// actor whose boxes this node holds, rights aside (what a departed party opens does not
+    /// actor whose boxes this node holds, roles aside (what a departed party opens does not
     /// depend on who may rotate), a stale box at any epoch walked blocking.
     Encrypt,
     /// For logging role commits and certificates under sync IDs (spec/sync-judgement.md §1): through the

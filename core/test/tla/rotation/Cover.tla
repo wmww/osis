@@ -21,7 +21,7 @@
 (* P, not holding Dp, may remove M itself (W) and re-grant it (Gr), boxing M *)
 (* at its current epochs (P acts so even when not a writer, from what it     *)
 (* holds: PKnows at the start); both are ordered after Dp, so they apply     *)
-(* nothing where Dp is held (invalid, not audited). Else: Dp takes P's right *)
+(* nothing where Dp is held (invalid, not audited). Else: Dp takes P's role *)
 (* through a holder actor, so no rotation of this actor names it, and honest *)
 (* writers re-seal holders they see unboxed at a current epoch they hold.    *)
 (* KeylessHolds (negative control): L, gone, still counts as holding the     *)
@@ -171,7 +171,7 @@ NewEpoch(n, cid, author) ==
 Deliver(n) == \E c \in cs : c.id \notin held[n] /\ held' = [held EXCEPT ![n] = @ \cup {c.id}]
               /\ UNCHANGED <<cs, eps, ents, boxes, adds, forged>>
 
-\* rotating needs only the right to rotate (no current secret): the history box carries the
+\* rotating needs only the role to rotate (no current secret): the history box carries the
 \* established secrets n holds
 HonestRots == Cardinality({c \in cs : c.kind = "rot" /\ c.author \in Honest})
 \* a rotator holds the role in its own view (one that does not makes no valid rotation; a box it

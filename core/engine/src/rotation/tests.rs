@@ -1177,7 +1177,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
 }
 
 
-// spec/permissions.md §2 (finalize), spec/crypto.md §4 (rotating needs only the right to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
+// spec/permissions.md §2 (finalize), spec/crypto.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
 // `until` on writer D's (1) grant. Past it, X finalizes D with the rotation although it lacks the
 // current write secret: that epoch is superseded unread, and A, holding it, adds it to X's
 // epoch's history, so X reads what went under it.
@@ -1753,7 +1753,7 @@ fn renewed_holder_resealed_spec_crypto_4() {
     assert!(at_d.read.newest_held().is_some() && at_d.write.newest_held().is_some(), "D2 holds no current secret of G");
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate; Lists; History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
+// spec/crypto.md §4 (rotating needs only the role to rotate; Lists; History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
 // lacks the other's forks, one n past A's), and A removes reader X, then is gone. Each knowing
 // the removal is blocked (the newest fork does not cover it) and rotates at once, lacking the
 // other's fork; the rotations fork, and each ends holding every fork's secret (the rotations'

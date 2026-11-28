@@ -278,7 +278,7 @@ A delta is a state fragment, so a commit carries the **net effect** of the ops b
 
 ### 4.6 Undo and un-merge (of invalid deltas)
 An **undo commit** sets `undoes` (spec/commits.md §7). Its deltas are ordinary writes the undoing node chooses; a receiver judges it like any content commit (spec/permissions.md §5.2) and never derives its writes again. The undoing node:
-- MUST hold the rights any write of the same deltas needs (the required role on every aspect it writes), else there is no undo; likewise for ephemeral undo and redo.
+- MUST hold the roles any write of the same deltas needs (the required role on every aspect it writes), else there is no undo; likewise for ephemeral undo and redo.
 - MUST NOT write back content of writes gone there (§4.7: expired by the undo's `wall_ms(ts)`, named by a purge request it holds) or of an ephemeral write it no longer holds, nor content outside kept history, and MUST NOT undo a commit outside it (spec/commits.md §7).
 - MUST give the commit an expiry no later than that of any write whose content it writes back (a receiver does not check it), and MUST NOT write back in one commit the content of writes that expire at different times (no expiry counting as one): such an undo is refused until the sooner ones have expired.
 - SHOULD make each aspect the undone commit wrote read as it did just before that commit, as kept history gives that state (spec/commits.md §7), where only undo commits changed it since. An undo of a commit that minted a thing writes nothing on the things it minted (spec/commits.md §7): it reverts the commit's other parts, the strong it wrote among them, and the thing leaves the node closure where nothing else holds it (spec/sync-set.md §3 Release).

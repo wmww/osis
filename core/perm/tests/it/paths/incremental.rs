@@ -289,7 +289,7 @@ pub(super) fn in_every_order(records: &BTreeMap<Tid, Holder>, commits: &[Commit]
 }
 
 // A commit arriving before a lowering's verdict undoes it: H removes B at 5, so B's removal of X
-// at 10 no longer holds its right, and X's grant of N5 at 2, which that removal dropped, applies
+// at 10 no longer holds its role, and X's grant of N5 at 2, which that removal dropped, applies
 // again (the update walks again from the drop, not only from the new commit's key).
 #[test]
 fn a_commit_before_a_verdict_undoes_its_drops() {
@@ -314,7 +314,7 @@ fn a_commit_before_a_verdict_undoes_its_drops() {
 
 // A commit arriving far before a void lowering makes it applied: B's removal of X at 10 would drop
 // X's grant of B, its own authority (void), until H's own grant of B at 3 arrives; and with H's
-// removal of B at 4 it holds no right at all.
+// removal of B at 4 it holds no role at all.
 #[test]
 fn a_commit_far_before_a_void_lowering_flips_it() {
     use m::{account, A, B, H, X};
@@ -472,7 +472,7 @@ fn paths_forget_agrees_large() {
 // its key. X (admin on A by H) grants B admin on T1 at 40 (j: sets g = B's grant, rests on X's);
 // B removes Z from T1 at 60 along g (Q); H removes X from A at 70 listing nothing (E: drops j, the
 // pass restarts, Q applies by its verdict). A part at 50 changes what Q reads and nothing E reads
-// (H granting Z write on T1; or B write, where Q then holds no right): Q is judged before E's drop of j, as the model reads it
+// (H granting Z write on T1; or B write, where Q then holds no role): Q is judged before E's drop of j, as the model reads it
 // from scratch. Every arrival order, and every subset forgotten from all held, reads as from
 // scratch and as the model at that held set.
 #[test]
@@ -497,7 +497,7 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
         let e = w.grant(H, 70, &[], A, X, Gone, &[]);
         let all = m::View::all(&w);
         let rd = m::judge(&w, &rules(), &all);
-        // (variant 2: B holds only write on T1 at 60, so Q holds no right)
+        // (variant 2: B holds only write on T1 at 60, so Q holds no role)
         assert_eq!(rd.applied.contains(&q), variant < 2, "variant {variant}: Q");
         assert!(rd.applied.contains(&e) && !rd.applied.contains(&j), "variant {variant}: the model applies E, drops j");
         every_order(&w);

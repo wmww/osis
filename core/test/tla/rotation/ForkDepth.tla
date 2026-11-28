@@ -6,7 +6,7 @@
 \* U to B (its own rotation's, the one Foreign reads) keysets of B.
 \* Scen "fork": ForkRot's mixed case one level down. B is forked for good
 \* (p's keyset bP invalid at q, q's bQ at p); p and q both admins of U and T
-\* (their rights on U and T direct, so U's and T's epochs valid on both sides).
+\* (their roles on U and T direct, so U's and T's epochs valid on both sides).
 \* Scen "race": the honest race of notes/holder-actors.md. Party X removed from
 \* U, which m (U's admin, reading U) knows and w (T's writer, not reading U)
 \* never learns but through U's keysets (a reader's removal travels nowhere);

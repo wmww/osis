@@ -1,5 +1,5 @@
-//! A node acting as an actor it administers, confined to that actor's rights (notes/client-port.md
-//! §3): receivers judge a commit by its signer node's rights (spec/permissions.md §1; of the
+//! A node acting as an actor it administers, confined to that actor's roles (notes/client-port.md
+//! §3): receivers judge a commit by its signer node's roles (spec/permissions.md §1; of the
 //! thing its path acts on only that the node acts for it, §5.2), and this node's are usually wider than
 //! the actor's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
 //! `readable_by`, `actor_role` and `revert_as` are the same rule for reads and reverts.
@@ -63,7 +63,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Reverts change `id` for `actor`, held to its rights: on everything the change touched,
+    /// Reverts change `id` for `actor`, held to its roles: on everything the change touched,
     /// whether or not the revert still writes it (the answer tells nothing of what it may not
     /// read), and on every write the revert really makes (`undo_in`, `revert_inner`). An error
     /// names only what it reads.
@@ -161,7 +161,7 @@ pub enum MintAdmin {
     Minted(usize),
 }
 
-/// A confined revert's durable writes, as `undo_in` is about to make them: `actor`'s rights on
+/// A confined revert's durable writes, as `undo_in` is about to make them: `actor`'s roles on
 /// each.
 pub(crate) fn check_undo(tx: &mut Tx<'_>, actor: Tid, deltas: &[Resolved], ts: Ts) -> Result<()> {
     for d in deltas {

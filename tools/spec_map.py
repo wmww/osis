@@ -131,7 +131,7 @@ RULES = [
     ("spec/commits.md", "5", "covering copies", "MUST NOT count a body covered unless the snapshot holds each live write"),
     ("spec/commits.md", "5", "purge not role-class", "It MUST NOT name role-class deltas"),
     ("spec/commits.md", "5", "fire kept", "A writer MUST NOT write a fire the setting it holds would not keep"),
-    ("spec/crdt.md", "4.6", "undo rights", "MUST hold the rights any write of the same deltas needs"),
+    ("spec/crdt.md", "4.6", "undo roles", "MUST hold the roles any write of the same deltas needs"),
     ("spec/crdt.md", "4.6", "undo revives nothing", "MUST NOT write back content of writes gone there"),
     ("spec/crdt.md", "4.6", "undo expiry", "MUST give the commit an expiry no later than"),
     ("spec/crdt.md", "4.6", "undo needs kept history", "MUST NOT undo a delta whose inverse **restores** replaced content"),

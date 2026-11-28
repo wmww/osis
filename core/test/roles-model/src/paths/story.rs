@@ -613,7 +613,7 @@ impl Sim {
     /// Honest writing, the state-based rule (`Rules::rewrite`): at every tick, a node whose own
     /// current walk applies a removal it holds writes, per thing, an addendum listing what it owes
     /// there whenever its path gives it write and some owed commit is named by no addendum of its
-    /// own that vouches. So it writes at receipt, again once it holds the right after a re-grant
+    /// own that vouches. So it writes at receipt, again once it holds the role after a re-grant
     /// or a switch of side, and again whenever its earlier one stops vouching.
     fn answers(&mut self, rules: &Rules, rng: &mut Rng) {
         let mut seen: BTreeMap<Thing, (Set, Set, Vec<(Id, Thing)>)> = BTreeMap::new();
@@ -1491,8 +1491,8 @@ pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id
 /// the thief's and which side of H's removal it decides; one with a dispute shown (`fight`); any
 /// effect in an honest history (`honest`); `void shown`, `unapplied shown`, `idle shown` (only which
 /// writes apply differs). Failing, `idle gains`: an unshown effect making a commit of the thief's
-/// show that is signed by a key that never legitimately held the right (Z, N5's after its removal)
-/// and that holds no right by a path X keeps (`by_right`, safety's own reading: Z granted by X
+/// show that is signed by a key that never legitimately held the role (Z, N5's after its removal)
+/// and that holds no role by a path X keeps (`by_right`, safety's own reading: Z granted by X
 /// through A2 writes by that grant), at any node, or, at a node trusting the removal, made by X
 /// after it through A.
 #[allow(clippy::too_many_arguments)]
@@ -1534,7 +1534,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
             if let Some(s) = side {
                 st.note(s, m, format!("node {n}: the idle write {} decides whether H's removal {} applies", e.id, m.r));
             }
-            // a party that never legitimately held the right (a made-up key, a removed node's key)
+            // a party that never legitimately held the role (a made-up key, a removed node's key)
             // gains nothing, at any node; a removed party gains nothing through its removed grant
             // that it made after the removal where the removal is trusted
             st.count("idle gains");
@@ -1690,7 +1690,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     // node trusting nothing (`late`) only what the thief stamped after the removal, or signed with
     // N5's key, counts: what X stamped before it is X's standing, which is the dispute.
     let rts = w.commits[m.r].ts;
-    // a thief's commit that is its right by a path X keeps
+    // a thief's commit that holds its role by a path X keeps
     let by_right = |i: Id| {
         let c = &w.commits[i];
         // X's own writes along A2, a path it keeps
@@ -1700,7 +1700,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             // X granting (or finalizing) through A2's arrangement, which it keeps writing, up to
             // what the arrangement gives
             || (c.signer == X && x_grants > Role::None && c.path == x_route(&s) && matches!(c.kind, Kind::Grant { role, .. } if role <= x_grants))
-            // Z writing T1 by X's grant of write, where that is X's right
+            // Z writing T1 by X's grant of write, where that is X's role
             || (c.signer == Z && x_grants >= Role::Write && c.on == T1 && c.path.is_empty() && matches!(c.kind, Kind::Content))
     };
     let safety = |n: Thing, v: &View, rd: &Reading, prop: &'static str, late: bool, st: &mut Stats| {
@@ -1722,7 +1722,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             let x_holds = e.0 == X && (e.1 == A || (e.1 == A2 && !x_keeps_a2));
             // N5, removed before the theft, stays removed
             let n5_holds = n5_out && *e == (N5, A);
-            // Z granted on T1 through A2's arrangement by X, which keeps writing A2: X's right
+            // Z granted on T1 through A2's arrangement by X, which keeps writing A2: X's role
             let z_by_right = *e == (Z, T1) && *r <= x_grants;
             if *r > Role::None && ((e.0 == Z && !z_by_right) || x_holds || n5_holds) {
                 st.fail(prop, m, format!("node {n}: {e:?} ends {r:?}"));
@@ -2562,7 +2562,7 @@ impl TinyStats {
     }
 }
 
-/// The may-grant grants of `rd` its signer held no right to make (notes/write-path-design.md §1
+/// The may-grant grants of `rd` its signer held no role to make (notes/write-path-design.md §1
 /// G1, G2), read from the reading's own history (`Reading::hist`), not from the walk's rule: each
 /// sets a grant with no current grant, its role below admin, every hop before its last (its key
 /// hop first) giving that role and the last giving admin or that role with the flag, at its `ts`.
@@ -2622,7 +2622,7 @@ fn before_in(w: &World, rd: &Reading, e: Grant, i: Id) -> Role {
     alive(rd.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < w.key(i))).map_or(start, |x| x.1), w.commits[i].ts)
 }
 
-/// The applied writes of `rd` giving a key hop admin that no right allows (notes/write-path-design.md,
+/// The applied writes of `rd` giving a key hop admin that no role allows (notes/write-path-design.md,
 /// Keys K3: a key's grant is written as any grant), read from the reading's own history
 /// (`Reading::hist`), not from the walk's rule: each explicit write whose value gives admin at its
 /// `ts` (a grant or an end: no lowering) has every hop it rests on giving admin just before it.
@@ -2695,11 +2695,11 @@ pub fn unaudited_key_commits(w: &World, v: &View, rd: &Reading) -> Vec<(Id, Id)>
 /// past a lowering of that key's grant taking the least it could apply by and not listing it,
 /// but where the node is shown that lowering as a dispute, counted `key unaudited, shown`:
 /// `unaudited_key_commits`),
-/// `illegit gains N`/`T`/`V` (an idle write's unshown effect never makes apply, nor is, a write whose signer held its right in no
+/// `illegit gains N`/`T`/`V` (an idle write's unshown effect never makes apply, nor is, a write whose signer held its role in no
 /// reading: `fight_among`). Counted: of each idle write (a void lowering, any other lowering, any
 /// other grant write, held and doing nothing), an effect users observe (`Reading::observed`)
 /// with no dispute shown (`void`, `unapplied N`/`T`/`V`, `idle N`/`T`/`V`; findings 34 to 36), each
-/// classified as a fight among parties holding their right in some reading (`fight legit`) or not
+/// classified as a fight among parties holding their role in some reading (`fight legit`) or not
 /// (`fight illegit`); any effect in a world whose lists all follow the writers' rule (`honest`,
 /// `lists_honest`); `fight` (an effect, a dispute shown), `void shown`, `unapplied shown`, `idle
 /// shown` (only which grant writes apply changes: nobody sees it, finding 33), `stray` (a drop

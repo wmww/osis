@@ -316,10 +316,10 @@ Steps (§8) are their canonical bytes as byte strings; blobs are byte strings; `
     - Past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client or `max_clients` of all clients: Error 4. An ended session (below) counts toward neither.
     - A Call or Sub before an Auth answered by Reply is answered Error 1.
   - **End of a client session**: it ends when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked at the time it runs and does not run if any of those holds.
-  - **A client's rights**: every method of a client session runs as its client's thing, by that thing's rights at that time.
+  - **A client's roles**: every method of a client session runs as its client's thing, by that thing's roles at that time.
     - A thing the actor may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/permissions.md §3) answers every method as a thing the node does not know.
     - A write the actor may not make is code 3, a `link` value anywhere in its write code 8.
-    - A revert needs the actor's rights on every write it makes and on everything the reverted commit touched, and lists nothing the actor may not read (code 3).
+    - A revert needs the actor's roles on every write it makes and on everything the reverted commit touched, and lists nothing the actor may not read (code 3).
     - Methods carrying state beyond a thing the actor may read are for main sessions only, code 11 otherwise. A main session runs every method as its node.
     - This is the client's node's own rule, not a validity rule: receivers judge its commits along the paths they state (spec/permissions.md §1 Path, §5), whatever the client was allowed.
   - **Write nonces**: a write's nonce is below 2^62, from 1 per (identity, session id).

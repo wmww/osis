@@ -12,7 +12,7 @@ pub(crate) use serve::{Port, answer_all, serve};
 
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
 /// listed is answered `Unsupported`. Every row runs as the session's actor (spec/wire.md §11.2
-/// A client's rights), and is one API call, its arguments and result in `codec::Form`
+/// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `ReadOnly::forward`), but the write rows, which carry a nonce.
 pub mod method {
     /// `[] -> [author, node, Opt(settings thing)]`: who this session acts as, at which node.

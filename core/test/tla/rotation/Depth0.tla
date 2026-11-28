@@ -15,7 +15,7 @@
 (* descending from every anchor is not made here (the build seals h jointly *)
 (* at both forks: Joint.tla), and any removal may go without its rotation   *)
 (* (a superset of the built cases: a self-removal, Authority failing).      *)
-(* Rotating needs only the right to rotate (notes/keys.md): a rotation        *)
+(* Rotating needs only the role to rotate (notes/keys.md): a rotation         *)
 (* supersedes every current epoch, those whose secret the rotator lacks too  *)
 (* (made before a departure it knows, such an epoch makes it rotate: Order), *)
 (* and any holder of an                                                       *)

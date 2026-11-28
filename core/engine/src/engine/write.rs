@@ -53,7 +53,7 @@ pub struct Mutation {
     pub(crate) minted: Minted,
     pub(crate) aspects: BTreeMap<(Tid, Ak), AspectMut>,
     pub(crate) actor: Option<Tid>,
-    /// `Engine::write` holds the mutation to `actor`'s own rights first (`Mutation::confine`).
+    /// `Engine::write` holds the mutation to `actor`'s own roles first (`Mutation::confine`).
     pub(crate) confined: bool,
     /// Commit-form dots (spec/commits.md §3); else session form.
     pub(crate) commit_form: bool,
@@ -107,7 +107,7 @@ impl Mutation {
         self
     }
 
-    /// Acts for `actor` holding the mutation to `actor`'s own rights, not this node's
+    /// Acts for `actor` holding the mutation to `actor`'s own roles, not this node's
     /// (`Engine::write`, engine/acting.rs).
     pub fn confine(&mut self, actor: Tid) -> &mut Self {
         self.actor = Some(actor);

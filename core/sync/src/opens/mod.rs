@@ -652,7 +652,7 @@ impl Opens {
         // a kept record no connection holds stays in memory only for its members (what is judged
         // of them across its connections), without its peer's filter entries: one with none
         // keeps nothing there that its rows do not, so a dialer proving fresh link keys with no
-        // right to any S costs memory only while connected
+        // role on any S costs memory only while connected
         let unloaded = &mut self.unloaded;
         self.records.retain(|id, r| {
             let stays = !r.kept || held.contains(id) || !r.members.is_empty();

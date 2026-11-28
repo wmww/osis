@@ -25,7 +25,7 @@ Purge on replace is the one thing that needs the past, carried as a **floor** F 
 
 ## Tess's decisions
 1. Dropped stays dropped: the current setting reaches what a node still holds (a longer one may re-show a body out of history there, a shorter one ends it at once); nothing a node dropped is fetched again; no per-node marks.
-2. Admins may always purge: purge-by is `admin` (the default), `author_or_admin` or `writer`, the setting's own included; no per-write keep-forever. Shortening needs only the admin right and reaches every body.
+2. Admins may always purge: purge-by is `admin` (the default), `author_or_admin` or `writer`, the setting's own included; no per-write keep-forever. Shortening needs only the admin role and reaches every body.
 3. Purge on replace is one way: content replaced while it was set never becomes history, through the floor joined over the held settings (model-checked: with no floor, the current setting's floor alone, or one read against the dated replacement, purged content shows).
 4. Out-of-history bodies drop under any valid writer's cover: data nobody promised is not kept for good.
 5. Who-may-purge, edits off (`final`), the expiry default and the purge floor are writer defaults only, no validity rule: a commit is valid with what it carries, and a change reaches later writes only.

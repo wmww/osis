@@ -383,7 +383,7 @@ pub struct ReadOnly {
     /// Counted in `Life` (an app's handle; internal short-lived ones are not).
     user: bool,
     /// The actor this handle acts as (`act_as`): `author()`, and every read and write held to that
-    /// actor's rights. `None`: this node's own.
+    /// actor's roles. `None`: this node's own.
     pub(crate) acting: Option<Tid>,
     /// The set this handle's reads are tracked in (`tracking`).
     pub(crate) tracking: Option<Arc<crate::track::SetInner>>,
@@ -644,7 +644,7 @@ impl Osis {
 
     /// A handle acting as `actor`, an actor this node administers (notes/client-port.md §3): `author()`
     /// is that actor, a read shows what it may read and nothing else (what it may not reads as a
-    /// thing this node does not know), a write or revert needs its rights, not this node's. Calls
+    /// thing this node does not know), a write or revert needs its roles, not this node's. Calls
     /// on the tid-addressed read and write paths only: the sharing, sync and process-wide calls do
     /// not honour it yet (issues/act-as-several.md), so it stays inside the crate.
     pub(crate) fn act_as(&self, actor: Tid) -> Osis {

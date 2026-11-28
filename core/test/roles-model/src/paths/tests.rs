@@ -599,7 +599,7 @@ fn a_removal_whose_drops_take_its_own_standing_is_void() {
 /// pairing never received by H) removes B listing nothing; H removes X. Trusting nothing, N5's
 /// removal applied at its key and stands, B's grant dropped by it (each lowering is judged once);
 /// the node is shown H's removal, whose trust changes the reading. Trusted, its seeds take X's
-/// pairing of N5 before the walk, so N5's removal never holds the right and B's writes stand.
+/// pairing of N5 before the walk, so N5's removal never holds the role and B's writes stand.
 #[test]
 fn a_removal_whose_author_falls_later_keeps_its_verdict() {
     let (mut w, _, gb) = paired();
@@ -939,7 +939,7 @@ fn two_lowerings_unapplying_each_other_settle_on_the_earlier() {
     assert!(rd.applied.contains(&lb) && !rd.applied.contains(&l5) && rd.dropped == Set::from([g5]) && rd.voided.is_empty());
 }
 
-/// A lowering holding its right at its key applies, and what it dropped stays dropped when a later
+/// A lowering holding its role at its key applies, and what it dropped stays dropped when a later
 /// lowering drops it: H pairs B and N5 and removes N5 (D); B removes H listing its own and N5's
 /// grants, so it drops D; N5, an admin again, removes B listing nothing, so it drops B's removal.
 /// N5's removal rests on H's grant, which nothing it drops touches: it applies. D stays dropped
@@ -1035,7 +1035,7 @@ fn small_world_830267_judged_once() {
 
 /// 360379: H pairs B, N6 and N5 at 1; N5 removes H at 1 listing B's and its own grants (dropping
 /// H's grant of N6); B removes N5 at 2 (dropping that removal); H removes B at 9 (dropping B's
-/// removal). Each holds its right at its key and applies; each drop stands, so N6's grant and N5's
+/// removal). Each holds its role at its key and applies; each drop stands, so N6's grant and N5's
 /// removal of H stay dropped though their droppers are dropped (two stray drops): H and N5 keep A.
 #[test]
 fn small_world_360379_judged_once() {
@@ -1226,7 +1226,7 @@ fn small_worlds_hold_plain() {
 /// and each removes X listing nothing, so each would drop its own grant and is void; H removes X.
 /// At a node trusting nothing each void removal costs its check (the setters of its path read
 /// back: one each) and H's removal one restart; trusting H's removal, X's grants are seeds and no
-/// removal of a key holds the right. Returns (restarts, commits visited, setters read) for each.
+/// removal of a key holds the role. Returns (restarts, commits visited, setters read) for each.
 fn void_cost(k: usize) -> ((u32, u64, u64), (u32, u64, u64)) {
     let (mut w, ..) = paired();
     for z in 0..k {
@@ -1452,13 +1452,13 @@ fn the_writers_rule_reads_each_clause() {
 /// 9 at 7 and makes it standing again at 8; H removes Z at 10, listing nothing; Z removes N6 at 12.
 /// Held, N6's second write gives H admin at 10 in the first pass: H's removal is judged there and
 /// drops Z's grant of N6, so neither of N6's writes applies in the end (N6 never held its right),
-/// and Z's removal of N6, reached with no right, never applies. Without it, the first pass reaches
+/// and Z's removal of N6, reached without its role, never applies. Without it, the first pass reaches
 /// Z's removal of N6 with Z still admin (H's admin ended at 9) and judges it applied, a verdict it
 /// keeps once H's removal applies in a later pass: N6's grant is cut at 12. An idle write of a party
-/// that held its right in no reading decides whether a removal applies, unshown (the class of 35,
+/// that held its role in no reading decides whether a removal applies, unshown (the class of 35,
 /// gated as `illegit gains`).
 #[test]
-#[ignore = "notes/path-model-findings.md 49: an idle write of a party with no right decides a removal"]
+#[ignore = "notes/path-model-findings.md 49: an idle write of a party without the role decides a removal"]
 fn repro_an_idle_write_with_no_right_decides_nothing() {
     let mut w = account();
     w.push(Z, 12, &[], A, Kind::set(N6, Gone));
@@ -1477,9 +1477,9 @@ fn repro_an_idle_write_with_no_right_decides_nothing() {
 /// received by every node at once (`Setup::x_first`); H removes X at 6, its list leaving X's
 /// removal out (L3: with it the removal would not apply). H wrote its removal, so it trusts it:
 /// its seeds take X's removal and H stands. B held X's removal first and records nothing for H's
-/// (F3): its walk applies X's removal, H's holds no right there and is shown as a dispute;
+/// (F3): its walk applies X's removal, H's holds no role there and is shown as a dispute;
 /// choosing it reads as H does. Control `-no-own`: H's own walk applies X's removal and H's
-/// removal holds no right at H (finding 48).
+/// removal holds no role at H (finding 48).
 #[test]
 fn a_remover_sides_with_its_own_removal() {
     let s = Setup { x_first: true, ..Setup::default() };
@@ -1706,7 +1706,7 @@ fn guests() -> World {
 }
 
 /// A may-grant grant applies where every hop of its path gives its role and the last carries the
-/// flag (G1, G2: X's [A2, GU]), to a holder with no current grant, and gives no right to change
+/// flag (G1, G2: X's [A2, GU]), to a holder with no current grant, and gives no role to change
 /// another grant. Beyond the arrangement: write through [A2, GU] (GU holds read), and read through
 /// [A2], whose share carries no flag. Controls: the flag not read (`-no-flag`) grants through
 /// [A2]; the last hop's role not read grants write through [A2, GU].
@@ -2804,7 +2804,7 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
 /// H grants N5 admin at 3 and again at 11; N5 gives N6 write with the flag until 10 at 8,
 /// removes N6 at 9, and lowers H to write with the flag at 11 listing only H's second grant.
 /// The removal of N6 falls from write, is judged and applied; the lowering of H drops H's first
-/// grant of N5, and the restart leaves N5 no right at 8 and 9: the grant of N6 does not apply,
+/// grant of N5, and the restart leaves N5 no role at 8 and 9: the grant of N6 does not apply,
 /// and the removal of N6 still applies by its verdict. Without the grant held the removal never
 /// falls and does not apply. What users observe is the same either way (N6 never holds a role,
 /// every role over time, what each may grant and content alike): only whether the removal of N6 shows as
@@ -2998,7 +2998,7 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
 /// restarted, Z holds nothing and its grant applies nowhere, but its end keeps its verdict and,
 /// lowering nothing as restored (B admin), applies: B admin until 7, not 5. Without Z's grant held
 /// the end lengthens B's end, takes nothing and has no right: B until 5. So an idle write of a party
-/// that held its right in no reading changes roles, unshown. (The verdict's raise check, finding 27,
+/// that held its role in no reading changes roles, unshown. (The verdict's raise check, finding 27,
 /// reads roles only.) Under the rule both of Z's writes apply nowhere and nothing idle has an effect.
 #[test]
 fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
@@ -3128,10 +3128,10 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
 
 /// F2, one side per fight: X, stolen, lowers H to write stamped 7, heard by B at 5; H removes X
 /// at 6, and B, holding the lowering first, records it (its seeds take the removal). The thief
-/// then ends X's own admin at 2 (move 33), so the lowering holds no right and B's walk applies
+/// then ends X's own admin at 2 (move 33), so the lowering holds no role and B's walk applies
 /// H's removal, and backdates an end of H's admin at 6 (move 44), a write H's removal leaves out.
 /// B has a side in that fight already: it records nothing for H's removal, reads by the walk
-/// (the removal without right once H's admin ends) and is told of the removal, which chosen
+/// (the removal without its role once H's admin ends) and is told of the removal, which chosen
 /// applies. Control `-both`: B records the removal beside the lowering, the lowering's seeds
 /// take it, both are void, and B is shown nothing.
 #[test]
@@ -3723,7 +3723,7 @@ fn a_key_removal_dropping_its_own_keys_add_is_void() {
     assert!(rd.applied.contains(&r) && rd.key_role(RK, A) == Gone && rd.key_role(TK, A) == Admin, "{rd:?}");
 }
 
-/// Finding 56: a write counts toward a first point only where its grantor held the right at its key
+/// Finding 56: a write counts toward a first point only where its grantor held the role at its key
 /// in the reading (notes/write-path-design.md §1, Judging content, C2), so a grant by a party whose own grant had ended moves no re-granted
 /// holder's first point back: H gives B admin until 3; B gives N6 admin until 8 at 6 (no right,
 /// applying nowhere); H gives B admin at 7; B gives N6 admin at 10; N6 writes at 9 (also with B's
@@ -3746,7 +3746,7 @@ fn an_idle_grant_with_no_right_moves_no_first_point_back() {
     }
 }
 
-/// As above where the grantor's right was taken by a lowering applying in the reading (C2 reads the
+/// As above where the grantor's role was taken by a lowering applying in the reading (C2 reads the
 /// walk): H gives B admin at 1 and removes it at 2;
 /// B gives N6 admin at 3; H gives N6 admin at 6; N6 writes at 4. And a key that removed itself:
 /// H adds RK to A at 1, RK (as A) removes itself at 1; RK, as A, gives N5 admin at 2; H gives N5

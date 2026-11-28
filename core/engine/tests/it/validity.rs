@@ -626,7 +626,7 @@ fn forge_commit(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &V
 }
 
 /// A commit by peer `by` writing `v` to `ak` on thing `t` from counter `lo`, stating `path`,
-/// whatever its rights there.
+/// whatever its roles there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn forge_by(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &Value, lo: u64, kind: osis_commit::Kind, path: osis_commit::Path) -> Vec<u8> {
     let ts = osis_base::Ts::make(lp.peers[by].engine.now(), 0).unwrap();
@@ -3322,7 +3322,7 @@ fn stranger_sync_id_listing_sync_ids_nothing_spec_sync_2() {
 type ForgedPart<'a> = (Tid, &'a str, Option<Value>);
 
 /// Peer `by`'s key signs a content commit (memory class with `memory`) setting each of
-/// `parts`, with `undoes` and `expires`, no rights checked; parts given no value are sent
+/// `parts`, with `undoes` and `expires`, no roles checked; parts given no value are sent
 /// header only. Dedups from peer `holder`'s records.
 fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart<'_>], undoes: Option<osis_base::CommitId>, expires: Option<u64>, memory: bool) -> osis_commit::CommitBlob {
     let b = lp.peers[by].engine.tid();
@@ -3395,7 +3395,7 @@ fn stranger_undo_listing_moves_no_step_back_spec_crdt_4_6() {
     }
 }
 
-// spec/crdt.md §4.6 (undo rights): peer 1 writes a
+// spec/crdt.md §4.6 (undo roles): peer 1 writes a
 // register while it holds write, then is lowered to read with a frontier keeping that write
 // valid. Its undo of the write is `Permission`, nothing applied; peer 0, an admin, may undo it
 // (restoring the read before it, from the kept history it holds: not its own commit).

@@ -8,7 +8,7 @@ Per-node settings (`caps^.0`, `clients^.0` included) sync by default: the node d
 
 ## Built (core)
 A node's settings are its node thing's entries, keyed by it, on the thing its node root's `settings^.0` names (A, written at making and pairing; spec/sync-set.md §1): `caps^.0` is `map<weak, caps>` there, written by A's admins, read by `Engine::caps`. Not on N: A's write grant on N would close a key cycle (N holds admin on A, so the later grant is keyless and A's members read nothing of N).
-- `clients^.0` stays on the node root (tess-call, departing from the direction above): an entry makes the node sign as N for the actor it names, so a sibling writing it could name N itself or another account of a linked node and sign as N. Moving it needs the node to act for an entry of S's only through S (paths starting at S, so the actor's rights are at most S's): a confinement `Osis::act_as` lacks today.
+- `clients^.0` stays on the node root (tess-call, departing from the direction above): an entry makes the node sign as N for the actor it names, so a sibling writing it could name N itself or another account of a linked node and sign as N. Moving it needs the node to act for an entry of S's only through S (paths starting at S, so the actor's roles are at most S's): a confinement `Osis::act_as` lacks today.
 
 ## Principle
 A setting is an aspect on a thing only the account's nodes read. Privacy and sync come from where the thing sits; there is no settings protocol, store or merge rule. Everything the account keeps about one node is reached through one pointer from that node, and nothing else is keyed by node ID.

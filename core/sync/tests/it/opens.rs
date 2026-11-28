@@ -1671,7 +1671,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
 }
 
 /// Node 1 holds t (`one`: reads, or keeps it unread), node 2 reads it; node 2 goes away from
-/// both, `change` ends its right at node 0, node 0 writes t and node 1 takes the write. Whether
+/// both, `change` ends its role at node 0, node 0 writes t and node 1 takes the write. Whether
 /// node 2 is served the write when it meets node 1 again. Node 2 is away and back once first:
 /// the first reconnect after first contact names other actors than the record (issues/
 /// many-sync-ids-cost.md), and a take naming other actors judges every member. These check the
@@ -1695,7 +1695,7 @@ fn served_after_a_change(mut w: crate::harness::World, t: osis_base::Tid, s: Syn
 
 // spec/sync-opens.md §6 (whether or not a connection holds its record): a member is re-judged at
 // each change of what this node holds that touches S. In each test below
-// node 2's right to t ends while it is away from both other nodes, node 1 hearing of it from node
+// node 2's role on t ends while it is away from both other nodes, node 1 hearing of it from node
 // 0; meeting node 1 again it is served nothing written after.
 
 /// Node 0 removes node 2's account from t.
@@ -1771,7 +1771,7 @@ fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
 
 // spec/sync-opens.md §3 (records), notes/sync-opens.md (Durability and eviction): a record no connection holds
 // stays in memory only while it has a member: a dialer proving a fresh account each time, with no
-// right to S, leaves nothing in memory once gone; a reader of S, its record with its member.
+// role on S, leaves nothing in memory once gone; a reader of S, its record with its member.
 #[test]
 fn a_record_with_no_member_leaves_memory_with_its_connection_spec_sync_opens_3() {
     let mut p = readers();
@@ -1784,7 +1784,7 @@ fn a_record_with_no_member_leaves_memory_with_its_connection_spec_sync_opens_3()
     for n in 0..10u8 {
         p.connect(2 + u64::from(n), account(1), account(100 + n));
         p.run();
-        assert!(!p.a.open(p.ca, &S), "no right to S");
+        assert!(!p.a.open(p.ca, &S), "no role on S");
         p.close();
         p.a.settle();
     }

@@ -1,5 +1,5 @@
 //! Local ephemeral aspects (notes/ephemeral.md): in memory, no durable commit, no store write;
-//! restart forgets; rights as for durable writes; expiry in memory; signal aspects.
+//! restart forgets; roles as for durable writes; expiry in memory; signal aspects.
 
 use osis::internals::Exact as _;
 use osis::internals::CommitRaw as _;
@@ -120,7 +120,7 @@ fn restart_forgets_ephemeral_spec_requirements_ephemeral() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// notes/ephemeral.md Rights: a node with no write on a thing can neither mint one with it as admin
+// notes/ephemeral.md Roles: a node with no write on a thing can neither mint one with it as admin
 // nor write ephemeral data on it; a new thing's role is its mint admin's. spec/permissions.md §1
 #[test]
 fn rights_through_mint_admin_spec_permissions_1() {

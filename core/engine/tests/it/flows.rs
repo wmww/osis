@@ -1837,7 +1837,7 @@ fn recovered(lp: &mut LocalPeer, d: Tid, holder: Tid) -> osis_crypto::Epoch {
     cur[0]
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate), spec/permissions.md §3: a writer rotates `d` to
+// spec/crypto.md §4 (rotating needs only the role to rotate), spec/permissions.md §3: a writer rotates `d` to
 // itself; no other node holds a current secret. The admin removes it like any holder: the
 // frontier lists the rotation, which stays valid; the removal's rotation lists the vandal's
 // epoch, superseding it unread, and carries the epoch before in its history box. The other
@@ -1895,7 +1895,7 @@ fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit_spec_cryp
     assert_eq!(lp.peers[2].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")));
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate), spec/permissions.md §3: two writers each
+// spec/crypto.md §4 (rotating needs only the role to rotate), spec/permissions.md §3: two writers each
 // rotate `d` from the same epoch boxing only themselves. Removing either rotates at once over
 // both forks, boxing the kept writer; removing the second rotates again. Either order; neither
 // vandal reads the last epoch.
@@ -1936,7 +1936,7 @@ fn two_writer_lockout_recovered_spec_perm_3() {
     }
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate; a current epoch whose secret a node
+// spec/crypto.md §4 (rotating needs only the role to rotate; a current epoch whose secret a node
 // lacks, ordered before a departure it knows of, cannot cover it),
 // §4 (encrypt under covering epoch): the vandal rotates to itself, then leaves. Its leaving carries no rotation; the
 // admin, lacking every current secret, finds its departure uncovered and rotates before its
@@ -1964,7 +1964,7 @@ fn vandal_that_left_recovered_by_due_rotation_spec_crypto_4() {
     assert_eq!(sealed_write(&mut lp, 0, d, "again"), BTreeSet::from([2, 3]));
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate; History box), spec/permissions.md §3: the vandal
+// spec/crypto.md §4 (rotating needs only the role to rotate; History box), spec/permissions.md §3: the vandal
 // rotates to itself while an honest writer's concurrent rotation misses the admin; the admin
 // holds both. Removing the vandal rotates over both epochs, the honest one unread; the honest
 // writer, boxed, adds its epoch to the re-key's history after a pass, so the admin and the
@@ -2046,7 +2046,7 @@ fn concurrent_rekeys_fork_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0, 3]));
 }
 
-// spec/crypto.md §4 (rotating needs only the right to rotate), spec/permissions.md §3: the vandal also holds
+// spec/crypto.md §4 (rotating needs only the role to rotate), spec/permissions.md §3: the vandal also holds
 // write on `d` through its own thing `t`. Removing `t` rotates over the vandal's epoch but boxes
 // the vandal, a writer still; removing the vandal rotates again, and it reads nothing after.
 #[test]
@@ -2189,7 +2189,7 @@ fn rotation_missing_admin_recovered_spec_perm_3() {
     assert!(lp.peers[3].engine.epochs(&d).unwrap().read.reading_secret(&ev).is_some(), "the joiner reads ev after the member's add");
 }
 
-// spec/permissions.md §3 (required rotation; holder actors), spec/crypto.md §4 (Stale; rotating needs only the right to rotate): the vandal locks `d`, then rotates `t` (on which `d` holds write)
+// spec/permissions.md §3 (required rotation; holder actors), spec/crypto.md §4 (Stale; rotating needs only the role to rotate): the vandal locks `d`, then rotates `t` (on which `d` holds write)
 // boxing `d` at its own epoch of `d`. The admin's removal of it from `d` recovers `d`; `t`'s box
 // to `d` at the vandal's keyset is then stale, so the admin rotates `t` before encrypting under
 // it, lacking its current secret: the member reads both.

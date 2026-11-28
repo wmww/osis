@@ -6,7 +6,7 @@
 \* and each side rotates A and M by its own rules. ForkM: each side holds the
 \* other's keysets of M invalid (the fight is on M) and knows a departure from
 \* M its own keysets cover; ForkA: alike for A's epochs and re-seals. ForkM
-\* without ForkA is a thing whose writers' rights do not flow through the
+\* without ForkA is a thing whose writers' roles do not flow through the
 \* forked holder actor (the fight on M, or on a holder actor A of a thing above
 \* it, the admins of A writing it directly): A's epochs are valid on both sides
 \* and box M at keysets valid on one. One node per side, holding M's secrets

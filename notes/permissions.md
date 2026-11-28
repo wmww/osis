@@ -1,12 +1,12 @@
 # Permissions: concepts and patterns
 > Summary: Tess's direction for permissions, the concepts (terms, holders, roles covering edit and act-as, equal admins, nodes, the `sync` role), sharing, usage patterns (grant, shared holder, root thing, shared tag, chat), the last admin (the writer's check and the adminless mark), public content, anonymous writing, admin-only aspects. Map of the other permission notes at the top.
 
-Principle (Tess's direction): **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Rights live on grants, never on references.
+Principle (Tess's direction): **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Roles live on grants, never on references.
 
 Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-rights.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; disputes: notes/disputes.md.
 
 ## Concepts
-- **Terms** (Tess; spec/permissions.md §1): rights are roles given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
+- **Terms** (Tess; spec/permissions.md §1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
 - Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it becomes independent when it first needs holders of its own. Identity is the tid, so keys rotate freely.
 - A role on a thing covers both editing the thing and acting as it: only the role-class aspects would differ, and they are admin-gated anyway. Split only if an example needs writers who may act as the thing but not edit its profile.
 - Admins are equals; seniority ranking was rejected (unintuitive, leaks into UX). A hostile admin is out of scope beyond per-node sides in a fight (notes/disputes.md).
@@ -18,7 +18,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 ## Sharing
 - Sharing never changes a tid or mint admin. Moving a thing is a grant then a removal (notes/moves.md).
 - One note: a grant on N, explicit secrets on N, N with its own sync ID. A set: an independent thing with holders, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
-- A strong grants no rights (a grant on a thing extending to what it references was rejected). Checked against the patterns: shared folder, own folder without secrets, chat all get the right sync IDs.
+- A strong grants no roles (a grant on a thing extending to what it references was rejected). Checked against the patterns: shared folder, own folder without secrets, chat all get the right sync IDs.
 - Rejected: a separate holder thing per thing at creation (doubles thing count); a grant-set thing listing shared tids (a verifier could only check N's writes after syncing the set); per-thing derived content keys plus an encrypted hint per blob (24 bytes cheaper than a wrap, loses crypto-shredding and add-a-wrap sharing).
 
 ## Patterns

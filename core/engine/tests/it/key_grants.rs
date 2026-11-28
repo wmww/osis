@@ -39,7 +39,7 @@ fn granted() -> (LocalPeer, Tid, SignKey) {
 }
 
 // spec/permissions.md §1 Key hop, spec/wire.md §4 field 1: a commit signed as T by a key granted
-// write on T names that key and holds its right by the grant alone (peer 1's node reads T only);
+// write on T names that key and holds its role by the grant alone (peer 1's node reads T only);
 // the grant reads back as T's `signers.0` beside T's roster
 #[test]
 fn a_key_granted_on_a_thing_signs_as_it_spec_permissions_1() {
@@ -115,7 +115,7 @@ fn only_an_admin_grants_a_key_spec_permissions_2() {
     assert!(matches!(e, Err(osis_engine::Error::Misuse(_))), "{e:?}");
 }
 
-// spec/wire.md §4 field 1, spec/permissions.md §1: the key a part's right is judged by is the key
+// spec/wire.md §4 field 1, spec/permissions.md §1: the key a part's role is judged by is the key
 // its signature verified with. A copy of a key-signed commit naming another key granted on T (one
 // holding admin there) carries a signature that key never made: refused whole
 #[test]

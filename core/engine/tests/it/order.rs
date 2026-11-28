@@ -414,7 +414,7 @@ fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<Co
     // what each peer holds, for a compaction
     let holding: Vec<BTreeSet<(Tid, Ak)>> = if matches!(st, Compact { .. }) { lp.peers.iter_mut().map(|p| p.engine.all_aspects().unwrap().into_iter().collect()).collect() } else { Vec::new() };
     // for an undo, the first author from `by` on with an own commit its revert writes, held to
-    // the author's rights (`check_revertible_as`) and in an `Undo`'s reach (`back` is a `u8`), and
+    // the author's roles (`check_revertible_as`) and in an `Undo`'s reach (`back` is a `u8`), and
     // the indexes in `own` of those, oldest first
     let undoable: Option<(usize, Vec<usize>)> = match st {
         Undo { by, .. } => (0..3).map(|i| (by + i) % 3).find_map(|b| {
@@ -1588,7 +1588,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 own_sets.push((0..base).chain(before..packs.len()).collect());
             }
             // a holds compaction tallies as a compaction: whether one commits follows the
-            // history's rights and what it made, as for any other aspect
+            // history's roles and what it made, as for any other aspect
             let kind = if matches!(st, Step::CompactHolds { .. }) { "Compact".to_string() } else { format!("{st:?}") };
             let kind = kind.split(' ').next().unwrap().to_string() + if matches!(st, Step::Nested { text: true, .. }) { "(text)" } else if record { "(record)" } else { "" } + if unaimed { "(unaimed)" } else { "" } + if old { "(old)" } else { "" };
             match st {
@@ -3600,7 +3600,7 @@ fn generate(seed: u64, len: usize) -> (Emphasis, Vec<Step>) {
         });
     }
     // every history ends in removals held-model judges (a list element's, chars brought back, a
-    // present tag's): on a thing of its own, so no earlier step's rights decide them; last, so
+    // present tag's): on a thing of its own, so no earlier step's roles decide them; last, so
     // the exhaustive size's cap keeps its random prefixes
     let mut r = stream(9);
     let by = r.below(3) as usize;
@@ -4117,7 +4117,7 @@ fn settled_check_spares_aspects_no_writer_compacted_spec_commits_5() {
 }
 
 // The generator's undo (`aim`): an aimed undo goes to the first author from its own on with an own
-// commit whose revert writes, held to that author's rights, so it commits; with none it is refused
+// commit whose revert writes, held to that author's roles, so it commits; with none it is refused
 // by construction and tallied unaimed, which the step-kind floor leaves aside (`Seen::floors`).
 #[test]
 fn an_aimed_undo_commits_or_is_unaimed() {

@@ -1322,7 +1322,7 @@ mod tests {
 
     // spec/permissions.md §3 (drop lost secrets),
     // spec/requirements.md Deletion: a pending commit boxing the removed node, by an author with
-    // no right to grant on the thing, keeps nothing: it is held until it applies, so it would
+    // no role to grant on the thing, keeps nothing: it is held until it applies, so it would
     // keep the secrets for good.
     #[test]
     fn strangers_pending_box_keeps_no_lost_secrets_spec_perm_3() {

@@ -78,7 +78,7 @@ fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Valu
     (s, rx)
 }
 
-// spec/wire.md §11.2 (A client's rights): a thing the client's thing may not read answers every
+// spec/wire.md §11.2 (A client's roles): a thing the client's thing may not read answers every
 // method as a thing the node does not know, writes included.
 #[test]
 fn a_hidden_thing_reads_as_unknown_through_a_thin_client_spec_wire_11() {
@@ -96,7 +96,7 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client_spec_wire_11() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// spec/wire.md §11.2 (A client's rights): a write the client's thing may not make is code 3.
+// spec/wire.md §11.2 (A client's roles): a write the client's thing may not make is code 3.
 #[test]
 fn a_reader_writes_nothing_spec_wire_11() {
     let w = world(Some(Role::Read));
@@ -125,7 +125,7 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     assert_eq!(cl.at(n, v()).get().unwrap(), Some(Value::Int(1)));
 }
 
-// spec/wire.md §11.2 row 32 (A client's rights): a client leaves its own thing's role, and
+// spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own thing's role, and
 // only that: another holder's is `Permission`.
 #[test]
 fn a_thin_client_leaves_its_own_role_spec_wire_11() {
@@ -685,7 +685,7 @@ fn thing_changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Chang
     (s, rx)
 }
 
-// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's rights): a watch
+// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's roles): a watch
 // through a thin client, of a value (`on_change`) or of a thing (`on_thing_change`), hears the
 // first value, then each change; one on a thing the client's thing may not read hears what one on a
 // never-known thing hears: nothing when the thing changes.
@@ -735,7 +735,7 @@ fn a_hidden_thing_notifies_nothing_spec_wire_11() {
     assert!(thing_hidden.try_recv().is_err() && thing_unknown.try_recv().is_err(), "nothing told, nothing lost");
 }
 
-// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's rights):
+// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's roles):
 // `on_grants_change` through a thin client hears the grants, then each change; one on a thing
 // the client's thing may not read hears what one on a never-known thing hears: the empty grants, once.
 #[test]
@@ -994,7 +994,7 @@ fn a_main_session_makes_the_nodes_calls_spec_wire_11() {
     assert_eq!(cl.locator(t).unwrap(), a.locator(t).unwrap());
 }
 
-// spec/wire.md §11.2 (A client's rights), notes/client-port.md §3: a client's thing's backlinks
+// spec/wire.md §11.2 (A client's roles), notes/client-port.md §3: a client's thing's backlinks
 // list only sources it may read, whoever may read the target.
 #[test]
 fn a_clients_backlinks_list_what_it_reads_spec_wire_11() {
