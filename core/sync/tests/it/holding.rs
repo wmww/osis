@@ -1276,3 +1276,32 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
 }
+
+// spec/crypto.md §5 (Who wraps under what), spec/sync-opens.md §6 (ended: a removed holder is
+// served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
+// 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
+// its evidence opens under an epoch she holds though another rotation followed it.
+#[test]
+#[ignore = "issues/removal-evidence-later-rotation.md"]
+fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
+    let mut w = siblings();
+    let t0 = make(&mut w, 1, None, "v1");
+    let alice = w.node(0).account.unwrap();
+    let k = make(&mut w, 1, None, "k");
+    for h in [alice, k] {
+        w.write(1, |e| told(e, &t0, &h, &grant(Role::Read))).unwrap();
+    }
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
+    w.partition(0, 1);
+    w.partition(0, 2);
+    for (i, h) in [(2, alice), (1, k)] {
+        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: h, new: None, retain: None })).unwrap();
+        w.flush();
+    }
+    w.heal();
+    w.run();
+    assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
+    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
+}
