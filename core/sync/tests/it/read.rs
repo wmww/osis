@@ -2625,6 +2625,28 @@ fn a_record_blob_waits_a_pass_after_the_records_last_moved_spec_sync_judgement_3
     assert_eq!(w.g.record_logs, vec![(S, [r1, r2].into())], "logged once a pass begun after the move ended");
 }
 
+// spec/sync-judgement.md §3 (Own store: a record blob waits a complete pass begun after what
+// decides it last moved): S's record blobs read at place 5 already see the records r1, r2 (an
+// act later in the settle moved them), and the move of what S carries is dated at place 7,
+// with nothing the record blobs read moving then. The pass wanted is one begun after 7.
+// Fails with the places read outside the record blobs' value: it keeps waiting from 5.
+#[test]
+fn a_records_move_dated_late_moves_the_record_blobs_wait_spec_sync_judgement_3() {
+    let mut w = W::new();
+    let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
+    w.g.first_syncing.insert(S, ());
+    w.g.done.insert(S, 0);
+    w.g.place = 5;
+    w.g.carried.insert(S, Arc::new([r1].into()));
+    w.g.records.insert(S, CertBlobsMissing { missing: vec![[r1, r2].into()], ..Default::default() });
+    w.hold(cid(1), &[S], uncovered());
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
+    w.g.place = 7;
+    w.g.carried.insert(S, Arc::new([r1, r2].into()));
+    w.settle();
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&7), "a pass begun after the records' move is wanted");
+}
+
 // spec/sync-judgement.md §2, §3 (Own store): judged outside S wrongly (its bodies' inputs had
 // settled and a pass ended, then a later arrival puts it under S), the entry left untombed, so
 // the node logs the body again under S once S carries it.

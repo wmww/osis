@@ -130,11 +130,11 @@ pub struct Read {
     /// Per S whose certificate blobs are followed, the pass place they were first followed at:
     /// what a new reader logs of them waits for a complete pass begun after it, unless S's
     /// first sync here ended (`cert_blobs_missing`).
-    cert_since: BTreeMap<SyncId, u64>,
+    cert_since: Stamped<SyncId, u64>,
     /// Per S, the pass place the records S carries last moved: a record blob of them waits as
     /// at `cert_since`, for a pass begun after this too (spec/sync-judgement.md §3 Own store:
     /// a complete pass begun after what decides it last moved).
-    records_moved: BTreeMap<SyncId, u64>,
+    records_moved: Stamped<SyncId, u64>,
     /// The engine's commits held, followed from the first settle (`Live`).
     commits: Option<osis_base::memo::Feed<CommitId>>,
     /// The acts owed each source, carried out on its record's connection (`read/owed.rs`).
@@ -168,8 +168,8 @@ impl Default for Read {
             arrived: Stamped::default(),
             moved: Stamped::default(),
             waits: Stamped::default(),
-            cert_since: BTreeMap::new(),
-            records_moved: BTreeMap::new(),
+            cert_since: Stamped::default(),
+            records_moved: Stamped::default(),
             commits: None,
             owed: owed::Owed::default(),
             feeds: live::Feeds::default(),
@@ -337,9 +337,16 @@ impl Read {
                 unread.insert(s);
                 continue;
             }
-            // pullable read inside: a sync ID a reader cannot pull yet is due again once it can
-            let since = self.cert_since.get(&s).copied().unwrap_or(0).max(self.records_moved.get(&s).copied().unwrap_or(0));
-            let Some((was, now)) = self.cert_blobs.try_settle(&s, || cert_blobs_missing(g, &s, since).map(Arc::new))? else { continue };
+            // pullable read inside: a sync ID a reader cannot pull yet is due again once it can;
+            // the places read inside too, so a move of either makes S due
+            let (cert_since, records_moved) = (&self.cert_since, &self.records_moved);
+            let Some((was, now)) = self.cert_blobs.try_settle(&s, || {
+                let since = cert_since.get(&s).copied().unwrap_or(0).max(records_moved.get(&s).copied().unwrap_or(0));
+                cert_blobs_missing(g, &s, since).map(Arc::new)
+            })?
+            else {
+                continue;
+            };
             if let Some(w) = now.wait {
                 wait_pass(&mut self.waits, s, w);
             }
@@ -386,8 +393,8 @@ impl Read {
                 self.sync_cuts.unwant(&s);
                 continue;
             }
-            let since = self.cert_since.get(&s).copied().unwrap_or(0);
-            let Some((_, now)) = self.sync_cuts.try_settle(&s, || sync_cuts_due(g, &s, since).map(Arc::new))? else { continue };
+            let cert_since = &self.cert_since;
+            let Some((_, now)) = self.sync_cuts.try_settle(&s, || sync_cuts_due(g, &s, cert_since.get(&s).copied().unwrap_or(0)).map(Arc::new))? else { continue };
             if let Some(w) = now.wait {
                 wait_pass(&mut self.waits, s, w);
             }
