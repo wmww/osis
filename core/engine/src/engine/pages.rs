@@ -3264,7 +3264,7 @@ mod tests {
     /// `seed`. With `OSIS_SEQ_COLD_SHRINK` set nonzero a failing seed is shrunk
     /// (`testenv::shrinking`): its script is the steps reached, a candidate keeps some of them
     /// (`seq_cold_edits`' `keep`: a step left out still draws its choices, so the others keep
-    /// theirs) and counts only failing with the original failure's check (`failure_class`), each
+    /// theirs) and counts only failing with the original failure's check (`Failure::class`), each
     /// smaller one printed; the shrunk run is replayed last, failing as the seed did.
     fn seq_cold_seed(seed: u64, line: &str) -> (usize, usize, usize, usize) {
         const SHRINK: &str = "OSIS_SEQ_COLD_SHRINK";

@@ -806,10 +806,37 @@ mod tests {
             }
         };
         let steps: Vec<u32> = (0..40).collect();
-        let s = shrink_failure("node 40 keeps entries", steps.clone(), replay, |_| Vec::new()).expect("shrinks");
+        let first = quiet_failure(|| replay(&steps, false)).expect("fails");
+        assert_eq!(first.msg, "node 40 keeps entries");
+        let s = shrink_failure(&first, steps.clone(), replay, |_| Vec::new()).expect("shrinks");
         assert_eq!(s.steps, vec![7, 30]);
-        let s = shrink_failure("node 40 reads unlike the reference", steps.into_iter().filter(|x| *x != 30).collect(), replay, |_| Vec::new()).expect("shrinks");
+        let steps: Vec<u32> = steps.into_iter().filter(|x| *x != 30).collect();
+        let first = quiet_failure(|| replay(&steps, false)).expect("fails");
+        let s = shrink_failure(&first, steps, replay, |_| Vec::new()).expect("shrinks");
         assert_eq!(s.steps, vec![7]);
+    }
+
+    // kind: two unwraps of one loop are two kinds, one unwrap failing at another step one; a
+    // shrink from the second unwrap's failure never settles on the first's (spec: none, test
+    // infrastructure)
+    #[test]
+    fn shrink_keeps_to_the_failures_site() {
+        // 7 fails the first unwrap, 30 the second, each with the step it is at
+        let replay = |h: &[u32], _: bool| {
+            for (i, x) in h.iter().enumerate() {
+                (if *x == 7 { Err(i) } else { Ok(()) }).unwrap();
+                (if *x == 30 { Err(i) } else { Ok(()) }).unwrap();
+            }
+        };
+        let second = |steps: &[u32]| quiet_failure(|| replay(steps, false)).expect("fails");
+        assert_eq!(second(&[30]).msg, "called `Result::unwrap()` on an `Err` value: 0");
+        assert_eq!(second(&[1, 30]).class(), second(&[30]).class(), "one unwrap at another step");
+        assert_ne!(second(&[7]).class(), second(&[30]).class(), "two unwraps of one loop");
+        // 30 comes first, so the run fails the second unwrap
+        let steps: Vec<u32> = (0..40).rev().collect();
+        let first = second(&steps);
+        let s = shrink_failure(&first, steps, replay, |_| Vec::new()).expect("shrinks");
+        assert_eq!(s.steps, vec![30]);
     }
 
     // a failing script offers its shrink variable only where it shrinks (spec: none, test infrastructure)
@@ -833,6 +860,8 @@ thread_local! {
     static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The steps of the last run that panicked on this thread (`Script`).
     static FAILED: std::cell::RefCell<Option<Box<dyn std::any::Any>>> = std::cell::RefCell::new(None);
+    /// Where this thread's last panic was raised (`panic_sites`).
+    static PANIC_AT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// This thread runs inside `shrinking`: a failing script's message offers its variable.
     static SHRINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -1029,80 +1058,114 @@ pub fn shrinking<A: std::fmt::Debug + Clone + 'static>(shrink_var: &str, run: im
     if !u64_var(shrink_var).is_some_and(|n| n != 0) {
         return run();
     }
-    let Err(first) = catch_unwind(AssertUnwindSafe(run)) else { return };
+    panic_sites();
+    PANIC_AT.take();
+    let Err(payload) = catch_unwind(AssertUnwindSafe(run)) else { return };
+    let first = Failure::of(&*payload);
     let Some(steps) = FAILED.take().and_then(|b| b.downcast::<Vec<A>>().ok()).map(|b| *b) else {
         visible(true, "not shrunk: no script recorded");
-        resume_unwind(first)
+        resume_unwind(payload)
     };
     let n = steps.len();
-    let Some(shrunk) = shrink_failure(panic_message(&*first), steps, &replay, simpler) else { resume_unwind(first) };
+    let Some(shrunk) = shrink_failure(&first, steps, &replay, simpler) else { resume_unwind(payload) };
     let cut = if shrunk.candidates >= SHRINK_CANDIDATES { " (budget spent: SHRINK_CANDIDATES)" } else { "" };
     eprintln!("shrunk from {n} to {} steps in {} candidates{cut}", shrunk.steps.len(), shrunk.candidates);
-    let same = same_failure(panic_message(&*first));
+    let same = same_failure(&first);
     for (name, play) in elsewhere {
         new_run();
         let outcome = match quiet_failure(|| play(&shrunk.steps)) {
             None => "passes".to_string(),
-            Some(m) if same(&m) => "fails the same way".to_string(),
-            Some(m) => format!("fails otherwise: {}", m.lines().next().unwrap_or("")),
+            Some(f) if same(&f) => "fails the same way".to_string(),
+            Some(f) => format!("fails otherwise: {} at {}", f.msg.lines().next().unwrap_or(""), f.at),
         };
         eprintln!("the shrunk script on {name}: {outcome}");
     }
     eprintln!("the shrunk run:");
     new_run();
     replay(&shrunk.steps, true);
-    resume_unwind(first)
+    resume_unwind(payload)
 }
 
-/// Whether a failure's message counts as the failure `first` again (`shrink_failure`): of its
-/// kind (`failure_class`), containing `OSIS_SHRINK_MATCH` when set, any with `OSIS_SHRINK_ANY=1`.
-fn same_failure(first: &str) -> impl Fn(&str) -> bool + use<> {
-    let pattern = str_var("OSIS_SHRINK_MATCH");
-    let any = u64_var("OSIS_SHRINK_ANY").is_some_and(|n| n != 0);
-    let class = failure_class(first);
-    move |m: &str| match &pattern {
-        Some(p) => m.contains(p.as_str()),
-        None => any || failure_class(m) == class,
+/// A caught panic: its message and where it was raised (`file:line`, as this thread's panic hook
+/// saw it; empty when it was raised on another thread and carried over, as by a join).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub msg: String,
+    pub at: String,
+}
+
+impl Failure {
+    /// The panic `p` just caught on this thread (`panic_sites` installed before it was raised).
+    fn of(p: &(dyn std::any::Any + Send)) -> Failure {
+        Failure { msg: panic_message(p).to_string(), at: PANIC_AT.take().unwrap_or_default() }
+    }
+
+    /// Its kind: where it was raised and its message's kind (`failure_class`), so two checks
+    /// sharing a message (each bare `.unwrap()` of a loop) are two kinds, and one check failing
+    /// at another step or on another node is one.
+    pub fn class(&self) -> String {
+        format!("{} at {}", failure_class(&self.msg), self.at)
     }
 }
 
-/// `f` played silent (nothing printed, no script kept): its panic's message, if it panicked.
-fn quiet_failure(f: impl FnOnce()) -> Option<String> {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-    // a hook that stays silent for quiet replays, installed once for the process
+/// Installs, once for the process, the panic hook that records each panic's site on its thread
+/// (`Failure`) and stays silent for quiet replays (`shrinking`).
+fn panic_sites() {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
+            // a panic while this thread's locals are torn down records nothing
+            let _ = PANIC_AT.try_with(|at| *at.borrow_mut() = info.location().map(|l| format!("{}:{}", l.file(), l.line())));
             if !QUIET.get() {
                 prev(info)
             }
         }));
     });
+}
+
+/// Whether a failure counts as the failure `first` again (`shrink_failure`): of its kind
+/// (`Failure::class`), its message containing `OSIS_SHRINK_MATCH` when set, any with
+/// `OSIS_SHRINK_ANY=1`.
+fn same_failure(first: &Failure) -> impl Fn(&Failure) -> bool + use<> {
+    let pattern = str_var("OSIS_SHRINK_MATCH");
+    let any = u64_var("OSIS_SHRINK_ANY").is_some_and(|n| n != 0);
+    let class = first.class();
+    move |f: &Failure| match &pattern {
+        Some(p) => f.msg.contains(p.as_str()),
+        None => any || f.class() == class,
+    }
+}
+
+/// `f` played silent (nothing printed, no script kept): its failure, if it panicked.
+fn quiet_failure(f: impl FnOnce()) -> Option<Failure> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    panic_sites();
+    PANIC_AT.take();
     QUIET.set(true);
     let r = catch_unwind(AssertUnwindSafe(f));
     QUIET.set(false);
     FAILED.take();
-    r.err().map(|p| panic_message(&*p).to_string())
+    r.err().map(|p| Failure::of(&*p))
 }
 
-/// Shrinks `steps`, whose run failed with message `first` (`shrink`, `SHRINK_CANDIDATES`), while
+/// Shrinks `steps`, whose run failed as `first` (`shrink`, `SHRINK_CANDIDATES`), while
 /// `replay(steps, false)` still fails the same way, each candidate replayed silent and once
 /// (`false`: the replay may skip checks of the run itself, such as playing it twice). A candidate
-/// fails the same way when its panic's kind is the original's (`failure_class`), so a seed failing
-/// one check never shrinks to another's; with `OSIS_SHRINK_MATCH` set, when its message contains
-/// that text instead; with `OSIS_SHRINK_ANY=1`, any panic. `None` when `first` does not contain
-/// `OSIS_SHRINK_MATCH` (said on stderr).
-pub fn shrink_failure<A: std::fmt::Debug + Clone>(first: &str, steps: Vec<A>, replay: impl Fn(&[A], bool), simpler: impl Fn(&A) -> Vec<A>) -> Option<Shrunk<A>> {
+/// fails the same way when its failure's kind is the original's (`Failure::class`: where it was
+/// raised and its message's kind), so a seed failing one check never shrinks to another's; with
+/// `OSIS_SHRINK_MATCH` set, when its message contains that text instead; with `OSIS_SHRINK_ANY=1`,
+/// any panic. `None` when `first` does not contain `OSIS_SHRINK_MATCH` (said on stderr).
+pub fn shrink_failure<A: std::fmt::Debug + Clone>(first: &Failure, steps: Vec<A>, replay: impl Fn(&[A], bool), simpler: impl Fn(&A) -> Vec<A>) -> Option<Shrunk<A>> {
     let pattern = str_var("OSIS_SHRINK_MATCH");
     let any = u64_var("OSIS_SHRINK_ANY").is_some_and(|n| n != 0);
-    if pattern.as_ref().is_some_and(|p| !first.contains(p.as_str())) {
+    if pattern.as_ref().is_some_and(|p| !first.msg.contains(p.as_str())) {
         eprintln!("shrink: the failure does not contain OSIS_SHRINK_MATCH={pattern:?}; not shrunk");
         return None;
     }
-    eprintln!("shrink: keeping to {}", pattern.as_ref().map_or(if any { "any failure".to_string() } else { format!("failures of the kind {:?}", failure_class(first)) }, |p| format!("failures containing {p:?}")));
+    eprintln!("shrink: keeping to {}", pattern.as_ref().map_or(if any { "any failure".to_string() } else { format!("failures of the kind {:?}", first.class()) }, |p| format!("failures containing {p:?}")));
     let same = same_failure(first);
-    let fails = |h: &[A]| quiet_failure(|| replay(h, false)).is_some_and(|m| same(&m));
+    let fails = |h: &[A]| quiet_failure(|| replay(h, false)).is_some_and(|f| same(&f));
     let found = |h: &[A], tried: u64| visible(true, &format!("shrink: {} steps fail after {tried} candidates: {h:?}", h.len()));
     Some(shrink(steps, SHRINK_CANDIDATES, fails, simpler, found))
 }
