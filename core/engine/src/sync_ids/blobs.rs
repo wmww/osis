@@ -752,6 +752,20 @@ impl Engine {
         Ok(self.wrap_under(g, c)?.and_then(|(_, k)| k.of(roles)))
     }
 
+    /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
+    /// sync-only cut; `c` its commit and parts, if any) is wrapped under at a sync ID of `g`
+    /// (spec/crypto.md §5 Who wraps under what): it carries no content of `g`'s things, so it goes
+    /// as a commit giving the newest read epoch does, under the roles secret of the newest epoch
+    /// that one supersedes, else under its own. A holder that rotation removed opens it, so it
+    /// judges its removal by what it is served; a holder of a floor holds every earlier roles
+    /// secret. `None` where `wrap_secret` would wrap nothing.
+    pub fn cert_wrap_secret(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>) -> Result<Option<Secret32>> {
+        let Some((ep, _)) = self.wrap_under(g, c)? else { return Ok(None) };
+        let Some(e) = self.epochs(g) else { return Ok(None) };
+        let under = e.read.wrapped_under([&ep], |s| e.read.checked_roles(s).is_some()).unwrap_or(ep);
+        Ok(e.read.checked_roles(&under))
+    }
+
     /// Whether these deltas of `c` hold a role part (`osis_schema::core_types::under_roles`) of the actor `g`'s
     /// secrets derive from.
     fn carries_roles(&self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {

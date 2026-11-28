@@ -963,7 +963,11 @@ impl Engine {
             }
             let fits = (meta.certificate && row.copy && row.parts == meta.parts) || (!row.copy && !meta.copy);
             let parts: Vec<usize> = row.parts.iter().copied().collect();
-            if fits && self.wrap_secret(&t, Some((c, &parts)))?.is_some() {
+            let wraps = match meta.certificate {
+                true => self.cert_wrap_secret(&t, Some((c, &parts)))?,
+                false => self.wrap_secret(&t, Some((c, &parts)))?,
+            };
+            if fits && wraps.is_some() {
                 return Ok(true);
             }
         }
@@ -1002,7 +1006,11 @@ impl Engine {
         if body.iter().any(|ai| !held.contains(ai) || !sealed.contains(ai)) {
             return Ok(false);
         }
-        Ok(self.wrap_secret(&t, Some((c, &sealed)))?.is_some())
+        Ok(match meta.certificate {
+            true => self.cert_wrap_secret(&t, Some((c, &sealed)))?,
+            false => self.wrap_secret(&t, Some((c, &sealed)))?,
+        }
+        .is_some())
     }
 
     /// Body `b`'s plaintext with the parts of `want` that a held genuine blob of its commit
@@ -1086,7 +1094,7 @@ impl Engine {
 
     /// Certificate body `meta` of commit `c` under a sync ID of thing `t`, sealed (spec/sync-
     /// judgement.md §1 Certificate blobs): its parts in one section under the blob key (none: a
-    /// header-only copy), wrapped as `wrap_secret` says for those parts (spec/crypto.md §5).
+    /// header-only copy), wrapped as a certificate blob is (`cert_wrap_secret`, spec/crypto.md §5).
     fn seal_certificate(&mut self, t: &Tid, c: &CommitId, meta: &BodyMeta, rng: &mut dyn NodeRng) -> Result<Option<(crate::sync_ids::Sealed, Wrap)>> {
         let Some(m) = self.core.ix.commits.get(c).cloned() else { return Ok(None) };
         let parts: Vec<usize> = meta.parts.iter().copied().collect();
@@ -1096,7 +1104,7 @@ impl Engine {
         if parts.iter().any(|p| !sealed.parts.contains(p)) {
             return Ok(None);
         }
-        let Some(w) = self.wrap_secret(t, Some((c, &parts)))? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)))? else { return Ok(None) };
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, meta.order)?;
         let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), seal: sealed.seal.clone() };
         let bid = sealed.id;
@@ -1112,7 +1120,7 @@ impl Engine {
     /// blob's: a per-sync-ID copy is never shared with another sync ID, and only a copy holds a
     /// copy's body (spec/sync-judgement.md §1 Per-sync-ID copies). A certificate copy of exactly
     /// the parts `to`'s certificate body names is the one blob wrapped under each sync ID needing
-    /// them, wrapped as `wrap_secret` says for those parts (§1 Certificate blobs).
+    /// them, wrapped as a certificate blob is (§1 Certificate blobs, `cert_wrap_secret`).
     pub fn rewrap(&mut self, id: &BodyId, b: &BlobId, from: &SyncId, from_wrap: &Wrap, to: &SyncId) -> Result<Option<Wrap>> {
         let c = &id.commit;
         // a certificate copy of the same parts is one blob wrapped under each sync ID needing
@@ -1128,7 +1136,11 @@ impl Engine {
         let from_things = self.read_things_of(from)?;
         let Some((key, order)) = from_things.iter().find_map(|t| self.read_secrets(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
         let parts: Vec<usize> = self.blob_parts(b).map(|p| p.into_iter().collect()).unwrap_or_default();
-        let Some(w) = self.wrap_secret(&tt, Some((c, &parts)))? else { return Ok(None) };
+        let w = match certificate {
+            true => self.cert_wrap_secret(&tt, Some((c, &parts)))?,
+            false => self.wrap_secret(&tt, Some((c, &parts)))?,
+        };
+        let Some(w) = w else { return Ok(None) };
         Ok(Some(osis_crypto::wrap(&w, b, &key, order)?))
     }
 

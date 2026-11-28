@@ -416,7 +416,6 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back_spec_permissions_3()
 // removes her from T0 while the other grants her sync on T1, still boxing her T1's read secret;
 // Alice holds T1. Her role there shows only sync, so she keeps T1 unread and reads none of it.
 #[test]
-#[ignore = "issues/stub-removal-missed-by-layout.md"]
 fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1225,4 +1224,55 @@ fn a_bridge_carries_a_dependent_into_another_unit_spec_sync_set_2() {
     let _ = crate::harness::play(&mut w, &steps, String::new());
     let t1 = w.history.things[1].0;
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_some(), "Alice reads T1 through Bob's bridge");
+}
+
+// spec/crypto.md §5 (Who wraps under what: a certificate blob goes as a commit giving the newest
+// read epoch does), spec/sync-opens.md §6 (a removed holder is served its removal): Bob's node 1
+// mints T0 and grants Alice read; his node 2, whose authority on T0 (its grant on Bob's account)
+// Alice holds no evidence of, removes her. She judges the removal from what T0's sync ID serves
+// her: the rotation and its evidence open under the epoch she held.
+#[test]
+fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
+    let mut w = siblings();
+    let t0 = make(&mut w, 1, None, "v1");
+    let alice = w.node(0).account.unwrap();
+    w.write(1, |e| told(e, &t0, &alice, &grant(Role::Read))).unwrap();
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
+    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.run();
+    assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
+    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
+}
+
+// Bob grants Alice read on T0 and sync on T1 (T0 its mint admin): she reads T1 through T0, holding
+// T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
+// grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
+// she is served T0's sync ID up to her removal and judges it.
+#[test]
+fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
+    let mut w = siblings();
+    let t0 = make(&mut w, 1, None, "v1");
+    let t1 = make(&mut w, 1, Some(t0), "v2");
+    strong(&mut w, 1, Some(t0), t1, true);
+    let alice = w.node(0).account.unwrap();
+    w.write(1, |e| told(e, &t0, &alice, &grant(Role::Read))).unwrap();
+    w.write(1, |e| told(e, &t1, &alice, &grant(Role::Sync))).unwrap();
+    strong(&mut w, 0, None, t1, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())), "Alice reads T1 through T0");
+    assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Stub), "she holds T0 as a stub");
+    w.partition(0, 1);
+    w.partition(0, 2);
+    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
+    w.flush();
+    let k = make(&mut w, 1, None, "k");
+    w.write(1, |e| told(e, &t0, &k, &grant(Role::Read))).unwrap();
+    w.flush();
+    w.heal();
+    w.run();
+    assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
+    assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
 }

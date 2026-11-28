@@ -362,7 +362,7 @@ impl Engine {
     /// wrap under; none while, say, a rotation is owed before encrypting).
     pub fn cert_wrap(&mut self, s: &SyncId) -> Result<bool> {
         for t in self.read_things_of(s)? {
-            if self.wrap_secret(&t, None)?.is_some() {
+            if self.cert_wrap_secret(&t, None)?.is_some() {
                 return Ok(true);
             }
         }
@@ -394,8 +394,7 @@ impl Engine {
             return Ok(None);
         }
         let plain = osis_commit::record_blob::encode_record_blob(&recs);
-        // under `t`'s current read epoch (`wrap_secret`)
-        let Some(w) = self.wrap_secret(&t, None)? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(&t, None)? else { return Ok(None) };
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let tids: BTreeSet<Tid> = recs.iter().map(CreationRecord::tid).collect();
         let (id, blob, wrap, c) = seal_cert_blob(&w, &dk, &plain, tids, rng)?;
