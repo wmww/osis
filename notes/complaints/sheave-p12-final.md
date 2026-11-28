@@ -1,4 +1,0 @@
-# sheave-p12-final
-- A full-size shrink of a storming seed (OSIS_SHRINK_MATCH=storm) runs each candidate to the cap, about 100 s each, and holds the heavy lock throughout, so my own gate waited behind it; after 4 candidates in 25 min I stopped it. Would have helped: notes saying a storm seed shrinks by hand (trace the loop, debug-print the two rules), never by the shrinker.
-- `tools/heavy --short` on a full-size single seed past its cap is stopped and requeued silently into a hold; the log just stops at "120 s, running". Would have helped: heavy printing "requeued into a hold behind <holder>".
-- A hand test for an oracle fix, written while main dropped such replays (f18c5beceb, "drop seven replays guarding oracle or harness fixes"), conflicted at rebase; the rule (oracle and harness fixes get no hand test, the differential guards them) is in no note a worker reads. Would have helped: a line in notes/test-harnesses.md or the brief.
