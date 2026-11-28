@@ -1,5 +1,5 @@
 # Sync differential: failure classes beyond the gate's seeds
-> Summary: the sync differential at full size: 1 of 100 seeds fails (45, a delivery storm); at small size: a thing the model keeps unread that the node does not hold, entries waiting for a read secret, not parked, a live secrets index unlike the store opened afresh.
+> Summary: the sync differential at full size: 1 of 100 seeds fails (45, a delivery storm); at small size: a thing the model keeps unread that the node does not hold, entries waiting for a read secret, not parked, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -10,7 +10,8 @@ Seeds move whenever commit bytes or delivery order change: work from the scripts
 | A thing the model keeps unread that the node does not hold | none at full size; small size `OSIS_SYNC_START=109415603779` |
 | A delivery storm | 45 ("storm: past the cap of 15000 deliveries in one run") |
 | Entries waiting for a read secret, not parked | none at full size; small size `OSIS_SYNC_START=940149075780` |
-| A node's live secrets index differs from its store opened afresh (`check_index`: `Table("secrets", ..)`) | small size `OSIS_SYNC_START=2592891347` |
+| A node's live secrets index differs from its store opened afresh (`check_index`: `Table("secrets", ..)`) | small size: none fails now (`OSIS_SYNC_START=2592891347` passes) |
+| A node keeps a thing unread at a step behind its readers' head | small size `OSIS_SYNC_START=881276323559` |
 
 Shrink from the seed with the property's shrinker: a replayed script does not shrink.
 
@@ -22,3 +23,6 @@ Not diagnosed, not shrunk. On a tree a few commits older the same seed failed pa
 
 ## Entries waiting for a read secret, not parked
 Small size `OSIS_SYNC_START=940149075780` ("node 1: entries waiting for a read secret, not parked"). Not shrunk.
+
+## A node keeps a thing unread at a step behind its readers' head
+Small size `OSIS_SYNC_START=881276323559` ("node 0 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep"). Not shrunk, not diagnosed.
