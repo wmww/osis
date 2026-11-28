@@ -1864,6 +1864,45 @@ fn a_node_with_no_path_asks_head_spec_sync_ids_6() {
     assert_eq!(heads(&p), 1, "never again while S stands");
 }
 
+// spec/sync-opens.md §5 (Re-marking: a Head of S unanswered when its connection lets the record
+// go), §1 (one connection per pair): a node with no path for S asks Head on a connection that
+// loses the pair rule before the answer comes; the connection taking the record asks again.
+#[test]
+fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5() {
+    use osis_sync::types::ConnId;
+    let st = StepKeys::new(1, 0);
+    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(S, Some(claimant(&st, &claim)));
+    k.table.set(S, Some(reader(&st, &[])));
+    let mut p = Pair::new(g, k, account(1), account(2));
+    let is_head = |m: &Msg| matches!(m, Msg::Head { sync_id, .. } if *sync_id == S);
+    let mut lost = 0;
+    route_with(&mut p, |by_a, _, m| {
+        if by_a && is_head(&m) {
+            lost += 1;
+            return None;
+        }
+        Some(m)
+    });
+    assert_eq!(lost, 1, "asked Head, unanswered");
+    // b dials a by a better route: the first connection lets the record go
+    let (cb, ca) = (ConnId(2), ConnId(ConnId::ACCEPTED | 2));
+    let (bb, ba) = binds_at([0x5c; 32], [0x6d; 32], [0x4a; 32], 0);
+    p.b.pipe.binds.insert(cb, (bb, account(1)));
+    p.a.pipe.binds.insert(ca, (ba, account(2)));
+    p.a.take(ca, osis_sync::session::Incoming::Proved);
+    p.b.take(cb, osis_sync::session::Incoming::Proved);
+    let mut again = 0;
+    route_with(&mut p, |by_a, c, m| {
+        again += usize::from(by_a && c == ca && is_head(&m));
+        Some(m)
+    });
+    assert!(p.a.opens.lost_to(p.ca) == Some(ca), "the first connection lost the pair rule");
+    assert_eq!(again, 1, "Head asked again on the connection taking the record");
+}
+
 /// `reader` at `head`, its path through `older` then `head`: it shows the path marks of the older
 /// steps' sync keys and of the empty path (`Creds::show_marks`).
 fn reader_past(head: &StepKeys, older: &[StepKeys]) -> osis_sync::opens::holds::Creds {
@@ -1923,4 +1962,59 @@ fn a_path_mark_asks_head_for_what_moved_alone_at_n_and_10n_spec_sync_opens_5() {
     assert_eq!((small.1 - small.0, large.1 - large.0), (1, 1), "one Head asked for the move");
     assert_eq!(small.2, large.2, "the sync IDs tested for the move do not grow with those shared");
     assert!(small.2 <= 2, "tested {}", small.2);
+}
+
+/// A thing node `i` mints with its account as admin and holds, its value `v`.
+fn minted(w: &mut crate::harness::World, i: usize, v: i64) -> osis_base::Tid {
+    use osis_crdt::{Op, PathOp};
+    let d = w.node(i).account.unwrap();
+    w.write(i, |e| {
+        let mut m = osis_engine::Mutation::new();
+        let t = m.create(e.thing_record(d, None));
+        m.set(t, &crate::harness::history::value_ak(), &osis_base::Value::Int(v)).unwrap();
+        m.op(d, &osis_schema::core_types::HOLDS, PathOp { path: vec![], op: Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+        e.commit(m).unwrap();
+        t
+    })
+}
+
+/// Node `i` holds `t` by a strong from its account.
+fn holds(w: &mut crate::harness::World, i: usize, t: osis_base::Tid) {
+    use osis_crdt::{Op, PathOp};
+    let d = w.node(i).account.unwrap();
+    w.write(i, |e| {
+        let mut m = osis_engine::Mutation::new();
+        m.op(d, &osis_schema::core_types::HOLDS, PathOp { path: vec![], op: Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+}
+
+/// Node `i` removes `holder`'s grant on `t`.
+fn remove(w: &mut crate::harness::World, i: usize, t: osis_base::Tid, holder: osis_base::Tid) {
+    w.write(i, |e| e.lower(&t, &osis_engine::flows::Lowering { holder, new: None, retain: None })).unwrap();
+}
+
+// spec/sync-judgement.md §6 (Stops: a claim giving it its head's sync secret keeps S again):
+// Alice grants Bob sync on T, which he keeps unread, removes him (his store stops at a head past
+// its keys), then grants him read: only the grant's claim, bound to that head, lets him in, and
+// Bob reads T.
+#[test]
+fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
+    use crate::harness::{grant, told};
+    use osis_base::Role;
+    let mut w = crate::harness::contacts();
+    let bob = w.node(1).account.unwrap();
+    let t = minted(&mut w, 0, 7);
+    w.write(0, |e| told(e, &t, &bob, &grant(Role::Sync))).unwrap();
+    holds(&mut w, 1, t);
+    w.run();
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), osis_engine::sync::Holding::Unread)));
+    assert!(!w.store(1).entries(&s).unwrap().is_empty(), "Bob keeps S");
+    remove(&mut w, 0, t, bob);
+    w.run();
+    assert!(w.store(1).entries(&s).unwrap().is_empty(), "Bob's store stopped");
+    w.write(0, |e| told(e, &t, &bob, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(w.engine(1).get(&t, &crate::harness::history::value_ak()).unwrap(), Some(osis_base::Value::Int(7)), "Bob reads T");
 }
