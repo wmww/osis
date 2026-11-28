@@ -11,7 +11,8 @@ use osis_engine::flows::Lowering;
 // at a current epoch; Complete pass: it decides at the end of a complete pass of the actor's sync
 // IDs): node 0 grants node 2 read while node 1, an admin cut off from it, removes node 3 (a
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
-// of the complete pass a role commit from elsewhere began, so node 2 reads a write under it.
+// of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
+// ask, either alone enough), so node 2 reads a write under it.
 #[test]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     use crate::harness::Step::*;

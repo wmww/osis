@@ -286,9 +286,29 @@ fn a_grant_to_a_holder_a_node_is_told_of_by_a_reference_reads_through_it_spec_sy
     assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
 }
 
-// spec/sync-set.md §2 (Own things; First entry), spec/sync-inbox.md §5 (Grant signal: followed
-// where its holder is read): `y_through_x`, then node 0 tells X of its grant by a signal to X's inbox,
-// which X's unit carries. Node 1, reading X, follows it, holds Y's role entries and reads Y.
+// spec/sync-set.md §2 (T's keys open; Stubs; Own things): `y_through_x`, then X's unit weaks Y,
+// so carries Y's stub. Node 1, reading X, holds Y's role entries by that cut, X's grant among them,
+// and reads Y.
+#[test]
+fn a_grant_to_a_holder_a_node_is_told_of_by_a_stub_reads_through_it_spec_sync_set_2() {
+    let mut w = crate::harness::contacts();
+    let (x, y) = y_through_x(&mut w);
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.op(x, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(y)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.run();
+    set(&mut w, 0, y, "y2");
+    w.run();
+    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
+    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
+}
+
+// spec/sync-set.md §2 (Own things; First entry), spec/sync-inbox.md §5 (Grant signal: its fire's
+// weak brings Y's stub to the inbox's unit): `y_through_x`, then node 0 tells X of its grant by a
+// signal to X's inbox, which X's unit carries. Node 1, reading X, holds Y's role entries by that
+// stub and reads Y.
 #[test]
 fn a_grant_to_a_holder_a_node_is_told_of_by_a_signal_reads_through_it_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
@@ -385,3 +405,4 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_i
     w.run();
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's claim at its head");
 }
+
