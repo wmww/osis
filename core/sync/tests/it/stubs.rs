@@ -248,18 +248,21 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
 
 // spec/sync-ids.md §2 (What a sync holder learns: never the tids of what its sync unit holds),
 // spec/sync-set.md §2 (Stubs: a strong to a dependent of an X the unit's keys do not open brings
-// X's stub as a weak does): U strongs D, a dependent of X, which grants U sync. U's readers
-// cannot know D is X's: node 1 holds nothing of X (control:
-// `a_reference_at_sync_keeps_the_thing_unread_*`, U's strong to X itself).
+// X's stub as a weak does): U strongs D, a dependent of X, which grants U sync. Node 0 logs X's
+// sync-only cut under U (fails with the strong entering X: no cut), and U's readers, who cannot
+// know D is X's, hold nothing of X (control: `a_reference_at_sync_keeps_the_thing_unread_*`,
+// U's strong to X itself).
 #[test]
 fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_ids_2() {
     let mut x = Tid::PUBLIC;
-    let (mut w, _) = redeemed(|w, u| {
+    let (mut w, u) = redeemed(|w, u| {
         x = make(w, "x");
         let d = make_in(w, x, "d");
         set_role(w, x, u, Some(Role::Sync));
         refer(w, u, Value::Strong(d));
     });
+    let s = w.engine(0).sync_id_of(&u).unwrap().expect("U's sync ID");
+    assert!(w.engine(0).sync_cuts_carried(&s).unwrap().values().any(|(_, c)| c.thing == x), "X's sync-only cut logged under U");
     assert_eq!(holding(&mut w, 1, &x), None, "nothing of X");
 }
 

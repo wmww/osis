@@ -1,5 +1,5 @@
 # Strip and delete rules no test catches
-> Summary: Delete and stub rules that survive their plants: a part dropped as covered strips under no purge on replace, a certificate or record blob deleted by levels with no basis, chain stubs at sync hops, and a local chain hop's log check; each needs a small test that fails without it.
+> Summary: Delete and stub rules that survive their plants: a part dropped as covered strips under no purge on replace, a certificate or record blob deleted by levels with no basis, chain stubs at sync hops, a local chain hop's log check, the public clause of lost access, and the store key `register` judges by; each needs a small test that fails without it.
 > Priority: low
 > Tags: tests, sync, engine
 
@@ -8,3 +8,4 @@
 - Chain stubs at sync hops (engine/src/sync/units.rs, the `chain_holders(core, c, o, &a, Role::Sync)` stubs beside the read hop's): planted to an empty set, no `stubs::` or `holding::` test fails; `stubs::a_sync_only_chain_is_entered_by_the_holders_its_cut_names_*` enters through the cut's named holders instead.
 - The local chain hop's log check (units.rs `chain_holders`, `Ctx::Local => local_log::counts(core, y)`): planted to `true`, no `stubs::` or `holding::` test fails; `stubs::a_sync_chain_no_reader_can_name_*` and `a_read_chain_no_reader_can_name_*` reach the corner but their outcome comes from another rule.
 - Lost access's public clause (engine/src/rotation/lost.rs `loss_seen`, `*h == Tid::PUBLIC || was_ours(core, h)`): planted to `was_ours(core, h)`, no `public::` or `stubs::` test fails, and no hand case where it matters was found: test it or drop it.
+- The store key `register` judges by (sync/src/inbox/register.rs `judge`, `Credential::SyncProof(k) => Some(k)`): planted to `None`, no `inbox::` or `keep::` test, nor the differential's default seeds, fails. `inbox::a_source_past_its_keys_is_moved_at_once_*` tests `plan` with the key given; nothing reaches a store registered past its keys end to end (a store granted after S's epochs moved on): build it, or show a store is never registered there and drop the key.

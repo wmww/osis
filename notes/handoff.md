@@ -11,7 +11,7 @@
 - **On main**: the stub rewrite (grants with the granted thing; signal → reference → sync → permissions; a node follows any stub: notes/stubs.md), sync IDs fixed at minting, opening by claims (claims in commits, one open rule, Head, claim pages: notes/sync-opens.md, notes/sync-access.md), the local part's log, one read path for the secrets index, cards as one entry per node, stream reports in one window; notices are gone. Slimming's built jobs are listed in notes/priorities.md item 4. The full-size differential fails 7 of 100 seeds, in classes (issues/differential-full-size-classes.md); every red on main is a line in tools/known_failures.txt with its issue (notes/priorities.md, Failing on main).
 
 ## Reviews owed
-Every worker session gets its own reviewer once it lands (Tess). Until this list is clear, every freed slot goes to a review or a fix a review found; then back to two primary (workers and their reviewers) and two cleanup/workflow. These landed unreviewed, most security-relevant first: sheave-c27-raced, sheave-c28-reach, sheave-c25-replays, sheave-c29-tools, the renames (c20, c21, c26). Delete each line as its review lands.
+Every worker session gets its own reviewer once it lands (Tess). Until this list is clear, every freed slot goes to a review or a fix a review found; then back to two primary (workers and their reviewers) and two cleanup/workflow. These landed unreviewed, most security-relevant first: sheave-c27-raced, sheave-c28-reach, sheave-c29-tools, the renames (c20, c21, c26). Delete each line as its review lands.
 
 ## Waiting on Tess
 - Every tess-call issue, listed in notes/priorities.md, Parked on Tess; the model questions first.
