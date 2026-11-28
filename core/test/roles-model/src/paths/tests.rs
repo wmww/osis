@@ -1451,7 +1451,7 @@ fn the_writers_rule_reads_each_clause() {
 /// H grants Z admin and N6 admin until 4 at 2; Z grants N6 admin at 5; N6 sets H's admin to end at
 /// 9 at 7 and makes it standing again at 8; H removes Z at 10, listing nothing; Z removes N6 at 12.
 /// Held, N6's second write gives H admin at 10 in the first pass: H's removal is judged there and
-/// drops Z's grant of N6, so neither of N6's writes applies in the end (N6 never held its right),
+/// drops Z's grant of N6, so neither of N6's writes applies in the end (N6 never held its role),
 /// and Z's removal of N6, reached without its role, never applies. Without it, the first pass reaches
 /// Z's removal of N6 with Z still admin (H's admin ended at 9) and judges it applied, a verdict it
 /// keeps once H's removal applies in a later pass: N6's grant is cut at 12. An idle write of a party

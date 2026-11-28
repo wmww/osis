@@ -819,7 +819,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
 
 // spec/sync-inbox.md §3 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
 // (ended: judged in the step that applies the change, whether connected or not): a deposit owed to a
-// node keeping S unread goes there as it is back; written after that node's right ended while it
+// node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
 #[test]
 fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_inbox_3() {

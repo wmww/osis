@@ -3,7 +3,7 @@
 
 Spec: spec/sync-inbox.md, spec/sync-judgement.md §1, §3, spec/sync-ids.md §6 Steps and Register, spec/wire.md §10. Parts: the module doc of core/sync/src/inbox/mod.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md. Neighbours: notes/sync.md (index), notes/sync-access.md (re-seal, claims), notes/certificates.md.
 
-**Principle:** a deposit is the one way a non-writer adds an entry: unstamped, within one budget per sync ID, readable at once by co-readers, stamped once by a writer judging its author's rights, and cleared past a bound by any delete-key holder. Everything owed a peer is its record's and goes on each of its connections once the digests agree there.
+**Principle:** a deposit is the one way a non-writer adds an entry: unstamped, within one budget per sync ID, readable at once by co-readers, stamped once by a writer judging its author's role, and cleared past a bound by any delete-key holder. Everything owed a peer is its record's and goes on each of its connections once the digests agree there.
 
 ## Deposits
 - **A reader's deposits** (certificate copies it logs, its may-grant grant, self-removal, card) sit deposited in its own store until a writer promotes them or logs them as its own certificate copies; co-readers pull and read them meanwhile. A reader opens every deposit it takes, a Deposit item included (a peer judging it a source keeping S unread offers one): its bytes are then held, so the writer's stamp on the same blob, arriving later, fetches nothing and would open nothing.

@@ -1049,7 +1049,7 @@ fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again_spec_s
 // spec/sync-opens.md §4 (Shared set), spec/sync-judgement.md §3 (Deletes): a source of S is a
 // member S of the peer. K
 // goes away and comes back once, then away again with a Delete of S owed there; K stops being a
-// source of S while away (its member closed: its right ended, or the Members exchange closed it):
+// source of S while away (its member closed: its role ended, or the Members exchange closed it):
 // its next connection gets nothing of S. Fails with acts owed past the source's membership.
 #[test]
 fn nothing_goes_to_a_source_no_longer_a_member_spec_sync_opens_4() {

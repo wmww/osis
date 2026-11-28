@@ -507,7 +507,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "link actor": r"(?i)\blink[ _-]?actors?\b",
     "UnknownActor": r"\bUnknownActor\b|\bUNKNOWN_ACTOR\b",
     # a role named as a right (notes/terms.md, Right); "the admin right" alone is a purge right's class
-    "rights": r"(?i)\b(sync|read|write|admin)[ _-]rights\b|\bright to (sync|read|write|admin|administer|grant|rotate)\b",
+    "rights": r"(?i)(sync|read|write|admin)[ _-]?rights|\bright[ _]to[ _](sync|read|write|admin|administer|grant|rotate)\b",
     "public link": r"(?i)\bpublic[ _-]?links?\b|\bPUBLIC_LINKS?\b",
     # any case and inside identifiers (`MakerFl`, `X_hostile_nomaker`): no sense of it is ours
     "maker": r"(?i)maker",
@@ -589,7 +589,7 @@ def prefilter(pat):
 
 # No Limit items (notes/terms.md, Writing about them): a weakened property is stated in its weaker
 # form; notes/principles.md keeps the phrase until Tess rewords it (issues/deprecated-terms.md).
-STATED_LIMIT = re.compile(r"(?i)\bstated[ _-]limits?\b", re.A)
+STATED_LIMIT = re.compile(r"(?i)stated[ _-]?limit", re.A)  # inside identifiers too
 
 DEAD = [(w, p, prefilter(p), ()) for w, p in DEAD_WORDS.items()] + \
     [(w, p, prefilter(p), STUB_DEAD_WORDS_OK) for w, p in STUB_DEAD_WORDS.items()] + \

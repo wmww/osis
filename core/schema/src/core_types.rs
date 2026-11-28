@@ -53,7 +53,7 @@ pub fn engine_written(ak: &str) -> bool {
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
-/// creation record, no role entries, no retention rule (spec/commits.md §5) and no addenda.
+/// creation record, no role-class aspects, no retention rule (spec/commits.md §5) and no addenda.
 pub fn is_content(ak: &str) -> bool {
     !is_role_class(ak) && !is_addenda(ak) && ak != "created.0" && ak != "retention^.0"
 }

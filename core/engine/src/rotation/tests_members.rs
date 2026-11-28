@@ -754,8 +754,9 @@ fn lacking_carried_keyset_spec_crypto_4() {
     assert_eq!(leaked(&mut lp, 4, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/permissions.md §3 (holder actors), spec/requirements.md (Permissions: the inside-member
-// limit), spec/crypto.md §4 (Encrypting under: sealing M at a keyset is encrypting under it): a
+// spec/permissions.md §3 (holder actors), spec/requirements.md (Permissions: a removed holder stops
+// reading new content once keys change knowing of the removal), spec/crypto.md §4 (Holder actors;
+// Encrypting under: sealing M at a keyset is encrypting under it): a
 // departure inside M is M's to rotate for. D leaves M by itself (nothing rotates M). A grant of M
 // on T by a node that may not rotate M (T's admin reading M, or a may-grant holder on T): one that
 // has not learned the departure seals M at its keyset D holds, so D reads T until M's knowing
@@ -763,7 +764,7 @@ fn lacking_carried_keyset_spec_crypto_4() {
 // keyset, so its grant waits for M's rotation. M's admin, granting, rotates M first (sealing to it
 // is encrypting under its epoch): D never reads T.
 #[test]
-fn grant_to_unrotated_holder_stated_limit_spec_permissions_3() {
+fn grant_to_unrotated_holder_seals_until_the_knowing_keyset_spec_permissions_3() {
     // granter: 0 T's admin reading M, 2 M's admin and T's mint admin, 0 by a may-grant on T whose mint admin is 3; whether
     // the granter has learned D's departure
     for (g, first, knows) in [(0, 0, false), (0, 0, true), (2, 2, true), (0, 3, false), (0, 3, true)] {
