@@ -217,6 +217,6 @@ A before/after comparison in one worktree blocks edits until the baseline run en
 
 ## Storms and oracle fixes
 - A storm seed is shrunk by hand (trace the loop, print the two rules undoing each other), never by the shrinker: each candidate runs to the delivery cap, about 100 s, inside the heavy lock.
-- An oracle or harness fix gets no hand test: the differential itself guards it (undoing the fix fails it).
+- An oracle or harness fix gets a corner test (`differential.rs`, the oracle's own corners): a small world built to reach the corner, asserting the oracle's answer there (`history::lost` by kind, `World::pass_waits`), then the checks; checked to fail with the fix undone. The gate's seeds need not reach a corner, and a shrunk script is no test (notes/principles.md, Never pin a seed). Asserting the answer keeps a drifted world loud: a script that no longer reaches its corner fails instead of passing vacuously. A fix no world can reach any more (the product took the case over) is simplified away, not tested.
 
 Never edit files while `tools/mutate.py` is building: its plants sit in the source until it restores them, and an editor write keeps them (restore from mutate's backups).

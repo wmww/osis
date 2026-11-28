@@ -5,7 +5,7 @@
 //! under `OSIS_FULL=1`); a failure prints the history as a script, `OSIS_SYNC_SHRINK=1` shrinks
 //! it. A failure is a finding: its reproducer is a new hand-written test, never the seed.
 
-use crate::harness::history::{check, history, size, world_of};
+use crate::harness::history::{Lost, check, history, size, world_of};
 use crate::harness::{Step, World, play, shrinking};
 use osis_base::testenv::Seeds;
 
@@ -136,6 +136,85 @@ fn an_entry_whose_commit_another_sync_id_holds_is_parked_for_what_it_awaits_now_
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
     holds_on(0, 2, 3, &script, String::new(), false);
+}
+
+// The oracle's own corners (notes/test-harnesses.md, Storms and oracle fixes): each a small world built to
+// reach one rule the oracle judges by, asserting the oracle's answer there, then the checks.
+
+// spec/sync-set.md §3 (Nothing of R stays: a node's own writes on a thing it releases, not yet
+// held elsewhere, go, and a release waits for no peer not connected): node 1 makes a thing and
+// grants node 0's account read; a run connects them while no node of that account holds it (the
+// grant an offer, its value fetched by no one); node 2 of that account then holds it by a strong
+// and node 1, cut off from both, releases it. The
+// oracle counts the minting lost: a run gives a node a value write only where its account's node
+// closure holds the thing then (`history::ran`).
+#[test]
+fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Reads), Run, Strong(2, None, 0), Partition(1, 0), Partition(1, 2), Unstrong(1, None, 0)], String::new(), false);
+    assert!(crate::harness::history::lost(&mut w).contains(&Lost::Minting(0)), "the minting counted lost");
+}
+
+// spec/sync-set.md §3 (Nothing of R stays): node 1 makes a thing, gives the public sync and node
+// 0's account read, and releases it before any run; node 0 holds it by a strong, the grant to its
+// account reaching it as an offer. The oracle counts the public's grant lost as it counts a value
+// write (`history::freeze`), so the reference holds the roster node 0 can learn of.
+#[test]
+fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 2, &[New(1), Give(1, 0, Holder::Public, Syncs), Give(1, 0, Holder::Node(0), Reads), Unstrong(1, None, 0), Strong(0, None, 0)], String::new(), false);
+    assert!(crate::harness::history::lost(&mut w).contains(&Lost::Change(0)), "the public's grant counted lost");
+}
+
+// spec/sync-set.md §3 (Nothing of R stays): node 1 makes a thing and grants node 0's account read
+// (a run gives node 0 its stub); node 1 writes it twice (its third body: compacted into a
+// snapshot node 1 signs) and releases it cut off from node 0, which holds it by a strong only
+// after. The writes and the snapshot carrying them are at no node: the oracle counts the snapshot
+// lost with them, by its signer, the writing node (`history::snapshots_lost`).
+#[test]
+fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
+    use crate::harness::script::*;
+    let script = [New(1), Give(1, 0, Holder::Node(0), Reads), Run, Write(1, 0), Write(1, 0), Partition(1, 0), Unstrong(1, None, 0), Run, Heal, Strong(0, None, 0)];
+    let mut w = holds_on(0, 2, 2, &script, String::new(), false);
+    assert!(crate::harness::history::lost(&mut w).contains(&Lost::Snapshot(0)), "the snapshot counted lost");
+}
+
+// spec/sync-set.md §3 (Nothing of R stays: a release waits for no peer not connected),
+// spec/commits.md §5 (What a held thing needs): node 1's account makes thing 0 its inbox, node 1
+// grants node 0's account read on it and releases it before any run. Node 1 keeps the grant only as
+// evidence of its account's `keys.0`, under no sync ID of thing 0: no node serves it to thing 0's
+// holders, and the oracle counts it lost (`history::lost_writes`: a commit held only as evidence
+// of another thing serves none of it).
+#[test]
+fn a_grant_on_an_inbox_its_account_releases_first_is_lost_spec_sync_set_3() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 2, &[New(1), Inbox(1, Some(0)), Give(1, 0, Holder::Node(0), Reads), Unstrong(1, None, 0), Strong(0, None, 0)], String::new(), false);
+    assert!(crate::harness::history::lost(&mut w).contains(&Lost::Change(0)), "the grant counted lost");
+}
+
+// spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`):
+// node 3 of node 0's account, cut off from node 1 and never linked to its paired node 4, grants
+// node 1 sync on thing 0; node 4 moves the account's inbox to thing 0; node 3 is cut off from node
+// 0. Node 3's pass under thing 0's sync ID waits for peers it cannot reach, and a pass begun while
+// quiet waits it out waits too: quiet waits that one out as well (`World::run`), ending with no
+// pass under way.
+#[test]
+fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
+    use crate::harness::script::*;
+    let mut w = world_of(0, 3, 4);
+    crate::harness::play(&mut w, &[New(0), Pair(3), Partition(3, 1), Run, Give(3, 0, Holder::Node(1), Syncs), Inbox(4, Some(0)), Partition(3, 0), Run], String::new());
+    assert!(w.pass_waits >= 2, "quiet waited for a pass begun while it waited ({} waits)", w.pass_waits);
+    assert!(!w.passes_under_way(), "a pass under way at quiet");
+}
+
+// spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
+// paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
+// refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
+#[test]
+fn a_refused_removal_removes_no_one() {
+    use crate::harness::script::*;
+    let w = holds_on(0, 2, 3, &[Pair(0), Unpair(3, 2), Run, New(3)], String::new(), false);
+    assert!(w.node(2).account.is_some(), "node 2 is of its account");
 }
 
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):

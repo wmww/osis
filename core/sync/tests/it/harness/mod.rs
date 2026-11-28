@@ -569,6 +569,8 @@ pub struct World {
     /// `deliveries` when the last `run` began; past `cap` more the world panics as a storm (a
     /// delivery outside any run counts toward the run before it).
     run_from: u64,
+    /// How often the last `run` waited for passes under way (`PASS_WAIT_MS` each).
+    pub pass_waits: u32,
     /// Deliveries by node since the last `run` began (the storm panic names the busiest).
     delivered: BTreeMap<usize, u64>,
     pub cap: u64,
@@ -642,6 +644,7 @@ impl World {
             pairing: BTreeMap::new(),
             deliveries: 0,
             run_from: 0,
+            pass_waits: 0,
             delivered: BTreeMap::new(),
             cap: RULE_CAP,
             horizon_ms: HORIZON_MS,
@@ -1267,6 +1270,7 @@ impl World {
     /// node's wakes alone is never-quiet, and ends the run.
     pub fn run(&mut self) {
         self.run_from = self.deliveries;
+        self.pass_waits = 0;
         self.delivered.clear();
         let mut horizon = Time(self.now().0.saturating_add(self.horizon_ms));
         let mut waited = None;
@@ -1276,6 +1280,7 @@ impl World {
                 Some(at) => self.fire(at, horizon),
                 None if waited != Some(self.deliveries) && self.passes_under_way() => {
                     waited = Some(self.deliveries);
+                    self.pass_waits += 1;
                     horizon = Time(self.now().0.saturating_add(osis_proto::limits::PASS_WAIT_MS));
                 }
                 None => break,
@@ -1294,7 +1299,7 @@ impl World {
     }
 
     /// Whether an online node has a complete pass under way.
-    fn passes_under_way(&self) -> bool {
+    pub fn passes_under_way(&self) -> bool {
         (0..self.nodes.len()).filter(|i| self.online(*i)).any(|i| self.node(i).node.status().values().any(|x| x.pass_waits.is_some()))
     }
 
@@ -1639,6 +1644,7 @@ impl World {
             pairing: self.pairing.clone(),
             deliveries: 0,
             run_from: 0,
+            pass_waits: 0,
             delivered: BTreeMap::new(),
             cap: self.cap,
             horizon_ms: self.horizon_ms,

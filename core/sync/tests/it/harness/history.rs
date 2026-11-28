@@ -904,10 +904,8 @@ pub fn reference(w: &mut World, lost: &BTreeSet<CommitId>) -> Refs {
 
 /// Hands twin `r` `packages` at the world's time `now`, again while a round applies anything or
 /// moves what pends (a commit kept pending is handed again each round and comes back pending: that
-/// alone moves nothing), then ticks; the commits it refused in the last round. The clock is set
-/// first: a twin behind the world pends every later commit on its `ts` and takes them only at the
-/// tick, where a write examined before the grant making it valid is dropped as invalid and, never
-/// handed again, never fetched (spec/permissions.md §6 Invalid deltas).
+/// alone moves nothing), then ticks (`Peer::tick` fetches again what turned valid,
+/// spec/permissions.md §6 Invalid deltas); the commits it refused in the last round.
 fn hand(r: &mut Peer, packages: &[Package], now: osis_base::Time) -> BTreeSet<CommitId> {
     r.clock.set(now);
     let mut refused = BTreeSet::new();
@@ -1253,23 +1251,78 @@ fn holds_value(w: &mut World, i: usize, c: &CommitId) -> bool {
 /// thing), held by no node at the check. A writer's snapshot carries its own writes, so one no
 /// node holds goes with them (spec/sync-set.md §3 Nothing of R stays); a later reader holding none
 /// of it has nothing to fetch.
-fn snapshots_lost(w: &mut World, refs: &mut Refs, lost: &BTreeSet<CommitId>) -> BTreeSet<CommitId> {
+fn snapshots_lost(w: &mut World, refs: &mut Refs, lost: &BTreeSet<CommitId>) -> BTreeMap<CommitId, usize> {
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     let h = &w.history;
-    let by: BTreeSet<(Tid, Tid)> = h.events.iter().filter(|e| e.wrote.is_some_and(|c| lost.contains(&c))).map(|e| (h.things[e.thing].0, w.nodes[e.node].node.engine().tid())).collect();
-    let mut out = BTreeSet::new();
-    for (t, author) in by {
+    let by: BTreeSet<(usize, Tid, Tid)> = h.events.iter().filter(|e| e.wrote.is_some_and(|c| lost.contains(&c))).map(|e| (e.thing, h.things[e.thing].0, w.nodes[e.node].node.engine().tid())).collect();
+    let mut out = BTreeMap::new();
+    for (k, t, author) in by {
         for r in refs.all() {
             for b in r.engine.body_page(&t, &value_ak(), true, 0, usize::MAX).unwrap_or_default() {
                 let snapshot = r.engine.header(&b.id).is_some_and(|h| h.kind.is_compaction() && h.signer == author);
                 if snapshot {
-                    out.insert(b.id);
+                    out.insert(b.id, k);
                 }
             }
         }
     }
-    out.retain(|c| !on.iter().any(|&i| w.engine(i).holds_commit(c)));
+    out.retain(|c, _| !on.iter().any(|&i| w.engine(i).holds_commit(c)));
     out
+}
+
+/// What `check` judges by: the reference and the model built without the commits releases lost
+/// (`lost_writes`, `snapshots_lost`), and the lost mintings, kept from `lost` (a lost making the
+/// reference is handed whole, for the thing's record).
+struct Losses {
+    r: Refs,
+    m: Model,
+    lost: BTreeSet<CommitId>,
+    unminted: BTreeSet<CommitId>,
+    /// The snapshots in `lost`, by history thing.
+    snapshots: BTreeMap<CommitId, usize>,
+}
+
+fn losses(w: &mut World) -> Losses {
+    let mut r = reference(w, &BTreeSet::new());
+    let mut m = Model::of(w, &mut r);
+    let mut lost = lost_writes(w, &m);
+    let unminted: BTreeSet<CommitId> = lost.intersection(&w.history.mintings).copied().collect();
+    lost.retain(|c| !unminted.contains(c));
+    let mut snapshots = BTreeMap::new();
+    if !lost.is_empty() {
+        snapshots = snapshots_lost(w, &mut r, &lost);
+        lost.extend(snapshots.keys());
+        r = reference(w, &lost);
+        m = Model::of(w, &mut r);
+    }
+    Losses { r, m, lost, unminted, snapshots }
+}
+
+/// A write the oracle counts lost to a release, by what it was and the history thing it was on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lost {
+    /// The thing's minting (and its first value).
+    Minting(usize),
+    /// A later value write.
+    Value(usize),
+    /// A grant, a lowering or a rotation.
+    Change(usize),
+    /// A compaction snapshot of the thing's value (`snapshots_lost`).
+    Snapshot(usize),
+}
+
+/// What the oracle counts lost at quiet (`check`'s `losses`), for a test of the oracle itself.
+pub fn lost(w: &mut World) -> BTreeSet<Lost> {
+    let Losses { lost, unminted, snapshots, .. } = losses(w);
+    let h = &w.history;
+    let kind = |c: &CommitId| match (snapshots.get(c), h.events.iter().find(|e| e.commits.contains(c))) {
+        (Some(k), _) => Lost::Snapshot(*k),
+        (None, Some(e)) if unminted.contains(c) => Lost::Minting(e.thing),
+        (None, Some(e)) if e.wrote.is_some() => Lost::Value(e.thing),
+        (None, Some(e)) => Lost::Change(e.thing),
+        (None, None) => panic!("a lost commit {c:?} no history write made"),
+    };
+    lost.iter().chain(&unminted).map(kind).collect()
 }
 
 /// The checks at quiet; a failing one first prints what each node reads against the reference
@@ -1281,16 +1334,7 @@ pub fn check(w: &mut World) {
         osis_base::testenv::visible(true, "history::check skipped (OSIS_NO_END_CHECKS=1)");
         return;
     }
-    let mut r = reference(w, &BTreeSet::new());
-    let mut m = Model::of(w, &mut r);
-    let mut lost = lost_writes(w, &m);
-    let unminted: BTreeSet<CommitId> = lost.intersection(&w.history.mintings).copied().collect();
-    lost.retain(|c| !unminted.contains(c));
-    if !lost.is_empty() {
-        lost.extend(snapshots_lost(w, &mut r, &lost));
-        r = reference(w, &lost);
-        m = Model::of(w, &mut r);
-    }
+    let Losses { mut r, m, lost, unminted, .. } = losses(w);
     let checked = catch_unwind(AssertUnwindSafe(|| {
         // the values of the lost mintings (`lost_writes`): gone, the reference's as none
         let gone: BTreeSet<String> = w.history.values.iter().filter(|(_, c)| unminted.contains(*c)).map(|(v, _)| v.clone()).collect();
