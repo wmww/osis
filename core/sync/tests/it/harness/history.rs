@@ -128,14 +128,6 @@ pub struct Made {
     written: u64,
     /// Things whose record grant a removal took (the roster then shows no mint admin either).
     record_gone: BTreeSet<usize>,
-    /// The grants signalled (`give`), by `(holder account, target)`. Held until
-    /// `INBOX_LIFETIME_MS` past the latest fire (the inbox's setting keeps it so long,
-    /// spec/sync-inbox.md §1), but one a removed node alone took is lost (`signal_lost`).
-    signals: BTreeMap<(Tid, Tid), Signalled>,
-    /// Removed nodes (`Step::Unpair`) that may not know of their removal: node j, with the
-    /// account it was removed from and its remover, until j shares a run on a clean network with
-    /// the remover (`ran`). Such a node still takes its account's fires, then erases them.
-    unaware: BTreeMap<usize, (Tid, usize)>,
     /// Grants to accounts and changes of keys, in the order made.
     events: Vec<Event>,
     /// Per node, the events it surely received: its own, and each held by a node it shared a run
@@ -324,7 +316,6 @@ pub fn ran(w: &mut World) {
             }
             k += 1;
         }
-        w.history.unaware.retain(|j, (_, by)| !(comp.contains(j) && comp.contains(by)));
         let all: BTreeSet<usize> = comp.iter().flat_map(|i| w.history.know[*i].clone()).collect();
         for i in comp {
             let h = &w.history;
@@ -400,9 +391,11 @@ fn model_now(w: &mut World) -> Option<Model> {
     Some(m)
 }
 
-/// Hands the reference every commit node `i` holds that it has not been handed.
+/// Hands the reference every commit node `i` holds that it has not been handed: none of a node
+/// acting for no account (removed), whose twin is none and whose erasing takes what it alone held
+/// (a fire only it took among them, spec/sync-inbox.md §2: a delivery ends at its first taker).
 pub fn harvest(w: &mut World, i: usize) {
-    if !w.history.harvest || !w.online(i) {
+    if !w.history.harvest || !w.online(i) || w.node(i).account.is_none() {
         return;
     }
     let e = w.engine(i);
@@ -545,28 +538,29 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
         // node j erases what it holds: the account's writes not surely received elsewhere may go
         freeze(w, i);
         w.nodes[j].account = None;
-        w.history.unaware.insert(j, (a, i));
-        for ((h, _), s) in w.history.signals.iter_mut() {
-            s.removed |= *h == a;
-        }
     }
     r
 }
 
-/// Whether grant signal `(holder, t)` is lost (spec/sync-inbox.md §2: a fire's delivery ends at
-/// the first peer taking it): a removed node of the holder's account may have taken it (removed
-/// since it was made, or before and maybe unaware, `Made::unaware`), and no node of the account
-/// holds its fire on the inbox it went to (the removed node took it alone, and erased it).
-fn signal_lost(w: &mut World, holder: Tid, t: Tid, inbox: Tid, removed: bool) -> bool {
-    if !removed {
-        return false;
+/// The (holder, target) of each valid grant fire a twin holds in `inbox`'s held history, where
+/// its setting holds its targets (spec/data-model.md §8 Held history).
+fn held_signals(refs: &mut Refs, inbox: &Tid) -> BTreeSet<(Tid, Tid)> {
+    let Ok(ak) = osis_base::Ak::new(ct::INBOX_SIGNALS[0]) else { return BTreeSet::new() };
+    let mut out = BTreeSet::new();
+    for r in refs.all() {
+        if !r.engine.get_typed(inbox, &ct::RETENTION).ok().flatten().is_some_and(|s| s.history_holds_targets) {
+            continue;
+        }
+        for b in r.engine.body_page(inbox, &ak, true, 0, usize::MAX).unwrap_or_default().into_iter().filter(|b| b.valid) {
+            let Some(Value::Map(m)) = b.value else { continue };
+            if let (Some(Value::Weak(x)), Some(Value::Bytes(h))) = (m.get(&Value::Int(0)), m.get(&Value::Int(3)))
+                && let Ok(h) = <[u8; 15]>::try_from(h.as_slice())
+            {
+                out.insert((Tid::from_bytes(h), *x));
+            }
+        }
     }
-    let Ok(ak) = osis_base::Ak::new(ct::INBOX_SIGNALS[0]) else { return false };
-    let names = |v: &Value| matches!(v, Value::Map(m) if m.iter().any(|(_, x)| *x == Value::Weak(t)));
-    let nodes: Vec<usize> = (0..w.len()).filter(|&j| w.online(j) && w.node(j).account == Some(holder)).collect();
-    !nodes.into_iter().any(|j| {
-        w.engine(j).body_page(&inbox, &ak, true, 0, usize::MAX).unwrap_or_default().iter().any(|b| b.valid && b.value.as_ref().is_some_and(names))
-    })
+    out
 }
 
 fn thing(w: &World, k: usize) -> Option<Tid> {
@@ -685,18 +679,6 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     }
 }
 
-/// A grant signal `give` sent (`Made::signals`).
-#[derive(Clone)]
-struct Signalled {
-    /// The holder's inbox then.
-    inbox: Tid,
-    /// Whether a removed node of the holder's account may have taken its fire (removed since, or
-    /// removed before it and maybe unaware then, `Made::unaware`).
-    removed: bool,
-    /// The wall time of its latest fire.
-    at: u64,
-}
-
 /// Node `i` gives holder `h` role `g` on thing `k`; a grant to another account is signalled
 /// (`Engine::signal_grant`, as `Osis::grant` does by default), one to a thing or the public is not.
 fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String, String> {
@@ -704,16 +686,10 @@ fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String
     let grant = Grant { role: g.role(), until: None, may_grant: false, retain: false, floor: None };
     let own = w.node(i).account == Some(holder);
     let tell = matches!(h, Holder::Node(_)) && !own;
-    let inbox = if tell { w.engine(i).inbox_of(&holder).ok().flatten() } else { None };
     let r = w.write(i, |e| e.grant(&t, &holder, &grant).and_then(|d| if tell { e.signal_grant(&t, &holder, &[]).map(|_| d) } else { Ok(d) }));
     let unknown = r.as_ref().is_err_and(osis_engine::Error::is_store);
     let r = r.map_err(|e| e.to_string());
     if r.is_ok() || (unknown && stands(w, i, &t, &holder, Some(g.role()))) {
-        if let Some(inbox) = inbox.filter(|_| r.is_ok()) {
-            let at = w.now().0;
-            let removed = w.history.unaware.values().any(|(a, _)| *a == holder);
-            w.history.signals.insert((holder, t), Signalled { inbox, removed, at });
-        }
         let account = matches!(h, Holder::Node(_)).then_some(holder);
         let hist = &mut w.history;
         hist.independent[k] = true;
@@ -1036,8 +1012,7 @@ impl Model {
             }
         }
         let na = accounts.len();
-        let now = w.now().0;
-        let held: Vec<(Tid, Tid)> = w.history.signals.clone().into_iter().filter(|((holder, x), s)| now < s.at.saturating_add(osis_base::format::INBOX_LIFETIME_MS) && !signal_lost(w, *holder, *x, s.inbox, s.removed)).map(|(k, _)| k).collect();
+        let minted: BTreeMap<Tid, Tid> = (0..w.len()).filter_map(|i| Some((w.node(i).inbox?, w.node(i).account?))).collect();
         let h = &w.history;
         let things: Vec<Tid> = h.things.iter().map(|x| x.0).collect();
         let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).or_else(|| things.iter().position(|x| x == t).map(|k| na + k)) };
@@ -1137,8 +1112,16 @@ impl Model {
             // pairing gave the node the account's role entries, logged in its local part
             net.logged.insert((root, b));
         }
-        let signals = held.iter().filter_map(|(holder, x)| Some((index(holder)?, index(x)?)));
-        net.signals = signals.filter(|(b, _)| *b < na).map(|(b, x)| entry::Signal { at: entry::At::Node(b), holder: b, target: x }).collect();
+        // the grant signals held (spec/sync-inbox.md §5): each valid grant fire a twin holds in the
+        // held history of an inbox holding its targets, read by the inbox's readers: an account's
+        // minted inbox by its nodes, a history thing by its unit's
+        for (inbox, at) in minted.iter().filter_map(|(i, a)| Some((*i, entry::At::Node(index(a)?)))).chain(things.iter().enumerate().map(|(k, t)| (*t, entry::At::Thing(na + k)))) {
+            for (holder, target) in held_signals(refs, &inbox) {
+                if let (Some(holder), Some(target)) = (index(&holder), index(&target)) {
+                    net.signals.insert(entry::Signal { at, holder, target });
+                }
+            }
+        }
         let logged: Vec<(usize, usize)> = h.logged.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).collect();
         net.logged.extend(logged.into_iter().filter(|(u, x)| u != x));
         for ((u, x), names) in &h.named {
