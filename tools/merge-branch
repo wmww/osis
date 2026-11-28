@@ -19,8 +19,9 @@ The task loop), every step checked and reported, run from any checkout of the re
       on main and listed or raised there since; prints the
       commits after the checked HEAD (refused if HEAD is no descendant of it); if origin/main moved
       past the checked base, rebases as gate does, then `cargo clippy --all-targets -- -D warnings`,
-      the same with `-p` for each non-default package both sides changed, and `cargo test -p` each
-      package both sides changed (files changed base..HEAD and base..origin/main), again while
+      the same with `-p` for each non-default package both sides changed, and `cargo test -p
+      --no-fail-fast` each package both sides changed (its failures judged as the gate's: KNOWN only
+      passes, tools/known_failures.txt) (files changed base..HEAD and base..origin/main), again while
       main moves meanwhile or before tools/land pushes (each round against the last); a conflict stops it, and once the rebase is finished by hand the next land checks and lands that; commits
       the gate summary's KNOWN-BUT-PASSED lines removed from tools/known_failures.txt (but `rate:`
       ones), its STALE-RATE lines (a `rate:` line whose REPRO passed) removed, and its STALE-COST lines lowered or dropped in tools/test_cost.txt (a line main changed
@@ -221,12 +222,39 @@ def checks(w, base, head):
     say(f"packages both sides changed: {' '.join(n for n, _ in hit) or 'none'}")
     cmds = [["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]]
     cmds += [["cargo", "clippy", "-p", n, "--all-targets", "--", "-D", "warnings"] for n, default in hit if not default]
-    cmds += [["cargo", "test", "-p", n] for n, _ in hit]
     for c in cmds:
         if shown(*c, cwd=w):
             say(f"failed: {' '.join(c)}")
             return False
-    return True
+    return all(crate_tests(w, n) for n, _ in hit)
+
+
+def crate_tests(w, name):
+    """`cargo test -p NAME --no-fail-fast` in W, shown and logged, its failures judged as the gate
+    judges a stage (tools/gate_failures.py against W's tools/known_failures.txt): True when it
+    passed or failed with KNOWN failures only."""
+    c = ["cargo", "test", "-p", name, "--no-fail-fast"]
+    say(" ".join(c))
+    with tempfile.TemporaryDirectory() as t:
+        log = os.path.join(t, "test.log")
+        with open(log, "w") as f:
+            p = subprocess.Popen(c, cwd=w, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
+            for line in p.stdout:
+                sys.stdout.write(line)
+                f.write(line)
+            rc = p.wait()
+        if not rc:
+            return True
+        sel, res = os.path.join(t, "sel"), os.path.join(t, "res")
+        open(sel, "w").write(f"run land.test {' '.join(c)}\n")
+        open(res, "w").write(f"land.test {rc} {log}\n")
+        r = run("python3", os.path.join(TOOLS, "gate_failures.py"), sel, res, w, cwd=w, check=False)
+    print(r.stdout, end="")
+    if r.returncode in (0, 3):
+        say(f"{' '.join(c)}: KNOWN failures only ({KNOWN}): passes as at the gate")
+        return True
+    say(f"failed: {' '.join(c)}")
+    return False
 
 
 COST = "tools/test_cost.txt"

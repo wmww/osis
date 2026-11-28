@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests tools/merge-branch against a temp repo with a bare origin, the real tools/claim and
 # tools/land, and fakes: wt (claim, list, release), tools/policy.py (exits $POLICY_RC), tools/known_replay.py (passes),
-# tools/gate.sh (prints a summary, exits $GATE_RC) and cargo (logs its arguments, exits $CARGO_RC).
+# tools/gate.sh (prints a summary, exits $GATE_RC), tools/gate_failures.py (KNOWN only when ROOT lists
+# probe/x) and cargo (logs its arguments, exits $CARGO_RC).
 # gate: a conflict in notes/handoff.md alone takes main's side, any other stops before the gate as
 # does a policy failure; the gate's exit, log and summary come back. land: lands, deletes the pushed
 # copy and the gate record, and keeps the worktree holding the branch at the landed commit (a next
@@ -9,7 +10,8 @@
 # its kept summary, read again against main's known failures and cost lines, passes (both sides
 # having changed one test's known lines: the branch's removals and main's additions); when
 # main moved, rebases and runs clippy and the tests of the packages both sides changed only (again
-# while main moves during them), a failure stopping the landing; the summary's KNOWN-BUT-PASSED and STALE-COST lines are applied in a commit
+# while main moves during them), a failure stopping the landing but a crate test failure the known
+# list accounts for; the summary's KNOWN-BUT-PASSED and STALE-COST lines are applied in a commit
 # landed with it (STALE-RATE too). Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -36,6 +38,8 @@ cat > "$d/bin/cargo" <<'EOF'
 echo "$*" >> "$CARGO_LOG"
 # CARGO_HOOK: a command run at the first call (main moving during a land's checks)
 if [ -n "${CARGO_HOOK:-}" ] && [ ! -e "$CARGO_LOG.hooked" ]; then touch "$CARGO_LOG.hooked"; sh -c "$CARGO_HOOK" > /dev/null 2>&1; fi
+# CARGO_TEST_RC: the exit of `cargo test` alone
+case $1 in test) exit "${CARGO_TEST_RC:-${CARGO_RC:-0}}" ;; esac
 exit "${CARGO_RC:-0}"
 EOF
 chmod +x "$d/bin/wt" "$d/bin/cargo"
@@ -189,7 +193,7 @@ main core/x/g
 "$mb" land t4 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "moved: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t4"
 check "moved: checks of x only" "$(cat "$CARGO_LOG")" "clippy --all-targets -- -D warnings
-test -p x"
+test -p x --no-fail-fast"
 rm "$CARGO_LOG"
 git fetch -q
 
@@ -203,7 +207,7 @@ main core/x/g
 CARGO_HOOK="cd $d/c && git pull -q && sed -i 5s/.*/moved/ core/y/g && git commit -qam moved && git push -q origin HEAD:main" \
     "$mb" land t12 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "moved during checks: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 t12 moved "
-check "moved during checks: x, then y" "$(grep '^test' "$CARGO_LOG" | tr "\n" " ")" "test -p x test -p y "
+check "moved during checks: x, then y" "$(grep '^test' "$CARGO_LOG" | tr "\n" " ")" "test -p x --no-fail-fast test -p y --no-fail-fast "
 rm -f "$CARGO_LOG" "$CARGO_LOG.hooked"
 git fetch -q
 
@@ -214,7 +218,7 @@ branch t10 core/x/f core/y/f
 POLICY_HOOK="cd $d/c && git pull -q && sed -i 5s/.*/late/ core/y/g && git commit -qam late && git push -q origin HEAD:main" \
     "$mb" land t10 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "moved before the push: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 t10 late "
-check "moved before the push: y checked" "$(grep '^test' "$CARGO_LOG" | tr "\n" " ")" "test -p y "
+check "moved before the push: y checked" "$(grep '^test' "$CARGO_LOG" | tr "\n" " ")" "test -p y --no-fail-fast "
 rm -f "$CARGO_LOG" "$CARGO_LOG.policy-hooked"
 git fetch -q
 
@@ -262,6 +266,23 @@ check "stale lines: cost list" "$(git --git-dir="$d/origin.git" show main:tools/
 probe/b 3
 probe/c 1.5
 probe/d 20"
+rm -f "$CARGO_LOG"
+git fetch -q
+
+# a crate test failing after the land's rebase: judged against the landing's known list, refused
+# while unlisted, landed once main lists it (KNOWN only)
+branch t14 core/x/f
+"$mb" gate t14 > /dev/null 2>&1
+git checkout -q --detach origin/main && sed -i 3s/.*/unlisted/ core/x/f && git commit -qam unlisted && git push -q origin HEAD:main && git fetch -q
+before=$(tip)
+CARGO_TEST_RC=101 "$mb" land t14 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "crate test fails, unlisted: not landed" "$rc $(tip) $(grep -c 'failed: cargo test -p x --no-fail-fast' "$d/err")" "1 $before 1"
+branch t15 core/x/f
+"$mb" gate t15 > /dev/null 2>&1
+git checkout -q --detach origin/main && echo 'probe/x - issues/p.md fails' >> tools/known_failures.txt && sed -i 3s/.*/listed/ core/x/f
+git commit -qam listed && git push -q origin HEAD:main && git fetch -q
+CARGO_TEST_RC=101 "$mb" land t15 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "crate test fails, listed: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main) $(grep -c 'KNOWN failures only' "$d/err")" "0 t15 1"
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?
