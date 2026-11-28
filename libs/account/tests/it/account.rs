@@ -317,3 +317,46 @@ fn a_node_acts_for_the_account_while_it_may_write_spec_permissions_8() {
     let mine = Account::make(&b).unwrap();
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
 }
+
+/// The durable commits `e` holds beyond `before`, in order: each one's kind, signer and (thing,
+/// aspect) entries, the node thing and its root named so, the other things by first appearance, a
+/// card's aspect by its kind (its name carries its writer's id). Left out: the realm's own aspects
+/// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,
+/// which a node writes once it listens (a harness node never does).
+fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::RawCommitId]) -> Vec<String> {
+    let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string()), (e.node_root().unwrap(), "root".to_string())].into();
+    let mut name = |t: Tid| {
+        let n = names.len() - 2;
+        names.entry(t).or_insert_with(|| format!("t{n}")).clone()
+    };
+    let mut out = Vec::new();
+    for id in e.commit_ids().into_iter().filter(|id| !before.contains(id)) {
+        let v = osis::internals::engine::engine::View::of(&e.header(&id).unwrap(), None);
+        let signer = name(v.signer);
+        if v.aspects.iter().all(|a| a.ak.as_str() == "dial.0") {
+            continue;
+        }
+        let ak = |a: &str| if a.ends_with(":card.0") { "card.0".to_string() } else { a.to_string() };
+        let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), ak(a.ak.as_str()))).collect();
+        out.push(format!("{:?} by {signer}: {}", v.kind, entries.join(", ")));
+    }
+    out
+}
+
+// The engine harness's account (osis_engine::local_peer::make_account, which the engine, sync and
+// sim tests make theirs with) is laid out as `Account::make`'s, commit for commit: a change to
+// either moves both.
+#[test]
+fn harness_account_is_laid_out_as_the_librarys() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let db = osis::internals::create(opening(&net, 1, &c, Vec::new())).unwrap();
+    let before = osis::internals::with_engine(&db, |e| e.commit_ids());
+    Account::make(&db).unwrap();
+    let lib = osis::internals::with_engine(&db, |e| layout(e, &before));
+    let mut p = osis::internals::engine::local_peer::Peer::new(1, osis::Time(crate::T0)).unwrap();
+    let before = p.engine.commit_ids();
+    osis::internals::engine::local_peer::make_account(&mut p.engine).unwrap();
+    let harness = layout(&mut p.engine, &before);
+    assert_eq!(harness, lib, "the harness's account against the library's");
+}

@@ -56,6 +56,20 @@ impl Engine {
         self.write_reach(ct::Dial { key: dialable.to_vec(), urls: vec![peer_url(&items)] }, on)
     }
 
+    /// Keeps this node's dial entry on `things` (its node root's `dial_on^.0`, in place of the
+    /// things named before), written now on each it may write (`publish_reach_on`): the osis
+    /// library's `publish_dial_on`.
+    pub fn publish_dial_on(&mut self, things: &[Tid]) -> Result<()> {
+        let root = self.core.node_root.ok_or(crate::error::Error::Misuse("no node root"))?;
+        let set: BTreeSet<Weak> = things.iter().copied().map(Weak).collect();
+        if self.get_typed(&root, &ct::DIAL_ON)?.unwrap_or_default() != set {
+            let mut m = Mutation::new();
+            m.set(root, &ct::DIAL_ON, &set)?;
+            self.commit(m)?;
+        }
+        self.publish_reach_on(things)
+    }
+
     /// `publish_reach` again with what this node published last (its node root's entry), on
     /// `on`: where the things it keeps its entry on changed. Nothing before its first listen.
     pub fn publish_reach_on(&mut self, on: &[Tid]) -> Result<()> {

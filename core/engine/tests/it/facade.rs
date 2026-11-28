@@ -42,7 +42,7 @@ fn caps_read_from_the_nodes_entry_spec_sync_ids_5() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     assert!(e.caps().unwrap().things.is_empty(), "no settings thing: the defaults");
-    let (acc, _) = osis_engine::local_peer::make_account(e).unwrap();
+    let acc = osis_engine::local_peer::make_account(e).unwrap();
     assert_eq!(e.settings_thing().unwrap(), Some(acc.thing), "the account, from its minting");
     assert!(e.caps().unwrap().things.is_empty(), "no entry: the defaults");
     let t = Tid::from_bytes([9; 15]);

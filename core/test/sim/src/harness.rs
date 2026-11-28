@@ -237,7 +237,7 @@ impl Sim {
         for i in 0..s.cfg.nodes {
             let clock = s.cfg.clocks.get(i).copied().unwrap_or_default();
             let (mut peer, faults) = boot(s.dice.u64(), Time(wall_of(clock, 0))).map_err(|e| s.fail(format!("node {i} create: {e}")))?;
-            let (made, _) = osis_engine::local_peer::make_account(&mut peer.engine).map_err(|e| s.fail(format!("node {i} account: {e}")))?;
+            let made = osis_engine::local_peer::make_account(&mut peer.engine).map_err(|e| s.fail(format!("node {i} account: {e}")))?;
             s.nodes.push(Node { peer, account: made.thing, profile: made.profile, faults, clock, up: true });
         }
         // each account is every other's contact (spec/sync-inbox.md §5): its profile is public and

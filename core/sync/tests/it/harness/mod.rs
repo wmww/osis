@@ -689,7 +689,7 @@ impl World {
     /// publishing where (`publish`). Settled once.
     pub fn add_node(&mut self) -> usize {
         let i = self.add_bare_node();
-        let (acc, _) = self.write(i, osis_engine::local_peer::make_account).expect("an account");
+        let acc = self.write(i, osis_engine::local_peer::make_account).expect("an account");
         if let Some(n) = self.nodes.get_mut(i) {
             n.account = Some(acc.thing);
             n.profile = Some(acc.profile);

@@ -318,17 +318,7 @@ impl crate::Osis {
         if let Some(at) = self.process_at("publish_dial_on")? {
             return self.forward(&at, crate::port::method::PUBLISH_DIAL_ON, (things.to_vec(),));
         }
-        let root = self.inner.node_root;
-        let set: std::collections::BTreeSet<osis_base::Weak> = things.iter().copied().map(osis_base::Weak).collect();
-        self.engine(|e| {
-            if e.get_typed(&root, &osis_schema::core_types::DIAL_ON)?.unwrap_or_default() != set {
-                let mut m = osis_engine::Mutation::new();
-                m.set(root, &osis_schema::core_types::DIAL_ON, &set)?;
-                e.commit(m)?;
-            }
-            e.publish_reach_on(things)
-        })?;
-        Ok(())
+        Ok(self.engine(|e| e.publish_dial_on(things))?)
     }
 
     /// Publishes where this node is dialed after it listened under `key` at `addrs` (spec/sync-

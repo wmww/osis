@@ -1,0 +1,6 @@
+# Releasing everything leaves a forgotten row on the account's holds once it is laid out as the library does
+> Summary: osis-sync `growth::releasing_own_things_returns_storage_to_a_fresh_nodes_spec_sync_set_3` and `growth::releasing_held_history_returns_storage_to_a_fresh_nodes_spec_data_model_8` fail at 1 round since the harness's `make_account` lays out the account as `osis-account`'s `Account::make` (one write: A's holds of its inbox and profile in one commit with the inbox's setting, a `dial_on` commit on the node root): the released node keeps an `f/` (forgotten, engine/records.rs `FORGOTTEN`) row of the account's `holds.0` (34 bytes) a fresh node lacks; own-things keeps a second one on another thing's `holds.0`. A library-made account leaks the same.
+> Priority: normal
+> Tags: engine, retention, tests
+
+Replay: `cargo test -p osis-sync --test it -- growth::releasing_own_things_returns_storage_to_a_fresh_nodes_spec_sync_set_3` (its message lists the rows and why each named thing is kept). Listed in tools/known_failures.txt. Before the layout change A's holds were a commit of their own and both passed: what decides it is which commit carried the first `holds.0` write, so look at what makes a forgotten row outlive the release when that commit also writes another thing.

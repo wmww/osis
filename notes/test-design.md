@@ -39,7 +39,6 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 
 **Small items**:
 - `World::view` shows a node's pending commits and what each waits on (`MissingChain`, keys): a removal pending for good on missing evidence would have shown at once.
-- The engine harness's `local_peer::make_account` lays out an account as `osis-account` does by construction (one shared function), so harness tests run on the real commit layout.
 - A shrink hook for the engine's seq cold-edit property (step skipping in `seq_cold_edits` under a shrink variable); meanwhile, for a placement give-up, probing the `false` returns of `Lin::plan`/`follow` beats shrinking.
 - Judgment vectors still missing: linked header lists (an aspect list past `CHUNK_THRESHOLD`) and the secrets-side rotation scenarios (core/test/vectors/README.md).
 - held-model's comparison leaves out every aspect when a role commit carries parts outside the model (notes/test-properties.md, held-model comparison): a carve-out to close by modelling those role commits.

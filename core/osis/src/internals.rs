@@ -19,6 +19,11 @@ pub use osis_schema::core_types;
 pub use osis_store::{Fault, Faults};
 pub use crate::net::ManualNet;
 
+/// Runs `f` on `db`'s engine: a harness reading what the engine holds (a commit's header).
+pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
+    db.engine(f)
+}
+
 /// What a `ReadSet` listens to (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)
 /// and how often the last pass read each: a harness finds a read made twice by one node.
 pub fn read_counts(set: &crate::ReadSet) -> Vec<(String, u32)> {

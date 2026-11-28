@@ -238,7 +238,7 @@ fn a_card_rewrite_settles_for_a_paired_node_spec_sync_inbox_1() {
 #[test]
 fn holder_keys_rebuild_the_whole_keys_state_after_a_rotation_spec_permissions_4() {
     let mut lp = LocalPeer::new_apart(1, 0, T0).unwrap();
-    let (acc, _) = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap();
+    let acc = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap();
     let e0 = &mut lp.peers[0].engine;
     let made = e0.get_typed(&acc.inbox, &ct::KEYS).unwrap().unwrap();
     e0.rotate_leaving_out(&acc.inbox, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[]).unwrap().unwrap();

@@ -576,8 +576,8 @@ fn a_take_up_costs_what_the_opener_opens_spec_sync_set_2() {
 #[test]
 fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
-    let p0 = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap().0.thing;
-    let (qa, _) = osis_engine::local_peer::make_account(&mut lp.peers[1].engine).unwrap();
+    let p0 = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap().thing;
+    let qa = osis_engine::local_peer::make_account(&mut lp.peers[1].engine).unwrap();
     let (q, profile) = (qa.thing, qa.profile);
     let mut end = |late: bool| {
         let mut lp = lp.copy().unwrap();

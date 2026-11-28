@@ -758,39 +758,41 @@ fn node_inbox(e: &mut Engine) -> Result<()> {
     Ok(())
 }
 
-pub fn make_account(e: &mut Engine) -> Result<(Account, crate::flows::Done)> {
+/// Makes an account on `e`, a node acting for none, as `osis-account`'s `Account::make` does, call
+/// for call on the engine (an `osis::Write` commits as one `Engine::write`): one write minting A
+/// (its mint admin the node), its inbox and profile (theirs A), each with its keys, A held by the
+/// node root and named its settings thing, the inbox and profile held by A, the inbox's setting
+/// taking inbox signals and named A's inbox; then A's card on the profile, the dial entries on A
+/// and the profile (`Engine::publish_dial_on`), and the profile made public. The realm's own
+/// aspects (schema/realm.osis), which no core rule reads, are left out. libs/account's
+/// `harness_account_is_laid_out_as_the_librarys` holds the two to one commit layout.
+pub fn make_account(e: &mut Engine) -> Result<Account> {
     use osis_crdt::{Op, PathOp};
     use osis_schema::core_types as ct;
     let root = e.node_root().ok_or(crate::Error::Misuse("no node root"))?;
-    let admins = [crate::MintAdmin::Thing(e.tid()), crate::MintAdmin::Minted(0), crate::MintAdmin::Minted(0)];
-    let (ts, done) = e.mint_independent(&admins, |ts| {
-        let [a, inbox, profile] = ts else { return Err(crate::Error::Misuse("three minted")) };
-        // A holding its inbox and profile, and naming the inbox its own (an admin's write: the
-        // node is A's mint admin)
-        let mut held = Mutation::new();
-        for t in [inbox, profile] {
-            held.op(*a, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(*t)) })?;
-        }
-        crate::flows::cards::put_inbox(&mut held, *a, *inbox)?;
-        let mut signals = Mutation::new();
-        let mut setting = ct::RetentionSetting::default();
-        setting.take_inbox_signals();
-        signals.set(*inbox, &ct::RETENTION, &setting)?;
-        // the node root's in commits of their own: it is local, under no sync ID
-        let mut hold = Mutation::new();
-        hold.op(root, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(*a)) })?;
-        let mut settings = Mutation::new();
-        settings.set(root, &ct::SETTINGS, &osis_base::Weak(*a))?;
-        Ok(vec![held, signals, hold, settings])
-    })?;
-    let [thing, inbox, profile] = ts.as_slice() else { return Err(crate::Error::Misuse("three minted")) };
-    // A's card on the profile, carrying A's keys and the inbox's (its first entry puts it)
-    e.write_card(*profile, *thing)?;
-    // the profile is public (spec/permissions.md §8), as the library's `Account::make` grants it
+    let node = e.tid();
+    let mut m = Mutation::new();
+    let thing = m.create_independent(e.thing_record(node, None));
+    let inbox = m.create_independent(e.thing_record(thing, None));
+    let profile = m.create_independent(e.thing_record(thing, None));
+    for (holder, t) in [(root, thing), (thing, inbox), (thing, profile)] {
+        m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(t)) })?;
+    }
+    m.set(root, &ct::SETTINGS, &osis_base::Weak(thing))?;
+    let mut setting = ct::RetentionSetting::default();
+    setting.take_inbox_signals();
+    m.set(inbox, &ct::RETENTION, &setting)?;
+    crate::flows::cards::put_inbox(&mut m, thing, inbox)?;
+    m.act_as(node);
+    e.write(m)?;
+    if !e.write_card(profile, thing)? {
+        return Err(crate::Error::Misuse("no keys of the account for its card"));
+    }
+    e.publish_dial_on(&[thing, profile])?;
+    // public (spec/permissions.md §8), as `osis::Osis::grant` grants it with default options
     let read = ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
-    let mut done = done;
-    done.commits.extend(e.grant(profile, &Tid::PUBLIC, &read)?.commits);
-    Ok((Account { thing: *thing, inbox: *inbox, profile: *profile }, done))
+    e.grant(&profile, &Tid::PUBLIC, &read)?;
+    Ok(Account { thing, inbox, profile })
 }
 
 impl LocalPeer {
@@ -810,7 +812,7 @@ impl LocalPeer {
         let mut lp = LocalPeer::new(n, seed, t)?;
         let mut accs = Vec::new();
         for p in lp.peers.iter_mut() {
-            accs.push(make_account(&mut p.engine)?.0);
+            accs.push(make_account(&mut p.engine)?);
         }
         let ps: Vec<osis_base::Tid> = accs.iter().map(|a| a.thing).collect();
         for (i, a) in accs.iter().enumerate() {
@@ -835,7 +837,7 @@ impl LocalPeer {
         let mut peers = (0..n).map(|i| Peer::new(seed.wrapping_mul(1000).wrapping_add(i as u64), t)).collect::<Result<Vec<_>>>()?;
         let rest = peers.split_off(1);
         let mut lp = LocalPeer::apart(peers, seed);
-        let (acc, _) = make_account(&mut lp.peers[0].engine)?;
+        let acc = make_account(&mut lp.peers[0].engine)?;
         for mut p in rest {
             lp.pair_into(0, &mut p)?;
             lp.peers.push(p);
@@ -851,7 +853,7 @@ impl LocalPeer {
     pub fn add_account(&mut self, seed: u64) -> Result<(usize, Account)> {
         let t = self.peers.first().map_or(Time(0), |p| p.engine.now());
         let mut p = Peer::new(seed, t)?;
-        let (acc, _) = make_account(&mut p.engine)?;
+        let acc = make_account(&mut p.engine)?;
         self.peers.push(p);
         let n = self.peers.len() - 1;
         let accounts: Vec<Option<osis_base::Tid>> = self.peers.iter_mut().map(|p| p.engine.settings_thing()).collect::<Result<_>>()?;
@@ -970,7 +972,7 @@ impl LocalPeer {
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test (and a peer index past the net)
     pub fn fresh_reader(&mut self, admin: usize, t: Tid, seed: u64) -> Peer {
         let mut p = Peer::new(seed, self.peers[admin].engine.now()).unwrap_or_else(|e| panic!("fresh node: {e}"));
-        let (acc, _) = make_account(&mut p.engine).unwrap_or_else(|e| panic!("account: {e}"));
+        let acc = make_account(&mut p.engine).unwrap_or_else(|e| panic!("account: {e}"));
         for id in p.engine.commit_ids() {
             if let Some(pk) = p.engine.package(&id).unwrap_or_else(|e| panic!("package: {e}")) {
                 self.deliver(admin, &pk).unwrap_or_else(|e| panic!("deliver: {e}"));

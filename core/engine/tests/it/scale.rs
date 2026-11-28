@@ -1986,7 +1986,7 @@ pub(crate) fn account_nodes(n: usize) -> (LocalPeer, osis_engine::local_peer::Ac
     LocalPeer::cached(&format!("scale::account_nodes/{n}"), || {
         let t0 = crate::common::T0;
         let mut lp = LocalPeer::apart(vec![osis_engine::local_peer::Peer::new(0, t0).unwrap()], 0);
-        let (acc, _) = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap();
+        let acc = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap();
         for k in 1..n {
             let mut p = osis_engine::local_peer::Peer::new(k as u64, t0).unwrap();
             lp.pair_into(0, &mut p).unwrap();
