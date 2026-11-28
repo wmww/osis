@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Every default test, or every module's tests, under tools/icount (notes/test-harnesses.md, Measuring).
 
-  tools/pertest.py run OUT [--jobs N] [--modules] [MATCH...]
-      build the default tests (`cargo test --no-run`, this checkout) and copy the binaries to
+  tools/pertest.py run OUT [--jobs N] [--modules] [--bin PATH...] [MATCH...]
+      build the default tests (`cargo test --no-run`, this checkout; only `-p` the packages MATCH
+      names when every MATCH starts with a package name) and copy the binaries to
       OUT.bins/, then, under tools/heavy (taken here, after the build: edits made while it waits
       for the lock change nothing it measures), run each listed, non-ignored test as its own
       process (`--exact NAME --test-threads=1`, from its package dir) under tools/icount, N at a
       time (default: half the hardware threads); write OUT as tab-separated lines: binary, test,
       instructions, CPU-s, exit code. MATCH keeps the tests whose "binary test" contains one of
-      them (binary is `<package> <target>`, e.g. `osis-engine it`). --jobs 1 takes no lock.
+      them (binary is `<package> <target>`, e.g. `osis-engine it`); a MATCH starting with a package
+      name keeps that package's tests alone (`osis` is not every `osis-*`), the rest of it a
+      substring of "target test". --bin PATH (repeatable) builds nothing and measures that test
+      binary (a `tools/bin-at` build, a kept OUT.bins/ one), its package the one whose target its
+      file name (`NAME-HASH`) names, the MATCH's package when several do. --jobs 1 takes no lock.
       PERTEST_KEEP_BINS=1 keeps OUT.bins/ (several GB) for a whole-binary `tools/icount BIN -q`.
       --modules: one process per top-level module of each binary instead (`--exact` every test of
       it, one thread), the test column `MODULE::*`: a cached fixture is paid once per module, as
@@ -38,10 +43,51 @@ def test_env():
                 PROPTEST_DISABLE_FAILURE_PERSISTENCE="1")
 
 
-def default_tests(root=ROOT):
-    """Build the default tests; [(executable, package dir, "<package> <target>", test name)] for
-    every listed test that is not `#[ignore]`."""
-    out = subprocess.run(["cargo", "test", "--locked", "--no-run", "--message-format=json"], cwd=root,
+def packages(root=ROOT):
+    """{package name: (package dir, {target name as its test binary is named})} of the workspace,
+    from `cargo metadata` (no build)."""
+    out = subprocess.run(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"], cwd=root,
+                         capture_output=True, text=True, check=True).stdout
+    return {p["name"]: (os.path.dirname(p["manifest_path"]), {t["name"].replace("-", "_") for t in p["targets"]})
+            for p in json.loads(out)["packages"]}
+
+
+def named(match, pkgs):
+    """The packages MATCH names: each one's first word when every MATCH starts with a package name,
+    else None (every package)."""
+    first = [m.split()[0] for m in match if m.split()]
+    return sorted(set(first)) if match and len(first) == len(match) and all(f in pkgs for f in first) else None
+
+
+def keep(label, test, match, pkgs):
+    """Whether MATCH keeps test TEST of binary LABEL (`<package> <target>`)."""
+    if not match:
+        return True
+    pkg, target = label.split(" ", 1)
+    for m in match:
+        first, _, rest = m.partition(" ")
+        if first in pkgs:
+            if first == pkg and rest in f"{target} {test}":
+                return True
+        elif m in f"{label} {test}":
+            return True
+    return False
+
+
+def listed_tests(exe, cwd, label, env):
+    """[(exe, cwd, label, name)] of every listed test of EXE that is not `#[ignore]`."""
+    def listed(*a):
+        r = subprocess.run([exe, "--list", "--format=terse", *a], cwd=cwd, env=env, capture_output=True, text=True)
+        return {l.rsplit(": ", 1)[0] for l in r.stdout.splitlines() if l.endswith(": test")}
+    return [(exe, cwd, label, n) for n in sorted(listed() - listed("--ignored"))]
+
+
+def default_tests(match, pkgs, root=ROOT):
+    """Build the default tests (of the packages MATCH names, else all); [(executable, package dir,
+    "<package> <target>", test name)] for every listed test that is not `#[ignore]`."""
+    sel = named(match, pkgs)
+    only = [a for p in sel for a in ("-p", p)] if sel else []
+    out = subprocess.run(["cargo", "test", "--locked", "--no-run", "--message-format=json", *only], cwd=root,
                          capture_output=True, text=True, check=True).stdout
     env, todo = test_env(), []
     for line in out.splitlines():
@@ -51,12 +97,23 @@ def default_tests(root=ROOT):
         # `path+file:///…/dir#name@0.1.0`, or `…/name#0.1.0` when the name is the dir's
         url, frag = o["package_id"].rsplit("#", 1)
         pkg = frag.split("@")[0] if "@" in frag else url.rstrip("/").rsplit("/", 1)[-1]
-        exe, cwd = o["executable"], os.path.dirname(o["manifest_path"])
+        todo += listed_tests(o["executable"], os.path.dirname(o["manifest_path"]), f"{pkg} {o['target']['name']}", env)
+    return todo
 
-        def listed(*a):
-            r = subprocess.run([exe, "--list", "--format=terse", *a], cwd=cwd, env=env, capture_output=True, text=True)
-            return {l.rsplit(": ", 1)[0] for l in r.stdout.splitlines() if l.endswith(": test")}
-        todo += [(exe, cwd, f"{pkg} {o['target']['name']}", n) for n in sorted(listed() - listed("--ignored"))]
+
+def given_tests(bins, match, pkgs, env):
+    """[(executable, package dir, label, test name)] of each given test binary, built by no one here:
+    its package the one with a target its file name (`NAME-HASH`) names, the one MATCH names when
+    several do."""
+    todo = []
+    for exe in bins:
+        target = os.path.basename(exe).rsplit("-", 1)[0]
+        have = [p for p, (_, ts) in pkgs.items() if target in ts]
+        if len(have) > 1:
+            have = [p for p in have if p in (named(match, pkgs) or [])]
+        if len(have) != 1:
+            sys.exit(f"pertest: --bin {exe}: target {target!r} is in {len(have) or 'no'} packages: name its package in a MATCH")
+        todo += listed_tests(os.path.abspath(exe), pkgs[have[0]][0], f"{have[0]} {target}", env)
     return todo
 
 
@@ -79,8 +136,10 @@ def by_module(todo):
     return [(*k, v) for k, v in groups.items()]
 
 
-def run(out, jobs, match, modules=False):
-    todo = [t for t in default_tests() if not match or any(m in f"{t[2]} {t[3]}" for m in match)]
+def run(out, jobs, match, modules=False, bins=()):
+    pkgs = packages()
+    todo = given_tests(bins, match, pkgs, test_env()) if bins else default_tests(match, pkgs)
+    todo = [t for t in todo if keep(t[2], t[3], match, pkgs)]
     todo = by_module(todo) if modules else [(*t, [t[3]]) for t in todo]
     copy = out + ".bins"
     os.makedirs(copy, exist_ok=True)
@@ -183,8 +242,11 @@ if __name__ == "__main__":
         return default
     if a[:1] == ["run"] and len(a) >= 2:
         jobs = int(opt("--jobs", max(1, os.cpu_count() // 2)))
+        bins = []
+        while "--bin" in a:
+            bins.append(opt("--bin", None))
         modules = "--modules" in a
-        sys.exit(run(a[1], jobs, [m for m in a[2:] if m != "--modules"], modules))
+        sys.exit(run(a[1], jobs, [m for m in a[2:] if m != "--modules"], modules, bins))
     elif a[:1] == ["measure"] and len(a) == 3:
         sys.exit(measure(a[1], int(a[2])))
     elif a[:1] == ["top"] and len(a) in (2, 3):

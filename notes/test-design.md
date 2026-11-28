@@ -39,7 +39,6 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 
 **Small items**:
 - The engine harness's `local_peer::make_account` lays out an account as `osis-account` does by construction (one shared function), so harness tests run on the real commit layout.
-- `tools/pertest.py run OUT MATCH` builds only the packages MATCH names (or takes `--bin PATH`), not every crate's tests first.
 - `tools/mutate.py` keeps each site's `FILE:LINE` through the rebuild after one mutation of a batch fails to build.
 - A shrink hook for the engine's seq cold-edit property (step skipping in `seq_cold_edits` under a shrink variable); meanwhile, for a placement give-up, probing the `false` returns of `Lin::plan`/`follow` beats shrinking.
 - Judgment vectors still missing: linked header lists (an aspect list past `CHUNK_THRESHOLD`) and the secrets-side rotation scenarios (core/test/vectors/README.md).
