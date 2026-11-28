@@ -839,6 +839,26 @@ mod tests {
         assert_eq!(s.steps, vec![30]);
     }
 
+    // a failure's site is where its panic was raised on this thread: a rethrow keeps it, a panic
+    // caught and dropped before it gives way to it (spec: none, test infrastructure)
+    #[test]
+    fn a_failure_is_where_its_panic_was_raised() {
+        use std::panic::{catch_unwind, resume_unwind};
+        // each failure's message is the line it was raised at
+        let at_its_line = |f: Failure| assert!(f.at.starts_with(file!()) && f.at.ends_with(&format!(":{}", f.msg)), "{f:?}");
+        // rethrown, as the sync harness's `capped` and `check` do
+        at_its_line(quiet_failure(|| resume_unwind(catch_unwind(|| panic!("{}", line!())).unwrap_err())).expect("fails"));
+        at_its_line(quiet_failure(|| {
+            let _ = catch_unwind(|| panic!("dropped"));
+            panic!("{}", line!())
+        }).expect("fails"));
+        // another thread's panic meanwhile is its own
+        at_its_line(quiet_failure(|| {
+            let _ = std::thread::spawn(|| panic!("another thread's")).join();
+            panic!("{}", line!())
+        }).expect("fails"));
+    }
+
     // a failing script offers its shrink variable only where it shrinks (spec: none, test infrastructure)
     #[test]
     fn a_script_offers_to_shrink_only_inside_shrinking() {
@@ -1087,7 +1107,9 @@ pub fn shrinking<A: std::fmt::Debug + Clone + 'static>(shrink_var: &str, run: im
 }
 
 /// A caught panic: its message and where it was raised (`file:line`, as this thread's panic hook
-/// saw it; empty when it was raised on another thread and carried over, as by a join).
+/// saw it; rethrown by `resume_unwind`, its first raising's). A panic carried over from another
+/// thread (a join's payload rethrown) has no site here: empty, or an earlier panic's caught on
+/// this thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     pub msg: String,
