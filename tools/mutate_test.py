@@ -158,6 +158,15 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     check("does not build in a batch: built alone", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
           (0, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `BADOLD` -> `BADNEW` | none |" % src]))
     check("built alone: file put back", open(src).read(), "fn f() -> bool { a < b }\nfn g() -> u8 { BADOLD }\n")
+    # the same, each site named by FILE:N (its OLD on two lines): the rebuilds keep the lines
+    text = "fn f() -> bool { a < b }\nfn g() -> u8 { BADOLD }\nfn h() -> bool { a < b }\nfn i() -> u8 { BADOLD }\n"
+    with open(src, "w") as f:
+        f.write(text)
+    p = mutate(f"{src}:3", "a < b", "a <= b", f"{src}:4", "BADOLD", "BADNEW", "--", "-p", "x", FAKE_SRC=src)
+    out, err = p.communicate()
+    check("FILE:N through the rebuild", (p.returncode, "occurs" in err, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, False, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `BADOLD` -> `BADNEW` | none |" % src]))
+    check("FILE:N rebuilt: file put back", open(src).read(), text)
 # a second run in one worktree is refused while the first holds the worktree's lock
 with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     subprocess.run(["git", "init", "-q", d], check=True)

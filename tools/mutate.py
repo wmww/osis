@@ -20,7 +20,8 @@ with OSIS_MUTANT=i (a build per mutation of a crate low in the tree costs minute
 that starts with `.` (a method-call suffix) or ends with `;` (a statement) is refused before
 building: include the receiver, drop the `;`, or give it alone. A mutation whose build fails in a
 batch (a pattern, or a value the `if` cannot hold both ways: a closure is its own type, a `const`
-takes no `if`) is built alone after the others are built again without it; one that fails alone
+takes no `if`) is built alone after the others are built again without it (each site as given, FILE:N
+kept); one that fails alone
 prints its compiler errors and its row says "does not build". Files are put back from
 their text as read before the edit (never from git, so uncommitted work survives) as soon as the
 build ends, before any test runs; a file changed during the build (someone else edited it) is left
@@ -125,7 +126,7 @@ def main(argv):
     k = argv.index("--")
     worktree_lock()
     # sites (FILE, OLD, NEW), each with its mutation's index: a `+` joins a site to the one before
-    muts, lines, group, i = [], [], [], 0
+    muts, lines, group, given, i = [], [], [], [], 0
     while i < k:
         joined = argv[i] == "+" and bool(muts)
         i += joined
@@ -135,6 +136,7 @@ def main(argv):
         m = re.fullmatch(r"(.+):(\d+)", f)
         path, line = (m.group(1), int(m.group(2))) if m and not os.path.exists(f) else (f, None)
         muts.append((path, old, new))
+        given.append((f, old, new))
         lines.append(line)
         group.append(group[-1] if joined else len(set(group)))
         i += 3
@@ -212,14 +214,14 @@ def main(argv):
         with open(path, "w") as f:
             f.write(mutated[path])
     try:
-        return built(muts, group, rest, cargo_args, test_args, texts, mutated, saved, sites, rec)
+        return built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved, sites, rec)
     finally:
         shutil.rmtree(rec, ignore_errors=True)
 
 
-def built(muts, group, rest, cargo_args, test_args, texts, mutated, saved, sites, rec):
+def built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved, sites, rec):
     """Build with the mutated texts in place (copies of the binaries into rec), put the files back,
-    then run and report."""
+    then run and report. `given`: each site's FILE OLD NEW as given (FILE:N kept for a rebuild)."""
     select = [] if any(a.split("=")[0] in SELECT for a in cargo_args) else ["--tests"]
     try:
         with tempfile.TemporaryFile("w+") as f:
@@ -262,7 +264,7 @@ def built(muts, group, rest, cargo_args, test_args, texts, mutated, saved, sites
         def args(js):
             a = []
             for j in js:
-                for k, m in enumerate(m for m, g in zip(muts, group) if g == j):
+                for k, m in enumerate(m for m, g in zip(given, group) if g == j):
                     a += (["+"] if k else []) + list(m)
             return a
         # the others built again without the broken ones (one more build, not a lost batch), then
