@@ -13,3 +13,5 @@ Each planted back in core/sync/tests/it/harness (`tools/mutate.py`, filter `--in
 - `World::run`: quiet waits out passes begun while it waited (`waited != Some(self.deliveries)` -> `waited.is_none()`).
 
 Each was found at full size and guarded by a shrunk-script replay until those went (notes/principles.md, Never pin a seed). An undone fix can go either way: an excuse taken away fails a correct node, and a wrong one (a refused removal taken as applied, a reference missing a commit) stops checking what that node must read. The signal fixes of the same set (a removed node unaware of its removal taking a fire, signal expiry) are gone: the oracle takes the held signals from the reference twins.
+
+Chosen (Sheave): each oracle corner gets a cheap hand-built check of the model itself (a small world given to held-model or the harness's reference, asserting its answer), so undoing an oracle fix fails a default test without pinning a seed.
