@@ -27,6 +27,8 @@ check("a test-name MATCH builds all", pt.named(["osis-engine", "read::"], pkgs),
 check("osis is not osis-*", pt.keep("osis-engine it", "a::b", ["osis"], pkgs), False)
 check("osis keeps osis", pt.keep("osis it", "a::b", ["osis"], pkgs), True)
 check("package and target", [pt.keep(l, "a::b", ["osis-engine it"], pkgs) for l in ("osis-engine it", "osis-engine osis_engine")], [True, False])
+check("a target word is that target alone", pt.keep("osis-engine osis_engine", "commit::x", ["osis-engine it"], pkgs), False)
+check("package, target and test substring", [pt.keep("osis-engine it", t, ["osis-engine it read::"], pkgs) for t in ("read::x", "write::x")], [True, False])
 check("package and test substring", pt.keep("osis-engine it", "read::x", ["osis-engine read::"], pkgs), True)
 check("plain substring", pt.keep("osis-base cbor", "read::x", ["read::"], pkgs), True)
 pt.listed_tests = lambda exe, cwd, label, env: [(exe, cwd, label, "t")]

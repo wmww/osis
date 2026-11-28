@@ -322,14 +322,17 @@ fn a_node_acts_for_the_account_while_it_may_write_spec_permissions_8() {
 /// aspect) entries, the node thing and its root named so, the other things by first appearance, a
 /// card's aspect by its kind (its name carries its writer's id). Left out: the realm's own aspects
 /// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,
-/// which a node writes once it listens (a harness node never does).
+/// which a node writes once it listens (a harness node never does). Then the value each written
+/// aspect ends with, its things named so, but those carrying keys, times or a writer's id (keys,
+/// secrets, sync, created, card).
 fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::RawCommitId]) -> Vec<String> {
     let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string()), (e.node_root().unwrap(), "root".to_string())].into();
+    let mut valued = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
     let mut name = |t: Tid| {
         let n = names.len() - 2;
         names.entry(t).or_insert_with(|| format!("t{n}")).clone()
     };
-    let mut out = Vec::new();
     for id in e.commit_ids().into_iter().filter(|id| !before.contains(id)) {
         let v = osis::internals::engine::engine::View::of(&e.header(&id).unwrap(), None);
         let signer = name(v.signer);
@@ -339,8 +342,33 @@ fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::Ra
         let ak = |a: &str| if a.ends_with(":card.0") { "card.0".to_string() } else { a.to_string() };
         let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), ak(a.ak.as_str()))).collect();
         out.push(format!("{:?} by {signer}: {}", v.kind, entries.join(", ")));
+        let keyed = ["keys.0", "secrets.0", "sync.0", "created.0", "dial.0"];
+        valued.extend(v.aspects.iter().filter(|a| !keyed.contains(&a.ak.as_str()) && !a.ak.as_str().ends_with(":card.0") && !a.ak.as_str().starts_with("realm:")).map(|a| (name(a.tid), a.tid, a.ak.clone())));
+    }
+    for (n, t, ak) in valued {
+        out.push(format!("{n} {} = {}", ak.as_str(), e.get(&t, &ak).unwrap().map_or("none".to_string(), |v| shown(&v, &names))));
     }
     out
+}
+
+/// `v` with its things named as `names` names them, a map's and a set's entries in the order of
+/// their text (a thing's id is random: its order is no part of the layout).
+fn shown(v: &osis::Value, names: &std::collections::BTreeMap<Tid, String>) -> String {
+    use osis::Value as V;
+    let tid = |t: &Tid| names.get(t).cloned().unwrap_or_else(|| format!("{t:?}"));
+    let sorted = |mut e: Vec<String>| {
+        e.sort();
+        e.join(", ")
+    };
+    match v {
+        V::Strong(t) => format!("Strong({})", tid(t)),
+        V::Weak(t) => format!("Weak({})", tid(t)),
+        V::Enum(c, p) => format!("Enum({c}, {})", p.as_ref().map_or("-".to_string(), |p| shown(p, names))),
+        V::Map(m) => format!("{{{}}}", sorted(m.iter().map(|(k, v)| format!("{}: {}", shown(k, names), shown(v, names))).collect())),
+        V::Set(s) => format!("Set{{{}}}", sorted(s.iter().map(|v| shown(v, names)).collect())),
+        V::List(l) => format!("[{}]", l.iter().map(|v| shown(v, names)).collect::<Vec<_>>().join(", ")),
+        other => format!("{other:?}"),
+    }
 }
 
 // The engine harness's account (osis_engine::local_peer::make_account, which the engine, sync and

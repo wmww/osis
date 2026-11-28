@@ -10,8 +10,8 @@
       time (default: half the hardware threads); write OUT as tab-separated lines: binary, test,
       instructions, CPU-s, exit code. MATCH keeps the tests whose "binary test" contains one of
       them (binary is `<package> <target>`, e.g. `osis-engine it`); a MATCH starting with a package
-      name keeps that package's tests alone (`osis` is not every `osis-*`), the rest of it a
-      substring of "target test". --bin PATH (repeatable) builds nothing and measures that test
+      name keeps that package's tests alone (`osis` is not every `osis-*`): its next word, when it
+      names one of the package's targets, that target alone, and the rest a substring of the test. --bin PATH (repeatable) builds nothing and measures that test
       binary (a `tools/bin-at` build, a kept OUT.bins/ one), its package the one whose target its
       file name (`NAME-HASH`) names, the MATCH's package when several do. --jobs 1 takes no lock.
       PERTEST_KEEP_BINS=1 keeps OUT.bins/ (several GB) for a whole-binary `tools/icount BIN -q`.
@@ -67,7 +67,8 @@ def keep(label, test, match, pkgs):
     for m in match:
         first, _, rest = m.partition(" ")
         if first in pkgs:
-            if first == pkg and rest in f"{target} {test}":
+            word, _, more = rest.partition(" ")
+            if first == pkg and (word == target and more in test if word in pkgs[first][1] else rest in test):
                 return True
         elif m in f"{label} {test}":
             return True
