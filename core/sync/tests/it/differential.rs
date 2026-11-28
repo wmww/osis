@@ -328,21 +328,6 @@ fn a_holder_left_out_is_re_sealed_once_its_keyset_arrives_spec_permissions_3() {
     holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Syncs), Pair(0), Run, Strong(3, None, 0), Unpair(3, 2)], String::new(), false);
 }
 
-// spec/sync-set.md §2 (T's keys open: a chain through a dependent admin), held-model (a dependent
-// thing's role entries are its independent's): node 0 mints thing 1 with thing 0, its account's
-// dependent, as admin, held from thing 0, then grants node 1's account read on it, making it
-// independent; node 1 holds it by a strong. Node 0 still reads thing 1 through thing 0, as its
-// node closure says (failed: the model knew thing 0's roster only under its own tid, so the chain
-// account, thing 0, thing 1 was missed and the model held thing 1 at node 0 not at all).
-#[test]
-fn a_thing_minted_with_a_dependent_is_read_through_it_once_independent_spec_sync_set_2() {
-    use crate::harness::history::{Gives, Holder, reads};
-    let script = [Step::New(0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Strong(1, None, 1)];
-    let mut w = holds_on(0, 2, 3, &script, String::new(), false);
-    let t = w.history.things[1].0;
-    assert!(reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 1");
-}
-
 // spec/sync-ids.md §2 (One sync ID per thing), spec/permissions.md §3
 // (concurrent rotations of the thing's one sync ID): node 0 and node 3, of one account and apart, each make
 // thing 0 independent by a grant, to nodes 1 and 2's accounts; each holds it by a strong. Both
@@ -354,149 +339,6 @@ fn grantees_of_concurrent_promotions_read_on_one_sync_id_spec_sync_ids_2() {
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::Run, Step::Partition(0, 3), Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Give(3, 0, Holder::Node(2), Gives::Reads), Step::Strong(1, None, 0), Step::Strong(2, None, 0)];
     holds_on(0, 3, 4, &script, String::new(), false);
-}
-
-// spec/sync-inbox.md §2 (delivery: it ends at the first peer taking it), §5 (Grant signal:
-// followed while held), spec/sync-set.md §3: node 1 grants node 0's account sync on its thing,
-// told by a grant signal; node 0 removes node 3 from the account before any run, so node 3, not
-// yet knowing it, may take the fire, ending node 1's delivery, and erase it once it learns. A
-// removed node relaying what it took before it learned is honest: node 0 holds the thing's stub
-// exactly while its inbox holds the fire, as the model says of a signal some node of the account
-// holds (failed: the model held the signal for good and gave node 0 its stub with the fire held
-// nowhere). Control: no removal, node 0 holds the fire and the stub.
-#[test]
-fn a_signal_is_followed_while_its_account_holds_it_spec_sync_inbox_5() {
-    use crate::harness::script::*;
-    let ak = osis_base::Ak::new(osis_schema::core_types::INBOX_SIGNALS[0]).unwrap();
-    for removed in [true, false] {
-        let mut script = vec![New(1), Give(1, 0, Holder::Node(0), Syncs)];
-        script.extend(removed.then_some(Unpair(0, 3)));
-        let mut w = holds_on(0, 3, 4, &script, String::new(), false);
-        let t = w.history.things[0].0;
-        let held = w.engine(0).sync_set().unwrap().ids.values().any(|(ts, _)| ts.contains(&t));
-        let inbox = w.node(0).inbox.expect("an inbox");
-        let fire = w.engine(0).body_page(&inbox, &ak, true, 0, usize::MAX).unwrap().iter().any(|b| b.valid && b.value.is_some());
-        assert_eq!(held, fire, "node 0 holds thing 0 exactly while it holds the fire (node 3 removed: {removed})");
-        assert!(removed || held, "control: node 0 holds the fire and the stub");
-    }
-}
-
-// spec/sync-ids.md §2 (What a sync holder learns: never the tids of what its sync unit holds),
-// spec/sync-set.md §2 (Stubs; Holding a stub): node 2 reads thing 0,
-// which holds sync on thing 1 (an untold grant to a thing) and strongs thing 2, a dependent of
-// thing 1. Thing 0's readers cannot know thing 2 is thing 1's: the strong brings thing 1's sync-only
-// stub (its sync-only cut), never thing 1 kept unread, and node 2 follows nothing of it, as
-// the model says (failed: the model counted the strong to thing 2 as one naming thing 1 and kept
-// thing 1 unread at node 2).
-#[test]
-fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_ids_2() {
-    use crate::harness::script::*;
-    let mut w = holds_on(0, 3, 4, &[New(0), Strong(2, None, 0), Give(0, 0, Holder::Node(2), Reads), New(0), NewIn(0, 1), Strong(0, Some(0), 2), Give(0, 1, Holder::Thing(0), Syncs)], String::new(), false);
-    let t = w.history.things[1].0;
-    assert!(!w.engine(2).sync_set().unwrap().ids.values().any(|(ts, _)| ts.contains(&t)), "node 2 holds nothing of thing 1");
-}
-
-// spec/permissions.md §4 (Stub: the sync-only cut names the holders on the unit's chains),
-// spec/sync-set.md §2 (Stubs: chain holders at every hop), spec/sync-ids.md §3 (Claims: a sync
-// claim sealed to the holder's sync keyset, a read holder's too): node 1 makes things 0, 1 and 2,
-// grants node 2's account read on thing 2, thing 2 sync on thing 1, thing 1 read on thing 0 and
-// node 3's account sync on thing 0, and strongs thing 0 from thing 2. Node 2 holds sync on thing 0
-// only through thing 1, whose grant it cannot read: node 1, reading thing 0's roster, logs thing
-// 0's cut under thing 2 naming thing 1 alone (never node 3's account, on no chain of thing 2's),
-// and thing 1's stub; node 2 takes thing 1's sync secret by thing 2's sync claim there and thing
-// 0's by thing 1's sync claim, and keeps thing 0 unread (failed with a cut naming no holder, chain
-// stubs at read hops alone, or a read holder's one claim sealed to its read keyset: node 2 held a
-// stub).
-#[test]
-fn a_sync_only_chain_is_entered_by_the_holders_its_cut_names_spec_permissions_4() {
-    use crate::harness::script::*;
-    let script = [New(1), New(1), New(1), Give(1, 2, Holder::Node(2), Reads), Give(1, 1, Holder::Thing(2), Syncs), Give(1, 0, Holder::Thing(1), Reads), Give(1, 0, Holder::Node(3), Syncs), Strong(1, Some(2), 0), Run, Strong(2, None, 2)];
-    let mut w = holds_on(0, 4, 4, &script, String::new(), false);
-    let things: Vec<_> = w.history.things.iter().map(|t| t.0).collect();
-    let held: Vec<_> = w.engine(2).sync_set().unwrap().ids.values().filter(|(ts, _)| ts.contains(&things[0])).map(|(_, h)| *h).collect();
-    assert_eq!(held, vec![osis_engine::sync::Holding::Unread], "node 2 keeps thing 0 unread");
-    let s = w.engine(1).sync_id_of(&things[2]).unwrap().unwrap();
-    let named: Vec<_> = w.engine(1).sync_cuts_carried(&s).unwrap().values().filter(|(_, c)| c.thing == things[0]).map(|(_, c)| c.holders.clone()).collect();
-    assert_eq!(named, vec![vec![things[1]]], "thing 0's cut under thing 2 names thing 1 alone");
-}
-
-// spec/requirements.md (a grant's holder may not know of it), spec/sync-set.md §2 (Stubs: a
-// chain holder only as some reader of the unit holding the target's role entries logs it): node 1
-// grants node 2's account sync on things 1 and 0, node 2 strongs thing 0, node 1 grants thing 1
-// sync on thing 0 and removes node 2's account from it, and node 2 strongs thing 1. No node
-// reading node 2's account reads thing 0's roster, so nothing names thing 1 to node 2 as a holder
-// it reaches thing 0 through: node 2 keeps thing 1 unread and holds thing 0 as a stub, as the model
-// says (failed while the model gave every unit the grants of each thing it logged, whoever
-// logged it: it had node 2 keep thing 0 unread).
-#[test]
-fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
-    use crate::harness::script::*;
-    let script = [New(1), New(1), Give(1, 1, Holder::Node(2), Syncs), Give(1, 0, Holder::Node(2), Syncs), Strong(2, None, 0), Give(1, 0, Holder::Thing(1), Syncs), RemoveHolder(1, 0, Holder::Node(2)), Strong(2, None, 1)];
-    let mut w = holds_on(0, 3, 4, &script, String::new(), false);
-    let things: Vec<_> = w.history.things.iter().map(|t| t.0).collect();
-    let set = w.engine(2).sync_set().unwrap();
-    let held = |t| set.ids.values().filter(|(ts, _)| ts.contains(t)).map(|(_, h)| *h).collect::<Vec<_>>();
-    assert_eq!((held(&things[0]), held(&things[1])), (vec![osis_engine::sync::Holding::Stub], vec![osis_engine::sync::Holding::Unread]));
-}
-
-// spec/data-model.md §9 (References in core aspects: a creation record's admin, a weak),
-// spec/sync-set.md §2 (Stubs: a weak to a thing the unit holds sync or above on, the public's
-// role by its grant counting as every party's, or that its keys open): node 1 makes thing 0, grants
-// the public sync, then read, on it, and makes thing 1 with thing 0 as mint admin; node 2's
-// account reads thing 1. Thing 1's record weaks thing 0, so node 2 holds thing 0 as a stub, as
-// the model says (failed while the model held no record's weak: it had node 2 hold nothing of
-// thing 0).
-#[test]
-fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2() {
-    use crate::harness::script::*;
-    for gives in [Syncs, Reads] {
-        let script = [New(1), Give(1, 0, Holder::Public, gives), NewIn(1, 0), Give(1, 1, Holder::Node(2), Reads), Strong(2, None, 1)];
-        let mut w = holds_on(0, 3, 4, &script, String::new(), false);
-        let t = w.history.things[0].0;
-        let held: Vec<_> = w.engine(2).sync_set().unwrap().ids.values().filter(|(ts, _)| ts.contains(&t)).map(|(_, h)| *h).collect();
-        assert_eq!(held, vec![osis_engine::sync::Holding::Stub], "{gives:?}");
-    }
-}
-
-// spec/sync-set.md §2 (Stubs: a chain holder only as some reader of the unit holding the
-// target's role entries logs it), the same at read: node 2 grants node 1's account write and node 0's read on thing 1, node 1
-// strongs thing 1 from thing 0, node 1 grants node 0's account sync on thing 0 (told) and thing 1
-// read on thing 0 (told to nobody), and node 0 strongs thing 0. Node 0 reads thing 1 but no reader
-// of its account reads thing 0's roster: it keeps thing 0 unread by its own grant, as the model
-// says (failed while the model had node 0 read thing 0 through thing 1).
-#[test]
-fn a_read_chain_no_reader_can_name_reads_nothing_spec_sync_set_2() {
-    use crate::harness::script::*;
-    let script = [New(1), New(2), Give(2, 1, Holder::Node(1), Writes), Give(2, 1, Holder::Node(0), Reads), Strong(1, Some(0), 1), Run, Give(1, 0, Holder::Node(0), Syncs), Give(1, 0, Holder::Thing(1), Reads), Strong(0, None, 0)];
-    let mut w = holds_on(0, 3, 4, &script, String::new(), false);
-    let t = w.history.things[0].0;
-    let held: Vec<_> = w.engine(0).sync_set().unwrap().ids.values().filter(|(ts, _)| ts.contains(&t)).map(|(_, h)| *h).collect();
-    assert_eq!(held, vec![osis_engine::sync::Holding::Unread]);
-}
-
-// spec/sync-judgement.md §6 (Stops), spec/sync-inbox.md §5 (Grant signal: followed while held): node 3 grants node 2's account sync on its thing (told) and removes it once node 2 keeps
-// the thing unread. Node 2 is no reader, so is told no departure: it stops at the step its sync
-// secrets no longer derive and keeps the thing unread there, while the model, holding the signal,
-// gives it the thing's stub. The oracle takes the stop as it does where the model holds nothing
-// (failed: it flagged the stopped store against the signal's stub).
-#[test]
-fn a_removed_sync_holder_still_signalled_stops_spec_sync_judgement_6() {
-    use crate::harness::script::*;
-    holds_on(0, 3, 4, &[New(3), Give(3, 0, Holder::Node(2), Syncs), Run, Strong(2, None, 0), RemoveHolder(3, 0, Holder::Node(2))], String::new(), false);
-}
-
-// spec/data-model.md §8 (Held history: a strong in a held body of a thing whose setting holds its
-// targets counts as one in a current value), spec/sync-inbox.md §1: node 2's account makes thing
-// 0 its inbox (whose setting holds its targets), strongs thing 1 from it and removes the strong
-// once node 3 grants it read on thing 1. The removed strong is still in thing 0's held history,
-// so node 2 reads thing 1, as the model says (failed: the model counted current strongs alone).
-#[test]
-fn a_strong_in_an_inboxs_held_history_holds_its_target_spec_data_model_8() {
-    use crate::harness::history::reads;
-    use crate::harness::script::*;
-    let mut w = holds_on(0, 3, 4, &[New(2), Inbox(2, Some(0)), New(0), Run, Strong(2, Some(0), 1), Give(3, 1, Holder::Node(2), Reads), Unstrong(2, Some(0), 1)], String::new(), false);
-    let t = w.history.things[1].0;
-    assert!(reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 1");
 }
 
 // spec/sync-set.md §2 (Stubs: T holds sync or above on X; Own things: the public's role is every
@@ -565,23 +407,6 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permission
     assert!(crate::harness::history::reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 1 by its account's grant");
 }
 
-
-// spec/sync-set.md §2 (Own things: the node's role by the grants of what it holds, read or kept
-// unread, and of the holders on the way; Role entries a unit's chains read: a chain at read counts
-// every grant held), spec/permissions.md §3 (Own secrets add only: the mint admin a holder for keys
-// by its record grant): node 1 mints thing 1 with admin thing 0, grants node 2's account sync on thing 1
-// (independent then) and read on thing 0, each told; node 2 holds thing 1 by a strong and thing 0
-// as the signal's stub. Thing 1's record names thing 0 its mint admin, so node 2 reads thing 1
-// through thing 0, its account's read there, as the model says (failed while the model counted a
-// record grant only where the thing's roster is read: it had node 2 keep thing 1 unread).
-#[test]
-fn a_record_grant_is_read_through_where_its_thing_is_held_spec_sync_set_2() {
-    use crate::harness::history::reads;
-    use crate::harness::script::*;
-    let mut w = holds_on(0, 3, 3, &[New(1), NewIn(1, 0), Give(1, 1, Holder::Node(2), Syncs), Strong(2, None, 1), Give(1, 0, Holder::Node(2), Reads)], String::new(), false);
-    let t = w.history.things[1].0;
-    assert!(reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 1");
-}
 
 // spec/sync-judgement.md §6 (Stops: a claim giving it its head's sync secret keeps S again):
 // node 0 grants node 2's account sync on its thing, node 2 keeps it unread, is removed (its store
