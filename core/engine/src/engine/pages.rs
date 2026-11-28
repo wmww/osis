@@ -2986,7 +2986,7 @@ mod tests {
         // the kinds in turn, every op kind in each run of 12
         const KINDS: [u64; 12] = [0, 3, 4, 6, 2, 3, 6, 5, 1, 3, 6, 4];
         let mut ops = 0u64;
-        let (received, moves, edits, relaid) = seq_cold_edits(0, 48, &mut |pick, step, n| {
+        let (received, moves, edits, relaid) = seq_cold_edits(0, 48, &mut |_| true, &mut |pick, step, n| {
             let x = match pick {
                 Pick::Writer => u64::from(step % 3 != 1),
                 Pick::Kind => {
@@ -3244,7 +3244,8 @@ mod tests {
     }
 
     // spec/crdt.md §5.7, §6, §8: as above, the plan's choices random: `OSIS_SEQ_COLD_START`, `OSIS_SEQ_COLD_SEEDS` (2 at small
-    // size), 160 steps a seed.
+    // size), 160 steps a seed. `OSIS_SEQ_COLD_SHRINK=1` on a failing seed's replay shrinks it to the
+    // fewest steps failing with its failure's own check (`seq_cold_seed`).
     #[test]
     #[ignore = "property"]
     fn seq_cold_edits_keep_placement_plain_spec_crdt_6_1() {
@@ -3252,20 +3253,52 @@ mod tests {
         let name = "engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1";
         let seeds = Seeds::from_env("OSIS_SEQ_COLD_START", "OSIS_SEQ_COLD_SEEDS", large(0..20));
         let replay = |s: u64| format!("OSIS_SEQ_COLD_START={s} OSIS_SEQ_COLD_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
-        let tallies = seeds.run(name, replay, |seed| {
-            let mut orng = osis_crypto::SeededRng::from_u64(seed);
-            seq_cold_edits(seed, 160, &mut |_, _, n| osis_crypto::RngCore::next_u64(&mut orng) % n.max(1))
-        });
+        let tallies = seeds.run(name, replay, |seed| seq_cold_seed(seed, &replay(seed)));
         // per seed, well under the mean over seeds 0..20
         reach_floor("received deltas", tallies.iter().map(|t| t.0), 30, 1);
         reach_floor("moves", tallies.iter().map(|t| t.1), 12, 1);
         reach_floor("edits", tallies.iter().map(|t| t.2), 10, 1);
     }
 
+    /// One seed of `seq_cold_edits_keep_placement_plain`: 160 steps, each choice drawn from rng
+    /// `seed`. With `OSIS_SEQ_COLD_SHRINK` set nonzero a failing seed is shrunk
+    /// (`testenv::shrinking`): its script is the steps reached, a candidate keeps some of them
+    /// (`seq_cold_edits`' `keep`: a step left out still draws its choices, so the others keep
+    /// theirs) and counts only failing with the original failure's check (`failure_class`), each
+    /// smaller one printed; the shrunk run is replayed last, failing as the seed did.
+    fn seq_cold_seed(seed: u64, line: &str) -> (usize, usize, usize, usize) {
+        const SHRINK: &str = "OSIS_SEQ_COLD_SHRINK";
+        let play = |keep: &mut dyn FnMut(u64) -> bool| {
+            let mut orng = osis_crypto::SeededRng::from_u64(seed);
+            seq_cold_edits(seed, 160, keep, &mut |_, _, n| osis_crypto::RngCore::next_u64(&mut orng) % n.max(1))
+        };
+        let mut out = None;
+        let run = || {
+            let mut script = osis_base::testenv::Script::new("std::primitive", SHRINK, line.to_string());
+            out = Some(play(&mut |step| {
+                script.push(step, String::new());
+                true
+            }));
+        };
+        let replay = |steps: &[u64], _: bool| {
+            let mut script = osis_base::testenv::Script::new("std::primitive", SHRINK, line.to_string());
+            play(&mut |step| {
+                let kept = steps.contains(&step);
+                if kept {
+                    script.push(step, String::new());
+                }
+                kept
+            });
+        };
+        osis_base::testenv::shrinking(SHRINK, run, replay, |_| vec![], &[]);
+        out.unwrap_or_default()
+    }
+
     /// The edits of `seq_cold_edits_keep_placement`: `steps` steps, each choice `pick(choice,
-    /// step, n)` (below `n`), on a store made with rng `seed`. The received deltas, moves and edits
-    /// made, and the placements laid out anew (deltas writing on a broken cycle).
-    fn seq_cold_edits(seed: u64, steps: u64, pick: &mut dyn FnMut(Pick, u64, u64) -> u64) -> (usize, usize, usize, usize) {
+    /// step, n)` (below `n`), on a store made with rng `seed`; a step `keep` refuses draws its
+    /// choices and writes nothing (a shrink's candidate, `seq_cold_seed`). The received deltas,
+    /// moves and edits made, and the placements laid out anew (deltas writing on a broken cycle).
+    fn seq_cold_edits(seed: u64, steps: u64, keep: &mut dyn FnMut(u64) -> bool, pick: &mut dyn FnMut(Pick, u64, u64) -> u64) -> (usize, usize, usize, usize) {
         let mut rng = osis_crypto::SeededRng::from_u64(seed);
         let mut store = Store::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), StoreConfig::default(), &mut rng).unwrap();
         let (tid, ak) = text_at();
@@ -3311,6 +3344,9 @@ mod tests {
             let mut ops = vec![PathOp { path: field(), op: mk(true) }];
             if step % 4 == 3 {
                 ops.push(PathOp { path: field(), op: mk(false) });
+            }
+            if !keep(step) {
+                continue;
             }
             edits += ops.iter().filter(|o| matches!(o.op, Op::Edit { .. })).count();
             moves += ops.iter().filter(|o| matches!(o.op, Op::Move { .. })).count();

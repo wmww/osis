@@ -15,6 +15,7 @@ Crate-wide seeds:
 - **order harness** (`held_set_decides`): `OSIS_ORDER_START`, `_SEEDS`, `_SEED` (one seed), `_LEN`, `_CLOCK`.
   - `OSIS_ORDER_SHRINK=1` shrinks each failure (`order::shrink`) and prints the history as Rust a scripted test compiles (`rust_of`). A candidate counts only when it fails as the original did (`failure_class`); `OSIS_SHRINK_MATCH=<text>` keeps to failures containing the text, `OSIS_SHRINK_ANY=1` to any.
   - `OSIS_ORDER_STATS=1` prints each history and the tallies; `OSIS_ORDER_DUMP=1` explains a failing node (order.rs docs). For a node-holds-or-drops difference, a dump of the shrunk history usually names the cause; probe the drop decision rather than shrinking further.
+- **seq cold edits** (engine `seq_cold_edits_keep_placement_plain`): `OSIS_SEQ_COLD_SHRINK=1` on a seed's replay line shrinks it by skipping steps (a skipped step still draws its choices, so the rest keep theirs), keeping to the failure's own check (`failure_class`); a placement give-up is often found faster by probing the `false` returns of `Lin::plan`/`follow`.
 - **sim**: notes/test-sim.md, Running and replaying.
 
 ## One test on origin/main
