@@ -1462,6 +1462,28 @@ mod tests {
         assert_eq!(late, early, "the chain's arrival order changes nothing");
     }
 
+    // spec/crypto.md §4 (Reading-only secrets): Y's commits, refused while X's fill the chainless
+    // pool, are read once X's chain frees it, as the open's sweep reads them (the debug index
+    // check: the live index is the store opened afresh) and as when X's chain came first.
+    #[test]
+    #[ignore = "issues/reading-budget-retry.md"]
+    fn budget_freed_by_a_chain_reads_the_refused_spec_crypto_4() {
+        let per = osis_keys::MAX_READING_PER_AUTHOR + 4;
+        let run = |chain_first: bool| {
+            let (mut lp, t) = grantee_world(4);
+            if chain_first {
+                lp.sync(2, 1).unwrap();
+            }
+            flood(&mut lp, t, 2..3, per);
+            flood(&mut lp, t, 3..4, per);
+            if !chain_first {
+                lp.sync(2, 1).unwrap();
+            }
+            candidates(&lp, &t)
+        };
+        assert_eq!(run(false), run(true));
+    }
+
     // spec/crypto.md §4, spec/permissions.md §2: with the unknown-author pool full, a genuine
     // pending grant adds no candidate (it claims a grant as cheaply as a bogus commit could); the
     // holder reads once the granter's chain arrives and the grant applies.
