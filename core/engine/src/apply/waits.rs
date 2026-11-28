@@ -285,16 +285,113 @@ impl Loose {
 /// the most a peer's input can keep; a restart loses them all and fetches again.
 const MAX_REMEMBERED: usize = 4096;
 
-/// The budget's refused commits, and what reading-only secrets were read from: not journaled, and
-/// rebuilt at load (`load_reading`).
+/// Pending commits whose boxes a reading-only cap refused (spec/crypto.md §4), each under the caps
+/// that refused it: as a cap's room frees, that many of its commits are read again in commit-id
+/// order (`wake`), the order the open's sweep reads every pending commit in (`flows::reopen_all`),
+/// so the live node reads what an open of its store does. In memory: the open's sweep notes
+/// them again.
+/// A cap of an actor's role (`osis_keys::Cap`).
+type RoleCap = (Tid, Role, osis_keys::Cap);
+
+#[derive(Clone, Default)]
+struct Refused {
+    /// Under the cap on actors held through reading-only secrets alone (`Core::reading_full`).
+    actors: BTreeSet<CommitId>,
+    /// Under an actor's role caps.
+    caps: BTreeMap<Tid, BTreeMap<(Role, osis_keys::Cap), BTreeSet<CommitId>>>,
+    /// Each commit under a role cap: its signer and the caps.
+    of: BTreeMap<CommitId, (Tid, BTreeSet<RoleCap>)>,
+    /// The commits under an author cap by signer, moved between its own budget and the chainless
+    /// authors' as its chain comes or goes (`rekey`).
+    signed: BTreeMap<Tid, BTreeSet<CommitId>>,
+}
+
+impl Refused {
+    fn note(&mut self, c: CommitId, signer: Tid, actor: Tid, r: Role, cap: osis_keys::Cap) {
+        self.caps.entry(actor).or_default().entry((r, cap)).or_default().insert(c);
+        self.of.entry(c).or_insert_with(|| (signer, BTreeSet::new())).1.insert((actor, r, cap));
+        if matches!(cap, osis_keys::Cap::Author(_)) {
+            self.signed.entry(signer).or_default().insert(c);
+        }
+    }
+
+    fn forget(&mut self, c: &CommitId) {
+        self.actors.remove(c);
+        let Some((signer, caps)) = self.of.remove(c) else { return };
+        for (a, r, cap) in caps {
+            self.unlist(&a, r, cap, c);
+        }
+        if let Some(s) = self.signed.get_mut(&signer) {
+            s.remove(c);
+            if s.is_empty() {
+                self.signed.remove(&signer);
+            }
+        }
+    }
+
+    fn unlist(&mut self, a: &Tid, r: Role, cap: osis_keys::Cap, c: &CommitId) {
+        let Some(m) = self.caps.get_mut(a) else { return };
+        if let Some(l) = m.get_mut(&(r, cap)) {
+            l.remove(c);
+            if l.is_empty() {
+                m.remove(&(r, cap));
+            }
+        }
+        if m.is_empty() {
+            self.caps.remove(a);
+        }
+    }
+
+    /// Signer `t`'s commits under author caps moved to the budget its chain gives now (`chained`):
+    /// the actors whose caps they are under. O(those commits).
+    fn rekey(&mut self, t: &Tid, chained: bool) -> BTreeSet<Tid> {
+        let now = osis_keys::Cap::Author(chained.then_some(*t));
+        let mut actors = BTreeSet::new();
+        for c in self.signed.get(t).cloned().unwrap_or_default() {
+            let Some((_, caps)) = self.of.get(&c).cloned() else { continue };
+            for (a, r, cap) in caps {
+                if matches!(cap, osis_keys::Cap::Author(_)) && cap != now {
+                    self.unlist(&a, r, cap, &c);
+                    self.caps.entry(a).or_default().entry((r, now)).or_default().insert(c);
+                    if let Some((_, s)) = self.of.get_mut(&c) {
+                        s.remove(&(a, r, cap));
+                        s.insert((a, r, now));
+                    }
+                }
+                actors.insert(a);
+            }
+        }
+        actors
+    }
+
+    /// Per cap of `actor`, its first `room` commits in commit-id order, each forgotten here (a
+    /// read again notes where it is refused then).
+    fn take_room(&mut self, actor: &Tid, room: impl Fn(Role, osis_keys::Cap) -> usize) -> BTreeSet<CommitId> {
+        let ids: BTreeSet<CommitId> = self.caps.get(actor).into_iter().flatten().flat_map(|((r, cap), l)| l.iter().take(room(*r, *cap))).copied().collect();
+        for c in &ids {
+            self.forget(c);
+        }
+        ids
+    }
+}
+
+/// The reading-only caps' refused commits, and what reading-only secrets were read from: not
+/// journaled, and rebuilt at load (`load_reading`).
 #[derive(Clone, Default)]
 pub(crate) struct Waits {
     /// Commits read again by `reexamine` so far (scale checks).
     pub examined: u64,
-    /// Commits whose boxes the reading-only budget refused (`box_refused`).
-    refused: BTreeSet<CommitId>,
-    /// Commits reading-only secrets came from.
-    reading: BTreeSet<CommitId>,
+    /// Commits whose boxes a reading-only cap refused (`box_refused`, `cap_refused`).
+    refused: Refused,
+    /// Commits reading-only secrets came from, with their signers.
+    reading: BTreeMap<CommitId, Tid>,
+    /// `reading` by signer: a source author whose chain comes or goes moves the author budgets.
+    reading_signed: BTreeMap<Tid, BTreeSet<CommitId>>,
+    /// Actors whose caps freed room the last `wake` read again: looked at again at the next, in
+    /// case what it read took less than the room.
+    reread_caps: BTreeSet<Tid>,
+    /// The refused commits `wake` found room for, to read again (`keys::read_refused`).
+    pub reread_due: BTreeSet<CommitId>,
     /// Pending commits, and applied ones with parts waiting, by the records their parts await
     /// (every part's, not only the one their reason names: any arriving may let a part apply); in
     /// memory (a restart fetches them again), noted at each examination that pends them.
@@ -341,17 +438,23 @@ pub(crate) struct Waits {
 impl Waits {
     /// A commit's boxes had no room in the reading-only budget (`read_pending_boxes`).
     pub fn box_refused(&mut self, id: CommitId) {
-        self.refused.insert(id);
+        self.refused.actors.insert(id);
     }
 
-    /// Reading-only secrets came from `id`.
-    pub fn read_from(&mut self, id: CommitId) {
-        self.reading.insert(id);
+    /// Cap `cap` of `actor`'s role `r` refused a new epoch from `from` (`read_pending_boxes`).
+    pub fn cap_refused(&mut self, from: osis_keys::Unchecked, actor: Tid, r: Role, cap: osis_keys::Cap) {
+        self.refused.note(from.commit, from.author, actor, r, cap);
+    }
+
+    /// Reading-only secrets came from `from`.
+    pub fn read_from(&mut self, from: osis_keys::Unchecked) {
+        self.reading.insert(from.commit, from.author);
+        self.reading_signed.entry(from.author).or_default().insert(from.commit);
     }
 
     /// Whether `id` gave reading-only secrets (`keys::forget_unchecked`).
     pub fn read_any(&self, id: &CommitId) -> bool {
-        self.reading.contains(id)
+        self.reading.contains_key(id)
     }
 
     /// Parts of pending `id` wait for `reasons` (and nothing else noted before): the records
@@ -473,8 +576,15 @@ impl Waits {
 
     /// `id`'s reading-only secrets went, or it no longer awaits.
     pub fn forgot(&mut self, id: &CommitId) {
-        self.reading.remove(id);
-        self.refused.remove(id);
+        if let Some(t) = self.reading.remove(id)
+            && let Some(s) = self.reading_signed.get_mut(&t)
+        {
+            s.remove(id);
+            if s.is_empty() {
+                self.reading_signed.remove(&t);
+            }
+        }
+        self.refused.forget(id);
     }
 }
 
@@ -490,13 +600,8 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
             core.waits.carried.wrote_added(&b, true, true);
         }
     }
-    let room = core.reading_room();
-    let mut reread = Vec::new();
-    for _ in 0..room {
-        let Some(id) = core.waits.refused.pop_first() else { break };
-        reread.push(id);
-    }
-    let mut out: BTreeSet<CommitId> = reread.iter().copied().collect();
+    let reread = refused_with_room(core, &records);
+    let mut out = BTreeSet::new();
     // the pending commits parked under what arrived (`Wake`)
     let pend_on = &core.ix.pend_on;
     let mut keys: Vec<Wake> = records.iter().map(|t| Wake::Record(*t)).collect();
@@ -519,20 +624,79 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
     }
     out.retain(|c| core.ix.pending.contains_key(c));
     if let Some(ch) = &mut core.wakes {
-        ch.reread.extend(reread);
+        ch.reread.extend(reread.iter().copied());
     }
+    core.waits.reread_due.extend(reread);
     out
+}
+
+/// The refused commits the reading-only caps have room for now: per cap, its first in commit-id
+/// order, as many as its room (`Refused`). A cap's room frees as its actor's epochs change (a
+/// source applying, dropped or forgotten, an epoch checked, the actor's secrets lost) or as a
+/// source author's chain comes or goes (`records`, `Held::take_records_gone`): only those
+/// actors' caps are looked at, so the work is the room freed, never the commits refused.
+fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
+    let room = core.reading_room();
+    let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.actors.pop_first()).take(room).collect();
+    let mut actors = core.ix.secrets.take_written();
+    actors.append(&mut core.waits.reread_caps);
+    let gone = core.ix.held.take_records_gone();
+    for t in records.iter().chain(&gone) {
+        // a source author's chain moves its sources between its own budget and the chainless
+        // authors': the room it frees in the latter is wherever that one refused
+        if core.waits.reading_signed.contains_key(t) {
+            actors.extend(core.waits.refused.caps.iter().filter(|(_, m)| m.keys().any(|(_, c)| *c == osis_keys::Cap::Author(None))).map(|(a, _)| *a));
+        }
+        let chained = core.created(t).is_some();
+        actors.extend(core.waits.refused.rekey(t, chained));
+    }
+    for a in actors {
+        if !core.waits.refused.caps.contains_key(&a) {
+            continue;
+        }
+        let mut e = core.ix.secrets.get(&a).cloned().unwrap_or_default();
+        core.set_chainless(&mut e, None);
+        let mut ids = core.waits.refused.take_room(&a, |r, cap| e.role(r).room(cap));
+        if !ids.is_empty() {
+            core.waits.reread_caps.insert(a);
+        }
+        reread.append(&mut ids);
+    }
+    reread
 }
 
 /// The commits reading-only secrets came from, after a load.
 pub(crate) fn load_reading(core: &mut Core) {
-    let ids: BTreeSet<CommitId> = core.ix.secrets.values().flat_map(|e| osis_keys::ROLES.iter().flat_map(|r| e.role(*r).epochs().flat_map(|(_, i)| i.sources().map(|u| u.commit)).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
-    core.waits.reading = ids;
+    let from: BTreeSet<osis_keys::Unchecked> = core.ix.secrets.values().flat_map(|e| osis_keys::ROLES.iter().flat_map(|r| e.role(*r).epochs().flat_map(|(_, i)| i.sources().copied()).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+    for u in from {
+        core.waits.read_from(u);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // spec/crypto.md §4 (Reading-only secrets): a commit an author budget refused is listed under
+    // the budget its signer has now: the chainless authors' while no chain of it is held, its own
+    // once one is, and back once it goes; a cap gives its room to its lowest commits first.
+    #[test]
+    fn refusals_follow_the_signers_chain_spec_crypto_4() {
+        use osis_keys::Cap;
+        let (a, x) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
+        let (c, d) = (CommitId([3; 32]), CommitId([4; 32]));
+        let mut r = Refused::default();
+        r.note(d, x, a, Role::Read, Cap::Author(None));
+        r.note(c, x, a, Role::Read, Cap::Author(None));
+        let only = |want: Cap| move |_: Role, cap: Cap| usize::from(cap == want);
+        assert_eq!(r.rekey(&x, true), [a].into());
+        assert!(r.clone().take_room(&a, only(Cap::Author(None))).is_empty());
+        r.rekey(&x, false);
+        assert_eq!(r.take_room(&a, only(Cap::Author(None))), [c].into(), "the lowest first");
+        r.rekey(&x, true);
+        assert_eq!(r.take_room(&a, only(Cap::Author(Some(x)))), [d].into());
+        assert!(r.caps.is_empty() && r.of.is_empty() && r.signed.is_empty());
+    }
 
     // spec/requirements.md (no unbounded storage from peer input), spec/commits.md §4: what is remembered of unjudgeable
     // headers stays under its bound however many come.

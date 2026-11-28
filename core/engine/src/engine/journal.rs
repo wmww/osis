@@ -44,6 +44,8 @@ pub struct JMap<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> {
     seen: BTreeMap<K, usize>,
     /// Each key's run (`by_run`): a write stamps its run too, read by `run`.
     run: Option<fn(&K) -> u64>,
+    /// The keys committed transactions changed since `take_written` (`noting_writes`).
+    written: Option<BTreeSet<K>>,
 }
 
 /// A `JSetMap`'s key set as its stamps name it (`JSetMap::keys_held`).
@@ -56,7 +58,7 @@ struct Run(u64);
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Default for JMap<K, V> {
     fn default() -> Self {
-        JMap { map: BTreeMap::new(), stamps: Stamps::of::<Self>().undoable(), log: Vec::new(), seen: BTreeMap::new(), run: None }
+        JMap { map: BTreeMap::new(), stamps: Stamps::of::<Self>().undoable(), log: Vec::new(), seen: BTreeMap::new(), run: None, written: None }
     }
 }
 
@@ -73,6 +75,14 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     /// order), each readable alone (`run`): a reader of one run moves with a write in it alone.
     pub fn by_run(run: fn(&K) -> u64) -> Self {
         JMap { run: Some(run), ..JMap::default() }
+    }
+    /// A map noting the keys each committed transaction changed, for `take_written`.
+    pub fn noting_writes() -> Self {
+        JMap { written: Some(BTreeSet::new()), ..JMap::default() }
+    }
+    /// The keys committed transactions changed since the last call (`noting_writes`).
+    pub fn take_written(&mut self) -> BTreeSet<K> {
+        self.written.as_mut().map(std::mem::take).unwrap_or_default()
     }
     /// The entries in `range`, all of run `r` (`by_run`): a read of that run alone.
     pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> std::collections::btree_map::Range<'_, K, V> {
@@ -231,6 +241,9 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static + Debug, V: Clone + Debug> Jo
         self.stamps.rename(name);
     }
     fn commit(&mut self) {
+        if let Some(w) = &mut self.written {
+            w.extend(self.log.iter().map(|(k, ..)| k.clone()));
+        }
         self.log.clear();
         self.seen.clear();
     }

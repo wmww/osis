@@ -782,8 +782,12 @@ pub(crate) fn reread_invalid(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
 /// whether it gave anything.
 fn read_for_reading(tx: &mut Tx<'_>, actor: &Tid, s: &ct::Secrets, from: osis_keys::Unchecked) -> bool {
     tx.core.touch();
-    if tx.core.ingest_secrets(actor, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::HistoryAlts::new()) {
-        tx.core.waits.read_from(from.commit);
+    let (learned, full) = tx.core.ingest_noting_full(actor, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::HistoryAlts::new());
+    for (r, cap) in full {
+        tx.core.waits.cap_refused(from, *actor, r, cap);
+    }
+    if learned {
+        tx.core.waits.read_from(from);
         return true;
     }
     if tx.core.reading_full(actor) {
@@ -930,6 +934,17 @@ pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid) -> Result<Vec<Tid>> 
 /// sweep (`flows::reopen_all`), as each arrival reads them.
 pub(crate) fn read_all_pending(tx: &mut Tx<'_>) -> Result<()> {
     let ids: Vec<CommitId> = tx.core.ix.pending.keys().copied().collect();
+    read_boxes_of(tx, ids)
+}
+
+/// The boxes of pending commits `ids` the reading-only caps refused and have room for now
+/// (`waits::wake`) read again, as the open's sweep reads them: in commit-id order.
+pub(crate) fn read_refused(tx: &mut Tx<'_>, ids: &std::collections::BTreeSet<CommitId>) -> Result<()> {
+    osis_base::costs::count("reading-only: refused read again", ids.len() as u64);
+    read_boxes_of(tx, ids.iter().copied().filter(|c| tx.core.ix.pending.contains_key(c)).collect())
+}
+
+fn read_boxes_of(tx: &mut Tx<'_>, ids: Vec<CommitId>) -> Result<()> {
     for c in ids {
         if let Some(blob) = tx.txn.get_pending(&c)?.as_ref().and_then(super::decode_pending) {
             read_pending_boxes(tx, &blob, &c)?;
@@ -1160,12 +1175,12 @@ mod tests {
 
     /// Floods the grantee (peer 1) with `per` bogus pending commits from each throwaway author
     /// (peers `authors`): each boxes it a fresh read secret of `t` at a fresh epoch, built past the
-    /// writer rules. Returns how many it delivered.
-    fn flood(lp: &mut LocalPeer, t: Tid, authors: std::ops::Range<usize>, per: usize) -> usize {
+    /// writer rules. Returns the commits it delivered.
+    fn flood(lp: &mut LocalPeer, t: Tid, authors: std::ops::Range<usize>, per: usize) -> Vec<CommitId> {
         let b = lp.peers[1].engine.tid();
         let keys = osis_keys::HolderKeys::from_keys(&lp.peers[1].engine.get_typed(&b, &ct::KEYS).unwrap().unwrap()).unwrap();
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
-        let mut sent = 0;
+        let mut sent = Vec::new();
         for x in authors {
             for i in 0..per {
                 let mut held = ActorEpochs::default();
@@ -1176,8 +1191,8 @@ mod tests {
                 let rot = osis_keys::rotate(&t, &[Role::Sync, Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut rng).unwrap();
                 let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
                 let bytes = forge_role_commit(lp, x, t, &rec, &v);
+                sent.push(osis_commit::CommitBlob::decode(&bytes).unwrap().id());
                 assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(_, crate::Reason::MissingChain(_) | crate::Reason::UnknownCreated(_))), "a bogus commit cannot be judged at the grantee");
-                sent += 1;
             }
         }
         sent
@@ -1431,7 +1446,7 @@ mod tests {
     fn bogus_flood_bounded_by_caps_spec_crypto_4() {
         let (mut lp, t) = grantee_world(5);
         let n = lp.peers.len();
-        let sent = flood(&mut lp, t, 2..n, 30);
+        let sent = flood(&mut lp, t, 2..n, 30).len();
         assert!(sent > osis_keys::MAX_READING_PER_AUTHOR);
         let n = candidates(&lp, &t);
         assert_eq!(n, osis_keys::MAX_READING_PER_AUTHOR, "throwaway authors share one budget");
@@ -1466,7 +1481,6 @@ mod tests {
     // pool, are read once X's chain frees it, as the open's sweep reads them (the debug index
     // check: the live index is the store opened afresh) and as when X's chain came first.
     #[test]
-    #[ignore = "issues/reading-budget-retry.md"]
     fn budget_freed_by_a_chain_reads_the_refused_spec_crypto_4() {
         let per = osis_keys::MAX_READING_PER_AUTHOR + 4;
         let run = |chain_first: bool| {
@@ -1482,6 +1496,54 @@ mod tests {
             candidates(&lp, &t)
         };
         assert_eq!(run(false), run(true));
+    }
+
+    // spec/crypto.md §4 (Reading-only secrets): X's commits refused in the chainless pool, which
+    // Y's fill, count in X's own budget once X's chain is held, and read there.
+    #[test]
+    fn a_chain_gives_its_authors_refused_their_own_budget_spec_crypto_4() {
+        let (mut lp, t) = grantee_world(4);
+        flood(&mut lp, t, 3..4, osis_keys::MAX_READING_PER_AUTHOR);
+        let xs = flood(&mut lp, t, 2..3, 4);
+        assert!(!xs.iter().any(|c| sources(&lp, &t).contains(c)), "the pool is full");
+        lp.sync(2, 1).unwrap();
+        assert!(xs.iter().all(|c| sources(&lp, &t).contains(c)), "X's own budget takes them");
+        lp.peers[1].engine.check_index();
+    }
+
+    /// The reading-only sources of `t`'s read epochs at the grantee.
+    fn sources(lp: &LocalPeer, t: &Tid) -> std::collections::BTreeSet<CommitId> {
+        lp.peers[1].engine.core.ix.secrets.get(t).map(|e| e.read.epochs().flat_map(|(_, i)| i.sources().map(|u| u.commit)).collect()).unwrap_or_default()
+    }
+
+    // spec/crypto.md §4 (Reading-only secrets): a source leaving frees its room for what the cap
+    // refused, read in commit-id order as an open of the store reads it. X's commits fill the
+    // chainless pool and Y's are refused; X's first goes with its last entry, and Y's lowest
+    // reads in its place. Reading again costs the room freed, never the commits refused. Then
+    // X's chain, X refused nothing: its sources leave the pool, and Y's rest read.
+    #[test]
+    fn budget_freed_by_a_source_or_its_authors_chain_reads_the_refused_spec_crypto_4() {
+        let per = osis_keys::MAX_READING_PER_AUTHOR;
+        let run = |refused: usize| {
+            let (mut lp, t) = grantee_world(4);
+            let xs = flood(&mut lp, t, 2..3, per);
+            let ys = flood(&mut lp, t, 3..4, refused);
+            assert_eq!(candidates(&lp, &t), per);
+            osis_base::costs::take();
+            assert!(lp.peers[1].engine.release_entry(&xs[0]).unwrap());
+            let reread = osis_base::costs::take().iter().filter(|x| x.0 == "reading-only: refused read again").map(|x| x.2).sum::<u64>();
+            let s = sources(&lp, &t);
+            assert_eq!(candidates(&lp, &t), per, "one of Y's in X's place");
+            assert!(!s.contains(&xs[0]) && s.contains(ys.iter().min().unwrap()), "the lowest refused reads");
+            assert_eq!(s.iter().filter(|c| ys.contains(c)).count(), 1);
+            lp.peers[1].engine.check_index();
+            lp.sync(2, 1).unwrap();
+            let s = sources(&lp, &t);
+            assert!(ys.iter().all(|c| s.contains(c)), "the pool takes Y's rest");
+            lp.peers[1].engine.check_index();
+            reread
+        };
+        assert_eq!((run(4), run(40)), (1, 1), "read again: the room freed");
     }
 
     // spec/crypto.md §4, spec/permissions.md §2: with the unknown-author pool full, a genuine

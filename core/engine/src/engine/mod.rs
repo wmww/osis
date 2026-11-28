@@ -2200,6 +2200,8 @@ impl Core {
                 boxed: JMap::by_run(|k| actor_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| actor_run(&k.0)),
                 by_actor: JSetMap::by_run(|k| actor_run(&k.0)),
+                // what a write frees of a reading-only cap is read again (`waits::wake`)
+                secrets: JMap::noting_writes(),
                 ..Indexes::default()
             }
             .named(),

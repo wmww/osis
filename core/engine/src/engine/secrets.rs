@@ -218,12 +218,26 @@ impl Core {
     /// (spec/crypto.md §4), `secrets` read as `read` says. Returns whether anything changed.
     /// `alts`: the live entries of history keys holding several (each tried).
     pub(crate) fn ingest_secrets(&mut self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> bool {
+        self.ingest_noting_full(actor, secrets, read, alts).0
+    }
+
+    /// `ingest_secrets`, with the reading-only caps that refused a new epoch (a pending read's).
+    pub(crate) fn ingest_noting_full(&mut self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
         let whole = matches!(read, SecretsRead::State);
-        let (epochs, untaken) = self.ingest_view(actor, secrets, read, alts);
+        let (epochs, untaken, full) = self.ingest_view(actor, secrets, read, alts);
         self.waits.untaken(*actor, untaken, whole);
-        let Some(epochs) = epochs else { return false };
+        let Some(epochs) = epochs else { return (false, full) };
         self.ix.secrets.insert(*actor, epochs);
-        true
+        (true, full)
+    }
+
+    /// Sets on `e` the authors of its reading-only sources (and `also`) whose chain is not held
+    /// here: they share one author budget (a claimed grant earns nothing: its `roles.0` part is
+    /// as unverified as the boxes), judged by what is held now, whatever was when each source came.
+    pub(crate) fn set_chainless(&self, e: &mut ActorEpochs, also: Option<Tid>) {
+        let mut authors = e.source_authors();
+        authors.extend(also);
+        e.set_chainless(authors.into_iter().filter(|a| self.created(a).is_none()).collect());
     }
 
     /// Whether the reading-only budget has no room for `actor`, which holds nothing yet.
@@ -242,7 +256,7 @@ impl Core {
 
     /// What `ingest_secrets` would make of `actor`'s epochs, when it changes them, and the roles
     /// `rotation::may_take_role` kept as they were where the state says otherwise.
-    pub(crate) fn ingest_view(&self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ActorEpochs>, std::collections::BTreeSet<Role>) {
+    pub(crate) fn ingest_view(&self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ActorEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
         let before = self.ix.secrets.get(actor).cloned();
         let unchecked = match read {
             SecretsRead::Pending(u) => Some(u),
@@ -250,7 +264,7 @@ impl Core {
         };
         // a bounded number of actors held through reading-only secrets alone
         if unchecked.is_some() && self.reading_full(actor) {
-            return (None, Default::default());
+            return (None, Default::default(), Vec::new());
         }
         // an epoch whose history key the read stands for names and lists only what its live
         // entries there say once opened under its held secret (`open_histories` sets that below),
@@ -273,13 +287,8 @@ impl Core {
         for r in ROLES {
             clear_covered(epochs.role_mut(r), r);
         }
-        // a source's author whose chain is not held here shares one budget with every such author
-        // (a claimed grant earns nothing: its `roles.0` part is as unverified as the boxes),
-        // judged by what is held now, whatever was when each source came
         if let Some(u) = unchecked {
-            let mut authors = epochs.source_authors();
-            authors.insert(u.author);
-            epochs.set_chainless(authors.into_iter().filter(|a| self.created(a).is_none()).collect());
+            self.set_chainless(&mut epochs, Some(u.author));
         }
         // only a holder with a box here opens anything: not O(actors known) per ingest
         let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != actor).collect();
@@ -334,9 +343,10 @@ impl Core {
                 *epochs.role_mut(r) = kept;
             }
         }
+        let full = epochs.take_full();
         epochs.set_chainless(Default::default());
         let held_any = epochs.holds_any();
-        ((held_any && Some(&epochs) != before.as_ref()).then_some(epochs), untaken)
+        ((held_any && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
     }
 
     /// `ingest_secrets` over the entries of `actor`'s `secrets.0` state `st` that a change touched:

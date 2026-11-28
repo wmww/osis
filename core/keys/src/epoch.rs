@@ -205,6 +205,14 @@ pub struct Unchecked {
 pub const MAX_READING: usize = 256;
 pub const MAX_READING_PER_AUTHOR: usize = 64;
 
+/// A reading-only cap of one role (`RoleEpochs::room`): `MAX_READING` over the role, or
+/// `MAX_READING_PER_AUTHOR` over one author budget (`None`: the chainless authors').
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Cap {
+    Role,
+    Author(Option<Tid>),
+}
+
 /// The greatest n an epoch established by a rotation commit or snapshot may have without an established
 /// epoch at n-1 or above (spec/crypto.md §4): leaves 2^62 rotations before n+1 overflows the
 /// int range, far above any genuine first n (derived epochs are capped below it).
@@ -230,6 +238,9 @@ pub struct RoleEpochs {
     /// (`ActorEpochs::set_chainless`), never stored: they share one author budget. Empty: every
     /// author has its own.
     chainless: BTreeSet<Tid>,
+    /// The caps that refused a new reading-only epoch on the view (`ActorEpochs::take_full`),
+    /// never stored.
+    full: BTreeSet<Cap>,
 }
 
 /// Floors as a node reads them (spec/crypto.md §4, Floors).
@@ -367,12 +378,29 @@ impl RoleEpochs {
         info.reading.insert(from);
     }
 
-    /// Whether a new epoch known only from `from` fits the reading-only bounds.
-    fn reading_room(&self, from: &Unchecked) -> bool {
-        let budget = |a: &Tid| (!self.chainless.contains(a)).then_some(*a);
+    /// Whether a new epoch known only from `from` fits the reading-only bounds; else the cap
+    /// refusing it is noted on the view (`full`), its author budget's before the role's.
+    fn reading_room(&mut self, from: &Unchecked) -> bool {
+        let refusing = [Cap::Author(self.budget(&from.author)), Cap::Role].into_iter().find(|c| self.room(*c) == 0);
+        if let Some(c) = refusing {
+            self.full.insert(c);
+        }
+        refusing.is_none()
+    }
+
+    /// The author budget `a`'s sources count in: its own, or the chainless authors' (`None`).
+    fn budget(&self, a: &Tid) -> Option<Tid> {
+        (!self.chainless.contains(a)).then_some(*a)
+    }
+
+    /// How many more reading-only epochs `cap` takes, its author budgets as the view's
+    /// chainless authors make them (`ActorEpochs::set_chainless`).
+    pub fn room(&self, cap: Cap) -> usize {
         let reading = self.map.values().filter(|i| i.is_reading_only());
-        let (total, mine) = reading.fold((0, 0), |(t, m), i| (t + 1, m + usize::from(i.sources().any(|u| budget(&u.author) == budget(&from.author)))));
-        total < MAX_READING && mine < MAX_READING_PER_AUTHOR
+        match cap {
+            Cap::Role => MAX_READING.saturating_sub(reading.count()),
+            Cap::Author(b) => MAX_READING_PER_AUTHOR.saturating_sub(reading.filter(|i| i.sources().any(|u| self.budget(&u.author) == b)).count()),
+        }
     }
 
     /// Forgets epoch `e`: every secret of it and what this node knew of it (spec/permissions.md §3
@@ -799,6 +827,11 @@ impl ActorEpochs {
         for r in ROLES {
             self.role_mut(r).chainless = chainless.clone();
         }
+    }
+
+    /// The caps that refused a new reading-only epoch on the view since the last call, per role.
+    pub fn take_full(&mut self) -> Vec<(Role, Cap)> {
+        ROLES.iter().flat_map(|r| std::mem::take(&mut self.role_mut(*r).full).into_iter().map(|c| (*r, c))).collect()
     }
 
     pub fn role_mut(&mut self, r: Role) -> &mut RoleEpochs {

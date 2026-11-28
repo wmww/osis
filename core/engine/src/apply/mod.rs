@@ -2075,13 +2075,15 @@ impl Engine {
     }
 
     /// Forgets reading-only secrets sourced from `id`: it was judged bad or its last entry left.
+    /// The room that frees in the reading-only caps reads what they refused (`waits::wake`).
     pub fn forget_awaiting(&mut self, id: &CommitId) -> Result<()> {
         self.core.waits.unawaits(id);
         if !self.core.waits.read_any(id) {
             return Ok(());
         }
         let id = *id;
-        self.run(|tx| keys::forget_unchecked(tx, &id))
+        self.run(|tx| keys::forget_unchecked(tx, &id))?;
+        self.reexamine()
     }
 
     /// No entry in the sync store names a blob of commit `id` any more (sync's
@@ -2093,6 +2095,8 @@ impl Engine {
         }
         let id = *id;
         self.run(|tx| carriers::entry_gone(tx, &id))?;
+        // what its reading-only secrets held of a cap reads what the cap refused (`waits::wake`)
+        self.reexamine()?;
         Ok(!self.core.ix.pending.contains_key(&id))
     }
 
@@ -2118,9 +2122,18 @@ impl Engine {
             // the commits parked under what arrived, and those whose boxes the reading-only
             // budget has room for now: examined again (`waits::wake`)
             let ids = waits::wake(&mut self.core);
+            // the refused boxes the reading-only caps have room for, read again
+            let reread = std::mem::take(&mut self.core.waits.reread_due);
+            if !reread.is_empty() {
+                self.run(|tx| keys::read_refused(tx, &reread))?;
+            }
             // the blob waits the arrivals since reached, taken on in the round (`reach::round`)
             let (arrived, lost) = self.core.walks.take_due();
             if ids.is_empty() && arrived.is_empty() && lost.is_empty() {
+                // what was read again may have taken less than the room: the caps looked at again
+                if !reread.is_empty() {
+                    continue;
+                }
                 return Ok(());
             }
             let _s = osis_base::costs::span("reexamine: round");
