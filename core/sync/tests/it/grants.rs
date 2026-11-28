@@ -128,9 +128,9 @@ fn a_card_made_after_pairing_carries_the_inbox_spec_sync_inbox_5() {
     assert_eq!(w.engine(0).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "the grant reached account 0");
 }
 
-// spec/sync-inbox.md §1-§2 (a party outside fires at the inbox by the cards it holds, signed with
-// the deposit key the inbox's deposit seed derives), spec/permissions.md §3 (only a deposit-only
-// step waits for a missed `keys.0` part): away from node 1, account 0 moves its inbox to X and
+// spec/sync-inbox.md §1 (Card), §2 (sealed fire), spec/permissions.md §3 (deposit-only): a party
+// outside fires at the inbox by the cards it holds, signed with the deposit key the inbox's
+// deposit seed derives, and only a deposit-only step waits for a missed `keys.0` part. Away from node 1, account 0 moves its inbox to X and
 // rotates X twice, so its card carries the first rotation's step commit cut to its `sync.0` part
 // (evidence of the steps), its superseded `keys.0` part known at node 1 but never held. Node 1, a
 // stranger to X holding only account 0's profile, finds the moved inbox through the card's entries
