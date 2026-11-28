@@ -228,28 +228,48 @@ fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
     w.engine(1).sync_set().unwrap().ids.get(&s).map(|h| h.1)
 }
 
-// spec/permissions.md §1 (The public: its grant gives every party its role), spec/sync-ids.md §3
-// (Taking a claim: the public's, in the blocks bound to the head): X is public and holds read on
-// Y (a new step of X, its holder keys); node 1's account holds sync on both and strongs them. Every
-// party reads X, and Y through X, so node 1 reads both rather than keeping them unread by its sync.
+// spec/sync-ids.md §3 (Claim block: a rotation carries its holders' claims, the public's among
+// them, bound to its new sync epoch; Taking a claim: the public's, in the blocks bound to the head):
+// X is public, then holds read on Y, which rotates X's sync (its holder keys: a step past the
+// public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
+// public's claim at the new head.
 #[test]
-#[ignore = "issues/public-claim-off-head.md"]
-fn the_publics_read_through_a_holder_is_a_sync_holders_spec_permissions_1() {
+fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_ids_3() {
+    let mut w = crate::harness::contacts();
+    let a = w.node(0).account.unwrap();
+    let x = make(&mut w, 0, a, "x");
+    let y = make(&mut w, 0, a, "y");
+    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
+    give(&mut w, x, Role::Sync);
+    hold(&mut w, x);
+    w.run();
+    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Read), "X read by the public's grant");
+    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
+}
+
+// spec/sync-set.md §2 (Own things: a node's role is its own things' by the thing's grants and
+// those of the holders on the way), spec/sync-opens.md §4 (tests: the claim keys of each holder
+// it reaches S's thing through): node 1's account reads X, X holds read on Y, and the account
+// holds sync on Y and strongs it. Node 1 reaches Y through X, so it reads Y; but keeping Y unread
+// it reads no role entry of Y, so nothing names X to it and it never tests X's claim keys there.
+#[test]
+#[ignore = "issues/unread-holder-reach.md"]
+fn a_node_keeping_a_thing_unread_reads_it_through_a_holder_it_reads_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
     let y = make(&mut w, 0, a, "y1");
-    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
+    give(&mut w, x, Role::Read);
+    give(&mut w, y, Role::Sync);
     for t in [x, y] {
-        give(&mut w, t, Role::Sync);
         hold(&mut w, t);
     }
     w.run();
-    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's grant");
     set(&mut w, 0, y, "y2");
     w.run();
-    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())), "Y read through the public's X");
+    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())), "Y read through X");
 }
 
 // spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1 (The public): node
