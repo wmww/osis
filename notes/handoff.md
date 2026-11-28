@@ -10,6 +10,9 @@
 - **Coordinator**: Sheave, on the alpha candidate (notes/priorities.md, First). Agents run on main (no kept branches); every job is reviewed and gated as it lands (notes/coordination.md).
 - **On main**: the stub rewrite (grants with the granted thing; signal → reference → sync → permissions; a node follows any stub: notes/stubs.md), sync IDs fixed at minting, opening by claims (claims in commits, one open rule, Head, claim pages: notes/sync-opens.md, notes/sync-access.md), the local part's log, one read path for the secrets index, cards as one entry per node, stream reports in one window; notices are gone. Slimming's built jobs are listed in notes/priorities.md item 4. The full-size differential fails 7 of 100 seeds, in classes (issues/differential-full-size-classes.md); every red on main is a line in tools/known_failures.txt with its issue (notes/priorities.md, Failing on main).
 
+## Reviews owed
+Every worker session gets its own reviewer once it lands (Tess); these landed unreviewed, most security-relevant first: sheave-p14-stubrm (removal evidence wrap), sheave-p11-cards and sheave-p15-cardfix (card entries, deposit seed), sheave-p12-final (differential fixes: claim intake vs lost access, parking, oracle), sheave-c22-dupes and sheave-c24-dupes2 (rule merges with behaviour changes), sheave-p10-seq (seq cuts, ephemeral room), sheave-c23-lows, sheave-c27-raced, sheave-c28-reach, sheave-c25-replays, sheave-c29-tools, the renames (c20, c21, c26). Delete each line as its review lands.
+
 ## Waiting on Tess
 - Every tess-call issue, listed in notes/priorities.md, Parked on Tess; the model questions first.
 - **Chain holders at sync**: a reader of a unit learns its own chain's holders of a thing it reaches at sync (notes/stub-rewrite.md, Decided). Sheave reads that as spec/requirements.md's "who granted it"; a strict reading of a sync holder learning no role grants wants her word.
