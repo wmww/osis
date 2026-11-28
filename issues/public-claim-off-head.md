@@ -1,0 +1,8 @@
+# The public's claim off a kept-unread node's head
+> Summary: a node keeping S unread looks for the public's claim only in blocks bound to its head (spec/sync-ids.md §3 Taking a claim), but a step issued after the public's grant without re-boxing to the public (X granted a role elsewhere: its holder keys) leaves the claim on an older step, so a sync holder of a public thing never reads it (nor what it reads through it).
+> Priority: normal
+> Tags: sync, engine
+
+Repro (ignored): `public::the_publics_read_through_a_holder_is_a_sync_holders_spec_permissions_1`. Node 0 makes X public, then grants X read on Y: X's sync path goes from 2 steps to 3. Node 1's account is granted sync on X and strongs it: node 1 keeps X unread and never reads it, though the public reads X (spec/permissions.md §1). Without the grant on Y (no new step) node 1 reads X.
+
+The head-only rule is right against an older claim after the public's removal (`public::a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_*`); the gap is a step that is no departure of the public. Either such a step carries the public's claim (its block lists the public's entry while the public holds a role), or the rule looks for the public's claim at the newest step whose epochs the public still holds. With the head condition dropped (`take_claims` in core/engine/src/sync_ids/claims.rs taking the public's claim in any block), node 1 reads X, and no test fails: an older step's claim after the public's removal gives nothing anyway. Y, read through X, stays unread either way: a second gap. The differential's reference keeps Y unread here too (its replay `differential::the_publics_read_through_a_holder_is_every_nodes_*` passes), so held-model's closure agrees with the engine.

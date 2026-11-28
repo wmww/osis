@@ -179,8 +179,8 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
 // spec/wire.md §10, spec/sync-set.md §4: the link text is untrusted. A crafted locator of D,
 // a dependent of X that the public does not read, names Y (another thing the public reads) as
 // D's independent with Y's sync ID: node 1 follows Y and opens it, but D's record says its
-// independent is X, whose public grant is never held, so it writes no strong to D and reads
-// nothing of it.
+// independent is X, whose public grant is never held, so it writes no strong to D (the link
+// reaches nothing: spec/sync-set.md §4) and reads nothing of it.
 #[test]
 fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10() {
     let mut w = two_nodes();
@@ -196,4 +196,132 @@ fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10
     w.run();
     assert_eq!(reads(&mut w, 1, &d), None, "D read by a link naming another independent");
     assert_eq!(reads(&mut w, 1, &x), None);
+    let b = w.node(1).account.unwrap();
+    let held: std::collections::BTreeSet<osis_base::Ref> = w.engine(1).get_typed(&b, &ct::HOLDS).unwrap().unwrap_or_default();
+    assert!(!held.contains(&osis_base::Ref::Strong(osis_base::Strong(d))), "a strong to D written");
+}
+
+/// Node 0 grants node 1's account `role` on `t`, telling it (`Engine::signal_grant`).
+fn give(w: &mut World, t: Tid, role: Role) {
+    let b = w.node(1).account.unwrap();
+    w.write(0, |e| e.grant(&t, &b, &grant(role)).and_then(|_| e.signal_grant(&t, &b, &[]))).unwrap();
+}
+
+/// Node 0 removes `holder` from `t`.
+fn remove(w: &mut World, t: Tid, holder: Tid) {
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { holder, new: None, retain: None })).unwrap();
+}
+
+/// Node 1's account strongs `t` from `holds.0`.
+fn hold(w: &mut World, t: Tid) {
+    let b = w.node(1).account.unwrap();
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        strong(&mut m, b, t);
+        e.commit(m).unwrap();
+    });
+}
+
+/// How node 1 holds `t`'s sync ID (`None`: not in its sync set).
+fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
+    let s = w.engine(0).sync_id_of(t).unwrap().expect("a sync ID");
+    w.engine(1).sync_set().unwrap().ids.get(&s).map(|h| h.1)
+}
+
+// spec/permissions.md §1 (The public: its grant gives every party its role), spec/sync-ids.md §3
+// (Taking a claim: the public's, in the blocks bound to the head): X is public and holds read on
+// Y (a new step of X, its holder keys); node 1's account holds sync on both and strongs them. Every
+// party reads X, and Y through X, so node 1 reads both rather than keeping them unread by its sync.
+#[test]
+#[ignore = "issues/public-claim-off-head.md"]
+fn the_publics_read_through_a_holder_is_a_sync_holders_spec_permissions_1() {
+    let mut w = crate::harness::contacts();
+    let a = w.node(0).account.unwrap();
+    let x = make(&mut w, 0, a, "x");
+    let y = make(&mut w, 0, a, "y1");
+    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
+    for t in [x, y] {
+        give(&mut w, t, Role::Sync);
+        hold(&mut w, t);
+    }
+    w.run();
+    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's grant");
+    set(&mut w, 0, y, "y2");
+    w.run();
+    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())), "Y read through the public's X");
+}
+
+// spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1 (The public): node
+// 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
+// from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
+// more, Q still.
+#[test]
+fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
+    let mut w = crate::harness::contacts();
+    let a = w.node(0).account.unwrap();
+    let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, a, v));
+    for t in [p, q] {
+        w.write(0, |e| e.grant(&t, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    }
+    give(&mut w, q, Role::Read);
+    hold(&mut w, q);
+    w.run();
+    let link = w.locator(0, p).expect("P is public");
+    w.redeem_any(1, &link);
+    for t in [p, q] {
+        remove(&mut w, t, Tid::PUBLIC);
+    }
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), None, "P read after the public's removal");
+    assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
+}
+
+// spec/permissions.md §3 (Lost access), §1: U, read by node 1's account, strongs P, which the
+// public reads. The public's read is removed and granted again: node 1 reads P again by the new
+// grant's epoch, and what is written since.
+#[test]
+fn the_public_granted_again_is_read_again_spec_permissions_3() {
+    let mut w = crate::harness::contacts();
+    let a = w.node(0).account.unwrap();
+    let [u, p] = ["u", "p"].map(|v| make(&mut w, 0, a, v));
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        strong(&mut m, u, p);
+        e.commit(m).unwrap();
+    });
+    give(&mut w, u, Role::Read);
+    hold(&mut w, u);
+    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p".into())), "control: P read by the public");
+    remove(&mut w, p, Tid::PUBLIC);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), None, "control: P lost with the public");
+    set(&mut w, 0, p, "p2");
+    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())), "P read again, its write since");
+}
+
+// spec/sync-ids.md §3 (Taking a claim: the public's claim held without reading S, in the blocks
+// bound to its head alone), spec/sync-opens.md §4 (Admissible): node 0 makes X public and removes
+// the public, then grants node 1's account sync, which node 1 strongs: it keeps X unread and takes
+// nothing from the public's claim at the older step. Node 0 grants the public read again: node 1
+// takes the public's claim at X's head and reads X.
+#[test]
+fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_ids_3() {
+    let mut w = crate::harness::contacts();
+    let a = w.node(0).account.unwrap();
+    let x = make(&mut w, 0, a, "x");
+    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    remove(&mut w, x, Tid::PUBLIC);
+    give(&mut w, x, Role::Sync);
+    hold(&mut w, x);
+    w.run();
+    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Unread), "X kept unread");
+    assert_eq!(reads(&mut w, 1, &x), None, "X read by an older step's public claim");
+    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's claim at its head");
 }
