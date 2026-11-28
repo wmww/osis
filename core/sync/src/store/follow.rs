@@ -374,6 +374,7 @@ impl Follow {
             Some(u) => {
                 for b in u.moved(engine)? {
                     let naming = store.naming(&b)?;
+                    osis_base::costs::count("store: entries re-parked as held moved", naming.len() as u64);
                     if naming.is_empty() {
                         engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty())?;
                     }

@@ -104,17 +104,23 @@ fn commit(w: &mut World, named: &[&str]) -> u64 {
 // connection on a timer): time passing re-judges no held actor's duties (a role commit owed, a
 // lost access to drop) unless a grant's `until` or a role commit's `ts` falls due on what reaches
 // it: a small commit after an hour with nothing due judges as many at n as at 10n things.
+//
+// spec/sync.md §2 (Work in proportion to change): the store re-parks only the entries of the
+// commits and blobs a small commit moves (held, pending, noted, each way: `follow::Awaited`),
+// as many at n as at 10n held things.
 #[test]
 fn a_commit_judges_one_stranding_and_time_passing_no_duty_per_thing_spec_sync_status_1() {
     let at = |n| {
         let mut w = shared(n);
         let stranded = commit(&mut w, &["status: stranded"]);
+        let reparked = commit(&mut w, &["store: entries re-parked as held moved"]);
         w.jump(3_600_000);
-        (stranded, commit(&mut w, &["life: role duty owed", "life: lost access"]))
+        (stranded, commit(&mut w, &["life: role duty owed", "life: lost access"]), reparked)
     };
     let (small, large) = (at(N), at(10 * N));
     assert!(large.0 <= small.0, "strandings judged: {} at n, {} at 10n", small.0, large.0);
     assert!(large.1 <= small.1, "duties judged: {} at n, {} at 10n", small.1, large.1);
+    assert!(large.2 <= small.2, "entries re-parked: {} at n, {} at 10n", small.2, large.2);
 }
 
 /// By hand: every counter of an idle reconnect with a reader (R), with a node keeping every

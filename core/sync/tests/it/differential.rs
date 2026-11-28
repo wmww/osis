@@ -109,14 +109,17 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
 // account and grants it sync again. Node 1, holding the account's grants up to the removal and
 // reading no roster since, keeps a sync secret only where its epoch covers that removal, and the
 // first sync grant's claim gives an epoch that does not: it takes a claim's secret only where it
-// keeps it, so at quiet the lost-access trigger has nothing to drop (failed: it took every
-// claim's secret, holding at quiet what the trigger drops; at full size, dropped and given back
-// by each pull, a storm).
+// keeps it, so the lost-access trigger never drops a sync secret a claim gave, and has nothing
+// to drop at quiet (failed: it took every claim's secret and the trigger dropped it again, 5
+// times here; at full size, dropped and given back by each pull, a storm).
 #[test]
 fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_3() {
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Run, Step::RemoveHolder(0, 0, Holder::Node(1)), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Run];
+    osis_base::costs::take();
     let mut w = holds_on(0, 3, 4, &script, String::new(), false);
+    let dropped: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "lost access: sync secrets alone dropped").map(|(.., n)| n).sum();
+    assert_eq!(dropped, 0, "the lost-access trigger dropped sync secrets a claim gave");
     let t = w.history.things[0].0;
     assert!(!w.engine(1).lost_due(&t).unwrap(), "at quiet node 1 holds a secret the lost-access trigger drops");
 }
