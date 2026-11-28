@@ -1,2 +1,0 @@
-# sheave-v7-p12
-- The claim fix's test (an end-state assert: nothing due at quiet) passed with the fix undone: the trigger dropped each wrongly taken secret again before quiet. The worker's brief said "fails without each fix", but nothing ran `tools/mutate.py` before landing. Would have helped: workers run mutate.py on each fix before landing (one build), and a line in notes/testing.md that churn fixes (take then drop) are tested by counting the undo, not by the end state.
