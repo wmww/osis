@@ -13,3 +13,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=881276323559,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: node \d+ keeps thing \d+ unread at step .* its readers' head is \d+ deep
 osis-engine/rotation::tests_property::rotation_holds_large_spec_crypto_4 rate:OSIS_ROTATION_START=587438774441,OSIS_ROTATION_SEEDS=1 issues/rotation-property-not-held.md NotHeld
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=587438774350,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: node \d+'s sync set holds thing \d+ as Some\(Stub\), the model None
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=684376802703,OSIS_SYNC_SEEDS=1 issues/differential-full-size-classes.md panicked: must-hold bodies a caught-up reader lacks at quiet

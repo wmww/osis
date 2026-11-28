@@ -1,5 +1,5 @@
 # Sync differential: failure classes beyond the gate's seeds
-> Summary: the sync differential at full size: seed 45 keeps a thing unread behind its readers' head; at small size: a stub the node holds that the model does not, a sync holder reading a thing only through a read chain no reader logged, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head.
+> Summary: the sync differential at full size: seed 45 keeps a thing unread behind its readers' head; at small size: a stub the node holds that the model does not, a sync holder reading a thing only through a read chain no reader logged, a live secrets index unlike the store opened afresh, a node keeping a thing unread at a step behind its readers' head, a caught-up reader lacking a must-hold body.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -11,6 +11,7 @@ Seeds move whenever commit bytes or delivery order change: work from the scripts
 | A sync holder reads a thing through a read chain no reader logged ("node 1 reads thing 0 unlike the reference") | small size `OSIS_SYNC_START=527365123461` |
 | A node's live secrets index differs from its store opened afresh (`check_index`: `Table("secrets", ..)`) | small size: none fails now (`OSIS_SYNC_START=2592891347` passes) |
 | A node keeps a thing unread at a step behind its readers' head | 45 ("node 1 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep"); small size `OSIS_SYNC_START=881276323559` |
+| A caught-up reader lacks a must-hold body at quiet | small size `OSIS_SYNC_START=684376802703` |
 
 Shrink from the seed with the property's shrinker: a replayed script does not shrink.
 
@@ -19,3 +20,6 @@ Small size `OSIS_SYNC_START=881276323559` ("node 0 keeps thing 0 unread at step 
 
 ## A sync holder reads a thing through a read chain no reader logged (527365123461)
 Shrunk at small size (2 accounts, 3 nodes) to 13 steps, failing alike in seed 0's world: `[New(2), Run, Give(0, 0, Holder::Node(1), Syncs), Give(2, 0, Holder::Public, Reads), Run, New(2), RemoveHolder(0, 0, Holder::Public), New(2), Run, New(0), Give(0, 3, Holder::Node(1), Reads), Strong(1, None, 0), Give(0, 0, Holder::Thing(3), Reads)]`. Node 1's account holds sync on thing 0 and read on thing 3, then thing 3 is granted read on thing 0; node 1 holds thing 0 by a strong (kept unread) and thing 3 as a stub. The reference and held-model read thing 0 at node 1 through the chain; node 1 reads none, its roster lacking thing 3's grant (it reads no roster of thing 0). By notes/stubs.md (A chain no reader of the unit can see enters nothing) the node looks right: no reader of node 1's local part logged a sync-only cut naming thing 3, so nothing names the chain to it. Not settled: whether held-model's `entry::Know` counts the chain here (thing 3's stub, its keys held, opening it) and why; read that first, then the engine's claimants of thing 0's sync ID.
+
+## A caught-up reader lacks a must-hold body at quiet
+Small size `OSIS_SYNC_START=684376802703` ("must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(0, 2, ..)]"), failing on main (a gate's base replay). Not shrunk, not diagnosed.
