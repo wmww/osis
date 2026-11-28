@@ -790,7 +790,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
         (w, (t, s))
     });
     if removed {
-        let _ = crate::harness::play(&mut w, &[crate::harness::Step::Remove(0, 0, 1)], String::new());
+        let _ = crate::harness::play(&mut w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(1))], String::new());
         w.run();
     }
     let a2 = w.node(2).account.unwrap();

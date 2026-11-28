@@ -7,7 +7,7 @@ use osis_engine::local_peer::{LocalPeer, Package, Peer};
 use osis_engine::Mutation;
 use osis_base::{Ak, Clock, CommitId, Role, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_engine::Loweringscope;
+use osis_engine::LoweringScope;
 use osis_schema::core_types as ct;
 use osis_schema::Codec;
 use std::collections::{BTreeMap, BTreeSet};
@@ -156,7 +156,7 @@ fn sample(shape: Shape) -> usize {
         lp.advance(1_000);
     }
     let as_of = marks[shape.at.min(shape.writes)];
-    let scope = Loweringscope { roles: BTreeMap::from([(b, BTreeSet::from([g]))]), content: BTreeMap::from([(b, BTreeSet::from([g, item, item2, sub]))]) };
+    let scope = LoweringScope { roles: BTreeMap::from([(b, BTreeSet::from([g]))]), content: BTreeMap::from([(b, BTreeSet::from([g, item, item2, sub]))]) };
     let f = lp.peers[by].engine.frontier(&scope, as_of).unwrap();
     let rm = grant(&mut lp, by, g, b, None, Some(osis_perm::Frontier::new(f.commits)));
     if shape.tie {

@@ -1746,7 +1746,7 @@ fn frontier_lists_commit_ids_spec_perm_5_1() {
     let e = new_ids(&lp, 2, &before);
     spread(&mut lp);
     let nc = lp.peers[2].engine.tid();
-    let scope = osis_engine::Loweringscope { roles: [(nc, [t].into())].into(), content: [(nc, [t].into())].into() };
+    let scope = osis_engine::LoweringScope { roles: [(nc, [t].into())].into(), content: [(nc, [t].into())].into() };
     let now = lp.peers[0].engine.now();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     assert!(!e.is_empty() && e.iter().all(|c| f.commits.contains(c)), "by ID: {f:?}");
@@ -1787,7 +1787,7 @@ fn rotation_within_role_keep_listed_spec_perm_5_1() {
     lp.advance(1_000);
     let x = lp.peers[1].engine.tid();
     let things = BTreeSet::from([t]);
-    let scope = osis_engine::Loweringscope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
+    let scope = osis_engine::LoweringScope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
     let now = lp.peers[0].engine.now();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     assert!(f.commits.contains(&rotations[0]), "a rotation replaced inside ROLE_KEEP is listed");
@@ -2243,7 +2243,7 @@ fn frontier_lists_covered_deltas_of_every_purge_by_spec_perm_5_1() {
         lp.advance(osis_base::format::MAX_DRIFT_MS + 1_000);
         let x = lp.peers[1].engine.tid();
         let things = BTreeSet::from([t]);
-        let scope = osis_engine::Loweringscope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
+        let scope = osis_engine::LoweringScope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
         let now = lp.peers[0].engine.now();
         let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
         assert_eq!(f.commits.contains(&c), listed, "{by:?}");

@@ -24,7 +24,7 @@ fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     let a1 = w.node(1).account.unwrap();
     w.write(0, |e| e.grant(&t, &a1, &grant(Role::Admin))).unwrap();
     w.run();
-    let _script = crate::harness::play(&mut w, &[Partition(0, 1), Partition(1, 2), Partition(1, 3), Grant(0, 0, 2, Gives::Reads), Run, Remove(1, 0, 3), Run, Heal, Run, Write(0, 0), Run], String::new());
+    let _script = crate::harness::play(&mut w, &[Partition(0, 1), Partition(1, 2), Partition(1, 3), Grant(0, 0, 2, Gives::Reads), Run, Remove(1, 0, crate::harness::history::Holder::Node(3)), Run, Heal, Run, Write(0, 0), Run], String::new());
     check(&mut w);
 }
 
@@ -119,7 +119,7 @@ fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, value_ak, world_of};
     let mut w = world_of(0, 4, 4);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, 1), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, 1), Write(2, 0), Run], String::new());
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run], String::new());
     let t = w.history.things[0].0;
     w.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
     w.run();

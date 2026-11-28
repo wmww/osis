@@ -1,7 +1,7 @@
 # Removal
 > Summary: Why validity follows the lowerer's frontier (spec/permissions.md §5): Tess's decisions on the reference scenario, frontiers saving what they list in any order, one list of commit IDs for both layers and the own cover, own-path writes counting only through the frontier, re-grants validating the gap, per-delta validity, snapshots vouching, the walk per component, judging at the start of a `ts`, invalid bodies going, what stays lost, why frontiers list commit IDs and no compact encoding (ID batches the fallback), snapshots and history. Addenda: notes/addenda.md; model findings: notes/path-model-findings.md.
 
-Principle: **the remover's view decides, as if it were a central authority** (Tess: fine either way): a lowering's frontier, what its lowerer had received, decides which of the lowered node's writes stay valid; the author's own timestamp never decides.
+Principle: **the lowerer's view decides, as if it were a central authority** (Tess: fine either way): a lowering's frontier, what its lowerer had received, decides which of the lowered node's writes stay valid; the author's own timestamp never decides.
 
 ## The reference scenario
 Alice shares a doc with Bob (Mon). Bob goes offline (Tue), makes edit X (Wed). Alice removes Bob without having seen X (Thu). Bob makes edit Y (Fri), returns and syncs (Sun). Variant: Carol, offline with Bob, syncs with him.

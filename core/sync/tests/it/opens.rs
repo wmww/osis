@@ -1700,7 +1700,7 @@ fn served_after_a_change(mut w: crate::harness::World, t: osis_base::Tid, s: Syn
 
 /// Node 0 removes node 2's account from t.
 fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
-    let _ = crate::harness::play(w, &[crate::harness::Step::Remove(0, 0, 2)], String::new());
+    let _ = crate::harness::play(w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(2))], String::new());
     w.run();
 }
 

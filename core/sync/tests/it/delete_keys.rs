@@ -222,7 +222,7 @@ fn a_lowered_writers_old_keys_keep_its_writes_out_of_an_unread_store_spec_permis
         let blind = w.engine(2).blob_delete_basis(&b).unwrap().blind;
         let old = forged(&mut w, 2, &b, &keys, &[(2, &two)], &s, &b);
         let head = w.store(1).head_id(&s).unwrap();
-        let removal = if lower { Lower(0, 0, Holder::Node(2), Gives::Reads) } else { Remove(0, 0, 2) };
+        let removal = if lower { Lower(0, 0, Holder::Node(2), Gives::Reads) } else { Remove(0, 0, Holder::Node(2)) };
         let _ = play(&mut w, &[removal, Run], String::new());
         assert_ne!(w.store(1).head_id(&s).unwrap(), head, "{lower}: the head moved");
         if !lower {

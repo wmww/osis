@@ -525,9 +525,9 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there, and the
 # revocation lines Tess has not reworded stay (issues/deprecated-terms.md, Still in the repo)
 ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
-    "demote": r"(?i)demot(e|es|ed|er|ers|ing)(?![a-z])",
+    "demote": r"(?i)demot(e|ing)",
     "demotion": r"(?i)demotions?",
-    "revoke": r"(?i)revok(e|es|ed|er|ers|ing)(?![a-z])",
+    "revoke": r"(?i)revok(e|ing)",
     "revocation": r"(?i)revocations?",
 }.items()}
 DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
@@ -609,7 +609,7 @@ def dead_words():
         pats = [(w, p) for w, p, pre, ok in DEAD if not rel.startswith(ok) and (pre is None or pre.search(low))]
         for n, line in enumerate(text.split("\n") if pats else [], 1):
             for word, pat in pats:
-                if pat.search(line) and not any(k in line for k in ROLE_WORDS_PENDING.get(rel, ())):
+                if pat.search(line) and not (word in ROLE_WORDS and any(k in line for k in ROLE_WORDS_PENDING.get(rel, ()))):
                     yield f"{rel}:{n}: uses \"{word}\", a removed concept (issues/deprecated-terms.md, Gone)"
 
 

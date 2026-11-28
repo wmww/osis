@@ -9,7 +9,7 @@ use osis_base::Classified;
 use osis_base::{Role, Tid, Value, Time};
 use osis_engine::local_peer::LocalPeer;
 use osis_engine::{Event, Ingested, Mutation};
-use osis_engine::Loweringscope;
+use osis_engine::LoweringScope;
 use osis_schema::Codec;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -296,7 +296,7 @@ fn applied(r: Ingested) -> osis_base::CommitId {
 }
 
 /// Peer `i`'s frontier over `scope` as of now.
-fn frontier_now(lp: &mut LocalPeer, i: usize, scope: &Loweringscope) -> osis_schema::core_types::Frontier {
+fn frontier_now(lp: &mut LocalPeer, i: usize, scope: &LoweringScope) -> osis_schema::core_types::Frontier {
     let now = lp.peers[i].engine.now();
     lp.peers[i].engine.frontier(scope, now).unwrap()
 }
@@ -309,8 +309,8 @@ fn push_reader(lp: &mut LocalPeer, d: Tid, seed: u64) -> usize {
 }
 
 /// Bob's lowering scope on `d`.
-fn of(b: Tid, d: Tid) -> Loweringscope {
-    Loweringscope { roles: BTreeMap::from([(b, BTreeSet::from([d]))]), content: BTreeMap::from([(b, BTreeSet::from([d]))]) }
+fn of(b: Tid, d: Tid) -> LoweringScope {
+    LoweringScope { roles: BTreeMap::from([(b, BTreeSet::from([d]))]), content: BTreeMap::from([(b, BTreeSet::from([d]))]) }
 }
 
 // spec/permissions.md §5.1 (frontier; as commit ids, never counters), §5.2, Tess's decision

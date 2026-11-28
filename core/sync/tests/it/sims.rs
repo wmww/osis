@@ -110,7 +110,7 @@ fn a_peer_refusing_role_entries_plain() {
         4,
         |seed| {
             let lie = [Lie::RefuseRoles, Lie::Full, Lie::Forget, Lie::Withhold][(seed % 4) as usize];
-            [vec![Lies(2, lie)], writes(2), vec![Remove(0, 0, 1), Rotate(0, 0), Run, Grant(0, 0, 1, Gives::Writes)], writes(2)].concat()
+            [vec![Lies(2, lie)], writes(2), vec![Remove(0, 0, crate::harness::history::Holder::Node(1)), Rotate(0, 0), Run, Grant(0, 0, 1, Gives::Writes)], writes(2)].concat()
         },
         |_| {},
     );

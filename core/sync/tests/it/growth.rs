@@ -486,7 +486,7 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
         let steps = |w: &World| w.store(1).path(&s).unwrap().map_or(0, |p| p.steps.len());
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let (before, head) = (sent(w), steps(w));
-        let _ = play(w, &[Remove(0, 0, 3), Run], String::new());
+        let _ = play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run], String::new());
         assert_eq!(steps(w), head + 1, "the store's head moved");
         let after = sent(w);
         (after.0 - before.0, after.1 - before.1)
@@ -852,7 +852,7 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
         return redeem_round(w);
     }
     let give = if held { Grant(0, k, 1, Gives::Reads) } else { Give(0, k, Holder::Node(1), Gives::Reads) };
-    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Remove(0, k, 1), Run];
+    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Remove(0, k, Holder::Node(1)), Run];
     if held {
         steps.push(Unstrong(1, None, k));
     }

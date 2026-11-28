@@ -115,7 +115,7 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
 #[test]
 fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_3() {
     use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(0), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Run, Step::RemoveHolder(0, 0, Holder::Node(1)), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Run];
+    let script = [Step::New(0), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Run, Step::Remove(0, 0, Holder::Node(1)), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Run];
     osis_base::costs::take();
     let mut w = holds_on(0, 3, 4, &script, String::new(), false);
     let dropped: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "lost access: sync secrets alone dropped").map(|(.., n)| n).sum();

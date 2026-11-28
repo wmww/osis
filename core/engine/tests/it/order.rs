@@ -27,7 +27,7 @@ use osis_base::{Ak, CommitId, Role, Tid, Value, Time};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
 use osis_engine::local_peer::{LocalPeer, Package, Peer};
-use osis_engine::Loweringscope;
+use osis_engine::LoweringScope;
 use osis_schema::{History, Codec, PurgeBy};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -1066,7 +1066,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     None => Time(ms.first().map_or(T0.0, |x| x.0 - 1)),
                     Some(i) => ms.get(i).copied().unwrap_or_else(|| lp.peers[by].engine.now()),
                 };
-                let scope = Loweringscope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], below)]) };
+                let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], below)]) };
                 let f = lp.peers[by].engine.frontier(&scope, as_of);
                 no = why(&f);
                 if let Ok(f) = f {
@@ -1300,7 +1300,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             Step::BigLower { by, t, holder } => {
                 let t = th(t);
                 let now = lp.peers[by].engine.now();
-                let scope = Loweringscope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
+                let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
                 let f = lp.peers[by].engine.frontier(&scope, now);
                 no = why(&f);
                 if let Ok(mut f) = f {
@@ -1561,7 +1561,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             }
             Step::LinkedLower { by, t, holder } => {
                 let t = th(t);
-                let scope = Loweringscope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
+                let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
                 let as_of = lp.peers[by].engine.now();
                 let mut f = lp.peers[by].engine.frontier(&scope, as_of).unwrap();
                 // padded with IDs no commit has, just past the threshold: these go in the vectors
@@ -4351,7 +4351,7 @@ fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
     let w = take(&mut lp, 2);
     lp.advance(10);
     // peer 2 lowered as of before its write: w is invalid
-    let scope = Loweringscope { roles: BTreeMap::from([(ids[2], BTreeSet::from([g]))]), content: BTreeMap::from([(ids[2], BTreeSet::from([g]))]) };
+    let scope = LoweringScope { roles: BTreeMap::from([(ids[2], BTreeSet::from([g]))]), content: BTreeMap::from([(ids[2], BTreeSet::from([g]))]) };
     let before = Time(lp.peers[2].engine.header(&w).unwrap().ts.wall_ms().0 - 1);
     let f = lp.peers[0].engine.frontier(&scope, before).unwrap();
     let mut m = grant_write(&lp.peers[0].engine, g, ids[2], None);
@@ -4426,7 +4426,7 @@ fn purged_covered_write_stays_gone_when_its_cover_falls_spec_perm_5_2() {
     let purge = lp.peers[0].commit(m).unwrap().unwrap();
     lp.advance(10);
     // peer 2 lowered as of before its snapshot: it turns invalid
-    let scope = Loweringscope { roles: BTreeMap::from([(ids[2], BTreeSet::from([g]))]), content: BTreeMap::from([(ids[2], BTreeSet::from([g]))]) };
+    let scope = LoweringScope { roles: BTreeMap::from([(ids[2], BTreeSet::from([g]))]), content: BTreeMap::from([(ids[2], BTreeSet::from([g]))]) };
     let before = Time(lp.peers[2].engine.header(&snap).unwrap().ts.wall_ms().0 - 1);
     let f = lp.peers[0].engine.frontier(&scope, before).unwrap();
     let mut m = grant_write(&lp.peers[0].engine, g, ids[2], None);

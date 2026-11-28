@@ -114,6 +114,11 @@ PLANTS = [
     # (split, so this file names none)
     ("notes/testing.md", None, "\nThe Key-" "Actor came the Way " "In\nand left.\n"),
     ("core/base/src/format.rs", None, "\nstruct Edge" "Write;\n"),
+    # role words: a CamelCase compound; crdt keeps its cycle-break sense; a line Tess has not reworded
+    # is exempt for the role words alone
+    ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
+    ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
+    ("spec/requirements.md", None, "\n- Rev" "oking the author on one thing, by a min" "ter.\n"),
 ]
 
 EXPECT = [  # regexes the output must hold
@@ -172,6 +177,8 @@ EXPECT = [  # regexes the output must hold
     r'notes/testing\.md:\d+: uses "key ' 'actor"',
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
+    r'core/base/src/format\.rs:\d+: uses "rev' 'oke"',
+    r'spec/requirements\.md:\d+: uses "min' 'ter"',
 ]
 ABSENT = [  # near misses: what the plants show must not be reported
     r"libs/chat/src/lib\.rs: calls a dispute query",
@@ -184,6 +191,8 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"faults\.rs:\d+: (world|history)\(",
     r"planted.fresh",
     r"registry item 1 after 5",
+    r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
+    r'spec/requirements\.md:\d+: uses "rev' 'oke"',
 ]
 
 
