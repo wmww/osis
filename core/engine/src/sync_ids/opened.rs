@@ -151,8 +151,7 @@ impl Core {
         if self.epochs(t).or_else(|| self.ix.secrets.get(t).map(|x| std::sync::Arc::new(x.clone()))).is_some_and(|e| own(&e)) {
             return true;
         }
-        let Some(up) = self.created(t).and_then(osis_base::CreationRecord::mint_admin) else { return false };
-        self.epochs(&up).is_some_and(|o| own(&ActorEpochs::derived(&o, t)))
+        self.base_derived(t).is_some_and(|d| own(&d))
     }
 }
 

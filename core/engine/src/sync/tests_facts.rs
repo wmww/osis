@@ -246,6 +246,27 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     assert_eq!(e.blob_loses(&s, &copy, &shared, (true, true)).unwrap(), None, "the copy stays");
 }
 
+// spec/sync-compaction.md §1 (Duplicates: a blob of no section, a header alone, is of either
+// kind): two header-only blobs of a commit are duplicates whatever their copy flags, the higher ID
+// going, whether the body is a copy or not; blobs with sections of different kinds are not, but
+// for a shared blob beside a copy where the body is a copy.
+#[test]
+fn a_header_alone_is_a_duplicate_of_either_kind_spec_sync_compaction_1() {
+    use super::{Dup, SealedSet};
+    let (none, some): (PartSet, PartSet) = (PartSet::new(), [0].into());
+    let sealed = SealedSet::new();
+    let (lo, hi) = (BlobId([1; 32]), BlobId([2; 32]));
+    let d = |id, parts, copy| Dup { id, parts, sealed: &sealed, copy };
+    for body_copy in [false, true] {
+        assert!(d(&hi, &none, true).duplicate_of(&d(&lo, &none, false), body_copy), "a header copy beside a lower shared header");
+        assert!(d(&hi, &none, false).duplicate_of(&d(&lo, &none, true), body_copy), "a shared header beside a lower header copy");
+        assert!(!d(&lo, &none, true).duplicate_of(&d(&hi, &none, false), body_copy), "the lowest stays");
+        assert!(!d(&hi, &some, true).duplicate_of(&d(&lo, &some, false), body_copy), "a copy with sections never goes beside a shared blob");
+    }
+    assert!(!d(&lo, &some, false).duplicate_of(&d(&hi, &some, true), false), "the body shared: kinds apart");
+    assert!(d(&lo, &some, false).duplicate_of(&d(&hi, &some, true), true), "the body a copy: the shared blob goes whatever its ID");
+}
+
 // spec/sync-judgement.md §2 (Per blob: a strip), spec/sync-compaction.md §1 (Carriers): a blob
 // stripping here is deleted at a peer only once each part of it held here (`live`) has another
 // carrier there, and each part it strips as covered has a snapshot reaching it there (`covers`).

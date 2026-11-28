@@ -1018,8 +1018,7 @@ impl Engine {
         if e.role(r).is_established(ep) {
             return true;
         }
-        let Some(up) = self.core.created(g).and_then(osis_base::CreationRecord::mint_admin) else { return false };
-        self.epochs(&up).is_some_and(|o| ActorEpochs::derived(&o, g).role(r).is_established(ep))
+        self.core.base_derived(g).is_some_and(|d| d.role(r).is_established(ep))
     }
 }
 
