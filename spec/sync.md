@@ -25,7 +25,7 @@ A node holds S of thing T, at each moment, by the secrets it holds of T:
 - One predicate decides read and kept unread: read exactly while a read secret of T is held (its role entries alone where T is held as a stub). A change of holding never empties the store (spec/sync-judgement.md §6 Read and unread move).
 
 **Kept sync IDs.** Principle: a node keeping T unread trusts only what it holds: only a step on the node's own path bearing the sync key of a held secret keeps S's entries. Nothing the granter, a roster or a chain says is needed or used.
-- **Kept for T**: the sync ID by which it follows T (spec/sync-set.md §2 Sync set: a stub's, a followed signal's or a locator's, spec/sync-ids.md §4 Owner), and, from its own reading, the one it judged T's when it stopped reading T while holding a sync secret of it (spec/sync-judgement.md §6 Read and unread move).
+- **Kept for T**: the sync ID by which it follows T (spec/sync-set.md §2 Sync set: a stub's or a locator's, spec/sync-ids.md §4 Owner), and, from its own reading, the one it judged T's when it stopped reading T while holding a sync secret of it (spec/sync-judgement.md §6 Read and unread move).
 - **Held sync secrets** of T: those its claims gave it (spec/sync-ids.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), and those it held of T when it stopped reading it. A secret no step of S's path bears keeps nothing and proves nothing there.
 - It syncs only the sync IDs it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 

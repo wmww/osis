@@ -116,7 +116,7 @@ impl Engine {
                 return Ok(ThingSync::Unread(ids));
             }
         }
-        // a link or signals followed, where no secret held syncs it: each sync ID followed read
+        // a link followed, where no secret held syncs it: each sync ID followed read
         // while followed, whatever is held of K yet, while it is K's (`followable`, and no other
         // thing's by the owner rule; from the link text until K's own `sync.0` records it)
         if let Some((ids, _)) = self.core.followed_links.get(t)
@@ -214,7 +214,7 @@ impl Engine {
     /// Admissible, tests): its own things (its node thing, the things it holds a grant on, its
     /// link keys), each holder of a thing's independent it holds a read secret of (by the role
     /// entries held), each thing naming `s` to it (a sync-only cut's unit's thing and the chain
-    /// holders it names, a holder whose claim gave it a sync secret, a followed signal's holder, a
+    /// holders it names, a holder whose claim gave it a sync secret, a
     /// followed link's key), and the public where it redeems a locator or the public holds a role there (at any
     /// step), or where it holds `s` without reading it (at its head).
     pub(crate) fn claimants(&mut self, s: &SyncId, things: &[Tid]) -> super::Claimants {
@@ -232,7 +232,6 @@ impl Engine {
                     false => drop(holders.insert(m)),
                 }
             }
-            holders.extend(self.core.followed_links.signal_holders(t, s));
             // a held stub's carrying unit's thing, and the chain holders it names: the thing a
             // sync-only cut naming `s` came under, and its holders
             for c in self.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter_map(|b| self.core.ix.sync_cuts.get(b)).filter(|c| c.cut.sync_id == *s) {

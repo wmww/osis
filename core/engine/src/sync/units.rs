@@ -972,13 +972,14 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
 /// secrets derive from), unless an owner is X: a weak's, or a strong's to a dependent of an X
 /// the unit's keys do not open, where the unit's keys open X or it holds sync or above there (the
 /// public's sync by its grant counting as every party's; any
-/// other strong brings X whole or enters it, never a stub), or where the weak is the fire of a
-/// grant signal on `x` the node follows (First entry: X named by its sync ID, record or none); and
-/// the stub of each holder on the chains by which an owner holds its role on X: of read grants
+/// other strong brings X whole or enters it, never a stub), or where the weak is a held grant
+/// signal's fire on `x` (First entry: X named by the signal's sync ID, record or none); and the
+/// stub of each holder on the chains by which an owner holds its role on X: of read grants
 /// where its keys open X, else of sync or above, with the holders its sync-only cuts of X name.
 fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, out: &mut BTreeSet<Vx>) {
-    // a held signal followed names its thing as independent (by its sync ID), record or none
-    let fired = !strong && core.followed_links.fired_on(&y, &x);
+    // a held grant signal's fire on `x`: its values name `y` independent by its sync ID, record
+    // or none, and its weak brings `y`'s stub (spec/sync-inbox.md §5)
+    let fired = !strong && core.fire_names(&y, &x);
     // a sync-only cut of `y` under the unit's thing names `y` as independent (by its sync ID),
     // record or none (spec/permissions.md §4 Stub)
     let cut = owners(core, c, &[y]).iter().any(|o| cut_counts(core, c, o, &y));

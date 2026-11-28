@@ -12,21 +12,18 @@ use osis_base::format::INBOX_LIFETIME_MS;
 use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
+use crate::sync_ids::unread::CutFrom;
 
 /// Grant signals.
 pub const GRANT_FIRE: &str = ct::INBOX_SIGNALS[0];
 /// Stranded notices.
 pub const STRANDED_FIRE: &str = ct::INBOX_SIGNALS[1];
 
-/// `sg/` + fire commit: a held grant signal (`Engine::take_fire`): the thing it names, that
-/// thing's sync ID and the holder it tells.
-const SIGNALS: &[u8] = b"sg/";
-
 impl Engine {
     /// Takes what each due fire carries (`Indexes::fires_due`, `take_fire`) and what each card
     /// due a look does (`take_cards`): whether any was due.
     pub fn take_carried(&mut self) -> Result<bool> {
-        let cards = self.take_cards()? | self.judge_signals()?;
+        let cards = self.take_cards()? | self.judge_fire_cuts()?;
         let due: Vec<CommitId> = self.core.ix.fires_due.iter().copied().collect();
         if due.is_empty() {
             return Ok(cards);
@@ -56,19 +53,20 @@ impl Engine {
     }
 
     /// Takes what fire `fire` carries while it is held valid here (spec/sync-inbox.md §5): a
-    /// stranded notice's report; a grant signal's values, kept while the fire is held and
-    /// followed while this node also reads its holder (`judge_signals`).
+    /// stranded notice's report; a grant signal's values, kept beside the sync-only cuts as one of
+    /// the thing it names under the thing its fire is on, naming its holder (`CutFrom::Fire`,
+    /// `judge_fire_cuts`: kept while the fire is held valid). They give no role (`cut_holders`
+    /// skips them): the fire's weak in held history brings the named thing's stub
+    /// (`units::stubs_by`), followed under their sync ID and opened by the holder's claim keys.
     pub(crate) fn take_fire(&mut self, fire: &CommitId) -> Result<()> {
         let id = *fire;
         if self.read(|tx| Ok(held_valid(tx.core, &id, GRANT_FIRE)))?
             && let Some(v) = self.read(|tx| fire_value(tx, &id, GRANT_FIRE))?
-            && let Some((sig, _)) = signal_of(&v)
+            && let Some((cut, _)) = signal_of(&v)
+            && let Some(on) = fire_on(&self.core, &id)
+            && let Some(c) = crate::sync_ids::unread::parse(on, &cut.encode())
         {
-            self.load_signals()?;
-            let row = [sig.thing.as_bytes().as_slice(), &sig.sync_id.0, sig.holder.as_bytes()].concat();
-            self.run(|tx| tx.txn.put_local(&[SIGNALS, &id.0].concat(), &row, Shred::No).map_err(Into::into))?;
-            self.core.followed_links.held_signals.get_or_insert_default().insert(id, sig);
-            self.judge_signals()?;
+            self.run(|tx| crate::sync_ids::unread::note(tx, CutFrom::Fire(id), c))?;
         }
         // a stranded notice that applied after it was opened (one ahead of the clock): acted on
         // as one taken at its opening is
@@ -99,82 +97,27 @@ impl Engine {
         self.run(|tx| save(tx, OwedFire { thing: inbox, ak, what: Fire::Value(v), to, commit: None, pages: Default::default() }))
     }
 
-    /// The held grant signals, read from their rows once per engine (a restart reads them anew).
-    fn load_signals(&mut self) -> Result<()> {
-        if self.core.followed_links.held_signals.is_none() {
-            let rows = self.read(load_signals)?;
-            self.core.followed_links.held_signals = Some(rows.into_iter().collect());
-        }
-        Ok(())
-    }
-
-    /// Judges each held grant signal (spec/sync-inbox.md §5 Grant signal): its row goes once it
-    /// is held valid here no more (the inbox's setting keeps it no longer); it is followed while
-    /// held and this node reads its holder (its role there, as it holds the holder's grants), and
-    /// let go when either ends. Whether any moved.
-    ///
-    /// Invariant: a node follows a signal only where it reads the signal's holder, so a node
-    /// reading the inbox but not the holder follows nothing for it; and every held signal naming a thing is followed under its own
-    /// sync ID beside the others (`FollowedLinks`), so which signals are followed turns on what
-    /// is held, never on arrival or commit ID order. Who writes each input: the signal's values
-    /// are its sender's (anyone holding the holder's card); its validity and keeping are the
-    /// inbox's admins' setting; this node's role on the holder, the holder's admins' grants. Rows
-    /// and memory agree on every path: a fire taken now, rows read after a restart, a read gained
-    /// or lost.
-    fn judge_signals(&mut self) -> Result<bool> {
-        self.load_signals()?;
-        let held = self.core.followed_links.held_signals.clone().unwrap_or_default();
-        let mut gone = Vec::new();
-        let mut moved = false;
-        for (c, sig) in &held {
-            let valid = held_valid(&self.core, c, GRANT_FIRE);
-            if !valid {
-                gone.push(*c);
-            }
-            // the inbox its fire is on, whose held history holds the fire's weak (`units::stubs_by`)
-            let inbox = self.core.ix.commits.get(c).and_then(|m| m.view.aspects.iter().find(|a| a.ak.as_str() == GRANT_FIRE).map(|a| a.tid));
-            // followed only where that history holds it: else no stub, and nothing to follow
-            let follow = inbox.filter(|i| valid && crate::engine::refs::kept::holds_history(&self.core, i) && crate::rotation::role_here(&self.core, &sig.holder) >= Some(Role::Read));
-            let fl = &mut self.core.followed_links;
-            match (follow, fl.follows_signal(&sig.thing, &sig.sync_id, c)) {
-                (Some(inbox), false) => fl.follow_signal(sig.thing, sig.sync_id, *c, inbox),
-                (None, true) => {
-                    fl.unfollow_signal(&sig.thing, &sig.sync_id, c);
-                    self.core.lost_due.insert(sig.thing);
-                }
-                _ => continue,
-            }
-            moved = true;
-        }
-        if gone.is_empty() && !moved {
+    /// Each grant signal's cut goes once its fire is held valid here no more (the setting of the
+    /// thing it is on keeps it no longer, or it went invalid). Whether any went.
+    fn judge_fire_cuts(&mut self) -> Result<bool> {
+        let gone: Vec<CutFrom> = self.core.ix.sync_cuts.keys().filter(|k| matches!(k, CutFrom::Fire(c) if !held_valid(&self.core, c, GRANT_FIRE))).copied().collect();
+        if gone.is_empty() {
             return Ok(false);
         }
-        // the rows gone, and the node closure settled on what is followed: a followed signal's
-        // fire gives its thing's stub (`units::stubs_by`)
-        self.run(|tx| {
-            for c in &gone {
-                tx.txn.remove_local(&[SIGNALS, &c.0].concat(), Shred::No)?;
-            }
-            Ok(())
-        })?;
-        if let Some(h) = self.core.followed_links.held_signals.as_mut() {
-            for c in &gone {
-                h.remove(c);
-            }
-        }
+        self.run(|tx| gone.iter().try_for_each(|k| crate::sync_ids::unread::drop_cut(tx, k)))?;
         Ok(true)
     }
 
-    /// The peers the followed grant signals name, as dial hints (spec/sync-inbox.md §5 Grant
+    /// The peers the held grant signals name, as dial hints (spec/sync-inbox.md §5 Grant
     /// signal), of those whose thing the app accepted: a held strong reaches it. Read so a memo
-    /// over them moves as signals are followed or let go and as such strongs come or go.
+    /// over them moves as fires' cuts come or go and as such strongs come or go.
     ///
     /// Invariant: a signal's values are its sender's (anyone holding the holder's card), so its
     /// peers are dialed only once this node's own references chose its thing; a held signal
     /// alone makes the node dial nothing.
     pub fn signal_hints(&mut self) -> Result<Vec<osis_blob::DialHint>> {
-        let closure = &self.core.ix.closure;
-        let cs: Vec<CommitId> = self.core.followed_links.signals_read().iter().filter(|(x, _)| closure.targeted(x)).flat_map(|(_, m)| m.values().flatten().copied()).collect();
+        let (closure, cuts) = (&self.core.ix.closure, &self.core.ix.sync_cuts);
+        let cs: Vec<CommitId> = cuts.keys_held().filter_map(|k| if let CutFrom::Fire(c) = k { Some(*c) } else { None }).filter(|c| cuts.get(&CutFrom::Fire(*c)).is_some_and(|x| closure.targeted(&x.cut.thing))).collect();
         let mut out = Vec::new();
         for c in cs {
             if let Some(v) = self.read(|tx| fire_value(tx, &c, GRANT_FIRE))?
@@ -207,30 +150,22 @@ pub(crate) fn carries(ak: &str) -> bool {
 }
 
 /// What grant signal value `v` names (`Engine::signal_grant`): the thing, its sync ID and the
-/// holder told; and the peers to dial.
-fn signal_of(v: &Value) -> Option<(crate::sync_ids::actors::Signal, Vec<osis_blob::DialHint>)> {
+/// holder told, as a sync-only cut; and the peers to dial.
+fn signal_of(v: &Value) -> Option<(osis_commit::SyncOnlyCut, Vec<osis_blob::DialHint>)> {
     let Value::Map(m) = v else { return None };
     let (Some(Value::Weak(x)), Some(Value::Bytes(s)), Some(Value::Bytes(h))) = (m.get(&Value::Int(0)), m.get(&Value::Int(1)), m.get(&Value::Int(3))) else { return None };
     let peers = match m.get(&Value::Int(2)) {
         Some(Value::List(l)) => l.iter().filter_map(|d| <ct::Dial as osis_schema::Codec>::from_value(d).ok()).filter_map(|d| Some(osis_blob::DialHint { dialable: d.key.as_slice().try_into().ok()?, urls: d.urls })).collect(),
         _ => Vec::new(),
     };
-    let sig = crate::sync_ids::actors::Signal { thing: *x, sync_id: osis_base::SyncId(s.as_slice().try_into().ok()?), holder: Tid::from_bytes(h.as_slice().try_into().ok()?) };
-    Some((sig, peers))
+    let holder = Tid::from_bytes(h.as_slice().try_into().ok()?);
+    let cut = osis_commit::SyncOnlyCut { thing: *x, sync_id: osis_base::SyncId(s.as_slice().try_into().ok()?), holders: (holder != *x).then_some(holder).into_iter().collect() };
+    Some((cut, peers))
 }
 
-/// The held grant signals (`SIGNALS` rows), read at this engine's first take.
-fn load_signals(tx: &mut Tx<'_>) -> Result<Vec<(CommitId, crate::sync_ids::actors::Signal)>> {
-    use osis_base::format::TID_LEN;
-    let bad = || Error::Corrupt("grant signal row");
-    let rows = tx.scan_rows(SIGNALS, |k, v| {
-        let c = CommitId(k.try_into().map_err(|_| bad())?);
-        let (x, rest) = v.split_at_checked(TID_LEN).ok_or_else(bad)?;
-        let (s, h) = rest.split_at_checked(16).ok_or_else(bad)?;
-        let sig = crate::sync_ids::actors::Signal { thing: Tid::from_bytes(x.try_into().map_err(|_| bad())?), sync_id: osis_base::SyncId(s.try_into().map_err(|_| bad())?), holder: Tid::from_bytes(h.try_into().map_err(|_| bad())?) };
-        Ok((c, sig))
-    })?;
-    Ok(rows)
+/// The thing fire commit `c`'s grant signal is on.
+fn fire_on(core: &crate::engine::Core, c: &CommitId) -> Option<Tid> {
+    core.ix.commits.get(c).and_then(|m| m.view.aspects.iter().find(|a| a.ak.as_str() == GRANT_FIRE).map(|a| a.tid))
 }
 
 /// A sealed fire's ID: BLAKE3 of `[thing, ak, value]`, so the same fire is owed once.

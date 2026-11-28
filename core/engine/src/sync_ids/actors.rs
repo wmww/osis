@@ -5,7 +5,7 @@
 use osis_base::memo::{Memo, Stamped};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
-use osis_base::{ChainStep, CommitId, SyncId, Role, Tid};
+use osis_base::{ChainStep, SyncId, Role, Tid};
 use crate::sync::{OwnedSyncId, Path};
 use osis_crypto::{RoleKey, role_key};
 use osis_blob::{Step, StepId};
@@ -268,21 +268,15 @@ pub(crate) fn owner_sync_id(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<OwnedSync
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
-/// `follow_locator`) or by held grant signals (`Engine::take_fire`): per thing, the sync IDs it is
-/// followed under and a share link's key L, read per key three ways (by thing; by L, an author
+/// `follow_locator`): per thing, the sync ID it is followed under and a share link's key L, read per key three ways (by thing; by L, an author
 /// this node writes as; by sync ID), so a reader asking about one thing, actor or sync ID moves
 /// only when that one does. Each key L is kept exactly while some followed link names it, so it
 /// goes with the last link naming it (`Engine::settle_link_key`). In memory only
-/// (`Core::followed_links`); the held signals' rows are the engine's (`flows::inbox`).
-///
-/// Invariant (spec/sync-inbox.md §5 Grant signal): a thing is followed under every sync ID that
-/// a link being redeemed for it or a followed signal naming it names, none displacing another,
-/// so what is followed depends on which values are held, never on the order they came in. Who
-/// writes them: a link text is its sharer's; a signal is anyone's holding its holder's card. A
-/// sync ID none of them gives is judged by the owner rule (`held_sync_ids`).
+/// (`Core::followed_links`). Who writes them: a link text is its sharer's. A sync ID none gives
+/// is judged by the owner rule (`held_sync_ids`).
 #[derive(Clone, Default)]
 pub(crate) struct FollowedLinks {
-    /// Per thing followed, its sync IDs and its link's key (none: a locator or signals alone).
+    /// Per thing followed, its sync IDs and its link's key (none: a locator).
     by_k: Stamped<Tid, (BTreeSet<SyncId>, Option<Tid>)>,
     /// Per link key L, the links K it is the key of.
     by_actor: Stamped<Tid, BTreeSet<Tid>>,
@@ -293,31 +287,10 @@ pub(crate) struct FollowedLinks {
     /// The links being redeemed (`insert`): per K (a locator: its target), its sync ID from the
     /// link text and its key (a locator: none).
     links: BTreeMap<Tid, (SyncId, Option<Arc<Identity>>)>,
-    /// Per thing a followed grant signal names, per sync ID such signals name, the signals.
-    signals: BTreeMap<Tid, BTreeMap<SyncId, BTreeSet<CommitId>>>,
-    /// Each followed signal's inbox: the thing its fire is on.
-    inboxes: BTreeMap<CommitId, Tid>,
-    /// Per thing a followed signal names, the inboxes holding such signals, read per thing.
-    fired_on: Stamped<Tid, BTreeSet<Tid>>,
-    /// A count written at each change of `signals`: what a reader of them all reads
-    /// (`signals_read`), so it moves as any signal is followed or let go.
-    signals_moved: Stamped<(), u64>,
-    /// The held grant signals (`flows::inbox` rows), followed or not: read from their rows at the
-    /// engine's first take (`Engine::take_carried`), `None` until then.
-    pub(crate) held_signals: Option<BTreeMap<CommitId, Signal>>,
-}
-
-/// A held grant signal's values (spec/data-model.md §9 `grant@~0`): the thing it names, that
-/// thing's sync ID as it names it, and the holder told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Signal {
-    pub thing: Tid,
-    pub sync_id: SyncId,
-    pub holder: Tid,
 }
 
 impl FollowedLinks {
-    /// Thing `k`'s sync IDs and link key (none: a locator or signals alone), read per K.
+    /// Thing `k`'s sync IDs and link key (none: a locator), read per K.
     pub(crate) fn get(&self, k: &Tid) -> Option<(BTreeSet<SyncId>, Option<Tid>)> {
         self.by_k.get(k).cloned()
     }
@@ -359,43 +332,10 @@ impl FollowedLinks {
     }
 
     /// Lets link `k` go: returns its key, if it was followed with one (gone here with the last
-    /// link naming it). A thing a followed signal names stays followed under the signals' IDs.
+    /// link naming it).
     pub(crate) fn remove(&mut self, k: &Tid) -> Option<Tid> {
         self.links.remove(k);
         self.refresh(*k)
-    }
-
-    /// Follows thing `x` under sync ID `s` for held grant signal `c`, fired on `inbox`.
-    pub(crate) fn follow_signal(&mut self, x: Tid, s: SyncId, c: CommitId, inbox: Tid) {
-        self.signals.entry(x).or_default().entry(s).or_default().insert(c);
-        self.inboxes.insert(c, inbox);
-        self.bump();
-        self.refresh(x);
-    }
-
-    /// Grant signal `c` naming `x` under `s` is followed no more: `s` goes unless another
-    /// followed signal or a link names it for `x`.
-    pub(crate) fn unfollow_signal(&mut self, x: &Tid, s: &SyncId, c: &CommitId) {
-        let Some(m) = self.signals.get_mut(x) else { return };
-        if let Some(cs) = m.get_mut(s) {
-            cs.remove(c);
-            if cs.is_empty() {
-                m.remove(s);
-            }
-        }
-        if m.is_empty() {
-            self.signals.remove(x);
-        }
-        self.inboxes.remove(c);
-        self.bump();
-        self.refresh(*x);
-    }
-
-    /// The holders of the followed signals naming `x` under `s` (spec/sync-opens.md §4: each
-    /// thing naming S to this node).
-    pub(crate) fn signal_holders(&self, x: &Tid, s: &SyncId) -> Vec<Tid> {
-        let held = self.held_signals.as_ref();
-        self.signals.get(x).and_then(|m| m.get(s)).into_iter().flatten().filter_map(|c| held?.get(c).map(|g| g.holder)).collect()
     }
 
     /// The link being redeemed for `k` under `s`: its key (none: a locator); `None` when none is.
@@ -403,40 +343,11 @@ impl FollowedLinks {
         self.links.get(k).filter(|(x, _)| x == s).map(|(_, l)| l.as_ref())
     }
 
-    /// Whether signal `c` naming `x` under `s` is followed.
-    pub(crate) fn follows_signal(&self, x: &Tid, s: &SyncId, c: &CommitId) -> bool {
-        self.signals.get(x).and_then(|m| m.get(s)).is_some_and(|cs| cs.contains(c))
-    }
-
-    /// `signals`, read as a whole: a memo over it moves at any change.
-    pub(crate) fn signals_read(&self) -> &BTreeMap<Tid, BTreeMap<SyncId, BTreeSet<CommitId>>> {
-        let _ = self.signals_moved.get(&());
-        &self.signals
-    }
-
-    fn bump(&mut self) {
-        let n = self.signals_moved.get(&()).copied().unwrap_or(0);
-        self.signals_moved.insert((), n.wrapping_add(1));
-    }
-
-    /// Whether a followed grant signal naming `x` is fired on `inbox` (read per thing).
-    pub(crate) fn fired_on(&self, x: &Tid, inbox: &Tid) -> bool {
-        self.fired_on.get(x).is_some_and(|is| is.contains(inbox))
-    }
-
-    /// Sets `k`'s entry from its link and signals: the same again moves nothing. Returns the key
-    /// `k` was followed under before, if it moved.
+    /// Sets `k`'s entry from its link: the same again moves nothing. Returns the key `k` was
+    /// followed under before, if it moved.
     fn refresh(&mut self, k: Tid) -> Option<Tid> {
-        let on: BTreeSet<Tid> = self.signals.get(&k).into_iter().flat_map(|m| m.values().flatten()).filter_map(|c| self.inboxes.get(c)).copied().collect();
-        if self.fired_on.get(&k).map_or(!on.is_empty(), |was| *was != on) {
-            match on.is_empty() {
-                true => drop(self.fired_on.remove(&k)),
-                false => drop(self.fired_on.insert(k, on)),
-            }
-        }
         let link = self.links.get(&k).cloned();
-        let mut ids: BTreeSet<SyncId> = self.signals.get(&k).map(|m| m.keys().copied().collect()).unwrap_or_default();
-        ids.extend(link.as_ref().map(|(s, _)| *s));
+        let ids: BTreeSet<SyncId> = link.as_ref().map(|(s, _)| *s).into_iter().collect();
         let l = link.and_then(|(_, l)| l);
         let lt = l.as_ref().map(|l| l.tid());
         match self.by_k.get(&k) {
@@ -492,18 +403,17 @@ impl FollowedLinks {
 /// `FollowedLinks`), each a hint with no recorded path while followed values are all this node
 /// has of it (spec/sync-set.md §2), where `k` may be followed here (`followable`).
 ///
-/// The sync IDs `k` is followed by here: those of a link, locator or held grant signals
-/// (`FollowedLinks`), where `k` may be followed here (`followable`), and those the sync-only
+/// The sync IDs `k` is followed by here: those of a link or locator (`FollowedLinks`), where `k` may be followed here (`followable`), and those the sync-only
 /// cuts taken here give it (spec/sync.md §3 Kept for T), each a hint with its recorded path
 /// (spec/sync-set.md §2).
 ///
 /// Invariant: a followed sync ID counts for `k` unless another thing owns it here by the owner
 /// rule (`held_sync_ids`, not as a hint), and nothing else displaces it: a link text, signal or
 /// cut naming a sync ID another thing proves its own changes nothing of that thing (it moves no
-/// kept-unread store to read), and a forged `sync.0`, signal or cut naming `k`'s sync ID for
+/// kept-unread store to read), and a forged `sync.0` or cut (a grant signal's among them) naming `k`'s sync ID for
 /// another thing takes nothing from `k`. Who writes each input: the followed values are a link's
-/// sharer's or a signal's sender's (anyone holding the holder's card); a cut is anyone's who may
-/// log under a sync ID of a holder; another thing's `keys.0` is its admins'; the keys judged are
+/// sharer's; a cut is anyone's who may log under a sync ID of a holder, or a grant signal's
+/// sender's (anyone holding the holder's card); another thing's `keys.0` is its admins'; the keys judged are
 /// this node's.
 fn followed(tx: &mut Tx<'_>, k: &Tid) -> Result<Vec<OwnedSyncId>> {
     let mut ids = tx.core.cut_sync_ids(k);
@@ -594,29 +504,5 @@ mod tests {
         assert_eq!(path(&entry(&[&s0, &a, &forged], false)), want, "a forged child");
         assert_eq!(path(&entry(&[&s0, &a, &o0, &o1, &o2], false)), want, "another sync ID's path");
         assert_eq!(path(&entry(&[&s0, &a], true)), want, "a record that is no step");
-    }
-
-    // spec/sync-inbox.md §5 (Grant signal), spec/sync-hostile.md (a forged signal names a sync ID
-    // that gives nothing): two held grant signals name X, one by X's own sync ID, the other by
-    // another (a forger's: anyone holding the holder's card may fire one). X is followed under
-    // both, whichever comes first, and under its own still once the forged one goes. Fails with
-    // the newest signal's sync ID displacing the other.
-    #[test]
-    fn a_signals_sync_id_is_never_displaced_by_another_spec_sync_inbox_5() {
-        let x = Tid::from_bytes([1; 15]);
-        let (own, forged) = (SyncId([2; 16]), SyncId([3; 16]));
-        let (c_own, c_forged) = (CommitId([4; 32]), CommitId([5; 32]));
-        for forged_last in [false, true] {
-            let mut f = FollowedLinks::default();
-            let order = if forged_last { [(own, c_own), (forged, c_forged)] } else { [(forged, c_forged), (own, c_own)] };
-            for (s, c) in order {
-                f.follow_signal(x, s, c, Tid::from_bytes([6; 15]));
-            }
-            assert_eq!(f.get(&x).map(|(ids, _)| ids), Some([own, forged].into()), "forged last {forged_last}: X followed under both");
-            assert!(f.naming(&own).contains(&x) && f.naming(&forged).contains(&x));
-            f.unfollow_signal(&x, &forged, &c_forged);
-            assert_eq!(f.get(&x).map(|(ids, _)| ids), Some([own].into()), "forged last {forged_last}: its own stays");
-            assert!(f.naming(&forged).is_empty());
-        }
     }
 }

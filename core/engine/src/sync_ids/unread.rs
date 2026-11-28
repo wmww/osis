@@ -2,16 +2,18 @@
 //! sync secrets and the sync ID it keeps for it, and nothing else (no roster, chain, `keys.0` or
 //! commit). The sync ID a stub's sync-only cut gives (spec/wire.md §4 `SyncOnlyCut`,
 //! spec/permissions.md §4 Stub) is one the thing is followed by; a cut is read for that sync ID
-//! alone, nothing of it applies.
+//! alone, nothing of it applies. A held grant signal's values are kept as a cut of the thing it
+//! names under the thing its fire is on, for its sync ID and holder alone: they count as no
+//! cut's role (spec/sync-inbox.md §5 Grant signal).
 //!
 //! Invariant (security; spec/sync.md §3 "only a step on the node's own path bearing the sync key
 //! of a held secret keeps S's entries"): a sync-only cut is anyone's word who may log under a
-//! sync ID (a writer, or a depositor); it names a sync ID to follow and gives no secret, step or
+//! sync ID (a writer, or a depositor), or a grant signal's sender; it names a sync ID to follow and gives no secret, step or
 //! role. A cut naming a sync ID another thing owns here gives nothing (`actors::followed`).
 
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};
-use osis_base::{BlobId, Role, SyncId, Tid};
+use osis_base::{BlobId, CommitId, Role, SyncId, Tid};
 use osis_commit::SyncOnlyCut;
 use osis_crypto::{Epoch, Secret32};
 use osis_store::Shred;
@@ -25,6 +27,30 @@ use std::sync::Arc;
 /// unless stamped (`Opened::SyncOnlyCut`), so what a party makes this node keep is bounded by its
 /// budget, a writer's stamp aside.
 pub(crate) const SYNC_CUTS: &[u8] = b"su/";
+
+/// `sg/` + fire commit: a grant signal's cut (`CutFrom::Fire`): the thing its fire is on (15
+/// bytes), then its `SyncOnlyCut` bytes. A row lives while its fire is held valid here
+/// (`Engine::judge_fire_cuts`): the inbox's setting keeps the fire (its admins' word), and its
+/// count is that setting's bound on fires.
+pub(crate) const FIRE_CUTS: &[u8] = b"sg/";
+
+/// What a sync-only cut taken here came by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CutFrom {
+    /// A cut blob (`SYNC_CUTS`): it goes with the store's last entry of the blob.
+    Blob(BlobId),
+    /// A held grant signal's fire (`FIRE_CUTS`): it goes once the fire is held valid no more.
+    Fire(CommitId),
+}
+
+impl CutFrom {
+    fn row(&self) -> Vec<u8> {
+        match self {
+            CutFrom::Blob(b) => [SYNC_CUTS, &b.0].concat(),
+            CutFrom::Fire(c) => [FIRE_CUTS, &c.0].concat(),
+        }
+    }
+}
 
 /// `se/` + thing (15 bytes) + holder (15 bytes): a holder's claim gave this node a sync secret of
 /// the thing (`Engine::took_sync_claim`); its value the sync ID. Kept until the thing is forgotten:
@@ -61,13 +87,14 @@ pub(crate) fn parse(under: Tid, plain: &[u8]) -> Option<HeldCut> {
 /// Loads the sync-only cuts taken (an open or reload).
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     let bad = || Error::Corrupt("sync-only cut row");
-    let rows = tx.scan_rows(SYNC_CUTS, |k, v| {
-        let b = BlobId(k.try_into().map_err(|_| bad())?);
+    let cut = |v: &[u8]| {
         let (u, rest) = v.split_at_checked(15).ok_or_else(bad)?;
-        Ok((b, parse(Tid::from_bytes(u.try_into().map_err(|_| bad())?), rest).ok_or_else(bad)?))
-    })?;
-    for (b, c) in rows {
-        index(tx, b, c);
+        parse(Tid::from_bytes(u.try_into().map_err(|_| bad())?), rest).ok_or_else(bad)
+    };
+    let mut rows = tx.scan_rows(SYNC_CUTS, |k, v| Ok((CutFrom::Blob(BlobId(k.try_into().map_err(|_| bad())?)), cut(&v)?)))?;
+    rows.extend(tx.scan_rows(FIRE_CUTS, |k, v| Ok((CutFrom::Fire(CommitId(k.try_into().map_err(|_| bad())?)), cut(&v)?)))?);
+    for (k, c) in rows {
+        index(tx, k, c);
     }
     let bad = || Error::Corrupt("claim sync row");
     let rows = tx.scan_rows(CLAIM_SYNCS, |k, v| {
@@ -97,7 +124,7 @@ pub(crate) fn note_claim(tx: &mut Tx<'_>, thing: Tid, under: Tid, s: SyncId) -> 
     Ok(())
 }
 
-fn index(tx: &mut Tx<'_>, b: BlobId, c: HeldCut) {
+fn index(tx: &mut Tx<'_>, b: CutFrom, c: HeldCut) {
     tx.core.ix.sync_cuts_under.insert(c.under, b);
     tx.core.ix.sync_cuts_of.insert(c.cut.thing, b);
     tx.core.ix.sync_cut_ids.insert(c.cut.thing, c.cut.sync_id);
@@ -105,21 +132,21 @@ fn index(tx: &mut Tx<'_>, b: BlobId, c: HeldCut) {
     tx.core.ix.sync_cuts.insert(b, c);
 }
 
-/// Takes cut `c`, blob `b` (one taken already changes nothing).
-pub(crate) fn note(tx: &mut Tx<'_>, b: &BlobId, c: HeldCut) -> Result<()> {
-    if tx.core.ix.sync_cuts.contains_key(b) {
+/// Takes cut `c`, come by `b` (one taken already changes nothing).
+pub(crate) fn note(tx: &mut Tx<'_>, b: CutFrom, c: HeldCut) -> Result<()> {
+    if tx.core.ix.sync_cuts.contains_key(&b) {
         return Ok(());
     }
     let v = [c.under.as_bytes().as_slice(), &c.cut.encode()].concat();
-    tx.txn.put_local(&[SYNC_CUTS, &b.0].concat(), &v, Shred::No)?;
-    index(tx, *b, c);
+    tx.txn.put_local(&b.row(), &v, Shred::No)?;
+    index(tx, b, c);
     Ok(())
 }
 
-/// Cut blob `b`'s row goes (the store holds no entry of it).
-pub(crate) fn drop_blob(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
+/// The cut come by `b` goes (the store holds no entry of its blob; its fire is held valid no more).
+pub(crate) fn drop_cut(tx: &mut Tx<'_>, b: &CutFrom) -> Result<()> {
     let Some(c) = tx.core.ix.sync_cuts.get(b).cloned() else { return Ok(()) };
-    tx.txn.remove_local(&[SYNC_CUTS, &b.0].concat(), Shred::No)?;
+    tx.txn.remove_local(&b.row(), Shred::No)?;
     tx.core.ix.sync_cuts.remove(b);
     tx.core.ix.sync_cuts_under.remove(&c.under, b);
     tx.core.ix.sync_cuts_of.remove(&c.cut.thing, b);
@@ -134,9 +161,9 @@ pub(crate) fn drop_blob(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
 
 /// The sync-only cuts of `t` go (it is forgotten whole).
 pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    let blobs: Vec<(BlobId, HeldCut)> = tx.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter_map(|b| tx.core.ix.sync_cuts.get(b).map(|c| (*b, c.clone()))).collect();
+    let blobs: Vec<(CutFrom, HeldCut)> = tx.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter_map(|b| tx.core.ix.sync_cuts.get(b).map(|c| (*b, c.clone()))).collect();
     for (b, c) in blobs {
-        tx.txn.remove_local(&[SYNC_CUTS, &b.0].concat(), Shred::No)?;
+        tx.txn.remove_local(&b.row(), Shred::No)?;
         tx.core.ix.sync_cuts.remove(&b);
         tx.core.ix.sync_cuts_under.remove(&c.under, &b);
         tx.core.ix.sync_cuts_of.remove(t, &b);
@@ -201,17 +228,27 @@ impl Core {
 
     /// The holders a sync-only cut of `x` was taken under (spec/permissions.md §4 Stub: the unit of
     /// each holds only sync on `x`, as a reader of it holding `x`'s role entries logged it), each
-    /// once or more.
+    /// once or more. A grant signal's cut is its sender's word and gives no role: it is none.
     pub(crate) fn cut_holders(&self, x: &Tid) -> impl Iterator<Item = Tid> + '_ {
-        let cuts = self.ix.sync_cuts_of.get(x).into_iter().flatten().filter_map(|b| self.ix.sync_cuts.get(b).map(|c| c.under));
+        let cuts = self.logged_cuts(x).map(|c| c.under);
         cuts.chain(self.ix.claim_syncs.get(x).into_iter().flatten().map(|(h, _)| *h))
     }
 
     /// The chain holders the sync-only cuts of `x` taken under `u` name (spec/permissions.md §4
     /// Stub): the holders on `u`'s chains to `x` as their loggers held `x`'s role entries.
     pub(crate) fn cut_named(&self, u: &Tid, x: &Tid) -> BTreeSet<Tid> {
-        let cuts = self.ix.sync_cuts_of.get(x).into_iter().flatten().filter_map(|b| self.ix.sync_cuts.get(b));
-        cuts.filter(|c| c.under == *u).flat_map(|c| c.cut.holders.iter().copied()).collect()
+        self.logged_cuts(x).filter(|c| c.under == *u).flat_map(|c| c.cut.holders.iter().copied()).collect()
+    }
+
+    /// The cuts of `x` a logger wrote (blobs), not a grant signal's.
+    fn logged_cuts(&self, x: &Tid) -> impl Iterator<Item = &HeldCut> + '_ {
+        self.ix.sync_cuts_of.get(x).into_iter().flatten().filter(|k| matches!(k, CutFrom::Blob(_))).filter_map(|k| self.ix.sync_cuts.get(k))
+    }
+
+    /// Whether a grant signal held valid on `on` names `x` (spec/sync-inbox.md §5): its fire's
+    /// weak brings `x`'s stub, independent by the signal's sync ID.
+    pub(crate) fn fire_names(&self, x: &Tid, on: &Tid) -> bool {
+        self.ix.sync_cuts_of.get(x).into_iter().flatten().any(|k| matches!(k, CutFrom::Fire(_)) && self.ix.sync_cuts.get(k).is_some_and(|c| c.under == *on))
     }
 
     /// The sync IDs the sync-only cuts taken here give `t` (`SYNC_CUTS`).
@@ -225,8 +262,8 @@ impl crate::engine::Engine {
     /// it is bad input.
     pub(crate) fn take_sync_cut(&mut self, under: &Tid, b: &BlobId, plain: &[u8]) -> Result<bool> {
         let Some(c) = parse(*under, plain) else { return Ok(false) };
-        let b = *b;
-        self.run(|tx| note(tx, &b, c))?;
+        let b = CutFrom::Blob(*b);
+        self.run(|tx| note(tx, b, c))?;
         Ok(true)
     }
 
@@ -243,16 +280,16 @@ impl crate::engine::Engine {
 
     /// No store entry names blob `b` any more: its sync-only cut row (`SYNC_CUTS`), if any, goes.
     pub fn unnamed_cut(&mut self, b: &BlobId) -> Result<()> {
-        if !self.core.ix.sync_cuts.contains_key(b) {
+        let b = CutFrom::Blob(*b);
+        if !self.core.ix.sync_cuts.contains_key(&b) {
             return Ok(());
         }
-        let b = *b;
-        self.run(|tx| drop_blob(tx, &b))
+        self.run(|tx| drop_cut(tx, &b))
     }
 
     /// The blobs of every sync-only cut row (a start drops those the store does not hold).
     pub fn cut_blobs(&self) -> Vec<BlobId> {
-        self.core.ix.sync_cuts.keys().copied().collect()
+        self.core.ix.sync_cuts.keys().filter_map(|k| if let CutFrom::Blob(b) = k { Some(*b) } else { None }).collect()
     }
 
     /// The sync-only cuts read sync ID `s` carries (spec/permissions.md §4 Stub, Logging
@@ -274,7 +311,8 @@ impl crate::engine::Engine {
                     out.insert(content_key(&cut), (t, cut));
                 }
             }
-            let blobs: Vec<BlobId> = self.core.ix.sync_cuts_under.get(&t).into_iter().flatten().copied().collect();
+            // a fire's cut travels as its fire, under the sync ID of the thing it is on
+            let blobs: Vec<CutFrom> = self.core.ix.sync_cuts_under.get(&t).into_iter().flatten().filter(|b| matches!(b, CutFrom::Blob(_))).copied().collect();
             for b in blobs {
                 let Some(c) = self.core.ix.sync_cuts.get(&b).cloned() else { continue };
                 if stubs.iter().any(|(x, _)| *x == c.cut.thing) && !named.contains(&(c.cut.thing, c.cut.sync_id)) {
@@ -289,8 +327,10 @@ impl crate::engine::Engine {
     pub fn sync_cut_rows(&mut self, s: &SyncId) -> BTreeMap<BlobId, ContentKey> {
         let mut out = BTreeMap::new();
         for t in self.read_things_of(s).unwrap_or_default() {
-            for b in self.core.ix.sync_cuts_under.get(&t).into_iter().flatten() {
-                if let Some(c) = self.core.ix.sync_cuts.get(b) {
+            for k in self.core.ix.sync_cuts_under.get(&t).into_iter().flatten() {
+                if let CutFrom::Blob(b) = k
+                    && let Some(c) = self.core.ix.sync_cuts.get(k)
+                {
                     out.insert(*b, content_key(&c.cut));
                 }
             }
@@ -309,7 +349,7 @@ impl crate::engine::Engine {
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let (id, blob, wrap, _) = crate::sync::certblobs::seal_cert_blob(&w, &dk, &cut.encode(), BTreeSet::new(), rng)?;
         let c = HeldCut { under: t, cut };
-        self.run(|tx| note(tx, &id, c))?;
+        self.run(|tx| note(tx, CutFrom::Blob(id), c))?;
         Ok(Some((id, blob, wrap)))
     }
 }

@@ -612,13 +612,13 @@ indexes! {
     pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
     /// `blob_parts`' blobs per commit: they go with it (`sync::bodies::forget`).
     pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
-    /// The sync-only cuts taken here by blob (`sync_ids::unread`, rows `su/`): a row goes with its
-    /// blob's last entry.
-    pub sync_cuts: JMap<osis_base::BlobId, crate::sync_ids::unread::HeldCut>,
-    /// `sync_cuts`' blobs per thing they came under: what a sync ID of it logs.
-    pub sync_cuts_under: JSetMap<Tid, osis_base::BlobId>,
-    /// `sync_cuts`' blobs per thing they cut: the holders a cut of it came under (`cut_holders`).
-    pub sync_cuts_of: JSetMap<Tid, osis_base::BlobId>,
+    /// The sync-only cuts taken here by what they came by (`sync_ids::unread`, rows `su/`, `sg/`):
+    /// a blob's row goes with its last entry, a fire's once the fire is held valid no more.
+    pub sync_cuts: JMap<crate::sync_ids::unread::CutFrom, crate::sync_ids::unread::HeldCut>,
+    /// `sync_cuts`' keys per thing they came under: what a sync ID of it logs.
+    pub sync_cuts_under: JSetMap<Tid, crate::sync_ids::unread::CutFrom>,
+    /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under (`cut_holders`).
+    pub sync_cuts_of: JSetMap<Tid, crate::sync_ids::unread::CutFrom>,
     /// Per thing, the sync IDs `sync_cuts` give it: sync IDs it is followed by.
     pub sync_cut_ids: JSetMap<Tid, SyncId>,
     /// `sync_cut_ids` the other way: per sync ID, the things cuts give it.

@@ -1418,7 +1418,7 @@ impl LocalPeer {
             let reading = q.engine.read_things_of(s)?;
             for (k, (t, cut)) in carried.iter() {
                 let b = osis_base::BlobId(*k);
-                if !reading.contains(t) || q.engine.core.ix.sync_cuts.contains_key(&b) {
+                if !reading.contains(t) || q.engine.core.ix.sync_cuts.contains_key(&crate::sync_ids::unread::CutFrom::Blob(b)) {
                     continue;
                 }
                 changed |= q.engine.take_sync_cut(t, &b, &cut.encode())?;

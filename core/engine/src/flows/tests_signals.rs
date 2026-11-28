@@ -1,4 +1,4 @@
-//! Grant signals (spec/sync-inbox.md §5 Grant signal): who follows one, and under which sync IDs.
+//! Grant signals (spec/sync-inbox.md §5 Grant signal): what a held one brings, and under which sync IDs.
 
 #![allow(clippy::unwrap_used)]
 use crate::local_peer::LocalPeer;
@@ -85,35 +85,8 @@ fn a_signals_sync_id_is_never_displaced_spec_sync_inbox_5() {
     }
 }
 
-// spec/sync-inbox.md §5 (Grant signal: followed by a node reading its holder): peer 1 holds a
-// signal on its inbox telling G, a thing peer 0 makes, of X. Reading the inbox but not G, peer 1
-// follows nothing for it; once granted read on G and holding it, it follows X; removed from G, it
-// lets X go. Fails with every node reading the inbox following its signals.
-#[test]
-fn a_signal_is_followed_where_its_holder_is_read_spec_sync_inbox_5() {
-    let mut lp = synced(2);
-    let n = lp.peers[1].engine.tid();
-    let x = own_thing(&mut lp, 0, false);
-    let g = own_thing(&mut lp, 0, false);
-    let s = lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID");
-    let inbox = own_thing(&mut lp, 1, true);
-    signal(&mut lp, 1, inbox, x, s, g);
-    assert_eq!(synced_under(&mut lp, 1, &s), None, "G not read: X not followed");
-    lp.peers[0].engine.grant(&g, &n, &grant(Role::Read)).unwrap();
-    lp.hold_at(1, g);
-    lp.sync_all().unwrap();
-    lp.peers[1].engine.take_carried().unwrap();
-    assert_eq!(lp.peers[1].engine.role_on(&g), Some(Role::Read), "peer 1 reads G");
-    assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "G read: X followed");
-    lp.peers[0].engine.lower(&g, &super::Lowering { holder: n, new: None, retain: None }).unwrap();
-    lp.sync_all().unwrap();
-    lp.peers[1].engine.take_carried().unwrap();
-    assert_eq!(lp.peers[1].engine.role_on(&g), None, "peer 1 reads G no more");
-    assert_eq!(synced_under(&mut lp, 1, &s), None, "X let go");
-}
-
-// spec/sync-inbox.md §5 (Grant signal: followed while held in the inbox's held history and its
-// holder is read): a signal telling G of X is followed while the inbox's history holds its fire,
+// spec/sync-inbox.md §5 (Grant signal: its values a sync-only cut under the inbox), spec/data-model.md
+// §8 (Held history: a weak there brings its target's stub): a signal telling G of X is followed while the inbox's history holds its fire,
 // whatever became of the grant it told of: once G's grant on X is removed, X's stub stays (its
 // role entries, showing G none); once the inbox's setting holds no targets, X is let go. Fails
 // with a signal judged by the state of the grant it tells of.
