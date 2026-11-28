@@ -23,10 +23,10 @@
 //! A node reads its node thing, its local part, and every thing a unit it reads carries whole
 //! (and that thing's own unit); it holds every stub those units carry. A held signal (rule 4, a
 //! value: its target, sync ID, holder, peer hints) gives its target's stub where the node
-//! reaches it (held directly, as pairing hands one over, or in a thing it reads whole), followed
-//! where the node reads its holder (a thing it reads, or one its units' keys open): the holder's
-//! entry in the commit granting it opens X's sync ID and gives the secrets to read X's role
-//! entries.
+//! reaches it (held directly, as pairing hands one over, or in a thing it reads whole), whatever
+//! the node holds of its holder; where the node reads the holder (a thing it reads, or one its
+//! units' keys open), the holder's entry in the commit granting it opens X's sync ID and gives
+//! the secrets to read X's role entries.
 //!
 //! The model checks the rule's step at a fixpoint: `settle` logs what every node holding role
 //! entries may log, drops what the rule no longer carries, and repeats until nothing moves
@@ -88,6 +88,9 @@ pub struct Net {
     pub named: BTreeMap<(T, T), Set>,
     /// `Rule::keep_fetched` (control): `(node, x)` stubs a node fetched by a signal and keeps.
     pub kept: BTreeSet<(usize, T)>,
+    /// The nodes a signal was ever handed to directly (`At::Node`) since `told` was last cleared:
+    /// what one told them may stay logged in their local part once it is gone (`siblings`).
+    pub told: BTreeSet<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,7 +407,8 @@ impl Net {
             k.ids.extend(view.iter().copied());
             let own = self.roles(n.thing, &k);
             know = Know::default();
-            know.edges.extend(h.fetched.iter().map(|s| (s.holder, s.target)));
+            // a signal's holder's grant, learned where the node reads the holder (its claim opens X)
+            know.edges.extend(h.fetched.iter().filter(|s| h.whole.contains(&s.holder) || h.opened.contains(&s.holder)).map(|s| (s.holder, s.target)));
             for u in h.units.clone() {
                 let c = self.carry(rule, u, &view);
                 know.extend(&c.know);
@@ -434,7 +438,7 @@ impl Net {
                     At::Node(j) => j == i,
                     At::Thing(t) => h.members.contains(&t),
                 };
-                if reached && (h.whole.contains(&s.holder) || h.opened.contains(&s.holder)) {
+                if reached {
                     h.stubs.insert(s.target);
                     h.fetched.insert(*s);
                 }
@@ -603,7 +607,8 @@ pub struct Fail {
 /// - `no grant-driven entry`: a node holds nothing of a thing it could not find (`findable`),
 ///   whatever roles it holds.
 /// - `siblings`: two nodes reading one account through their roots alone (their node things
-///   referencing nothing), holding the same signals, hold the same.
+///   referencing nothing), holding the same signals and neither handed one since pairing, hold
+///   the same.
 /// - `chains`: with every allowed stub logged, each unit's chain holders are the holders on its
 ///   simple paths (`on_paths`: of read grants to what it opens, of sync or above to the stubs it
 ///   holds only sync on) not otherwise carried.
@@ -636,7 +641,8 @@ pub fn check(net: &Net, rule: Rule) -> Vec<Fail> {
             let roots = |r: T| net.refs(r).into_iter().map(|(y, _)| y).collect::<Vec<T>>();
             let (ra, rb) = (roots(a.root), roots(b.root));
             let quiet = net.refs(a.thing).is_empty() && net.refs(b.thing).is_empty();
-            if !quiet || ra.len() != 1 || ra != rb || !held[i].whole.contains(&ra[0]) || !held[j].whole.contains(&ra[0]) || held[i].fetched != held[j].fetched {
+            let told = net.told.contains(&i) || net.told.contains(&j);
+            if !quiet || told || ra.len() != 1 || ra != rb || !held[i].whole.contains(&ra[0]) || !held[j].whole.contains(&ra[0]) || held[i].fetched != held[j].fetched {
                 continue;
             }
             let own = |x: &T| *x != a.thing && *x != b.thing;
@@ -850,6 +856,9 @@ impl Net {
                 self.w.keyless.remove(&(h, x));
             }
             Step::Signal(s) => {
+                if let At::Node(i) = s.at {
+                    self.told.insert(i);
+                }
                 self.signals.insert(s);
             }
             Step::Expire(s) => {
@@ -874,6 +883,7 @@ pub fn history(seed: u64, len: usize, rule: Rule) -> Vec<(usize, Fail)> {
     for s in &pair {
         net.apply(Step::Expire(*s));
     }
+    net.told.clear();
     for k in 0..len {
         let s = step(&net, &mut r);
         net.apply(s);
@@ -886,3 +896,4 @@ pub fn history(seed: u64, len: usize, rule: Rule) -> Vec<(usize, Fail)> {
     }
     out
 }
+

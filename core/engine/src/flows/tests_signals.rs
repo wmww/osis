@@ -34,6 +34,20 @@ fn signal(lp: &mut LocalPeer, i: usize, inbox: Tid, x: Tid, s: SyncId, holder: T
     lp.peers[i].engine.take_carried().unwrap();
 }
 
+/// Peer `i` sets `inbox`'s retention: keeping its signals, its history holding their targets
+/// (`Some(holds)`), or keeping none (`None`); and takes what moved.
+fn set_inbox(lp: &mut LocalPeer, i: usize, inbox: Tid, holds: Option<bool>) {
+    let mut setting = ct::RetentionSetting::default();
+    if let Some(holds) = holds {
+        setting.take_inbox_signals();
+        setting.history_holds_targets = holds;
+    }
+    let mut m = Mutation::new();
+    m.set(inbox, &ct::RETENTION, &setting).unwrap();
+    lp.peers[i].commit(m).unwrap();
+    lp.peers[i].engine.take_carried().unwrap();
+}
+
 /// The things peer `i` syncs under `s` (none: `s` is not in its sync set).
 fn synced_under(lp: &mut LocalPeer, i: usize, s: &SyncId) -> Option<std::collections::BTreeSet<Tid>> {
     lp.peers[i].engine.sync_holder(s).unwrap().map(|(ts, _)| ts)
@@ -114,13 +128,7 @@ fn a_signals_stub_lasts_while_its_fire_is_held_spec_sync_inbox_5() {
     lp.peers[1].engine.drop_lost_secrets().unwrap();
     lp.peers[1].engine.take_carried().unwrap();
     assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "the fire held: X still followed");
-    let mut setting = ct::RetentionSetting::default();
-    setting.take_inbox_signals();
-    setting.history_holds_targets = false;
-    let mut m = Mutation::new();
-    m.set(inbox, &ct::RETENTION, &setting).unwrap();
-    lp.peers[1].commit(m).unwrap();
-    lp.peers[1].engine.take_carried().unwrap();
+    set_inbox(&mut lp, 1, inbox, Some(false));
     assert_eq!(synced_under(&mut lp, 1, &s), None, "the inbox holds no targets: X let go");
 }
 
@@ -141,4 +149,98 @@ fn a_signals_weak_brings_its_stub_beside_a_strong_spec_sync_inbox_5() {
     assert_eq!(synced_under(&mut lp, 1, &s), None, "the strong alone: X not followed");
     signal(&mut lp, 1, inbox, x, s, n);
     assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "the fire's weak: X followed");
+    set_inbox(&mut lp, 1, inbox, Some(false));
+    assert_eq!(synced_under(&mut lp, 1, &s), None, "the inbox holds no targets: the strong alone again");
+}
+
+// spec/sync-inbox.md §5 (Grant signal: its values read while its fire is held valid): X is named
+// by two signals, one on inbox A by a forged sync ID, one on inbox B by its own. Once A keeps no
+// signals, its fire goes and so does the sync ID it named: X stays followed under its own alone.
+// Fails with a signal's values kept past its fire.
+#[test]
+fn a_signals_values_go_with_its_fire_spec_sync_inbox_5() {
+    let mut lp = synced(2);
+    let n = lp.peers[1].engine.tid();
+    let x = own_thing(&mut lp, 0, false);
+    let own = lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID");
+    let forged = SyncId([7; 16]);
+    let (a, b) = (own_thing(&mut lp, 1, true), own_thing(&mut lp, 1, true));
+    signal(&mut lp, 1, a, x, forged, n);
+    signal(&mut lp, 1, b, x, own, n);
+    assert_eq!(synced_under(&mut lp, 1, &forged), Some([x].into()), "X followed under the forged sync ID");
+    set_inbox(&mut lp, 1, a, None);
+    assert_eq!(synced_under(&mut lp, 1, &forged), None, "A's fire gone: its sync ID with it");
+    assert_eq!(synced_under(&mut lp, 1, &own), Some([x].into()), "X followed under its own by B's");
+}
+
+// spec/sync-inbox.md §5 (Grant signal: its values give no role), spec/sync-set.md §2 (Stubs: the
+// holders a sync-only cut names are chain holders only where the unit holds sync): a signal on
+// peer 1's inbox names X and holder G; another, on an inbox holding no targets, names G by its
+// sync ID. The inbox's unit holds no role on X by the signal, so G is no chain holder of it and
+// is not followed; and the signal is logged under the inbox's sync ID as no sync-only cut. Fails
+// with a signal's values counted as a cut's role, or logged as a cut.
+#[test]
+fn a_signals_values_give_no_role_and_are_logged_as_no_cut_spec_sync_inbox_5() {
+    let mut lp = synced(2);
+    let n = lp.peers[1].engine.tid();
+    let x = own_thing(&mut lp, 0, false);
+    let g = own_thing(&mut lp, 0, false);
+    let (s, gs) = (lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID"), lp.peers[0].engine.sync_id_of(&g).unwrap().expect("G's sync ID"));
+    let inbox = own_thing(&mut lp, 1, true);
+    let bare = own_thing(&mut lp, 1, true);
+    set_inbox(&mut lp, 1, bare, Some(false));
+    signal(&mut lp, 1, bare, g, gs, n);
+    signal(&mut lp, 1, inbox, x, s, g);
+    assert_eq!(synced_under(&mut lp, 1, &s), Some([x].into()), "X's stub by the fire's weak");
+    assert_eq!(synced_under(&mut lp, 1, &gs), None, "G no chain holder: the signal gives no role");
+}
+
+// spec/sync-inbox.md §5 (Grant signal: core reads the values of a fire it holds valid), spec/permissions.md
+// §4 (Stub: a sync-only cut is logged by a reader holding the thing's role entries): X grants
+// peer 1's inbox sync, so peer 1 logs X's sync-only cut under the inbox's sync ID; a signal on the
+// inbox names X by a forged sync ID. What the inbox's sync ID carries names X by its own sync ID
+// alone. Fails with a signal's values logged as a cut.
+#[test]
+fn a_signals_values_are_logged_as_no_cut_spec_sync_inbox_5() {
+    let mut lp = synced(2);
+    let n = lp.peers[1].engine.tid();
+    let x = own_thing(&mut lp, 0, false);
+    let s = lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID");
+    let forged = SyncId([7; 16]);
+    let inbox = own_thing(&mut lp, 0, true);
+    lp.peers[0].engine.grant(&inbox, &n, &grant(Role::Write)).unwrap();
+    lp.peers[0].engine.grant(&x, &inbox, &grant(Role::Sync)).unwrap();
+    lp.sync_all().unwrap();
+    lp.hold_at(1, inbox);
+    lp.sync_all().unwrap();
+    signal(&mut lp, 1, inbox, x, s, inbox);
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.take_carried().unwrap();
+    signal(&mut lp, 1, inbox, x, forged, n);
+    let inbox_s = lp.peers[1].engine.sync_id_of(&inbox).unwrap().expect("the inbox's sync ID");
+    let carried = lp.peers[1].engine.sync_cuts_carried(&inbox_s).unwrap();
+    let ids: Vec<SyncId> = carried.values().filter(|(_, c)| c.thing == x).map(|(_, c)| c.sync_id).collect();
+    assert_eq!(ids, [s], "X's cut logged under the inbox, by its own sync ID alone");
+}
+
+// spec/sync-opens.md §4 (tests: the holder a held grant signal naming S names), spec/sync-inbox.md
+// §5: G, a public thing peer 1 reads holding no grant on it, is the holder a signal naming X
+// names. Before peer 1 holds any of X's role entries, G is a claimant of X's sync ID (its claim
+// keys tested at X's head). Fails with a signal's holder named to the node by nothing.
+#[test]
+fn a_signals_holder_is_a_claimant_spec_sync_opens_4() {
+    let mut lp = synced(2);
+    let x = own_thing(&mut lp, 0, false);
+    let g = own_thing(&mut lp, 0, false);
+    let s = lp.peers[0].engine.sync_id_of(&x).unwrap().expect("X's sync ID");
+    lp.peers[0].engine.grant(&g, &Tid::PUBLIC, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    lp.hold_at(1, g);
+    lp.sync_all().unwrap();
+    assert!(lp.peers[1].engine.core.epochs(&g).is_some(), "peer 1 holds G's keys");
+    let inbox = own_thing(&mut lp, 1, true);
+    let claimant = |lp: &mut LocalPeer| lp.peers[1].engine.claimants(&s, &[x]).keys.iter().any(|(h, _)| *h == Some(g));
+    assert!(!claimant(&mut lp), "no signal: G names nothing of X");
+    signal(&mut lp, 1, inbox, x, s, g);
+    assert!(claimant(&mut lp), "G a claimant of X's sync ID by the signal alone");
 }

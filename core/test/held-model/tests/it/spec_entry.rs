@@ -119,6 +119,23 @@ fn entry_a_signal_alone_lasts_while_held() {
     assert_eq!(holds(&net, Rule::SPEC, 0), (false, false));
 }
 
+/// A signal's stub is held whatever the node holds of the holder it names (spec/sync-inbox.md §5):
+/// told of X with holder R, a thing node 0 holds nothing of, node 0 holds X's stub while the
+/// signal is held. Fails with a signal followed only where the node reads its holder.
+#[test]
+fn entry_a_signals_stub_is_held_though_its_holder_is_not_read() {
+    let mut net = account(2);
+    net.w.grants.insert((R, X), Role::Read);
+    let s = Signal { at: At::Node(0), holder: R, target: X };
+    net.signals.insert(s);
+    net.settle(Rule::SPEC);
+    assert!(!net.held(Rule::SPEC, 0).whole.contains(&R), "R not read");
+    assert_eq!(holds(&net, Rule::SPEC, 0), (false, true), "X's stub");
+    net.signals.remove(&s);
+    net.settle(Rule::SPEC);
+    assert_eq!(holds(&net, Rule::SPEC, 0), (false, false), "gone with the signal");
+}
+
 /// A weak brings the stub, followed, and never the content.
 #[test]
 fn entry_a_weak_keeps_the_stub() {
