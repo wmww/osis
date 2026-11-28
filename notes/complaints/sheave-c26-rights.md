@@ -1,3 +1,0 @@
-# sheave-c26-rights
-- `osis-sync` `flows::a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3` fails every run on main (9ed1e29926 and 0bf0d5cca5: "node 3's sync set holds thing 0 as None, the model Some(Stub)"), in no known list or issue. A comment-only branch had to rerun it at the base to prove it was not its own. A failing default test on main should be in tools/known_failures.txt or an issue when it lands, so workers can tell it apart at once.
-- Checking a renamed TLA model, I ran `S_join` (607 s at one worker) where a small cfg would have parsed the module as well: run.sh's list gives no sizes; a "smallest passing cfg per module" line in the module README would steer a rename check.
