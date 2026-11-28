@@ -248,28 +248,68 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/sync-set.md §2 (Own things: a node's role is its own things' by the thing's grants and
-// those of the holders on the way), spec/sync-opens.md §4 (tests: the claim keys of each holder
-// it reaches S's thing through): node 1's account reads X, X holds read on Y, and the account
-// holds sync on Y and strongs it. Node 1 reaches Y through X, so it reads Y; but keeping Y unread
-// it reads no role entry of Y, so nothing names X to it and it never tests X's claim keys there.
-#[test]
-#[ignore = "issues/unread-holder-reach.md"]
-fn a_node_keeping_a_thing_unread_reads_it_through_a_holder_it_reads_spec_sync_set_2() {
-    let mut w = crate::harness::contacts();
+/// Node 1's account reads X and holds sync on Y, which it strongs; X holds read on Y. Returns X, Y.
+/// Nothing tells node 1 of X's grant (spec/sync-set.md §2 Own things: a grant to a holder on the
+/// way that the node holds no copy of counts for nothing): it keeps Y unread, as
+/// `stubs::a_read_chain_no_reader_can_name_reads_nothing_spec_sync_set_2` also checks.
+fn y_through_x(w: &mut World) -> (Tid, Tid) {
     let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x");
-    let y = make(&mut w, 0, a, "y1");
+    let x = make(w, 0, a, "x");
+    let y = make(w, 0, a, "y1");
     w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
-    give(&mut w, x, Role::Read);
-    give(&mut w, y, Role::Sync);
+    give(w, x, Role::Read);
+    give(w, y, Role::Sync);
     for t in [x, y] {
-        hold(&mut w, t);
+        hold(w, t);
     }
+    w.run();
+    assert_eq!(holding(w, &y), Some(osis_engine::sync::Holding::Unread), "control: Y kept unread while untold");
+    assert_eq!(reads(w, 1, &y), None, "control: Y read through an untold grant");
+    (x, y)
+}
+
+// spec/sync-set.md §2 (T's keys open; Own things): `y_through_x`, then X's unit references Y. Node 1,
+// reading X, holds Y through X's unit, X's grant on Y with it, and reads Y.
+#[test]
+fn a_grant_to_a_holder_a_node_is_told_of_by_a_reference_reads_through_it_spec_sync_set_2() {
+    let mut w = crate::harness::contacts();
+    let (x, y) = y_through_x(&mut w);
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        strong(&mut m, x, y);
+        e.commit(m).unwrap();
+    });
     w.run();
     set(&mut w, 0, y, "y2");
     w.run();
-    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())), "Y read through X");
+    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
+    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
+}
+
+// spec/sync-set.md §2 (Own things; First entry), spec/sync-inbox.md §5 (Grant signal: followed
+// where its holder is read): `y_through_x`, then node 0 tells X of its grant by a signal to X's inbox,
+// which X's unit carries. Node 1, reading X, follows it, holds Y's role entries and reads Y.
+#[test]
+fn a_grant_to_a_holder_a_node_is_told_of_by_a_signal_reads_through_it_spec_sync_set_2() {
+    let mut w = crate::harness::contacts();
+    let (x, y) = y_through_x(&mut w);
+    let i = make(&mut w, 0, x, "i");
+    w.write(0, |e| -> osis_engine::Result<()> {
+        let mut setting: ct::RetentionSetting = e.get_typed(&i, &ct::RETENTION)?.unwrap_or_default();
+        setting.take_inbox_signals();
+        let mut m = Mutation::new();
+        m.set(i, &ct::RETENTION, &setting)?;
+        e.commit(m)?;
+        e.set_inbox(x, i)
+    })
+    .unwrap();
+    w.run();
+    w.write(0, |e| e.signal_grant(&y, &x, &[])).unwrap();
+    w.run();
+    set(&mut w, 0, y, "y2");
+    w.run();
+    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
+    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
 }
 
 // spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1 (The public): node
