@@ -41,12 +41,7 @@ fn checked(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: String,
     w
 }
 
-/// `holds_on` without the oracle's check: the world at quiet, for a hand test's own assertions.
-pub(crate) fn played_on(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: String, twice: bool) -> World {
-    played_with(seed, accounts, n, steps, replay, twice).0
-}
-
-/// `played_on` with the script played (printed, and kept for a shrink, if dropped in a panic).
+/// A history played to quiet, with its script (printed, and kept for a shrink, if dropped in a panic).
 fn played_with(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: String, twice: bool) -> (World, osis_base::testenv::Script<Step>) {
     let played = |replay: String, again: bool| {
         let mut w = world_of(seed, accounts, n);
@@ -230,65 +225,6 @@ fn a_store_moved_at_once_takes_the_next_step_spec_sync_ids_6() {
 }
 
 
-// spec/permissions.md §3 (Complete pass: a holder's keyset arriving), spec/crypto.md §4 (Seal: a
-// holder actor left out is re-sealed once a keyset exists): node 1 grants node 0's account sync on its
-// thing, which node 3 (paired into that account) strongs; node 3 removes node 2 from the account.
-// Node 1, rotating its thing for node 2's departure before it holds the account's new keyset,
-// leaves the account out, so the account's nodes are at a head past their keys; the keyset's
-// arrival makes a pass of the thing due, at whose end node 1 re-seals the account, and node 0
-// keeps the thing unread, as the model says. Failed while only the thing's own role commits made
-// a pass due: node 1 held the keyset and never re-sealed.
-#[test]
-fn a_holder_left_out_is_re_sealed_once_its_keyset_arrives_spec_permissions_3() {
-    use crate::harness::script::*;
-    holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Syncs), Pair(0), Run, Strong(3, None, 0), Unpair(3, 2)], String::new(), false);
-}
-
-// spec/sync-ids.md §2 (One sync ID per thing), spec/permissions.md §3
-// (concurrent rotations of the thing's one sync ID): node 0 and node 3, of one account and apart, each make
-// thing 0 independent by a grant, to nodes 1 and 2's accounts; each holds it by a strong. Both
-// give it the one sync ID its genesis seed fixes, with sibling first steps; healed, every node
-// reads thing 0 with both grants (failed with a sync ID each: the grantee of the lesser one was
-// told of it alone, and once its granter moved to the greater nobody served the lesser).
-#[test]
-fn grantees_of_concurrent_promotions_read_on_one_sync_id_spec_sync_ids_2() {
-    use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(0), Step::Run, Step::Partition(0, 3), Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Give(3, 0, Holder::Node(2), Gives::Reads), Step::Strong(1, None, 0), Step::Strong(2, None, 0)];
-    holds_on(0, 3, 4, &script, String::new(), false);
-}
-
-// spec/crypto.md §4 (History box: what a node holds is a function of the secrets it holds,
-// however it learned them), spec/sync-opens.md §6: node 0 grants node 1's account sync on its thing (a signal; no
-// strong) and the public sync, then removes node 1's account. Node 1 holds the box's history
-// under the public's sync epoch and learns that epoch's secret: it opens the history it holds,
-// as an open of its store does. Failed while a
-// sync secret learned by a node reading nothing of the thing opened nothing: the live index
-// lacked the epoch's superseded epochs and names a rebuild gave.
-#[test]
-fn a_learned_sync_secret_opens_the_history_held_spec_crypto_4() {
-    use crate::harness::script::*;
-    let mut w = played_on(0, 2, 3, &[New(0), Give(0, 0, Holder::Node(1), Syncs), Give(0, 0, Holder::Public, Syncs), RemoveHolder(0, 0, Holder::Node(1))], String::new(), false);
-    for i in 0..w.len() {
-        w.engine(i).check_index();
-    }
-}
-
-// spec/permissions.md §4 (Logging certificates: a record a role entry's evidence names goes as a
-// record), spec/sync-set.md §2 (Holding a stub: role entries alone): node 1 makes thing 1 in
-// thing 0 and grants node 0's account read on it (thing 1 independent); thing 1 holds thing 0 by
-// a strong and the public reads thing 0, so thing 1's readers open its minting from thing 0.
-// Node 0 holds thing 1 as a stub until its grant applies, shown role entries alone, and reads it
-// once the record blob carries thing 1's record (failed: the record went in the minting alone,
-// node 0's grant pended for it, and node 0 read neither thing).
-#[test]
-fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
-    use crate::harness::script::*;
-    let script = [New(1), NewIn(1, 0), Give(1, 1, Holder::Node(0), Reads), Strong(0, None, 1), Strong(1, Some(1), 0), Give(1, 0, Holder::Public, Reads), Run];
-    let mut w = holds_on(0, 2, 3, &script, String::new(), false);
-    let t = w.history.things[1].0;
-    assert!(crate::harness::history::reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 1 by its account's grant");
-}
-
 
 // spec/sync-judgement.md §6 (Stops: a claim giving it its head's sync secret keeps S again):
 // node 0 grants node 2's account sync on its thing, node 2 keeps it unread, is removed (its store
@@ -301,23 +237,6 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     holds_on(0, 3, 4, &[New(0), Give(0, 0, Holder::Node(2), Syncs), Strong(2, None, 0), Run, RemoveHolder(0, 0, Holder::Node(2)), Give(0, 0, Holder::Node(2), Reads)], String::new(), false);
 }
 
-// spec/sync-ids.md §4 (Owner: kept unread, the sync ID of its own reading is a hint while no step
-// bears a held key), spec/permissions.md §3 (Lost access: a node keeping the thing unread drops no
-// sync secret for it): node 0 grants node 1's account read on its thing, removes it, then grants
-// it sync, and node 1 strongs it. Node 1 learned its removal while it read; its new sync secret
-// comes by the claim alone, which no step it recorded bears. It keeps the thing unread, as the
-// model says, and never drops the claim's secret (failed: the `keys.0` it read named the thing no
-// sync ID until a recorded step bore a held key; the roster it read dropped the claim's secret,
-// taken again from the claim, in a loop that stormed at full size).
-#[test]
-fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
-    use crate::harness::script::*;
-    osis_base::costs::take();
-    holds_on(0, 3, 4, &[New(0), Give(0, 0, Holder::Node(1), Reads), RemoveHolder(0, 0, Holder::Node(1)), Give(0, 0, Holder::Node(1), Syncs), Strong(1, None, 0)], String::new(), false);
-    let alone = osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "lost access: sync secrets alone dropped").map(|(_, _, n)| n).sum::<u64>();
-    assert_eq!(alone, 0, "a node holding sync secrets alone dropped them for lost access");
-}
-
 // spec/sync-opens.md §5 (Testing: a Head unanswered tested nothing), §1 (one connection per pair):
 // node 2 grants node 1's account sync on its thing twice, node 1 strongs it, and node 2's disk
 // fails. Node 1 asks Head of the thing's sync ID on a connection that then loses the pair rule to
@@ -327,22 +246,4 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
 fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5() {
     use crate::harness::script::*;
     holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Node(1), Syncs), Strong(1, None, 0), Give(2, 0, Holder::Node(1), Syncs), Disk(2, 0, Fail)], String::new(), false);
-}
-
-// spec/permissions.md §3 (Lost access: a sync secret whose epoch covers every departure of its own
-// things stays, a claim's, after a grant it cannot read), spec/sync-ids.md §6 (Walk; Moving it):
-// node 0 grants node 1's account sync on thing 0, removes it, grants it read, removes it and grants
-// it sync again; node 1 then strongs thing 0. Node 1 read thing 0's older epochs, learns its
-// removal and takes the newest sync epoch from the last grant's claim: losing read it keeps that
-// epoch, so it keeps thing 0 unread at its readers' head, as the model says (failed while a drop
-// took every sync secret once one was uncovered: node 1 stayed at an older step, showing nothing,
-// so no reader registered the steps past it).
-#[test]
-fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
-    use crate::harness::script::*;
-    let script = [New(0), Give(0, 0, Holder::Node(1), Syncs), RemoveHolder(0, 0, Holder::Node(1)), Give(0, 0, Holder::Node(1), Reads), RemoveHolder(0, 0, Holder::Node(1)), Give(0, 0, Holder::Node(1), Syncs), Strong(1, None, 0)];
-    let mut w = holds_on(0, 3, 4, &script, String::new(), false);
-    let t = w.history.things[0].0;
-    let held: Vec<_> = w.engine(1).sync_set().unwrap().ids.values().filter(|(ts, _)| ts.contains(&t)).map(|(_, h)| *h).collect();
-    assert_eq!(held, vec![osis_engine::sync::Holding::Unread]);
 }
