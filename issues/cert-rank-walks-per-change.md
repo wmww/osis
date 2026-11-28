@@ -1,10 +1,12 @@
 # The certificate rank memo walks every giving commit's evidence on each change
 > Summary: `Engine::cert_ranks` is one memo per read thing over every held commit giving read epochs (each grant, rotation, re-seal ever held); any change reruns it whole, so a change costs O(givers) evidence walks and a thing's life O(givers²). Per-commit evidence rows do not fix it: the givers' evidence itself grows with each later grant write on their edge.
 > Priority: normal
-> Tags: engine, sync, tess-call
+> Tags: engine, sync, engine
 
 Counted (osis-sync `holding::cert_rank_walks_grow_with_the_change_not_the_history_spec_crypto_5`, ignored on this issue): one more grant-and-removal of a holder after 3 such rounds walks 60 giving commits (5 reruns of 12), after 30 rounds 465 (5 of 93). Each walk is an `evidence_of` closure with its records closed.
 
 Not a fix: evidence kept per giving commit (a `Cutoff` per commit and parts) with the rank as a min over an index of the givers naming each certificate. A commit's evidence holds every held grant write on each edge it writes (spec/permissions.md §4), later ones included, so each round's grant and removal of K on T0 join the evidence of every earlier grant and removal of K. Probed: in one more round, 17 givers' evidence moved after 2 rounds, 125 after 20 (over the memo's reruns). Per-commit rows would walk those, still O(givers) per round.
 
 Flat while keeping the rank's meaning: the rank as a least label propagated over the evidence graph (`evidence::Evidence` items and copies, plus the record closure `close_records` and a keys part's carried lowerings), each giving commit a seed labelled with its wrap epoch. An addition only lowers labels, so it costs what it relabels; a removal, or a giver's epoch moving, labels again from the seeds. Large and subtle, and the same cause makes issues/cert-rank-later-grant-writes.md (a removal's rank reaching writes made after it). A rank rule that serves a removal only what its judgement needs (writes not causally after it) may bound both. That changes spec/crypto.md §5, so it needs a decision first.
+
+Chosen (Sheave): a commit's rank counts only evidence not causally after it (writes its author could have seen). A removed reader then opens what judged its removal, never later grant writes (which also settles issues/cert-rank-later-grant-writes.md), and each round adds no work to earlier commits' ranks. A later change that voids the removal reaches the reader by re-seal, as any regained access does. Spec/crypto.md §5 changes; after the alpha unless the cost shows in tests first.
