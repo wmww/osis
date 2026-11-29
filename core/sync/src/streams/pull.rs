@@ -1055,6 +1055,8 @@ impl Streams {
             } else if let Some(c) = self.wanted(ctx, conn, s, b, wrap, *stamp) {
                 batch.owed.push((*s, *b));
                 if let Some(p) = self.pull.get_mut(&conn) {
+                    // owed again: a settle with nothing taken (a drop as no longer wanted) is over
+                    p.settled.remove(&(*s, *b));
                     p.enqueue(c, *s, *b, Some((*wrap, *stamp)));
                 }
             }
@@ -1498,8 +1500,11 @@ impl Streams {
             let mut drop = Vec::new();
             let mut held = Vec::new();
             for (k, (s, b, announced)) in &p.queue {
-                if p.settled.contains(&(*s, *b)) || p.failed.contains(&(*s, *b)) || !ctx.shared.members(conn).contains_key(s) {
-                    drop.push(*k);
+                // a body of a sync ID no member here is no longer wanted: settled for the messages
+                // in hand owing it (a later join's listing that lists it owes it again, `stage`)
+                let gone = !ctx.shared.members(conn).contains_key(s);
+                if gone || p.settled.contains(&(*s, *b)) || p.failed.contains(&(*s, *b)) {
+                    drop.push((*k, gone.then_some((*s, *b))));
                     continue;
                 }
                 if self.asked.get(b).is_some_and(|(_, at)| at.after(ASKED_MS) > ctx.mono) {
@@ -1531,8 +1536,12 @@ impl Streams {
                 }
             }
             let Some(p) = self.pull.get_mut(&conn) else { return };
-            for k in drop.iter().chain(held.iter().map(|h| &h.0)) {
-                p.queue.remove(k);
+            for (k, gone) in drop {
+                p.queue.remove(&k);
+                p.settled.extend(gone);
+            }
+            for h in &held {
+                p.queue.remove(&h.0);
             }
             if !held.is_empty() {
                 for (_, s, b, wrap, stamp, bytes) in held {

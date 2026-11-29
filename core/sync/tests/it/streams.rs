@@ -1097,6 +1097,35 @@ fn bodies_one_source_at_a_time_spec_sync_streams_4() {
     assert_eq!(p.sent_by_b(19).len(), 1);
 }
 
+// spec/sync-streams.md §4 (Bodies: a message in hand applies once every body it owes is settled,
+// one no longer wanted, its sync ID no member here, among them, and a listing owes what it
+// lists): a reply in hand owes y and w under s and z under t, z asked first (order 0). s leaves
+// while z is out, its queued y and w dropped as no longer wanted; a drops y and s joins again from
+// the start, its listing showing w alone. z's reply arrives: both messages apply, the connection caught up,
+// and b fetches w. Fails with the drop leaving y owed (the reply waits on a body nothing asks for,
+// the connection never caught up again), or with w's settle outliving the listing owing it again
+// (w never fetched).
+#[test]
+fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled_spec_sync_streams_4() {
+    let mut p = Pair::new();
+    let (s, t) = (sid(1), sid(2));
+    let (y, w, z) = (p.a.log(s, 40_001), p.a.log(s, 40_003), p.a.log(t, 40_002));
+    p.b.table.rank = BTreeMap::from([(z, Rank::Order(0)), (y, Rank::Order(5)), (w, Rank::Order(5))]);
+    p.shared_read(s);
+    p.shared_read(t);
+    p.run_with(|ab, m| ab && matches!(m, Msg::FetchReply { .. }));
+    assert_eq!(p.held.len(), 1, "z's fetch reply held back");
+    p.b.leave(p.now, s);
+    p.run();
+    p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
+    p.b.join_on(p.now, C, s, Rejoin::From(None));
+    p.run();
+    p.release();
+    p.run();
+    assert!(p.b.streams.caught_up(C, &t), "the reply in hand applied");
+    assert!(p.b.table.opened.contains(&w), "w, listed again, fetched");
+}
+
 // spec/sync-streams.md §4 (Fill order, §5 First sync: order 0 goes before anything else is asked;
 // a node holding a keyset without history fetches no body it can never open).
 #[test]
