@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync
 
-spec/sync-judgement.md §6 Stops says a stopped node shows "the sync proofs of the secrets it holds that no step of its path bears (a re-grant past its head, which a reader holding it registers it onward to)", but names no way for it to come to hold such a secret. Its only ways in are claims: it tests claim keys at its head (spec/sync-ids.md §3 Taking a claim), and a claim block is bound to the writer's current sync epoch. A grant at its head's epoch is found (one removal then a grant again works); a grant one step or more later is bound past its head, and computing that claim key needs the step key of a step it never got.
+spec/sync-judgement.md §6 Stops says a stopped node shows "the sync proofs of the secrets it holds that no step of its path bears (a re-grant past its head, which a reader holding it registers it onward to)", but names no way for it to come to hold such a secret. It learns secrets by claims alone: it tests claim keys at its head (spec/sync-ids.md §3 Taking a claim), and a claim block is bound to the writer's current sync epoch. A grant at its head's epoch is found (one removal then a grant again works); a grant one step or more later is bound past its head, and computing that claim key needs the step key of a step it never got.
 
 In the reproducer node 2 ends holding only the epoch of its removal step (store path 3 deep, readers 4 deep), with no S member at any reader. The world it plays: sync to node 2's account, its removal, a reader's removal, sync to node 2's account again.
 
