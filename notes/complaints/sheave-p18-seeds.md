@@ -1,0 +1,3 @@
+# sheave-p18-seeds
+- A gate holds its worktree's tree for its whole build (10+ min here), and `tools/bin-at` does too: probing a second seed meanwhile meant claiming a second worktree (a cold build, 12 min). A line in notes/test-harnesses.md (Long by-hand runs) saying "claim a spare worktree for probes while your gate or bin-at runs" would have saved the first wait.
+- A failing seed's printed script from an older binary does not replay on main once a step is renamed (`RemoveHolder` became `Remove`): fine to fix by hand, but the classes issue keeps only seed numbers, which move; keeping each class's script (or its shrunk form) in the issue would let the next worker replay the class rather than hunt for a seed.
