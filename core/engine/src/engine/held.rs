@@ -47,8 +47,6 @@ pub struct Held {
     moved: BTreeSet<Tid>,
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
-    /// Things whose creation record `forget_record` took since `take_records_gone`.
-    records_gone: Vec<Tid>,
     /// Holders a thing stopped naming since `take_unnamed` (`retention::destroy`: a destroyed one may
     /// have lost its last dependent).
     unnamed: BTreeSet<Tid>,
@@ -377,7 +375,6 @@ impl Held {
 
     /// Forgets a thing's record (`retention::destroy`: the thing was destroyed).
     pub fn forget_record(&mut self, t: &Tid) {
-        self.records_gone.push(*t);
         let old = self.set_created(*t, None);
         self.log.push(Undo::Created(*t, old));
     }
@@ -422,10 +419,6 @@ impl Held {
 
     pub fn take_records(&mut self) -> Vec<Tid> {
         std::mem::take(&mut self.records)
-    }
-
-    pub fn take_records_gone(&mut self) -> Vec<Tid> {
-        std::mem::take(&mut self.records_gone)
     }
 
     /// Things whose held inputs changed since the last call of this one (`apply::waits`).

@@ -1499,15 +1499,25 @@ mod tests {
     }
 
     // spec/crypto.md §4 (Reading-only secrets): X's commits refused in the chainless pool, which
-    // Y's fill, count in X's own budget once X's chain is held, and read there.
+    // Y's fill, count in X's own budget once X's chain is held, and read there; they leave the
+    // pool's list (re-examined on its chain, they would read anyway), so a slot freed there reads
+    // Z's lowest refused alone.
     #[test]
     fn a_chain_gives_its_authors_refused_their_own_budget_spec_crypto_4() {
-        let (mut lp, t) = grantee_world(4);
-        flood(&mut lp, t, 3..4, osis_keys::MAX_READING_PER_AUTHOR);
+        let per = osis_keys::MAX_READING_PER_AUTHOR;
+        let (mut lp, t) = grantee_world(5);
+        let ys = flood(&mut lp, t, 3..4, per);
         let xs = flood(&mut lp, t, 2..3, 4);
-        assert!(!xs.iter().any(|c| sources(&lp, &t).contains(c)), "the pool is full");
+        let zs = flood(&mut lp, t, 4..5, 2);
+        assert!(!xs.iter().chain(&zs).any(|c| sources(&lp, &t).contains(c)), "the pool is full");
         lp.sync(2, 1).unwrap();
         assert!(xs.iter().all(|c| sources(&lp, &t).contains(c)), "X's own budget takes them");
+        lp.peers[1].engine.check_index();
+        osis_base::costs::take();
+        assert!(lp.peers[1].engine.release_entry(&ys[0]).unwrap());
+        let reread = osis_base::costs::take().iter().filter(|x| x.0 == "reading-only: refused read again").map(|x| x.2).sum::<u64>();
+        assert!(sources(&lp, &t).contains(zs.iter().min().unwrap()), "Z's lowest in Y's place");
+        assert_eq!(reread, 1, "read again: the room freed");
         lp.peers[1].engine.check_index();
     }
 

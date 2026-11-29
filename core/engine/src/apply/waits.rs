@@ -301,8 +301,8 @@ struct Refused {
     caps: BTreeMap<Tid, BTreeMap<(Role, osis_keys::Cap), BTreeSet<CommitId>>>,
     /// Each commit under a role cap: its signer and the caps.
     of: BTreeMap<CommitId, (Tid, BTreeSet<RoleCap>)>,
-    /// The commits under an author cap by signer, moved between its own budget and the chainless
-    /// authors' as its chain comes or goes (`rekey`).
+    /// The commits under an author cap by signer, moved from the chainless authors' budget to its
+    /// own as its chain comes (`rekey`).
     signed: BTreeMap<Tid, BTreeSet<CommitId>>,
 }
 
@@ -385,7 +385,7 @@ pub(crate) struct Waits {
     refused: Refused,
     /// Commits reading-only secrets came from, with their signers.
     reading: BTreeMap<CommitId, Tid>,
-    /// `reading` by signer: a source author whose chain comes or goes moves the author budgets.
+    /// `reading` by signer: a source author whose chain comes moves the author budgets.
     reading_signed: BTreeMap<Tid, BTreeSet<CommitId>>,
     /// Actors whose caps freed room the last `wake` read again: looked at again at the next, in
     /// case what it read took less than the room.
@@ -633,17 +633,19 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
 /// The refused commits the reading-only caps have room for now: per cap, its first in commit-id
 /// order, as many as its room (`Refused`). A cap's room frees as its actor's epochs change (a
 /// source applying, dropped or forgotten, an epoch checked, the actor's secrets lost) or as a
-/// source author's chain comes or goes (`records`, `Held::take_records_gone`): only those
-/// actors' caps are looked at, so the work is the room freed, never the commits refused.
+/// source author's chain comes (`records`): only those actors' caps are looked at, so the work is
+/// the room freed, never the commits refused. A record going frees no room (its author's sources
+/// join the chainless authors' budget), and retention keeps a signer's record while a pending
+/// commit it signed writes on a held thing (`retention::needed`), so nothing listed is left under
+/// a budget gone; were it, that budget's room reads as unused and takes it to be listed again.
 fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
     let room = core.reading_room();
     let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.actors.pop_first()).take(room).collect();
     let mut actors = core.ix.secrets.take_written();
     actors.append(&mut core.waits.reread_caps);
-    let gone = core.ix.held.take_records_gone();
-    for t in records.iter().chain(&gone) {
-        // a source author's chain moves its sources between its own budget and the chainless
-        // authors': the room it frees in the latter is wherever that one refused
+    for t in records {
+        // a source author's chain moves its sources from the chainless authors' budget to its
+        // own: the room it frees in the former is wherever that one refused
         if core.waits.reading_signed.contains_key(t) {
             actors.extend(core.waits.refused.caps.iter().filter(|(_, m)| m.keys().any(|(_, c)| *c == osis_keys::Cap::Author(None))).map(|(a, _)| *a));
         }
