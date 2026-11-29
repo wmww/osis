@@ -38,6 +38,7 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 **Paged property cost**: `paged_apply_matches_whole_plain` seeds take 90-200 CPU-s each (ingest with its purge-on-replace snapshots about 30%, stored-state reloads after every step about 20%); the goal is the slowest large seed under a minute.
 
 **Small items**:
+- The engine's rotation flow unit tests live in the lib binary, so each test edit rebuilds it (4-8 minutes): move them to `tests/it/`. A test helper reading a holder's boxes from `secrets.0` beside the rotation helpers (grants and re-seals record no box records).
 - `tools/mutate.py` gets a per-mutant timeout outside seeded tests: a mutant that makes a loop spin hangs the batch (two cost about 25 minutes).
 - `tools/mutate.py`'s per-mutation logs name the mutation they belong to (results lost to a `| tail` could not be matched back).
 - The known_failures merge driver names its sides "upstream" and "this branch", not ours/theirs (in a rebase "ours" is upstream, so its report reads backwards).
