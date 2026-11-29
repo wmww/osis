@@ -95,12 +95,15 @@ impl Engine {
         Ok(true)
     }
 
-    /// How this node syncs thing `t` of `sync_things`: its sync ID read while a read secret
-    /// of it is held; an independent thing and none is unsyncable; a dependent thing has none of its own. Reads only `t`'s keys.
+    /// How this node syncs thing `t` of `sync_things`: its sync ID read while a read secret of
+    /// it is held or the node closure reads it; an independent thing and neither is unsyncable;
+    /// a dependent thing has none of its own. Reads `t`'s keys and its place in the node closure.
     pub(crate) fn thing_sync_now(&mut self, t: &Tid) -> Result<ThingSync> {
         // read: by its own secrets, independent by a box alone (a grantee holds no rotation that
-        // made a granted epoch current: it is a body under the sync ID the box opens)
-        if self.core.counts_independent(t) && self.holds_read(t) {
+        // made a granted epoch current: it is a body under the sync ID the box opens), or held
+        // whole in a unit whose keys open it, its box not yet held: its role entries bring it
+        // (spec/sync-set.md §2 Sync set)
+        if self.core.counts_independent(t) && (self.holds_read(t) || self.core.ix.closure.reads(t)) {
             // its sync ID (spec/sync-ids.md §4 Owner), or the ones a followed link names
             let ids: Vec<SyncId> = self.owned_sync_ids(t)?.iter().map(|o| o.id).collect();
             if !ids.is_empty() {
