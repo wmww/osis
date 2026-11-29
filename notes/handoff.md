@@ -24,7 +24,6 @@
 - **sheave-p19-reach**: reachability cut to what the sync-ID redesign won't touch: grants without keys (sealed later; the two writer refusals dropped) and a grant fire read as a locator (role only by claim; the fire stub clause and its engine carve-out deleted). Everything else of notes/reachability-design.md (tid binding, keysets bound in steps, `Head` serving keysets, the fork rule in code, the no-role stub holding a sync ID, the signal bit, deleting cards) is stopped and stays off main; the worker writes what it built and learned into that note. StepKeys.tla is on main. Owes a review once it lands.
 - **sheave-p18-seeds**: the full-size differential's last seeds (9: an engine "verified delta failed to decode again", possibly a real data bug; 23, 45, 68, 82; plus 229264942808). Owes a review once it lands.
 - **sheave-f4-oracle**: cheap model checks for each sync-differential oracle corner (its issue is deleted as it lands), the claim-secret lead, the untested register store key. Owes a review.
-- **sheave-v18-f2**: reviewing the reading-budget retry (4f1415d908).
 
 ## Reviews owed
 None landed unreviewed besides the in-flight jobs above once they land. Delete each as its review lands; if winding down leaves some unreviewed, they stay listed here for the next coordinator.
@@ -54,6 +53,7 @@ None landed unreviewed besides the in-flight jobs above once they land. Delete e
 - No fix sized by its label: probe each failing test first.
 
 ## Parked
+- Low follow-ups from the last reviews: issues/reading-refused-untested.md (four untested parts of the reading-budget retry), the test-design Small items (mutate.py has no per-mutant timeout outside seeded tests).
 - `windlass-wiring-1` on GitHub has nothing to land; delete it when Tess says.
 - Cleanup items not started: issues/strip-rule-gaps.md (untested rules), two later shrunk-script replays in the sync differential test file, the test-design Small items list.
 
