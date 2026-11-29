@@ -1,49 +1,63 @@
 # Handoff
-> Summary: For the next coordinator: where main stands (the stub rewrite and opening by claims in), the one ordered route from here, what waits on Tess, old words, what not to build, and parked items. Kept current as work moves.
+> Summary: For the next coordinator: where main stands after the stub rewrite and its follow-ups, the jobs in flight and what each leaves, what waits on Tess, how to run work (reviews per session, gating by judgement), what not to build, and parked items. Written by Sheave while winding down; kept current as the last jobs land.
 
 ## Tess's direction (standing)
 - Stay focused and moving; simple and correct. Modify plans and process freely.
-- How work is run: notes/coordination.md, Keep it simple. In short: work lands on main in the session that did it, main may be broken while a big change is in, delete and disable what is in the way, build the end state directly, one review and gate at the end. No kept branches, no maintained intermediate states.
-- Talk to her in plain words: no stage/brief/Open numbers.
+- Fix major behaviour bugs first; perf, model and design review, API, wire and app work come after, in any order as Tess's time allows. No "alpha candidate" framing, no smoke passes for now.
+- Principle first; carve-outs are a smell. A special case for one signal, one role or one path is the pattern to refuse (notes/principles.md). Never reason from how a thing was minted.
+- Talk to her in plain words; no stage or job numbers.
 
-## State
-- **Coordinator**: Sheave, on notes/priorities.md First (reachability, main's reds). Agents run on main (no kept branches); every job is reviewed and gated as it lands (notes/coordination.md).
-- **On main**: the stub rewrite (grants with the granted thing; signal → reference → sync → permissions; a node follows any stub: notes/stubs.md), sync IDs fixed at minting, opening by claims (claims in commits, one open rule, Head, claim pages: notes/sync-opens.md, notes/sync-access.md), the local part's log, one read path for the secrets index, cards as one entry per node, stream reports in one window; notices are gone. Slimming's built jobs are listed in notes/priorities.md item 4. The full-size differential fails 7 of 100 seeds, in classes (issues/differential-full-size-classes.md); every red on main is a line in tools/known_failures.txt with its issue (notes/priorities.md, Failing on main).
+## How work is run (learned this session)
+- **Every worker session gets its own reviewer once it lands** (Tess): per-session reviews caught real bugs nearly every time (card wipes, a removal-evidence gap, a fix whose test passed without it); two batched reviews over ~250 commits missed them. A fix a review finds gets its own reviewer too.
+- **Split**: two on the primary workstream (workers and their reviewers), two on cleanup and workflow, while forward work runs.
+- **Gating by judgement** (Tess): a change that can affect other crates goes through `tools/merge-branch gate` and `land`; a contained or test-only change may land on its crates' tests. Either way main ends red only with listed failures. The gate replays a NEW failing seed on the merge base and marks it ON-BASE.
+- notes/coordination.md holds the brief rules gathered from complaints (a fix's test asserts its own effect; an engine change runs osis-sync's tests; undo or retention changes run osis's undo tests; an issue's repro quotes its failing assertion and says whether a cause was probed or guessed; tests deleted or replaced are named in commits; one agent per worktree; cd to the path `tools/claim` printed).
+- Design studies before big changes: brief the problem and Tess's model, not a conclusion; challenge a study that reasons from the implementation (the first cards study tied reachability to admin structure and was rejected).
+
+## State on main
+- **The stub rewrite and its follow-ups**: grants belong to the granted thing (signal → reference → sync → permissions); a node follows any stub; opening a sync ID by claims carried in the commits that box holders, one open rule, `Head`, claim pages for any number of holders (notes/stubs.md, notes/sync-opens.md, notes/sync-access.md); the local part's log (handed role commits enter nothing); chain stubs at every hop; one read path for the secrets index; removal evidence wrapped by rank so a removed reader judges its removal whatever rotations follow; cards as one entry per node, no card snapshot off its path; a grant signal is values plus a held-history weak (other signal rules removed; one kept: the weak brings a stub without a role, see Waiting on Tess).
+- **Sync IDs fixed at minting** (a genesis seed chained from the mint admin's): built to make concurrent promotions converge, but never designed well (issues/sync-ids-at-minting-design.md).
+- **Terms cleaned**: claim (not entry for the per-holder item), grant (not edge), record grant, lowering and removal, role (not rights), rotator, sharer, minting; policy refuses the old words (issues/deprecated-terms.md lists what remains, including "under" for minting).
+- **Tests**: the sync differential failed 5 of 100 full-size seeds at last count (issues/differential-full-size-classes.md); every red on main is a tools/known_failures.txt line with its issue. Test cost rose with the engine changes (issues/test-time.md); the gate often runs past its wall cap at high box load.
+
+## In flight at this writing (update as each lands)
+- **sheave-p19-reach**: reachability cut to what the sync-ID redesign won't touch: grants without keys (sealed later; the two writer refusals dropped) and a grant fire read as a locator (role only by claim; the fire stub clause and its engine carve-out deleted). Everything else of notes/reachability-design.md (tid binding, keysets bound in steps, `Head` serving keysets, the fork rule in code, the no-role stub holding a sync ID, the signal bit, deleting cards) is stopped and stays off main; the worker writes what it built and learned into that note. StepKeys.tla is on main. Owes a review once it lands.
+- **sheave-p18-seeds**: the full-size differential's last seeds (9: an engine "verified delta failed to decode again", possibly a real data bug; 23, 45, 68, 82; plus 229264942808). Owes a review once it lands.
+- **sheave-f4-oracle**: cheap model checks for each sync-differential oracle corner (its issue is deleted as it lands), the claim-secret lead, the untested register store key. Owes a review.
+- **sheave-v18-f2**: reviewing the reading-budget retry (4f1415d908).
 
 ## Reviews owed
-Every worker session gets its own reviewer once it lands (Tess). Until this list is clear, every freed slot goes to a review or a fix a review found; then back to two primary (workers and their reviewers) and two cleanup/workflow. None landed unreviewed now.
+None landed unreviewed besides the in-flight jobs above once they land. Delete each as its review lands; if winding down leaves some unreviewed, they stay listed here for the next coordinator.
 
 ## Waiting on Tess
-- **Sync IDs at minting** (issues/sync-ids-at-minting-design.md): never designed well; reachability's card removal and the dependent/independent pass wait on it.
-- Every tess-call issue, listed in notes/priorities.md, Parked on Tess; the model questions first.
-- **Chain holders at sync**: a reader of a unit learns its own chain's holders of a thing it reaches at sync (notes/stub-rewrite.md, Decided). Sheave reads that as spec/requirements.md's "who granted it"; a strict reading of a sync holder learning no role grants wants her word.
-- **Dispute sides end with the removal held**: spec/permissions.md §5.1, a recorded dispute side ends when the node no longer holds that removal commit, so releasing a thing returns its storage to a fresh node's and a node syncing it again judges the dispute afresh. Sheave reads "sides stick" as while the thing is held.
-- **Wording in spec/requirements.md and README.md** (renames to lower/remove done everywhere else): three requirements lines and one README line, plus one wording in notes/principles.md; listed in issues/deprecated-terms.md (the role-words and limit rows).
-- issues/shared-things-refuse-readers-stranded-notices.md has its plan, for later.
+- **Sync IDs at minting** (issues/sync-ids-at-minting-design.md): a minted thing's sync ID depends on its mint admin, a writer minting with X as mint admin cannot compute it, and minting differs from granting admin. Reachability's card removal and the dependent/independent pass wait on it. Related: issues/tid-and-sync-id-one.md (tid and sync ID may be one id; not now).
+- **The grant-signal stub rule** (issues/grant-signal-stub-rule.md): a grant fire's weak brings a stub without any role. Recommended: a fire is a locator delivered by fire, a role only by claim; the p19 job builds that, so this closes when it lands.
+- **Reachability's remaining decisions** (notes/reachability-design.md): carry for a referenced thing a reader holds no role on (Tess leaned to the stub holding the thing's sync ID); fork handling; steps binding keysets; the signal bit. All wait on the sync-ID design.
+- **Lowered-writer deletes at stores** (issues/lowered-writer-deletes-at-stores.md): both options broken; a design pass.
+- **Link sharer address** (issues/link-sharer-unreachable.md): links list the sharer with no address; a privacy choice.
+- **Chain holders at sync**: a reader of a unit learns its own chain's holders of a thing it reaches at sync. Sheave reads that as the requirements' "who granted it"; a strict reading wants her word.
+- **Dispute sides end with the removal held** (spec/permissions.md §5.1): releasing a thing ends its recorded side; Sheave reads "sides stick" as while the thing is held.
+- **Wording in spec/requirements.md and README.md**: three requirements lines and one README line still use the old role and removal words, plus one wording in notes/principles.md (issues/deprecated-terms.md).
+- Every other tess-call issue is listed in notes/priorities.md, Parked on Tess.
 
-## The route (Tess)
-Target: osis basically works, the big pieces in place, the architecture sensible and mostly settled; what is left is fixes, tweaks and verification. In order:
-1. **notes/priorities.md First**: reachability (cards go), then main's reds; no smoke passes for now.
-2. **The structural items** of notes/priorities.md, Core, in order: the stub rewrite's tail, dependent and independent things, reads never waiting on applies, slimming's remaining jobs (notes/slim-design.md).
-3. **A light local dogfood pass** (chat between accounts, pairing, removing a node): testing finds problems; fix each at its level (mistake, architecture, or the model), never a workaround; where building it right is unclear, a design pass or a question for Tess. Many QA passes come later, before release.
-4. Then known issues, more dogfooding, and simplification beside them.
-
-Two agents on workflow and cleanup throughout (notes/coordination.md, Job mix): the last stretch drifted to all forward work; hold the split.
-
-## Old words and concepts
-- issues/deprecated-terms.md lists what is still in the repo though deprecated, each with what removing it takes, and what is gone.
-- An old design the test models still carry, a design step and no clean-up: per-thing leaves of a removal's list (issues/models-read-list-leaves.md).
-- A word met in git history or in a brief that the tree does not use is dead until the tree says otherwise: read notes/terms.md, never build on it.
+## The route
+1. notes/priorities.md First: the in-flight jobs above, then main's reds.
+2. The sync-ID design with Tess, then reachability's rest (cards go), then the dependent/independent pass (issues/behaviour-depends-on-own-keys.md, and the record-grant leftovers noted in notes/stub-rewrite.md).
+3. The structural items of notes/priorities.md, Core: reads never waiting on applies (issues/ui-thread-waits-on-node.md), coarse tracking of settled commits (issues/memory-per-commit.md), the evidence-rank rule (issues/cert-rank-walks-per-change.md, chosen: count only evidence not causally after a commit), slimming's remaining jobs (notes/slim-design.md).
+4. Then known issues, dogfooding, and simplification beside them.
 
 ## Not to build on the way
-- **No grant list with the holder**, no taken or accepted grant, no fire kept as proof, no path a role commit states for its holders: each was built and removed (notes/stubs.md, Rejected).
-- **No fix sized by its label.** Three times a class of failing tests labelled with one cause had three or more; one probe line per failing test (what it holds, which fire or box was refused) sizes a job in a session's first minutes. A cause written in a note says whether it was probed or guessed.
+- No grant list with the holder, no taken or accepted grant, no fire kept as proof (notes/stubs.md, Rejected).
+- No reachability tied to admin structure (the profile minted with the inbox as mint admin was rejected), and no "person" concept: accounts are not people.
+- No stub bent to carry what cards carry: a stub is a thing's role entries cut to what the unit's readers open.
+- No rule for one signal: a grant signal's values are core's to read; retention, firing and ending come from the general rules.
+- No fix sized by its label: probe each failing test first.
 
 ## Parked
-- `windlass-wiring-1` on GitHub has nothing to land (a debug shadow of a walk since deleted). Delete it when Tess says.
-- The held-writes dating is about a quarter of the rotation and deep-departure properties' cost: product cost worth a design pass (notes/time-limits.md, Investigations).
+- `windlass-wiring-1` on GitHub has nothing to land; delete it when Tess says.
+- Cleanup items not started: issues/strip-rule-gaps.md (untested rules), two later shrunk-script replays in the sync differential test file, the test-design Small items list.
 
 ## Habits that saved time
-- Never `cd` into a worktree path by guess: `git worktree list`, then the path whose branch matches.
-- A model change runs its consumers' differentials before it lands.
-- This note names no code in backticks and no issue by path that a landing may delete: either fails policy here.
+- Run `tools/gate.sh --plan` from a worktree for what a change selects; never pass a flag where `merge-branch` wants a branch name.
+- Long by-hand runs from a copied test binary; storms traced by hand, never shrunk.
+- This note names no code in backticks and no issue by path that a landing may delete: either fails policy.
