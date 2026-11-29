@@ -1,9 +1,9 @@
-//! Published KEM keys (spec/crypto.md §3): only where something seals to a keyset; the granter's
-//! check (spec/permissions.md §2 Granting to a thing); KEM key due (KemKeys.tla `KK_written`).
+//! Published KEM keys (spec/crypto.md §3): only where something seals to a keyset; a grant
+//! needing no keys of its holder (spec/permissions.md §2 Granting to a thing); KEM key due
+//! (KemKeys.tla `KK_written`).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, rotate_as, synced};
-use crate::error::Error;
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use crate::Mutation;
@@ -34,6 +34,12 @@ fn keys(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Keys {
 fn kem_roles(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role> {
     let k = keys(lp, i, t);
     ROLES.into_iter().filter(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.kem_key.is_some())).collect()
+}
+
+/// The roles `a`'s `secrets.0` at peer `i` boxes `m` at.
+fn boxed_roles(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid) -> BTreeSet<Role> {
+    let s = lp.peers[i].engine.get_typed(&a, &ct::SECRETS).unwrap().unwrap();
+    s.boxes.keys().filter(|k| k.holder == osis_base::Weak(m)).map(|k| k.role).collect()
 }
 
 /// The epoch of `t`'s read keyset at peer `i`.
@@ -67,31 +73,41 @@ fn a_grant_rotates_the_holders_roles_first_spec_permissions_2() {
 }
 
 // A writer of H, not an admin, holding H's keys: a read grant rotates H's sync and read (a
-// writer may), an admin grant is refused (H's admin keyset carries no KEM key and a writer may
-// not rotate admin).
+// writer may); an admin grant stands, H boxed at the roles whose keysets carry KEM keys (its
+// out of admin (a writer may not rotate it): H's admins rotate those once they learn of it.
 #[test]
-fn a_granter_that_may_not_rotate_the_holder_is_refused_spec_permissions_2() {
+fn a_granter_that_may_not_rotate_the_holder_leaves_it_out_spec_permissions_2() {
     let mut lp = synced(2);
     let p1 = lp.peers[1].engine.tid();
     let h = plain(&mut lp, 0, &[0, 1]);
     lp.peers[0].engine.grant(&h, &p1, &grant(Role::Write)).unwrap();
     let g = plain(&mut lp, 1, &[0, 1]);
     lp.sync_all().unwrap();
-    let e = lp.peers[1].engine.grant(&g, &h, &grant(Role::Admin)).unwrap_err();
-    assert!(matches!(e, Error::Misuse(s) if s.contains("KEM")), "{e:?}");
-    lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
-    assert_eq!(kem_roles(&mut lp, 1, h), BTreeSet::from([Role::Sync, Role::Read]));
+    lp.peers[1].engine.grant(&g, &h, &grant(Role::Admin)).unwrap();
+    let below = BTreeSet::from([Role::Sync, Role::Read, Role::Write]);
+    assert_eq!(kem_roles(&mut lp, 1, h), below);
+    assert_eq!(boxed_roles(&mut lp, 1, g, h), below, "boxed up to write, left out of admin");
 }
 
-// A granter that may not write H and holds no card of it (here: none of H's keys) is refused.
+// spec/permissions.md §2 (Granting to a thing: no keys needed), spec/crypto.md §4 (Reported): peer
+// 1 may not write H and holds none of its keys; its grant of read on G stands, boxing H nothing.
+// Once H's keys reach it (a stranded report), its re-seal boxes H at sync and read. H reads X,
+// so its keysets carry KEM keys to seal to. Fails with the granter refused for want of H's keys.
 #[test]
-fn a_granter_without_card_or_write_is_refused_spec_permissions_2() {
+fn a_grant_needs_no_keys_of_its_holder_spec_permissions_2() {
     let mut lp = synced(2);
     let h = plain(&mut lp, 0, &[0]);
-    let g = plain(&mut lp, 1, &[1]);
+    let x = plain(&mut lp, 0, &[0]);
+    lp.peers[0].engine.grant(&x, &h, &grant(Role::Read)).unwrap();
+    let g = plain(&mut lp, 1, &[0, 1]);
     lp.sync_all().unwrap();
-    let e = lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap_err();
-    assert!(matches!(e, Error::Permission { tid, needs: Role::Write } if tid == h), "{e:?}");
+    lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+    assert_eq!(boxed_roles(&mut lp, 1, g, h), BTreeSet::new(), "H boxed nothing");
+    let report = lp.peers[0].engine.holder_keys(&h).unwrap();
+    let s = lp.peers[1].engine.sync_ids(&g).unwrap()[0].id;
+    assert!(lp.peers[1].engine.take_stranded(&s, &h, &report).unwrap(), "re-seal asked");
+    lp.peers[1].engine.reseal_run(&g).unwrap();
+    assert_eq!(boxed_roles(&mut lp, 1, g, h), BTreeSet::from([Role::Sync, Role::Read]), "re-sealed");
 }
 
 // spec/crypto.md §3 (Published KEM keys: sticky), KemKeys.tla `KK_sticky_untold`: peer 1 grants

@@ -342,16 +342,13 @@ fn below_held(e: &osis_engine::Engine, t: &Tid, h: &Tid, role: Role) -> bool {
     e.role_on(t) == Some(Role::Admin) && e.key_role(t, h).is_some_and(|r| role < r)
 }
 
-/// `UnknownKeys` unless `h` is the public or known here as a thing a grant can box: one with a
-/// mint admin, or one minted with a key (a node thing or a link key) whose `keys.0` is held.
-fn known_holder(e: &mut osis_engine::Engine, h: Tid) -> Result<()> {
-    if h.is_public() {
+/// `UnknownThing` unless `h` is the public or a thing whose record is known here. A grant needs
+/// none of its keys: it is sealed later where they are not held (spec/permissions.md §2).
+fn known_holder(e: &osis_engine::Engine, h: Tid) -> Result<()> {
+    if h.is_public() || e.knows(&h) {
         return Ok(());
     }
-    if !e.knows(&h) || (e.mint_admin(&h).is_none() && e.get_typed(&h, &ct::KEYS)?.is_none()) {
-        return Err(Error::UnknownKeys { tid: h });
-    }
-    Ok(())
+    Err(Error::UnknownThing { tid: h })
 }
 
 /// `ReadOnly::holders`, read by `r` (as the thing it acts as: nothing behind a thing it may not read).
@@ -446,7 +443,8 @@ impl Osis {
     ///
     /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet;
     /// a grant that ended above `role` counts as one until an admin takes it away), else `Permission`,
-    /// and the holder's keys here (a card of it, a shared thing, pairing), else `UnknownKeys`.
+    /// and the holder known here (`UnknownThing`). None of the holder's keys are needed: where none
+    /// are held here, the holder reads once its keys reach a writer of the target.
     /// Each grant costs about 2.6 KB of keys: to share with many, grant one thing they all hold a role on. `Unsupported` on
     /// a client with a thing of its own. An `until` on the last admin whose grant has none is
     /// `LeavesNoAdmin` unless `GrantOpts::leave_adminless` says it is meant (`set_role`).

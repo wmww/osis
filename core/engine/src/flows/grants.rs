@@ -93,16 +93,18 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if history == History::None && tx.core.key_holders(&target).iter().any(|(m, _)| *m == holder) {
         return Err(Error::Misuse("a grant without history is for a holder that holds no role on the target"));
     }
-    // the granter's check (spec/permissions.md §2), first half: write on the holder or a card
-    // of it; the public needs neither
+    // a grant needs no keys of its holder (spec/permissions.md §2 Granting to a thing): the
+    // transaction's keysets of it carry KEM keys where this node writes them
     if !holder.is_public() {
-        rotation::kem::grant_holder(tx, holder, grant.role)?;
+        rotation::kem::grant_holder(tx, holder, grant.role);
     }
     let mut done = Done::default();
     // a thing is made a holder only once independent; a target gets them on its first
     // holder other than its mint admin (spec/permissions.md §3)
     // (the public is no thing: it has no secrets of its own to get or rotate)
-    if !holder.is_public() && !tx.core.is_independent(&holder) {
+    // (where this node may: else its admins do once they hold the grant, and it is left out
+    // until then)
+    if !holder.is_public() && !tx.core.is_independent(&holder) && tx.core.role_now(&tx.core.tid(), &holder) == Some(Role::Admin) {
         rotation::own_secrets(tx, holder, &mut done)?;
     }
     if !tx.core.is_independent(&target) {
@@ -116,10 +118,10 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     // is encrypted under its recipient's key, not under that epoch (spec/crypto.md §4,
     // Encrypting under; `rotation::reseal_one` alike)
     let me = tx.core.tid();
-    if !holder.is_public() {
+    if !holder.is_public() && tx.core.is_independent(&holder) {
         rotation::ensure_rotated(tx, me, holder, &mut done)?;
-        // the granter's check (spec/permissions.md §2), second half: KEM keys at every role the
-        // grant boxes it at, rotated in here where missing
+        // KEM keys at every role the grant boxes it at, rotated in here where missing and this
+        // node may
         rotation::kem::grant_keys(tx, holder, grant.role, &mut done)?;
     }
     let mut roles = roles_up_to(grant.role);
@@ -129,14 +131,14 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let keyless = rotation::grant_keyless(tx.core, &target, &holder);
     // a holder actor is boxed at the keyset Seal gives, per role (spec/crypto.md §4); one whose
     // grant would close a key cycle is keyless and boxed nothing; one this node can seal to no
-    // keyset is not granted (its boxes would say nothing)
+    // keyset is left out, and re-sealed once its keys are reported (spec/crypto.md §4 Reported)
     let rcpt = match keyless {
         true => None,
         false => match rotation::sealed_granted(tx, &who, &target, &holder, grant.role)? {
             // boxed at the floor this grant gives (spec/crypto.md §4, A party's floor): its own
             // (a change keeping it), at least its author's
             rotation::Sealed::Boxed(r) => Some(osis_keys::Recipient { floor: grant.floor.unwrap_or(0).max(rotation::floors::holder_floor(tx.core, &target, &who)), ..r }),
-            rotation::Sealed::Out => return Err(Error::Misuse("the holder has no keyset this node may seal it to")),
+            rotation::Sealed::Out => None,
         },
     };
     let mut m = Mutation::new();

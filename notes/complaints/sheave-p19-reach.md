@@ -1,0 +1,3 @@
+# sheave-p19-reach
+- Each edit to an engine `rotation::tests_*` test rebuilt the whole `osis-engine` lib test binary: 4 to 8 minutes per run, five runs to settle two small tests. Unit tests of the rotation flows in the lib binary make the marginal test expensive; moving them to `tests/it/` (or a smaller crate boundary) would let a test edit rebuild only the test binary.
+- Box records (`keys.0` `sealed`) look like where a grant's boxes show, but grants and re-seals record none (spec/crypto.md §4 Box records): two test runs were lost asserting on them. A test helper reading a holder's boxes from `secrets.0` (`tests_foreign::boxed_at` is per epoch, private) beside the rotation test helpers would have prevented it.

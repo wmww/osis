@@ -1,6 +1,6 @@
 //! Published KEM keys (spec/crypto.md §3): which keysets carry a KEM key when written (`bare`),
-//! when a thing's rotation is due for one (`due`, KEM key due), and the granter's check on the
-//! holder (spec/permissions.md §2 Granting to a thing: `grant_holder`, `grant_keys`).
+//! when a thing's rotation is due for one (`due`, KEM key due), and the KEM keys a grant
+//! rotates in for its holder (spec/permissions.md §2 Granting to a thing: `grant_holder`, `grant_keys`).
 //!
 //! Invariant: a keyset carries a KEM key wherever something may seal to it: the thing is minted
 //! with a key, holds that role or above on some thing for keys (or is granted it in this
@@ -16,7 +16,7 @@
 
 use super::{members, may_rotate};
 use crate::engine::{Core, Tx};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::{Role, Tid};
 use osis_keys::ROLES;
 use osis_schema::core_types as ct;
@@ -129,29 +129,18 @@ fn carries(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
     Ok(keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some()))
 }
 
-/// The granter's check (spec/permissions.md §2 Granting to a thing) for a grant or change of
-/// `role` naming holder `h`, a thing, by this node, first half: it may write `h` or holds `h`'s
-/// current `keys.0`, the newest it holds (a card of `h` brings them, as `h`'s public key record
-/// does a fellow holder); else refused. From here the transaction's keysets of `h` up to `role` carry KEM keys
-/// (`publishing`), its making independent among them. Run before anything of the grant is made.
-pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid, role: Role) -> Result<()> {
-    let me = tx.core.tid();
-    if tx.core.role_now(&me, &h) < Some(Role::Write) && crate::engine::Core::keys_in(tx, &h)?.is_none() {
-        return Err(Error::Permission { tid: h, needs: Role::Write });
-    }
+/// A grant or change of `role` naming holder `h`, a thing, by this node: from here the
+/// transaction's keysets of `h` up to `role` carry KEM keys (`publishing`), its making
+/// independent among them. Run before anything of the grant is made.
+pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid, role: Role) {
     tx.publishing.push((h, role));
-    Ok(())
 }
 
-/// The granter's check, second half (after `grant_holder`, `h` independent and its due
-/// rotations made): `h`'s current keyset of each role the write boxes it at, and its read keyset
-/// where this node may rotate it, carries a KEM key,
-/// or this node rotates those roles of `h` now, in the grant's transaction (their keysets then
-/// carry KEM keys); else refused.
-///
-/// Invariant: a grant is written only to a holder whose keysets something may seal to, so its
-/// holder is never left out for want of a KEM key by the granter's own doing; a co-writer's
-/// rotation of `h` made before it learns the grant still may, and KEM key due ends that.
+/// After `grant_holder`, `h` independent here and its due rotations made: where `h`'s current
+/// keyset of a role the write boxes it at (and its read keyset, where this node may rotate it)
+/// carries no KEM key, this node rotates those of them it may rotate, in the grant's
+/// transaction (their keysets then carry KEM keys). Any other is left as it is: `h` is left out
+/// there until KEM key due rotates it.
 pub(crate) fn grant_keys(tx: &mut Tx<'_>, h: Tid, role: Role, done: &mut crate::flows::Done) -> Result<()> {
     let me = tx.core.tid();
     let may = may_rotate(tx.core, &me, &h);
@@ -166,11 +155,9 @@ pub(crate) fn grant_keys(tx: &mut Tx<'_>, h: Tid, role: Role, done: &mut crate::
     if role == Role::Sync && may.contains(&Role::Read) && !carries(tx, &h, Role::Read)? {
         lacking.insert(Role::Read);
     }
+    lacking.retain(|r| may.contains(r));
     if lacking.is_empty() {
         return Ok(());
-    }
-    if !lacking.is_subset(&may) {
-        return Err(Error::Misuse("the holder's keys carry no KEM key and this node may not rotate them"));
     }
     super::rotate_alone(tx, me, h, &lacking, done)
 }
