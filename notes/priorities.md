@@ -10,7 +10,7 @@
 **Structure first (Tess).** Get the code to the right shape as soon as possible; bugs and polish after. A fix in an area a structural piece will rewrite may be re-broken or fixed by it: leave it, or record it. Main need not work between pieces. Tests need not match what was there 1:1: a piece that reaches old tests or harnesses rewrites them slimmer. Combine or reshuffle work when it saves effort; non-colliding structural pieces run in parallel (two agents on the primary line).
 
 ## First (Tess)
-1. Reachability, the parts the sync-ID redesign won't touch (grants without keys, a grant fire as a locator); the rest, cards' removal among it, waits on issues/sync-ids-at-minting-design.md.
+1. Review the sessions notes/handoff.md lists under Reviews owed. Reachability's built part is in (grants need no keys); a grant fire as a locator waits on its engine half (notes/reachability-design.md); the rest, cards' removal among it, waits on issues/sync-ids-at-minting-design.md.
 2. The sync differential's failing seeds and every other main red: issues/differential-full-size-classes.md, tools/known_failures.txt.
 Then wind down with a handoff; perf, design review, API, wire and app work follow in any order as Tess's time allows. No smoke passes for now.
 

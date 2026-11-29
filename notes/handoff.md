@@ -1,5 +1,5 @@
 # Handoff
-> Summary: For the next coordinator: where main stands after the stub rewrite and its follow-ups, the jobs in flight and what each leaves, what waits on Tess, how to run work (reviews per session, gating by judgement), what not to build, and parked items. Written by Sheave while winding down; kept current as the last jobs land.
+> Summary: For the next coordinator: where main stands after the stub rewrite and its follow-ups, the jobs in flight and what each leaves, what waits on Tess, how to run work (reviews per session, gating by judgement), what not to build, and parked items. Written by Sheave, who wound down with every job landed.
 
 ## Tess's direction (standing)
 - Stay focused and moving; simple and correct. Modify plans and process freely.
@@ -20,10 +20,11 @@
 - **Terms cleaned**: claim (not entry for the per-holder item), grant (not edge), record grant, lowering and removal, role (not rights), rotator, sharer, minting; policy refuses the old words (issues/deprecated-terms.md lists what remains, including "under" for minting).
 - **Tests**: the sync differential failed 5 of 100 full-size seeds at last count (issues/differential-full-size-classes.md); every red on main is a tools/known_failures.txt line with its issue. Test cost rose with the engine changes (issues/test-time.md); the gate often runs past its wall cap at high box load.
 
-## In flight at this writing (update as each lands)
-- **sheave-p18-seeds**: the full-size differential's last seeds (9: an engine "verified delta failed to decode again", possibly a real data bug; 23, 45, 68, 82; plus 229264942808). Owes a review once it lands.
+## In flight at this writing
+Nothing: Sheave wound down here and launches no more agents.
 
 ## Reviews owed
+- sheave-p18-seeds (0e92e10f27 certificate-blob wait read inside its memo; 328624d1b6 a body dropped from the fetch queue as unwanted is settled; 62b837391a a thing a unit holds whole is synced before its box arrives). Full size then failed 1 of 100 (seed 18, a stub the model does not follow, undiagnosed, from another landing); small seeds 881276323559, 684376802703 and 229264942808 listed. Seed 229264942808 needs a call (issues/differential-reads-unlike-reference.md): a node that released a dependent thing on its only path to another never enters it, as spec/sync-set.md §2 Carriers says; the worker's pick is the stub carrying the dependent's record, which belongs with the dependent/independent pass. The seed-9 corrupt delta no longer reproduces and is unexplained (the classes issue says how to bring it back).
 - sheave-p19-reach (3b33d1d2a6 StepKeys.tla, fae31dd86e and 79abf02df6 grants need no keys). Known gap it leaves: a holder left out at its grant (the granter lacked its keys) sends no stranded report, since reporting needs a sync ID the node already reads, so it gets in only once its keys reach the granter otherwise (a card today); before, such a grant was refused. Its held-model change (a grant fire read as a locator, role only by claim, a "roles by claims" property and its failing control) is done but not landed, since the sync differential would go red without the engine half: the patch is kept at /home/ai/osis-profiles/held-model-fire-as-locator.patch, and notes/reachability-design.md describes it and the engine plan (delete the fire cut and the fire stub clause; held signals in their own index following the named sync ID and trying the named holder's claim keys).
 - sheave-f4-oracle (6b75725066, 799b452352, cb072e2d0c, 4dc5caf29e): oracle corner tests, `take_claims` reopening its secret's dependents in the same transaction, `Engine::check_every_tx` for every crate's tests, and a new normal bug filed: issues/stranded-store-regrant.md (a store granted sync again two steps past its head never re-enters).
 
@@ -41,7 +42,7 @@ Other than those, none landed unreviewed besides the in-flight jobs above once t
 - Every other tess-call issue is listed in notes/priorities.md, Parked on Tess.
 
 ## The route
-1. notes/priorities.md First: the in-flight jobs above, then main's reds.
+1. Review the sessions under Reviews owed, one reviewer each; then main's reds (notes/priorities.md First).
 2. The sync-ID design with Tess, then reachability's rest (cards go), then the dependent/independent pass (issues/behaviour-depends-on-own-keys.md, and the record-grant leftovers noted in notes/stub-rewrite.md).
 3. The structural items of notes/priorities.md, Core: reads never waiting on applies (issues/ui-thread-waits-on-node.md), coarse tracking of settled commits (issues/memory-per-commit.md), the evidence-rank rule (issues/cert-rank-walks-per-change.md, chosen: count only evidence not causally after a commit), slimming's remaining jobs (notes/slim-design.md).
 4. Then known issues, dogfooding, and simplification beside them.
