@@ -2774,9 +2774,10 @@ pub struct Engine {
     /// Tests: an index was edited in memory past the store, so `check_index` does not run.
     #[cfg(test)]
     pub(crate) index_poked: bool,
-    /// Tests, set by hand: `check_index` after every transaction that changed something or
-    /// rolled back, not only at the end (to find the transaction that diverged).
-    #[cfg(test)]
+    /// Debug builds, set by a test (`Engine::check_every_tx`): `check_index` after every durable
+    /// transaction and every rollback, not only at the end (to find the
+    /// transaction that diverged, or to hold an input's every step to a fresh load).
+    #[cfg(debug_assertions)]
     pub(crate) check_every_tx: bool,
 }
 
@@ -3086,7 +3087,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, clock.clone(), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(test)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, clock.clone(), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
     /// A new node over an empty backend: a fresh signing key, its node thing and node root
@@ -3478,8 +3479,8 @@ impl Engine {
                     self.index_unchecked |= changed;
                     self.verdicts_unchecked = true;
                 }
-                #[cfg(test)]
-                if changed && self.check_every_tx && !self.index_poked {
+                #[cfg(debug_assertions)]
+                if durable && !self.loading && self.check_every_tx && !self.index_poked() {
                     self.check_index();
                 }
                 // no addendum trigger missed, at the end of every durable transaction (an
@@ -3510,8 +3511,8 @@ impl Engine {
                     // before a reload replaces it (`check_before_reload`)
                     self.index_unchecked = true;
                 }
-                #[cfg(all(test, debug_assertions))]
-                if self.check_every_tx && !self.index_poked && self.store.writes().unknown == self.failed_seen.1 {
+                #[cfg(debug_assertions)]
+                if self.check_every_tx && !self.index_poked() && self.store.writes().unknown == self.failed_seen.1 {
                     self.check_before_reload();
                 }
                 Err(e)
@@ -3593,6 +3594,27 @@ impl Engine {
     pub fn check_index(&mut self) {
         let r = self.checked_index();
         assert!(r.is_ok(), "check_index: {:?}", r.err());
+    }
+
+    /// Debug builds: `check_index` after every transaction from now on (`check_every_tx`), so a
+    /// test holds each step of an input to a fresh load, not only the input's end; nothing in
+    /// release builds.
+    #[doc(hidden)]
+    pub fn check_every_tx(&mut self, on: bool) {
+        #[cfg(debug_assertions)]
+        {
+            self.check_every_tx = on;
+        }
+        let _ = on;
+    }
+
+    /// Whether a test edited an index in memory past the store (`index_poked`).
+    #[cfg(debug_assertions)]
+    fn index_poked(&self) -> bool {
+        #[cfg(test)]
+        return self.index_poked;
+        #[cfg(not(test))]
+        false
     }
 
     /// `check_index`, a store failure returned (every other failure panics, naming the engine

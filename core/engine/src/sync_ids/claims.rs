@@ -269,7 +269,9 @@ impl Engine {
                                 return Err(crate::error::Error::Misuse(UNKEPT));
                             }
                             tx.core.touch();
-                            Ok(())
+                            // what the secret opens, as every input that grows a node's secrets
+                            // (a pending commit's history box keyed to this epoch)
+                            crate::flows::reopen_dependents(tx, thing)
                         });
                         match r {
                             Ok(()) => took.sync.push((thing, holder)),

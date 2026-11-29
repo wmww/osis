@@ -104,7 +104,7 @@ impl Engine {
                 loading: self.loading,
                 #[cfg(test)]
                 index_poked: self.index_poked,
-                #[cfg(test)]
+                #[cfg(debug_assertions)]
                 check_every_tx: self.check_every_tx,
             })
         })

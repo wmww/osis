@@ -569,6 +569,26 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Bob holds the head's sync secret");
 }
 
+// spec/sync-ids.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed
+// and granted sync again, holds pending role commits of T whose history boxes the last grant's
+// claim opens. The transaction taking that claim's secret opens them too: every transaction of
+// Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
+#[test]
+fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_ids_3() {
+    let mut w = contacts();
+    w.engine(1).check_every_tx(true);
+    let t = make(&mut w, 0, "hi");
+    for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
+        match role {
+            Some(r) => give_bob(&mut w, t, r),
+            None => remove_bob(&mut w, t),
+        }
+    }
+    w.run();
+    root_strong(&mut w, 1, t, true);
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+}
+
 // spec/permissions.md §4 (Logging certificates: a record a role entry's evidence names goes as a
 // record), spec/sync-set.md §2 (Holding a stub: role entries alone): Bob makes T1 in T0 and grants
 // Alice read on T1 (independent then); T1 holds T0 by a strong and the public reads T0, so T1's
