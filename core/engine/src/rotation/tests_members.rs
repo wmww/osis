@@ -761,8 +761,9 @@ fn lacking_carried_keyset_spec_crypto_4() {
 // on T by a node that may not rotate M (T's admin reading M, or a may-grant holder on T): one that
 // has not learned the departure seals M at its keyset D holds, so D reads T until M's knowing
 // keyset reaches T's writers, then not (rule 2); one that knows it may not encrypt under that
-// keyset, so its grant waits for M's rotation. M's admin, granting, rotates M first (sealing to it
-// is encrypting under its epoch): D never reads T.
+// keyset, so its grant leaves M out until M's rotation (spec/permissions.md §2 Granting to a
+// thing). M's admin, granting, rotates M first (sealing to it is encrypting under its epoch): D
+// never reads T.
 #[test]
 fn grant_to_unrotated_holder_seals_until_the_knowing_keyset_spec_permissions_3() {
     // granter: 0 T's admin reading M, 2 M's admin and T's mint admin, 0 by a may-grant on T whose mint admin is 3; whether
@@ -789,11 +790,6 @@ fn grant_to_unrotated_holder_seals_until_the_knowing_keyset_spec_permissions_3()
             lp.sync_all().unwrap();
         } else {
             send_skipping(&mut lp, 1, 2, &BTreeSet::new());
-        }
-        if knows && g != 2 {
-            assert!(lp.peers[g].engine.grant(&t, &m, &grant(Role::Write)).is_err(), "granter {g} knows: no grant sealing M at a keyset not covering D's departure");
-            let _ = lp.peers[2].engine.ensure_rotated(&m).unwrap();
-            lp.sync_all().unwrap();
         }
         lp.peers[g].engine.grant(&t, &m, &grant(Role::Write)).unwrap();
         lp.sync_all().unwrap();
