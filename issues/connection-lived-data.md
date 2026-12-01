@@ -1,7 +1,7 @@
 # Data that lives while its keepers are connected
 > Summary: Parked by Tess until she works through the design (open: whether keeper lifetime is orthogonal to memory/disk storage; four questions below). Tess's model for ephemeral data: a thing naming keeper accounts is in a node's closure only while the node's connected set holds a keeper, so release is the ordinary release; it would replace keep-alive, superseded parts and `+` aspects. Modelled (held-model `connlived`), not built; changes three requirements lines (proposal below).
 > Priority: low
-> Tags: sync, ephemeral, engine, net, spec, tess-call
+> Tags: sync, ephemeral, engine, transport, spec, tess-call
 
 ## Tess's model
 A thing may carry an aspect naming its keeper accounts (by default its creator's). A node holds the thing (creation and all content) only while it is connected, directly or through other nodes, to at least one node of a keeper account, and drops it locally otherwise. Thing-level: no wire field, one rule. Ephemeral state on a durable thing lives on a separate keeper-held thing. No periodic writes: a keeper leaving drops the data at once; a reconnecting keeper's node re-sends what it holds by ordinary sync. Nodes may briefly disagree on who is connected (partitions), so such data shows at some nodes and not others until it settles. Listing other accounts as keepers only keeps one's own data alive while they are online; it grants nothing.

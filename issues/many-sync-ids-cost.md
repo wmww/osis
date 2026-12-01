@@ -1,7 +1,7 @@
 # What a node pays for holding many sync IDs
 > Summary: Stage S1 of notes/redesign-plan.md. Every independent thing has a sync ID and a node holds one per independent thing it reaches, so work per sync ID held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in a bounded number of round trips (first.rs). Left: opens' filter reload, fixed rows per input, step verifications and store rows per member at a first sync.
 > Priority: normal
-> Tags: sync, engine, perf
+> Tags: sync, engine, performance
 
 Counts at n and 10n shared sync IDs: core/sync/tests/it/idle.rs (an idle reconnect's bytes, judgements, members moved, store rows) and first.rs (a first sync of a root with n members); the ignored `idle::probe_counts` prints every counter. A first sync's round trips are counted from 2 members: with one, no blob is carried under two members' sync IDs, which costs two Fetch round trips more from 2 members on, flat after.
 

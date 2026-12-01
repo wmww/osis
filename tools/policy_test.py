@@ -119,6 +119,13 @@ PLANTS = [
     ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
     ("spec/requirements.md", None, "\n- Rev" "oking the author on one thing, by a min" "ter.\n"),
+    # bookkeeping
+    ("notes/planted-nosummary.md", None, "# Planted\n\nNo summary.\n"),
+    ("issues/planted-tags.md", None, "# Planted\n> Summary: planted.\n> Priority: normal\n> Tags: engine, perf\n"),
+    ("issues/planted-noprio.md", None, "# Planted\n> Summary: planted.\n> Tags: engine\n"),
+    ("spec/wire.md", None, "\n## Planted (decided)\n"),
+    ("notes/engine-lost-access.md", None, "\n## Nothing taken here\n"),
+    ("notes/planted-plan.md", None, "# Planted\n> Summary: planted.\n"),
 ]
 
 EXPECT = [  # regexes the output must hold
@@ -179,6 +186,11 @@ EXPECT = [  # regexes the output must hold
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
     r'core/base/src/format\.rs:\d+: uses "rev' 'oke"',
     r'spec/requirements\.md:\d+: uses "min' 'ter"',
+    r"notes/planted-nosummary\.md: no `> Summary",
+    r"issues/planted-tags\.md: tag `perf` is not in",
+    r"issues/planted-noprio\.md: no `> Priority",
+    r"spec/wire\.md:\d+: heading records a decision",
+    r"notes/planted-plan\.md: a note named as a brief",
 ]
 ABSENT = [  # near misses: what the plants show must not be reported
     r"libs/chat/src/lib\.rs: calls a dispute query",
@@ -193,6 +205,8 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"registry item 1 after 5",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
     r'spec/requirements\.md:\d+: uses "rev' 'oke"',
+    r"engine-lost-access\.md:\d+: heading",
+    r"issues/planted-tags\.md: tag `engine`",
 ]
 
 

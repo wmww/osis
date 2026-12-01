@@ -34,7 +34,7 @@ Adding a thing or a tag to a shared tag has significant privacy implications and
 ## Logical documents
 A thing made of parts (a presentation of slides) is mint admin of its parts and references them strongly; sharing it is one grant on the whole. Users never see this as a container. Apps must not depend on sharing parts individually.
 
-## Other conventions settled
+## Other conventions
 - Shared roots (a shared tag, a chat) are held by a strong from a thing in the node closure of the node minting them (spec/sync-set.md §2, Minting a thing), and become independent at their first grant.
 - Timestamps come from commits (`Osis::created`, commit `ts`), never from aspects.
 - Files: `blob` plus a mime string on a file thing.

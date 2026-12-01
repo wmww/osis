@@ -1,7 +1,7 @@
 # What an account's nodes add to every unit
 > Summary: Copies are cut per sync ID (spec/permissions.md §4 Copies; engine built: notes/certificates.md The cut): T's unit at the node that minted it 10.7 KB at n and 10n (one writer); a pairing offer 8.6 KB. `secrets.0` in pieces is built, snapshots too (a holder's cut carries its piece and the history boxes, 34 B a holder more); `Contents` paging is spec, not built. A's public key record carries no grant: pairing adds nothing per unit; a removal's rotation carries about 526 B a node of box records. Left: a held copy holding more than S's cut is not removed.
 > Priority: normal
-> Tags: engine, permissions, keys, performance
+> Tags: engine, perm, keys, performance
 
 Counted: engine `scale::evidence_per_unit_spec_permissions_4` (an independent thing T minted with admin A, `Engine::certificates` at the node that minted it, accounts of 3 and 21 nodes), `pairing_a_node_spec_permissions_8`; figures in notes/thing-cost.md (Accounts at n and 10n nodes). The cut's rule and why: notes/certificates.md (The cut); model held-model `copy_cut`.
 

@@ -163,6 +163,8 @@ A part no honest writer makes, to test how receivers judge it: `Engine::commit_h
 - Streams harness: a body opened as `Opening::Taken` leaves no store entry though the pull worked: check `knows`. A late message harms only a member already at the stream, so a late-reply probe on a first join passes with its rule disabled.
 - A world test of a change made while a peer is away passes with the in-place judgement removed (the first reconnect judges every member): mutation-check it with the peer away and back once first, mutating to the old behaviour, not a bare return.
 - A count test built on `history::world_of` turns the memo debug comparisons off before counting (`idle::exact`).
+- `World::run` jumps to every wake within `HORIZON_MS` (an hour), so a commit waiting on `Drift` (`MAX_DRIFT`, also an hour) applies inside the same run: a test of a waiting commit lowers `w.horizon_ms`.
+- `OSIS_NO_END_CHECKS=1` replays may end in another state than the failing check saw; a shrink's printed state may come from an older binary. Reproducing by hand from the printed script is often faster than a full-size shrink.
 
 **Counting**
 - `costs::take` counts per thread: in a `LocalPeer` test it mixes every peer's work; scope the window to one peer's applies. The sync `World` splits each count by node (`name @node i`: `costs::node`, held in `World::deliver`).
@@ -200,25 +202,12 @@ A part no honest writer makes, to test how receivers judge it: `Engine::commit_h
 - A redb store's clean close commits its allocator state; `std::mem::forget` of a store as a power cut fails the reopen (the file lock stays held).
 - osis-perm's `paths/hand*.rs` mirror roles-model's hand worlds by name: grep `core/` before renaming a model test. A helper swapped for a "superset" one can pass the default tests and fail a `_plain` property: run the crate's `_plain` properties after a helper change.
 - Ephemeral bodies do not survive a restart: a restart case of an ephemeral rule needs a durable aspect. A scale test's small size must page as its large size does.
+- `tools/ignores.py --run` runs each ignored test alone: a count-based osis-sync test can pass alone and fail in the full run, so confirm an un-ignore in the crate's full run.
+- A long by-hand job (a shrink, a sweep) runs from a copied test binary (notes/build.md, Footguns: Editing and building). While a gate or `tools/bin-at` holds a worktree's tree, claim a spare worktree for probes.
+- A failure class in an issue keeps its script (or shrunk form), not only its seed: seeds move and step names change.
 
-## Un-ignoring
-`tools/ignores.py --run` runs each ignored test alone: a count-based osis-sync test can pass alone and fail in the full run, so confirm an un-ignore in the crate's full run before landing.
-
-## Long by-hand runs
-Run a long by-hand job (a shrink, a sweep) from a copied test binary, as `tools/mutate.py` does, not through `cargo test`: an edit to the tree mid-run rebuilds under it and the run is lost.
-
-## Waiting commits in World
-`World::run` jumps to every wake within `HORIZON_MS` (an hour), so a commit waiting on `Drift` (`MAX_DRIFT`, also an hour) applies inside the same run: a test of a waiting commit lowers `w.horizon_ms`.
-
-## Replays without end checks
-`OSIS_NO_END_CHECKS=1` replays may end in another state than the failing check saw (a node judged lost in one, not the other); a shrink's printed state may come from an older binary. Reproducing by hand from the printed script is often faster than a full-size shrink, which waits behind gates for the heavy lock.
-
-A before/after comparison in one worktree blocks edits until the baseline run ends (`cargo test` rebuilds on any change): take the baseline with `tools/bin-at` (One test on origin/main) and keep editing.
 
 ## Storms and oracle fixes
 - A storm seed is shrunk by hand (trace the loop, print the two rules undoing each other), never by the shrinker: each candidate runs to the delivery cap, about 100 s, inside the heavy lock.
-- An oracle or harness fix gets a corner test (`differential.rs`, the oracle's own corners): a small world built to reach the corner, asserting the oracle's answer there (`history::lost` by kind, `World::pass_waits`), then the checks; checked to fail with the fix undone. The gate's seeds need not reach a corner, and a shrunk script is no test (notes/principles.md, Never pin a seed). Asserting the answer keeps a drifted world loud: a script that no longer reaches its corner fails instead of passing vacuously. A fix no world can reach any more (the product took the case over) is simplified away, not tested.
+- An oracle or harness fix gets a corner test (`differential.rs`, the oracle's own corners): a small world built to reach the corner, asserting the oracle's answer there (`history::lost` by kind, `pass_waits`), then the checks; checked to fail with the fix undone. The gate's seeds need not reach a corner, and a shrunk script is no test (notes/principles.md, Never pin a seed). Asserting the answer keeps a drifted world loud: a script that no longer reaches its corner fails instead of passing vacuously. A fix no world can reach any more (the product took the case over) is simplified away, not tested.
 
-Never edit files while `tools/mutate.py` is building: its plants sit in the source until it restores them, and an editor write keeps them (restore from mutate's backups).
-
-While a gate or `tools/bin-at` holds a worktree's tree (10+ minutes), claim a spare worktree for probes. A failure class in an issue keeps its script (or shrunk form), not only its seed: seeds move and step names change.

@@ -24,8 +24,7 @@ Checked, in each inline backtick span (fenced blocks are sketches, not citations
   model tests: a Rust string `"<crate>-model mod::test_name ..."` (a test citing a model's test as
       its source): core/test/<crate> has that fn and each module named.
 A repo file is tracked, or untracked and not ignored (a new file counts before its `git add`).
-Not read: notes/complaints/ (consumed), the Investigations section of notes/time-limits.md (a record
-of what ran then), the Gone list of issues/deprecated-terms.md (names the code no longer has),
+Not read: notes/complaints/ (consumed), the Gone list of issues/deprecated-terms.md (names the code no longer has),
 spec/ (its names are wire and grammar terms). Names not in our code on purpose (third-party,
 placeholder, planned, rejected, removed; `Type::item` too) are listed in tools/code_refs_allow.txt
 with a reason; a listed name that is in the code, or that nothing cites, fails.
@@ -108,7 +107,7 @@ def cited(text):
 
 # sections not read: a record of what ran then, and the registry's list of removed names (each
 # names an identifier the code no longer has; tools/policy.py dead_words skips the registry too)
-SKIPPED = {"notes/time-limits.md": "\n## Investigations", "issues/deprecated-terms.md": "\n## Gone"}
+SKIPPED = {"issues/deprecated-terms.md": "\n## Gone"}
 
 
 def skipped(rel, text):

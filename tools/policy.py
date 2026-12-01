@@ -17,8 +17,9 @@ marked `<!-- registry -->` numbers its items uniquely and increasingly (`registr
 record tags are distinct and never literals (`row_prefixes`, `record_tags`), every pointer into
 notes/, issues/ or spec/ names an existing file and section (tools/doc_refs.py), and every code name
 notes/ and issues/ cite in backticks exists (tools/code_refs.py), and every test cites the spec and every
-anchor names a rule (`spec_anchors`: tools/spec_map.py --uncited --gaps), and no text uses a removed
-concept's word (`dead_words`).
+anchor names a rule (`spec_anchors`: tools/spec_map.py --uncited --gaps), no text uses a removed
+concept's word (`dead_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
+a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`).
 Usage: python3 tools/policy.py [--baseline [REF]]   (every workspace member, the GUI's included;
 vendored crates under libs/kit/patches/ are not ours and are skipped; exit 1 on any violation).
 --baseline prints and fails on only the violations REF (default origin/main) does not have, matched
@@ -613,8 +614,63 @@ def dead_words():
                     yield f"{rel}:{n}: uses \"{word}\", a removed concept (issues/deprecated-terms.md, Gone)"
 
 
+# The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
+TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "kit", "cli", "chat", "accounts",
+        "android", "base", "bench", "blob", "commit", "crdt", "crypto", "data-model", "engine", "ephemeral",
+        "held-model", "inbox", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
+        "status", "store", "sync", "tools", "transport", "wire", "workflow"}
+# A note states the design; who decided it is in git (notes/coordination.md, Standing jobs: Prose editor).
+DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")
+# Notes still carrying such headings, for the area-note rewrites: remove a file once rewritten.
+DECISION_HEADINGS_OK = {"notes/a1-spec/README.md", "notes/chat.md", "notes/crdt.md", "notes/disputes.md",
+                        "notes/engine-retention.md", "notes/engine-retention-history.md", "notes/history-less-grant.md",
+                        "notes/signal-edits-design.md", "notes/stub-rewrite.md", "notes/write-path-design.md"}
+# A brief, plan or state record lives in the scratchpad or an issue, never as a note.
+NOTE_NAME = re.compile(r"-(brief|plan|state)\.md$")
+NOTE_NAMES_OK = {"notes/accounts-switch-brief.md", "notes/public-and-cards-brief.md", "notes/redesign-plan.md",
+                 "notes/sync-rewrite-state.md"}
+
+
+def bookkeeping():
+    """Every note, issue and spec file has a `> Summary:` line under its title; an issue has its
+    Priority and Tags lines, its tags from TAGS; no note or spec heading records a decision
+    (DECISION_HEADING); no note is named as a brief, plan or state record (NOTE_NAME). An allowlist
+    entry whose file no longer needs it fails, so the lists only shrink."""
+    files = []
+    for top in ("notes", "issues", "spec"):
+        for dirpath, dirs, names in os.walk(os.path.join(ROOT, top)):
+            dirs[:] = sorted(d for d in dirs if d != "complaints")
+            files += [os.path.relpath(os.path.join(dirpath, f), ROOT) for f in sorted(names) if f.endswith(".md")]
+    heading_hits = set()
+    for rel in files:
+        lines = read(os.path.join(ROOT, rel)).splitlines()
+        if not any(l.startswith("> Summary: ") for l in lines[1:6]):
+            yield f"{rel}: no `> Summary: ...` line under the title (CLAUDE.md, Bookkeeping)"
+        if rel.startswith("issues/"):
+            if not any(re.fullmatch(r"> Priority: (critical|normal|low)", l) for l in lines[:8]):
+                yield f"{rel}: no `> Priority: critical|normal|low` line (CLAUDE.md, Bookkeeping)"
+            tags = [l for l in lines[:8] if l.startswith("> Tags: ")]
+            if not tags:
+                yield f"{rel}: no `> Tags: ...` line (CLAUDE.md, Bookkeeping)"
+            for tag in (x.strip() for l in tags for x in l[len("> Tags: "):].split(",")):
+                if tag not in TAGS:
+                    yield f"{rel}: tag `{tag}` is not in tools/policy.py TAGS: use an existing tag, or add it there"
+        else:
+            for n, l in enumerate(lines, 1):
+                if DECISION_HEADING.search(l):
+                    heading_hits.add(rel)
+                    if rel not in DECISION_HEADINGS_OK:
+                        yield f"{rel}:{n}: heading records a decision ({l.strip()!r}): state the design; who decided is in git"
+        if rel.startswith("notes/") and NOTE_NAME.search(rel) and rel not in NOTE_NAMES_OK:
+            yield f"{rel}: a note named as a brief, plan or state record: a brief lives in the scratchpad, open work in issues"
+    for rel in sorted(DECISION_HEADINGS_OK - heading_hits):
+        yield f"tools/policy.py DECISION_HEADINGS_OK: {rel} has no decision heading (or is gone): remove it from the list"
+    for rel in sorted(NOTE_NAMES_OK - set(files)):
+        yield f"tools/policy.py NOTE_NAMES_OK: {rel} is gone: remove it from the list"
+
+
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, known_failures, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, dead_words]
+CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, known_failures, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, dead_words, bookkeeping]
 
 
 def run(check):

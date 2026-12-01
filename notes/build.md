@@ -37,53 +37,44 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 
 ## Footguns
 **Waiting and exit codes**
-- `claudewait` knows Bash background tasks only. A foreground call past 120 s moves to the background and its later steps keep running: keep edits out of a call that may run long.
-- `timeout` around cargo kills a test run with a green-looking log; a build killed mid-link later fails with `rust-lld: undefined hidden symbol anon.*` (`cargo clean -p <crate>` for the crate the error names).
-- `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its `test result`/`FAILED`/`panicked`/`error` lines and CMD's exit; it exits 1 when a filtered `cargo test` ran nothing. `cmd > log; echo exit $?` reports the echo's status. A pipe that stops reading (`| head`) ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic line above its dump: write to a file (`> log 2>&1`) and grep it.
-- A `&&` chain stops silently at its first failure (`git commit -qm wip && <edit>` skips the edit when there was nothing to commit): keep edits in their own call.
-- `cat > file`, `python3 -` or `rg PATTERN` with nothing on stdin waits forever.
-- Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest (once a test's `git push` against the real main). Write scripts with the Write tool and run the file.
+- A foreground call past 120 s moves to the background and its later steps keep running: keep edits out of a call that may run long.
+- `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its verdict lines and CMD's exit; it exits 1 when a filtered `cargo test` or an `--exact` name ran nothing (a misspelled name, or one missing its `_spec_*` suffix). A `| head` ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic above its dump.
+- Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest. Write longer scripts to a file and run it.
 
 **Runs that test nothing and say ok**
-- A misspelled `--exact` name (oracle names carry a `_spec_*` suffix: `--list --ignored` shows them) or seed env var, `--ignored --exact` on a test that is not ignored, `OSIS_SIM_ONLY=` set empty. Check for `1 passed` and the printed seed range.
+- A misspelled seed env var, `--ignored --exact` on a test that is not ignored, `OSIS_SIM_ONLY=` set empty: check for `1 passed` and the printed seed range.
 - libtest captures a passing test's output: an `eprintln!` probe needs `-- --nocapture`.
-- **Proptest**: `.cargo/config.toml`'s `PROPTEST_CASES=32` overrides a test's own `cases:`. A test binary run outside cargo has neither that nor `PROPTEST_DISABLE_FAILURE_PERSISTENCE` and runs 256 cases (`tools/icount`, `tools/cpuprof`, `tools/mutate.py` and `tools/heavy cargo test` set them). Proptest counts move 5-10% between runs: compare with `PROPTEST_RNG_SEED=1` on both sides.
+- **Proptest**: `.cargo/config.toml`'s `PROPTEST_CASES=32` overrides a test's own `cases:`. A test binary run outside cargo has neither that nor `PROPTEST_DISABLE_FAILURE_PERSISTENCE` and runs 256 cases (`tools/icount`, `tools/cpuprof`, `tools/mutate.py` and `tools/heavy cargo test` set them). Counts move 5-10% between runs: compare with `PROPTEST_RNG_SEED=1` on both sides.
 
 **Probe variables**
-- A throwaway probe variable is named `OSIS_PROBE_*`, read with `std::env::var_os` (testenv's readers panic on names missing from core/base/testenv-known.txt) and switched off by unsetting it (`env -u`): `X= cmd` still sets it. tools/policy.py fails while a probe is left in the sources.
+- A throwaway probe variable is named `OSIS_PROBE_*`, read with `std::env::var_os` (testenv's readers panic on names missing from core/base/testenv-known.txt) and switched off by unsetting it (`env -u`): `X= cmd` still sets it. Policy fails while a probe is left in the sources.
 - testenv-known.txt is in append order: add at the end (a sort rewrites most lines, and the union merge then doubles them). A `tools/bin-at` binary from before a variable's rename refuses its old name: append the old name for the replay, then remove it.
 
 **Editing and building**
-- One cargo command per worktree at a time. A `cargo test` holds the target lock only while it builds: a build started while its binaries run replaces `deps/it-*`, so the run's later binaries are the new build's. Editing under a running build builds the half-edited tree; a chained `cargo test -p A; cargo test -p B` builds B from what is on disk when it reaches B. Wip-commit before a long run, so its results name a commit. For a chain of runs build once (`--no-run` prints the `Executable` path, which moves when a dependency changes) and run a copy.
-- bash reads a script as it runs it: don't edit `core/test/tla/run.sh` under a running `run.sh`.
-- Scripted edits over-match (a `sed` `.`, a `str.replace` hitting a near-identical block, a marker that occurs twice): use the Edit tool, or assert each replacement's count is 1. Renames: notes/build-internals.md, Scripted renames.
+- One cargo command per worktree at a time. A build started while a `cargo test`'s binaries run replaces `deps/it-*` under it; editing under a running build builds the half-edited tree. Wip-commit before a long run, so its results name a commit. For a chain of runs build once (`--no-run` prints the `Executable` path) and run a copy.
+- Scripted edits over-match (a `sed` `.`, a `str.replace` hitting a near-identical block): use the Edit tool, or assert each replacement's count is 1. Renames: notes/build-internals.md, Scripted renames.
 - The workspace denies `clippy::indexing_slicing`, `unwrap_used`, `panic` and more in library code: read `[workspace.lints.clippy]` in Cargo.toml before writing index-heavy library code.
 
 **git**
 - Wip-commit right before each probe: `git checkout <file>` and `git reset --hard` drop uncommitted work. Plant faults with `tools/mutate.py`, which restores from the text it read, not from git.
-- Squash only with `git reset --soft $(git merge-base HEAD origin/main)`, never onto a branch or remote ref (a ref that moved gives the new parent with the old tree: a silent revert). Squash many wip commits rewriting the same lines before rebasing.
-- Rebase with `git fetch origin && git -c rerere.enabled=false rebase origin/main`, unpiped, and read its result; resolve and `rebase --continue` in separate calls. `tools/land` refused names the files both sides changed: their crates' tests (and their dependents') are owed. Before landing, `git diff --stat origin/main...HEAD` lists only your files.
-- Run policy unpiped and chained into what it guards: `python3 tools/policy.py && git commit ...`. Its last line is `policy: ok` or `policy: FAILED`.
-- `git commit -a` leaves new files out while policy still passes (the file is on disk): `git add` each new file and check `git status --short` is empty before `tools/land`.
-- `git commit --amend -- <path>` commits only that path.
-- Never write, `checkout` or `switch` in the main checkout; read another revision with `git show REV:path`.
+- Squash only with `git reset --soft $(git merge-base HEAD origin/main)`, never onto a branch or remote ref (a ref that moved gives the new parent with the old tree: a silent revert).
+- Rebase with `git fetch origin && git -c rerere.enabled=false rebase origin/main`, unpiped, and read its result; resolve and `rebase --continue` in separate calls. Before landing, `git diff --stat origin/main...HEAD` lists only your files.
+- `tools/land` ignores untracked files: `git add` each new file (`git commit -a` leaves it out while policy, reading the disk, passes).
 
 **Tools**
-- `tools/mutate.py` (docstring: usage, batching): no other edit in that crate until its build ends. One mutation per OLD site; a rule read at two sites survives a plant of one: join them with `+`. Several plants in one call, never a shell loop splitting specs on `|`. A single plant leaves the mutant in `deps/` until the next build: rebuild before copying a binary. Its refusals exit 1: never follow it with `; echo`. Read its whole output (rows hold the plant's own `|`: split from the right on ` | `).
-- `tools/icount` needs an absolute binary path (else `INSTR 0`, exit 127). `-q <module>::` is a substring (`content::` also counts `paths::content::`).
-- Before removing a `pub` item, grep its callers whole (no `| head`). Filter `rg` hits on the text after `file:line:`, never the whole line.
-- `tools/dup_windows.py` and `tools/spec_map.py --gaps --uncited` print nothing on a clean run.
+- `tools/mutate.py` (docstring: usage, batching): edit nothing while it builds (its plants sit in the source until it restores them). One mutation per OLD site; a rule read at two sites survives a plant of one: join them with `+`. Several plants in one call, never a shell loop. A single plant leaves the mutant in `deps/` until the next build: rebuild before copying a binary. Read its whole output (rows hold the plant's own `|`: split from the right on ` | `).
+- `tools/icount -q <module>::` is a substring (`content::` also counts `paths::content::`).
 - `grep` in agent shells is Claude Code's ugrep shim: it rejects bounded repeats and skips gitignored files. Use `rg`, `command grep` or python. Notes with one-line paragraphs print tens of KB per `rg -n` hit: `rg -o '.{0,300}word.{0,300}'`, or Read with offset and limit.
+- `tools/dup_windows.py` and `tools/spec_map.py --gaps --uncited` print nothing on a clean run.
 - Test harness traps: notes/test-harnesses.md, Harness footguns.
 
 **Debugging**
-- ostrich has no `gdb` and no `perf`; `strace`, `tools/icount` and `tools/cpuprof` work (cpuprof symbolizes against the binary as it is now: profile a copied binary). A hung test shows libtest's "running for over 60 seconds"; fixpoint loops carry loop guards (notes/test-harnesses.md, Loop guards). Debug backtraces resolve few frames: find a caller with `#[track_caller]` and `Location::caller()`.
+- No `gdb` or `perf`; `strace`, `tools/icount` and `tools/cpuprof` work (cpuprof symbolizes against the binary as it is now: profile a copied binary). Fixpoint loops carry loop guards (notes/test-harnesses.md, Loop guards). Debug backtraces resolve few frames: find a caller with `#[track_caller]` and `Location::caller()`.
 - A load-dependent flake: pin the test to few cores (`taskset -c 0-1 <copied binary> ...`).
 - A test or script that overrides `HOME` breaks rustup's `rustc`: set `RUSTUP_HOME` and `CARGO_HOME` explicitly (as tools/heavy_test.py does).
 
 **Permissions and scratch**
-- `.claude/settings.json` denies `git stash`, `pkill`, `killall` and `pgrep` anywhere in a command (`git stash list` too); stop your own background task with TaskStop.
-- Permission prompts stall unattended agents: stay inside your worktree and scratch dir, use absolute paths instead of `cd` in compound commands; no sudo, network fetches or `git worktree add`. A call mixing an edit, a build and a hold, or using `${X/a/b}`, is denied whole: split it, write values literally.
+- Permission prompts stall unattended agents: stay inside your worktree and scratch dir, use absolute paths instead of `cd` in compound commands; no sudo, network fetches or `git worktree add`. A call mixing an edit, a build and a hold, or using `${X/a/b}`, is denied whole: split it.
 - `mkdir -p` your scratch dir in an earlier call (a redirect into a missing dir ends a background run at once, reported exit 0). At your task's end delete copied binaries, profiles and TLC state dirs (GBs each).
 
 ## What things should cost

@@ -85,7 +85,7 @@ Every error stating paths can raise:
 - **One search for a path serving every thing**: rests a part on a longer route than its own.
 - **A purge author per thing**: a level-2 key per author names a holder on another thing's chain.
 
-## Decided
+## Writes across things
 - A write may span things reached through different actors; it is one commit (spec/requirements.md already says a write is one commit or refused, never split).
 - `act_as(X)` off some thing's path: refused (Whom a write is by).
 - What a reader of one thing learns of another written with it: the clear form only where it tells nothing (`clear_tells_nothing`), else the split form, entries padded to 4, 16 or 64 listed things (115, 309, 1084 B with the key commitment, room for every hop marked). The empty path is read as "by whom": it shows that the signer holds a role on every thing written, which "written by the signer" shows already; reading it as a roster fact would split every multi-thing write of own things (about 3 + 117n B more on each). Still visible: that a commit is split, and that a thing's path lists more than 4 (or 16) things. Rejected: always sealing multi-thing commits (117 B a thing on every such commit).
