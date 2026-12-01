@@ -7,7 +7,6 @@
 - **Cleanup**: stripping decision layering from area notes (tern-cleanup-layering). Reviewer owed once it lands. Further cleanup stages: a terms sweep, the rest of the area notes, spec slimming after the design lands.
 
 ## Reviews owed (from the previous coordinator)
-- sheave-p18-seeds (0e92e10f27, 328624d1b6, 62b837391a): sync fetch and carriage fixes. Seed 229264942808's call is in issues/differential-classes.md.
 - sheave-p19-reach (3b33d1d2a6, fae31dd86e, 79abf02df6): grants that box a holder only where the granter holds its keys. Keys through holding reworks this (a granter always holds the grantee's keys); review it against that build rather than on its own. Its unlanded held-model patch (a grant fire as a locator, /home/ai/osis-profiles) is moot: grant signals are going.
 
 ## Waiting on Tess
