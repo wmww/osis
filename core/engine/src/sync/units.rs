@@ -23,7 +23,7 @@
 //! reference index (`note_row`). A settle at each transaction's end diffs the due
 //! grants on the tree. A grant added costs what it brings in. A grant removed that is no tree
 //! grant costs O(1); a tree grant removed runs two searches in step, stopping at the first answer
-//! (notes/closure-model.md, P5 counts): the removed target's other referrers walked up their
+//! (notes/reference-models.md (held-model closure), P5 counts): the removed target's other referrers walked up their
 //! tree paths (one outside the target's subtree re-attaches it), and the target's subtree, which
 //! once whole re-attaches each member a held referrer outside it still reaches, and what that
 //! reaches, and drops the rest. So a removal costs at most twice the smaller search, never the

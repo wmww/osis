@@ -159,7 +159,7 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     }
 }
 
-// notes/path-model-findings.md 43: a self-removal rewriting its holder's own admin unchanged keeps
+// notes/reference-models.md, paths 43: a self-removal rewriting its holder's own admin unchanged keeps
 // no admin past a lowering's drops: B's removal of H, dropping H's grant of B, is void.
 #[test]
 fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
@@ -615,7 +615,7 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
 #[test]
 fn may_grant_and_finalizes() {
     rows(&[
-        // notes/write-path-design.md §1 G1, G2: a may-grant grant applies by its path's flag (controls
+        // notes/write-path.md §1 G1, G2: a may-grant grant applies by its path's flag (controls
         // `-no-flag`, `-last-hop`).
         ("a_may_grant_grant_applies_by_its_paths_flag", || {
             let mut w = may_grant_world();

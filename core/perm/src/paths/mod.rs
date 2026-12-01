@@ -70,7 +70,7 @@ pub enum PartKind {
 
 /// A lowering's list (draft §5.1 The list) by leaf: per thing, the commits its leaf names. An
 /// entry in thing t's leaf names its commit's parts on t alone, so a reader holding t's leaf alone
-/// reads it as a node holding every leaf (notes/evidence-model-findings.md 24). A single list
+/// reads it as a node holding every leaf (notes/reference-models.md, evidence 24). A single list
 /// naming commits whole (A1's header field) is the leaf of every thing those commits write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct List {

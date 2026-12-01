@@ -2,7 +2,7 @@
 //! osis-engine and held-model, never patched to match the implementation. Modules:
 //! - `paths`: the role timeline, content validity and purge rights along stated paths
 //!   (spec/permissions.md §1 Path, §2, §5.1, §5.2, §6), the stolen-node story over them and the
-//!   purge worlds (README.md, Paths; findings in notes/path-model-findings.md). osis-perm's
+//!   purge worlds (README.md, Paths; findings in notes/reference-models.md (roles-model paths)). osis-perm's
 //!   `paths::` differentials and held-model's judgment read it. Searches `paths`, `paths-exh`,
 //!   `paths-tiny*`, `paths-purge`.
 //! - `paths::proofs`: connection proofs by claimed path (spec/sync-opens.md §2). Searches

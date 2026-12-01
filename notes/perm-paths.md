@@ -58,7 +58,7 @@ A pass that ends at a commit whose lowerings dropped does not start over: the pa
 
 Trust (§5.1 Trust set) is the same machinery: seeds are a function of the held parts and the active trusted writes, set per part; an update of a component with void trusted writes activates them again and walks it from scratch, then the loop (walk, void what the pass does not apply, seed anew, walk from scratch).
 
-**The key hop** (key, signer) is a grant like any, first on every path (notes/write-path-design.md, Keys K1 to K5): its holder a key (`Holder::Key`), written by `signers.0` grant writes and judged as any; a record holding a key gives it admin from the start as the record grant does a mint admin. The walk adds no rule for it. The timeline layer's thing queries (rosters, effective roles, standing) read grants of things alone: key grants are no part of a role (spec/permissions.md §1 Effective role).
+**The key hop** (key, signer) is a grant like any, first on every path (notes/write-path.md, Keys K1 to K5): its holder a key (`Holder::Key`), written by `signers.0` grant writes and judged as any; a record holding a key gives it admin from the start as the record grant does a mint admin. The walk adds no rule for it. The timeline layer's thing queries (rosters, effective roles, standing) read grants of things alone: key grants are no part of a role (spec/permissions.md §1 Effective role).
 
 **The may-grant flag** (`Grant::may_grant`): `roles.0` carries a bool, and `types::Grant` holds it as `may_grant: bool`; a path gives may-grant at r where every hop gives r and its last hop gives admin or carries the flag.
 ## Cost shapes

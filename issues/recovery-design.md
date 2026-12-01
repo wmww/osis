@@ -4,7 +4,7 @@
 > Tags: tess-call, perm
 
 ## What holds today
-A signing key holds an ordinary grant on the thing it signs as (notes/write-path-design.md, Keys): admins write and remove it like any grant, and an admin key is one admin among the others. So a key written down gets a thing back after every node is lost, and loses to any admin that removes it first. A thing whose only admin is a lost key, or that has no admin, stays as it is.
+A signing key holds an ordinary grant on the thing it signs as (notes/write-path.md, Keys): admins write and remove it like any grant, and an admin key is one admin among the others. So a key written down gets a thing back after every node is lost, and loses to any admin that removes it first. A thing whose only admin is a lost key, or that has no admin, stays as it is.
 
 ## The problem
 Wanted: a key its holder can use to take a thing back from the thing's admins (a stolen node, a co-admin turned hostile), which those admins cannot remove.

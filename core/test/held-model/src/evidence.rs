@@ -1,7 +1,7 @@
-//! Evidence completeness (notes/evidence-model-findings.md; notes/write-path-design.md §2, §6): a model
+//! Evidence completeness (notes/reference-models.md (held-model evidence); notes/write-path.md §2): a model
 //! of what each sync ID carries as evidence for the writes whose bodies it carries, and of whether
 //! a reader holding one sync ID alone judges those writes as a node holding everything does.
-//! Properties in tests/it/spec_evidence.rs, findings in notes/evidence-model-findings.md.
+//! Properties in tests/it/spec_evidence.rs, findings in notes/reference-models.md (held-model evidence).
 //!
 //! Judging is roles-model `paths` (`Rules::fixed`, the rule A1 builds): a commit states a path,
 //! judged along it; a lowering lists a frontier; addenda, re-grants as there. On top:
@@ -27,7 +27,7 @@
 //!   judges valid over what it holds, at any time, or a record: `World::read_grants`; a grant
 //!   giving no more than sync brings the sync-only cut, which this model has no role for;
 //!   held-model `box_cut` judges what that holds). What of it lies on things outside the unit is a
-//!   copy, the rest bodies. A removal is in it only as evidence of a body (notes/write-path-design.md
+//!   copy, the rest bodies. A removal is in it only as evidence of a body (notes/write-path.md
 //!   §2, D1) or as a chain stub's entry; nothing logs a removal anywhere for its own sake (lazy
 //!   delivery), and nothing is sent to a holder for being granted something.
 //! - **Delivery** (`Placement`): nodes sync sync IDs (`Node::syncs`, closed as a node closure is:
@@ -40,9 +40,9 @@
 //!   everything written but the grant writes S lacks that no honest node syncing S holds
 //!   (`World::undelivered`): lazy delivery brings evidence only where a node holding it holds S.
 //!   Where that node's verdict differs from the node holding everything is **the gap**
-//!   (`World::gap`, notes/write-path-design.md §2 The gap; issues/removed-key-writes-show-far.md),
+//!   (`World::gap`, notes/write-path.md §2 The gap; issues/removed-key-writes-show-far.md),
 //!   counted, never excluded silently.
-//! - **Keysets** (`World::rotate`, notes/write-path-design.md §2 D2; issues/engine-evidence-trails-model.md):
+//! - **Keysets** (`World::rotate`, notes/write-path.md §2 D2; issues/engine-evidence-trails-model.md):
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
 //!   with `Rule::keysets` they are in the required set of every sync ID holding the keyset, and a
 //!   keyset pends at a node lacking one of them (spec/crypto.md §4, Held keyset).
@@ -52,7 +52,7 @@
 //!   required set takes over its holdings (a deposit is an entry readers judge by; it is
 //!   recomputed each round, so it leaves with the bodies it judges).
 //! - **Readers.** A reader holding one sync ID holds its entries and trusts what the world trusts
-//!   that it holds. A lowering's list is in the lowering (notes/write-path-design.md §2, E4): every
+//!   that it holds. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
 //!   copy carries it whole, so whoever holds a lowering reads its whole list (`Lists::Whole`; the
 //!   control `Lists::Unit` shows a reader only its unit's things' entries).
 //! - **Promoting** (`promotions`, `p8_promotions`): a reader promotes a body it judges valid after a
@@ -80,7 +80,7 @@ pub enum Verdict {
 /// When copies are logged and when they leave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
-    /// The design (notes/write-path-design.md §2: "a function of the commits U holds", "logged
+    /// The design (notes/write-path.md §2: "a function of the commits U holds", "logged
     /// by any node holding them and U"): every honest syncing node logs what its view requires
     /// now, and what nobody requires leaves.
     Function,
@@ -91,7 +91,7 @@ pub enum Placement {
     AtLog,
 }
 
-/// What of a held lowering's list a reader reads (notes/write-path-design.md §2, E4).
+/// What of a held lowering's list a reader reads (notes/write-path.md §2, E4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lists {
     /// The design: the list is in the lowering, so every copy carries it whole and whoever holds
@@ -122,7 +122,7 @@ pub struct Rule {
     /// The carried-lowering seed (issues/engine-evidence-trails-model.md): a held keyset's carried
     /// lowerings are in the required set of each sync ID holding it. False: the control.
     pub keysets: bool,
-    /// D4, the reader's deposit on sight (notes/write-path-design.md §2): a node syncing S that
+    /// D4, the reader's deposit on sight (notes/write-path.md §2): a node syncing S that
     /// cannot stamp it deposits the removal copies S's required set takes over its holdings.
     pub deposit: bool,
 }
@@ -259,7 +259,7 @@ impl World {
         }
         ids
     }
-    /// A rotation by node `n` (notes/write-path-design.md §2, D2): `f` writes its keyset, a body on
+    /// A rotation by node `n` (notes/write-path.md §2, D2): `f` writes its keyset, a body on
     /// the rotated thing (a content commit standing for the `keys.0` delta), carrying the lowerings
     /// `carried` its writer holds (spec/crypto.md §4 Carried lowerings), each whole (E4).
     pub fn rotate(&mut self, n: usize, carried: &[Id], f: impl FnOnce(&mut paths::World) -> Id) -> Id {
@@ -742,7 +742,7 @@ impl World {
         Seen { v: View { held, leaves: None, trust } }
     }
     /// The grant writes, written and not forgotten, that S's entries lack and no source of S holds:
-    /// what lazy delivery has not brought S (notes/write-path-design.md §2, D1 to D3: evidence
+    /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
     /// reaches S where a node holding it can log under S; a removal, and alike a grant a thief
     /// withholds that only nodes not syncing S hold, finding 23). A source is an honest node
     /// syncing S that can stamp it, or with `Rule::deposit` (D4) any honest node syncing it.
@@ -755,7 +755,7 @@ impl World {
     pub fn reference(&self, rule: &Rule, st: &State, s: Sid, without: &Set) -> Seen {
         self.full(st, &without.union(&self.undelivered(rule, st, s)).copied().collect())
     }
-    /// The gap (notes/write-path-design.md §2, The gap; issues/removed-key-writes-show-far.md):
+    /// The gap (notes/write-path.md §2, The gap; issues/removed-key-writes-show-far.md):
     /// each body S should carry, honestly written or held, that S's reference judges otherwise
     /// than the node holding everything. Counted, not a failure: a removal no node holding S holds.
     pub fn gap(&self, rule: &Rule, st: &State) -> Vec<Fail> {

@@ -48,7 +48,7 @@ pub struct PSetup {
     pub b_saw_own: bool,
     /// A destruction of T1 at 9 by B.
     pub destroy: bool,
-    /// Two cuts on two grants of one path (notes/evidence-model-findings.md 26): ORG (M's) holds
+    /// Two cuts on two grants of one path (notes/reference-models.md, evidence 26): ORG (M's) holds
     /// admin on T1 (B's grant at 1) and X admin on ORG (M's grant at 1); B removes ORG from T1 at
     /// 3, listing what it received through it; the thief requests or destroys along [ORG] after
     /// that, and M, hoodwinked, removes X from ORG at the removal listing everything X made

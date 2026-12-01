@@ -1,4 +1,4 @@
-//! Evidence completeness (held_model::evidence; notes/evidence-model-findings.md): hand worlds
+//! Evidence completeness (held_model::evidence; notes/reference-models.md (held-model evidence)): hand worlds
 //! for each finding and named risk, a slice of the family as a default test, and the sampled
 //! searches (`_plain`, `_large`). `explore` prints the failures under each control (by hand).
 use held_model::evidence::names::*;
@@ -147,7 +147,7 @@ fn gaps(w: &World, rule: &Rule) -> Vec<Fail> {
     out
 }
 
-/// The gap (notes/write-path-design.md §2, The gap; issues/removed-key-writes-show-far.md):
+/// The gap (notes/write-path.md §2, The gap; issues/removed-key-writes-show-far.md):
 /// worlds where no node holding X's removal of K syncs the sync ID K's write is under, so lazy
 /// delivery never brings it there and its reader shows the write the node holding everything
 /// drops; each holds every property against its reference and is counted as the gap. Finding 1's
@@ -203,7 +203,7 @@ fn f2_copies_placed_at_logging_leave_a_sync_id_short_when_a_unit_changes() {
     assert_eq!(fails(&w, &Rule::fixed()), vec![]);
 }
 
-/// Keysets carry whole lowerings (notes/write-path-design.md §2, D2; issues/engine-evidence-trails-model.md): X removes K from A; Y, D's admin, syncing A and D, rotates D, its keyset carrying the
+/// Keysets carry whole lowerings (notes/write-path.md §2, D2; issues/engine-evidence-trails-model.md): X removes K from A; Y, D's admin, syncing A and D, rotates D, its keyset carrying the
 /// removal (A writes D); the stolen K then writes D through [A]. From the rotation on, D holds the
 /// removal as evidence of the keyset, before any body needs it, and D's reader judges the keyset
 /// held and K's write invalid. The control (`Rule::keysets` off) fails P11 and P1 at the rotation:
@@ -232,7 +232,7 @@ fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
     assert!(f.iter().any(|f| f.prop == "P1" && f.sid == D && f.id == ks && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
 }
 
-/// Finding 4, the list whole (notes/write-path-design.md §2, E4): K (admin of A) grants Z on A; Z
+/// Finding 4, the list whole (notes/write-path.md §2, E4): K (admin of A) grants Z on A; Z
 /// writes D; X removes K, its list naming the grant. A copy of the removal under D carries its
 /// whole list, so D's reader reads the grant listed; reading only its unit's entries (the control
 /// `Lists::Unit`) it reads the grant unlisted and drops it (roles-model finding 5, through units).
@@ -295,7 +295,7 @@ fn a_write_under_two_sync_ids_is_judged_by_each_as_its_reference() {
 
 /// P4: forgetting K's writes takes out of D's sync ID everything only they needed, X's removal
 /// of K and K's grant included: a removal's copy leaves with the last body it judges
-/// (notes/write-path-design.md §2, D1). Q, syncing A and D, logged the removal there.
+/// (notes/write-path.md §2, D1). Q, syncing A and D, logged the removal there.
 #[test]
 fn p4_evidence_leaves_with_the_last_commit_that_needed_it() {
     let mut sh = Shape::nth(0);
@@ -541,7 +541,7 @@ pub fn show(w: &World, rule: &Rule) {
 
 /// D4's deposits no stamping source of their sync ID logs as well: (step, sync ID, removal) where
 /// only nodes that cannot stamp S keep the copy there, so it is never promoted and would expire
-/// while the body it judges stays (notes/write-path-design.md §2, D4).
+/// while the body it judges stays (notes/write-path.md §2, D4).
 fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {
     let mut out = vec![];
     for &s in &w.sids {
@@ -555,7 +555,7 @@ fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {
     out
 }
 
-/// D4, the reader's deposit on sight (notes/write-path-design.md §2): D in R's unit; X removes K
+/// D4, the reader's deposit on sight (notes/write-path.md §2): D in R's unit; X removes K
 /// from A; Y raises A to write on D; the stolen K writes D. Q (a member of A, syncing A and R, so
 /// D) holds the removal but stamps neither R nor D (A only read D when Q joined); Y stamps D and R
 /// but does not hold it. Without D4 D's and R's readers show K's write: the gap. With D4 Q

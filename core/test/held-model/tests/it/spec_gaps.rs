@@ -1,4 +1,4 @@
-//! The evidence generators' gaps (notes/evidence-model-findings.md, Generators): per-node trust
+//! The evidence generators' gaps (notes/reference-models.md (held-model evidence), Generators): per-node trust
 //! sets (P1 for readers trusting otherwise than the world), paths of up to four holder things with
 //! churn and junk on every grant and second routes (`wide`), content in the split form across units
 //! (`Wide::split`), path entries opening late (`Wide::late`, `World::opens`). Each under every

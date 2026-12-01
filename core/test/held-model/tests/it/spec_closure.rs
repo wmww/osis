@@ -1,5 +1,5 @@
 //! The reference graph (spec/sync-set.md), held_model::closure: each test names the
-//! property (P1-P6 of notes/closure-model.md) it checks. Where the plan's rule fails a property the
+//! property (P1-P6 of notes/reference-models.md (held-model closure)) it checks. Where the plan's rule fails a property the
 //! test asserts the minimal counterexample, so the finding stays visible and checked.
 use held_model::closure::*;
 use held_model::gen::Rng;

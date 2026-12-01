@@ -624,7 +624,7 @@ DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s deci
 # Notes still carrying such headings, for the area-note rewrites: remove a file once rewritten.
 DECISION_HEADINGS_OK = {"notes/chat.md", "notes/crdt.md", "notes/disputes.md",
                         "notes/engine-retention.md", "notes/engine-retention-history.md", "notes/history-less-grant.md",
-                        "notes/signal-edits-design.md", "notes/write-path-design.md"}
+                        "notes/signal-edits-design.md"}
 # A brief, plan or state record lives in the scratchpad or an issue, never as a note.
 NOTE_NAME = re.compile(r"-(brief|plan|state)\.md$")
 NOTE_NAMES_OK = {"notes/accounts-switch-brief.md", "notes/public-and-cards-brief.md"}

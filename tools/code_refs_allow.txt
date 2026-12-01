@@ -76,5 +76,4 @@ Tx::header  planned: issues/long-aspect-cost.md
 Try  rejected: notes/api.md (a timeout in the API)
 Value::Large  rejected: notes/api.md
 Missing::Forgot  rejected: notes/engine-lost-access.md
-Scope::Edge  removed: a held-model evidence option its findings name
 RUSTC_BOOTSTRAP  third-party: rustc and cargo read it (unstable flags on stable)

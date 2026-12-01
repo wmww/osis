@@ -27,7 +27,7 @@ pub const D1: Thing = 15;
 pub const J: Thing = 16;
 /// A2's guests (minted with A2), holding read with the may-grant flag on T1 where X writes A2
 /// (`Setup::x_a2` 1, 2): the arrangement letting a writer of A2 add readers of T1 and no more
-/// (notes/write-path-design.md §1 G3), reached from A2 by descent.
+/// (notes/write-path.md §1 G3), reached from A2 by descent.
 pub const GU: Thing = 17;
 /// Readers outside A (nodes, not signers): holding only T1 and D1, only T2 (part of the evidence).
 pub const RD: Thing = 20;
@@ -35,7 +35,7 @@ pub const RD2: Thing = 21;
 /// Nodes that trust nothing (paired after the fact, or a reader that never chose a side): N6
 /// syncs what B does, RD3 only T1 and D1. Neither writes.
 pub const RD3: Thing = 22;
-/// A key a thing's members wrote down, and one a thief made up (notes/write-path-design.md,
+/// A key a thing's members wrote down, and one a thief made up (notes/write-path.md,
 /// Keys).
 pub const RK: Thing = KEYS | 0x40;
 pub const TK: Thing = KEYS | 0x41;
@@ -135,7 +135,7 @@ pub struct Move {
 /// administers A2 (`Setup::x_a2` 3, 4), backdated; 52, a made-up key Z X backdates admin to removing
 /// B after the theft; 53, the same with Z made by N5's key before X's removal of N5. 54 and 55 use
 /// a key the thief made up (TK): X grants it admin on A (an ordinary admin write: notes/
-/// write-path-design.md, Keys K3), backdated before the removal, and acts as A by it,
+/// write-path.md, Keys K3), backdated before the removal, and acts as A by it,
 /// removing H (listing H's grant of X, which the key's grant rests on) or writing T1.
 pub const MOVES: usize = 56;
 /// N5 grants H admin, standing or until just after the removal; N5 removes H; N5 lowers H. Each
@@ -192,7 +192,7 @@ pub struct Sim {
     /// Move 46: K compacts T1 at this tick, not yet holding the removal.
     cover_by_k: Option<(u32, Id)>,
     /// Covers made by a writer whose view then lacked a removal made by then, and what they carry:
-    /// the accepted window (notes/path-model-findings.md 26). A later cover carrying such a copy
+    /// the accepted window (notes/reference-models.md, paths 26). A later cover carrying such a copy
     /// carries it as state, as any copy.
     pub unaware: Set,
     pub smuggled: Set,
@@ -663,7 +663,7 @@ impl Sim {
         }
     }
     /// At `AFTER` the user of every honest node with no order (`held_first`, from the receipts)
-    /// chooses the honest lowerings it holds (notes/write-path-design.md §1 F4): a step of the
+    /// chooses the honest lowerings it holds (notes/write-path.md §1 F4): a step of the
     /// history, with its consequences (a witness answering once its walk applies the removal).
     fn choices(&mut self, rules: &Rules) {
         let hon = self.honest_lowerings();
@@ -951,7 +951,7 @@ impl Sim {
         }
         leaves
     }
-    /// The sides `n` recorded by `t` (notes/write-path-design.md §1, First received), from its own
+    /// The sides `n` recorded by `t` (notes/write-path.md §1, First received), from its own
     /// history. F1: an explicit lowering it wrote, when it writes it. F2: an explicit lowering R
     /// its walk applied (over what it held and had recorded) just before an update bringing a
     /// write R leaves out, one of the seeds R would have trusted (`seeds`). F3: R and that write
@@ -1141,7 +1141,7 @@ pub struct Stats {
     /// Largest values seen: `rounds`, one reading's restarts and void rounds of its trusted writes.
     pub most: BTreeMap<&'static str, u64>,
     /// Known failures of a property, counted and printed but not failing the run: each names its
-    /// finding (notes/path-model-findings.md).
+    /// finding (notes/reference-models.md (roles-model paths)).
     pub noted: BTreeMap<&'static str, u64>,
     /// Per failing property, the indices of the first worlds failing it (`--only I` replays one).
     pub failing: BTreeMap<&'static str, BTreeSet<u64>>,
@@ -1400,7 +1400,7 @@ pub fn idle(w: &World, v: &View, rd: &Reading) -> Vec<Vec<Id>> {
     by.into_values().filter(|ps| ps.iter().all(|&i| quiet(i))).collect()
 }
 
-/// What an idle commit may change (notes/write-path-design.md §1, What judging once gives): for
+/// What an idle commit may change (notes/write-path.md §1, Each lowering is judged once): for
 /// each `idle` commit (`id` its first part, `parts` all), whether taking it out of the held set
 /// changes what users observe, whether the reading then shows a dispute (`disputes`, computed once
 /// and only where some commit has an effect), and whether it changes which writes apply (nobody
@@ -1437,7 +1437,7 @@ pub fn effects(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Vec<Effect> 
         .collect()
 }
 
-/// Who an idle commit's effect is a fight among (notes/path-model-findings.md 34 to 36): its parts
+/// Who an idle commit's effect is a fight among (notes/reference-models.md, paths 34 to 36): its parts
 /// and every grant-class commit whose applying it changes (`involved`); of them, those whose signer
 /// held what they need at their key in no reading (`illegit`: the node's; without the commit; with
 /// each held explicit lowering of another holder trusted besides, with and without it; trusting
@@ -1485,7 +1485,7 @@ pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id
 /// commit's own drops) and, at the node `relabel` picks, `one reading` (a relabelling of commit IDs
 /// keeping the walk's order reads the same), failing; `stray` (a drop whose dropper does not apply
 /// at the end), counted. Of each idle write (`effects`), counted, not failing (an idle write may
-/// decide a fight among admins, judged once: notes/path-model-findings.md 34 to 36): an effect
+/// decide a fight among admins, judged once: notes/reference-models.md, paths 34 to 36): an effect
 /// users observe with no dispute shown, as `void` (a void lowering), `unapplied` (any other
 /// lowering) or `idle` (any other grant write), by trust (`unshown T`/`N`), whether it is
 /// the thief's and which side of H's removal it decides; one with a dispute shown (`fight`); any
@@ -1584,7 +1584,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 /// names it, and nowhere else; its content also where a witness's addendum names it), computed
 /// from the story, never from a reading.
 ///
-/// The honest side is per node (notes/write-path-design.md §1, First received). A node that held
+/// The honest side is per node (notes/write-path.md §1, First received). A node that held
 /// every honest lowering it holds first (`Sim::held_first`, from the receipts: `held first`) is
 /// checked on its own reading: safety, liveness, own path, removal, purge, alike. Any other
 /// (`no order`: the thief's write came first or with the removal) has its user choose the honest
@@ -1681,7 +1681,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     // X's own grant) is kept where a grant of X heard with it gives H back its standing: what it
     // dropped (H's grants of B and N5, what was written under them, what only B's answers kept,
     // M's leave naming B) is lost, as with any
-    // lowering X made that the remover heard (notes/path-model-findings.md 19)
+    // lowering X made that the remover heard (notes/reference-models.md, paths 19)
     let heard_lowering = m.thief.iter().any(|(&i, &k)| matches!(k, 11 | 25 | 43) && m.made[i] < REMOVAL);
     let under_h = |i: Id| heard_lowering && (w.hops(i).contains(&(H, A)) || [B, N5, K, X, M].contains(&w.commits[i].signer));
     // safety: no commit the thief made after the removal shows (but content on a path it still
@@ -1839,7 +1839,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         // purge: a held delta is purged iff a purge request standing by the story (an honest one
         // the reading holds valid, liveness gating those it wants, or the thief's along [A2]
         // where X keeps writing A2) names it and its chain holds
-        // the purge author it names (notes/write-path-design.md §1, What a purger must hold)
+        // the purge author it names (notes/write-path.md §1, The purge author)
         if !heard_lowering {
             let x_right = |i: Id| w.commits[i].signer == X && m.thief.contains_key(&i) && x_keeps_a2 && w.commits[i].path == [A2] && !(m.r3.is_some() && !(s.regrant && b_admin));
             // what the requests in `reqs` purge, by the story's reading of the rule
@@ -1955,7 +1955,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         }
     }
     // the other reading of the audit (the applied writes before it in place of the held ones), at
-    // the nodes trusting nothing, counted (notes/path-model-findings.md 18)
+    // the nodes trusting nothing, counted (notes/reference-models.md, paths 18)
     let other = Rules { audit_held: !rules.audit_held, ..*rules };
     for (&n, (v, rd)) in &plain {
         st.count("drops");
@@ -2138,7 +2138,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
     })
 }
 
-// ---- The void step in small worlds (notes/path-model-findings.md 16, 17) ----
+// ---- The void step in small worlds (notes/reference-models.md, paths 16, 17) ----
 
 /// A small world of admins removing and granting each other on A (H its mint): `n` commits, each
 /// by a random party at a random `ts`, one in four carrying two or three grant writes on distinct
@@ -2192,7 +2192,7 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, part: impl Fn(Thing, &mut
 /// A small world of may-grant on A (H its mint): as `tiny`, each write setting admin, none, write
 /// or read with the may-grant flag or without (write with it also until two ticks on), or
 /// finalizing its holder's grant. A writer holding the flag grants as a may-grant grant; a
-/// lowering in role or of the flag is judged (notes/write-path-design.md §1 G1 to G5).
+/// lowering in role or of the flag is judged (notes/write-path.md §1 G1 to G5).
 pub fn tiny_flags(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x1271, i as usize);
     let mut w = account();
@@ -2483,7 +2483,7 @@ fn resting(w: &World, r: Id, among: impl IntoIterator<Item = Id>) -> Vec<Id> {
 }
 
 /// The list the writers' rule gives lowering `r`, its writer having received `recv` (in that order)
-/// when writing it (notes/write-path-design.md §1, L3; `Sim::stand`): `writers_keep` over the
+/// when writing it (notes/write-path.md §1, L3; `Sim::stand`): `writers_keep` over the
 /// received commits resting on its grant, read in the writer's walk holding `recv` and `r`, trusting
 /// `r`.
 pub fn writers_list(w: &World, rules: &Rules, r: Id, recv: &[Id]) -> Vec<Id> {
@@ -2562,7 +2562,7 @@ impl TinyStats {
     }
 }
 
-/// The may-grant grants of `rd` its signer held no role to make (notes/write-path-design.md §1
+/// The may-grant grants of `rd` its signer held no role to make (notes/write-path.md §1
 /// G1, G2), read from the reading's own history (`Reading::hist`), not from the walk's rule: each
 /// sets a grant with no current grant, its role below admin, every hop before its last (its key
 /// hop first) giving that role and the last giving admin or that role with the flag, at its `ts`.
@@ -2622,7 +2622,7 @@ fn before_in(w: &World, rd: &Reading, e: Grant, i: Id) -> Role {
     alive(rd.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < w.key(i))).map_or(start, |x| x.1), w.commits[i].ts)
 }
 
-/// The applied writes of `rd` giving a key hop admin that no role allows (notes/write-path-design.md,
+/// The applied writes of `rd` giving a key hop admin that no role allows (notes/write-path.md,
 /// Keys K3: a key's grant is written as any grant), read from the reading's own history
 /// (`Reading::hist`), not from the walk's rule: each explicit write whose value gives admin at its
 /// `ts` (a grant or an end: no lowering) has every hop it rests on giving admin just before it.
@@ -2687,7 +2687,7 @@ pub fn unaudited_key_commits(w: &World, v: &View, rd: &Reading) -> Vec<(Id, Id)>
 
 /// The checks on one small world, by its trust: `N` trusting nothing, `T` trusting a lowering
 /// the settled walk applies, `V` trusting one it does not (void, its seeds lost: the walk is
-/// redone, notes/write-path-design.md §1). Failing: `one reading` (a relabelling keeping the
+/// redone, notes/write-path.md §1). Failing: `one reading` (a relabelling keeping the
 /// order reads the same), `self-taken` (no applied commit's path loses its authority to the
 /// commit's own drops), `may-grant right` (every may-grant grant applied by a right its history shows: `unright_flag_grants`), `may-grant audited` (none stands past a lowering taking what it
 /// needs that does not list it: `unaudited_flag_grants`), `key right` (every grant of admin to a key applied by

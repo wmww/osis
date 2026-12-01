@@ -1,0 +1,121 @@
+# Write path: what a write states and how it is judged
+> Summary: Why a write is judged by the path it states alone, and the reasons behind each rule: signing keys as grants, paths and descent, may-grant as a flag, the purge author, re-grant by right, each lowering judged once, the list as its writer's, first received, evidence as a function of holdings with lazy delivery, the last admin as a writer's check; the rejected alternatives a fresh session would reach for.
+
+**Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
+
+The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (evidence), §5 (the walk, content), §6 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
+
+## Keys
+**Rule: a key signs as one thing, by a grant on it that is a grant like any.**
+- **K1. Key grants.** A thing's keys are the keys holding a grant on it, in `signers.0`, read by its readers and walked with its other grants. A thing's creation record names a mint admin or holds one key; that **record's key** holds admin from the start, as a mint admin does by the record grant, until a grant write changes it. How a thing was minted matters to nothing afterwards (notes/principles.md, Things are all made of the same stuff).
+- **K2.** A commit names the thing S it is **signed as** and its key; S starts every path it states.
+- **K3. The key hop is a grant.** (k, S) is the first hop of every path of a commit k signs as S: a role, an `until` and the may-grant flag, granted, changed and removed by ordinary grant writes along a path giving admin on S (or by may-grant). Nothing vouches for a role write: it rests on its writer's path like any.
+- **K4. Lowering a key's grant is the ordinary lowering**: it lists the commits k signed as S that its writer received and puts every other in question. A key dropping its own grant is a self-removal. A key and an admin removing each other are an admin dispute like any.
+- **K5. A key outranks nothing.** A path with no grants (signed as S, writing S) gives its key hop's role. An admin key is one of S's admins, removed by them and removing them by the same rules.
+- **K6.** Nothing is sealed to a key: a thing's secrets are held by its holders and the key store that made it.
+
+So no kind of thing signs: a node root is an ordinary thing minted with its node's key, a link a thing minted with a key derived from the link's secret, and a limited key a thing with a key granted what it should have. A stolen key is removed like a stolen member, by another admin with a list; where it was the only admin there is no remedy, since two parties holding one key cannot be told apart (recovery: issues/recovery-design.md).
+
+## 1. Paths
+**Rule: a write is judged along the one path it states, hop by hop, and a removal is judged in the world its list makes.**
+
+### What a path is
+- For each thing T a commit writes, it states a path [A1, ..., Ak]: no thing twice, none of them S. Its **hops** are the key hop, then consecutive members of [S, A1, ..., Ak, T], each joined by **descent** (record grants down the mint chain) where the first is a mint ancestor of the second, else by its direct grant. The path's role on T is the minimum over its hops.
+- Only grant holders and the things they hold on are listed; dependents below the last listed thing are reached by descent.
+- **Why descent**: had a path to end at a holder on T's independent, a thing becoming independent would change which paths are valid, and a concurrent write by a node unaware of the promotion would fall (spec/requirements.md: sharing never changes how a thing behaves). Record grants stand through a promotion.
+- **A write acts only as things on its chain**: its purge author is S or a listed thing.
+- **The end**: a write needs its role on T, except a self-removal, which needs admin on the grant's holder X: its path ends at X.
+
+### May-grant
+A grant's value is a role, an `until` and a may-grant flag. May-grant stays: without it link joiners are either unnamed or able to evict each other.
+- **G1.** A path gives may-grant on T at role r iff every hop gives at least r and its last hop gives admin or carries the flag.
+- **G2.** A grant write whose path does not give admin applies as a **may-grant grant** iff it adds a grant for a thing with no current grant on T and its path gives may-grant at its role. It carries no list, audits nothing and is never trusted.
+- **G3. A lower level is an arrangement**: to let a person add readers and no more, a thing holds read with the flag and the person writes that thing.
+- **G4.** A writer of a holder that holds admin on T grants on T by may-grant up to the chain's minimum, never as admin.
+- **G5.** A lowering takes its grant down in role or in the flag; clearing the flag puts in question the grants made by it. Judging only falls from admin let a removed writer's may-grant grant stand where nothing is trusted.
+
+### The purge author
+Who may purge an edit is fixed when it is written (spec/requirements.md Deletion), so the write names one of its actors as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
+- A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node root by that node alone.
+- "Purge everything by X" matches deltas whose purge author is exactly X, never every delta whose path contains X.
+
+### Judging content
+A delta with path P needing role r is valid iff every hop gives r just before its key and no applied lowering of a hop of P, taking P below r, is ordered after it; or each such lowering's own list names it, an addendum vouches for it, or P is re-granted.
+- **A cut answers for itself alone.** Read as "a list of any cut of P names it", any later remover of a writer of A revives what A wrote through a thing it had lost.
+- **C1. Re-granted**: every hop of P gives r in the final state; the delta counts where ordered after P's first point, the latest over P's hops of each hop's first held write giving r **by right**.
+- **C2. By right**: the grantor held the role at its key in this reading (every hop it rests on gave admin, each `until` read at its `ts`), applied or later dropped alike. A party without the role decides nothing. Rejected: counting each hop's first write whatever its grantor held: a grant by a party whose own grant had ended or been removed moves a re-granted holder's first point back.
+
+### Grant writes
+A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, or a finalize (spec/permissions.md §2). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
+- An applied part **rests on** its key hop and each grant of its path; a self-removal also on the grant it gives up (else a removed party's backdated leave undoes its own earlier honest writes).
+- A **lowering** gives its hop less than it gave. An **end** (an `until` put on a standing admin) is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the remover's admin by its verdict; judged with forward drops it takes more than a removal and its drops outlive it.
+
+### Each lowering is judged once (W1-W10)
+The walk (spec/permissions.md §5.1 steps 1-5) is a run of passes over the grant-class parts in key order, carrying only a drop set D and a verdict per judged lowering.
+- **W1-W3.** A lowering that applies and takes its hop down (as restored) is judged once: it puts in question the earlier held parts resting on that hop whose need the new value does not meet; those its list does not name are its drops. Its verdict is never revisited; one with a verdict applies where it does not raise its hop, and raises only by admin like any write (else a lowering applied by verdict sets a grant where its author's standing fell).
+- **W4. Void**: a lowering whose own drops would take its authority (`keeps` fails) applies nowhere and drops nothing. Without it, a thief's removal listing nothing drops its own grant and then does not apply, its drops kept.
+- **W5-W6.** Applied with drops, the next pass replays from the earliest drop. A lowering taking nothing gets no verdict yet.
+- **W7.** A commit's parts take effect one at a time, those on a hop of its own path last (key hop included), each with the earlier ones in effect; no part's drops reach its own commit. So a link redemption (grant plus self-removal) applies, and a key replacing itself works in either key order.
+- **W8.** Nothing is undropped; the reading is a function of the held commits and the trust set.
+- **W9. Trusted writes**: a trusted lowering's **seeds** (earlier unlisted parts resting on its hop whose least need its value does not meet) start D. A trusted write the settled walk does not apply is void and loses its seeds, and the walk is redone: the one redo, bounded by the trust set.
+- **W10. Disputes**: a held explicit lowering of another holder's hop, untrusted and not dropped by a trusted write, whose trust would change the reading. Never a self-removal, a may-grant grant or an end. Reach-back candidates (each dropping another explicit lowering) are also tried together, since two removed keys' backdated lowerings of one admin mask each other when tried one at a time.
+
+Why judged once: making a void or dropped write have no effect at all needs a non-monotone fixpoint; every such rule tried was circular, let a thief bring back a party removed earlier, or cost a walk per self-voiding write. The cost of the monotone walk:
+- **Stray drops**: a lowering applied at its key keeps its effect for good, so where a later removal drops it its drops stay made. At a node trusting the removal its seeds act first and nothing is judged; that difference is what trust is for.
+- **Idle writes**: a write that applies nowhere can still decide a fight among admins, unshown, and in rare worlds an idle write of a party that never held the role decides whether a removal applies: issues/idle-write-decides-removal.md.
+- **Cost**: a lowering that drops nothing costs its place; a void one its `keeps` check (k² setters for k void lowerings along a chain of k grants, all the party's own writes); an applied one its drops and one restart.
+
+Rejected (each fails a model property): exempting the writes R's path rests on from its audit (a backdated grant to a made-up key survives the removal); reading a list entry as absent when it lowers a grant R rests on (circular, and lets a removed node strike entries with junk grants); applying a lowering whose drops take its authority; a rule every node judges for the last admin.
+
+### The list is its writer's (L1-L4)
+**Rule: nothing but its list decides what a removal keeps, every node reads the list as written, and its writer leaves out what the removed party aimed at the removal's own path.**
+- **L1.** Nothing is exempt and nothing is read as absent, in the audit and in a trusted removal's seeds alike.
+- **L2.** A remover names every commit it received resting on the lowered hop: content, purge requests, addenda and covers included.
+- **L3.** Of the grant-class ones it takes them **in the order received** and keeps each only where the removal still applies and its own path ends no sooner with it. So it leaves out the removed party's removal of the remover (or of its granter), an end date on the remover's path and the shortening of a timed grant it acts by, and keeps every other lowering the removed party made, so a removal made long before a theft stays made. Order of receipt, not key order: the thief stamps as it likes but cannot make the remover have received its writes first.
+- **L4.** Readers check none of it. A list keeping what unmakes its removal voids it for every node; one leaving out an honest write has contested it, and only nodes trusting the removal follow.
+- **Smell**, stated: L3 asks what a kept write does to the remover's own path, which no reader asks. It is the writer choosing its own statement, and only the writer knows its order of receipt. Every reader-side rule for "an entry that unmakes its removal" was either uncheckable or unsafe.
+
+### First received (F1-F6)
+**Rule: in a fight a node stands with the lowering it held first, and with its own.** A fight is an explicit lowering R and a seed of R. Standing with R is trusting it. First is a fact of the node's own readings: a reading had applied R while the node did not hold the write. Nothing else orders them (not stamps, IDs, or order inside one update), and the rule is the same whoever wrote R: a node cannot tell an honest remover from a thief.
+- **F1. Its own**: a node trusts every explicit lowering it makes, the commits it made, not those its key signed (a stolen key's commit is another party's).
+- **F2. Held first**: an update bringing another party's seed of a held R that the reading before it applied, with no side yet in that fight, records R. One side per fight makes sides stick.
+- **F3. No order, no side**: holding the write first, or both after one update, records nothing; the node reads by the walk and R is an open dispute. A new node's first sync is this case.
+- **F4. A side is an answer**: it stays until the user chooses again. Choosing R also drops every lowering that cannot stand beside it (its seeds take it, it takes R, or it lowers a hop of R's own path); else both sides stay recorded and the later-stamped wins.
+- **F5.** The counter-removal is told: a node that recorded one admin's removal is shown the removal that admin's victim made against it, while choosing it would change the reading.
+- **F6. One side per party**: a party's writes belong to its side of a fork; no rule keeps a write valid on both sides because its writer holds roles on both. Where a rule would, the rule is the one to change.
+
+So a node that holds every honest lowering first (or made or chose it) reads safety, liveness and the remover's own path; any other is shown each honest lowering it does not apply. A thief heard first keeps the nodes that heard it until their users choose (notes/disputes.md); meanwhile a cover such a node makes carries the removed party's late writes for good (the accepted window, as for a writer not yet holding a removal). Rejected: trusting every removal from the moment it applies (every component then walks with a trust set, and a new node still has no order); counting both-at-once as first held (a thief's lowering arriving with the honest write it leaves out would get a side).
+
+A write is judged by its own path: it falls with that path's removal unless named, vouched for or re-granted, though another path would have held, and its writer's node may write it again along a current path. **Keys do not follow paths**: who reads, whom a rotation boxes and what a departure forces to rotate stay on effective role over every grant (spec/permissions.md §3).
+
+## 2. Evidence in the sync unit
+**Rule: what a reader needs to judge a held commit is in the same unit, a function of what the unit holds now; nothing is logged for its own sake and nothing is kept for a write that left.**
+- **E1.** A unit's evidence is the least set holding, for every body under its sync ID, the records on its paths and every held grant write on its key hop and path grants, closed over those writes' own paths (spec/permissions.md §4). It includes writes of any validity, so a hostile writer can grow it (spec/sync-hostile.md §2); a closure taking only what could apply leaves a write through an unjoined path pending for good.
+- **E2. A function of holdings**, recomputed at every change of the node's holdings or of the unit, never placed once at logging: placed once, copies outlive what needed them, a removal no body needed never arrives, and a thing leaving the unit strands its readers. A commit leaving takes its evidence with it, no tombstone. A lowering is evidence of every commit its verdict reads, not only those it lists.
+- **E3.** A commit under several sync IDs has its evidence under each: one blob per (commit, thing), wrapped per sync ID.
+- **E4. A removal's list is in the removal**, whole in every copy. So whoever holds a removal holds what it keeps, and a removal carried far judges as at home. Cost: 32 B per listed commit, carried wherever the removal is evidence. Rejected: per-thing list leaves under the removed-from thing's sync ID: the removal then arrives where its leaf does not, and every placement rule tried was either logged-once state or kept leaves for good.
+- Rejected: evidence for every actor that could write: an entry under every unit a holder reaches per roster change.
+
+### How a removal reaches a far thing
+No eager delivery: nothing logs a removal for its own sake.
+- **D1.** Where it is evidence: a node holding R and a body under U whose path uses R's hop logs R's copy under U; it leaves with the last such body.
+- **D2.** With the next key rotation: a rotating writer's keyset carries the lowerings it holds, whole (spec/crypto.md §4 Carried lowerings).
+- **D3.** Role changes travel under the holder's own sync ID and those whose keys open it (spec/permissions.md §4).
+- **D4.** A node that would log by D1 but cannot stamp U deposits the copy; a writer holding it logs its own, and readers judge only what is logged (spec/permissions.md §4 Logging certificates). Rejected: readers judging by unpromoted deposits, or the depositor depositing again while the body stays: each is a per-unit duty by another name.
+- **The gap**: a thing no remaining member writes, served only by stores no node holding the removal syncs, shows a removed key's later writes until such a node syncs it: issues/removed-key-writes-show-far.md. spec/requirements.md allows it (a removal binds the nodes that receive it).
+
+### What follows
+- A part pends while a hop of its path has no held write or a record is missing, never invalid for it (spec/commits.md §4 Unjudgeable). No rule over the held set tells partial from complete evidence, so verdicts are final for a sync ID only after a complete pass (spec/sync-status.md §1): promotion and deletes at a store wait for one.
+- A body judged invalid is dropped at once, nothing kept aside. A write turning valid comes back from whoever still holds it; where every holder dropped it and its writer is gone it is lost though a node holding everything would show it. Waiting for a pass would only narrow that, since a lagging earlier-ordered removal can move a verdict after a complete pass too.
+- Readers see a holder's members only as far as paths show them: those outside a holder see the holder act.
+- An alternative design must meet three points: one blob for every reader (handing a holder's roles secret down fails: every removal below would rotate it); work per roster change (a grant costs nothing until first used in a unit); size (the paths of a unit's writers and their granters, independent of any organization's size).
+- Readers hidden from each other (issues/readers-see-readers.md) does not conflict: every grant a content path names is writer-level, which every reader still opens.
+
+## 3. Core without accounts
+**Rule: core has things, signing keys, roles and paths; an account is an arrangement of them a library makes.**
+- An account is an ordinary independent thing A: its roster is its members, its private things its dependents. A role on A reaches everything A holds a role on, so a space to share is another realm.
+- **The last admin is a writer's check only** (spec/permissions.md §1 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
+- An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
+- What still acts as one actor: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
+
+Public things, cards and grants from outside are separate designs: spec/permissions.md §1 (the public), notes/public-and-cards-brief.md, notes/stubs.md.

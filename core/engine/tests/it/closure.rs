@@ -67,7 +67,7 @@ fn work(n: usize, setup: impl Fn(&mut Engine, Tid, usize) -> (Tid, Tid)) -> u64 
     osis_base::costs::take().into_iter().filter(|(k, _, _)| k.starts_with("closure:")).map(|(_, _, c)| c).sum()
 }
 
-// spec/sync-set.md §2 Cost (notes/closure-model.md P5 counts): removing a strong costs at most
+// spec/sync-set.md §2 Cost (notes/reference-models.md (held-model closure) P5 counts): removing a strong costs at most
 // the part of the node closure it held, never its target's other referrers; checked at n and
 // 10n. A non-tree referrer of a target with fan-in n, the target's tree grant with referrers
 // outside, a tree grant whose target has a shallow alternative over a subtree of n, and one whose

@@ -106,7 +106,7 @@ fn a_reset_names_the_entry_its_writers_walk_has_in_force_spec_permissions_2() {
     assert_eq!((w.creation(r2), w.creation(never), w.creation(record)), (None, None, None));
 }
 
-/// E1's key hop (notes/write-path-design.md §2 E1, Keys K3): X, A's admin, grants a key admin on
+/// E1's key hop (notes/write-path.md §2 E1, Keys K3): X, A's admin, grants a key admin on
 /// A; the key, signing as A, grants Q write on A; Q writes D through [A]. The grant rests on its
 /// key hop, so D's reader holds the key's grant as a copy beside it and judges Q's write as the
 /// node holding everything does (finding 42).

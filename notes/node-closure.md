@@ -1,7 +1,7 @@
 # The node closure (engine)
 > Summary: How the engine holds spec/sync-set.md §1-§2: the node root, the closure as one spanning tree over (context, thing) vertices followed per grant, the node's role, how a grant is learned, the minting rule, work counts, fetching again at a new strong, and what carries a pending commit, with the state table of a thing outside the closure.
 
-Spec: spec/sync-set.md, spec/sync-inbox.md §5. Model: notes/closure-model.md (held-model `closure`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Fires and deposits: notes/sync-inbox.md.
+Spec: spec/sync-set.md, spec/sync-inbox.md §5. Model: notes/reference-models.md (held-model `closure`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Fires and deposits: notes/sync-inbox.md.
 
 **Principle:** a node holds exactly what its node root reaches by strongs, sync unit by sync unit; the structure is kept by edits, each costing what it changed.
 
@@ -15,7 +15,7 @@ Spec: spec/sync-set.md, spec/sync-inbox.md §5. Model: notes/closure-model.md (h
 
 Why a sync unit stops where its root has no read access: a closure granted read on a large thing carries just what it references of it, so one row of a table syncs without the table and without keys per cell (spec/requirements.md, no unit synced whole). So Alice's A, admin of T, references T; Bob, a reader of A, adds a strong to T from his B; Alice removes hers: B never carried T (Bob reads T, B does not), so T is gone for both, unless Alice shared T with Bob or with B (sync `holding::a_strong_grants_nothing_and_its_removal_removes_nothing_*`).
 
-An edit of a thing carried under two sync IDs reaches a node syncing only one of them through a node that syncs both (notes/closure-model.md (d)); in an admin dispute the sides differ on what is valid, and so on what belongs.
+An edit of a thing carried under two sync IDs reaches a node syncing only one of them through a node that syncs both (notes/reference-models.md, held-model closure); in an admin dispute the sides differ on what is valid, and so on what belongs.
 
 Kept, each following from a rule above (don't simplify them away): release's one wait (an own self-removal); the retained copy (an option keeping its property); fetching again at a new strong (rare-path brute force); a stranded notice acted on whatever the history setting.
 

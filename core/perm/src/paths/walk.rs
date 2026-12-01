@@ -1,4 +1,4 @@
-//! The walk itself (spec/permissions.md §5.1; notes/write-path-design.md §1, W1 to W10): one walk
+//! The walk itself (spec/permissions.md §5.1; notes/write-path.md §1, W1 to W10): one walk
 //! per component of the grants. The pass state is each grant's applied writes by key, each with the
 //! grant's state just after it, so the state before any key is a point query and a restart is a
 //! truncation: the checkpoint at every key. The walk's events (each lowering judged, with its

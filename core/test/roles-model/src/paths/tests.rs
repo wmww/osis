@@ -1,6 +1,6 @@
 //! Hand worlds: the minimal one of each property, then the searches at small size. A `repro_*`
 //! asserts the wanted behaviour under the notes' rules and fails: a finding of
-//! notes/path-model-findings.md, which its `#[ignore]` names; the test after it checks the fix.
+//! notes/reference-models.md (roles-model paths), which its `#[ignore]` names; the test after it checks the fix.
 
 use super::*;
 use Role::{Admin, None as Gone, Write};
@@ -46,7 +46,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     assert!(!rd.valid.contains(&witnessed) && rd.valid.contains(&listed));
 }
 
-/// notes/write-path-design.md §1: a write is judged along its stated path alone.
+/// notes/write-path.md §1: a write is judged along its stated path alone.
 #[test]
 fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     let (mut w, ..) = paired();
@@ -89,7 +89,7 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     }
 }
 
-/// A removal reaches a unit only through a node holding both (notes/write-path-design.md §2);
+/// A removal reaches a unit only through a node holding both (notes/write-path.md §2);
 /// logged under every unit X could read it leaves no window where X never wrote.
 #[test]
 fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
@@ -166,7 +166,7 @@ fn collateral() -> (World, Id, Id, Id) {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: the collateral grantee's writes before its re-grant stay invalid"]
+#[ignore = "notes/reference-models.md (roles-model paths): the collateral grantee's writes before its re-grant stay invalid"]
 fn repro_a_collateral_grantees_writes_count_after_its_re_grant() {
     let (w, week, r, after) = collateral();
     let rd = design(&w, &[r]);
@@ -197,7 +197,7 @@ fn a_backdated_grant_moves_a_current_holders_first_point_back() {
 /// X's write only N5 received: N5's addendum is valid once N5 is re-granted, but N5 held
 /// nothing at its key.
 #[test]
-#[ignore = "notes/path-model-findings.md: a re-granted writer's addendum vouches for nothing"]
+#[ignore = "notes/reference-models.md (roles-model paths): a re-granted writer's addendum vouches for nothing"]
 fn repro_a_re_granted_writers_addendum_vouches() {
     let (mut w, ..) = paired();
     w.grant(X, 2, &[], A, N5, Admin, &[]);
@@ -228,7 +228,7 @@ fn reader_of_t1() -> (World, View, Id) {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: a reader holding only T's leaf cannot tell a listed grant on A from a dropped one"]
+#[ignore = "notes/reference-models.md (roles-model paths): a reader holding only T's leaf cannot tell a listed grant on A from a dropped one"]
 fn repro_a_reader_with_its_things_leaf_reads_as_a_member() {
     let (w, v, c) = reader_of_t1();
     let member = design(&w, &v.trust.iter().copied().collect::<Vec<_>>());
@@ -277,7 +277,7 @@ fn a_switch_takes() {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: a node paired after a backdated fight takes the walk's side and is no member at itself"]
+#[ignore = "notes/reference-models.md (roles-model paths): a node paired after a backdated fight takes the walk's side and is no member at itself"]
 fn repro_a_node_paired_after_a_fight_is_a_member_at_itself() {
     let (mut w, _, _) = fight();
     w.grant(H, 8, &[], A, N6, Admin, &[]);
@@ -295,7 +295,7 @@ fn a_node_paired_with_its_pairers_trust_entries_is_a_member_at_itself() {
 
 /// The thief acts first, honestly stamped, and H receives it before removing X.
 #[test]
-#[ignore = "notes/path-model-findings.md: a frontier listing everything received blesses the thief's removal of the remover"]
+#[ignore = "notes/reference-models.md (roles-model paths): a frontier listing everything received blesses the thief's removal of the remover"]
 fn repro_a_removal_listing_all_it_received_applies() {
     let (mut w, gx, gb) = paired();
     let rx = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
@@ -321,7 +321,7 @@ fn self_voiding() -> (World, Id, Id) {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: a removal not listing its own grant drops what it does not list and then does not apply"]
+#[ignore = "notes/reference-models.md (roles-model paths): a removal not listing its own grant drops what it does not list and then does not apply"]
 fn repro_nothing_falls_by_a_removal_that_does_not_apply() {
     let (w, gb, rx) = self_voiding();
     let rd = design(&w, &[]);
@@ -375,7 +375,7 @@ fn own_addendum() -> (World, Id, Id) {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: a removed node holding write by another path vouches for its own backdated writes through the cut one"]
+#[ignore = "notes/reference-models.md (roles-model paths): a removed node holding write by another path vouches for its own backdated writes through the cut one"]
 fn repro_a_write_made_after_the_removal_does_not_show_by_its_signers_addendum() {
     let (w, r, back) = own_addendum();
     assert!(!design(&w, &[r]).shows(back));
@@ -400,7 +400,7 @@ fn sides(switch_at: Option<usize>) -> impl Fn(usize) -> Vec<Side> {
 }
 
 #[test]
-#[ignore = "notes/path-model-findings.md: both sides of a standing dispute rotate at every pass (the withdraw rule and the knowing re-key answer each other)"]
+#[ignore = "notes/reference-models.md (roles-model paths): both sides of a standing dispute rotate at every pass (the withdraw rule and the knowing re-key answer each other)"]
 fn repro_a_standing_dispute_stops_rotating() {
     let (_, per) = rotations(8, Withdraw::AsWritten, sides(None));
     assert_eq!(per[4..], [0, 0, 0, 0], "rotations per pass {per:?}");
@@ -547,7 +547,7 @@ fn a_backdated_timed_grant_to_the_remover_changes_nothing() {
     assert!(rd.void.is_empty() && rd.role(X, A) == Gone && rd.role(H, A) == Admin, "{rd:?}");
 }
 
-// ---- A removal is judged in the world its list makes (notes/write-path-design.md §1) ----
+// ---- A removal is judged in the world its list makes (notes/write-path.md §1) ----
 
 /// Finding 15's two worlds: nothing is exempt, so the thief's grant of a made-up key and its
 /// timed grant to the remover are unlisted writes through the removed grant, dropped like any.
@@ -883,7 +883,7 @@ fn small_family_holds_large() {
     assert_holds(&st, "family");
 }
 
-/// A dead grant moves no first point back (notes/write-path-design.md §1, Judging content, C2): A2
+/// A dead grant moves no first point back (notes/write-path.md §1, Judging content, C2): A2
 /// administers T1 and X writes A2, a path H's removal of X from A does not touch. After the
 /// removal X grants Z write through [A2] at 7 by may-grant, by right, and Z writes T1 at 7, before its
 /// grant in key order. X's grant of write to Z through [A], stamped at the removal's `ts` and
@@ -907,7 +907,7 @@ fn a_dead_grant_moves_no_may_grant_grantees_first_point_back() {
     assert!(rd.by_flag.contains(&inv) && rd.role(Z, T1) == Write && !rd.valid.contains(&c), "{rd:?}");
 }
 
-// ---- Each lowering judged once (notes/write-path-design.md §1; findings 16, 17) ----
+// ---- Each lowering judged once (notes/write-path.md §1; findings 16, 17) ----
 
 /// The reading of `w` is the reading of every relabelling of it keeping the walk's order.
 fn one_reading(w: &World) -> Reading {
@@ -1294,7 +1294,7 @@ fn a_node_trusting_nothing_is_shown_the_removal_as_a_dispute() {
     assert!(rd.void.is_empty() && !rd.shows(rx) && rd.role(H, A) == Admin && rd.role(X, A) == Gone);
 }
 
-/// Two readings of a lowering's drops (notes/path-model-findings.md 18): the audit puts in
+/// Two readings of a lowering's drops (notes/reference-models.md, paths 18): the audit puts in
 /// question the held writes before it, as a trusted write's seeds do. X, stolen, backdates its own
 /// leave to 1 and removes H at 5 (honestly stamped, listing every grant); H removes X at 6. Over
 /// the held writes H's removal drops the leave and X's removal of H, and applies. Control, over
@@ -1385,7 +1385,7 @@ fn the_removers_list_leaves_out_an_end_on_its_own_path() {
     assert!(role == Gone && fails > 0, "{role:?} {fails}");
 }
 
-/// L3's hand worlds (notes/write-path-design.md §6, 2): M mints A, grants H admin until 20 (H's
+/// L3's hand worlds (notes/write-path.md §1, L3): M mints A, grants H admin until 20 (H's
 /// only grant) and X admin; H removes X at 6, listing by the writers' rule what it received, in that
 /// order. X's grant of B is kept (the removal applies with it, H's path ends at 20 either way); X
 /// shortening H's grant to 7 is left out (with it H's path ends at 7); X's end on B's admin is kept
@@ -1458,7 +1458,7 @@ fn the_writers_rule_reads_each_clause() {
 /// that held its role in no reading decides whether a removal applies, unshown (the class of 35,
 /// gated as `illegit gains`).
 #[test]
-#[ignore = "notes/path-model-findings.md 49: an idle write of a party without the role decides a removal"]
+#[ignore = "notes/reference-models.md, paths 49: an idle write of a party without the role decides a removal"]
 fn repro_an_idle_write_with_no_right_decides_nothing() {
     let mut w = account();
     w.push(Z, 12, &[], A, Kind::set(N6, Gone));
@@ -1692,7 +1692,7 @@ fn a_commits_parts_on_two_things_are_judged_each_on_its_own() {
     }
 }
 
-// ---- May-grant and finalizes (spec/permissions.md §2 along one path; notes/write-path-design.md §1 G1 to G5, Grant writes) ----
+// ---- May-grant and finalizes (spec/permissions.md §2 along one path; notes/write-path.md §1 G1 to G5, Grant writes) ----
 
 /// A with H; A2 (K's) shares T1 at write, and GU (A2's guests, minted with A2) holds read with the
 /// may-grant flag on T1 (by H, through A): the arrangement letting a writer of A2 add readers of T1
@@ -1885,7 +1885,7 @@ fn a_write_clearing_the_flag_audits_the_grants_made_by_it() {
 }
 
 /// The grant as restored reads a value's role and flag alike, its `until` disregarded (notes/
-/// write-path-design.md §1 W3): H gives N5 write with the flag; N5 grants Z read by it and writes
+/// write-path.md §1 W3): H gives N5 write with the flag; N5 grants Z read by it and writes
 /// content; H sets N5 write with the flag until 3 at 4 (ended at its own `ts`), listing both; H
 /// removes N5 at 5 listing nothing. Restored, N5's grant gave write with the flag before the
 /// removal, so it takes both: Z's grant falls as the content does.
@@ -1923,7 +1923,7 @@ fn a_lowering_applied_by_its_verdict_raises_nothing() {
     }
 }
 
-// ---- Purge authors (notes/write-path-design.md §1, The purge author) ----
+// ---- Purge authors (notes/write-path.md §1, The purge author) ----
 
 /// A request by author P matches the deltas naming exactly P as their purge author, never every
 /// delta whose chain holds P.
@@ -2559,7 +2559,7 @@ fn a_hop_read_by_the_direct_grants_held_lets_another_admin_void_a_mint_ancestors
 }
 
 /// A self-removal rewriting its holder's own admin unchanged (it lowers, so it applies) does not
-/// keep that admin past a lowering's drops (notes/path-model-findings.md 43): H grants B admin on
+/// keep that admin past a lowering's drops (notes/reference-models.md, paths 43): H grants B admin on
 /// A; B rewrites its own grant unchanged; B removes H listing nothing, which drops H's grant of B,
 /// the only authority B's removal had. `keeps` reads B's grant back past the rewrite (it gives at
 /// most what the grant gave before it, here nothing): the removal is void, H stays an admin, as
@@ -2799,7 +2799,7 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
 }
 
 
-// ---- What a write that does not apply may change (notes/path-model-findings.md 33) ----
+// ---- What a write that does not apply may change (notes/reference-models.md, paths 33) ----
 
 /// H grants N5 admin at 3 and again at 11; N5 gives N6 write with the flag until 10 at 8,
 /// removes N6 at 9, and lowers H to write with the flag at 11 listing only H's second grant.
@@ -3247,7 +3247,7 @@ fn masking_lowerings_removals_are_shown_together() {
     }
 }
 
-// ---- A cut's list answers that cut alone (notes/evidence-model-findings.md 26) ----
+// ---- A cut's list answers that cut alone (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 
@@ -3422,7 +3422,7 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert!(any_cut(&w).valid.contains(&parts[0]));
 }
 
-// ---- A list entry names its part on its leaf's thing alone (notes/evidence-model-findings.md 24) ----
+// ---- A list entry names its part on its leaf's thing alone (notes/reference-models.md, evidence 24) ----
 
 /// Z writes one commit with a part on T1 through [A] and a part on A; H removes Z from A listing
 /// the commit in T1's leaf alone. The entry names the part on T1, not the part on A: a reader of A
@@ -3463,7 +3463,7 @@ fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
     }
 }
 
-// ---- Keys (notes/write-path-design.md, Keys K1 to K6) ----
+// ---- Keys (notes/write-path.md, Keys K1 to K6) ----
 
 /// A key its holder wrote down, and one the thief made up.
 const RK: Thing = KEYS | 0x40;
@@ -3724,7 +3724,7 @@ fn a_key_removal_dropping_its_own_keys_add_is_void() {
 }
 
 /// Finding 56: a write counts toward a first point only where its grantor held the role at its key
-/// in the reading (notes/write-path-design.md §1, Judging content, C2), so a grant by a party whose own grant had ended moves no re-granted
+/// in the reading (notes/write-path.md §1, Judging content, C2), so a grant by a party whose own grant had ended moves no re-granted
 /// holder's first point back: H gives B admin until 3; B gives N6 admin until 8 at 6 (no right,
 /// applying nowhere); H gives B admin at 7; B gives N6 admin at 10; N6 writes at 9 (also with B's
 /// grant ending at 6, the idle grant's own `ts`). N6's content

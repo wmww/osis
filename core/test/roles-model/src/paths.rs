@@ -1,7 +1,7 @@
-//! Stated paths, accounts as ordinary things (notes/write-path-design.md §1-§2, §5,
+//! Stated paths, accounts as ordinary things (notes/write-path.md §1-§3,
 //! spec/permissions.md §1, §5, §8): an oracle of those notes,
 //! greenfield, sharing nothing with `joint` (whose authority is a maximum over every path).
-//! Findings: notes/path-model-findings.md. README.md, Paths: what is assumed where the notes are
+//! Findings: notes/reference-models.md (roles-model paths). README.md, Paths: what is assumed where the notes are
 //! open, sizes, how to run.
 //!
 //! The rule under test.
@@ -63,7 +63,7 @@
 //!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
 //! - **Leaves.** A node sees a frontier's leaf for a thing only where its view says so
 //!   (`View::leaves`); an entry in a leaf it does not see is not listed for it.
-//! - **May-grant and finalizes** (notes/write-path-design.md §1 G1 to G5). A grant carries a
+//! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
 //!   may-grant flag. A grant write without admin on its path applies as a may-grant grant where it
 //!   adds a grant below admin to a holder with none current, every hop of its path giving at least
 //!   its role and the last giving admin or carrying the flag; a finalize ends a grant past its
@@ -106,7 +106,7 @@ pub enum Kind {
         role: Role,
         until: Option<u32>,
         frontier: BTreeMap<Thing, Set>,
-        /// The may-grant flag (notes/write-path-design.md §1 G1): its holder may add holders up to
+        /// The may-grant flag (notes/write-path.md §1 G1): its holder may add holders up to
         /// its role. An admin grant lets its holder grant every role below admin whatever this says.
         may_grant: bool,
         /// A finalize: a removal carrying no frontier, ending a grant past its `until`
@@ -191,7 +191,7 @@ pub struct Commit {
     pub path: Vec<Thing>,
     pub on: Thing,
     pub kind: Kind,
-    /// The signing key that signed it (notes/write-path-design.md, Keys K2).
+    /// The signing key that signed it (notes/write-path.md, Keys K2).
     pub key: Thing,
     /// What it rests on: its key hop (key, signer), then the grants its stated path uses
     /// (`World::rests`, `World::hops`); empty for bad input.
@@ -200,7 +200,7 @@ pub struct Commit {
     well: bool,
     /// A grant write whose path ends at its holder: a self-removal.
     leave: bool,
-    /// The purge author: an index into [signer, path..] (notes/write-path-design.md §1).
+    /// The purge author: an index into [signer, path..] (notes/write-path.md §1).
     pa: usize,
     /// Who may purge its delta (content only; `Rules::purge_classes` reads it).
     pub purge_by: PurgeBy,
@@ -229,11 +229,11 @@ pub enum Regrant {
     FirstApplied,
     /// notes/account-membership-design.md §1 (the collateral grantee): the first grant of each
     /// grant giving the role whose grantor held the right at its key in the reading, dropped or not
-    /// (notes/write-path-design.md §1, Judging content, C2: `first_by_right`).
+    /// (notes/write-path.md §1, Judging content, C2: `first_by_right`).
     FirstByRight,
 }
 
-/// How a node records its sides (notes/write-path-design.md §1, First received).
+/// How a node records its sides (notes/write-path.md §1, First received).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sides {
     /// The rule: its own lowerings, each a choice (F1, F4); a lowering its walk applied before a
@@ -273,7 +273,7 @@ pub enum Sides {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rules {
     pub regrant: Regrant,
-    /// Control (notes/write-path-design.md §1, Rejected): a lowering never puts in question the
+    /// Control (notes/write-path.md §1, Rejected): a lowering never puts in question the
     /// grants its own path rests on, read from the held writes, closed (`chain`).
     pub exempt_chain: bool,
     /// An addendum vouches for no commit of its own signer (spec/permissions.md §5.2 Addenda
@@ -291,7 +291,7 @@ pub struct Rules {
     /// own role writes ordered after it.
     pub leave_in_question: bool,
     /// A lowering whose own drops would take its authority is void: it does not apply and drops
-    /// nothing (notes/write-path-design.md §1). False (control `-no-void`): it applies and drops.
+    /// nothing (notes/write-path.md §1). False (control `-no-void`): it applies and drops.
     pub self_void: bool,
     /// Reading of the audit: a lowering puts in
     /// question the held writes before it resting on its grant, as a trusted write's seeds do, in
@@ -304,15 +304,15 @@ pub struct Rules {
     /// Control of `stands`: the writer keeps the role writes in key order, not in the order it
     /// received them.
     pub key_order: bool,
-    /// Writing policy, L3's end clause (notes/write-path-design.md §1): a remover keeps a received
+    /// Writing policy, L3's end clause (notes/write-path.md §1): a remover keeps a received
     /// role write only where its own path ends no sooner with it (`writers_keep`). False (control
     /// `-no-end`): only where the removal still applies with it.
     pub own_end: bool,
-    /// How a story node records its sides (`Sim::sides`; notes/write-path-design.md §1, First
+    /// How a story node records its sides (`Sim::sides`; notes/write-path.md §1, First
     /// received).
     pub sides: Sides,
     /// A may-grant grant needs its path's last hop to give admin or carry the flag
-    /// (notes/write-path-design.md §1 G1). False (control `-no-flag`): its role there suffices, so
+    /// (notes/write-path.md §1 G1). False (control `-no-flag`): its role there suffices, so
     /// any writer grants.
     pub flag_check: bool,
     /// A may-grant grant needs its role on every hop of its path before the last (G1). False
@@ -328,8 +328,7 @@ pub struct Rules {
     /// with a writer's grant). False (control `-admin-falls`): only a fall from admin is judged.
     pub any_fall: bool,
     /// A purge request holds the author right over a delta only where its own chain ([signer,
-    /// path..]) holds the delta's purge author (notes/write-path-design.md §1, What a purger must
-    /// hold). False (control `-purge-any-path`): its path giving write on the thing suffices.
+    /// path..]) holds the delta's purge author (notes/write-path.md §1, The purge author). False (control `-purge-any-path`): its path giving write on the thing suffices.
     pub purge_chain: bool,
     /// A request by author matches the deltas naming exactly that purge author. False (control
     /// `-purge-contains`): every delta whose chain holds it.
@@ -349,10 +348,10 @@ pub struct Rules {
     /// A candidate whose drops in the reading include another explicit lowering of another
     /// holder's grant (a reach-back candidate) is a dispute also where trusting it beside every
     /// other reach-back candidate changes the reading from trusting those others alone
-    /// (notes/write-path-design.md §1 W10). False (control `-alone`): each candidate is tried
+    /// (notes/write-path.md §1 W10). False (control `-alone`): each candidate is tried
     /// alone, so two that each undo one of two masking lowerings show nothing.
     pub joint: bool,
-    /// A commit rests on its key hop (notes/write-path-design.md, Keys K3): a path's role
+    /// A commit rests on its key hop (notes/write-path.md, Keys K3): a path's role
     /// reads it, a lowering of the key's grant puts the commit in question. False (control
     /// `-no-key-hop`): the key hop is never read, so a removed key keeps signing.
     pub key_hop: bool,
@@ -394,7 +393,7 @@ pub struct Rules {
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/
-    /// evidence-model-findings.md 26).
+    /// reference-models.md, evidence 26).
     pub answers: Answers,
 }
 
@@ -430,7 +429,7 @@ pub enum Drops {
 
 /// An **end**: a write giving a grant that gives admin at its `ts` a value giving admin until an
 /// earlier end (an `until` after its `ts`; the grant standing, or ending later). How it is judged
-/// (notes/path-model-findings.md 38).
+/// (notes/reference-models.md, paths 38).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Until {
     /// The rule: a grant, no lowering. It applies in a pass only where its path gives admin there.
@@ -477,7 +476,7 @@ impl Rules {
         }
     }
     /// The design: every fix the notes state, a removal judged in the world its list makes
-    /// (notes/write-path-design.md §1) included.
+    /// (notes/write-path.md §1) included.
     pub fn fixed() -> Rules {
         Rules {
             regrant: Regrant::FirstByRight,
@@ -529,7 +528,7 @@ impl Rules {
     }
 }
 
-/// Signing keys share `Thing`'s numbers in a range of their own (notes/write-path-design.md,
+/// Signing keys share `Thing`'s numbers in a range of their own (notes/write-path.md,
 /// Keys): a key is a value, never a thing; it holds a grant on the thing it signs as (its key
 /// hop, a grant like any) and nothing is written on it.
 pub const KEYS: Thing = 0x80;
@@ -569,7 +568,7 @@ impl World {
     pub fn push(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
         self.push_marked(signer, ts, path, on, kind, &[])
     }
-    /// A commit signed by key `key` as `signer` (notes/write-path-design.md, Keys K2).
+    /// A commit signed by key `key` as `signer` (notes/write-path.md, Keys K2).
     pub fn push_signed(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
         self.put(key, signer, ts, path, on, kind, &[])
     }
@@ -621,7 +620,7 @@ impl World {
         all.first().map(|&s| (key, s)).into_iter().chain(joined).collect()
     }
     /// One commit of several grant writes on `on` along one path (spec/commits.md §2;
-    /// notes/write-path-design.md W7). Its parts take effect in holder order, but the parts on an
+    /// notes/write-path.md W7). Its parts take effect in holder order, but the parts on an
     /// grant the commit's stated path (signer, members, `on`) rests on last, whatever the holders'
     /// order: its final hop (a self-removal of its last thing, as in a single-use link redemption),
     /// the record grant a descent ends with, or its key hop (a key removing itself acting as its
@@ -687,7 +686,7 @@ impl World {
     }
     /// A grant or key hop standing at the start: a record grant (admin), or the key hop of the
     /// key a thing's record holds, which is the thing's own key where it names no mint admin
-    /// (notes/write-path-design.md, Keys K1; admin).
+    /// (notes/write-path.md, Keys K1; admin).
     pub fn is_record(&self, e: Grant) -> bool {
         self.records.contains(&e) || (e.0 == own_key(e.1) && self.mint_of(e.1).is_none())
     }
@@ -866,7 +865,7 @@ impl World {
         }
     }
     /// `r`'s frontier names `j` (spec/permissions.md §5.1 The list: an entry in thing t's
-    /// leaf names its commit's parts on t alone, notes/evidence-model-findings.md 24).
+    /// leaf names its commit's parts on t alone, notes/reference-models.md, evidence 24).
     fn in_frontier(&self, r: Id, j: Id) -> bool {
         self.in_leaves(r, j, None)
     }
@@ -988,7 +987,7 @@ impl Reading {
     /// what it may grant in the end, and the role each grant gives at the start of each `ts`, which content
     /// written there rests on, with the cuts) and which content counts (valid, copied, purged).
     /// Which grant-class commits apply is not in it: an applied write changing none of this is
-    /// seen by nobody (notes/path-model-findings.md 33).
+    /// seen by nobody (notes/reference-models.md, paths 33).
     pub fn observed(&self, w: &World) -> Observed {
         let last = w.commits.iter().map(|c| c.ts).max().unwrap_or(0) + 1;
         let grants: BTreeSet<Grant> = self.hist.keys().chain(&w.records).copied().collect();
@@ -1222,7 +1221,7 @@ fn setter_keeps(w: &World, rules: &Rules, p: &Pass, gone: &dyn Fn(Id) -> bool, e
             continue;
         }
         // a self-removal lowers: the grant after it gives admin only where the grant before it did,
-        // so one giving it is read through (notes/path-model-findings.md 43)
+        // so one giving it is read through (notes/reference-models.md, paths 43)
         if w.leave(j) {
             if accept(v) {
                 continue;
@@ -1236,7 +1235,7 @@ fn setter_keeps(w: &World, rules: &Rules, p: &Pass, gone: &dyn Fn(Id) -> bool, e
     w.is_record(e)
 }
 
-/// The walk from the seeds `d0` (notes/write-path-design.md §1): grant-class commits in key
+/// The walk from the seeds `d0` (notes/write-path.md §1): grant-class commits in key
 /// order, skipping D. A lowering is judged the first time a pass reaches it holding its role and
 /// taking its grant from admin (`Verdict`), and keeps that verdict: in every later pass an applied
 /// one applies unjudged and unaudited, a void one is skipped. An applied lowering whose audit drops something adds its drops to D and restarts
@@ -1544,7 +1543,7 @@ fn first_applied(w: &World, p: &Pass, grants: &[Grant]) -> Option<Key> {
 }
 
 /// Per grant, the key of the first held write giving it `at` or above that its grantor made by
-/// right (notes/write-path-design.md §1, Judging content, C2): no self-removal or finalize, every
+/// right (notes/write-path.md §1, Judging content, C2): no self-removal or finalize, every
 /// hop it rests on giving what it needs just before its key in this reading (`p`, each `until`
 /// read at its `ts`): admin, or for a write that may apply as a may-grant grant, may-grant at its
 /// role by its path (G1). Applied or dropped alike.
@@ -1968,7 +1967,7 @@ fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
     rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].signer)
 }
 
-/// Lowering `l` cannot stand beside lowering `r` (notes/write-path-design.md §1 F4): `r`'s
+/// Lowering `l` cannot stand beside lowering `r` (notes/write-path.md §1 F4): `r`'s
 /// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop of `r`'s own
 /// path (where it applies `r` holds no role).
 pub fn against(w: &World, rules: &Rules, v: &View, r: Id, l: Id) -> bool {
@@ -2023,7 +2022,7 @@ pub fn countered(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
         .collect()
 }
 
-/// When a lowering's own path ends in a reading (notes/write-path-design.md §1, L3), ordered:
+/// When a lowering's own path ends in a reading (notes/write-path.md §1, L3), ordered:
 /// `Nothing` (it does not apply, or is void), then any `ts`, then `Never`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum End {
@@ -2055,7 +2054,7 @@ pub fn end_of(w: &World, rd: &Reading, r: Id) -> End {
     first.map_or(End::Never, End::At)
 }
 
-/// The writers' rule (notes/write-path-design.md §1, L3) over `base` (what the list names of
+/// The writers' rule (notes/write-path.md §1, L3) over `base` (what the list names of
 /// everything but the grant-class commits resting on the lowered grant) and `classed` (those, in the
 /// order received): `end(list)` is the writer's own walk's `end_of` with the lowering listing it.
 /// Where the lowering applies with everything named and its path has no end, everything is named;

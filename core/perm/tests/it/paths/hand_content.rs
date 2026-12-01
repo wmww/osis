@@ -444,7 +444,7 @@ fn signed(id: u64, ts: u64, key: SignKey, signer: u32, parts: Vec<Part>) -> Comm
 }
 
 // spec/permissions.md §1, §2: a key hop's grant is a grant like any (Keys K1 to K5 of
-// notes/write-path-design.md). A thing acting as itself writes its own roster and key grants by
+// notes/write-path.md). A thing acting as itself writes its own roster and key grants by
 // its key hop alone, as any admin of it: KX's
 // record key grants KB admin on KX and a second key write; the second key signs content as KX
 // (write) but grants nothing (explicit, needs admin); the record key lowering its own grant, acting
@@ -745,7 +745,7 @@ fn a_role_class_delta_in_its_removals_millisecond_is_ordered_before_it() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Listed)));
 }
 
-// ---- A cut's list answers that cut alone (notes/evidence-model-findings.md 26) ----
+// ---- A cut's list answers that cut alone (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 

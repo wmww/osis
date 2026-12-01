@@ -82,12 +82,12 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-/// Finding 41 (notes/path-model-findings.md): X purges by whole aspect at 4 as itself; B, an admin,
+/// Finding 41 (notes/reference-models.md (roles-model paths)): X purges by whole aspect at 4 as itself; B, an admin,
 /// receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names the request.
 /// spec/requirements.md Permissions keeps an edit a remaining writer vouches for having received by
 /// then; the draft (no addendum vouches for a purge request) drops it, so H's message comes back.
 #[test]
-#[ignore = "notes/path-model-findings.md 41: a purge request only a witness received in time falls"]
+#[ignore = "notes/reference-models.md, paths 41: a purge request only a witness received in time falls"]
 fn repro_a_request_only_a_witness_received_stands() {
     let (w, h) = witnessed();
     assert!(read(&w, &Rules::purging(), &[]).purged.contains(&h));

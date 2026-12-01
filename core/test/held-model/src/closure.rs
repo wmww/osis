@@ -2,7 +2,7 @@
 //! from its rules before any code existed: sync units, carrying under
 //! sync IDs with per-sync-ID stores, the node closure, release at a pass's end, and the
 //! spanning-tree structure for removing a strong. Plain data and pure functions; properties in
-//! tests/it/spec_closure.rs, findings in notes/closure-model.md.
+//! tests/it/spec_closure.rs, findings in notes/reference-models.md (held-model closure).
 //!
 //! Abstracted: a strong's place inside a value is an OR-set of edges per source thing (an add is
 //! a commit, a remove names the adds its writer saw), so what a set of commits says is a function
