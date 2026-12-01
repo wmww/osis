@@ -3,4 +3,4 @@
 > Priority: normal
 > Tags: engine, sync, security
 
-notes/sync-inbox.md accepts no rate limit; issues/storage-owners.md (Releasing everything) lists inbox fires as bounded by the history setting alone. What a stranger may fire: cards and external signals on any thing (notes/public-and-cards-brief.md).
+notes/sync-inbox.md accepts no rate limit; notes/node-closure.md (Storage owners) lists inbox fires as bounded by the history setting alone. What a stranger may fire: cards and external signals on any thing (notes/public-and-cards-brief.md).

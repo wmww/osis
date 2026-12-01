@@ -696,7 +696,7 @@ fn fresh_node() -> (World, Held) {
     })
 }
 
-// Releasing everything, its own-things arm (issues/storage-owners.md), spec/sync-set.md §3 (Nothing of R stays): what a node mints with its account as admin, its account
+// Releasing everything, its own-things arm (notes/node-closure.md, Storage owners), spec/sync-set.md §3 (Nothing of R stays): what a node mints with its account as admin, its account
 // and its node root, written and then released, leaves its rows and blobs as a fresh node's of the
 // same account once tombstones have aged out, at 1 and 10 rounds: but the roots' set tombstones,
 // a few bytes per removal (the round's strongs), and `cv/` (flat).

@@ -1,6 +1,6 @@
 # A removal's result names nothing
 > Summary: The `osis` API's result of a removal (and the CLI's and app's) does not name what the removed party had added, removed or lowered, nor the removed party's role writes the remover's list left out that this node received in the removal's window and so discarded (the dropped-write report). Open: whether it also names members a kept lowering of the remover dropped.
-> Priority: low
+> Priority: normal
 > Tags: api, perm, engine
 
 A user whose share, pairing or removal was undone this way (notes/removal.md, Nothing vouches for a role write) has no way to learn it and redo the write.
