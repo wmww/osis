@@ -3,15 +3,13 @@
 
 Words (spec/requirements.md Concepts): a **client** is anything using the client protocol; a **thin client** is a client that is no node; a node may be a client too. Machine, transport and acting actor are independent. Which actors a client may act as is a node's policy; by default a unix socket offers the protocol to the node's own user as the node itself (a **main session**), any other listener only as actors the client authenticated for. Wire rules (Auth, session end, a client's thing's roles, nonces, `max_reply`): spec/wire.md §11.2 Client port and spec/sync-transport.md §6; this note holds the method table and the design.
 
-## Tess's direction
+## What the port must give
 1. Code in the node process uses the API without serialization.
 2. Remote API requests and encrypted sync share one transport and connection: a node serves plaintext it can read and blobs it cannot; one connection may do both.
 3. A client may query or sync with any connected node, a peer included.
 4. Transport encryption must be adequate for plaintext.
 5. Browsers are one example of a thin client, not a rule: a syncing node may run in a browser.
 6. A process holds any mix of locally synced and remotely queried things; fully thin clients (no store, smaller binary) are worth supporting, but no process is assumed to be one kind.
-
-Also accepted (designed below): the port as message kinds, the daemon over a unix socket with a peer-uid check, bearer secrets, the node acting as a minted client's thing and doing all crypto, moving a sync unit between sources as one operation.
 
 **Built** (core/osis/src/port; the method and Sub filter tables in `port/mod.rs`): every row of spec/wire.md §11.2 and every filter, bearer Auth and clients' things, write nonces, sync unit sources and their hand-off (`sources.rs`). A method not in the table answers `Unsupported`; queries are design not built.
 
@@ -114,7 +112,7 @@ Built ones with their 0/∞ lines: notes/arbitrary-values-table.md (`MAX_WRITE_O
 - A separate socket or program for the port: two transports, authentications and lifecycles.
 - One message kind per API method: a wire change per method; the table inside `Call` grows without touching framing.
 - Signed capability tokens: a second signature format and a removal list; `clients^.0` is removable data an admin already edits.
-- **Client-signed commits** (Tess): a signature over a header the client did not build is meaningless without the node's validation code; the node signs, as for its account. A key without a store would be a thing's key trusting its node for all but the header.
+- **Client-signed commits**: a signature over a header the client did not build is meaningless without the node's validation code; the node signs, as for its account. A key without a store would be a thing's key trusting its node for all but the header.
 - **Node-authored scope lists**: two mechanisms for one thing, and a node-authored request carries the node's full power (confused deputy); acting as the client's actor makes the engine's role check the one bound.
 - **Thin nodes**, as a default: a node of an account is a full admin of it, so a scoped one needs another threat model; an unscoped one is `pair`. A store-less process wanting full power is by default a thin client whose actor holds admin grants. Other policies open (issues/client-auth.md).
 - A thing minted with a key per thin client: the node would sign as a second key, and a record holding a key names no mint admin to carry attribution.
