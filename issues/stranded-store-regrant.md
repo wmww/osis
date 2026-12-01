@@ -1,4 +1,4 @@
-# A store granted again two steps past its head never re-enters
+# A store granted again after its path fell behind never re-enters
 > Summary: a node keeping S unread that stopped past its keys (removed) and was passed by a further step never learns a later sync grant: the grant's claim is bound to an epoch whose step its path lacks, so its claim keys at its head miss it, it shows no proof, no reader opens S with it, and no Register moves it. It keeps S unread forever at a stale step. Reproducer: osis-sync `differential::repro_a_store_granted_again_two_steps_past_its_head_reenters`.
 > Priority: normal
 > Tags: sync
