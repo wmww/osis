@@ -3,7 +3,7 @@
 
 Principle: **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Roles live on grants, never on references.
 
-Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-rights.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; disputes: notes/disputes.md.
+Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-model.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; disputes: notes/disputes.md.
 
 ## Concepts
 - **Terms** (spec/permissions.md §1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
