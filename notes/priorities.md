@@ -13,7 +13,7 @@
 1. **Keys through holding.** A party grants to A by reading something A holds a role on (A's keys are carried there); contacts are share links to a non-public profile. Cards, inboxes, grant signals, public-profile assumptions and outsider key lookup go. Then the dogfood cut-over, KEM keys on every keyset of a holder, and stranded notices (with external signals) once removals are shown to carry new keys. The reach role and a request/accept exchange were considered and dropped: don't revive them.
 2. **Sync ID = tid** (issues/sync-id-is-tid.md): no genesis seed; every holder judges steps by admin writes; nothing answered to a bare name. A TLA model first.
 3. **Workspace cleanup** beside both (Tess: a priority): notes state the design plainly, issues current, terms consistent, spec slimmed once the design lands.
-Deferred: grants bound to a fork side (issues/fork-bound-grants.md), with storage under a fork. Accepted for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
+Next after these (Tess: soon): forks as one piece: grants bound to a fork side (issues/fork-bound-grants.md) and storage under a fork (notes/disputes.md). Accepted for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
 
 ## Failing on main
 Tests failing on main wait for the structural work (Tess); each has its issue and a line in tools/known_failures.txt.

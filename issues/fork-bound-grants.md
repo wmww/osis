@@ -1,6 +1,6 @@
 # A grant made on one side of a holder's fork reaches the other side
-> Summary: Under an admin fight on holder X, a grant on Y to X names X by tid, so on the other side a party the granter's side removed can get Y's secrets (a re-sealer seals X at its own side's keyset; Foreign re-seals into the other side's epochs) and use X's authority on Y (rotate Y with write, grant itself with admin). Deferred to the fork work (Tess): no simple fix exists.
-> Priority: low
+> Summary: Under an admin fight on holder X, a grant on Y to X names X by tid, so on the other side a party the granter's side removed can get Y's secrets (a re-sealer seals X at its own side's keyset; Foreign re-seals into the other side's epochs) and use X's authority on Y (rotate Y with write, grant itself with admin). Next after keys through holding and sync ID = tid, with storage under a fork (Tess: soon); no simple fix exists.
+> Priority: normal
 > Tags: security, perm, keys, tess-call
 
 Found: a re-sealer of Y on the other side finds the granter's box to X stale, Seal has no valid anchor left and picks that side's newest keyset of X (`seal_keyset`, core/keys/src/members.rs). Seal also picks among a fork's keysets by epoch number, so a keyset carrying a counter-removal can win by a large number.
