@@ -1,0 +1,13 @@
+# A grant made on one side of a holder's fork reaches the other side
+> Summary: Under an admin fight on holder X, a grant on Y to X names X by tid, so on the other side a party the granter's side removed can get Y's secrets (a re-sealer seals X at its own side's keyset; Foreign re-seals into the other side's epochs) and use X's authority on Y (rotate Y with write, grant itself with admin). Deferred to the fork work (Tess): no simple fix exists.
+> Priority: low
+> Tags: security, perm, keys, tess-call
+
+Found: a re-sealer of Y on the other side finds the granter's box to X stale, Seal has no valid anchor left and picks that side's newest keyset of X (`seal_keyset`, core/keys/src/members.rs). Seal also picks among a fork's keysets by epoch number, so a keyset carrying a counter-removal can win by a large number.
+
+What was tried:
+- Naming X's step in the grant: a step does not identify a side (it misses read rotations, forks below X, and third admins acting after the fight).
+- Fixing sealing only (a grant records the keyset of X it sealed to; Seal never falls back to the newest): closes the secret leaks but not authority, since on the other side the removed party still holds X's role on Y.
+- What works: a grant records the lowerings of X the granter applied and counts, for authority and sealing, only where they all apply. It changes the permission walk, makes grants written during concurrent honest removals stop counting until re-granted, and still leaves grants made before the fork reaching both sides (in a theft nearly all of them).
+
+Decide together with storage under a fork (notes/disputes.md).

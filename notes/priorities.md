@@ -10,15 +10,13 @@
 **Structure first (Tess).** Get the code to the right shape as soon as possible; bugs and polish after. A fix in an area a structural piece will rewrite may be re-broken or fixed by it: leave it, or record it. Main need not work between pieces. Tests need not match what was there 1:1: a piece that reaches old tests or harnesses rewrites them slimmer. Combine or reshuffle work when it saves effort; non-colliding structural pieces run in parallel (two agents on the primary line).
 
 ## First (Tess)
-1. Review the sessions notes/handoff.md lists under Reviews owed. Reachability's built part is in (grants need no keys); a grant fire as a locator waits on its engine half (notes/reachability-design.md); the rest, cards' removal among it, waits on issues/sync-ids-at-minting-design.md.
-2. The sync differential's failing seeds and every other main red: issues/differential-classes.md, tools/known_failures.txt.
-Then wind down with a handoff; perf, design review, API, wire and app work follow in any order as Tess's time allows. No smoke passes for now.
+1. **Keys through holding.** A party grants to A by reading something A holds a role on (A's keys are carried there); contacts are share links to a non-public profile. Cards, inboxes, grant signals, public-profile assumptions and outsider key lookup go. Then the dogfood cut-over, KEM keys on every keyset of a holder, and stranded notices (with external signals) once removals are shown to carry new keys. The reach role and a request/accept exchange were considered and dropped: don't revive them.
+2. **Sync ID = tid** (issues/sync-id-is-tid.md): no genesis seed; every holder judges steps by admin writes; nothing answered to a bare name. A TLA model first.
+3. **Workspace cleanup** beside both (Tess: a priority): notes state the design plainly, issues current, terms consistent, spec slimmed once the design lands.
+Deferred: grants bound to a fork side (issues/fork-bound-grants.md), with storage under a fork. Accepted for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
 
 ## Failing on main
-Found by random seeds, each with its issue and a line in tools/known_failures.txt. They run beside the primary work, not before it; each starts with a hand-written minimal reproducer (notes/principles.md, Never pin a seed):
-- Purge by ID read differently forgotten or not (purge-by-id-forgetting: three seeds).
-- The sync differential (differential-classes: 7 of 100 full-size seeds, in classes; two gate seeds listed).
-- Held-model's late-commit property (held-model-late-commit-read-lost: a tess-call, not a code bug).
+Tests failing on main wait for the structural work (Tess); each has its issue and a line in tools/known_failures.txt.
 
 ## Core, in order
 0. **The stub rewrite's tail.** Reference-driven stubs and opening by claims are built (notes/stubs.md, notes/sync-opens.md); what is owed and open: issues/behaviour-depends-on-own-keys.md, issues/unit-readers-learn-chain-holders.md.

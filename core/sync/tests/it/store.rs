@@ -132,7 +132,7 @@ fn register_takes_genesis_then_children_of_the_head_spec_sync_ids_6() {
 // derives from the genesis seed, which a party removed from the thing's mint admin may hold. A
 // child bearing such a party's own keys, registered first, leaves the store refusing the thing's
 // real first step (an equal-depth sibling: 9): the store is blocked for the thing until an admin
-// moves it by a deeper branch off the genesis step (issues/genesis-squat.md).
+// moves it by a deeper branch off the genesis step (issues/sync-id-is-tid.md).
 #[test]
 fn a_genesis_seed_holder_squats_a_store_at_genesis_spec_sync_hostile_2() {
     let (_dev, s, mut st) = one_unread();
