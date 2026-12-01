@@ -1,5 +1,5 @@
 # Spec rules without code or test, and code rules without spec
-> Summary: Per spec file, the rules a rule-by-rule read found unbuilt, contradicted or untested, and code enforcing what no spec states; each with a line of judgement. The small clear ones are fixed; this lists what is left.
+> Summary: Per spec file, rules unbuilt, contradicted or untested, and code enforcing what no spec states, each with a line of judgement: a second implementation built from the spec would differ from ours at each.
 > Priority: normal
 > Tags: tests, sync, engine, crdt
 

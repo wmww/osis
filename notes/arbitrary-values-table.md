@@ -175,7 +175,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | store `MEM_ROW_COST` 160 B (a memory-overlay row or blob held, beside its bytes: B-tree slot, allocation headers, key stamp; `Store::memory_held`, osis-sync's memory caps charge it) | M (an estimate of the representation: memory caps off by a few dozen bytes a row) | only the bytes count / nothing fits |
 | store `RETRY_FIRST` 1 s doubling to `RETRY_MAX` 60 s (`pager.rs`: waits between a lost store's attempts to recover in place after its first, at the next call) | M (each attempt reopens the backend, which may scan the file; recovery up to a minute late once the device works) | a failing device costs a reopen per call / the store never recovers until opened again |
 | store row padding `UNIT_MIN` 512 B (`pager.rs`; above it Padmé, spec/wire.md §5) | M (length leak of small units; notes/local-store.md, Row padding; Padmé's class width at 512 is 32 B; cost on engine tests' unit rows 3.7%, Padmé alone 2.3%, 1024: 6.5%) | units below a few hundred bytes show their length to within 1-16 bytes, so a small page's drop shows / every unit that big |
-| schema `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64, `MAX_CHECK_DEPTH` 2 × `MAX_TYPE_DEPTH` | R (refuse; sign-off: not specced) | |
+| schema `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64, `MAX_CHECK_DEPTH` 2 × `MAX_TYPE_DEPTH` | R (refuse; not specced: issues/schema-limits-unspecced.md) | |
 
 ### Kit (`libs/kit/`)
 | value | class | 0 / ∞ |

@@ -1,4 +1,4 @@
-//! The readers of held parts before they streamed (issues/durable-decode-bound.md step 4), each
+//! The readers of held parts before they streamed (notes/engine-paged.md, Streamed readers), each
 //! part decoded whole, kept as the oracle of the streamed ones: in this crate's tests every
 //! `covered` and `delta_live` is checked against them. `bounds::deaths` (the part joined into the
 //! state's pages at its positions) is checked against the part joined into the whole state by

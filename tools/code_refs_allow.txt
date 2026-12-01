@@ -20,7 +20,6 @@ SHOW_AS_ACTION_IF_ROOM  third-party: Android
 set_surrounding_text  third-party: winit IME (text-input protocol)
 delete_surrounding_text  third-party: winit IME (text-input protocol)
 set_content_type  third-party: winit IME (text-input protocol)
-long_about  third-party: clap
 set_receive_window  third-party: quinn
 posix_fadvise  third-party: libc
 F_NOCACHE  third-party: macOS fcntl
@@ -41,7 +40,6 @@ WxH  placeholder: a window size
 r_B  placeholder: math
 last_modified  placeholder: an example schema field
 
-node_data  planned: issues/settings.md
 QUERY_PAGE  planned: issues/cli-proxy.md, notes/client-port.md
 MAX_QUERY_SUBS  planned: issues/cli-proxy.md, notes/client-port.md
 MAX_SCHEMA_BYTES  planned: notes/client-port.md (schemas over the port, not built)

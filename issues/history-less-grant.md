@@ -1,10 +1,10 @@
 # Grants without history: what is left
-> Summary: Grants without history (osis `GrantOpts::reads`; notes/history-less-grant.md) are built and read across sync. Left: from now through holders (Tess decided; design below, model first), certificate copies before the cut, the per-thing default, the expiring snapshots' cost, and the sync side.
+> Summary: Grants without history (osis `GrantOpts::reads`; notes/history-less-grant.md) are built and read across sync. Left: from now through holders (design below, model first), certificate copies before the cut, the per-thing default, the expiring snapshots' cost, and the sync side.
 > Priority: normal
 > Tags: security, spec, perm, keys, crypto, engine, sync
 
-## From now through holders (decided, Tess: transitively, where practical)
-A newcomer N granted on G without history must read every thing G holds a role on (a realm's channels), transitively, as it reads G: the current state, no past. Today it reads their whole history: G's cut is a rotation of G, each thing T holding a box to G finds it stale (spec/crypto.md §4 Holder actors) and rotates, sealing G at the cut's keyset k, and that rotation's history box carries T's earlier secrets to N. Design (new rules across holders, so model first):
+## From now through holders (transitively, where practical)
+A newcomer N granted on G without history must read every thing G holds a role on (a realm's channels), transitively, as it reads G: the current state, no past. It reads their whole history instead: G's cut is a rotation of G, each thing T holding a box to G finds it stale (spec/crypto.md §4 Holder actors) and rotates, sealing G at the cut's keyset k, and that rotation's history box carries T's earlier secrets to N. Design (new rules across holders, so model first):
 1. **A cut keyset**: G's keyset at a cut records that it is one (spec/wire.md §7, one flag), judged only on a keyset whose rotation commit (carried to T's sync IDs) is a grant without history by an admin of G, its `roles.0` delta carried with it (else a history-less writer of G clears the flag).
 2. **A holder's floor on T**: a keyset of G that is or descends from a cut keyset is boxed at an epoch of T only where that epoch's rotation boxes it itself and writes a floor of at least its own n (a cut on T); never by a grant, re-seal or tip add at an older epoch.
 3. **The rotation** staleness forces is then a cut on T whenever it seals such a keyset; G's earlier keysets keep their boxes at T's earlier epochs, so G's members with history still read T's past.
@@ -14,7 +14,7 @@ A newcomer N granted on G without history must read every thing G holds a role o
 
 ## Engine
 - **Certificate copies before the cut**: a newcomer judges a pre-cut write by the evidence S carries, but a certificate copy of a role commit on a thing outside S's unit is wrapped under the read epoch it was logged at (`Engine::wrap_secret`), so the newcomer opens none from before its cut (hidden in tests where the author is a contact). Fix: certificate copies under the roles secret too (check that a copy carries nothing a newcomer must not read), or log again what a newcomer lacks. The same for the `roles.0` copies a keyset's carried lowerings bring.
-- **The default**: a per-thing default for whether grants hand history (Tess: per grant, with a default; an aspect set as the history setting is). The API has the per-grant option only.
+- **The default**: a per-thing default for whether grants hand history (per grant, with a default, as the history setting is). The API has the per-grant option only.
 - **Expiring snapshots' cost**: a cut writes one expiring snapshot per distinct expiry of a live value (`snapshot::write_expiring`), and `snapshot::expiring_copies` decodes every held snapshot of the aspect whole on each snapshot write and each undo of a part. Options: bucket expiries (ending values early at the holder, never late), or judge only the dots an undo touches.
 
 ## Sync

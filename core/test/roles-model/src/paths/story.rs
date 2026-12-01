@@ -1580,7 +1580,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 }
 
 /// The properties, at every honest node's final reading. The oracle is the wanted behaviour
-/// (issues/role-vouch-contested.md: a removed party's role write shows where its remover's list
+/// (notes/removal.md, Nothing vouches for a role write: a removed party's role write shows where its remover's list
 /// names it, and nowhere else; its content also where a witness's addendum names it), computed
 /// from the story, never from a reading.
 ///

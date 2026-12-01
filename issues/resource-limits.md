@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: security, sync, engine
 
-Decided (Tess): no arbitrary per-subsystem memory caps (served-session slots, per-source eviction and counting module state against the received bound were built and removed as no more correct than no limit). Storage caps and per-thing budgets stay for now; `MAX_*` wire and decode bounds are input validation and stay.
+No arbitrary per-subsystem memory caps: a cap picked per place is no more correct than none. Storage caps and per-thing budgets stay until the system exists; `MAX_*` wire and decode bounds are input validation and stay.
 
 ## The system wanted
 - Node configuration data (a node-local setting, like `caps^.0`) sets the budgets: how much memory and storage the node may use.
@@ -20,7 +20,7 @@ Each is bounded per connection, per input or per thing at most; the total grows 
 - **Messages held while bodies arrive** (osis-sync `streams::pull`, `Pulling::pending`): up to `REPORT_WINDOW` messages per connection, each up to `MAX_MESSAGE`. Grows with connections.
 - **Streams' per-source state** (`streams::known::Known`, `Pulling` sets: `queue`, `failed`, `settled`, `join_listing`, `listing`): presence, heads and refusals per (connection source, S), what a listing under way has listed so far. Grows with connections times shared set, and with what a peer lists.
 - **Inbox and opens per-connection maps** (`inbox::offers` conns and loose, `stranded` out): grow with connections times sync IDs.
-- **Loose records** (`waits::Loose`): every loose record in RAM, bounded only by the carriers' peer budgets, per connection for record-less peers: issues/sync-pending-leftovers.md.
+- **Loose records** (`waits::Loose`): every loose record in RAM, bounded only by the carriers' peer budgets, per connection for record-less peers: issues/sync-unbuilt.md.
 - **Peer budget for record-less peers** (spec/sync-ids.md §5 Peer budget): charged per connection, so the total grows with connections.
 - **Blob waits** (osis-engine `apply/reach.rs`): a waiting commit's walk keeps only its frontier (per lacked blob, notes/decode-bounds.md), but waiting commits are not bounded in total.
 - **Memos and caches** (osis-base `memo::Memo`, perm memos): at most twice what is current plus what was asked since (`SWEEP`), so they grow with the state held; no node-wide budget. The store pager's unit cache is bounded (`unit_cache_bytes`).

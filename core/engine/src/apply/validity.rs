@@ -1445,7 +1445,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     if snaps {
                         crate::retention::uncover(tx, tid, ak)?;
                     }
-                    // the one path (issues/drop-rejoin-robust.md item 1): the aspect rebuilt from
+                    // the one path (notes/engine-validity.md, Flips against dropped data): the aspect rebuilt from
                     // what is held
                     super::atomic::rebuild(tx, tid, ak)
                 })?;

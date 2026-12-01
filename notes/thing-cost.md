@@ -127,7 +127,7 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
 ## Open
 - **Fewer KEM keys held** (Tess: each is fine to do where a worker finds it works and is worth it; she doubts keys are where most bytes go, so measure first). A holder's five KEM keys (four keysets and the step keys' read key) are about 60% of what a reader of it downloads and, after its first grant, stored twice (the commit record, and a `keys.0` state holding two bodies whole).
   - **Store them once** after the first grant: about 6.7 KB per holder, no design change.
-  - **Keep them from those who never seal to the thing**: only a granter sealing a box to a thing needs its KEM keys; judging its writes needs none. Matters more if a sync unit carries the evidence for every actor that could write in it (issues/actors-one-mechanism.md).
+  - **Keep them from those who never seal to the thing**: only a granter sealing a box to a thing needs its KEM keys; judging its writes needs none. Matters more if a sync unit carries the evidence for every actor that could write in it.
   - **Only things something seals to publish them**: built (spec/crypto.md §3 Published KEM keys; Measured, above). A grant to a thing not externally grantable by someone who may not write it is refused, never left waiting (spec/permissions.md §2).
   - **Roles sharing a key while their holders coincide**: up to 3.6 KB for a thing with one level of holder; a split when a lower holder first appears. The likeliest to add states.
   - Not wanted (Tess): one ML-KEM key per thing with an X25519 key per role. It saves about 3.5 KB and leaves the separation of roles inside the thing resting on the classical key alone: a wrinkle in the security posture for bytes.

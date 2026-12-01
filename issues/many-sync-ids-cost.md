@@ -1,6 +1,6 @@
 # What a node pays for holding many sync IDs
 > Summary: Every independent thing has a sync ID and a node holds one per independent thing it reaches, so work per sync ID held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in a bounded number of round trips (first.rs). Left: opens' filter reload, fixed rows per input, step verifications and store rows per member at a first sync.
-> Priority: normal
+> Priority: low
 > Tags: sync, engine, performance
 
 Counts at n and 10n shared sync IDs: core/sync/tests/it/idle.rs (an idle reconnect's bytes, judgements, members moved, store rows) and first.rs (a first sync of a root with n members); the ignored `idle::probe_counts` prints every counter. A first sync's round trips are counted from 2 members: with one, no blob is carried under two members' sync IDs, which costs two Fetch round trips more from 2 members on, flat after.
@@ -12,7 +12,7 @@ Counts at n and 10n shared sync IDs: core/sync/tests/it/idle.rs (an idle reconne
 - **Fixed rows per input**: `Store::next_wake` scans one row of each of four time indexes and the log's next due at every handled input. A kept next wake (updated where a time row or the log's due is written) makes it O(1); a store change of its own.
 - **First sync, per member**: about 22 step verifications (`verify: sync step`; a member's sync ID has one or two steps: who verifies them again per message is not established) and about 2,900 store rows read (read and streams most); whether any is per member squared needs a third size.
 - **The first reconnect after first contact** re-tests every credential and sends whole filters (spec/sync-opens.md §3): O(shared sync IDs) once per contact.
-- **By design**: a member's keyset is fetched under the root's sync ID and again under its own (per-sync-ID copies, spec/sync-judgement.md §1); its size is A5's (cards). Certificate copies are logged under each member's sync ID at a grant (per (commit, thing), notes/evidence-derivation.md): recount.
+- **By design**: a member's keyset is fetched under the root's sync ID and again under its own (per-sync-ID copies, spec/sync-judgement.md §1); Certificate copies are logged under each member's sync ID at a grant (per (commit, thing), notes/evidence-derivation.md): recount.
 
 ## Still to count
 - Making n at once (sharing a tag of n notes): a keys commit and a sealed secret per holder each, a genesis step each.

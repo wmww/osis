@@ -1,4 +1,4 @@
-//! The join of a part before streaming (issues/durable-decode-bound.md step 3), kept as the
+//! The join of a part before streaming (notes/engine-paged.md, Streamed apply), kept as the
 //! oracle of `atomic::join_into_state`: every part decoded whole (`examine` under
 //! `Core::whole_apply`), joined whole, a reset or encoding change of a paged collection loading
 //! and rewriting the whole state. `tests_paged` requires both to leave the same.

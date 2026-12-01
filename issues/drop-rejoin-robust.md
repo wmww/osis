@@ -1,19 +1,12 @@
-# Dropped bodies coming back: make it simple and robust
-> Summary: Tess's rule: a drop a later validity flip undoes counts as never received; the body rejoins from any copy; none left means gone alike. Built: items 1-6 (code and notes cite them). Left: the remover snapshot and end-to-end world tests.
+# Dropped bodies coming back: world tests and the remover snapshot
+> Summary: A drop a later validity flip undoes counts as never received: the body rejoins from any copy, and with none left is gone at every node alike (notes/engine-validity.md, Flips against dropped data). Its classes are tested only at subsystem boundaries, with no end-to-end world per class; the remover snapshot that would keep content a node wrongly dropped is not built; a mark can linger.
 > Priority: normal
 > Tags: engine, tests
 
-Why bugs keep coming (notes/engine-validity.md, Flips against dropped data): peers keeping a body unread may delete it in the same sync; the remover may not hold it; a node without the removal deletes a body logged again; drops stack (expiry, covers turning invalid); "nobody has it" looks like "not yet", so repair backstops can loop.
+The rule's pieces (one rebuild path `apply::rebuild`, leftovers as held bodies, the holder logging again, a Want by ID, the rebuild check, held-model as reference) are described in notes/engine-validity.md, notes/engine-retention-purge.md (Leftovers), notes/sync-read.md (Fetching again, Role entries first) and notes/test-harnesses.md (Rebuild check).
 
-Rejected (Tess): deletions final against later removal (a removed or stolen node keeps delete power forever); history kept so drops roll back (no prompt permanent deletion); a writer's compaction vouching for a deletion (still diverges when every writer saw the removal first).
+- **World tests**: the pieces are tested at their boundaries (read's fake ground, streams' pair, the engine's fallen-snapshot rig). Wanted in osis-sync, one world per class: unread peers deleting a body in the same sync; the remover not holding it; a node without the removal deleting a body logged again; stacked drops (expiry, covers turning invalid).
+- **Remover snapshot** (notes/removal.md, Frontiers): the remover compacts the aspects the lowered node wrote before stamping, so its snapshot carries content a node wrongly dropped. Shrinks the frontier only for data whose history may be dropped.
+- **Lingering mark**: a body dropped as covered whose covering snapshot turns invalid and then valid again stays marked missing when no node will log it. Reads are right; only the mark stays.
 
-Built (notes/engine-validity.md, notes/engine-retention-purge.md Leftovers, notes/sync-read.md Fetching again, Role entries first, notes/test-harnesses.md Rebuild check): 1 one path (`apply::rebuild`), 2 leftovers are held bodies, 3 the holder logs it (a snapshot leftover through its purge's fall counts missing while short; a logging again waits for every role commit held, so a node lacking the removal fetches it before deleting the body logged again), 4 asked by ID (a Want per connection from every reader peer, answered from whatever the peer holds), 5 the rebuild check, 6 a reference model: held-model, which held-set judges each node against after its sync exchange (notes/test-properties.md, held-model comparison).
-
-Not covered by end-to-end world tests: the pieces are tested at their boundaries (read's fake ground, streams' pair, the engine's fallen-snapshot rig). A world per class (unread peers deleting in the same sync; the remover not holding it; a node without the removal deleting a body logged again; stacked drops) belongs in osis-sync.
-
-Left:
-- **Remover snapshot** (notes/removal.md, Frontiers; not built): the remover compacts the aspects the lowered node wrote before stamping, so its snapshot carries content a node wrongly dropped. Shrinks the frontier only for data whose history may be dropped.
-
-Tess floated (not important, not built): edits dated before a re-grant stay invalid even when their author is re-added, which would remove refetch on re-grant entirely.
-
-Small leftover: a body dropped as covered whose covering snapshot turns invalid and then valid again stays marked missing when no node will log it. Reads are fine; only the mark lingers.
+Rejected: deletions final against later removal (a removed or stolen node keeps delete power forever); history kept so drops roll back (no prompt permanent deletion); a writer's compaction vouching for a deletion (still diverges when every writer saw the removal first).

@@ -81,7 +81,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     agree(&w, &View { held: evidence(&w, &Set::from([first, r]), &source), ..v });
 }
 
-// ---- Role writes a removal does not list (issues/role-vouch-contested.md) ----
+// ---- Role writes a removal does not list (notes/removal.md, Nothing vouches for a role write) ----
 
 /// X shares T1 with A2; K writes; H, who does not sync T1, removes X.
 fn shared_by_x() -> (World, Id, Id, Id, Id) {

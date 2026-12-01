@@ -1,6 +1,6 @@
 # The app ships no screen reader support
 > Summary: osis-kit's `accessibility` feature (AccessKit's platform adapter) is off by default to keep the GUI build small; turn it on (make it default, or drop the feature) before the app ships.
-> Priority: normal
+> Priority: low
 > Tags: app, kit, tess-call
 
 **Question for Tess**: off while prototyping (her call); when should it go on: now, or at the first release?

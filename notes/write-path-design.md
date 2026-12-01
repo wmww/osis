@@ -3,7 +3,7 @@
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and named purge author, and each session's configured defaults for those; it has no concept of an account, a profile or a home (Tess). Each section states the one rule it follows from that; a rule that does not follow is marked **Smell**.
 
-Marks: *decided* (Tess: Decided below, issues/actors-one-mechanism.md Answers), *modelled* (held by roles-model `paths` or held-model as they stand), *argued* (a claim for the models, §6), *checked* (against the cited spec or code). Terms: notes/terms.md. Membership as a use of these rules: notes/account-membership-design.md.
+Marks: *decided* (Tess: Decided below), *modelled* (held by roles-model `paths` or held-model as they stand), *argued* (a claim for the models, §6), *checked* (against the cited spec or code). Terms: notes/terms.md. Membership as a use of these rules: notes/account-membership-design.md.
 
 ## Decided (Tess)
 Tess's words, verbatim; every rule below keeps them.
@@ -14,7 +14,7 @@ Tess's words, verbatim; every rule below keeps them.
 - "**A write judged invalid is dropped, as built.** [...] Nothing is kept aside for it and no drop waits for a complete pass".
 - "**The last admin is a writer's check only.** A node does not remove the last admin it sees without being told to [...]; no rule every node judges, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would."
 - "**A write acts only as things on its chain**: writing "as" a thing that holds no role leading to what is written is refused".
-- "**Nothing vouches for a role write**" (issues/role-vouch-contested.md).
+- "**Nothing vouches for a role write**" (notes/removal.md).
 - "We do not want to support 'can be on both sides of a conflict at the same time'. **Everyone is on a side and if they write, those writes go to that side.**" (§1 F6.)
 
 ## The built sync rules it rests on

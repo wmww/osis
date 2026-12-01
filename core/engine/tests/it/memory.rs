@@ -242,7 +242,7 @@ fn big_map_apply_memory() {
         let what = std::env::var("OSIS_SCALE_APPLY").unwrap_or_default();
         if what == "covered" {
             // holding the commit (`fill`, the thing package's ID) and the snapshot: compaction's
-            // reads of both (issues/durable-decode-bound.md step 4)
+            // reads of both (notes/engine-paged.md, Streamed readers)
             let (fill, snap) = (pks.last().unwrap().id, target.id);
             p.engine.ingest(&target.bytes, target.blobs.clone()).unwrap();
             step(&format!("n={n} judge the commit covered"), &mut || assert_eq!(p.engine.covered(&snap, &fill, t, &a).unwrap(), Some(true)));

@@ -1,6 +1,6 @@
 # Derived state still recomputed coarsely
 > Summary: The engine derives most values through `osis_base::memo` memos that record what they read (notes/engine.md, Derived values); left: coarse reads that rerun memos (aspect state rows, whole timeline components), validity's five stale sets, the cost of debug comparisons, and per-ask derivations not yet memos.
-> Priority: normal
+> Priority: low
 > Tags: engine, performance, tests
 
 ## The rule (notes/principles.md, Fast by construction)

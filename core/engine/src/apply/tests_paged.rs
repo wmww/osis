@@ -1,5 +1,5 @@
-//! Applying a delta a piece at a time leaves what applying it whole does (issues/
-//! durable-decode-bound.md step 3; spec/crdt.md §8): the same random history runs in two worlds
+//! Applying a delta a piece at a time leaves what applying it whole does (notes/
+//! engine-paged.md, Streamed apply; spec/crdt.md §8): the same random history runs in two worlds
 //! of four nodes, one applying every part decoded whole through the pre-streaming join
 //! (`Core::whole_apply`, `oracle::join_into_state`; every other decision of a part's apply is
 //! `atomic::join_part`'s in both worlds), and after every step each node's ingest outcomes,
@@ -1543,7 +1543,7 @@ fn unmerge_emptying_skeleton_keeps_paged_entry_spec_perm_5_2() {
     assert!(c.get("rejudge: rebuild").is_some_and(|n| *n > 0), "{c:?}");
 }
 
-/// Retention reads a paged body a piece at a time (issues/durable-decode-bound.md step 4): node
+/// Retention reads a paged body a piece at a time (notes/engine-paged.md, Streamed readers): node
 /// 3 holds a fill of a map in a map entry (its creation in the skeleton, its writes in pages)
 /// and node 0's snapshot of it, drops the fill as covered, then gets node 0's purge of it: the
 /// snapshot carrying purged values is stripped, and the fill's leftover comes from the coverer's

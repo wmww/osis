@@ -380,7 +380,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // a snapshot dropped other than as covered carries nothing: the parts dropped under its
     // cover alone are missing again
     let uncovered = ((snapshot && why == DropFor::Other) || (own_cover && why != DropFor::Cover)) && uncover(tx, &a.tid, &a.ak)?;
-    // the one path (issues/drop-rejoin-robust.md item 1): the aspect is rebuilt from what is
+    // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/commits.md §5). A valid snapshot dropped vouches no more for invalid deltas' writes
     // it carried (spec/permissions.md §5.2). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).

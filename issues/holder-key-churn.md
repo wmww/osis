@@ -1,6 +1,6 @@
 # A holder's readers download every box of it
 > Summary: A cost no reader needs: every reader of a thing fetches every box of each of its rotations (a removal from m holders costs the network m squared).
-> Priority: normal
+> Priority: low
 > Tags: sync, engine, keys
 
 1. **Every box to every reader.** A rotation's boxes page (spec/crdt.md §8), and a commit applies only once every page is fetched. Nesting (spec/requirements.md Generality) cuts m per level and leaves the top level's rotation to every member.

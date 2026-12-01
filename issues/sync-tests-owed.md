@@ -41,6 +41,11 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - What osis-sync's promotion does with a sealed fire that opens pending for drift (`Opened::Commit(_, Pending(_, Reason::Drift))`): the spec says it waits as any commit; whether it is stamped before it applies is open.
 - A new node syncing a unit catching up from the stub it carries.
 
+## Paths no test runs
+- Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4`); the harness has no lie sending a junk copy.
+- `rewrap` refusing a per-sync-ID copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
+- By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`inbox/links.rs` `forget`, the ended branches of its settle); Register's retry backoff after a refusal (`inbox/register.rs`); the engine-held memory blob paths of `store/cipher.rs`.
+
 ## API behaviours the rebuild's deletion left untested
 Names from `git show 28641727e`; each goes through the facade.
 - libs/chat across synced nodes (libs/chat/tests/it has create, edits, purge sets, cursors on hand-carried commits, a chat minted, joined by link and relayed over sync): deletes and tombstones reaching a new node; a participant kicked while offline: its late post rejected and told, then revived by its re-adding (design E, notes/chat.md Left out).

@@ -1,6 +1,6 @@
 # What a node holding many things still pays per write
 > Summary: Making one dependent thing still does some work in proportion to what the node holds: the certificates follow merges and diffs the account's whole certificate (set operations, no derivation), debug whole checks, and covered body drops and forgetting (not yet traced). Making 2 000 things, then writing and applying one commit on all of them, costs about 45 M instructions per thing (debug), most in the certificates follow (`follow_certificates`, `close_records`, `Evidence::closure_of`, and the memo comparisons of its per-thing answers).
-> Priority: normal
+> Priority: low
 > Tags: engine, sync, performance
 
 Counted: osis `minting::minting_a_dependent_thing_costs_what_it_changed` (role lookups, timeline components moved, chain reach, the certificates follow's record contributions and reads, status's own commits taken; the least of three makes, so a cost spread over many makes, such as compaction, is not in it). What one thing stores and sends: notes/thing-cost.md. Measure with `tools/icount` and `tools/cpuprof` (per make: a run with 100 more makes less one without).

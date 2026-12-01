@@ -1038,7 +1038,7 @@ pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     }
 }
 
-/// Debug builds, at the end of every transaction (issues/drop-rejoin-robust.md, item 5): each
+/// Debug builds, at the end of every transaction (notes/test-harnesses.md, Rebuild check): each
 /// aspect it touched holds exactly the join of its held bodies (`check_states`). An aspect where
 /// a held part's status changed, a part arrived not valid and whole, or the state was written
 /// with no new commit naming it is checked now: every such change is a rebuild, so this checks
@@ -1186,7 +1186,7 @@ fn text_diff(kept: &str, rebuilt: &str) -> String {
 }
 
 /// The one path after anything but a valid join changes what `(tid, ak)` holds
-/// (issues/drop-rejoin-robust.md item 1): a validity flip, a drop, a part held as its leftover,
+/// (notes/engine-validity.md, Flips against dropped data): a validity flip, a drop, a part held as its leftover,
 /// a re-arrival. The state is `rebuilt` (spec/crdt.md §4.6, spec/permissions.md §5.2): the join
 /// of every held valid body, leftovers included (an invalid delta's body carries only its own
 /// writes, which un-merge takes; an invalid snapshot gives nothing), stripped of the values held

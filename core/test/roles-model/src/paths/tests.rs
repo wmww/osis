@@ -104,7 +104,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     assert!(!judge(&w, &Rules::design(), &v).shows(first));
 }
 
-// ---- Role writes a removal does not list (issues/role-vouch-contested.md) ----
+// ---- Role writes a removal does not list (notes/removal.md, Nothing vouches for a role write) ----
 
 /// X shares T1 with A2; K writes; H, who does not sync T1, removes X.
 fn shared_by_x() -> (World, Id, Id, Id, Id) {
@@ -463,8 +463,8 @@ fn a_removed_node_writing_a_grant_to_the_remover_stays_removed() {
     assert!(rd.applied.contains(&out) && !rd.shows(junk) && rd.role(N5, A) == Gone && rd.void.is_empty());
 }
 
-/// The pair no rule over the held set tells apart (issues/role-vouch-contested.md, Why no vouch
-/// can work), read by the rule: X removed N5 at 3 and only B received it; H removes X listing
+/// The pair no rule over the held set tells apart (notes/removal.md, Nothing vouches for a role
+/// write), read by the rule: X removed N5 at 3 and only B received it; H removes X listing
 /// nothing. X's removal of N5 is undone, so N5's key is an admin's: its grant of admin to a key Z
 /// after the theft applies, at every node and trusted or not (the cost the issue accepts until
 /// someone removes N5 again). N5's backdated removal of B: at a node trusting nothing X's removal

@@ -168,7 +168,7 @@ Every delta carries its **purge-by** on the wire: who may purge it; its commit c
   - a write of the body that the node's state supersedes (it wins in the body and not in the body joined into the state, spec/crdt.md §4.8) died at the earliest `ts` among the held valid writes lasting at least as long superseding it, read from any held body holding one (spec/crdt.md §4.8 When: a write's own `ts`, also for a valid snapshot's copy of a write whose delta is held invalid);
   - a delta's body is replaced at the latest death of its writes, a snapshot's at the latest death among the writes it carries that no held valid snapshot stamped later carries (holds as a winning write, the same position, kind and stamp, spec/crdt.md §4.8; that one keeps their history); none such dead: not replaced;
   - so never earlier than the death (spec/crdt.md §4.8); nodes holding the same bodies judge alike, and one holding more judges no later; a drop as covered moves no body into or out of history and no replaced-at of a body in history;
-  - A write's `ts` is its writer's word (a vouched copy's too), so a writer stamping early shortens the history of what it replaces; that only reclaims storage early, it erases nothing.
+  - A write's `ts` is its writer's word (a vouched copy's too), so a writer stamping a replace early shortens the kept history of what it replaces, erasing it from history once covered; a body is still kept D after it was written, since a superseder's `ts` is no earlier than the replaced write's.
   - an expiry or a purge dates none: the delta's writes are gone (spec/crdt.md §4.7);
   - a write of a delta invalid here does not die (spec/crdt.md §4.6).
 

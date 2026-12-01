@@ -4031,29 +4031,6 @@ fn settling(mut played: Played, steps: &[Step]) -> Played {
     Played { settle_from: Some(from), ..played }
 }
 
-// spec/commits.md §5 Invalid: 2 writes G's register ("v5") while 0 and 2 dispute their roles (2
-// removes 0 on a thing, 0 lowers 2 on G). Writers 0 and 1, on their first sides, drop the write as
-// invalid; on the walk's side it is valid again and missing. A writer compacting before it fetches
-// the write again writes a snapshot without it, so `settled` fetches first: a node given the
-// history newest first (dropping the write while invalid) and the compactions last reads "v5" as
-// the node keeping every body does, before its sync exchange too.
-#[test]
-#[ignore = "its scripted dispute no longer reaches the case: issues/settled-writers-dispute-script.md"]
-fn settled_writers_fetch_what_their_first_side_dropped_before_compacting() {
-    use Step::*;
-    let aim = |x: Step| Aim(Box::new(x));
-    let h = vec![NewTop { by: 2 }, aim(Undo { by: 0, back: 0 }), aim(New { by: 0, admin: 3, write: false }), aim(RemoveFlow { by: 2, t: 2, holder: 0, lower: false }), aim(PurgeSet { by: 2, t: 0, op: 11, v: 5, fits: true }), aim(Lower { by: 0, t: 2, holder: 2, at: 2, to_read: false }), aim(Lower { by: 0, t: 6, holder: 2, at: 0, to_read: true })];
-    let h = settled(h);
-    let played = settling(play(0, &h), &h);
-    let g = (format!("{:?}", played.things[0]), "t:reg.0".to_string());
-    assert!(played.settled_last.contains(&g), "1 compacts G last: {:?}", played.tally);
-    let all: Vec<usize> = (0..played.packs.len()).collect();
-    assert_eq!(oracle(&played, &all).now[&g], "Ok(Some(Str(\"v5\")))");
-    let f = played.settle_from.unwrap();
-    let order: Vec<usize> = (0..f).rev().chain(f..played.packs.len()).collect();
-    order_checks(&played, &order).unwrap();
-}
-
 // spec/commits.md §4 Outside the node closure: 0 mints things whose mint admins are things of
 // the history, a chain of holders. A node given them in a settled history's order takes in the chain a thing per
 // round of the wake for things entering its node closure, each round applying commits pending
@@ -4064,32 +4041,6 @@ fn wake_for_a_chain_entering_the_node_closure_stays_in_bound_spec_commits_4() {
     let aim = |x: Step| Aim(Box::new(x));
     let h = settled(vec![aim(New { by: 0, admin: 5, write: false }), aim(RecordOnly { by: 0, admin: Some(0) }), aim(New { by: 0, admin: 2, write: false }), aim(New { by: 0, admin: 7, write: true })]);
     check(0, &h, Cfg { settled: true, ..NAMED }).unwrap();
-}
-
-// spec/commits.md §5 Invalid, spec/sync-set.md §2: 2 mints a thing held from G and writes its
-// text ("x") while 0 and 2 dispute their roles on G, then 2 leaves G: no writer is left to compact
-// G's `holds.0`. A node given the history newest first sees 0's lowering of 2 first, drops 2's
-// strong while invalid, and on the walk's side holds it missing, the thing outside its node
-// closure until it fetches the strong: the settled check spares that thing's text, though a writer
-// of it compacted it last, and the node reads "x" after its sync exchange.
-#[test]
-#[ignore = "its scripted dispute no longer reaches the case: issues/settled-writers-dispute-script.md"]
-fn settled_check_spares_things_held_through_unsettled_holds_spec_commits_5() {
-    use Step::*;
-    let aim = |x: Step| Aim(Box::new(x));
-    let h = settled(vec![aim(RemoveFlow { by: 2, t: 4, holder: 0, lower: false }), aim(Lower { by: 2, t: 6, holder: 1, at: 1, to_read: false }), aim(New { by: 2, admin: 5, write: false }), aim(Lower { by: 0, t: 4, holder: 2, at: 4, to_read: true }), aim(Typed { by: 2, t: 1, op: 24, k: 0, v: 3 }), Forged { by: 2, a: 1, b: 7, how: 2, op: 26, k: 2, v: 5 }, aim(Leave { by: 2, t: 2 })]);
-    let played = settling(play(0, &h), &h);
-    let holds = (format!("{:?}", played.things[0]), "holds.0".to_string());
-    let text = (format!("{:?}", played.things[1]), "t:text.0".to_string());
-    assert!(!played.settled_last.contains(&holds) && !played.settled_last.contains(&text), "G's holds unsettled, so the thing's text: {:?}", played.tally);
-    let all: Vec<usize> = (0..played.packs.len()).collect();
-    assert_eq!(oracle(&played, &all).now[&text], "Ok(Some(Str(\"x\")))");
-    let f = played.settle_from.unwrap();
-    let order: Vec<usize> = (0..f).rev().chain(f..played.packs.len()).collect();
-    // the case: before its exchange the node does not hold the thing's text
-    let mut p = deliver(&played, &order);
-    assert_eq!(shown(&mut p, &played.things).get(&text), None, "the strong is missing at the node");
-    order_checks(&played, &order).unwrap();
 }
 
 // spec/commits.md §5 Invalid, spec/sync-compaction.md §1: a body dropped while invalid and valid again is

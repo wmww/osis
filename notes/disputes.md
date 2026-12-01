@@ -10,7 +10,7 @@ Principle: a side is an ordinary view. A node runs the ordinary rules over held 
 - Recovery: undesigned (issues/recovery-design.md).
 - Default side: conflicts should be very rare, so whatever keeps the code simplest (first received alone).
 - "Contained" means code complexity, not blast radius: a fight may do wide damage, but its handling must not spread through the code. Fix the design rather than work around oddities.
-- One side per party: everyone is on a side, and their writes go to that side; no write is kept valid on both sides because its writer holds roles on both (notes/write-path-design.md F6). Storage under a fork below still assumes otherwise in places (issues/disputes-storage-under-f6.md).
+- One side per party: everyone is on a side, and their writes go to that side; no write is kept valid on both sides because its writer holds roles on both (notes/write-path-design.md F6).
 - A fight decided by a write that ends up applying nowhere (notes/path-model-findings.md 34 to 36, 38) is reported as a dispute only where a node's trust decides the reading; where it does not there are no sides to choose, and nothing is built to show it. Every node holding the same writes and trusting the same side still agrees, and a node trusting the remover gives a removed party nothing.
 
 ## The coherence rule
@@ -57,6 +57,8 @@ Rule: spec/crypto.md §4 Foreign; model `core/test/tla/rotation/ForkRot.tla` (RE
 - Left-out records play no part: a record counts at a keyset held valid, and each side records only its own keysets or pre-fork ones.
 
 ## Storage under a fork (model-checked, not built)
+This section reads a party's writes as valid on both sides, against one side per party (a writer's commits list its side's step and apply nowhere on the other: notes/write-path-design.md §1, notes/delete-keys.md); its delete check, branches, members carrying clean bodies and the coherence rule's item 3 are to be restated from that before it is built. Designs must not preclude it.
+
 A dispute is a fork of a thing; two sides may live side by side for good. A concession (one party's write listing the other's removal) is one more way a fork can end; nothing waits for one. Tess: "if that actually works great". Model: core/test/tla/sides (results table there).
 
 **Which sync IDs a fork reaches**: the forked thing's own (keys from its secrets: each side rotates and registers its own step after the same point of the step chain), and those where a role flows through the forked thing (the walk judging D walks A's history and recognizes the same fork by (R, X), so every node knows which writes are fork-dependent).
