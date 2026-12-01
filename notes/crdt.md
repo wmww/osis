@@ -93,8 +93,8 @@ All convergent.
 - OR-set/OR-map with causal contexts: dot addressing's add-wins semantics, plus a version vector in every state and delta.
 - Stability-based GC of tombstones or per-commit stamps: needs every writer's frontier and stalls on offline nodes.
 - A terminal reset or retire marker in the encoding lattice: representation changes are transitions to new IDs (notes/versioning.md).
-- Destructive join of unrelated encodings: not associative with eager embedding (`(register ⊔ counter) ⊔ text` ends a counter, `register ⊔ (counter ⊔ text)` a text).
-- Attributing state elements through commit headers instead of dots: not uniform.
+- Destructive join of unrelated encodings (later encoding wins, the loser a reset): not associative with eager embedding (`(register ⊔ counter) ⊔ text` ends a counter, `register ⊔ (counter ⊔ text)` a text).
+- Attributing state elements through commit headers instead of dots (zero bytes in state, history lookup at removal): not uniform.
 - Columnar or bit-packed encodings (20-30% gain, not worth leaving CBOR); dropping stamps from deletions (changes undo; deletions are not the dominant cost).
 
 ## Implementation (`osis-crdt`)
@@ -118,7 +118,7 @@ Each module's doc names its spec sections; only what they do not say is here.
 - **Chunk trees** (`tree.rs`): the visit cap (spec/wire.md §6) is what bounds work: repeated links are legal (identical chunks share a blob), so a tree of empty or repeated chunks would otherwise cost hundreds of thousands of fetches for no output.
 
 ## Reference model (`core/test/crdt-model/`)
-A small, slow, obviously-correct implementation of spec/crdt.md: join, prune, read, ops, un-merge, wire, embeddings, diff, death and covering (`death.rs`), dot to commit (`origins.rs`). osis-crdt is tested against it; held-model takes its values from it. Its property tests (`tests/props.rs`, module doc lists them) cover convergence under any delivery order, join laws within and across encodings, wire round trip and decoder strictness, embeddings commuting with join, diff, death and covering, expiry, snapshots and the worked examples. Forged copies are osis-crdt's `forged_copies_*` and `tests_model`'s twins. Decoder differential: osis-crdt `tests_decoder.rs` (byte and structural mutants decode alike in both).
+A small, slow, obviously-correct implementation of spec/crdt.md: join, prune, read, ops, un-merge, wire, embeddings, diff, death and covering (`death.rs`), dot to commit (`origins.rs`). osis-crdt is tested against it; held-model takes its values from it. Its property tests (`tests/props.rs`) cover convergence under any delivery order, join laws within and across encodings, wire round trip and decoder strictness, embeddings commuting with join, diff, death and covering, expiry, snapshots and the worked examples. Forged copies are osis-crdt's `forged_copies_*` and `tests_model`'s twins. Decoder differential: osis-crdt `tests_decoder.rs` (byte and structural mutants decode alike in both).
 
 Not modeled: the schema projection of the diff; links (osis-crdt `links_compare_by_bytes_spec_3_3`); value tags beyond set, tid and enum (where the model rejects for a tag, the implementation must reject or have decoded an unknown tag or link).
 
@@ -127,13 +127,13 @@ Benchmark `core/test/crdt-model/src/bin/text_bench.rs`: Kleppmann's automerge-pa
 
 ## Worked examples
 Dots `a1`, `b3` (source letter, counter); stamps `(t, dot)`. Tests in `core/test/crdt-model/tests/props.rs` and osis-crdt `tests_seq.rs` cite these.
-- **Typing**: a at t=1 types `FOOBAR`: F=a1→HEAD, O₁=a2→a1, O₂=a3→a2, B=a4→a3, A=a5→a4, R=a6→a5.
-- **Concurrent inserts at one anchor**: b at t=2 inserts `x` after O₂; c at t=3 inserts `y` after O₂. Children of O₂: y, x, B → FOOyxBAR.
-- **Move with a concurrent insert**: from FOOBAR, b at t=2 inserts x after O₂; a at t=3 moves FOO to the end: B→HEAD, F→R. Read: BARFOOx.
+- **Typing**: a at t=1 types `FOOBAR`: run `[1, 6, [0, [[0, 6]]], "FOOBAR", [], []]`. F=a1→HEAD, O₁=a2→a1, O₂=a3→a2, B=a4→a3, A=a5→a4, R=a6→a5.
+- **Concurrent inserts at one anchor**: b at t=2 inserts `x` after O₂ (`[1, 1, [[1,3], [[0, 1]]], "x", [], []]`, sources `[a]`); c at t=3 inserts `y` after O₂. Children of O₂: y, x, B → FOOyxBAR.
+- **Move with a concurrent insert**: from FOOBAR, b at t=2 inserts x after O₂ (x=b1→a3); a at t=3 moves FOO to the end: roots [F], pred HEAD, outside [B]. Writes B→HEAD (3,a7), F→R (3,a8). Read: BARFOOx.
 - **Range with several roots**: abc built by inserting c, b, a at HEAD (t=1..3). Move `ab` after c (t=4): a→c, b→a. Read: cab.
 - **Concurrent moves of one element**: from `abc`, a→c at t=5 and a→b at t=4. Read: bca; nothing duplicated.
-- **Cycle**: from `acb`, B at t=5 moves a after b (c→HEAD, a→b); C at t=4 moves b after a (b→a). b's edge (4) is oldest, b falls to prev (→c). Read: cba. Adjacent swaps do not cycle, since the mover re-anchors the outside successor to pred.
+- **Cycle**: from `acb` (a=a1→HEAD, c=a2→a1, b=a3→a2), B at t=5 moves a after b: c→HEAD (5,b1), a→b (5,b2); C at t=4 moves b after a: b→a (4,c1). Cycle a→b→a: b's edge (4) is oldest, b falls to prev (→c). Read: cba. Adjacent swaps do not cycle, since the mover re-anchors the outside successor to pred.
 - **Reset against a newer insert**: from `abc` (t=1), A replaces with `xyz` at t=5 while B inserts `q` after b at t=6. a, b, c go; q sits at b's virtual anchor on END. Read: `xyzq` in either order. An insert at t=3 is dropped. `remove_aspect` at t=5 instead: absent until q arrives, then `q`.
-- **Move displaces a concurrent insert** (a known anomaly): from `abcd`, B at t=5 moves b to the end (c→a, b→d); C at t=4 inserts x after a. Children of a: c (5) before x (4). Read: `acdbx`; C intended `axcdb`. A move by position register cannot avoid rewriting the successor's anchor.
+- **Move displaces a concurrent insert** (a known anomaly): from `abcd`, B at t=5 moves b to the end: c→a (5,b1), b→d (5,b2); C at t=4 inserts x after a. Children of a: c (5) before x (4). Read: `acdbx`; C intended `axcdb`. A move by position register cannot avoid rewriting the successor's anchor.
 - **Delete vs move**: b deleted at t=4, moved after c at t=5. Read: ac; a later insert anchored at b appears after c.
 - **Unknown anchor**: x (t=2) after O₂ arrives before FOOBAR: reads `x`, at O₂'s virtual place on END, until O₂ arrives. A reset of FOOBAR at t=5 prunes x; y (t=6) after O₂ survives it: `Zy`.

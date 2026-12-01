@@ -27,7 +27,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 **Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a sync ID whose closure holds the thing, and the nodes keeping its sync IDs unread, while they run.
 
-**Roles and validity.** Ephemeral writes need what the durable write would need. Synced ephemeral commits are judged like compaction snapshots (spec/permissions.md §5.2) and un-merged like any commit on removal. Parts on core aspects are invalid.
+**Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/permissions.md §5.2) and un-merged like any commit on removal. Parts on core aspects are invalid.
 
 **Reads and merge.** An aspect reads the join of its durable and its ephemeral state (spec/crdt.md §4.1); normally one side is empty (both: schemas that disagree; the join is defined).
 
@@ -38,7 +38,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - Diagnostics: `EphemeralRefused { things }` (a cap was hit).
 
 ## Local engine
-- `osis-engine` `ephemeral/`: ephemeral writes are memory commits in Core; `Eph` keeps only unsent and delivered relay-only commits.
+- `osis-engine` `ephemeral/`: ephemeral writes are memory commits in Core; `Eph` keeps only unsent and delivered relay-only commits. Memory commits are chunked and paged as durable ones; one still past a blob is `Misuse` (nothing of the batch applies). `purge_by(..)` asking other than `writer` is `Misuse`.
 - **Two sessions per open** (spec/crdt.md §2.1): `Core::session` for plain writes, `Core::expiring` for expiring ones. Why: an expired or superseded delta's range is forgotten, and under the plain session it would leave a gap no snapshot frontier passes, so nothing later of the session would be covered.
 - **Fresh sessions** (spec/sync-compaction.md §2; `Core::fresh_session`, when an own write of the current sessions falls): a write invalid for good stops every snapshot frontier of its session below it, so later writes would be held uncovered at every holder until a restart. Bound: at most one session per write the node makes, however an admin flaps its role.
 - Local ephemeral memory is the app's; no cap.
@@ -92,12 +92,13 @@ Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephem
   - What a node wrote under the old session after the grant's key and before it learned of its lowering stays held uncovered, within the caps, until it restarts.
   - A superseder turning invalid later does not bring the commit it dropped back.
   - Relay-only: within `MAX_DRIFT` of its `ts` a signal can arrive late, and a restarted node can see one again if a replayer sends it to a peer that forgot it.
+  - Relays are not delayed, so every bridging holder logs a duplicate.
 
 ## Expiry
 - Expiry is death by timer (spec/crdt.md §4.8): the values die at T and the body follows, whatever the deltas' keep bounds. "Keep at least until T" is a retention bound (spec/commits.md §5), a different thing.
-- Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). Not provided: minimum retention enforced at a node keeping S unread (legal hold): it deletes whatever a delete key tells it to.
+- Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). A node keeping S unread learns which entries expire and when (notes/unreadable-data.md). Not provided: minimum retention enforced at a node keeping S unread (legal hold): it deletes whatever a delete key tells it to.
 - **Ephemeral expiry is durable expiry** (spec/crdt.md §4.7): at T every write of an ephemeral delta is gone, the body drops and its commit is forgotten; a node that missed the delta reads the same. Nothing is held per expired commit, element or entry (`scale::expired_list_elements_charge_near_nothing`).
-- **Expiry never waits for a Tick** (durable too): a Tick comes late (a throttled wake, a suspended process), so the osis handle runs `expire_due` before every call and every sync step. Pushed change events still wait for the Tick or the next call.
+- **Expiry never waits for a Tick** (durable too): a Tick comes late (a throttled wake, a suspended process), so the osis handle runs `expire_due` before every call and every sync step. Pushed change events still wait for the Tick or the next call. Tests reading through the engine call `expire_due` first.
 - Nothing is kept "until every receiver has seen it": the receiver set is open and nodes die. What must survive every holder forgetting it is durable state: the inbox pattern or a list with expiry.
 
 ## Values that live while their author is there

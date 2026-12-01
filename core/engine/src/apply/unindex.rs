@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(e.get(&g, &ak("t:m.0")).unwrap(), None);
     }
 
-    // spec/commits.md §5 Purge on replace, notes/ephemeral.md Principle: a memory aspect under
+    // spec/commits.md §5 Purge on replace, notes/ephemeral.md What follows from memory: a memory aspect under
     // purge on replace drops a replaced part at once under the replacer's cover, while the
     // commit's live part on another aspect stays held, and goes at its expiry, nothing of it held
     // (spec/crdt.md §4.7).
