@@ -616,7 +616,7 @@ def dead_words():
 
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
 TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "kit", "cli", "chat", "accounts",
-        "android", "base", "bench", "blob", "commit", "crdt", "crypto", "data-model", "engine", "ephemeral",
+        "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
         "held-model", "inbox", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
 # A note states the design; who decided it is in git (notes/coordination.md, Standing jobs: Prose editor).
