@@ -23,7 +23,7 @@ Purge on replace is the one thing that needs the past, carried as a **floor** F 
 - **In every store the setting is the promise**: a body in history is must-hold whoever's snapshot covers it (spec/sync-judgement.md §2: a delta kept, whatever snapshot covers it; the facade reads `part_keeps`), so a new sync ID and a node that lost its copy get it again; out of history a covered body is may-hold. No loop: a cover never drops a kept body, and deletes wait for the bound plus `MAX_DRIFT`.
 - Cost: the bodies that move plus O(log) per aspect, no body read (`scale::setting_change_and_window_passing_are_flat_spec_commits_5`), nothing re-judged for validity. An aspect turning dated has every held part dated once. Turning purge on replace on costs one snapshot per governed aspect holding replaced content, at each writer (notes/growth.md).
 
-## Rules
+## Rules (Tess)
 1. Dropped stays dropped: the current setting reaches what a node still holds (a longer one may re-show a body out of history there, a shorter one ends it at once); nothing a node dropped is fetched again; no per-node marks.
 2. Admins may always purge: purge-by is `admin` (the default), `author_or_admin` or `writer`, the setting's own included; no per-write keep-forever. Shortening needs only the admin role and reaches every body.
 3. Purge on replace is one way: content replaced while it was set never becomes history, through the floor joined over the held settings (model-checked: with no floor, the current setting's floor alone, or one read against the dated replacement, purged content shows).
