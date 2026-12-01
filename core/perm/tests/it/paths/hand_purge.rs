@@ -181,7 +181,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 }
 
 // spec/permissions.md §6: a request X makes after its removal is kept by nothing; one made before,
-// not listed, falls (no addendum vouches for a request yet: issues/s3-addenda-build.md).
+// not listed, falls (no addendum vouches for a request yet: issues/addenda-gaps.md).
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     let mut w = base();
