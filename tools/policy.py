@@ -622,7 +622,7 @@ TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "
 # A note states the design; who decided it is in git (notes/coordination.md, Standing jobs: Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")
 # Notes still carrying such headings, for the area-note rewrites: remove a file once rewritten.
-DECISION_HEADINGS_OK = {"notes/chat.md", "notes/crdt.md", "notes/disputes.md",
+DECISION_HEADINGS_OK = {"notes/chat.md", "notes/disputes.md",
                         "notes/engine-retention.md", "notes/engine-retention-history.md", "notes/history-less-grant.md",
                         "notes/signal-edits-design.md"}
 # A brief, plan or state record lives in the scratchpad or an issue, never as a note.

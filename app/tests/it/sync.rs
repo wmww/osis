@@ -348,7 +348,7 @@ fn contact_fields_of_an_absent_struct_race() {
 
 /// Renaming an email on one node while the other relabels it: one entry under the new
 /// address. (The relabel is a field write into the renamed-away entry, which stays removed:
-/// removal is final, notes/crdt.md Tess's decisions.)
+/// removal is final, notes/crdt.md What the rule fixes.)
 #[test]
 fn email_rename_against_concurrent_edits() {
     use osis_app::contact::EMAILS;
