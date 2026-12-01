@@ -1979,7 +1979,7 @@ fn a_commit_writes_its_paths_end_and_what_hangs_from_it() {
     assert!(rd.valid.contains(&ids[1]) && !rd.valid.contains(&ids[0]) && !rd.valid.contains(&ids[2]));
 }
 
-/// A write may be by the thing it writes (notes/a1-spec/README.md Open 16): X writes T1 stating
+/// A write may be by the thing it writes (notes/path-form.md, Whom a write is by): X writes T1 stating
 /// [A, T1] and naming T1. No request's chain holds T1, so B's purge by author T1 takes nothing; a
 /// request by a signer with no path to T1 is invalid.
 #[test]
@@ -2164,7 +2164,7 @@ fn a_fallen_cover_takes_nothing_honest() {
     assert!(rd.valid.contains(&xc) && rd.shows(b) && rd.shows(x));
 }
 
-// ---- A commit of several grant writes (spec/commits.md §2; notes/a1-spec/README.md, OPEN 10) ----
+// ---- A commit of several grant writes (spec/commits.md §2) ----
 
 /// X's grant granted by B and by N5; X removes B and N5 in one commit, listing nothing. Its parts
 /// are judged in holder order: the removal of B drops B's grant of X, N5's grant still keeping X's
@@ -2194,7 +2194,7 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
 }
 
 /// A commit of several grant writes is judged part by part like any, the part on a grant of its
-/// own stated path last (spec/commits.md §2; notes/a1-spec/README.md, OPEN 14). X removes B and
+/// own stated path last (spec/commits.md §2; notes/perm-paths.md, Rejected). X removes B and
 /// leaves A in one commit: both apply. H, along [A],
 /// takes T1's record grant off D1 (the grant its descent ends with) and grants N5 admin on D1: the
 /// grant applies by the path as it stood, then the removal, judged as any lowering, applies and
@@ -2225,7 +2225,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     assert!(own.iter().chain(&rec).all(|i| !rd.applied.contains(i)) && (rd.role(X, A), rd.role(B, A), rd.role(T1, D1)) == (Admin, Admin, Admin));
 }
 
-// ---- The single-use link redemption (spec/permissions.md §7; notes/a1-spec/README.md, OPEN 14) ----
+// ---- The single-use link redemption (spec/permissions.md §7; notes/perm-paths.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
 /// the thief makes up.
@@ -2335,7 +2335,7 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 }
 
 /// A single-use link redeemed twice, the sharer H removing L at 6 listing what it received
-/// (notes/a1-spec/README.md Open 23), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
+/// (notes/perm-paths.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
 /// (R1, R2). R2 is the thief, R1 the redeemer the sharer saw.
 /// - `unseen`: R2 redeems at 3, unseen by H; R1 at 4; H lists R1's redemption.
 /// - `backdated`: as `unseen`, R2's redemption stamped 2 (made after R1's).
@@ -2442,7 +2442,7 @@ fn views_differing(m: &Sim, rules: &Rules) -> u64 {
         .count() as u64
 }
 
-/// By hand (notes/a1-spec/README.md Open 23): the story's worlds (no link in them) read alike under
+/// By hand (notes/perm-paths.md, Rejected): the story's worlds (no link in them) read alike under
 /// `fixed` (`Drops::Commit`) and `-part-drops`, at every honest node: the random worlds from `OSIS_ROLES_START` (`OSIS_ROLES_SEEDS`, 13,000) and
 /// every 367th family world, the gate's sizes. The rule meant for redemptions changes no other
 /// reading there (its reach elsewhere: `tiny`'s commits of several parts, the differentials).
@@ -2503,7 +2503,7 @@ fn a_writer_of_an_admin_holder_grants_up_to_its_own_role() {
     tiny_gates(&w, &[]);
 }
 
-/// A thing detached from its folder (notes/a1-spec/README.md Open 21): H mints A (the folder),
+/// A thing detached from its folder (spec/permissions.md §1 Direct mark): H mints A (the folder),
 /// A mints T. H grants itself admin on T by [A] (its direct grant (H, T)), then removes A's record
 /// grant on T by its descent []: both apply. A record grant
 /// is a grant like any (the walk starts it at admin and grant writes move it), and a descent rests
@@ -2536,7 +2536,7 @@ fn a_detached_things_owner_writes_it_only_by_a_marked_direct_hop() {
     }
 }
 
-/// Why the hop is stated, not read off what is held (notes/a1-spec/README.md Open 21): H, two
+/// Why the hop is stated, not read off what is held (notes/path-form.md, Rejected): H, two
 /// record grants above T, makes M admin on T and writes T by the descent []. M then grants H read
 /// on T, stamped before H's write. Were a hop from a mint ancestor read as direct wherever a
 /// direct grant is held (`push_marked` standing for that reading), M's grant would turn H's write
@@ -2750,7 +2750,7 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
     }
 }
 
-// ---- Dispute candidates (notes/a1-spec/README.md, OPEN 12) ----
+// ---- Dispute candidates (notes/disputes.md, The walk) ----
 
 /// An honest holder thing's leave: H grants A2 admin on T1 by [A], K grants Z write by [A2], and K
 /// makes A2 leave T1 (a self-removal by [A2], naming A). Trusted, its seeds would drop K's grant

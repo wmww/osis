@@ -208,7 +208,7 @@ fn the_derivation_agrees_with_the_model_plain_spec_permissions_4() {
     }
 }
 
-// Interim (issues/engine-evidence-trails-model.md): the engine reads no key hop until A4; a story
+// Interim (issues/engine-evidence-trails-model.md, Key hops): a story
 // world with a grant write on a key hop or a commit signed by a key other than its signer's own (moves 54, 55) is
 // the model's alone
 fn other_keys(sim: &paths::Sim) -> bool {

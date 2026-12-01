@@ -9,7 +9,7 @@
 //! (`T`), commit (`C`) and step (`S`: step IDs and their keys) types so it runs over held-model's
 //! worlds as over the engine's.
 //!
-//! The closure (E1, notes/a2-spec/README.md Open 2): a member brings every held grant write on each
+//! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
 //! edge of its stated paths and on each edge it writes, whatever their validity or order, and the
 //! `sync.0` writes recording the steps that place the delete keys it lists.
 

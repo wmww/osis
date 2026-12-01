@@ -489,7 +489,7 @@ fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
 }
 
 // spec/permissions.md §5.1: a removal saying retain (`until` 0, role read) restores read in the
-// grant as restored, as the draft's words read it (notes/a1-spec/README.md Open 15, not decided):
+// grant as restored, as the draft's words read it (issues/walk-open-readings.md 2, open):
 // a second explicit removal of the same holder then falls from read to none and is judged.
 #[test]
 fn a_retain_removal_restores_read_as_the_draft_reads_it() {

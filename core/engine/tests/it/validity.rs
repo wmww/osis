@@ -3942,7 +3942,7 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
     }).collect()
 }
 
-// A write is never refused or split for its paths (notes/path-form.md; a1-spec Open 17), spec/wire.md §4 `Split`: a write of things
+// A write is never refused or split for its paths (notes/path-form.md), spec/wire.md §4 `Split`: a write of things
 // its signer reaches through different actors is one commit, never refused or split: Bob writes D
 // through H and P directly, and the commit states each thing's own path, sealed. Alice reads both;
 // Carol, who opens P's section alone, reads P as Alice does; every node's index is its store's.

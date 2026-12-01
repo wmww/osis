@@ -424,7 +424,7 @@ fn a_split_commit_lists_one_level_2_key() {
     }
 }
 
-// Interim (notes/a1-spec/README.md step 3): the walk reads every thing a commit writes as acting
+// Interim (issues/stated-path-certificates.md): the walk reads every thing a commit writes as acting
 // for its one purge author, in the clear in either form, the signer for index 0. A role commit
 // whose index names a listed thing is invalid.
 #[test]

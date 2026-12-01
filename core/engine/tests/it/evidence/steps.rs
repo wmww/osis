@@ -1,7 +1,7 @@
 //! Delete-key steps (spec/permissions.md §4 Evidence of a commit; spec/crypto.md §7 Checked keys):
 //! a part listing a level-1 or level-3 key for its delete base B brings every held `sync.0` write
 //! on B recording a step on the path from B's genesis to a step bearing that key, whatever order
-//! they arrive in. held-model has no steps (notes/a2-spec/README.md Open 3), so these are hand
+//! they arrive in. held-model has no steps (issues/engine-evidence-trails-model.md), so these are hand
 //! worlds only; each step incremental equals from scratch.
 use osis_engine::evidence::{CopyId, Del, Evidence, Kind, Level, Part, Reason, Step};
 use std::collections::BTreeSet;

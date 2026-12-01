@@ -1,5 +1,5 @@
 # Stubs: grants with the granted thing, things found by references
-> Summary: The principle behind stubs, grant signals, locators and claims (Tess), where each rule lives in the spec, why the rules have their shape, and the alternatives rejected. Owed work and open questions: notes/stub-rewrite.md.
+> Summary: The principle behind stubs, grant signals, locators and claims (Tess), where each rule lives in the spec, why the rules have their shape, and the alternatives rejected.
 
 **Principle (Tess):** a grant is the granted thing's own data, never its holder's. A node syncs what its references reach, and its role on a thing is that thing's grants as it holds them: signal → reference → sync → permissions. Telling a holder is optional; a grant nobody is told of is a valid state and holds the holder nothing. Nothing is kept with a holder, or sent to it, for having been granted something; nobody can make another track, remember or sync what they granted. Signals carry values only. A grant's box to its holder is also what lets the holder in: the commit boxing a holder carries its **claim** (spec/sync-ids.md §3), so grant and claim are one write and never diverge, and the holder gets in at any node holding the sync ID, with no reader online. Stores learn a padded count of the holders each role commit boxes, nothing of who.
 

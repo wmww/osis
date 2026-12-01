@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Role commits state real paths (notes/a1-spec/README.md step 3, Role paths; notes/a1-spec/
-//! permissions.md §1 Path, §2): each role commit the engine writes states the path by which its
+//! Role commits state real paths (notes/path-form.md, Role paths; spec/permissions.md §1 Path,
+//! §2): each role commit the engine writes states the path by which its
 //! signer reaches what it writes, and the engine judges each grant write as a walk afresh over the
 //! stated paths does (`walk_afresh`).
 

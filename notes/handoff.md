@@ -43,7 +43,7 @@ Each session above landed unreviewed when Sheave wound down; delete each as its 
 
 ## The route
 1. Review the sessions under Reviews owed, one reviewer each; then main's reds (notes/priorities.md First).
-2. The sync-ID design with Tess, then reachability's rest (cards go), then the dependent/independent pass (issues/behaviour-depends-on-own-keys.md, and the record-grant leftovers noted in notes/stub-rewrite.md).
+2. The sync-ID design with Tess, then reachability's rest (cards go), then the dependent/independent pass (issues/behaviour-depends-on-own-keys.md, its record-grant items).
 3. The structural items of notes/priorities.md, Core: reads never waiting on applies (issues/ui-thread-waits-on-node.md), coarse tracking of settled commits (issues/memory-per-commit.md), the evidence-rank rule (issues/cert-rank-walks-per-change.md, chosen: count only evidence not causally after a commit), slimming's remaining jobs (notes/slim-design.md).
 4. Then known issues, dogfooding, and simplification beside them.
 

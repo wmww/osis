@@ -299,7 +299,7 @@ fn a_delete_naming_another_sync_ids_or_things_blob_is_refused_spec_sync_ids_6() 
 
 // spec/crypto.md §7 (Header list: a linked header list's chunks carry one empty group: no delete
 // key covers them), spec/sync-ids.md §6 (Delete: an empty group is never covered),
-// notes/a1-spec/README.md Open 8: node 2's commit's aspect list goes by link; node 2 purges every
+// notes/delete-keys.md (A header list's chunks): node 2's commit's aspect list goes by link; node 2 purges every
 // delta of it, so its level-2 key deletes the commit's blob at node 1, but the list's chunks stay
 // there (they go with their header: by the delete key or at expiry), and a Delete of a chunk by
 // that level-2 key is refused. Fails with a chunk committing to the commit's delete keys or a

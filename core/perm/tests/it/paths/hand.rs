@@ -24,7 +24,7 @@ fn descent_leaves_and_until() {
             let low = w.grant(H, 5, &[A], D1, T1, Gone, &[]);
             (w, vec![vec![], vec![low]])
         }),
-        // notes/a1-spec/README.md Open 21: H takes admin on T1 (its direct grant, by [A]) and removes A's
+        // spec/permissions.md §1 Direct mark: H takes admin on T1 (its direct grant, by [A]) and removes A's
         // record grant on T1 by the descent []: later content and grants by H stated along the descent or
         // through [A] rest on the removed record grant and apply nowhere; marking the hop H to T1 direct
         // (H's own grant), they apply, as in the model.
@@ -880,7 +880,7 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
     agree_all(&w2, &[end]);
 }
 
-// notes/a1-spec/README.md Open 23 (draft §5.1 step 3: a drop takes a commit's grant-class parts on
+// notes/perm-paths.md, Rejected (spec/permissions.md §5.1 step 3: a drop takes a commit's grant-class parts on
 // its thing together): a single-use link redeemed twice, the sharer listing what it saw, at nodes
 // trusting nothing and trusting the removal; roles-model
 // `a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed`, its worlds.

@@ -465,7 +465,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
         let path = if actor == node {
             path_with(core, node, records, &t, Need::Role(r), plan.ts).map(|(things, direct, rec)| (osis_commit::Path { purge: 0, things, direct }, rec))
         } else {
-            // Open (notes/a1-spec/README.md Open 16): acting for a thing not on this thing's path
+            // notes/path-form.md, Whom a write is by: acting for a thing not on this thing's path
             // is refused below
             path_with(core, node, records, &actor, Need::Role(r), plan.ts).zip(path_with(core, actor, records, &t, Need::Role(r), plan.ts)).map(|((to, to_marks, _), (from, from_marks, rec))| {
                 let purge = to.len() + 1;
@@ -546,7 +546,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
     }
 }
 
-/// The one path a role commit states (notes/a1-spec/README.md step 3, Role paths; a role commit
+/// The one path a role commit states (notes/path-form.md, Role paths; a role commit
 /// never states the split form, spec/wire.md §4): for each thing it writes, the path from the
 /// signer giving its role there (`role_with`, so a rotation reaches every role it rotates and an
 /// admin's grant write admin), shortest by grants as for content (`path_with`); a compaction

@@ -203,8 +203,7 @@ fn f2_copies_placed_at_logging_leave_a_sync_id_short_when_a_unit_changes() {
     assert_eq!(fails(&w, &Rule::fixed()), vec![]);
 }
 
-/// Keysets carry whole lowerings (notes/write-path-design.md §2, D2; notes/a3-spec/README.md Open
-/// 8): X removes K from A; Y, D's admin, syncing A and D, rotates D, its keyset carrying the
+/// Keysets carry whole lowerings (notes/write-path-design.md §2, D2; issues/engine-evidence-trails-model.md): X removes K from A; Y, D's admin, syncing A and D, rotates D, its keyset carrying the
 /// removal (A writes D); the stolen K then writes D through [A]. From the rotation on, D holds the
 /// removal as evidence of the keyset, before any body needs it, and D's reader judges the keyset
 /// held and K's write invalid. The control (`Rule::keysets` off) fails P11 and P1 at the rotation:

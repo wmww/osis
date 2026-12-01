@@ -1,5 +1,5 @@
 //! Which grant writes are evidence (spec/permissions.md §4 Evidence of a commit; E1,
-//! notes/a2-spec/README.md Open 2): every held grant write on a commit's key hop, on each grant of
+//! notes/evidence-derivation.md, The rule): every held grant write on a commit's key hop, on each grant of
 //! its stated path and on each grant its own grant writes set, whatever its validity; the entry a
 //! reset names (spec/permissions.md §2); pending on missing evidence (spec/commits.md §4
 //! Unjudgeable). Hand worlds and the cost a party can force.

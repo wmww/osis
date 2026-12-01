@@ -331,7 +331,7 @@ pub enum ThingPath {
     /// the author and not listed: the same members).
     Known(Path),
     /// An entry opening to a list breaking `Path`'s rules, or whose members leave out the purge
-    /// author (notes/a1-spec/README.md Open 16): the thing's parts hold nothing, at every reader.
+    /// author (notes/path-form.md, Whom a write is by): the thing's parts hold nothing, at every reader.
     Bad,
 }
 

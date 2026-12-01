@@ -49,6 +49,8 @@ One parking place keyed by the missing thing. The rule is notes/sync.md Arriving
 - Sync asks `wants_blob(b)` per entry it opens (O(log)), never the whole set (`blob_wants`, for tests).
 - **A blob a waiting commit comes to want, held in sync's store already, is handed over** (`Engine::take_wanted`, `store::Follow::settle`): the engine names the blobs newly wanted (`Walks::newly`, filled where the wake index grows), the store follow hands over those it holds bytes of, and what the walk wants next comes at the next settle. A reader holds an announced blob it cannot open as an unopened entry, parked under S's read secrets; a header list's chunk fetched before the node above it is one. No default test fails with it undone (issues/fixture-seed-luck.md).
 
+- **An arrival no pass brought** (a record or commit by a live stream after the last pass ended, outside a sealed fire) waits in `Core::pass_due` for the next pass end, held unneeded until then. Judging every arrival with no pass in flight would judge hand-carried deliveries midway.
+
 Each wait's inputs and who moves them (a wake missing here is data that appears only at a restart):
 - `MissingChain`/`UnknownCreated`, and the records a part awaits: every record and grant write goes through `Held` (`create`, `record_back`, the role commit writers), which notes `records` (`Record(t)`) or `moved` (`Moved`); `forget_record` only makes things wait.
 - `Outside(t)`: the node closure reading `t` (`wake_entered` at every transaction's end, from its member feed) or a kept copy, which is kept only at a loss of a thing the closure read, so it never turns `whole` on alone.

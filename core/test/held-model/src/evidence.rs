@@ -42,7 +42,7 @@
 //!   Where that node's verdict differs from the node holding everything is **the gap**
 //!   (`World::gap`, notes/write-path-design.md §2 The gap; issues/removed-key-writes-show-far.md),
 //!   counted, never excluded silently.
-//! - **Keysets** (`World::rotate`, notes/write-path-design.md §2 D2; notes/a3-spec/README.md Open 8):
+//! - **Keysets** (`World::rotate`, notes/write-path-design.md §2 D2; issues/engine-evidence-trails-model.md):
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
 //!   with `Rule::keysets` they are in the required set of every sync ID holding the keyset, and a
 //!   keyset pends at a node lacking one of them (spec/crypto.md §4, Held keyset).
@@ -119,7 +119,7 @@ pub struct Rule {
     /// False: the control (grants only), which under-reads (record grants open keys as grants do: spec/sync-set.md §2).
     pub records: bool,
     pub lists: Lists,
-    /// The carried-lowering seed (notes/a3-spec/README.md Open 8): a held keyset's carried
+    /// The carried-lowering seed (issues/engine-evidence-trails-model.md): a held keyset's carried
     /// lowerings are in the required set of each sync ID holding it. False: the control.
     pub keysets: bool,
     /// D4, the reader's deposit on sight (notes/write-path-design.md §2): a node syncing S that
@@ -128,7 +128,7 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// The spec's rule (spec/permissions.md §4; notes/a2-spec/README.md Open 2: E1): every held
+    /// The spec's rule (spec/permissions.md §4; notes/evidence-derivation.md, The rule: E1): every held
     /// grant write on a stated path's grants and on the grants its commit sets, lazy delivery, chain
     /// stubs, lists whole.
     pub fn fixed() -> Rule {
@@ -829,7 +829,7 @@ impl World {
         }
         out
     }
-    /// P11, carried lowerings (notes/a3-spec/README.md Open 8): every lowering a keyset S holds
+    /// P11, carried lowerings (issues/engine-evidence-trails-model.md): every lowering a keyset S holds
     /// carries is in S's entries and in its
     /// reader's required set (`P11`); a rotator holds what its
     /// keyset carries when it writes it (`P11-held`: the generators' own check).

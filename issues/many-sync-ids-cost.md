@@ -1,5 +1,5 @@
 # What a node pays for holding many sync IDs
-> Summary: Stage S1 of notes/redesign-plan.md. Every independent thing has a sync ID and a node holds one per independent thing it reaches, so work per sync ID held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in a bounded number of round trips (first.rs). Left: opens' filter reload, fixed rows per input, step verifications and store rows per member at a first sync.
+> Summary: Every independent thing has a sync ID and a node holds one per independent thing it reaches, so work per sync ID held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once in a bounded number of round trips (first.rs). Left: opens' filter reload, fixed rows per input, step verifications and store rows per member at a first sync.
 > Priority: normal
 > Tags: sync, engine, performance
 

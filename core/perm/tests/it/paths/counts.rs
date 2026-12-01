@@ -293,7 +293,7 @@ fn chain(k: u32, voids: u32) -> Vec<Commit> {
 
 // A void lowering's check reads back along its own grant chain (finding 17): one appended void
 // removal at the end of a chain of k grants reads about k setters; k of them, k² (accepted:
-// notes/a1-spec/README.md, Open 2).
+// notes/perm-paths.md, Rejected).
 #[test]
 fn a_void_check_reads_its_own_grant_chain() {
     let mut per = vec![];

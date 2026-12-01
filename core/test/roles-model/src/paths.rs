@@ -390,7 +390,7 @@ pub struct Rules {
     /// (spec/permissions.md §5.2 Own cover, *taken*), whatever cuts its path later. False:
     /// judged as any cover.
     pub own_cover: bool,
-    /// What a drop takes of the commit it drops a part of (notes/a1-spec/README.md Open 23: a
+    /// What a drop takes of the commit it drops a part of (notes/perm-paths.md, Rejected: a
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/

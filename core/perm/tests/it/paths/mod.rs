@@ -209,7 +209,7 @@ pub fn diff(w: &World, v: &View, disputes: bool) -> Option<String> {
     compare(w, v, &rules, &rd, &inp, &mut p, disputes)
 }
 
-/// `w` as node view `v` can know it (notes/a1-spec/README.md Open 19, (a) as the walk takes it): a
+/// `w` as node view `v` can know it (issues/walk-open-readings.md 3, (a) as the walk takes it): a
 /// cover the view does not hold carries nothing, since what a snapshot carries is known only from
 /// the snapshot, while roles-model's `World::names` reads every cover's carries world-wide. Nothing
 /// else the model judges reads a commit the view does not hold.

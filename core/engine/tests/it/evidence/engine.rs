@@ -162,7 +162,7 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permiss
     assert_eq!(r.body_valid(&k2, &d, &reg), Some(true), "and K's later write stands");
 }
 
-// notes/a2-spec/README.md Open 4 (spec/crypto.md §7 Checked keys; spec/permissions.md §4 Evidence
+// notes/evidence-derivation.md, Engine hand tests (spec/crypto.md §7 Checked keys; spec/permissions.md §4 Evidence
 // of a commit): a write on D (delete base G) listing G's second step's keys; G issues a third step
 // and its `sync.0` is compacted. The snapshot records every step from the genesis on, each entry
 // keeping its recording write's stamp (so "recorded by a write ordered before the commit" reads

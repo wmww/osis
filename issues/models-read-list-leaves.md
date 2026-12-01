@@ -1,5 +1,5 @@
 # The models judge lists by per-thing leaves
-> Summary: A lowering's list names each commit whole (notes/a1-spec/README.md Open 25), but roles-model, held-model and osis-perm's tests still cut lists into per-thing leaves that a reader may see apart; making them whole changes model verdicts, so it waits on a model change.
+> Summary: A lowering's list names each commit whole (spec/wire.md §4; `List::whole`), but roles-model, held-model and osis-perm's tests still cut lists into per-thing leaves that a reader may see apart; making them whole changes model verdicts, so it waits on a model change.
 > Priority: normal
 > Tags: perm, tests
 
