@@ -1,14 +1,14 @@
 # Admin disputes
-> Summary: Admins are equals with no authority above them, so a fight between admins (a backdated removal of the remover) is a fork each node settles for itself by a trust set: Tess's decisions, the coherence rule keeping dispute handling in three places, the walk's rule, detection, default sides and choices (engine `sides.rs`), the scan bound, coming back after erasing (designed), rotations under a fork (model-checked, built) and storage under a fork (model-checked, not built), testing oracles, why no top authority, the options weighed and what was measured.
+> Summary: Admins are equals with no authority above them, so a fight between admins (a backdated removal of the remover) is a fork each node settles for itself by a trust set: the ground rules, the coherence rule keeping dispute handling in three places, the walk's rule, detection, default sides and choices (engine `sides.rs`), the scan bound, coming back after erasing (designed), rotations under a fork (model-checked, built) and storage under a fork (model-checked, not built), testing oracles, why no top authority, the options weighed and what was measured.
 
 Principle: a side is an ordinary view. A node runs the ordinary rules over held data plus its trust set (its local choices), so state is a function of both; forks are permanent and no rule waits for one to settle. Rules: spec/permissions.md §5.1 Trust set.
 
-## Decided (Tess)
+## Ground rules
 - No top authority above the admins, nothing hidden, nothing users may want to change baked into a thing. A tid and the mint admin it names stay; the mint admin is history, with no power once removed.
 - Admins fight: every node has a default side (first received), warns if it can, and can be overridden. Convergence is given up only there. Switching back and forth must work and may be slow.
-- Accepted: a thief with an unlocked device taking control; a wrong default sealing keys to the attacker; a current admin Q that Y left in place voiding Y's removal silently (Y should have removed Q too); a removed node erasing and re-syncing if that turns around, with data lost if no copy is left; role history growing; a kicked admin raising a warning; a new node taking the walk's side (Defaults below).
+- Not prevented: a thief with an unlocked device taking control; a wrong default sealing keys to the attacker; a current admin Q that Y left in place voiding Y's removal silently (Y should have removed Q too); a removed node erasing and re-syncing if that turns around, with data lost if no copy is left; role history growing; a kicked admin raising a warning; a new node taking the walk's side (Defaults below).
 - Recovery: undesigned (issues/recovery-design.md).
-- Default side: conflicts should be very rare, so whatever keeps the code simplest (first received alone).
+- Default side: whatever keeps the code simplest (first received alone).
 - "Contained" means code complexity, not blast radius: a fight may do wide damage, but its handling must not spread through the code. Fix the design rather than work around oddities.
 - One side per party: everyone is on a side, and their writes go to that side; no write is kept valid on both sides because its writer holds roles on both (notes/write-path.md F6).
 - A fight decided by a write that ends up applying nowhere (notes/reference-models.md, paths 34 to 36, 38) is reported as a dispute only where a node's trust decides the reading; where it does not there are no sides to choose, and nothing is built to show it. Every node holding the same writes and trusting the same side still agrees, and a node trusting the remover gives a removed party nothing.
@@ -59,7 +59,7 @@ Rule: spec/crypto.md §4 Foreign; model `core/test/tla/rotation/ForkRot.tla` (RE
 ## Storage under a fork (model-checked, not built)
 This section reads a party's writes as valid on both sides, against one side per party (a writer's commits list its side's step and apply nowhere on the other: notes/write-path.md §1, notes/delete-keys.md); its delete check, branches, members carrying clean bodies and the coherence rule's item 3 are to be restated from that before it is built. Designs must not preclude it.
 
-A dispute is a fork of a thing; two sides may live side by side for good. A concession (one party's write listing the other's removal) is one more way a fork can end; nothing waits for one. Tess: "if that actually works great". Model: core/test/tla/sides (results table there).
+A dispute is a fork of a thing; two sides may live side by side for good. A concession (one party's write listing the other's removal) is one more way a fork can end; nothing waits for one. Model: core/test/tla/sides (results table there).
 
 **Which sync IDs a fork reaches**: the forked thing's own (keys from its secrets: each side rotates and registers its own step after the same point of the step chain), and those where a role flows through the forked thing (the walk judging D walks A's history and recognizes the same fork by (R, X), so every node knows which writes are fork-dependent).
 
@@ -85,7 +85,7 @@ Oracles are the design's statement of itself; change them once in the harness, n
 - **Alike**: same held data and same trust set read the same; the order, alike and sim oracles compare after equalizing trust sets.
 - **No dispute, no effect**: with no dispute held, results equal the walk with an empty trust set; honest sim runs raise none.
 - **Switching**: for a node that dropped nothing, T then T' then T reads as a fresh node with those inputs; with drops, a subset.
-- **Other things**: things outside the disputed thing's reach read the same on both sides and still sync (Tess's requirement).
+- **Other things**: things outside the disputed thing's reach read the same on both sides and still sync.
 - **Erase and return**: after a turned-around removal a node reads alike once a holder exists.
 
 ## Why no top authority
@@ -93,7 +93,7 @@ The rejected design gave each thing an irremovable top authority fixed by its re
 
 **What no conflict rule escapes**: an ex-holder signs two conflicting writes and controls everything in them (stamps, hashes, frontiers). A rule reading only signed data has three outcomes: the ex-holder picks the winner (any tiebreak), nobody wins (burn), or someone else's signature decides (quorum, witness). Age cannot bound it without breaking "state is a function of held data".
 
-Options weighed: A, earliest stamp wins (an ex-admin can steal back); B, a mutual removal neither side listed removes both (a stolen node can wipe out every admin of an account); C, a mutable top role above admin (two concurrent hand-offs make two top holders; an account's nodes lose power over its things); D, majority of the other admins on contested removals (falls back to B below 3 admins); E, an optional witness ordering a thing's role changes (the only real prevention, against "no trusted coordinator" unless opt-in); **F, admins only and a fight goes to each user** (Tess's idea, chosen). A user-visible cost: users choosing differently split one tid until someone switches; contacts judge an account's dispute out of band, like a safety-number warning.
+Options weighed: A, earliest stamp wins (an ex-admin can steal back); B, a mutual removal neither side listed removes both (a stolen node can wipe out every admin of an account); C, a mutable top role above admin (two concurrent hand-offs make two top holders; an account's nodes lose power over its things); D, majority of the other admins on contested removals (falls back to B below 3 admins); E, an optional witness ordering a thing's role changes (the only real prevention, against "no trusted coordinator" unless opt-in); **F, admins only and a fight goes to each user** (chosen). A user-visible cost: users choosing differently split one tid until someone switches; contacts judge an account's dispute out of band, like a safety-number warning.
 
 ## Measured
 Trust sets were model-checked on the walk before stated paths, about 25M histories (one thing: `until` with finalizes, may-grant grants, links, read, write, admin, skewed receipts; several things with holders and mutual roles). These held with 0 failures: an empty trust set reads as the plain walk; nobody offline raises no dispute; equal trust sets read alike in any write order; T, T', T reads as T; a choice changes nothing outside its target's reach. The `paths` model checks the stated-path rules (notes/reference-models.md (roles-model paths)).
