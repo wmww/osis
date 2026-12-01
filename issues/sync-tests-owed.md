@@ -56,6 +56,7 @@ Names from `git show 28641727e`; each goes through the facade.
 
 ## Scale
 The sync-shaped scale checks the deletion removed: notes/test-scale.md, Checks to restore (engine-level ones go in core/engine/tests/it; the old ones are in git at 680a85188 core/node/tests/it `scale`, `growth`).
+- A removal's copy under a unit (notes/removal.md, Far delivery): bytes a unit stores and a reader fetches per removal at n and 10n listed commits, and that the copy leaves with the last write it judges.
 
 ## Dead public items
 Public items the old sync used that only their own crate's tests call now (osis-store `log_heads`, `table_len`; osis-transport `recheck_relayed`, `relaying`): each is used by a test above or deleted.

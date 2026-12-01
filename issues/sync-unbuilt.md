@@ -10,7 +10,6 @@ The module notes (notes/sync-*.md) point here. Untested built parts: issues/sync
 
 ## Convergence
 - **Acting only after a complete pass** (spec/commits.md §4 Provisional, spec/sync-judgement.md §3 Deletes): a delete at a peer resting on a verdict, and promoting a deposit, are taken without waiting for a complete pass of the sync IDs the verdict's inputs are under.
-- **A copy's parts as exactly what S names**: a copy on one thing holding more parts than S names now (keys alone after the roles were named) stays S's log of it.
 - **Stale copies** (spec/permissions.md §3: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's actor (`Engine::take_wakes` names such waits; nothing in osis-sync takes them).
 - **Freed links** (spec/sync-compaction.md §1): a judgment waiting on a node blob not held (`Engine::freed_wants`) is not fetched; no start judgment of every freed row is built (`judge_freed` is the tests'), so a start judges no waiting row; freed deletes do not wait on Role entries first (spec/sync-judgement.md §3); a row is judged once, so a later body reusing the blob neither stops deletes nor un-frees it here (the reuser's repair restores it).
 - `SrcView::role_unheld` is always false: deletes toward a source do not wait for a role commit it lacks (spec/sync-judgement.md §3 Role entries first).

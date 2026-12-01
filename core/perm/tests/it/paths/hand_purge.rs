@@ -1,5 +1,5 @@
 //! Hand worlds of step 4 (purges): one counterpart per rule-naming hand test of roles-model
-//! `paths::purge` (src/paths/purge/tests.rs, same names; not the two of Open 20's `purge_addenda`,
+//! `paths::purge` (src/paths/purge/tests.rs, same names; not the two of `purge_addenda`,
 //! brief 4d), read by the walk and the model at the model test's views (`agree`, under
 //! `Rules::purging`), with the walk's reading asserted as the model test asserts it; then the
 //! walk's own worlds for draft sentences no model world reaches (selectors and stamps, a
@@ -181,7 +181,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 }
 
 // spec/permissions.md §6: a request X makes after its removal is kept by nothing; one made before,
-// not listed, falls (no addendum vouches for a request: Open 20).
+// not listed, falls (no addendum vouches for a request yet: issues/s3-addenda-build.md).
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     let mut w = base();

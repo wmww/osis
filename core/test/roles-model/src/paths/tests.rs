@@ -2447,7 +2447,7 @@ fn views_differing(m: &Sim, rules: &Rules) -> u64 {
 /// every 367th family world, the gate's sizes. The rule meant for redemptions changes no other
 /// reading there (its reach elsewhere: `tiny`'s commits of several parts, the differentials).
 #[test]
-#[ignore = "by hand: Open 23's readings against fixed"]
+#[ignore = "by hand: part drops' readings against fixed"]
 fn part_drops_change_no_story_reading() {
     let start = crate::env_u64("OSIS_ROLES_START").unwrap_or(0);
     let n = crate::env_u64("OSIS_ROLES_SEEDS").unwrap_or(13_000);

@@ -414,7 +414,7 @@ pub enum Answers {
     AnyCut,
 }
 
-/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (Open 23).
+/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/perm-paths.md, Rejected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Drops {
     /// The rule (`fixed`): a commit's grant-class parts on one thing fall together. A part another
