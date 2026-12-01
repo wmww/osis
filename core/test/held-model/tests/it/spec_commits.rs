@@ -378,7 +378,7 @@ fn keep_after_replaced_limits_the_compactor_spec_commits_5() {
     assert_eq!(o.history[&(T, REG)].len(), 2);
 }
 
-// spec/commits.md §5 (the setting; out of history), notes/engine-retention-history.md Tess's decisions, 4: a body out of history drops
+// spec/commits.md §5 (the setting; out of history), notes/engine-retention-history.md Rules, 4: a body out of history drops
 // under any valid writer's cover, the right or not; under purge on replace only a right holder's
 // cover forces the drop, and a right holder owes one until it is held
 #[test]

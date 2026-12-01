@@ -392,7 +392,7 @@ fn ev_in_force_from_its_own_commit() {
     assert!(listed(&h, REG).is_empty());
 }
 
-// spec/commits.md §5 (In force), notes/engine-retention-history.md Tess's decisions, 1 and 3: the
+// spec/commits.md §5 (In force), notes/engine-retention-history.md Rules, 1 and 3: the
 // newest held valid setting alone decides, whatever older ones are held and in whatever order: a
 // node also holding an older one shows what a node holding only the newer shows, but where the
 // older purged on replace (one way: the newer carries a floor at its own stamp, so a body written
@@ -439,8 +439,8 @@ fn ev_the_newest_setting_alone_decides() {
     assert!(listed(&world(6, &[(5, keep_after(5)), (0, Opt::None)], false, bodies()), REG).contains(&10));
 }
 
-// spec/commits.md §5 (Purge on replace; One way), notes/engine-retention-history.md Tess's
-// decisions, 3: content replaced under purge on replace (the setting in force by stamp at its
+// spec/commits.md §5 (Purge on replace; One way), notes/engine-retention-history.md Rules,
+// 3: content replaced under purge on replace (the setting in force by stamp at its
 // replacement purged: the oracle, from the past no node keeps) is never history at a node holding
 // that setting or a later one, however late it dates the replacement (holding fewer bodies). Each
 // setting is written by an admin holding those stamped before it (one written without the purging
@@ -488,7 +488,7 @@ fn ev_keep_after_purge_on_replace_keeps_what_is_written_after() {
     assert!(!evaluate(&h).kept(T, REG, h.now + 1_000, at(0), h.now));
 }
 
-// notes/engine-retention-history.md (Tess's decisions, 2): who may purge a body changes nothing of its history
+// notes/engine-retention-history.md (Rules, 2): who may purge a body changes nothing of its history
 #[test]
 fn ev_who_may_purge_changes_no_history() {
     for tl in ev_timelines(1, &[0, 2, 4, 6], &all_opts()) {

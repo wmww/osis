@@ -82,7 +82,7 @@ Every drop that is not expiry, purge or invalidity is as covered by a valid snap
 58. **When a signal body goes.** Decided (Tess): a signal write is replaced when written, so history from the start, kept until its keep bound, expiry or purge; never covered. Keep history is a keep at least for signals as for values (Tess). Choice: past its keep bound the body may go (`MayDrop(PastBound)`), whole or as an expired or purged leftover: nothing joins, so no state needs it, and history lists it only before the bound, held or not. A part on a signal keeping no history is bad input, never generated. spec/commits.md §5 Signals says so.
 
 ## Thing-level history
-Choices against spec/commits.md §5 The setting and Tess's decisions (notes/engine-retention-history.md).
+Choices against spec/commits.md §5 The setting and its rules (notes/engine-retention-history.md Rules).
 
 59. **A body nothing held dates.** History counts from replaced-at; a replaced body no held body supersedes (a reset pruned its content, a copy without it; a snapshot whose every dead write a later held snapshot carries) has none. Choice: not in history (`Outcome::replaced_at` None): nothing promises it, and a later snapshot carrying the write holds its history (`a_later_snapshot_carrying_a_dead_write_holds_its_history_spec_commits_5`).
 60. **Keep at least and drift.** Resolved (spec/commits.md §5 Keep at least): a node drops at `out` exactly on its clock; `MAX_DRIFT` applies to deletes at peers only, which the model does not cover.

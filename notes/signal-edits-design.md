@@ -1,5 +1,5 @@
 # Signal edits: design
-> Summary: Signal edits as built (Tess's direction: full replace only, reuse what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/commits.md §5 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, Tess's decisions.
+> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/commits.md §5 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the requirements it meets.
 
 **Verdict:** an edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
 
@@ -13,7 +13,7 @@ The rule is spec/commits.md §5 Signals (`replaces` with the fire's floor, honor
 - **Expiry:** a writer gives an edit O's `expires`; no rule checks it, so O and its edits end together. An over-long edit stands alone once O goes, which is no more than a new message could do.
 - **Purge-by:** each version carries its own purge-by; what history keeps is the thing's setting for the AK, one window for every version, each from its own `ts`.
 - **Old text gone:** the edit commit carries an ordinary purge request naming the earlier versions, and stays honored. A request reaches only deltas expiring no later than its commit, and the purge floor ends at that expiry. A request goes under `purge.0`, which carries no expiry; in a commit that expires the engine leaves `purge.0` out and the request rides the commit's own deltas on the thing, refused (`Invalid`) when it names anything but commits expiring no later or the commit writes nothing there. A disappearing message's edit purging its old text is so one commit.
-- **Edits off** (`final`) binds the writer alone (Tess, notes/engine-retention-history.md Tess's decisions, 5).
+- **Edits off** (`final`) binds the writer alone (notes/engine-retention-history.md Rules, 5).
 - **What stays visible:**
   - A purge takes only the commits it names. A version racing a purge of O, or written after it, still shows (no more than a new message could do); a deletion meant to hold names the versions too, or purges by author on the aspect.
   - An original past its keep is not listed, so its versions stand alone at their own places. This happens at every node, also under one shared `after D`: O's `ts` is earlier, so it ends first. A node that never held O's header reads the same. Permanent deltas keep lasting headers, so chat is unaffected.
@@ -79,6 +79,6 @@ The model is `core/test/held-model/src/edits.rs`; the engine `core/engine/src/en
 - An original leaving the listing by time (expiry, keep bound, tombstone end) frees its versions when its timer runs. The node runs due timers before every API call (`expire_due`), as for expiry, so no call sees the gap; only a raw engine read between the bound and `tick` does.
 - A version sorting before its original is model-tested only: an engine test needs two nodes of one account with skewed clocks.
 
-## Tess's decisions
+## Requirements met
 - spec/requirements.md: a signal entry's author can replace it, and readers see the newest version in the original's place.
 - Disappearing chats: an edit ends with the original; it never extends the timer.

@@ -1129,7 +1129,7 @@ fn history_follows_the_setting_and_leaving_is_told_in_any_order_spec_commits_5()
     }
 }
 
-// spec/commits.md §5 The setting (notes/engine-retention-history.md Tess's decisions, 1): a setting arriving late, stamped while a body was
+// spec/commits.md §5 The setting (notes/engine-retention-history.md Rules, 1): a setting arriving late, stamped while a body was
 // still in history, brings back a body that left meanwhile where it is still held: listed and told
 // again; a later shortening by its stamp takes it out again, told
 #[test]
