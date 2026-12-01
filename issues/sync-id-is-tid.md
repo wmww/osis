@@ -8,6 +8,6 @@ The design (Tess's direction; detail and jobs in the coordinator's plan, to beco
 - Every holder of a thing, a store keeping it unread included, holds its role entries (a full stub) and judges a step by the admin write in `sync.0` that records it, as readers do. Store anchors, Register, endorsements and step signatures go; valid role commits move a store on their own signature.
 - Head: each step is a child of its issuer's head; the head is the deepest counted step; a step is due when the head bears a key of no epoch current at the issuer. No clock decides anything. A step whose recording write loses validity drops out and the head moves back.
 - Nothing is answered to a bare name: Head, filters, deposits, Lost and the rest need the sync ID open on the connection or a proven role; public things answer Head to anyone.
-- What holders then see: the thing's roster, admin history and creation record (mint admin, link target), and commit frontiers. spec/requirements.md lines 62 and 64 need new wording (Tess).
+- What holders then see, stores keeping it unread included (accepted by Tess for the simplification): the thing's roster, admin history and creation record (mint admin, link target), and commit frontiers. spec/requirements.md lines 62 and 64 need new wording to match (Tess signs off).
 
 Order: a TLA model of the design first, then steps under the tid, every holder holding the stub, credentialed answers, the deposit key, the rename.
