@@ -29,7 +29,7 @@ What a node holds and the unit each lives in:
 - Wide tree (256-ary) of 32-byte keys: leaves are unit keys, an interior node lists its children's keys encrypted under its own key, the root key lives in platform storage. It has only the levels its slots need (three hold 16M units).
 - Delete or rotate a unit: new unit key (or none), fresh keys along the path to the root, rewrite those nodes (about 8 KB each), write the new root to platform storage, then delete the old nodes. Batched per sync. Crash safety: the new root is written last; until it is durable the old root still opens the old tree, so the deletion counts as complete only after the root replacement is durable.
 - Platform root storage, by trust: hardware-backed keystore (Secure Enclave and Keychain, Android Keystore, TPM-sealed key, Windows DPAPI or TPM); kernel keyring or secret service for the session; overwrite of a small file with fsync as last resort (`FileRoot`, the only one built: issues/root-key-erasure-tier.md). Nothing records or reports which one a node uses.
-- Unlock loads the root once per session; the tree is cached in memory. The root must stay readable after first unlock while the device is locked, so background sync (and push wake-ups, notes/networking.md) can present the sync key.
+- Unlock loads the root once per session; the tree is cached in memory. The root must stay readable after first unlock while the device is locked, so background sync (and push wake-ups, issues/push-wake-ups.md) can present the sync key.
 
 ## What "dropped" means for a blob under several sync IDs
 - Also held under another sync ID the node reads: keep the blob and that sync ID's wrap, drop only the purged sync ID's wrap.

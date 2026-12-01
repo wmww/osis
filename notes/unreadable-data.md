@@ -27,5 +27,5 @@ AKs, tids other than the things its dialers proved and the things it keeps unrea
 - A node keeping S unread holds only its sync secrets and sync IDs for its thing: no roster, chain, `keys.0` or commit (spec/sync.md §3).
 - The cursor key is random per log, so a wiped node invalidates old cursors and two nodes' logs are unrelated (notes/local-store.md, Node log).
 - A node dials with an ephemeral transport key per connection, each QUIC dial on its own UDP socket, and listens under its one dialable key (spec/sync-transport.md §1, §3, §5).
-- Wake-up push tokens, if built, must not link sync IDs (notes/networking.md, Proposal).
+- Wake-up push tokens, if built, must not link sync IDs (issues/push-wake-ups.md).
 - Nodes may batch writes to blur timing (policy).
