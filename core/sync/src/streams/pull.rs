@@ -462,8 +462,8 @@ fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
 
 /// Whether what a source shows of entry `b` of S is kept (spec/sync-judgement.md §3 `known`),
 /// once its message's bodies settled: only of an entry this node holds or holds a tombstone of
-/// under S, or one whose body it took while the message was in hand (`taken`: a piece, records,
-/// a sealed fire), or a record or list blob it counts (`Ground::counted`: opened before, not
+/// under S, or one whose body it took while the message was in hand (`taken`: a piece, records),
+/// or a record or list blob it counts (`Ground::counted`: opened before, not
 /// fetched again), so what a source lists costs this node in proportion to what it holds or
 /// took; a store read that fails keeps nothing (a later listing shows it again). Not built: a
 /// body fetched lazily.
@@ -1141,7 +1141,7 @@ impl Streams {
 
     /// A stamp new to entry `b` of S held here under the same wrap, applied in stream order (the
     /// step's commit a writer logged before stamping under it is held by then): the store logs it
-    /// on an entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §1), judged as
+    /// on an entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
     /// any peer's stamp, and replaces a held one not under the head S's `sync.0` records here
     /// (`Ground::head_write`; the served path may still be the old one) by one that is (stamped in
     /// place on a head move, spec/sync-judgement.md §3 Own store; spec/sync-ids.md §5 Peer budget:

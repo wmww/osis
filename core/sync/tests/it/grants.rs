@@ -584,8 +584,8 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissio
     assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
 }
 
-// spec/permissions.md §3 (a self-removal carries no rotation; the next node that may rotate
-// does so at the end of its next complete pass), spec/crypto.md §4 (Holders: a departure from
+// spec/permissions.md §3 (the departure stays uncovered until the next node that may rotate does
+// so: a self-removal carries none), spec/crypto.md §4 (Holders: a departure from
 // M reaches A only as M's new keyset): node 3 leaves Bob's account itself, meeting only node 1.
 // Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
 // reads what she writes, under an epoch node 3 never held, and is never stranded.

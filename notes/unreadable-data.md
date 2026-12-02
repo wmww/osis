@@ -4,7 +4,7 @@
 ## Learns
 - Of each thing it keeps unread: the tid, its sync ID and sync secrets (spec/sync-ids.md §2 What a sync holder learns).
 - Overlaps between sync IDs (shared commit blobs and certificate copies; inbox, list and record blobs and per-sync-ID copies share nothing). Nesting only as far as overlap shows it.
-- Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs, sealed fires), the delete-key commitments per level (which kinds of right may delete), expiry times, arrival times, deletions and pending deletion times.
+- Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs), the delete-key commitments per level (which kinds of right may delete), expiry times, arrival times, deletions and pending deletion times.
 - Which sync IDs one connection opens (so: holds a credential of), and client addresses.
 - Which accounts and other things dial it: a dialer proves the things it acts for (its node thing, its account, link keys) to every key it chose to dial (spec/sync-opens.md §2), so the node links them to the sync IDs the connection opens; a node key only between nodes of one account.
 - The roster bucket of each boxing commit's claim blocks (padded to a power of two with dummies, spec/sync-ids.md §3) and of a rotation commit, by its padded size; which claim keys open S toward it, and when.
@@ -17,7 +17,7 @@ AKs, tids other than the things its dialers proved and the things it keeps unrea
 
 ## Costs
 - Padmé padding costs at most about 12% under 256 B, 6% up to 64 KB, 3% above; 1-4% on average.
-- The wrap costs about 25% on a minimal commit, under 5% on typical edits. Chunk, tree-node, page and sealed-fire entries carry a filler wrap (57 random bytes) that hides nothing; it could be dropped for those kinds (a wire change).
+- The wrap costs about 25% on a minimal commit, under 5% on typical edits. Chunk, tree-node and page entries carry a filler wrap (57 random bytes) that hides nothing; it could be dropped for those kinds (a wire change).
 - Claims: 1,233 B per boxed role (a read holder two, a sync holder one) per holder per sync epoch in each boxing commit, padded to a power of two (spec/wire.md §5 Claim blocks).
 
 ## Choices that keep it so

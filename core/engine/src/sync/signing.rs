@@ -1,4 +1,4 @@
-//! What sync signs entries with and what a step waits on (spec/sync-deposits.md §1-§4,
+//! What sync signs entries with and what a step waits on (spec/sync-deposits.md,
 //! spec/sync-ids.md §6 Steps): the role keys of a sync ID's head held here, the sync IDs a
 //! delivery names, and the role commits a step waits on.
 
@@ -12,10 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl Engine {
-    /// The keys this node signs entries of `s` with: its head's write and delete keys where
-    /// established here, and its deposit key (from `actor`'s deposit seed when given: another
-    /// actor's inbox, whose head this node need not record; else from the head's).
-    pub fn signers(&mut self, s: &SyncId, actor: Option<&Tid>) -> Result<Signers> {
+    /// The keys this node signs entries of `s` with: its head's write, delete and deposit keys
+    /// where established here.
+    pub fn signers(&mut self, s: &SyncId) -> Result<Signers> {
         let mut out = Signers::default();
         if let Some((t, o)) = self.recorded_owner(s)?
             && let Some(head) = o.path.steps.last()
@@ -24,12 +23,6 @@ impl Engine {
             out.stamp = k.write;
             out.delete = k.delete;
             out.deposit = k.deposit;
-        }
-        if out.deposit.is_none()
-            && let Some(a) = actor
-            && let Some(seed) = self.deposit_seed(a)?
-        {
-            out.deposit = Some(osis_crypto::deposit_key(&seed, s));
         }
         Ok(out)
     }

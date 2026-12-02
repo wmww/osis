@@ -3,8 +3,7 @@
 //! Principle: a deposit is the one way a non-writer adds an entry. This module carries what this
 //! node owes others and what others left in its store:
 //! - `offers`: Deposit items out, one unanswered per connection, refused-for-now backed off: own
-//!   deposits, sealed fires, and entries read gives a source as deposits (`offer_on`).
-//! - `fires`: sealed fires this node owes, offered until a peer takes one.
+//!   deposits, and entries read gives a source as deposits (`offer_on`).
 //! - `held`: entries in this node's store to act on: deposits promoted by a writer, own deposits
 //!   offered, clearing past the bounds.
 //! - `serve`: Delete and Stranded from peers (a Stranded report taken by the
@@ -22,7 +21,6 @@
 //! ) that tests drive directly; `Offers` reads the
 //! engine through `offers::Judge`, so it runs over a test's `Net`, `Judge` and store as in a node.
 
-mod fires;
 mod held;
 mod links;
 mod offers;
@@ -65,11 +63,9 @@ pub trait Net {
     fn present(&self, src: Source, s: &SyncId, b: &BlobId) -> bool;
     /// Whether some source's stream showed `b` present under S (stamped).
     fn shown(&self, s: &SyncId, b: &BlobId) -> bool;
-    /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §2: a refused Deposit item
-    /// waits for the next; a new one may show a deposit key).
+    /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §1: a refused Deposit item
+    /// waits for the next).
     fn filter_generation(&self, conn: ConnId) -> u64;
-    /// Whether the peer's filter shows `key` as S's deposit key: it may keep S unread.
-    fn shows_deposit_key(&self, conn: ConnId, s: &SyncId, key: &[u8; 32]) -> bool;
     /// Where that peer's charges and rows live.
     fn source(&self, conn: ConnId) -> Source;
     fn request(&mut self, conn: ConnId, m: Msg) -> Option<RequestId>;
@@ -114,9 +110,6 @@ impl Net for Links<'_> {
     fn filter_generation(&self, conn: ConnId) -> u64 {
         self.opens.filter_arrivals(conn)
     }
-    fn shows_deposit_key(&self, conn: ConnId, s: &SyncId, key: &[u8; 32]) -> bool {
-        self.opens.shows_deposit_key(conn, s, key)
-    }
     fn source(&self, conn: ConnId) -> Source {
         self.opens.record(conn).map_or(Source::Conn(conn), Source::Record)
     }
@@ -134,7 +127,6 @@ impl Net for Links<'_> {
 pub struct Inbox {
     started: bool,
     offers: offers::Offers,
-    fires: fires::Fires,
     held: held::Held,
     links: links::Redemptions,
     reports: stranded::Reports,
@@ -172,7 +164,6 @@ impl Inbox {
         let (h, net) = (&mut Here::of(cx, Some(status)), &mut Links { sessions, opens, streams });
         let mut acted = self.begin(h)?;
         acted |= self.held.settle(h, &mut self.offers)?;
-        acted |= self.fires.settle(h, &mut self.offers)?;
         acted |= self.links.settle(h)?;
         acted |= self.reports.settle(h, net)?;
         acted |= self.offers.settle(h.mono, h.store, net, &mut *h.engine)?;
@@ -192,7 +183,6 @@ impl Inbox {
         }
         self.links.start(h)?;
         self.held.start(h, &mut self.offers)?;
-        self.fires.start(h);
         self.reports.start(h)?;
         self.started = true;
         Ok(true)
@@ -213,8 +203,8 @@ impl Inbox {
     }
 
     /// A connection's proofs are done: it may take deposits.
-    pub fn proved(&mut self, conn: ConnId, net: &impl Net) {
-        self.offers.connected(conn, net);
+    pub fn proved(&mut self, conn: ConnId) {
+        self.offers.connected(conn);
         self.reports.proved(conn);
     }
 

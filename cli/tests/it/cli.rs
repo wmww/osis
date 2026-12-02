@@ -855,24 +855,3 @@ fn expiry_admin_and_splice_commands() {
     assert_eq!(s.code(&["op", &schema, "t:made.0", "", "splice"]), 2, "a range");
 }
 
-// spec/permissions.md §5.2 External fires, spec/commits.md §5 The setting: `enable` gives an
-// external signal an entry of its own in the thing's setting, kept as asked, beside what the
-// setting holds; `disable` drops that entry alone; a key that is no external signal, or an enable
-// with no `--keep` (it would keep no fire, so no node reading the thing could fire it), is a usage
-// error.
-#[test]
-fn enable_and_disable_an_external_signal_spec_permissions_5_2() {
-    let s = S::mem();
-    let t = s.kept_thing();
-    s.ok(&["enable", &t, "x:ping@~0", "--keep", "1h"]);
-    let r = s.ok(&["get", &t, "retention^.0"]).out;
-    assert!(r.contains("\"x:ping@~0\": {history: #some(#keep({until: #none, after: #some(1h)}))") && r.contains("default: #some("), "{r}");
-    s.ok(&["fire", &t, "x:ping@~0", "1"]);
-    s.ok(&["disable", &t, "x:ping@~0"]);
-    let r = s.ok(&["get", &t, "retention^.0"]).out;
-    assert!(!r.contains("x:ping@~0") && r.contains("default: #some("), "{r}");
-    assert_eq!(s.code(&["enable", &t, "x:ping~0", "--keep", "1h"]), 2);
-    assert_eq!(s.code(&["enable", &t, "x:ping@~0"]), 2);
-}
-
-

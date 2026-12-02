@@ -414,7 +414,7 @@ impl Tombstone {
     }
 }
 
-/// What a sync ID uses of the store (spec/sync-ids.md §6 Caps, spec/sync-deposits.md §2 Budget):
+/// What a sync ID uses of the store (spec/sync-ids.md §6 Caps, spec/sync-deposits.md §1 Budget):
 /// entries and bytes outside role entries (each entry's and tombstone's overhead, its blob, its
 /// path's steps), of those the entries' (what give-way frees), and its deposits
 /// waiting for a stamp. Kept beside the rows it counts, in their transaction.

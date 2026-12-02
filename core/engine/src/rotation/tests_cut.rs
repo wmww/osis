@@ -1009,7 +1009,7 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end_spec_crdt_8() 
     let ak = osis_base::Ak::new("x:m.0").unwrap();
     let delta_on_m = |h: &osis_commit::Header| !h.kind.is_compaction() && h.aspects.iter().any(|a| a.tid == g && a.ak == ak);
     // N is told of its grant by its signal
-    lp.pass_fires(2).unwrap();
+    lp.tell_unless_held(2).unwrap();
     for c in lp.peers[0].engine.commit_ids() {
         let h = lp.peers[0].engine.header(&c).unwrap();
         if !delta_on_m(&h) {

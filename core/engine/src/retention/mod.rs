@@ -487,7 +487,7 @@ pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
 /// Whether held part `ai` of `m` goes once judged invalid (spec/permissions.md §6): any but a
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
 /// validity, spec/permissions.md §5.1, spec/commits.md §4; a sync ID holds and promotes the commit
-/// whole, spec/sync-deposits.md §3) and a part of this node's own commit (its user is told the write was
+/// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
 /// refused and may write it again from it, `DiagnosticKind::OwnWriteInvalid`). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
 fn goes_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
@@ -1530,8 +1530,7 @@ impl Engine {
     /// (spec/commits.md §5, Forgetting): only where forgetting changes no read, every part of
     /// it covered, dropped as invalid or a fire dropped out of history, nothing waiting. A content
     /// commit or content snapshot every part of which dropped as covered (by any writer's cover),
-    /// as invalid or as a fire out of history or expired (a stranger's external fires, each its own
-    /// commit, would leave a header for good), or missing on a thing whose record is not held (a
+    /// as invalid or as a fire out of history or expired, or missing on a thing whose record is not held (a
     /// release's marked part: the commit of a thing minted and released beside a write on a root
     /// stayed for good once that write was covered), no purge
     /// request (else each write another writer compacts, and each snapshot under a later one,
@@ -2097,7 +2096,7 @@ mod tests {
             let (key_pks, other): (Vec<_>, Vec<_>) = pks.into_iter().partition(|pk| carries(&pk.id));
             let (put_pks, rest): (Vec<_>, Vec<_>) = other.into_iter().partition(|pk| puts.contains(&pk.id));
             // his grant's fire comes with the last
-            lp.hold_fires(true);
+            lp.hold_tells(true);
             for pk in &rest {
                 lp.deliver(1, pk).unwrap();
             }
@@ -2110,7 +2109,7 @@ mod tests {
                 assert_eq!(e.get(&t, &x).unwrap(), Some(Value::Int(2)));
                 assert!(super::held_part(&e.core, &puts[0], &t, &x).is_some(), "no cover yet: the replaced body stays");
             }
-            lp.hold_fires(false);
+            lp.hold_tells(false);
             for pk in last {
                 lp.deliver(1, pk).unwrap();
             }

@@ -1008,11 +1008,10 @@ fn thing_wait(
         }
     }
     // every grant of the path stated for the thing is a record grant or has a held grant write
-    // ordered before the part; an external fire needs no path (spec/permissions.md §5.2 External
-    // fires), and a path not opened here holds no part. A grant part is read here as a
+    // ordered before the part, and a path not opened here holds no part. A grant part is read here as a
     // self-removal after every grant write of its commit, the least any grant write needs (its path
     // to the holder it ends at): `examine` reads its writes once decoded (`grant_unreached`)
-    let (along, direct) = path.filter(|_| !a.ak.external())?;
+    let (along, direct) = path?;
     // every listed thing's record and those up its chain first (spec/commits.md §4
     // Unjudgeable): a wait by record wakes, and learns, the record a record blob brings
     for m in along {
@@ -1704,100 +1703,6 @@ impl Engine {
         self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !crate::sync_ids::judged_valid(core, id, ais)))
     }
 
-    /// A sealed fire's bundle taken whole or not at all (spec/sync-deposits.md §3 A sealed fire):
-    /// `records` and `evidence` (spec/permissions.md §4) then `fire`, each with the pages of
-    /// `pages` its deltas link (`split_pages`; one linked by none refuses it all), in one transaction
-    /// kept only when the fire applies valid, or waits for the clock to reach its stamp
-    /// (`Pending(fire, Reason::Drift)`, as any commit ahead of the clock), and no evidence commit
-    /// brought is parked or applies invalid; else nothing of it is written (`None`), so a
-    /// stranger's records and evidence are learned only with a fire that checks out or waits. Decode errors of `fire` are the caller's. Its
-    /// transaction failing for a fault of this node (`Error::is_fault`) keeps nothing either, and
-    /// judges nothing: `Pending(fire, Reason::Fault)`, told to the app.
-    pub(crate) fn ingest_sealed_fire(&mut self, records: Vec<CreationRecord>, evidence: &[Vec<u8>], fire: CommitBlob, pages: &[Vec<u8>]) -> Result<Option<Ingested>> {
-        let mut blobs = Vec::new();
-        for c in evidence {
-            match CommitBlob::decode(c) {
-                Ok(b) if b.header.ephemeral.is_none() => blobs.push(b),
-                _ => return Ok(None),
-            }
-        }
-        let ids: Vec<CommitId> = blobs.iter().map(|b| b.id()).chain([fire.id()]).collect();
-        let id = fire.id();
-        let ais: Vec<usize> = fire.parts.iter().map(|p| p.ai).collect();
-        let mut refused = false;
-        let mut applied = false;
-        let r = self.run(|tx| {
-            learn_records_in(tx, records)?;
-            // the pages travel with the commits linking them, the evidence's included
-            let all: Vec<&CommitBlob> = blobs.iter().chain([&fire]).collect();
-            let Some(mut split) = split_pages(tx, &all, pages)? else {
-                refused = true;
-                return Err(Error::Misuse("refused"));
-            };
-            let fire_pages = split.pop().unwrap_or_default();
-            for (b, pages) in blobs.into_iter().zip(split) {
-                if !pages.is_empty() && !store_pages(tx, &b, &pages)? {
-                    refused = true;
-                    return Err(Error::Misuse("refused"));
-                }
-                let (c, parts): (CommitId, Vec<usize>) = (b.id(), b.parts.iter().map(|p| p.ai).collect());
-                match arrive(tx, &c, b, false) {
-                    Ok(Ingested::Parked(_)) => refused = true,
-                    Ok(Ingested::Applied(_)) if !crate::sync_ids::judged_valid(tx.core, &c, &parts) => refused = true,
-                    Ok(Ingested::Applied(_)) => applied = true,
-                    Ok(_) => {}
-                    Err(e) if e.class() == ErrorClass::Local => return Err(e),
-                    Err(_) => refused = true,
-                }
-                if refused {
-                    return Err(Error::Misuse("refused"));
-                }
-            }
-            if !fire_pages.is_empty() && !store_pages(tx, &fire, &fire_pages)? {
-                refused = true;
-                return Err(Error::Misuse("refused"));
-            }
-            let out = match arrive(tx, &id, fire, false) {
-                Ok(o) => o,
-                Err(e) if e.class() == ErrorClass::Local => return Err(e),
-                Err(_) => Ingested::Parked(id),
-            };
-            // one stamped ahead of the clock waits as any commit does (spec/commits.md §4), its
-            // entry carrying it: judged when the clock reaches it
-            let waits = matches!(out, Ingested::Pending(_, Reason::Drift));
-            if !waits && (!matches!(out, Ingested::Applied(_) | Ingested::Duplicate(_)) || !crate::sync_ids::judged_valid(tx.core, &id, &ais)) {
-                refused = true;
-                // rolled back
-                return Err(Error::Misuse("refused"));
-            }
-            applied |= matches!(out, Ingested::Applied(_));
-            for c in &ids {
-                crate::sync_ids::opened::persist(tx, c)?;
-                // the fire's own entry carries it; it carries its chain
-                carriers::taken(tx, c, Some(if *c == id { carriers::Carrier::Entry } else { carriers::Carrier::Fire(id) }))?;
-            }
-            Ok(out)
-        });
-        for c in &ids {
-            self.openings_done(c);
-        }
-        // (a refusal rolls back by an error of its own)
-        if !refused
-            && let Err(e) = &r
-            && e.is_fault()
-        {
-            tell_fault(&mut self.core, Some(id), Vec::new(), e);
-            return Ok(Some(Ingested::Pending(id, Reason::Fault)));
-        }
-        if refused {
-            return Ok(None);
-        }
-        if r.is_ok() && applied {
-            self.reexamine()?;
-        }
-        r.map(Some)
-    }
-
     /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
     /// (verified, applied, the sides their receipt records, spec/permissions.md §5.1 Held first),
     /// all of it undone after: a trial, for one judgement alone (spec/sync-opens.md §2). A copy
@@ -1885,7 +1790,7 @@ impl Engine {
         r.map(Some)
     }
 
-    /// Receives raw creation records (a record blob, an inbox payload's, spec/permissions.md §4):
+    /// Receives raw creation records (a record blob, spec/permissions.md §4):
     /// a record proves itself by its hash, so it needs no commit. Returns how many were new; what
     /// awaited them is judged again.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {
@@ -2581,7 +2486,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     }
     crate::rotation::load_lost(tx)?;
     crate::rotation::load_kept(tx)?;
-    crate::flows::inbox::load(tx)?;
     crate::retention::leaving::load(tx)?;
     let mut pend = Vec::new();
     tx.each_pending(|id, p| pend.push((id, p.kind)))?;
@@ -2942,58 +2846,6 @@ pub struct Creation {
     pub received: Time,
 }
 
-/// Stores `pages`, the blobs commit `b`'s deltas link that travel with it (a sealed fire's or a
-/// piece's, spec/wire.md §9): `false` where one is no blob its deltas link (bad input: the caller
-/// rolls the transaction back, keeping none of them).
-fn store_pages(tx: &mut Tx<'_>, b: &CommitBlob, pages: &[Vec<u8>]) -> Result<bool> {
-    let pages: Vec<(osis_base::BlobId, Vec<u8>)> = pages.iter().map(|p| (osis_blob::blob_id(p), p.clone())).collect();
-    let given: BTreeSet<osis_base::BlobId> = pages.iter().map(|p| p.0).collect();
-    tx.store_blobs(pages)?;
-    let mut linked = crate::engine::large::Trees::default();
-    for p in &b.parts {
-        let Some(dedup) = b.header.aspects.get(p.ai).and_then(|a| tx.core.dedup(&a.tid)) else { continue };
-        crate::engine::large::tree_blobs(tx, &dedup, &crate::engine::large::delta_roots(&p.delta), &mut linked)?;
-    }
-    Ok(given.is_subset(&linked.blobs))
-}
-
-/// `pages`, a piece's or a sealed fire's (spec/wire.md §9: every blob its commits' deltas link),
-/// split among `commits` (`commits[i]` gets the pages its deltas link, reached through `pages`
-/// and the blobs held, the order given), so each is taken with its own. `None` where a page is
-/// linked by none of them (bad input: nothing of the payload is taken). Records of the things
-/// they write are learned by then (a link's content hash is keyed by the thing's dedup secret).
-/// Invariant (security): the payload is anyone's to make; a blob is kept only as a page of a
-/// commit kept with it (`store_pages` per commit, rolled back with it), never on its own.
-pub(crate) fn split_pages(tx: &mut Tx<'_>, commits: &[&CommitBlob], pages: &[Vec<u8>]) -> Result<Option<Vec<Vec<Vec<u8>>>>> {
-    let given: BTreeMap<BlobId, &Vec<u8>> = pages.iter().map(|p| (osis_blob::blob_id(p), p)).collect();
-    let mut out = Vec::new();
-    let mut linked = BTreeSet::new();
-    for b in commits {
-        let mut reached = BTreeSet::new();
-        for p in &b.parts {
-            let Some(dedup) = b.header.aspects.get(p.ai).and_then(|a| tx.core.dedup(&a.tid)) else { continue };
-            let mut stack: Vec<(osis_base::Link, bool)> = crate::engine::large::delta_roots(&p.delta).into_iter().map(|l| (l, false)).collect();
-            let mut held = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
-            while let Some((l, leaf)) = stack.pop() {
-                if !reached.insert(l.blob) || leaf {
-                    continue;
-                }
-                let o = crate::engine::large::opens(&l);
-                let below = match given.get(&l.blob) {
-                    Some(bytes) => crate::engine::large::kids_of(Some(&dedup), &o, bytes),
-                    None => crate::engine::large::below(&mut held, &dedup, &o).ok().flatten(),
-                };
-                if let Some((chunks, kids)) = below {
-                    stack.extend(kids.into_iter().map(|k| (k, chunks)));
-                }
-            }
-        }
-        out.push(pages.iter().filter(|p| reached.contains(&osis_blob::blob_id(p))).cloned().collect());
-        linked.extend(reached);
-    }
-    Ok(given.keys().all(|id| linked.contains(id)).then_some(out))
-}
-
 #[cfg(test)]
 mod tests {
     // spec/wire.md §4 field 1: the first form names the record's key, the second any other; a
@@ -3041,7 +2893,7 @@ mod tests {
         }
         lp.peers[0].engine.core.skip_writer_rules = true;
         let id = lp.peers[0].commit(m).unwrap().unwrap();
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
         for p in lp.packages_for(0, 1).unwrap() {
             if p.id != id {
@@ -3049,8 +2901,8 @@ mod tests {
             }
         }
         assert_eq!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(id));
-        lp.hold_fires(false);
-        lp.pass_fires(1).unwrap();
+        lp.hold_tells(false);
+        lp.tell_unless_held(1).unwrap();
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 

@@ -4,14 +4,14 @@
 //! `rotate_due`).
 //!
 //! Invariant: every keyset of a thing carries a KEM key wherever something may seal to the thing:
-//! it is minted with a key, holds a role on some thing for keys (or is granted one in this
-//! transaction), or its current setting enables an external signal; and wherever the keyset it
+//! it is minted with a key, or holds a role on some thing for keys (or is granted one in this
+//! transaction); and wherever the keyset it
 //! supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
 //! learned of keeps its holder sealable). Nothing seals to a keyset without one
 //! (`members::sealing_at`: no candidate, so a newer KEM-less keyset leaves the holder out rather
 //! than sealing at an older one, which a party removed since may hold).
 //! Who writes each input: the grants are their writers' (judged by the timelines, with key
-//! access); the setting is the thing's own; the creation record its minting's. A writer that may
+//! access); the creation record its minting's. A writer that may
 //! grant H a role makes H's keysets due for KEM keys, nothing more (one rotation by H's rotator).
 
 use super::{members, may_rotate};
@@ -19,20 +19,18 @@ use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Role, Tid};
 use osis_keys::ROLES;
-use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
 /// Whether a keyset of role `r` of `t` written now carries its KEM key (spec/crypto.md §3,
 /// Published KEM keys), judged by what this node holds and what the transaction gives things
-/// (`Tx::publishing`): minted with a key, holding a role for keys, a setting enabling an external
-/// signal, or its current keyset of `r` carrying one (sticky: a holder granted beside this node's
+/// (`Tx::publishing`): minted with a key, holding a role for keys, or its current keyset of `r`
+/// carrying one (sticky: a holder granted beside this node's
 /// knowledge stays sealable).
 pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     let core = &*tx.core;
     let cheap = core.created(t).is_some_and(|c| c.key().is_some())
         || tx.publishing.contains(t)
-        || holds_for_keys(core, t)
-        || crate::apply::validity::setting_now(core, t).is_some_and(|s| enables_signal(&s));
+        || holds_for_keys(core, t);
     Ok(cheap || carries(tx, t, r)?)
 }
 
@@ -41,12 +39,6 @@ pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
 fn holds_for_keys(core: &Core, t: &Tid) -> bool {
     let on: Vec<Tid> = core.ix.held.named_on(t).copied().collect();
     on.iter().any(|y| core.grant_holders(y).into_iter().any(|(h, _)| h == *t && members::keyed(core, y, t)))
-}
-
-/// Whether setting `s` of a thing enables an external signal (spec/sync-deposits.md §1): its
-/// keysets then carry KEM keys.
-pub(crate) fn enables_signal(s: &ct::RetentionSetting) -> bool {
-    s.rules.keys().any(|k| s.enables(k))
 }
 
 /// The roles of `roles` a rotation of `a` now writes without a KEM key (`publishes`).

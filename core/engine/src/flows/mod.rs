@@ -14,7 +14,6 @@ pub mod grants;
 pub(crate) mod sync_ids;
 pub(crate) mod links;
 mod create;
-pub(crate) mod inbox;
 pub(crate) mod roots;
 
 

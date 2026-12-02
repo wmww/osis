@@ -106,7 +106,7 @@ osis-engine (`core/engine/src`); each file's doc comment says what it holds. Whe
 | `ephemeral/` | the local write path of ephemeral aspects and signals (notes/ephemeral.md) |
 | `sync_ids/` | independents and sync IDs (`actors.rs`); bodies, sealing, wraps, deposits, head and delete keys (`blobs.rs`); delete-key steps placed and checked (`steps.rs`, notes/delete-keys.md); claim blocks (`claims.rs`); certificates (`certs.rs`); re-encrypting another's content (`opened.rs`); what a node keeping a thing unread holds of it (`unread.rs`) |
 | `sync/` | the facade and the tables kept for sync (notes/sync-facade.md) |
-| `flows/` | `Done`; addenda, grant flows, roots, fires and stranded notices (`inbox.rs`), sync IDs, share links, creation by a record (`create.rs`) |
+| `flows/` | `Done`; addenda, grant flows, roots, sync IDs, share links, creation by a record (`create.rs`) |
 | `rotation/` | the cascade, `rotation_due`, re-seals; departures, holders, lost access (`lost.rs`) |
 | `local_peer.rs` | `LocalPeer`: engines exchanging commits directly (the simulator's seed, notes/test-sim.md) |
 | `sides.rs`, `error.rs` | sides in admin disputes (notes/disputes.md); `Error` with the three classes (notes/architecture.md §3) |
@@ -117,7 +117,7 @@ Rustdoc has the list; the rules it rests on:
 - Receiving: `ingest` and its variants answer `Ingested`; sync ingests through `open_entry`.
 - Retention: sync judges deletions and re-snapshots from the commit index, no queue (`snapshot`, `covered`, `drop_body`, `part_keeps`, `delta_live`, `replaced_at`; `body_not_dropped` is true for a missing part too).
 - Schemas: one per app AK, never from the wire (`register_schema` replaces one of a lower or equal version, a local typed write only a lower one; read at open); they serve undo's typed views and large write-back after a restart. `osis::Osis::aspect_key` types only by this session's registrations, so the CLI's `schema rm` untypes.
-- Flows return `Done { commits }`; what a flow owes others (stranded notices) it fires in its own transaction, and sync logs every body from `sync_bodies`.
+- Flows return `Done { commits }`; sync logs every body from `sync_bodies`.
 - Rotation and lost access: notes/engine-roles.md, notes/engine-lost-access.md. Events: `Event`'s variant docs; sync and the API report diagnostics through `Engine::report` (one `DiagnosticKind` enum).
 
 ## The engine-* notes

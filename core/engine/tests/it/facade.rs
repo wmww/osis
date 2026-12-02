@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! The engine's facade for sync (`osis_engine::sync`, notes/sync-facade.md): each call against
-//! the spec rule it serves, over `LocalPeer` (commits and sealed fires carried by hand).
+//! the spec rule it serves, over `LocalPeer` (commits carried by hand).
 
 use crate::common::{REG, s};
 use crate::flows::{grant_of, people, spread, thing_of};

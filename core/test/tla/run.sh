@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, firekey, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -51,7 +51,7 @@ instances=(
   "reseal rotation Reseal RS_atopen.cfg fail"      # negative control: establishment judged at the opening
   "reseal rotation Reseal RS_closed.cfg pass"      # w with no opening noted, openings lost once: passes on only once opened (fail closed)
   "reseal rotation Reseal RS_closed_live.cfg pass" # ... and live
-  "reseal rotation Reseal RS_exempt.cfg fail"      # negative control: w with no opening passed as V's own leaks (a sealed fire did, before it noted its keyset)
+  "reseal rotation Reseal RS_exempt.cfg fail"      # negative control: w with no opening passed as V's own leaks
   "reseal rotation Reseal RS_exempt_lost.cfg fail" # negative control: openings lost by a restart counted as none (kept in memory only)
   "joint rotation JointMC J_gone.cfg pass"        # a forked holder sealed jointly: A's rotation needs nobody of M (spec/crypto.md §4 Seal)
   "joint rotation JointMC J_stay.cfg pass"        # ... every member no fork removes reads A, with one admin of M staying
@@ -151,17 +151,6 @@ instances=(
   "planted rotation Planted P_all.cfg fail"         # negative control: carrying everything bases a planted epoch
   "planted rotation Planted P_drop.cfg fail"        # negative control: covering what was left out loses a genuine grant's box
   "planted rotation Planted P_keyset.cfg fail"      # negative control: keyset-vouched basis loses older epochs once keys.0 compacts
-  "firekey rotation FireKey FK_safety.cfg pass"        # an outsider seals to the step's read key, an admin's vouch for keys.0's read keyset's epoch, while that keyset is of it, else pends (spec/crypto.md §3, spec/sync-deposits.md §1): W2 any keyset, copy and clock
-  "firekey rotation FireKey FK_honest2.cfg pass"       # ... the removal beside an honest rotation not knowing it, keys.0 deltas held before their boxes
-  "firekey rotation FireKey FK_live.cfg pass"          # ... every fire taken, sealed to a key an honest node opens, and none R holds once the knowing rotation is held
-  "firekey rotation FireKey FK_parts.cfg pass"         # ... the same, honest only, two read-only rotations
-  "firekey rotation FireKey FK_newest.cfg fail:NoSwallow" # negative control: sealed to the newest read keyset, a writer's lockout swallows it
-  "firekey rotation FireKey FK_nopend.cfg fail:NoLeak"    # negative control: sealed to the step's read key whatever the keyset, the removed reader opens it
-  "firekey rotation FireKey FK_stamps.cfg fail:NoLeakStrict" # negative control: in force by stamps (F1)
-  "firekey rotation FireKey FK_seen.cfg fail:NoLeakStrict"   # negative control: the step names the keyset its issuer held, registering its own newest epoch (a copy of the knowing epoch)
-  "firekey rotation FireKey FK_partial.cfg fail:temporal"    # negative control: as FK_seen, honest: a keys.0 delta held before its boxes leaves the old epoch in force for good
-  "firekey rotation FireKey FK_fork.cfg fail:NoLeakStrict"   # finding F2: an honest fork not knowing the removal masks the knowing keyset (README)
-  "firekey rotation FireKey FK_mask.cfg fail:NoLeakAll"      # a writer's keyset stamped after the knowing rotation decides what O seals to (README)
   "kemkeys rotation KemKeys KK_due.cfg pass"            # KEM keys only where sealed to (spec/crypto.md §3 Published KEM keys): a KEM-less current keyset the rule now asks for makes M's rotation due; M boxed again for good, nothing leaks
   "kemkeys rotation KemKeys KK_due_nocheck.cfg pass"    # ... without the granter's check: the due rotation alone brings M in
   "kemkeys rotation KemKeys KK_stale.cfg pass"          # ... the granter starting one keyset of M behind

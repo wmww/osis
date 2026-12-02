@@ -1102,7 +1102,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
             lp.peers[1].engine.core.ix.secrets.insert(Tid::from_bytes([n; 15]), reading_only(n, CommitId([n; 32])));
         }
         // the grants' commits reach the grantee before their fires
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         for pk in p1.iter().chain(&p2) {
             lp.deliver(1, pk).unwrap();
         }
@@ -1112,8 +1112,8 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         // the first grant's thing arrives: it applies, its secret is checked, a place is free
         let created = lp.peers[0].engine.package(&c1).unwrap().unwrap();
         lp.deliver(1, &created).unwrap();
-        lp.hold_fires(false);
-        lp.pass_fires(1).unwrap();
+        lp.hold_tells(false);
+        lp.tell_unless_held(1).unwrap();
         lp.peers[1].reexamine().unwrap();
         assert!(!lp.peers[1].engine.pending().iter().any(|(c, _)| *c == g1), "applied");
         assert!(held(&lp, &t2), "read once a place is free");
@@ -1147,7 +1147,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let g = *lp.peers[0].engine.grant(&a, &b, &grant).unwrap().commits.last().unwrap();
         let p = lp.peers[0].engine.package(&g).unwrap().unwrap();
         // the grant's commit reaches the grantee before its fire
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         lp.deliver(1, &p).unwrap();
         assert!(!lp.peers[1].engine.commit_ids().contains(&g), "waits for a's record");
     }
@@ -1569,10 +1569,10 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let before = candidates(&lp, &t);
         let p = lp.peers[0].engine.package(&g).unwrap().unwrap();
         // the grant's commit reaches the grantee before its fire
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         assert!(matches!(lp.deliver(1, &p).unwrap(), crate::Ingested::Pending(_, crate::Reason::MissingChain(_) | crate::Reason::UnknownCreated(_))), "the grant waits for the granter's chain");
         assert_eq!(candidates(&lp, &t), before, "the pool is full: the grant's candidate waits");
-        lp.hold_fires(false);
+        lp.hold_tells(false);
         lp.sync(0, 1).unwrap();
         assert!(!lp.peers[1].engine.core.ix.pending.contains_key(&g), "the grant applied");
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), Some(Value::Int(1)));
@@ -1653,7 +1653,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let made = ids(&lp);
         let g = *lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap().commits.last().unwrap();
         assert!(made.difference(&before).all(|c| lp.peers[n].engine.header(c).is_none()), "N holds nothing of A");
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         send(&mut lp, o, n, &[g]);
         assert!(lp.peers[n].engine.pending().iter().any(|(c, _)| *c == g), "the grant on A waits for A's record");
         let read = |lp: &LocalPeer, t: &Tid| lp.peers[n].engine.core.epochs(t).map(|e| e.read.clone()).unwrap_or_default();
@@ -1663,8 +1663,8 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
         // the grant on H tells N by its signal (spec/sync-set.md §2 First entry)
-        lp.hold_fires(false);
-        lp.pass_fires(n).unwrap();
+        lp.hold_tells(false);
+        lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h);
         assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret");
         assert!(read(&lp, &a).is_reading_only(&e), "the pending box to H opens: {e:?} is N's for reading");
@@ -1713,13 +1713,13 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let read = |lp: &LocalPeer, t: &Tid| lp.peers[n].engine.core.epochs(t).map(|e| e.read.clone()).unwrap_or_default();
         let e = lp.peers[o].engine.core.epochs(&a).unwrap().read.newest().unwrap();
         assert!(read(&lp, &a).secret(&e).is_none(), "N cannot open the box to H yet");
-        lp.hold_fires(true);
+        lp.hold_tells(true);
         let before = ids(&lp);
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
         // the grant on H tells N by its signal (spec/sync-set.md §2 First entry)
-        lp.hold_fires(false);
-        lp.pass_fires(n).unwrap();
+        lp.hold_tells(false);
+        lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h);
         assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret");
         assert!(read(&lp, &a).is_reading_only(&e), "the parked box to H opens: {e:?} is N's for reading");

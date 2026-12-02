@@ -76,23 +76,9 @@ pub struct Peer {
     /// The commits of every package `receive` was given: what its sources would list again on a
     /// pull from the start (a test's to deliver).
     pub given: BTreeSet<CommitId>,
-    /// The sealed fires offered here (`offer_fires`).
-    pub offers: FireOffers,
     /// Every copy taken, by commit, as node-sync's store keeps its entries: opened again when the
     /// engine names a commit it neither holds nor pends (`Engine::take_redeliver`).
     pub entries: BTreeMap<CommitId, Vec<Discarded>>,
-}
-
-/// Per sealed fire offered (`Peer::offer_fires`), by the commit it carries: whether it is held,
-/// with what its last judgement read, as node-sync's inbox keys a deposit (osis-sync
-/// `inbox::held`). An engine of its own (a restart, a fork) starts with none.
-#[derive(Clone)]
-pub struct FireOffers(osis_base::memo::Effects<CommitId, bool>);
-
-impl Default for FireOffers {
-    fn default() -> Self {
-        FireOffers(osis_base::memo::Effects::new("peer: fires offered"))
-    }
 }
 
 /// A package this peer's engine threw out, as peers keep it: fetched again as node-sync does
@@ -200,8 +186,6 @@ impl Peer {
         let mut guard = osis_base::loop_guard::LoopGuard::new("LocalPeer::wake (redelivering kept carriers and copies)");
         loop {
             self.engine.reexamine()?;
-            // a fire that came as a commit: what it carries is taken, as sync's does
-            self.engine.take_carried()?;
             let w = self.engine.take_wakes();
             self.pulled_anew.extend(w.pulled_anew.iter().copied());
             let again = self.engine.take_redeliver();
@@ -278,7 +262,7 @@ impl Peer {
         let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
         engine.take_wakes();
         let events = engine.subscribe();
-        Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), offers: FireOffers::default(), entries: BTreeMap::new() })
+        Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
     }
 
     /// Drops the engine and opens it again over the same durable state.
@@ -295,7 +279,6 @@ impl Peer {
         self.events = engine.subscribe();
         engine.take_wakes();
         self.engine = engine;
-        self.offers = FireOffers::default();
         self.fetch_discarded()
     }
 
@@ -310,7 +293,7 @@ impl Peer {
         let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
         let events = engine.subscribe();
         engine.take_wakes();
-        let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), offers: FireOffers::default(), entries: self.entries.clone() };
+        let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };
         p.fetch_discarded()?;
         Ok(p)
     }
@@ -329,33 +312,8 @@ impl Peer {
             let events = engine.test_subscribe_with(pending);
             let (backend, root) = (self.backend.test_copy(), self.root.test_copy());
             let blob_disk = (self.blob_disk.0.test_copy(), self.blob_disk.1.test_copy());
-            Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), offers: self.offers.clone(), entries: self.entries.clone() })
+            Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() })
         })
-    }
-
-    /// Offers each of `fires` (`Engine::offer_fire`), with the commit it carries, as node-sync's
-    /// inbox judges a deposit (osis-sync `inbox::held`): a fire not held is offered when first
-    /// given and again only once something its last offer read moved (a refused offer stands
-    /// until what refused it changes). The offers made, with what each opened to.
-    pub fn offer_fires<'a>(&mut self, fires: impl IntoIterator<Item = (&'a CommitId, &'a crate::sync::SealedFireOut)>) -> Result<Vec<(&'a crate::sync::SealedFireOut, crate::sync::Opened)>> {
-        let given: BTreeMap<CommitId, &crate::sync::SealedFireOut> = fires.into_iter().map(|(c, f)| (*c, f)).collect();
-        for c in given.keys() {
-            self.offers.0.want(*c);
-        }
-        let mut out = Vec::new();
-        // a key due that this call does not give stays due for the call that does
-        for c in self.offers.0.due() {
-            let Some(f) = given.get(&c) else { continue };
-            let (engine, mut opened) = (&mut self.engine, None);
-            self.offers.0.try_settle(&c, || -> Result<bool> {
-                if engine.header(&c).is_none() {
-                    opened = Some(engine.offer_fire(f)?);
-                }
-                Ok(engine.header(&c).is_some())
-            })?;
-            out.extend(opened.map(|o| (*f, o)));
-        }
-        Ok(out)
     }
 
     /// What node-sync does at a start: every awaiting entry is fetched again.
@@ -551,14 +509,8 @@ pub struct LocalPeer {
 /// What `sync_all` need not do again: each derivation kept while what it read stands.
 #[derive(Clone)]
 struct SyncMemo {
-    /// No fire passes (`LocalPeer::hold_fires`).
-    fires_held: bool,
-    /// The peers whose fires are held back (`LocalPeer::hold_fires_of`).
-    fires_held_of: BTreeSet<usize>,
-    /// The sealed fires passed on (`LocalPeer::pass_fires`): (sender, fire, receiver).
-    fired: BTreeSet<(usize, crate::flows::inbox::FireId, usize)>,
-    /// The sealed fires a peer refused, its setting not enabling their signal (`pass_fires`).
-    refused: BTreeSet<(usize, crate::flows::inbox::FireId, usize)>,
+    /// No peer is told of its grants (`LocalPeer::hold_tells`).
+    tells_held: bool,
     /// Per commit a sender holds: packaged whole, `None` where it sends none (`package_whole`),
     /// so a move of the sender's engine packages again only the commits whose reads it moved.
     packaged: Kept<CommitId, Option<Arc<Whole>>>,
@@ -591,10 +543,7 @@ struct SyncMemo {
 impl Default for SyncMemo {
     fn default() -> Self {
         SyncMemo {
-            fires_held: false,
-            fires_held_of: BTreeSet::new(),
-            fired: BTreeSet::new(),
-            refused: BTreeSet::new(),
+            tells_held: false,
             packaged: Kept::new("peer: package whole"),
             whole: Kept::new("peer: packages whole"),
             trimmed: Kept::new("peer: package trimmed"),
@@ -1074,11 +1023,11 @@ impl LocalPeer {
         self.packages_under(from, &synced)
     }
 
-    /// `packages_to` for `to`, a node apart from this net, given the fires `from` owes it first
-    /// (`pass_fires_to`): what `from` sends it once it syncs what those packages bring it to sync (found on a copy of it, handed them again while its
+    /// `packages_to` for `to`, a node apart from this net, told of `from`'s grants first
+    /// (`tell_apart`): what `from` sends it once it syncs what those packages bring it to sync (found on a copy of it, handed them again while its
     /// sync set grows).
     pub fn packages_to_peer(&mut self, from: usize, to: &mut Peer) -> Result<Vec<Package>> {
-        self.pass_fires_to(from, to)?;
+        self.tell_apart(from, to)?;
         let mut c = to.copy()?;
         let mut seen = BTreeSet::new();
         loop {
@@ -1149,128 +1098,45 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Tells peer `to` of its grants (`tell_peer`), then offers it each sealed fire another peer
-    /// owes (spec/sync-deposits.md §2 Sending) on a thing `to` holds a read secret of, until `to`
-    /// takes it. A fire `to` refuses fails the test unless the thing's setting, as `to` holds it,
-    /// does not enable the signal (the one refusal the rules give); it is
-    /// offered again once that setting enables it.
-    #[allow(clippy::indexing_slicing, clippy::panic)] // test harness: indexes below the peer count; a refused fire fails the test
-    pub fn pass_fires(&mut self, to: usize) -> Result<()> {
-        if self.memo.fires_held {
-            return Ok(());
-        }
-        if to < self.peers.len() {
+    /// Peer `i`, an admin of thing `t`, makes `t`'s keysets carry KEM keys (`Engine::publish_kem_keys`):
+    /// a holder other peers seal to before it holds any role.
+    #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
+    pub fn sealable(&mut self, i: usize, t: Tid) {
+        self.peers[i].engine.publish_kem_keys(&t).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
+    }
+
+    /// Tells peer `to` of its grants (`tell_peer`), unless tells are held (`hold_tells`).
+    pub fn tell_unless_held(&mut self, to: usize) -> Result<()> {
+        if !self.memo.tells_held && to < self.peers.len() {
             self.tell_peer(to)?;
-        }
-        let n = self.peers.len();
-        for p in &mut self.peers {
-            p.engine.fire_own()?;
-            p.wake()?;
-        }
-        for from in (0..n).filter(|i| *i != to && to < n) {
-            if self.memo.fires_held_of.contains(&from) {
-                continue;
-            }
-            for id in self.peers[from].engine.fires_owed() {
-                if self.memo.fired.contains(&(from, id, to)) {
-                    continue;
-                }
-                let Some(o) = self.peers[from].engine.core.ix.fires.get(&id).cloned() else { continue };
-                if !self.peers[to].engine.epochs(&o.thing).is_some_and(|e| e.read.holds_any()) {
-                    continue;
-                }
-                // one `to` refused is offered again once the thing's setting enables its signal there
-                let enabled = |e: &crate::Engine| crate::apply::validity::enabled(&e.core, &o.thing).contains(&o.ak);
-                if self.memo.refused.contains(&(from, id, to)) && !enabled(&self.peers[to].engine) {
-                    continue;
-                }
-                let Some(out) = self.peers[from].engine.sealed_fire(&id)? else { continue };
-                match self.peers[to].engine.offer_fire(&out)? {
-                    crate::sync::Opened::Bad => {
-                        assert!(!enabled(&self.peers[to].engine), "peer {to} refused peer {from}'s {:?} fire on {:?}, which its setting enables", o.ak, o.thing);
-                        self.memo.refused.insert((from, id, to));
-                    }
-                    // sealed to a keyset `to` does not hold yet: offered again
-                    crate::sync::Opened::NotOpen => {}
-                    _ => {
-                        self.memo.fired.insert((from, id, to));
-                        // what it carries is taken, as sync's does
-                        if let Some(p) = self.peers.get_mut(to) {
-                            p.wake()?;
-                        }
-                    }
-                }
-            }
         }
         Ok(())
     }
 
-    /// Holds every fire back (`on`) or lets them pass again: a test of what a node does with a
-    /// grant's commit before its fire reaches it holds them, delivers, then lets them pass
-    /// (fires and commits travel apart).
-    pub fn hold_fires(&mut self, on: bool) {
-        self.memo.fires_held = on;
+    /// Holds every tell back (`on`) or lets them pass again: a test of what a node does with a
+    /// grant's commit before it is told of the grant.
+    pub fn hold_tells(&mut self, on: bool) {
+        self.memo.tells_held = on;
     }
 
-    /// Holds back the fires peer `from` owes (`on`) or lets them pass again: a test in which some
-    /// peers stay unaware of a write of `from`'s keeps its fire from them as it keeps the commit.
-    #[cfg(test)]
-    pub(crate) fn hold_fires_of(&mut self, from: usize, on: bool) {
-        match on {
-            true => drop(self.memo.fires_held_of.insert(from)),
-            false => drop(self.memo.fires_held_of.remove(&from)),
-        }
-    }
-
-    /// Peer `i`, an admin of thing `t`, writes `t`'s setting enabling stranded notices (its
-    /// non-writers' calls reach its writers), its keysets carrying KEM keys.
-    #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
-    pub fn takes_signals(&mut self, i: usize, t: Tid) {
-        let mut setting = osis_schema::core_types::RetentionSetting::default();
-        setting.take_signal(crate::flows::inbox::STRANDED_FIRE);
-        let mut m = Mutation::new();
-        m.set(t, &osis_schema::core_types::RETENTION, &setting).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
-        self.peers[i].commit(m).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
-        // keysets written before the setting carry no KEM key it gives (spec/crypto.md §3): KEM
-        // key due rotates them, here at once rather than at a pass's end
-        if self.peers[i].engine.core.is_independent(&t) {
-            self.peers[i].engine.kem_key_due(&t).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
-        }
-    }
-
-    /// `pass_fires` from peer `from` to `p`, a peer outside the net: `p` told of what `from`
-    /// granted it (following `from`'s locators), then every fire each call on a thing `p` holds a
-    /// read secret of. A fire `p` refuses
-    /// though the thing's setting, as `p` holds it, enables its signal fails the test.
-    #[allow(clippy::indexing_slicing, clippy::panic)] // test harness: an index below the peer count; a refused fire fails the test
-    pub fn pass_fires_to(&mut self, from: usize, p: &mut Peer) -> Result<()> {
-        // told of what `from` granted it: `from`'s locators, followed
+    /// Tells `p`, a peer outside the net, of what `from` granted it: `from`'s locators, followed.
+    pub fn tell_apart(&mut self, from: usize, p: &mut Peer) -> Result<()> {
         let holders: Vec<Tid> = std::iter::once(p.engine.tid()).chain(p.engine.settings_thing()?).collect();
-        let e = &self.peers[from].engine;
+        let e = &mut self.peers.get_mut(from).ok_or(crate::error::Error::Misuse("no such peer"))?.engine;
         let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.is_independent(t)).collect();
         for t in due {
-            if let Some(link) = self.peers[from].engine.locator(&t, Vec::new())?
+            if let Some(link) = e.locator(&t, Vec::new())?
                 && p.engine.core.followed_links.get(&link.followed()).is_none()
             {
                 p.engine.follow_locator(&link)?;
             }
         }
-        for id in self.peers[from].engine.fires_owed() {
-            let Some(o) = self.peers[from].engine.core.ix.fires.get(&id).cloned() else { continue };
-            if !p.engine.epochs(&o.thing).is_some_and(|e| e.read.holds_any()) {
-                continue;
-            }
-            let Some(out) = self.peers[from].engine.sealed_fire(&id)? else { continue };
-            let opened = p.engine.offer_fire(&out)?;
-            let enabled = crate::apply::validity::enabled(&p.engine.core, &o.thing).contains(&o.ak);
-            assert!(!matches!(opened, crate::sync::Opened::Bad) || !enabled, "the peer refused peer {from}'s {:?} fire on {:?}, which its setting enables", o.ak, o.thing);
-        }
         Ok(())
     }
 
-    /// Delivers one package to peer `to`, after the fires it is owed (`pass_fires`).
+    /// Delivers one package to peer `to`, after it is told of its grants (`tell_unless_held`).
     pub fn deliver(&mut self, to: usize, pk: &Package) -> Result<Ingested> {
-        self.pass_fires(to)?;
+        self.tell_unless_held(to)?;
         match self.peers.get_mut(to) {
             Some(p) => p.receive(&pk.bytes, pk.blobs.clone()),
             None => Ok(Ingested::Duplicate(pk.id)),
@@ -1309,7 +1175,7 @@ impl LocalPeer {
     /// the sync store opens a parked entry again, spec/sync-judgement.md §1 Sealed sections); the
     /// IDs of those none of whose bodies opened.
     pub fn deliver_sealed(&mut self, to: usize, pks: &[SealedPackage]) -> Result<Vec<CommitId>> {
-        self.pass_fires(to)?;
+        self.tell_unless_held(to)?;
         let Some(p) = self.peers.get_mut(to) else { return Ok(pks.iter().map(|x| x.id).collect()) };
         loop {
             let mut moved = false;
@@ -1349,7 +1215,7 @@ impl LocalPeer {
     /// bringing a thing in: its sync IDs join in the pass). A package `to` dropped at an earlier
     /// pass end goes only once which of its things `to` needs moved since.
     fn sync_changed(&mut self, from: usize, to: usize) -> Result<bool> {
-        self.pass_fires(to)?;
+        self.tell_unless_held(to)?;
         osis_base::testenv::checkpoint();
         let mut changed = false;
         let mut seen = BTreeSet::new();

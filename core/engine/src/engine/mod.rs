@@ -595,10 +595,6 @@ indexes! {
     /// Things whose record chain became known: the keys every commit on them lists are judged
     /// at the next re-judge (`validity::rejudge_once`), with the walk whole.
     pub keys_due: JSet<Tid>,
-    /// Commits holding a valid stranded notice (`inbox::carries`), applied or
-    /// turned valid here, whose carried commit or report is not yet taken
-    /// (`Engine::take_carried`). Empty between follows.
-    pub fires_due: JSet<CommitId>,
     /// Freed links judged freed, by (blob, thing) (`retention::freed`): what sync deletes.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
@@ -691,7 +687,7 @@ indexes! {
     /// `leave_from`'s timers by due wall ms (derived).
     pub leave_due: JSetMap<u64, (Tid, Ak)>,
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
-    /// valid or not (spec/commits.md §5 The setting; `validity::Judge::settings` takes the valid).
+    /// valid or not (spec/commits.md §5 The setting; `validity::setting_now` reads the current one).
     pub retention: JMap<Tid, Vec<(Point, Arc<osis_schema::core_types::RetentionSetting>)>>,
     /// Parts writing beyond what their commit alone allows them, judged from the part and its
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
@@ -760,12 +756,6 @@ indexes! {
     /// The independent things the local part carries, as this node logged them there
     /// (`sync::local_log`, rows `ll/`): an event, not derived from the commits held.
     pub local_log: JSet<Tid>,
-    /// Sealed fires this node owes until a peer takes one (`flows::inbox`, spec/sync-deposits.md §1),
-    /// by fire ID: durable (`flows::inbox::FIRES`).
-    pub fires: JMap<crate::flows::inbox::FireId, Arc<crate::flows::inbox::OwedFire>>,
-    /// The fires of `fires` by the thing each fires on (its inbox): what goes as that thing is
-    /// forgotten whole (`flows::inbox::drop_fires_on`). Loaded with `fires`.
-    pub fires_on: JSetMap<Tid, crate::flows::inbox::FireId>,
 }
 
 /// The steps run inside a transaction, each applied fully or not at all (`Tx::step`).
@@ -1158,9 +1148,6 @@ pub struct Core {
     /// Things judged at the end of the transaction for whether a held thing still needs them
     /// (`retention::needed`): a release, `pass_due` at a pass end.
     pub needs_due: BTreeSet<Tid>,
-    /// A sealed fire is being opened or taken for what it carries (`Engine::bringing`): what
-    /// arrives is the fire's, brought by no pass (`note_pass_due`).
-    pub fire_brings: bool,
     /// Things judged once the pass in flight ends (`Engine::settle_needs`, `retention::needed`):
     /// one arrived (a record learned or awaited). `None` after an open: every held record and
     /// awaited record is judged then.
@@ -1952,7 +1939,6 @@ impl Core {
             setting_waits_judging: _,
             gone_dirty: _,
             needs_due: _,
-            fire_brings: _,
             pass_due: _,
             lost_due: _,
             brought: _,
@@ -2269,7 +2255,6 @@ impl Core {
             list_bound: osis_commit::MAX_LIST_BYTES,
             gone_dirty: BTreeSet::new(),
             needs_due: BTreeSet::new(),
-            fire_brings: false,
             // what arrived before the open but was not judged yet: all judged at the first settle
             pass_due: None,
             lost_due: BTreeSet::new(),
@@ -2436,7 +2421,7 @@ impl Core {
         self.index_missing(&id, &had, &now);
         self.index_own(&id, &m, true);
         // a setting gone (purged) is no setting (`validity::settings`)
-        let gone_settings: Vec<(Tid, BTreeSet<Ak>)> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| (a.tid, crate::apply::validity::enabled(self, &a.tid))).collect();
+        let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         // a part held or missing invalid (a late part joining, a leftover kept, one reopened)
@@ -2455,21 +2440,15 @@ impl Core {
         self.ix.held.touch_commit(id);
         self.ix.commits.insert(id, m);
         self.addenda_moved(&id, &addenda);
-        for (t, before) in gone_settings {
-            crate::apply::validity::setting_moved(self, &t, Some(before));
+        for t in gone_settings {
+            crate::apply::validity::setting_moved(self, &t);
         }
         self.update_timelines();
     }
 
-    /// `t` arrived: judged at the next `Engine::settle_needs`. What a sealed fire brings
-    /// (`fire_brings`) no pass brought: it came whole with the fire, its evidence with it, and
-    /// is judged as a lost need is, at once with no pass in flight (`Engine::settle_lost`); a
-    /// deposit is taken outside any pass, and none is wanted for it.
+    /// `t` arrived: judged at the next `Engine::settle_needs`. A deposit is taken outside any
+    /// pass, and none is wanted for it.
     pub(crate) fn note_pass_due(&mut self, t: Tid) {
-        if self.fire_brings {
-            self.lost_due.insert(t);
-            return;
-        }
         if let Some(a) = &mut self.pass_due {
             a.insert(t);
         }
@@ -2642,23 +2621,17 @@ impl Core {
                     self.drop_due.insert(*id);
                 }
             }
-            // a flip of a setting may move its thing's current setting (`validity::setting_moved`);
-            // one not noted yet (a commit being applied) moves it when noted
+            // a flip of a setting may move its thing's current setting (`validity::setting_moved`)
             if a.ak.as_str() == osis_commit::retention::RETENTION {
-                settings.push((a.tid, self.ix.retention.get(&a.tid).is_some_and(|l| l.iter().any(|x| x.0.commit == *id))));
+                settings.push(a.tid);
             }
             // a flip may make a held purge-on-replace body replaced or covered
             if !self.none_due.contains(&k) && crate::retention::history::of(self, &a.tid, &a.ak).purges() {
                 self.none_due.insert(k);
             }
         }
-        for (t, noted) in settings {
-            if noted {
-                crate::apply::validity::setting_moved(self, &t, None);
-            } else {
-                self.settings_due.insert(t);
-                self.kept_things_due.insert(t);
-            }
+        for t in settings {
+            crate::apply::validity::setting_moved(self, &t);
         }
         if self.addenda_moved(id, &addenda) {
             self.update_timelines();
@@ -2878,8 +2851,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::settings_changed(tx));
     }
     tx.core.settings_due.clear();
-    // a setting that left here moves which external fires are valid
-    // (`validity::setting_moved`): judged, and what turned invalid goes, in this
+    // what the steps above marked stale is judged, and what turned invalid goes, in this
     // transaction
     if tx.core.stale() {
         r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));

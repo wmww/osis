@@ -768,15 +768,15 @@ fn releasing_held_history_returns_storage_to_a_fresh_nodes_spec_data_model_8() {
     assert_eq!(a.0.get("cv/"), b.0.get("cv/"), "cv/ flat");
 }
 
-/// Each node's roots snapshotted (`snapshot_roots`), then the inbox lifetime, the role keep and the
-/// tombstone lifetime and two days: what each node holds.
+/// Each node's roots snapshotted (`snapshot_roots`), then the role keep and the tombstone lifetime
+/// and two days: what each node holds.
 fn settled(w: &mut World) -> Vec<Held> {
-    use osis_base::format::{STRANDED_LIFETIME_MS, ROLE_KEEP_MS};
+    use osis_base::format::ROLE_KEEP_MS;
     for i in 0..w.len() {
         snapshot_roots(w, i);
     }
     w.run();
-    w.advance(STRANDED_LIFETIME_MS.max(ROLE_KEEP_MS) + TOMBSTONE_LIFETIME_MS + 2 * DAY_MS);
+    w.advance(ROLE_KEEP_MS + TOMBSTONE_LIFETIME_MS + 2 * DAY_MS);
     w.run();
     (0..w.len()).map(|i| held(w, i)).collect()
 }
@@ -1023,10 +1023,9 @@ fn declined_grants_count_alike_beside_neighbours() {
 
 // Its decline arm (spec/sync-set.md §4: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
-// held from the grantee's account: what its fire carried goes with the fire, and the stranded
-// report it sent with its sync ID being read. And spec/requirements.md Scale, spec/sync-judgement.md §2: read judges no
-// more bodies per round as the rounds' sync IDs add up, each still read at the grantee
-// (stranded) while its fire is kept (`flat_work`, judgements; the rows it reads:
+// held from the grantee's account: the stranded report it sent goes with its sync ID being read.
+// And spec/requirements.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
+// as the rounds' sync IDs add up (`flat_work`, judgements; the rows it reads:
 // issues/many-sync-ids-cost.md).
 #[test]
 fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
@@ -1037,8 +1036,8 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
 // Releasing everything, its grant and redeem arm (spec/sync-set.md §3, §4, spec/permissions.md §2):
 // the first round grants by a link, redeemed and ended (`redeem_round`: the link's seed thing goes
 // with its end); each later round a thing granted to another account, held there, written, the
-// grantee removed and both sides letting it go. Each node is as a fresh world's once the inbox
-// lifetime, the role keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
+// grantee removed and both sides letting it go. Each node is as a fresh world's once the role
+// keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
 // redeem and nine grants).
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]

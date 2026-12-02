@@ -12,8 +12,7 @@
 //!   its head's sync key; `holder_keys(holder)` (the report's keys); `writer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current `keys.0` commits as held after taking:
-//!   a report again with nothing new asks nothing (a notice taken again as its reads move, a
-//!   peer repeating a message). `passes_wanted` wants a pass of the actor's sync IDs from an
+//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the actor's sync IDs from an
 //!   unmet ask on; `pass_end` re-seals each asked holder (`rotation::Reseal::Asked`: every
 //!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
 //!   met; one refused stays unmet, tried again at the actor's next pass end. An ask goes, met or
@@ -72,8 +71,6 @@ pub struct Stranding {
     /// The holder's current `keys.0` commits: a report goes again when they move
     /// (spec/sync-status.md §3 Stranded).
     pub keys: BTreeSet<CommitId>,
-    /// The actor's admins other than this node's account: where a stranded notice goes.
-    pub admins: Vec<Tid>,
 }
 
 fn ask_key(a: &Tid, m: &Tid) -> Vec<u8> {
@@ -159,9 +156,7 @@ impl Engine {
         let actor = self.core.reader_of(&t);
         let holder = self.own_holder(&actor);
         let step = o.path.steps.last().map_or([0; 32], |st| st.keys.sync.to_bytes());
-        let me = self.core.tid();
-        let admins = self.core.key_holders(&actor).into_iter().filter(|(m, r)| *r == Role::Admin && *m != me).map(|(m, _)| m).collect();
-        Ok(Some(Stranding { actor, holder, step, keys: self.current_keys(&holder)?, admins }))
+        Ok(Some(Stranding { actor, holder, step, keys: self.current_keys(&holder)? }))
     }
 
     /// The holder of `a` this node reads it through, as it judges it (spec/permissions.md §4):
@@ -206,8 +201,7 @@ impl Engine {
         Ok(Certificates { commits, records })
     }
 
-    /// A stranded report (a Stranded message, or a stranded notice taken from this node's inbox):
-    /// `holder` is stranded on `s`. Judged from what this node holds alone (spec/permissions.md
+    /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/permissions.md
     /// §4): only for a sync ID read here whose actor `holder` is a current holder of and that this
     /// node may rotate a role of at or below the holder's; then the keys are taken
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the actor's next complete
@@ -219,8 +213,7 @@ impl Engine {
     }
 
     /// `take_stranded` of a report carried by `from`: a Stranded message's report itself (the
-    /// newest on its sync ID replacing the one before, `carriers::report_taken`), or the fire of a
-    /// stranded notice.
+    /// newest on its sync ID replacing the one before, `carriers::report_taken`).
     pub(crate) fn take_stranded_from(&mut self, s: &SyncId, holder: &Tid, keys: &Certificates, from: Carrier) -> Result<bool> {
         let Some((t, _)) = self.read_sync_id(s)? else { return Ok(false) };
         let a = self.core.reader_of(&t);

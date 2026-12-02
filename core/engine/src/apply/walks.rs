@@ -641,9 +641,9 @@ pub(crate) fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, B
 /// A step or transaction from walks' log length `n` failed and `core` is rolled back: the walks
 /// of the commits it touched go, each a round has work for (`round`: pending, or an applied
 /// memory commit) due again; one the failure took away is due nowhere, as are trees asked of it
-/// (`trees_of`). Else a transaction failing every time it is tried (a sealed fire refused,
-/// `Engine::ingest_sealed_fire`) leaves a round due that finds nothing, so the next timer is now
-/// and a driver ticking at it tries the transaction again: a loop.
+/// (`trees_of`). Else a transaction failing every time it is tried leaves a round due that finds
+/// nothing, so the next timer is now and a driver ticking at it tries the transaction again: a
+/// loop.
 pub(crate) fn rolled_back(core: &mut crate::engine::Core, n: usize) {
     core.walks.forget_since(n);
     let ix = &core.ix;

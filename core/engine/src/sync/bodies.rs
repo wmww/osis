@@ -1,5 +1,5 @@
 //! What a sync ID carries of a commit, for readers (spec/sync-judgement.md §1-§2,
-//! spec/sync-deposits.md §3): each read sync ID's body of a held commit, the facts its judgement
+//! spec/sync-deposits.md §2): each read sync ID's body of a held commit, the facts its judgement
 //! reads, this node's own commits under it, entries opened and sealed (the parts each blob holds),
 //! fresh encryptions (`seal_body`, spec/crypto.md §5 Passing on), and whether a writer may promote
 //! a deposit. The must-hold / may-hold / must-not-hold rule itself is `read`'s; these are its
@@ -1146,8 +1146,7 @@ impl Engine {
     }
 
     /// Opens entry `blob` (`bytes`, its `wrap`) logged under `s` and takes what it holds
-    /// (spec/sync-ids.md §5, spec/sync-deposits.md §1): a sealed fire under an inbox of this node's;
-    /// a commit blob whose wrap opens under a held read secret of `s`'s thing, opened
+    /// (spec/sync-ids.md §5): a commit blob whose wrap opens under a held read secret of `s`'s thing, opened
     /// (`open_commit`, each section's opening kept) and ingested, the epoch its wrap opened under
     /// kept as an opening of its header (`note_unwrapped`); a chunk, tree node or page a held commit is
     /// waiting for, stored.
@@ -1176,16 +1175,8 @@ impl Engine {
         let (t, key, section) = match unwrapped {
             Some((t, key)) => (t, key, None),
             None => {
-                // a wrap no held secret opens: a sealed fire's filler, opened by the read KEM key
-                // (spec/sync-deposits.md §3 A sealed fire) of whichever thing it is sealed to
-                for t in &things {
-                    match self.open_sealed_fire(t, blob, bytes)? {
-                        Opened::NotOpen => {}
-                        o => return Ok(o),
-                    }
-                }
-                // else a claim of a holder this node reaches S's thing through (spec/sync-ids.md
-                // §3 Taking a claim)
+                // a wrap no held secret opens: a claim of a holder this node reaches S's thing
+                // through (spec/sync-ids.md §3 Taking a claim)
                 match self.take_claims(s, bytes, &[], pages)? {
                     Some((thing, key, section)) => (thing, key, Some(section)),
                     None => return Ok(Opened::NotOpen),
@@ -1329,9 +1320,9 @@ impl Engine {
         Ok(Opened::Commit(id, ingested))
     }
 
-    /// Whether a writer may promote deposited commit `c` under `s` (spec/sync-deposits.md §3): only
+    /// Whether a writer may promote deposited commit `c` under `s` (spec/sync-deposits.md §2): only
     /// once it holds `c` applied, with a body `s` must hold, and its author held write on `s`'s
-    /// actor at `c`'s `ts` (as this node judges it), or it fires an external signal valid here; then with the evidence for those parts
+    /// actor at `c`'s `ts` (as this node judges it); then with the evidence for those parts
     /// to log beside it (`NotYet` while that evidence is not complete here). `Never` when `s` carries
     /// nothing of `c` or its author lacked write then.
     pub fn promotable(&mut self, s: &SyncId, c: &CommitId) -> Result<Promote> {
@@ -1343,11 +1334,7 @@ impl Engine {
         let Some(b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(Promote::Never) };
         let Some(h) = self.header(c) else { return Ok(Promote::NotYet) };
         let actor = self.core.reader_of(&t);
-        // a fire of an external signal is promoted whatever its author's role while valid: a
-        // stranger's only while the thing's current setting enables it (`judged_valid`,
-        // spec/sync-deposits.md §3, spec/permissions.md §5.2 External fires)
-        let external = b.parts.iter().all(|ai| h.aspects.get(*ai).is_some_and(|a| a.ak.external()));
-        if !external && crate::engine::write::role_of(&self.core, &h.signer, &actor, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
+        if crate::engine::write::role_of(&self.core, &h.signer, &actor, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
             return Ok(Promote::Never);
         }
         let parts: crate::sync_ids::Parts = b.parts.iter().copied().collect();

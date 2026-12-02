@@ -534,6 +534,11 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
+    # only a thing's writers fire its signals; a stranded node sends a Stranded message
+    "external signal": r"(?i)\bexternal[ _-](signal|fire)s?\b",
+    "sealed fire": r"(?i)\bsealed[ _-]fires?\b",
+    "stranded notice": r"(?i)\bstranded[ _-]notices?\b|\bstranded@~0\b|\bSTRANDED_LIFETIME",
+    "read key in force": r"(?i)\bread[ _-]key[ _-]in[ _-]force\b",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.

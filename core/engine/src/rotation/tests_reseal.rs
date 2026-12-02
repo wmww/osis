@@ -121,46 +121,6 @@ fn reseal_without_the_removal_leaks_nothing_spec_crypto_5() {
     assert!(!leak, "M reads R's write once V holds W");
 }
 
-// spec/crypto.md §5 (Passing on: a sealed fire's delta came under the keyset it is sealed to),
-// spec/sync-deposits.md §1, §4: S holds g's public key record (R's keyset e_R, registered by R's
-// step) and no secret of g, so it fires `x:f@~0` on g sealed to e_R; V, lacking W, opens it under e_R. V encrypts the
-// fire under no epoch of its choosing (M's) until W arrives; then it does, and M opens nothing.
-#[test]
-fn sealed_fire_passes_on_only_once_its_keyset_is_established_spec_crypto_5() {
-    const S: usize = 5;
-    let (mut lp, g, w_commits, e_r, w, _) = shape_of(6, false);
-    let skip: BTreeSet<CommitId> = w_commits.iter().copied().chain([w]).collect();
-    let f = Ak::new("x:f@~0").unwrap();
-    let mut m = Mutation::new();
-    m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(f.clone(), osis_schema::History::FOREVER)).unwrap();
-    lp.peers[A].commit(m).unwrap().unwrap();
-    lp.peers[R].engine.issue_step(&g).unwrap().expect("R's step registers e_R");
-    lp.hold_at(S, g);
-    for from in [A, R] {
-        send_skipping(&mut lp, from, S, &skip);
-        send_skipping(&mut lp, from, V, &skip);
-    }
-    let s = &mut lp.peers[S].engine;
-    assert!(!s.epochs(&g).is_some_and(|e| e.read.holds_any()), "S reads nothing of g");
-    s.fire_open(&g, f.as_str(), Value::Int(5)).unwrap();
-    let id = *s.fires_owed().first().expect("a sealed fire owed");
-    assert_eq!(s.fire_epoch(&id).unwrap(), Some(e_r), "sealed to e_R");
-    let out = s.sealed_fire(&id).unwrap().unwrap();
-    let v = &mut lp.peers[V].engine;
-    let fire = match v.open_entry(&out.sync_id, &osis_blob::blob_id(&out.blob), &[0; 57], &out.blob, &[], u64::MAX).unwrap() {
-        crate::sync::Opened::Commit(c, _) => c,
-        o => panic!("V takes the fire: {o:?}"),
-    };
-    assert!(!v.epochs(&g).unwrap().read.is_established(&e_r));
-    let pks = lp.sealed(V, &[fire]).unwrap();
-    assert!(lp.deliver_sealed(M, &pks).unwrap().contains(&fire) || pks.is_empty(), "M opens V's encryption of S's fire");
-    assert!(pks.is_empty(), "V encrypts the fire with e_R not established");
-    w_arrives(&mut lp, g, &w_commits, &e_r);
-    let pks = lp.sealed(V, &[fire]).unwrap();
-    assert!(!pks.is_empty(), "V encrypts the fire once e_R is established");
-    assert_eq!(lp.deliver_sealed(M, &pks).unwrap(), vec![fire], "M opens nothing of it");
-}
-
 // spec/crypto.md §5 (Passing on), spec/sync-compaction.md §1: V's snapshot of the aspect holding
 // R's write is V's own commit, under V's epoch: it waits while e_R is not established at V.
 #[test]
@@ -574,7 +534,7 @@ fn cross_thing_copy_content_never_resealed_spec_crypto_5() {
     lp.peers[R].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
     // V takes R's grant on h by its fire
-    lp.pass_fires(V).unwrap();
+    lp.tell_unless_held(V).unwrap();
     let sh = lp.peers[V].engine.sync_id_of(&h).unwrap().expect("V syncs h");
     let copied = r_copy(&mut lp, h, sh, w, 26);
     v_takes(&mut lp, &sh, w, &copied);

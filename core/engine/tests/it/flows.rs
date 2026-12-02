@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Role flows over `LocalPeer`: commits and sealed fires are
-//! delivered by hand between engines (no sync IDs or peers).
+//! Role flows over `LocalPeer`: commits are delivered by hand between engines (no sync IDs or
+//! peers).
 
 use crate::common;
 use common::*;
@@ -182,7 +182,7 @@ pub(crate) fn forensic_peer(seed: u64, faults: &osis_store::Faults) -> osis_engi
     let c: std::sync::Arc<dyn osis_base::Clock> = clock.clone();
     let mut engine = osis_engine::Engine::create(Box::new(backend.clone()), Box::new(root.clone()), osis_engine::local_peer::blob_area(&blob_disk, seed).unwrap(), forensic_cfg(), c, Box::new(osis_crypto::SeededRng::from_u64(seed))).unwrap();
     let events = engine.subscribe();
-    osis_engine::local_peer::Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: Default::default(), given: Default::default(), offers: Default::default(), entries: Default::default() }
+    osis_engine::local_peer::Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: Default::default(), given: Default::default(), entries: Default::default() }
 }
 
 fn forensic_cfg() -> osis_engine::Config {
@@ -514,7 +514,7 @@ fn dropped_pending_grant_drops_reading_secrets_spec_crypto_4() {
     let g = thing_of(&mut lp, 0, pa);
     let done = lp.peers[0].engine.grant(&g, &pb, &grant_of(Role::Read)).unwrap();
     // the grant's fire never reaches bob: he holds the planted copy alone
-    lp.hold_fires(true);
+    lp.hold_tells(true);
     let grant = *done.commits.last().unwrap();
     let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
     let mut blob = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
@@ -2051,7 +2051,7 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
     let (mut lp, ps) = people(3);
     let d = thing_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 1, ps[1]);
-    lp.takes_signals(1, t);
+    lp.sealable(1, t);
     lp.peers[1].engine.make_independent(&t).unwrap();
     spread(&mut lp);
     for p in [ps[1], ps[2], t] {
@@ -2079,7 +2079,7 @@ fn rekey_reseals_holder_spec_perm_3() {
     let (mut lp, ps) = people(4);
     let t = thing_of(&mut lp, 3, ps[3]);
     lp.peers[3].engine.make_independent(&t).unwrap();
-    lp.takes_signals(3, t);
+    lp.sealable(3, t);
     spread(&mut lp);
     let (d, e0, _) = locked_out(&mut lp, &ps[..3], 0);
     lp.peers[0].engine.grant(&d, &t, &grant_of(Role::Read)).unwrap();

@@ -421,23 +421,8 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
     Joined { live, applied, waiting, thrown, revisit, view, tl, void, miskeyed: keyed }
 }
 
-/// Whether a fire of external signal `a` in `c` by a party holding no write is valid under
-/// `h.external_fires`, `held` the thing's held valid settings by key (`Outcome::settings`).
-fn enabled(h: &Held, held: &[(Key, Setting)], c: &Commit, a: Aspect) -> bool {
-    let names = |s: &Setting| s.rules.iter().any(|r| r.0 == a.name);
-    match h.external_fires {
-        ExternalFires::Any => true,
-        ExternalFires::Enabled => held.last().is_some_and(|(_, s)| names(s)),
-        ExternalFires::AtKey => held.iter().rev().find(|(k, _)| *k < c.key()).is_some_and(|(_, s)| names(s)),
-        ExternalFires::Arrival => {
-            let at = |k: &Key| h.commits.iter().position(|x| x.id == k.2);
-            held.iter().max_by_key(|(k, _)| at(k)).is_some_and(|(_, s)| names(s))
-        }
-    }
-}
-
-/// spec/sync-deposits.md §3 Promotion: a writer promotes a part only valid as it judges it (its
-/// author held write, or it is a fire valid as an external fire): never an invalid one.
+/// spec/sync-deposits.md §2 Promotion: a writer promotes a part only valid as it judges it (its
+/// author held write): never an invalid one.
 pub fn promotes(o: &Outcome, c: &Commit, i: usize) -> bool {
     o.applied.contains(&c.id) && o.valid.get(&(c.id, i)) == Some(&true)
 }
@@ -597,9 +582,8 @@ fn grant_writes(view: &[Commit], world: &World) -> BTreeMap<Hop, Vec<Placed>> {
 }
 
 /// spec/commits.md §4 Unjudgeable: a grant of the stated path of part `i` of `c` is neither a
-/// record grant nor set by a held grant write ordered before the part. A fire of an external
-/// signal reads none; a path that states no grants (a thing named twice, a bad mark) is judged as
-/// it is.
+/// record grant nor set by a held grant write ordered before the part. A path that states no
+/// grants (a thing named twice, a bad mark) is judged as it is.
 fn unreached(grants: &BTreeMap<Hop, Vec<Placed>>, c: &Commit, i: usize, world: &World) -> bool {
     let p = &c.parts[i];
     let holder = match &p.body {
@@ -609,7 +593,7 @@ fn unreached(grants: &BTreeMap<Hop, Vec<Placed>>, c: &Commit, i: usize, world: &
     let empty = Path::default();
     let hops = world.hops(c.signer, c.paths.get(&p.thing).unwrap_or(&empty), p.thing, holder);
     let at = At::of(c, i, world);
-    !p.aspect.external && hops.is_some_and(|hs| hs.iter().any(|&(e, record)| !record && !grants.get(&e).is_some_and(|ws| ws.iter().any(|w| at.after(w)))))
+    hops.is_some_and(|hs| hs.iter().any(|&(e, record)| !record && !grants.get(&e).is_some_and(|ws| ws.iter().any(|w| at.after(w)))))
 }
 
 /// The commit as joined: its waiting and thrown parts count as not received.
@@ -728,8 +712,7 @@ pub fn judged_with(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
 
 /// Validity of part `i` of applied commit `c` by its authority, before any overlap: a record
 /// needs none (spec/permissions.md §1); a grant write, whether it applied; any other part (a role
-/// commit's `sync.0` among them), whether its delta is valid; no validity depends on a setting
-/// but an external fire's (`judge`).
+/// commit's `sync.0` among them), whether its delta is valid; no validity depends on a setting.
 fn part_valid(tl: &Timeline, c: &Commit, i: usize) -> bool {
     match &c.parts[i].body {
         _ if c.parts[i].aspect == Aspect::CREATED => true,
@@ -825,21 +808,6 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     }
     for v in o.settings.values_mut() {
         v.sort();
-    }
-    // An external fire its author's authority does not make valid (a party holding no write on
-    // the thing) is valid as the rule says (spec/permissions.md §5.2 External fires); settings
-    // never read fires, so judging them first is exact. It is so judged whatever its stated path
-    // gives (its key hop is its signer's record's key: `judgeable`).
-    for c in live.iter().filter(|c| is_applied(c) && c.kind == CommitKind::Content) {
-        for (i, p) in c.parts.iter().enumerate().filter(|(_, p)| p.aspect.external) {
-            if o.otherwise[&(c.id, i)] {
-                continue;
-            }
-            let held = o.settings.get(&p.thing).map_or(&[][..], |v| &v[..]);
-            let v = enabled(h, held, c, p.aspect);
-            o.otherwise.insert((c.id, i), v);
-            o.valid.insert((c.id, i), v && !void.contains(&c.id));
-        }
     }
     // S3's rule, the last layer: overlap among deltas valid by every other rule; nothing above
     // read it (`Overlap::Valid`)

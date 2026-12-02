@@ -71,7 +71,7 @@ let done: Option<Commit> = w.commit()?;                      // one commit, or I
 - It commits on `commit()`, after `idle_commit` of inactivity and on drop; a keystroke never waits for a save. A session never recreates a thing deleted since it knew it. This owns the "one commit per editing pause, never per keystroke" rule (spec/requirements.md, Generality).
 
 ## Signals
-- A signal (`~`) has no current value; it is fired (`w.at(t, s).fire(&v)`), listed by `fired` and heard by `on_fire` at its key alone: no scope lists it and `on_change` hears none. Firing needs write, except an external signal (`@`) the thing's retention setting has an entry for: that entry is both the switch and what keeps the fires, so there is no separate enable call (spec/commits.md §5 The setting). An unenabled fire by a non-writer fails `NotEnabled`.
+- A signal (`~`) has no current value; it is fired (`w.at(t, s).fire(&v)`), listed by `fired` and heard by `on_fire` at its key alone: no scope lists it and `on_change` hears none. Firing needs write.
 - An ephemeral signal (`+~`) is a best-effort relay-only commit held by no one (notes/ephemeral.md). A durable fire is its own commit, never merged, listed until its keep bound, expiry or purge; undo writes nothing for it.
 - **Edits**: `w.at(t, s).replace(original, &v)` fires a replacement; every read shows the fire under its own id reading its newest honored replacement, and `versions(id)` lists them (notes/signal-edits-design.md).
 - Event-style signals should carry a sender sequence in their value: a node on several relays may see one twice.

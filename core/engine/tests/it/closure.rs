@@ -607,13 +607,13 @@ fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
         if late {
             crate::flows::send_carried(&mut lp, 1, 0, &[x]);
         }
-        // the grant ends and its last fire leaves the inbox: nothing of T's grant is held
+        // the grant ends and its role commits pass their keep: nothing of T's grant is held
         let removal = lp.peers[1].engine.lower(&t, &osis_engine::flows::Lowering { holder: p0, new: None, retain: Some(false) }).unwrap().commits;
         crate::flows::send_carried(&mut lp, 1, 0, &removal);
-        lp.advance(osis_base::format::STRANDED_LIFETIME_MS + 3_600_000);
+        lp.advance(osis_base::format::ROLE_KEEP_MS + 3_600_000);
         lp.peers[0].tick().unwrap();
         let e0 = &mut lp.peers[0].engine;
-        // T's stub, which the grant's signal held, went with the fire: released now
+        // T's stub, which the grant held, goes: released now
         e0.released(&[t].into()).unwrap();
         e0.settle_needs().unwrap();
         // of Q's commits (peer 0's own hold and unhold differ by their stamps)
@@ -1692,9 +1692,9 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4(
 }
 
 // spec/sync-set.md §2 (The local part's log; First entry): a signal then a reference. Peer 0
-// makes T and grants peer 1's node thing read, signalling it; peer 1 holds T's stub by the signal's
-// fire, then its node root strongs T: the local part carries T, logged there while the signal
-// gave T's role entries. The signal then goes (its fire past the inbox's lifetime): T stays held,
+// makes T and grants peer 1's node thing read; peer 1 holds T's stub by the grant, then its node
+// root strongs T: the local part carries T, logged there while the grant gave T's role entries.
+// Time passes (past the role keep): T stays held,
 // the log carrying it, and stays so across a restart (held-model
 // `entry_a_signal_then_a_reference_outlives_the_signal`). Fails with the log kept nowhere: T
 // leaves with the signal.
@@ -1715,7 +1715,7 @@ fn a_signal_then_a_reference_outlives_the_signal_spec_sync_set_2() {
     lp.hold_at(1, t);
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.closure_holds(&t), "the signal and the reference: T");
-    lp.advance(osis_base::format::STRANDED_LIFETIME_MS + 3_600_000);
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 3_600_000);
     lp.peers[1].tick().unwrap();
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.closure_holds(&t), "the signal gone: T held, logged");

@@ -32,7 +32,6 @@ pub(crate) mod stranded;
 pub(crate) mod units;
 pub(crate) mod local_log;
 pub use stranded::Stranding;
-pub use crate::flows::inbox::{FireId, SealedFireOut};
 #[cfg(test)]
 mod tests_facts;
 
@@ -101,7 +100,7 @@ pub struct BlobOf {
     pub salt: [u8; 16],
     pub ais: PartSet,
     /// What makes the blob again from the commit as held (`Engine::regenerate`): `None` for a blob
-    /// that is no commit blob framed from its sections (a sealed fire).
+    /// that cannot be made again so.
     pub seal: Option<Arc<BlobSeal>>,
 }
 
@@ -250,7 +249,7 @@ pub struct BodyMeta {
 pub struct BodyFacts {
     /// In S's required set.
     pub required: bool,
-    /// A closure body (not a certificate or sealed fire).
+    /// A closure body (not a certificate).
     pub closure: bool,
     /// Dropped here, and why.
     pub dropped: Option<DropFor>,
@@ -331,7 +330,7 @@ pub struct ReadFacts {
     pub missing: bool,
 }
 
-/// Whether a writer may promote a deposited commit (spec/sync-deposits.md §3).
+/// Whether a writer may promote a deposited commit (spec/sync-deposits.md §2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Promote {
     /// Yes, with its evidence to log beside it.
@@ -483,7 +482,7 @@ impl std::fmt::Debug for ReadCredentials {
     }
 }
 
-/// The keys this node signs entries of a sync ID with (spec/sync-deposits.md §1-§4).
+/// The keys this node signs entries of a sync ID with (spec/sync-deposits.md).
 #[derive(Clone, Default)]
 pub struct Signers {
     /// Its head's write key, established here: stamps.
@@ -526,9 +525,8 @@ impl Engine {
     /// so a burst of n transactions between two sync steps would cost n walks, not one
     /// (notes/engine.md).
     pub fn follow(&mut self) -> Result<bool> {
-        let moved = self.take_carried()?;
         self.follow_rows()?;
-        let moved = self.follow_read_things()? | moved;
+        let moved = self.follow_read_things()?;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.step_write_keys, |e, (s, step)| e.step_write_key_now(s, step))? | moved;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.pass_wanted, |e, s| e.pass_wanted_fresh(s))? | moved;
         self.follow_own()?;

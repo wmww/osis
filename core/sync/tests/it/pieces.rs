@@ -241,7 +241,7 @@ fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_
     let framed = osis_blob::blob_id(&bytes);
     let ws = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().expect("a wrap secret");
     let wrap = osis_crypto::wrap(&ws, &framed, &key, body.order).unwrap();
-    let stamp = osis_blob::sign_stamp(&e.signers(&s, None).unwrap().stamp.expect("a writer"), &s, &framed, &wrap, false);
+    let stamp = osis_blob::sign_stamp(&e.signers(&s).unwrap().stamp.expect("a writer"), &s, &framed, &wrap, false);
     let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), deposited: false, own: false, role: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
     w.store(0).clone().log(&s, entry, Some(bytes), None).unwrap();

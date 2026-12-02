@@ -12,7 +12,7 @@ use osis_keys::ROLES;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// A thing of peer `i`'s made independent, holding no role anywhere, no signal enabled: nobody
+/// A thing of peer `i`'s made independent, holding no role anywhere: nobody
 /// seals to it. Held at `at`.
 fn plain(lp: &mut LocalPeer, i: usize, at: &[usize]) -> Tid {
     let me = lp.peers[i].engine.tid();
@@ -47,15 +47,13 @@ fn read_epoch(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Epoch {
     keys(lp, i, t).read.unwrap().epoch
 }
 
-// An independent thing nobody seals to (made independent, holding nothing, no signal) publishes
-// no KEM key in any keyset and no read key in its step keys; a node thing (minted with a key)
-// publishes every one.
+// An independent thing nobody seals to (made independent, holding nothing) publishes no KEM key
+// in any keyset; a node thing (minted with a key) publishes every one.
 #[test]
 fn a_thing_nobody_seals_to_publishes_no_kem_key_spec_crypto_3() {
     let mut lp = synced(1);
     let h = plain(&mut lp, 0, &[0]);
     assert_eq!(kem_roles(&mut lp, 0, h), BTreeSet::new());
-    assert!(keys(&mut lp, 0, h).step.unwrap().read.unwrap().kem_key.is_none(), "no read KEM key in its step keys");
     let me = lp.peers[0].engine.tid();
     assert_eq!(kem_roles(&mut lp, 0, me), ROLES.into_iter().collect());
 }

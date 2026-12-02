@@ -198,16 +198,14 @@ fn no_verdict_reads_itself_without_rule_inputs_spec_commits_4() {
     assert!(circular > 0, "control: a void commit carrying a rule's input");
 }
 
-/// The smallest worlds where the verdict reads itself: a setting in a session-form commit (its
-/// fire and a later fire of its removed author) and an addendum in one (vouching, through a
-/// witness, for the commit sharing its counters). No void set is consistent.
+/// The smallest world where the verdict reads itself: an addendum in a session-form commit
+/// (vouching, through a witness, for the commit sharing its counters). No void set is consistent.
 #[test]
 fn no_verdict_where_a_void_commit_carries_a_rule_input_spec_commits_4() {
-    for w in [liar_setting(), liar_addenda()] {
-        let h = w.held(w.all(), ADMIN);
-        assert!(consistent(&h).is_empty(), "{}", w.name);
-        assert!(!rule_inputs(&h).is_empty());
-    }
+    let w = liar_addenda();
+    let h = w.held(w.all(), ADMIN);
+    assert!(consistent(&h).is_empty(), "{}", w.name);
+    assert!(!rule_inputs(&h).is_empty());
 }
 
 /// The second failure: X's listed write H1 and its junk J after removal claim one dot of a

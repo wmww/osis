@@ -1518,13 +1518,13 @@ fn a_peers_entry_stands_as_the_log_spec_sync_judgement_3() {
     }
 }
 
-// spec/sync-deposits.md §3 (promotion: a writer stamps a deposit in its own store, one stamped copy
+// spec/sync-deposits.md §2 (promotion: a writer stamps a deposit in its own store, one stamped copy
 // per delta), spec/sync-judgement.md §3 (Own store): a peer's deposit of a must-hold body is
 // stamped in place only as `promotion` says: promoted beside an entry that stands (it adds a
 // delta), not promoted yet holding the body back from a log of its own, never promoted leaving
 // the body to be logged as any.
 #[test]
-fn a_deposit_is_stamped_only_as_promoted_spec_sync_deposits_3() {
+fn a_deposit_is_stamped_only_as_promoted_spec_sync_deposits_2() {
     let deposit = |b: u8| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
     let standing = Entry { stamp: Some(stamp_at(0)), deposited: false, ..deposit(65) };
     for (promotion, beside, restamps, logs) in [(Promotion::Yes, true, 1, 0), (Promotion::Yes, false, 1, 0), (Promotion::Wait, false, 0, 0), (Promotion::No, false, 0, 1), (Promotion::No, true, 0, 0)] {

@@ -153,20 +153,10 @@ type keyset = struct {
     claim 8: option<epoch>,
 };
 
-/// A read epoch with its read-role KEM key, derived from its secret by whoever wrote it; none
-/// beside a read keyset carrying none (spec/crypto.md §3, Published KEM keys).
-type read_key = struct {
-    epoch 0: epoch,
-    kem_key 1: option<kem_key>,
-};
-
-/// The delete and write keys of a step of an actor's sync ID (spec/sync-ids.md §2), and the read
-/// key its issuer vouches for (none: it vouches for none): what a party outside the actor seals to
-/// (spec/crypto.md §3, Read key).
+/// The delete and write keys of a step of an actor's sync ID (spec/sync-ids.md §2).
 type step_keys = struct {
     delete 0: signing_key,
     write 1: signing_key,
-    read 2: option<read_key>,
 };
 
 /// An actor's public keys (spec/crypto.md §3).
@@ -183,8 +173,8 @@ aspect keys.0: struct {
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
     /// The keys of the step its `sync.0` records in the same write: what a writer holding no
-    /// `sync.0` of the actor lists, a fire from outside among them (spec/crypto.md §7 Header
-    /// list). Written by an admin, with the step.
+    /// `sync.0` of the actor lists (spec/crypto.md §7 Header list). Written by an admin, with the
+    /// step.
     step 10: option<step_keys>,
 };
 

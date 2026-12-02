@@ -13,77 +13,49 @@ use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::{Epoch, RoleKey, Secret32};
 use osis_keys::{ActorEpochs, registration_epochs};
 use osis_blob::{Step, StepKeys, sync_steps, step_record};
-use osis_schema::core_types::{self as ct, KemKey};
+use osis_schema::core_types as ct;
 use osis_schema::{RawKey, Codec};
 
 /// The deposit seed `t`'s sync IDs derive from (spec/sync-ids.md §2): its secret actor's
 /// `keys.0` state held here. The one derivation (`Engine::deposit_seed`, `step_due`). A valid
 /// `keys.0` part known but not held (a superseded step commit a stub or public key record carries cut to its
-/// `sync.0` part, a rotation taken header-only) holds no read back: a party outside the thing
-/// never fetches such a part, and only a deposit-only step waits for it (`step_due`,
-/// `rotation::keys_write_unapplied`; spec/permissions.md §3).
+/// `sync.0` part, a rotation taken header-only) holds no read back: only a deposit-only step waits
+/// for it (`step_due`, `rotation::keys_write_unapplied`; spec/permissions.md §3).
 pub(crate) fn deposit_seed_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Secret32>> {
     let actor = tx.core.reader_of(t);
     Ok(Core::keys_in(tx, &actor)?.and_then(|k| k.deposit_seed).map(Secret32::from_bytes))
 }
 
 
-/// A step issued (`issue`): with the read key its issuer publishes beside it (spec/crypto.md §3).
-pub(crate) struct Issued {
-    pub(crate) step: Step,
-    pub(crate) read: Option<ct::ReadKey>,
-}
-
 /// Issues a step of `t` at the newest established epochs: a child of `parent`, signed by the
 /// parent's delete key from the admin secret given with it; with none, a root, signed by its own.
-///
-/// Invariant: the read key is the epoch of the read keyset `t`'s `keys.0` holds here, written only
-/// where this node vouches for it (`vouched`), with the KEM key derived here from its secret,
-/// never copied from the keyset: what a party outside `t` seals to is an admin's derivation for
-/// an epoch it holds current, so no writer's junk keyset can make an outside fire open nowhere,
-/// and no keyset the issuer holds only part of, or holds superseded, puts an older epoch in force
-/// (spec/crypto.md §3, Read key in force).
-///
-/// `keyset`: the read keyset `t`'s `keys.0` holds once the step's commit is applied (one the same
-/// commit writes, where it writes one); `claim`: the claim epoch of the sync epoch it registers,
-/// where that commit writes its keyset (else read from the keyset held, `Core::keyset`). Its step
-/// key is the public half of that sync epoch's claim key (spec/sync-ids.md §3).
-pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<&Step>, deposit: &Secret32, keyset: Option<&ct::Keyset>, claim: Option<Epoch>) -> Result<Issued> {
+/// `claim`: the claim epoch of the sync epoch it registers, where the step's commit writes its
+/// keyset (else read from the keyset held, `Core::keyset`). Its step key is the public half of
+/// that sync epoch's claim key (spec/sync-ids.md §3).
+pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<&Step>, deposit: &Secret32, claim: Option<Epoch>) -> Result<Step> {
     let [(se, ss), _, (_, ws), (_, adm)] = registration_epochs(epochs).ok_or(Error::Misuse("an admin registers: every role's newest secret is needed"))?;
     let claim = claim.or_else(|| tx.core.keyset(t, Role::Sync, &se).and_then(|k| k.claim)).ok_or(Error::Misuse("the sync epoch's claim epoch is not held"))?;
     let roles = epochs.read.checked_roles(&claim).ok_or(Error::Misuse("the claim epoch's roles secret is not held"))?;
     let step_key = osis_crypto::step_secret(ss, &roles).public();
     let sync_id = SyncId::from(*t);
     let keys = StepKeys::derive(ss, ws, adm, deposit, &sync_id);
-    // its KEM key only beside a read keyset carrying one (spec/crypto.md §3, Published KEM keys)
-    let kem = keyset.is_some_and(|k| k.kem_key.is_some());
-    let read = vouched(epochs, keyset).map(|(e, s)| ct::ReadKey { epoch: osis_keys::aspects::to_schema(&e), kem_key: kem.then(|| KemKey::X25519MlKem768(s.kem().public().as_bytes().to_vec())) });
-    let step = match parent {
+    Ok(match parent {
         Some(p) => Step::child(p, keys, step_key),
         None => Step::root(sync_id, keys, step_key),
-    };
-    Ok(Issued { step, read })
+    })
 }
 
 /// `sync.0` write: a step of `t` recorded; and the step's keys published in `t`'s `keys.0` in the
 /// same commit (spec/crypto.md §3, §7 Header list).
 ///
 /// Invariant: the keys `keys.0` publishes are those of a step recorded by the same commit, so at
-/// the same stamp: a writer listing them (one holding no `sync.0` of `t`, a fire from outside)
-/// lists keys a step recorded before its commit places, never a rotation's before its step; and
-/// its read key, naming the read keyset this node holds, is in force again (`read_key_in_force`).
-pub(crate) fn put_step(m: &mut Mutation, t: Tid, issued: &Issued) -> Result<()> {
-    publish_keys(m, t, issued)?;
-    let path = vec![PathSeg::Key(Value::Bytes(issued.step.id().0.to_vec()))];
-    m.op(t, &ct::SYNC, PathOp { path, op: Op::Set(step_record(&issued.step).to_value()) })?;
-    Ok(())
-}
-
-/// `keys.0` write: the step keys of `issued` (`put_step`).
-fn publish_keys(m: &mut Mutation, t: Tid, issued: &Issued) -> Result<()> {
-    let Issued { step, read, .. } = issued;
-    let published = ct::StepKeys { delete: ct::SigningKey::Ed25519(step.keys.delete.to_bytes().to_vec()), write: ct::SigningKey::Ed25519(step.keys.write.to_bytes().to_vec()), read: read.clone() };
+/// the same stamp: a writer listing them (one holding no `sync.0` of `t`) lists keys a step
+/// recorded before its commit places, never a rotation's before its step.
+pub(crate) fn put_step(m: &mut Mutation, t: Tid, step: &Step) -> Result<()> {
+    let published = ct::StepKeys { delete: ct::SigningKey::Ed25519(step.keys.delete.to_bytes().to_vec()), write: ct::SigningKey::Ed25519(step.keys.write.to_bytes().to_vec()) };
     m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEP)], op: Op::Set(Some(published).to_value()) })?;
+    let path = vec![PathSeg::Key(Value::Bytes(step.id().0.to_vec()))];
+    m.op(t, &ct::SYNC, PathOp { path, op: Op::Set(step_record(step).to_value()) })?;
     Ok(())
 }
 
@@ -102,8 +74,8 @@ pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epoch
     let head = recorded_head(tx, &t)?;
     let parent = head.as_ref();
     let claim = keysets.keysets.get(&Role::Sync).and_then(|k| k.claim.as_ref()).and_then(|e| osis_keys::aspects::from_schema(e).ok());
-    let issued = issue(tx, &t, epochs, parent, deposit, keysets.keysets.get(&Role::Read), claim)?;
-    put_step(m, t, &issued)
+    let step = issue(tx, &t, epochs, parent, deposit, claim)?;
+    put_step(m, t, &step)
 }
 
 /// The sync IDs this node holds for `t` (`sync_ids::actors::held_sync_ids`).
@@ -128,49 +100,19 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 /// Whether a step is due at an admin holding `epochs` over recorded head `head`, its actor's
 /// deposit seed `deposit` (spec/sync-ids.md §6 Steps): the head bears a key of no epoch current
 /// here (`osis_keys::head_stale`: a newer epoch, a junk key, or one of an invalidated write's
-/// step this node never held), its `keys.0` has no read key in force (`read_moved`,
-/// `read_key_in_force`), or the seed derives another deposit key than the head's; never while it
-/// lacks the newest secret of a role (it could not derive the step's keys).
-pub(crate) fn due_at(epochs: &ActorEpochs, head: &Step, deposit: &Secret32, read_moved: bool) -> bool {
+/// step this node never held), or the seed derives another deposit key than the head's; never
+/// while it lacks the newest secret of a role (it could not derive the step's keys).
+pub(crate) fn due_at(epochs: &ActorEpochs, head: &Step, deposit: &Secret32) -> bool {
     if registration_epochs(epochs).is_none() {
         return false;
     }
     let deposit_key = osis_crypto::deposit_key(deposit, &head.sync_id).verifying_key();
-    read_moved || stale(epochs, head) || head.keys.deposit != deposit_key
+    stale(epochs, head) || head.keys.deposit != deposit_key
 }
 
 /// `osis_keys::head_stale` of `head` at `epochs`.
 fn stale(epochs: &ActorEpochs, head: &Step) -> bool {
     osis_keys::head_stale(epochs, RoleKey::ALL.map(|r| osis_keys::registered_epoch(epochs, r, head.keys.get(r))))
-}
-
-/// `t`'s read key in force (spec/crypto.md §3): its `keys.0` step keys' read key while the read
-/// keyset there is of its epoch. `None` while another is, or no read key is held (a step is then
-/// due wherever an admin vouches for the keyset's epoch, `step_due`).
-///
-/// Invariant: what a party outside `t` seals to (`Engine::fire_keys`) is admin-written (the step
-/// keys need admin, `validity::rotation_required`), derived from a read secret its issuer holds
-/// current (`issue`), and the epoch of the keyset every writer's rotation writes: a writer's keyset
-/// written since makes the fire wait and never chooses the key. A junk KEM key in a writer's
-/// keyset would leave every outside fire opened by nobody while its sender saw it delivered; a
-/// step's key for another epoch than the keyset's would be read by a party a rotation since left
-/// out. A writer rewriting the keyset at the read key's epoch changes nothing (an epoch names its
-/// secret, spec/crypto.md §4). Every node reads it from its own `keys.0` state, a function of the
-/// valid writes it holds: no held secret decides it.
-pub(crate) fn read_key_in_force(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<ct::ReadKey>> {
-    let Some(k) = Core::keys_in(tx, t)? else { return Ok(None) };
-    let Some(current) = k.read.map(|ks| ks.epoch) else { return Ok(None) };
-    Ok(k.step.and_then(|s| s.read).filter(|r| r.epoch == current))
-}
-
-/// The epoch of read keyset `keyset` with its secret, where an issuer holding `epochs` vouches for
-/// it (spec/crypto.md §3, Read key): it holds the epoch current (established, not superseded) with
-/// its secret. None for a keyset it holds only part of, holds superseded, or never received the
-/// secret of (junk, a lockout): outside fires then wait for a rotation or a removal.
-fn vouched<'a>(epochs: &'a ActorEpochs, keyset: Option<&ct::Keyset>) -> Option<(Epoch, &'a osis_crypto::RoleSecret)> {
-    let e = osis_keys::aspects::from_schema(&keyset?.epoch).ok()?;
-    let read = epochs.role(Role::Read);
-    read.is_current(&e).then(|| read.secret(&e).map(|s| (e, s))).flatten()
 }
 
 /// `keys.0` field `step` (schema/core.osis).
@@ -196,16 +138,12 @@ pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
     let Some(head) = recorded_head(tx, g)? else { return Ok(None) };
     let Some(epochs) = tx.core.epochs(g) else { return Ok(None) };
     let Some(deposit) = deposit_seed_of(tx, g)? else { return Ok(None) };
-    // no read key in force for a read keyset this admin vouches for: outside fires wait for this
-    // step, so it is due (spec/permissions.md §3), whoever wrote the keyset
-    let keyset = Core::keys_in(tx, g)?.and_then(|k| k.read);
-    let read_moved = read_key_in_force(tx, g)?.is_none() && vouched(&epochs, keyset.as_ref()).is_some();
-    if !due_at(&epochs, &head, &deposit, read_moved) {
+    if !due_at(&epochs, &head, &deposit) {
         return Ok(None);
     }
     // a deposit-only step waits for a newer seed held but not applied (spec/permissions.md §3):
     // stepping to this one would register a key a departed party may know
-    let deposit_only = !read_moved && !stale(&epochs, &head);
+    let deposit_only = !stale(&epochs, &head);
     if deposit_only && crate::rotation::keys_write_unapplied(tx, g)? {
         return Ok(None);
     }
@@ -216,10 +154,9 @@ pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
 /// epochs.
 fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid) -> Result<Option<Step>> {
     let Some(due) = step_due(tx, &g)? else { return Ok(None) };
-    let keyset = Core::keys_in(tx, &g)?.and_then(|k| k.read);
-    let issued = issue(tx, &g, &due.epochs, Some(&due.head), &due.deposit, keyset.as_ref(), None)?;
-    put_step(m, g, &issued)?;
-    Ok(Some(issued.step))
+    let step = issue(tx, &g, &due.epochs, Some(&due.head), &due.deposit, None)?;
+    put_step(m, g, &step)?;
+    Ok(Some(step))
 }
 
 impl Engine {

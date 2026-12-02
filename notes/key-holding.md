@@ -12,7 +12,7 @@
 ## When keys are current
 - H's keys under T are current only while some node reading T holds H's newer `keys.0`: one of H's own nodes that syncs T, or a **bridge** (a reader of T that syncs another thing H holds a role on). Otherwise T's next epochs are sealed to H's old keys, and a node removed from H opens them. So **a removal reaches what the holder's remaining nodes hold or a bridge connects**; it misses things no node of H syncs: an untold grantee, a sync-only holder (its nodes keep T unread and cannot log there), a contact who released the thing shared with H while its grant stays.
 - **Grant-time staleness**: a node can hold an old keyset of A with no current source (A removed from T and re-granted later). So `Osis::grant` takes A's keys only where they are kept current: A is the public, a thing this node reads, or a current holder of a thing it reads. Otherwise it fails `UnknownKeys`; `grant_keys` grants by keys shown by hand.
-- A holder left out by a block has readers that hold no current epoch of T to log under; their stranded reports carry the keys instead (notes/keys-holders.md, Left out).
+- A holder left out by a block has readers that hold no current epoch of T to log under; their Stranded messages carry the keys instead, to a writer they meet (notes/keys-holders.md, Left out).
 - Under a fork of H, Seal picks by epoch number, so a thief can steer re-seals to its side: issues/fork-bound-grants.md.
 
 ## Grant notices

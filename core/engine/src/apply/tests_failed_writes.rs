@@ -166,11 +166,10 @@ fn a_step_with_compactions_due() {
 // spec/commits.md §4 (Apply: a transaction that fails or is refused leaves the node as it was,
 // waits included): a transaction or step that fails leaves nothing due that it brought, so the
 // next timer stays as it was. A wait kept for commit C, unknown here, its trees asked, and a
-// memory snapshot owed (`Core::fallen`), in a transaction that then fails (a sealed fire applied
-// with a part waiting for a page, or flipping a snapshot invalid, refused:
-// `Engine::ingest_sealed_fire`), and in a step that fails inside one that commits: a round due
-// for C finds nothing and the snapshot did not fall, yet either put the next timer at now, and
-// a driver ticking then tried the refused fire again, refused again: a loop.
+// memory snapshot owed (`Core::fallen`), in a transaction that then fails, and in a step that
+// fails inside one that commits: a round due for C finds nothing and the snapshot did not fall,
+// yet either put the next timer at now, and a driver ticking then tried the transaction again,
+// failing again: a loop.
 #[test]
 fn a_failed_transaction_leaves_no_wait_due_for_what_it_brought() {
     let mut lp = LocalPeer::fresh(1, T0);

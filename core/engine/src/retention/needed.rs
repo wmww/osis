@@ -81,9 +81,7 @@ impl Engine {
     /// so one also arrived since (`Core::pass_due`) waits for that pass. After an open no pass is
     /// in flight, what arrived before it came by a pass the open ended: every held record is
     /// judged as at the first pass end (`settle_needs`), else what was leaving at a crash (no
-    /// open keeps that) would wait for a pass an idle node never ends. What a sealed fire
-    /// brought came whole with it, by no pass, and is judged here (`Core::note_pass_due`).
-    /// O(what lost a need), and O(held) once after an open.
+    /// open keeps that) would wait for a pass an idle node never ends. O(what lost a need), and O(held) once after an open.
     pub fn settle_lost(&mut self) -> Result<()> {
         if self.core.pass_due.is_none() {
             return self.settle_needs();
@@ -422,7 +420,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         crate::sync_ids::unread::forget(tx, t)?;
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
         crate::sync::held::forget_actor(tx, t)?;
-        crate::flows::inbox::drop_fires_on(tx, t)?;
         if tx.core.created(t).is_some() {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);

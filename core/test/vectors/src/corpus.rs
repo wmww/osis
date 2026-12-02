@@ -71,7 +71,7 @@ pub fn seeds() -> Vec<(&'static str, Vec<Vec<u8>>)> {
         ("commit_header", [field_bytes("commit", "header"), field_bytes("commit", "blob")].concat()),
         ("delta", delta_seeds()),
         ("seq_follow", seq_follow_seeds()),
-        ("box", [field_bytes("box", "sealed"), field_bytes("box", "wrap"), field_bytes("box", "box"), field_bytes("box", "padded"), field_bytes("box", "sealed-value")].concat()),
+        ("box", [field_bytes("box", "sealed"), field_bytes("box", "wrap"), field_bytes("box", "box"), field_bytes("box", "sealed-value")].concat()),
     ]
 }
 

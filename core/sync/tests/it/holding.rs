@@ -1093,34 +1093,27 @@ fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more: {}", w.why_role(0, &t0));
 }
 
-// spec/sync-deposits.md §2 (opens a deposit it takes): Bob's node 1 reads T, which
-// keeps fires of `x:ping@~0`, and fires it, by deposit (it does not write T). Its sibling, node 2,
-// also reads T and declares it keeps T unread, so node 1 offers it the Deposit item; Alice
+// spec/sync-deposits.md §1 (opens a deposit it takes): Bob's node 1 reads T, which Alice let him
+// grant read on, and grants his profile read there, by deposit (he does not write T). Its sibling,
+// node 2, also reads T and declares it keeps T unread, so node 1 offers it the Deposit item; Alice
 // promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
-// fetches nothing: it reads the fire only because it opened the deposit it took.
+// fetches nothing: it reads the grant only because it opened the deposit it took.
 #[test]
-fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_2() {
+fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
     let mut w = siblings();
     w.lie(2, Some(crate::harness::lies::Lie::Declare(osis_proto::SourceClass::Store)));
-    let ping = Ak::new("x:ping@~0").unwrap();
     let t = make(&mut w, 0, None, "hi");
-    let x = ct::RetentionSetting::of(ping.clone(), osis_schema::History::FOREVER);
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ct::RETENTION, &x).unwrap();
-        e.commit(m).unwrap();
-    });
     let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &grant(Role::Read)).unwrap();
+    let profile = w.node(1).profile.unwrap();
+    w.told(0, t, bob, &ct::Grant { may_grant: true, ..grant(Role::Read) }).unwrap();
     w.run();
     strong(&mut w, 1, None, t, true);
     w.run();
     assert_eq!(value(&mut w, 2, &t), Some(Value::Str("hi".into())), "node 2 reads T");
-    w.write(1, |e| e.fire_open(&t, ping.as_str(), Value::Str("ping".into()))).unwrap();
+    w.write(1, |e| e.grant(&t, &profile, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1, 2] {
-        let fires: Vec<Option<Value>> = w.engine(i).body_page(&t, &ping, true, 0, 10).unwrap().into_iter().map(|b| b.value).collect();
-        assert_eq!(fires, [Some(Value::Str("ping".into()))], "node {i} reads Bob's fire");
+        assert!(w.engine(i).roster(&t).contains_key(&profile), "node {i} reads Bob's grant");
     }
 }
 

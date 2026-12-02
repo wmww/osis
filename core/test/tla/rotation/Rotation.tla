@@ -50,7 +50,7 @@ VARIABLES ep,       \* ep[e] = [n, sup, ob, hist, rem, nm]; ob = holders the
                     \* (its W carries the commit's blob key): <<holder, epoch>>
           sealedRot, \* rotations taken so: <<holder, rotation>>
           via,      \* via[x]: co-reader peers x received rotation commits from
-          stranded, \* holders whose stranded notice is under the sync ID
+          stranded, \* holders whose stranded report admins hold
           enc,      \* content written: <<epoch, departures the writer knew>>
           leakP,    \* TRUE once something was encrypted under a planted secret
           online, budget
@@ -78,7 +78,7 @@ Cur(x) == LET E == Est(x) IN {e \in E : ~\E f \in E : e \in ep[f].sup}
 HeldCur(x) == Cur(x) \cap Enc(x)
 \* crypto §5: a node logging an entry wraps under the newest current read epoch whose
 \* secret it holds; a node holding none uses the newest established secret it
-\* holds (its stranded notice only). crypto §4: established epochs only.
+\* holds (its stranded report only). crypto §4: established epochs only.
 EncEp(x) == NewestOf(IF HeldCur(x) # {} THEN HeldCur(x) ELSE Enc(x) \cap Est(x))
 \* The boxes x knows of: those of the rotation commits it applied and of the
 \* grant and re-seal commits it read (permissions §3: a re-seal goes under
@@ -137,7 +137,7 @@ PeerDone(a, y) == \A k \in kn[y] : ~Readable(a, k)
 FullPass(a) == StoreDone(a) /\ \A y \in via[a] : online[y] => PeerDone(a, y)
 
 \* permissions §3 re-seal trigger: a current holder seen without a box at a
-\* current epoch, or whose notice reports it stranded; only at epochs
+\* current epoch, or whose report says it is stranded; only at epochs
 \* established through their rotation commits (all of Est here).
 Miss(a, m) == {e \in HeldCur(a) : m \notin Holders(a, e)}
 ResealE(a, m) == IF Miss(a, m) # {} THEN Miss(a, m) ELSE HeldCur(a)
@@ -324,13 +324,11 @@ Plant(x, e) ==
   /\ UNCHANGED <<ep, made, kn, sec, dep, hld, removed, granted, storeRot, before, bx, rd, steps,
                  sealed, sealedRot, via, stranded, enc, leakP, online>>
 
-\* permissions §4: MUST fire a stranded notice when it cannot read the
+\* permissions §4: MUST send a stranded report when it cannot read the
 \* current epoch: it reached the head and after a complete pass there cannot
-\* open the epoch it registers, or it cannot open at all. By deposit
-\* (no open needed), wrapped under the newest established held secret.
-\* Rotations here never refresh the deposit seed (crypto §3 allows it: then a
-\* node that has not read the rotation's keys.0 is refused, AMBIGUITIES.md
-\* residue 2).
+\* open the epoch it registers, or it cannot open at all. Admins hold it at
+\* once (a Stranded message to a connected writer), made under the newest
+\* established held secret.
 Notice(x) ==
   /\ online[x] /\ x \in Holding /\ x \notin stranded /\ x \notin dep[x]
   /\ \/ CanOpen(x) /\ Top.ep \notin sec[x] /\ ~\E k \in storeRot : FromStore(x, k)

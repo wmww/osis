@@ -71,7 +71,7 @@ impl Engine {
             let independent = std::mem::take(&mut m.independent);
             let id = self.run(|tx| {
                 if !independent.is_empty() {
-                    crate::engine::acting::mint_independent_in(tx, independent, std::slice::from_mut(&mut m), &mut crate::flows::Done::default())?;
+                    crate::engine::acting::mint_independent_in(tx, independent, &mut crate::flows::Done::default())?;
                 }
                 let mut id = commit_in(tx, m)?;
                 if let Some(p) = local {

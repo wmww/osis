@@ -4,7 +4,7 @@ use crate::util::*;
 use held_model::*;
 
 /// `sync.0` (a role-class aspect).
-const SYNC: Aspect = Aspect { name: 101, admin_only: false, signal: false, external: false };
+const SYNC: Aspect = Aspect { name: 101, admin_only: false, signal: false };
 /// Root 100 of node 0 (minted with a key, `T`'s mint admin) bears keys 1 and 2; its child
 /// 101, keys 3 and 4.
 const ROOT: StepRec = StepRec { id: 100, parent: None, delete: 1, write: 2 };
@@ -23,7 +23,7 @@ fn listing(id: CommitId, h: u64, s: StepRec, v: i64) -> Commit {
     c
 }
 
-const REG: Aspect = Aspect { name: 1, admin_only: false, signal: false, external: false };
+const REG: Aspect = Aspect { name: 1, admin_only: false, signal: false };
 
 fn judged(commits: Vec<Commit>, c: CommitId) -> (Option<bool>, Option<Value>) {
     let h = held(5, commits);

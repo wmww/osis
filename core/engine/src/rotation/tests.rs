@@ -22,7 +22,7 @@ pub(crate) fn synced(n: usize) -> LocalPeer {
     .0
 }
 
-/// `synced(n)` and `g`, an independent thing of peer 0's taking stranded notices (`target_thing`), granting each of `grants` (peer, role), synced: built
+/// `synced(n)` and `g`, an independent thing of peer 0's (`target_thing`), granting each of `grants` (peer, role), synced: built
 /// once per shape, a copy each call. Returns the peers, `g` and every peer's tid.
 pub(super) fn granted(n: usize, grants: &[(usize, Role)]) -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached(&format!("rotation::granted/{n}/{grants:?}"), || {
@@ -153,28 +153,24 @@ fn rotation_missing_again_binds_nothing_spec_crypto_4() {
     assert!(blocked_at(&mut lp, 3, t).is_empty(), "covered by its own rotation");
 }
 
-/// An independent thing of peer `i`'s, carded and taking signals (`LocalPeer::takes_signals`,
-/// set before it is made independent, so its keysets carry KEM keys from the first): a holder
-/// other peers grant roles to.
+/// An independent thing of peer `i`'s whose keysets carry KEM keys from the first
+/// (`LocalPeer::sealable`): a holder other peers grant roles to.
 pub(crate) fn independent_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
     let g = lp.peers[i].engine.new_thing(&mut m, me);
     lp.peers[i].commit(m).unwrap();
-    lp.takes_signals(i, g);
+    lp.sealable(i, g);
     lp.peers[i].engine.make_independent(&g).unwrap();
     lp.hold(g);
     g
 }
 
-/// `independent_thing` taking stranded notices.
+/// An independent thing of peer `i`'s that others hold roles on.
 pub(crate) fn target_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
     let g = lp.peers[i].engine.new_thing(&mut m, me);
-    let mut setting = ct::RetentionSetting::default();
-    setting.take_signal(crate::flows::inbox::STRANDED_FIRE);
-    m.set(g, &ct::RETENTION, &setting).unwrap();
     lp.peers[i].commit(m).unwrap();
     lp.peers[i].engine.make_independent(&g).unwrap();
     lp.hold(g);
@@ -422,7 +418,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read_spec_permissions_3
             }
         }
         // G is taken as its fire comes
-        lp.pass_fires(1).unwrap();
+        lp.tell_unless_held(1).unwrap();
         assert!(lp.peers[1].engine.epochs(&g).is_some_and(|x| x.read.secret(&e).is_some()), "late {late}: N lacks R's epoch");
     }
 }
@@ -579,7 +575,7 @@ impl Arrival {
         let mut lp = self.lp.copy().unwrap();
         for (i, list) in [3, 4].into_iter().zip(&self.lists) {
             // the grants' signals, which travel apart from the commits
-            lp.pass_fires(i).unwrap();
+            lp.tell_unless_held(i).unwrap();
             for _ in 0..=self.all.len() {
                 let mut applied = false;
                 for pk in order.iter().filter_map(|j| list.get(&self.all[*j])) {
@@ -818,8 +814,6 @@ fn rotation_without_its_boxes_orphans_nothing_spec_crypto_4() {
 fn rotation_after_invalid_one_through_regrants_spec_crypto_4() {
     let was = [Some(Role::Admin), Some(Role::Admin), Some(Role::Admin), Some(Role::Read), Some(Role::Admin)];
     let (mut lp, g, tids) = granted(5, &(1..5).map(|i| (i, was[i].unwrap())).collect::<Vec<_>>());
-    // the others stay unaware of peer 0's lowering: its fire is kept from them as its commit is
-    lp.hold_fires_of(0, true);
     let others = |lp: &mut LocalPeer| {
         for a in 1..5 {
             for b in 1..5 {
@@ -841,7 +835,6 @@ fn rotation_after_invalid_one_through_regrants_spec_crypto_4() {
     let before = lp.peers[2].engine.epochs(&g).unwrap().read.current();
     assert_eq!(before.len(), 2, "G's epoch and 4's fork current at 2: {before:?}");
     lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
-    lp.hold_fires_of(0, false);
     departures_settle(&mut lp, g, was);
 }
 
@@ -2168,7 +2161,7 @@ fn withdrawn_epoch_compacts_judged_alike_spec_crypto_4() {
             }
         }
         // N takes its grant by the fire, after the commits or before them
-        lp.pass_fires(4).unwrap();
+        lp.tell_unless_held(4).unwrap();
         let read = |lp: &LocalPeer, p: usize| lp.peers[p].engine.epochs(&g).unwrap().read.clone();
         assert_eq!(read(&lp, 4).current(), read(&lp, c).current(), "case {case}: N and compactor {c} count different current read epochs");
         assert!(reads_key(&mut lp, 4, g, "after"), "case {case}: N reads nothing of what came after");

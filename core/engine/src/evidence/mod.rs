@@ -382,7 +382,7 @@ where
 
     /// The evidence of copies `seeds` alone (spec/permissions.md §4 Evidence of a commit): the
     /// closure from what each brings (its parts' known path edges, the edges its grant writes set,
-    /// the delete keys it lists), the seeds left out. What a Prove's copies or a stranded fire carry
+    /// the delete keys it lists), the seeds left out. What a Prove's copies or a stranded report carry
     /// beside their copies.
     /// Beside the members, the copies recording a step placing a listed key (`stepped`), seeds
     /// included: a seed may record a step another places.

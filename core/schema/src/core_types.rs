@@ -166,15 +166,9 @@ codec_struct! {
     pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch> }
 }
 codec_struct! {
-    /// A read epoch and its read-role KEM key (spec/crypto.md §3).
+    /// The delete and write keys of a step (spec/sync-ids.md §2), as `keys.0` publishes them.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ReadKey { 0 epoch: Epoch, 1 kem_key: Option<KemKey> }
-}
-codec_struct! {
-    /// The delete and write keys of a step (spec/sync-ids.md §2) and the read epoch it registers
-    /// (spec/crypto.md §3), as `keys.0` publishes them.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StepKeys { 0 delete: SigningKey, 1 write: SigningKey, 2 read: Option<ReadKey> }
+    pub struct StepKeys { 0 delete: SigningKey, 1 write: SigningKey }
 }
 codec_struct! {
     #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -301,8 +295,7 @@ impl RetentionEntry {
 }
 
 codec_struct! {
-    /// A thing's `retention^.0` setting: an entry by AK, `default` for every AK with no entry but
-    /// an external signal's;
+    /// A thing's `retention^.0` setting: an entry by AK, `default` for every AK with no entry;
     /// `retain`: a removal from the thing retains a read-only copy unless its remover says
     /// otherwise; `history_holds_targets`: a strong in a held body of the thing's history holds
     /// its target, as a current one does.
@@ -316,32 +309,11 @@ impl RetentionSetting {
         BTreeMap::from([(ak, RetentionEntry { history: Some(history), ..RetentionEntry::default() })]).into()
     }
 
-    /// The entry governing `ak`: its own, else the default; an external signal's own only, since anyone
-    /// may fire one (spec/commits.md §5 The setting).
+    /// The entry governing `ak`: its own, else the default (spec/commits.md §5 The setting).
     pub fn entry(&self, ak: &Ak) -> Option<&RetentionEntry> {
-        self.rules.get(ak).or(self.default.as_ref().filter(|_| !ak.external()))
-    }
-
-    /// Whether this setting enables external signal `ak`: an entry of its own names it, never the
-    /// default (spec/commits.md §5 The setting). While the current setting does, a party holding no
-    /// write fires it validly (spec/permissions.md §5.2 External fires).
-    pub fn enables(&self, ak: &Ak) -> bool {
-        ak.external() && self.rules.contains_key(ak)
-    }
-
-    /// Enables external signal `ak` (`STRANDED_SIGNAL`), kept `STRANDED_LIFETIME_MS` after it is
-    /// fired; an entry this setting has already stays as it is.
-    pub fn take_signal(&mut self, ak: &str) {
-        let history = crate::History::Keep { until: None, after: Some(osis_base::format::STRANDED_LIFETIME_MS) };
-        // a valid AK, checked at build time
-        if let Ok(k) = Ak::new(ak) {
-            self.rules.entry(k).or_insert(RetentionEntry { history: Some(history), ..RetentionEntry::default() });
-        }
+        self.rules.get(ak).or(self.default.as_ref())
     }
 }
-
-/// The stranded notice signal (spec/sync-deposits.md §4): a holder's call for the keys it cannot read.
-pub const STRANDED_SIGNAL: &str = Ak::check("stranded@~0", true);
 
 impl From<BTreeMap<Ak, RetentionEntry>> for RetentionSetting {
     fn from(rules: BTreeMap<Ak, RetentionEntry>) -> RetentionSetting {

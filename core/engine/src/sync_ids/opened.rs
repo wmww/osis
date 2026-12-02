@@ -21,7 +21,7 @@
 //! met (a lowering voiding the removal it names).
 //!
 //! Every path that reads another's content notes the epoch it came under: a section's, a copy's
-//! (its entry's wrap), a sealed fire's (the keyset it is sealed to, `open_sealed_fire`). A part
+//! (its entry's wrap). A part
 //! of another's with no opening held passes on nowhere (fail closed). Openings are never lost
 //! in between: they are written in the ingest that keeps the commit (held or pending), and one
 //! that keeps nothing is fetched and opened again.

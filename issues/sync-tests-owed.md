@@ -38,7 +38,6 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - The facade's waits (notes/sync-facade.md, Pending): one small world per wait and waking event asserting the order property's `lost_wakes` empty, and a world for a refused box freed by room.
 - The differential's "a fresh reader that syncs only through a node keeping S unread reads alike" as an oracle clause (notes/sync-test-harness.md): today only the simulation `sims::a_reader_through_a_node_keeping_it_unread_plain`.
 - Whether a node keeping the target unread needs its own grant's grant write for the lost-access rule.
-- What osis-sync's promotion does with a sealed fire that opens pending for drift (`Opened::Commit(_, Pending(_, Reason::Drift))`): the spec says it waits as any commit; whether it is stamped before it applies is open.
 - A new node syncing a unit catching up from the stub it carries.
 
 ## Paths no test runs

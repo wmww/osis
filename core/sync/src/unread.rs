@@ -22,15 +22,14 @@ use crate::types::{Cx, Result};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::SyncId;
 use osis_crypto::kdf::sync_proof;
-use osis_crypto::{RoleKey, Secret32, SigningSecret, VerifyingKey, role_key, role_key_seed};
+use osis_crypto::{RoleKey, Secret32, SigningSecret, role_key, role_key_seed};
 use osis_engine::sync::Holding;
 use osis_blob::{Step, StepId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What a node keeping S unread opens and acts with, from its held sync secrets and its store's head
-/// (spec/sync-opens.md §4 Admissible: the sync proof of its head's sync key, and its head's
-/// deposit key).
+/// (spec/sync-opens.md §4 Admissible: the sync proof of its head's sync key).
 #[derive(Clone, Debug)]
 pub struct UnreadCredentials {
     /// Its step (spec/sync-opens.md §4 Admissible): the head when a held secret derives its sync
@@ -41,8 +40,6 @@ pub struct UnreadCredentials {
     /// other held one; else those of every sync secret held whose sync key no step of its path
     /// bears (with no head, every one), newest first.
     pub keys: Vec<(SigningSecret, Secret32)>,
-    /// The head's deposit key (public: a node keeping S unread signs no deposit).
-    pub deposit: Option<VerifyingKey>,
     /// The head's sync key (none: no step registered).
     pub head: Option<[u8; 32]>,
     /// At a head past its keys, its claim keys there (`Engine::unread_claim_keys`), tested.
@@ -54,7 +51,6 @@ impl PartialEq for UnreadCredentials {
         self.step == o.step
             && self.keys.len() == o.keys.len()
             && self.keys.iter().zip(&o.keys).all(|((a, p), (b, q))| p == q && a.verifying_key() == b.verifying_key())
-            && self.deposit == o.deposit
             && self.head == o.head
             && self.claims.len() == o.claims.len()
             && self.claims.iter().zip(&o.claims).all(|(a, b)| a.verifying_key() == b.verifying_key())
@@ -97,7 +93,7 @@ pub fn judge(j: &Judged) -> Kept {
         // no step registered yet: each sync secret it holds counts as its step, so a reader's
         // test finds S here and registers its path, and a box at a self-made epoch hides no
         // genuine one (spec/sync-opens.md §4 Admissible)
-        return keep(false, (!held.is_empty()).then(|| UnreadCredentials { step: None, keys: held, deposit: None, head: None, claims: Vec::new() }));
+        return keep(false, (!held.is_empty()).then(|| UnreadCredentials { step: None, keys: held, head: None, claims: Vec::new() }));
     };
     if held.iter().any(|(k, _)| k.verifying_key() == head.keys.sync) {
         let mut keys: Vec<(SigningSecret, Secret32)> = Vec::new();
@@ -112,14 +108,14 @@ pub fn judge(j: &Judged) -> Kept {
         // source on a newer step opens S by, serving it the write recording that step
         // (spec/sync-ids.md §3: its head follows its `sync.0`)
         keys.extend(held.iter().filter(|(k, _)| !j.steps.iter().any(|st| st.keys.sync == k.verifying_key())).cloned());
-        return keep(false, Some(UnreadCredentials { step: Some(head.id()), keys, deposit: Some(head.keys.deposit), head: Some(head.keys.sync.to_bytes()), claims: Vec::new() }));
+        return keep(false, Some(UnreadCredentials { step: Some(head.id()), keys, head: Some(head.keys.sync.to_bytes()), claims: Vec::new() }));
     }
     // its head is past its keys: it shows only the secrets no step of its path bears (a re-grant
     // past its head, which a reader holding it moves it to), so a node removed shows nothing, and
     // tests its claim keys at its head (a grant or re-seal there)
     let keys: Vec<_> = held.into_iter().filter(|(k, _)| !j.steps.iter().any(|st| st.keys.sync == k.verifying_key())).collect();
     let claims = j.claims.to_vec();
-    keep(true, (!keys.is_empty() || !claims.is_empty()).then_some(UnreadCredentials { step: None, keys, deposit: None, head: Some(head.keys.sync.to_bytes()), claims }))
+    keep(true, (!keys.is_empty() || !claims.is_empty()).then_some(UnreadCredentials { step: None, keys, head: Some(head.keys.sync.to_bytes()), claims }))
 }
 
 #[derive(Clone)]

@@ -11,7 +11,7 @@ osis is a decentralized data layer: apps manage small-to-large interconnected da
 
 ## Code
 Crate graph and its rules: notes/architecture.md.
-- `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, steps, large values, sealed fires, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per sync ID), `osis` (the app API), `bench`.
+- `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, steps, large values, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per sync ID), `osis` (the app API), `bench`.
 - `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
 - `cli/` osis-cli (binary `osis`; notes/cli.md); `schema/` first-party schema files (notes/std.md).
 - `core/test/`: `sim` the deterministic simulator (notes/test-sim.md), `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, `held-model`, and `tla` (TLA+ models).

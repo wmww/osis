@@ -85,14 +85,9 @@ impl From<&osis_schema::core_types::RetentionEntry> for RetentionEntry {
 /// back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RetentionSetting {
-    /// The entry for each aspect named. An entry naming an external signal (an `@` key) also
-    /// opens it to everyone: anyone holding the thing's public key may fire it, not only its
-    /// writers. Without one, a fire of it by an actor holding no write is refused
-    /// (`Error::NotEnabled`) and counts nowhere. The newest setting decides, also for fires made
-    /// before it: dropping the entry withdraws the fires of non-writers not yet taken.
+    /// The entry for each aspect named.
     pub rules: std::collections::BTreeMap<Ak, RetentionEntry>,
-    /// The entry for every aspect not in `rules` but an external (`@`) signal, which only its own entry
-    /// keeps; none: nothing is kept there.
+    /// The entry for every aspect not in `rules`; none: nothing is kept there.
     pub default: Option<RetentionEntry>,
     /// A holder removed from the thing retains a read-only copy, unless its remover says otherwise
     /// (`SetRoleOpts::retain_copy`).
@@ -104,15 +99,6 @@ pub struct RetentionSetting {
 }
 
 impl RetentionSetting {
-    /// Enables stranded notices: a reader of this thing that cannot read its current keys calls
-    /// for them from a party that cannot write it, each call kept `STRANDED_LIFETIME` (spec/wire.md
-    /// §2; spec/sync-deposits.md §4). An entry already here stays as it is.
-    pub fn enable_stranded_notices(&mut self) {
-        let mut x = self.core();
-        x.take_signal(osis_schema::core_types::STRANDED_SIGNAL);
-        *self = RetentionSetting::of_core(&x);
-    }
-
     fn core(&self) -> osis_schema::core_types::RetentionSetting {
         let rules = self.rules.iter().map(|(k, r)| (k.clone(), (*r).into())).collect();
         osis_schema::core_types::RetentionSetting { rules, retain: self.retain_copies, default: self.default.map(Into::into), history_holds_targets: self.history_holds_targets }
@@ -123,6 +109,7 @@ impl RetentionSetting {
         RetentionSetting { rules, default: r.default.as_ref().map(Into::into), retain_copies: r.retain, history_holds_targets: r.history_holds_targets }
     }
 }
+
 
 impl Codec for RetentionSetting {
     fn to_value(&self) -> Value {

@@ -82,8 +82,6 @@ pub struct Mutation {
     pub(crate) ts: Option<Ts>,
     /// The header's blind, when taken before the commit (a rotation's departs mark names it).
     pub(crate) blind: Option<[u8; 16]>,
-    /// A sealed fire's commit (spec/sync-deposits.md §1): built, never applied here.
-    pub(crate) sealed: bool,
 }
 
 impl Default for Mutation {
@@ -98,7 +96,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), independent: Vec::new(), minted: Minted::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None, sealed: false }
+        Mutation { creates: Creates::new(), independent: Vec::new(), minted: Minted::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
     }
 
     /// The actor this node acts for (header field 2); default the node itself.
@@ -159,15 +157,6 @@ impl Mutation {
     pub fn op<K: RawKey>(&mut self, tid: Tid, key: &K, op: PathOp) -> Result<&mut Self> {
         self.entry(tid, key)?.ops.push(op);
         Ok(self)
-    }
-
-    /// The setting of `t` this mutation writes whole, if it does.
-    pub(crate) fn setting_of(&self, t: &Tid) -> Option<ct::RetentionSetting> {
-        let a = self.aspects.get(&(*t, ak_of(&ct::RETENTION).ok()?))?;
-        match a.ops.iter().rev().find(|o| o.path.is_empty()) {
-            Some(PathOp { op: Op::Set(v) | Op::Replace(v), .. }) => ct::RETENTION.decode(v).ok(),
-            _ => None,
-        }
     }
 
     /// Makes the aspect read `v` (structural diff, spec/crdt.md §9).
@@ -317,12 +306,6 @@ pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid
     let role = role_with(core, node, records, tid, ts);
     if role >= Some(need) && (ak == CREATED.ak() || core.skip_writer_rules || within_depth(core, records, tid)) {
         return Ok(());
-    }
-    // an external fire by a party holding no write: only while the thing's current setting
-    // enables its signal (spec/permissions.md §5.2 External fires)
-    if Ak::markers_of(ak).external {
-        let enabled = Ak::new(ak).is_ok_and(|a| crate::apply::validity::setting_now(core, tid).is_some_and(|s| s.enables(&a)));
-        return if enabled { Ok(()) } else { Err(Error::NotEnabled { tid: *tid, ak: ak.to_string() }) };
     }
     Err(Error::Permission { tid: *tid, needs: need })
 }
@@ -1151,30 +1134,14 @@ impl Engine {
 
 /// Commits `m` in `tx` as one commit (`one_commit`); none when it changes nothing.
 pub(crate) fn commit_in(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>> {
-    if m.sealed {
-        return Err(Error::Misuse("a sealed fire is built by `sealed_commit`"));
-    }
     if !m.independent.is_empty() {
         return Err(Error::Misuse("a thing minted independent is written by `Engine::write`"));
     }
-    Ok(commit_or_build(tx, m)?.map(|(id, _)| id))
+    commit_mutation(tx, m)
 }
 
-/// The commit of sealed fire mutation `m` (one fire of an external signal on a thing this node need
-/// not hold, spec/sync-deposits.md §1), built and signed, never applied here: the sender holds no
-/// setting of the thing and is bound by none (spec/commits.md §5 The setting).
-pub(crate) fn sealed_commit(tx: &mut Tx<'_>, mut m: Mutation) -> Result<osis_commit::CommitBlob> {
-    m.sealed = true;
-    let one = matches!(m.aspects.keys().collect::<Vec<_>>().as_slice(), [(_, ak)] if ak.external());
-    if !one || !m.creates.is_empty() || !m.purge.is_empty() || !m.purge_named.is_empty() || m.undoes.is_some() || tx.txn.is_memory() {
-        return Err(Error::Misuse("a sealed fire is one fire of an external signal"));
-    }
-    commit_or_build(tx, m)?.and_then(|(_, b)| b).ok_or(Error::Misuse("a sealed fire writes nothing"))
-}
-
-/// `commit_in`, or for a sealed mutation the built commit, unapplied.
-pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<(CommitId, Option<osis_commit::CommitBlob>)>> {
-    let sealed = m.sealed;
+/// `commit_in` for any mutation.
+pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     let (node, key) = match m.signer {
         Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the signer"))?.1),
         None => (tx.core.tid(), None),
@@ -1204,9 +1171,8 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
     // transaction's end; a thing minted with its role entries alone may be held as a holder
-    // (`Written::Holder`); role entries on a thing held as a stub are no write outside it; a
-    // sealed fire is built, never applied.
-    if !sealed {
+    // (`Written::Holder`); role entries on a thing held as a stub are no write outside it.
+    {
         let role_only = |t: &Tid| m.aspects.keys().filter(|(x, _)| x == t).all(|(_, ak)| ak.as_str() == CREATED.ak() || is_role_class(ak.as_str()));
         let made = m.creates.keys().map(|t| if role_only(t) { Written::Holder(*t) } else { Written::Held(*t) });
         let cl = &tx.core.ix.closure;
@@ -1250,7 +1216,7 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         return Err(Error::Misuse("a role commit acts for its signer only"));
     }
     if let Some(u) = m.undoes {
-        return crate::undo::undo_in(tx, u, m.actor.unwrap_or(node), m.ts, m.confined).map(|c| Some((c, None))).or_else(|e| match e {
+        return crate::undo::undo_in(tx, u, m.actor.unwrap_or(node), m.ts, m.confined).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
             e => Err(e),
         });
@@ -1267,18 +1233,15 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     let mut aspects = Vec::with_capacity(m.aspects.len());
     for ((tid, ak), mut am) in std::mem::take(&mut m.aspects) {
-        // a sealed fire's thing: known by its public key record alone
-        if !base.creates.contains_key(&tid) && !(if sealed { tx.core.created(&tid).is_some() } else { tx.core.writable(&tid) }) {
+        if !base.creates.contains_key(&tid) && !tx.core.writable(&tid) {
             return Err(Error::UnknownThing(tid));
         }
-        // a sealed fire's sender holds no setting of the thing and is bound by none: its
-        // readers judge it (spec/sync-deposits.md §1)
-        if !m.unchecked && !sealed {
+        if !m.unchecked {
             check_authority(tx.core, node, &|t| base.creates.get(t), &tid, ak.as_str(), ts)?;
         }
         // a content write is written under the setting: one known and not held yet is waited
         // for, never read as none (`secrets::usable_role`, spec/commits.md §5 The setting)
-        if kind == Kind::Content && !sealed && super::secrets::awaits_setting(tx.core, &tid) {
+        if kind == Kind::Content && super::secrets::awaits_setting(tx.core, &tid) {
             return Err(Error::Permission { tid, needs: Role::Write });
         }
         let (r, e) = {
@@ -1310,7 +1273,7 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             // a fire is history from its own `ts`: one the settings held would not keep would be
             // in no history at all
             let wall = ts.wall_ms().0;
-            if !memory && !sealed && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(wall), ts) <= wall {
+            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(wall), ts) <= wall {
                 return Err(Error::Misuse(FIRE_IN_NO_HISTORY));
             }
         }
@@ -1417,10 +1380,6 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         if let Some(framing) = &framing {
             chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, &edits, am.schema.as_deref(), framing, &m.fresh)?;
         }
-        // a sealed fire carries its value inline: its receivers fetch no blob of it
-        if sealed && !chunks.is_empty() {
-            return Err(Error::Misuse("a sealed fire's value fits inline"));
-        }
         let empty = Fragment::default();
         // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
         let keyed = osis_schema::core_types::is_role_class(ak.as_str());
@@ -1461,7 +1420,7 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // a `keys.0` or `secrets.0` delta needs the role its receivers judge it by (a role commit
         // acts for its signer, so for a confined write too): one they hold invalid is refused here
         // (tests: `skip_writer_rules` forges past it)
-        if !m.unchecked && !sealed && !tx.core.skip_writer_rules
+        if !m.unchecked && !tx.core.skip_writer_rules
             && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment)
         {
             check_role(tx.core, node, &|t| plan.creates.get(t), &tid, ak.as_str(), need, ts)?;
@@ -1486,12 +1445,7 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     {
         return Err(Error::Clash(format!("a purge goes under a write of its thing, and this commit writes nothing on {}. Write the purge as a commit of its own", p.tid())));
     }
-    if sealed {
-        let built = build(tx, plan, deltas)?;
-        return Ok(Some((built.commit.id(), Some(built.commit))));
-    }
-    let id = build_and_apply(tx, plan, deltas)?;
-    Ok(Some((id, None)))
+    Ok(Some(build_and_apply(tx, plan, deltas)?))
 }
 
 /// Reorders `ops` by record: the ops on one record (a field's key: its removal, then its put)

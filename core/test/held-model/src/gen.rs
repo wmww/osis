@@ -304,7 +304,7 @@ pub fn history(seed: u64, n: usize) -> Held {
             r.below(NODES) as NodeId
         };
         let roll = r.below(100);
-        let prefix = |me: NodeId| Held { now: w, me, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![], external_fires: ExternalFires::Any };
+        let prefix = |me: NodeId| Held { now: w, me, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![] };
         let c = if roll < 15 {
             let (thing, chief) = r.pick(&TARGETS);
             let author = if r.chance(50) { chief } else { r.below(NODES) as NodeId };
@@ -436,7 +436,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         // a writer applying a kill of a purge-on-replace body it holds covers it in that transaction
         // (spec/commits.md §5): the author does so most of the time (a lapse leaves it to others)
         if content && r.chance(80) {
-            let h = Held { now: w, me: author, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![], external_fires: ExternalFires::Any };
+            let h = Held { now: w, me: author, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![] };
             let o = evaluate(&h);
             for (thing, aspect, ends) in owed_covers(&h, &o) {
                 logical += 1;
@@ -460,7 +460,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         records.retain(|t| t.id != gone);
         commits.retain(|c| c.id != CREATION_ID + gone);
     }
-    Held { now: w + r.below(13) * HOUR / 2, me: r.below(NODES) as NodeId, records, commits, dots: vec![], external_fires: ExternalFires::Any }
+    Held { now: w + r.below(13) * HOUR / 2, me: r.below(NODES) as NodeId, records, commits, dots: vec![] }
 }
 
 /// `c` stating a path for the things it writes (spec/permissions.md §1 Path), where it states

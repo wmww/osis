@@ -270,7 +270,6 @@ pub fn deliver(from: &Osis, to: &Osis) {
     for pk in pks {
         to.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
     }
-    fires(from, to);
 }
 
 /// `db` grants `holder` `role` on `t` by the keys of it `db` holds, as keys shown by hand
@@ -278,11 +277,6 @@ pub fn deliver(from: &Osis, to: &Osis) {
 /// them, where `db` reads nothing the holder holds a role on.
 pub fn grant_shown(db: &Osis, t: osis::Tid, holder: osis::Tid, role: osis::Role, opts: osis::GrantOpts) -> osis::Result<()> {
     db.grant_keys(t, &db.keys(holder)?, role, opts).map(drop)
-}
-
-/// `osis::internals::pass_fires`: whether `to` refused any.
-pub fn fires(from: &Osis, to: &Osis) -> bool {
-    osis::internals::pass_fires(from, to)
 }
 
 /// Two nodes sharing one home on one clock, commits travelling by `deliver`: `a` makes the home

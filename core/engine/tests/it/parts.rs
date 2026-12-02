@@ -48,7 +48,6 @@ fn deliver(played: &Played, order: &[Tok]) -> Peer {
     let grants = |pk: &osis_engine::local_peer::Package| CommitBlob::decode(&pk.bytes).unwrap().header.aspects.iter().any(|a| a.ak.to_string() == "roles.0");
     let mine: Vec<_> = played.access.iter().filter(|(h, pk)| *h == me || !grants(pk)).collect();
     assert_eq!(mine.iter().filter(|(_, pk)| grants(pk)).count(), played.things.len() - 1, "a grant to the node under test per thing outside G");
-    crate::order::take_fires(&mut p, &played.fires);
     for l in &played.told {
         p.engine.follow_locator(l).unwrap();
     }
@@ -358,7 +357,7 @@ fn bad_part_beside_good_ones_holds_nothing_back_spec_commits_4() {
     // peer 1 holds g: content of a thing outside its node closure waits (spec/commits.md §4)
     // told of its grant on g (peer 0's locator), it enters g as the grant arrives
     let mut receiver = net(2, 0);
-    lp.pass_fires_to(0, &mut receiver.peers[1]).unwrap();
+    lp.tell_apart(0, &mut receiver.peers[1]).unwrap();
     receiver.hold_at(1, g);
     for pk in &setup {
         receiver.deliver(1, pk).unwrap();

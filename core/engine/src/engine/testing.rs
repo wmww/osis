@@ -66,6 +66,28 @@ impl Engine {
         })
     }
 
+    /// Tests only: `a`'s keysets carry KEM keys from now on, as those of a thing granted its
+    /// first role in the same transaction do (spec/crypto.md §3 Published KEM keys; `publishes`
+    /// keeps them sticky): made independent so where it is dependent, else every role rotated.
+    /// A holder other nodes seal to before it holds any role.
+    #[doc(hidden)]
+    pub fn publish_kem_keys(&mut self, a: &Tid) -> Result<()> {
+        let a = *a;
+        self.run(|tx| {
+            tx.publishing.push(a);
+            if !tx.core.is_independent(&a) {
+                return crate::rotation::own_secrets(tx, a, &mut crate::flows::Done::default());
+            }
+            let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the actor"))?;
+            let me = tx.core.tid();
+            let holders = crate::rotation::recipients(tx, &me, &a, &[])?;
+            let mut m = crate::Mutation::new();
+            let r = crate::rotation::rotation_into(tx, &mut m, a, &osis_keys::ROLES.into_iter().collect(), &held, &holders, crate::rotation::Departs::No)?;
+            let c = Engine::commit_tx(tx, m)?;
+            crate::rotation::recorded(tx, a, c, &r, &mut crate::flows::Done::default())
+        })
+    }
+
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs
@@ -168,15 +190,6 @@ impl Engine {
             }
             Ok(c)
         })
-    }
-
-    /// Tests only: fires external signal `ak` on `thing` with `value` as any fire goes
-    /// (`flows::inbox::fire`): written where this node reads the thing, refused where its setting
-    /// does not take it, else owed sealed.
-    #[doc(hidden)]
-    pub fn fire_open(&mut self, thing: &Tid, ak: &str, value: osis_base::Value) -> Result<()> {
-        let t = *thing;
-        self.run(|tx| crate::flows::inbox::fire(tx, t, ak, value, std::collections::BTreeSet::new()))
     }
 
     /// Tests only: what `LocalPeer`'s plaintext delivery stands for. A package stands for an
@@ -768,8 +781,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("freed", &*ix.freed),
         ("kept", &*ix.kept),
         ("timed_lost", &*ix.timed_lost),
-        ("fires", &*ix.fires),
-        ("fires_on", &*ix.fires_on),
     ]
 }
 
@@ -1066,7 +1077,7 @@ mod tests {
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`, `local_log`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
         // `addenda_gathered`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["rekeyed", "keys_due", "fires_due", "forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "local_log", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
+        const LEFT_OUT: &[&str] = &["rekeyed", "keys_due", "forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "local_log", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

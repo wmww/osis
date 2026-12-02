@@ -73,7 +73,7 @@ pub const ASKED_MS: u64 = crate::session::STALL_TIMEOUT_MS;
 /// What opening a pulled body did at a node reading S.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opening {
-    /// It opened to what no entry keeps: a piece, a sealed fire.
+    /// It opened to what no entry keeps: a piece.
     Taken,
     /// It opened to a commit held here, or a certificate blob: the entry is kept as it came, the
     /// reader's own store's copy of the body (spec/sync-judgement.md §3 Own store: a held blob goes on verbatim);
@@ -665,7 +665,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn stamp(&mut self, s: &SyncId, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let w = self.engine.signers(s, None).ok()?.stamp?;
+        let w = self.engine.signers(s).ok()?.stamp?;
         Some(osis_blob::sign_stamp(&w, s, b, wrap, false))
     }
 

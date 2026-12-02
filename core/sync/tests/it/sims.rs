@@ -65,7 +65,7 @@ fn a_reader_through_a_node_keeping_it_unread_plain() {
 }
 
 // spec/sync-ids.md §5 (the store is the truth for ciphertext), spec/sync-set.md §3,
-// spec/sync-deposits.md §2: nodes losing power at a durable write
+// spec/sync-deposits.md §1: nodes losing power at a durable write
 // (drawn per seed) restart in place and every node holds its closure; a grant made across the
 // crashes reaches its grantee.
 #[test]

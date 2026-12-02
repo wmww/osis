@@ -610,13 +610,8 @@ pub(crate) struct Played {
     /// The grants on the things outside G (`share_top`), each with the holder it names: setup,
     /// never played.
     pub(crate) access: Vec<(Tid, Package)>,
-    /// The sealed fires the three peers owed as they granted the things outside G and at the
-    /// history's end (`Access`), each with its commit and the
-    /// wall time it is stamped: a node under test takes those on its account's inbox before each
-    /// ingest once its clock reaches them (`take_fires`).
-    pub(crate) fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>,
     /// The locators a node under test follows (G and the things outside it), as told by their
-    /// granters: in memory, so followed again on each fork (`fresh_early`).
+    /// granters: in memory, so followed again on each fork (`fresh`).
     pub(crate) told: Vec<osis_blob::Locator>,
     /// What enters the node closure of a node under test, from the history (`held::Walk`).
     pub(crate) walk: std::sync::Arc<crate::held::Walk>,
@@ -694,16 +689,7 @@ fn noting<E>(r: Result<Option<CommitId>, E>, unchecked: &mut BTreeSet<CommitId>)
 /// A reader of G holding it, given what its access needs (`Played::reader`), so it keeps what it
 /// receives of what it holds in any order; opened over a copy of that node, so each held set's oracle (`made`, a copy that
 /// never opened) also compares every order against a node that never opened.
-/// At `played.now` it holds the fires owed its account (`take_fires`).
 pub(crate) fn fresh(played: &Played) -> Peer {
-    let mut p = fresh_early(played);
-    take_fires(&mut p, &played.fires);
-    p
-}
-
-/// `fresh` before it took any fire: for a delivery that sets its clock back first, where it
-/// takes each fire as its clock reaches it (`ingest`, `move_clock`).
-fn fresh_early(played: &Played) -> Peer {
     let p = played.reader.lock().unwrap_or_else(|e| e.into_inner()).fork(FRESH).unwrap();
     let mut p = under_test(p, played.now);
     for l in &played.told {
@@ -715,9 +701,7 @@ fn fresh_early(played: &Played) -> Peer {
 /// `fresh`, copied rather than opened.
 fn made(played: &Played) -> Peer {
     let p = played.reader.lock().unwrap_or_else(|e| e.into_inner()).copy().unwrap();
-    let mut p = under_test(p, played.now);
-    take_fires(&mut p, &played.fires);
-    p
+    under_test(p, played.now)
 }
 
 /// A fresh node of its own for a history played by hand: it answers removals with no addenda
@@ -739,29 +723,6 @@ fn told_of(lp: &mut LocalPeer, g: Tid) -> osis_blob::Locator {
 /// the judging node of the judgment vectors (tests/it/judgment.rs), granted in the setup.
 pub(crate) fn judge_at(now: Time) -> Peer {
     under_test(fresh_base().fork(FRESH).unwrap(), now)
-}
-
-/// `p` is offered each of `fires` (`Played::fires`) it does not hold, again only once what its
-/// last offer read moved, as node-sync offers a deposit (`Peer::offer_fires`), and takes those it
-/// opens (one stamped ahead of its clock waits there as any commit does). A fire on a thing
-/// whose setting enables no stranded notice is refused as invalid.
-pub(crate) fn take_fires(p: &mut Peer, fires: &[(CommitId, Time, osis_engine::sync::SealedFireOut)]) {
-    for (f, opened) in p.offer_fires(fires.iter().map(|(c, _, f)| (c, f))).unwrap() {
-        let enabled = p.engine.enables(&f.thing, osis_schema::core_types::STRANDED_SIGNAL);
-        assert!(!enabled || !matches!(opened, osis_engine::sync::Opened::Bad), "a fire refused");
-    }
-}
-
-/// The fires `e` owes, sealed, each with its commit and the time it is stamped (`take_fires`).
-pub(crate) fn owed_fires(e: &mut osis_engine::Engine) -> Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)> {
-    let mut fires = Vec::new();
-    for id in e.fires_owed() {
-        if let Some(out) = e.sealed_fire(&id).unwrap() {
-            let (c, at) = e.fire_commit(&id).unwrap();
-            fires.push((c, at, out));
-        }
-    }
-    fires
 }
 
 /// The account `fresh_holding` forks, made once per process.
@@ -882,30 +843,15 @@ fn share_top(lp: &mut LocalPeer, by: usize, t: Tid, reader: Tid, write: Option<u
         access.grants.extend(made.iter().map(|id| (h, lp.peers[by].engine.package(id).unwrap().unwrap())));
         grants.extend(made);
     }
-    // the grants' fires as they are made: a peer that takes one ends its delivery (`fire_taken`),
-    // and the nodes under test are none of the peers
-    access.fire(owed_fires(&mut lp.peers[by].engine));
     seen.extend(grants.iter().copied());
     grants
 }
 
 /// What the nodes under test are given of the things outside G before the history
-/// (`share_top`): the grants to them, and the fires every peer owed as it granted.
+/// (`share_top`): the grants to them.
 #[derive(Default)]
 struct Access {
     grants: Vec<(Tid, Package)>,
-    fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>,
-}
-
-impl Access {
-    /// Keeps each of `fires` not kept yet.
-    fn fire(&mut self, fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>) {
-        for f in fires {
-            if !self.fires.iter().any(|x| x.0 == f.0) {
-                self.fires.push(f);
-            }
-        }
-    }
 }
 
 /// Peer `to` learns `t`'s record chain as peer `from` holds it (each record up to the first
@@ -1653,12 +1599,10 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     for l in &told {
         reader.engine.follow_locator(l).unwrap();
     }
-    access.fire((0..3).flat_map(|i| owed_fires(&mut lp.peers[i].engine)).collect());
-    let Access { grants: access, fires } = access;
+    let Access { grants: access } = access;
     for (_, pk) in &access {
         reader.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
-    take_fires(&mut reader, &fires);
     // the nodes under test are sent what the sync IDs they come to sync carry, as each author
     // sees it (`LocalPeer::trimmed`), never another thing's content, which would wait there
     // (spec/commits.md §4 Outside the node closure): what they sync at any point while given
@@ -1669,7 +1613,6 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     let synced: BTreeSet<osis_base::SyncId> = {
         let mut build = || {
             let mut probe = under_test(reader.copy().unwrap(), now);
-            take_fires(&mut probe, &fires);
             for pk in &packs[..base] {
                 let _ = probe.receive(&pk.bytes, pk.blobs.clone());
             }
@@ -1711,7 +1654,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     settled_last.retain(|k| !apart.iter().any(|t| format!("{t:?}") == k.0));
     let walk = std::sync::Arc::new(crate::held::Walk { roots, minted });
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { walk, access, fires, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), writers: std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut lp.peers))), setup }
+    Played { walk, access, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), writers: std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut lp.peers))), setup }
 }
 
 /// The node `build` makes, built once per process under `key` (`osis_base::copying::cached`):
@@ -2191,7 +2134,6 @@ fn after_setup(played: &Played, moves: &[Move]) -> Option<Peer> {
 fn ingest(played: &Played, p: &mut Peer, m: Move) {
     let Move::Ingest(i, ai) = m else { unreachable!("{m:?} is no ingest") };
     let pk = &played.packs[i];
-    take_fires(p, &played.fires);
     played.ingests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     match ai {
         None => give(played, p, &pk.bytes, pk.blobs.clone()),
@@ -2287,7 +2229,6 @@ fn move_clock(played: &Played, p: &mut Peer) {
     let states = |p: &mut Peer| -> Vec<String> { p.engine.all_aspects().unwrap().into_iter().map(|(t, a)| format!("{:?}", p.engine.state(&t, &a).unwrap())).collect() };
     let (before, index) = (states(p), p.engine.index_digest());
     p.clock.set(played.now);
-    take_fires(p, &played.fires);
     p.tick().unwrap();
     if states(p) != before || !index.diff(&p.engine.index_digest()).is_empty() {
         played.moved.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2300,7 +2241,7 @@ fn move_clock(played: &Played, p: &mut Peer) {
 /// its own things are the same as every fresh node's.
 fn deliver_with(played: &Played, order: &[usize], split: Option<u64>, clock: Option<Clock>, drops: Option<&std::cell::RefCell<crate::held::Drops>>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
     let path = ingests(played, order, split);
-    let p = if clock.is_some() { fresh_early(played) } else { judged_node(played) };
+    let p = if clock.is_some() { fresh(played) } else { judged_node(played) };
     deliver_on(played, p, &path, split.is_some(), clock, drops, each)
 }
 
@@ -4178,7 +4119,6 @@ fn register_death_skips_a_purged_killer_spec_crdt_4_8() {
     let told = told_of(&mut lp, t);
     let mut p = fresh_holding(lp.peers[0].engine.now(), t, &told);
     p.engine.keep_bodies(true);
-    take_fires(&mut p, &owed_fires(&mut lp.peers[0].engine));
     for pk in &packs {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
@@ -4342,13 +4282,11 @@ fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
     lp.peers[0].commit(m).unwrap().unwrap();
     let purge = take(&mut lp, 0);
     let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
-    let fires = owed_fires(&mut lp.peers[0].engine);
     let base: Vec<&Package> = packs.iter().filter(|p| ![c0, c, snap, w, lower, purge].contains(&p.id)).collect();
     let by = |id: CommitId| packs.iter().find(|p| p.id == id).unwrap();
     let mut got = Vec::new();
     for order in [[c0, c, snap, w, purge, lower], [lower, c0, c, snap, w, purge]] {
         let mut p = fresh_holding(now, g, &told_of(&mut lp, g));
-        take_fires(&mut p, &fires);
         for pk in &base {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
         }
@@ -4413,13 +4351,8 @@ fn purged_covered_write_stays_gone_when_its_cover_falls_spec_perm_5_2() {
     // the history from peer 1, which holds the write whole (peer 0 purged it), then the
     // snapshot, then peer 0's purge and lowering
     // a fresh node told of its grant (peer 0's locator)
-    let fires = owed_fires(&mut lp.peers[0].engine);
     let link = told_of(&mut lp, g);
-    let told = || {
-        let mut p = fresh_holding(now, g, &link);
-        take_fires(&mut p, &fires);
-        p
-    };
+    let told = || fresh_holding(now, g, &link);
     let base = lp.packages_to_peer(1, &mut told()).unwrap();
     let pks = lp.packages_to_peer(0, &mut told()).unwrap();
     let by = |id: CommitId| pks.iter().find(|p| p.id == id).unwrap().clone();
@@ -4475,10 +4408,8 @@ fn expired_late_part_reads_alike_spec_crdt_4_7() {
     let packs: Vec<Package> = lp.peers[0].engine.commit_ids().iter().map(|id| lp.peers[0].engine.package(id).unwrap().unwrap()).collect();
     let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
     let mut got = Vec::new();
-    let fires = owed_fires(&mut lp.peers[0].engine);
     for split in [false, true] {
         let mut p = fresh_holding(now, g, &told_of(&mut lp, g));
-        take_fires(&mut p, &fires);
         for pk in packs.iter().filter(|pk| pk.id != c) {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
         }
@@ -4954,10 +4885,8 @@ fn record_from_drift_parked_creation_wakes_thrown_out_write_spec_commits_4() {
     let played = play(0, &[NewTop { by: 0 }, Write { by: 0, t: 1, op: 0, k: 0, v: 1 }]);
     let (creation, write) = (&played.packs[played.base], &played.packs[played.base + 1]);
     let ts = osis_commit::CommitBlob::decode_stored(&creation.bytes).unwrap().header.ts.wall_ms().0;
-    let mut p = fresh_early(&played);
+    let mut p = fresh(&played);
     p.clock.set(Time(ts - osis_base::format::MAX_DRIFT_MS - 1));
-    // the fires of its grants come at that clock: one stamped ahead waits as the creation does
-    take_fires(&mut p, &played.fires);
     for pk in &played.packs[..played.base] {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }

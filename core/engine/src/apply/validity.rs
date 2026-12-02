@@ -463,14 +463,6 @@ pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &Perm
     out
 }
 
-/// Notes commit `id` (header `h`, parts judged `valid`) for taking (`Indexes::fires_due`) when a
-/// valid part of it is a fire taken for what it carries (`flows::inbox::carries`).
-pub(crate) fn note_fire(core: &mut Core, id: &CommitId, h: &Header, valid: &[bool]) {
-    if h.aspects.iter().zip(valid).any(|(a, v)| *v && crate::flows::inbox::carries(a.ak.as_str())) {
-        core.ix.fires_due.insert(*id);
-    }
-}
-
 /// Where a part sits in the order its path wait reads (spec/permissions.md §5.1 step 1, §5.2
 /// Position).
 #[derive(Clone, Copy, Debug)]
@@ -686,9 +678,8 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
     // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin
     // (spec/crypto.md §3: by an admin). Invariant:
-    // the step keys a writer holding no `sync.0` lists (`secrets::published_keys`), and the read
-    // key a party outside seals to (`flows::sync_ids::read_key_in_force`), are an admin's,
-    // written with the step (`flows::sync_ids::put_step`), never a writer's.
+    // the step keys a writer holding no `sync.0` lists (`secrets::published_keys`) are an
+    // admin's, written with the step (`flows::sync_ids::put_step`), never a writer's.
     if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
@@ -824,9 +815,8 @@ pub(super) fn grantee_boxes_only(actor: &Tid, f: &Fragment, granted: &BTreeMap<(
 pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == osis_commit::retention::RETENTION) else { continue };
-        let before = enabled(core, &a.tid);
         let Some(setting) = d.fragment().read().and_then(|v| ct::retention_setting(&v)) else {
-            setting_moved(core, &a.tid, Some(before));
+            setting_moved(core, &a.tid);
             continue;
         };
         let f = d.fragment();
@@ -842,7 +832,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
             put(&mut l);
             l
         }, put);
-        setting_moved(core, &a.tid, Some(before));
+        setting_moved(core, &a.tid);
     }
 }
 
@@ -850,35 +840,21 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 /// a setting not held is in force nowhere (spec/commits.md §5 In force).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(mut settings) = core.ix.retention.get(t).cloned() else { return };
-    let before = enabled(core, t);
     settings.retain(|x| x.0.commit != *id);
     if settings.is_empty() {
         core.ix.retention.remove(t);
     } else {
         core.ix.retention.insert(*t, settings);
     }
-    setting_moved(core, t, Some(before));
-}
-
-/// The external signals `t`'s current setting enables (`RetentionSetting::enables`).
-pub(crate) fn enabled(core: &Core, t: &Tid) -> BTreeSet<Ak> {
-    setting_now(core, t).map(|s| s.rules.keys().filter(|a| a.external()).cloned().collect()).unwrap_or_default()
+    setting_moved(core, t);
 }
 
 /// `t`'s held valid settings moved (one held, dropped, purged or turning valid or invalid), so
 /// its current setting may have (spec/commits.md §5 In force): what its history judges is judged
-/// again (`retention::settings_changed`), and so are the external fires held on `t` whose validity
-/// may rest on that setting (spec/permissions.md §5.2 External fires), by the one re-judging path
-/// (`stale_commits`). `before`: the signals enabled before a move of the held settings, so only
-/// the fires of signals that changed are (a fire's verdict reads the setting by `enables` alone;
-/// a setting dropped or covered at a transaction's end moves none); `None`: a setting's validity
-/// flipped while the pass judging it is under way, so every one is. O(those fires).
-pub(crate) fn setting_moved(core: &mut Core, t: &Tid, before: Option<BTreeSet<Ak>>) {
+/// again (`retention::settings_changed`).
+pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
     core.settings_due.insert(*t);
     core.kept_things_due.insert(*t);
-    let moved = |a: &Ak| a.external() && before.as_ref().is_none_or(|b| b.contains(a) != setting_now(core, t).is_some_and(|s| s.enables(a)));
-    let fires: Vec<CommitId> = core.aspects_of(t).filter(|((_, a), _)| moved(a)).flat_map(|(_, s)| s.iter().map(|x| x.1)).collect();
-    core.stale_commits.extend(fires);
 }
 
 /// Re-derives the grant writes of commits whose removed keys were unknown, and of those whose
@@ -1058,8 +1034,6 @@ impl osis_perm::HeldSet for Core {
 /// `part_valid` over many parts: what is per commit or thing looked up once.
 pub(crate) struct Judge<'a> {
     core: &'a Core,
-    /// Per thing, its current setting (`setting_now`), found once.
-    settings: BTreeMap<Tid, Option<Arc<ct::RetentionSetting>>>,
     /// Per commit, its deltas as the walk reads them (`reading_of`), found once.
     readings: BTreeMap<CommitId, osis_perm::paths::Commit>,
 }
@@ -1069,7 +1043,7 @@ pub(crate) type Settings = Vec<(Point, Arc<ct::RetentionSetting>)>;
 
 impl<'a> Judge<'a> {
     pub(crate) fn new(core: &'a Core) -> Judge<'a> {
-        Judge { core, settings: BTreeMap::new(), readings: BTreeMap::new() }
+        Judge { core, readings: BTreeMap::new() }
     }
 
     pub(crate) fn part(&mut self, h: &Header, view: &crate::engine::View, id: &CommitId, ai: usize) -> bool {
@@ -1095,14 +1069,6 @@ impl<'a> Judge<'a> {
         // invalid until it opens (spec/wire.md §4 `Split`, `apply::paths`)
         if !view.path_known(&a.tid) {
             return false;
-        }
-        // an external fire (spec/permissions.md §5.2 External fires): valid by its path (a
-        // writer's fire, whatever the setting), else iff the thing's current setting enables its
-        // signal. Invariant: the setting is admin-only (its own validity reads no fire), and the
-        // current one is a function of the held valid settings alone; every move of it re-judges
-        // the thing's external fires (`setting_moved`).
-        if a.ak.external() {
-            return self.by_path(h, view, id, ai, a) || self.settings.entry(a.tid).or_insert_with(|| setting_now(core, &a.tid)).as_ref().is_some_and(|s| s.enables(&a.ak));
         }
         self.by_path(h, view, id, ai, a)
     }
@@ -1177,7 +1143,7 @@ pub(crate) fn misjudged(core: &Core) -> Option<String> {
 /// transaction it went wrong in, at the cost of the re-judge itself).
 #[cfg(debug_assertions)]
 fn misjudged_on<'a>(core: &Core, things: impl Iterator<Item = &'a Tid>) -> Option<String> {
-    // a commit marked stale since (`setting_moved`) is judged by the next pass
+    // a commit marked stale since is judged by the next pass
     let ids: BTreeSet<CommitId> = things.flat_map(|t| core.on_thing(t)).filter(|c| !core.stale_commits.contains(c)).collect();
     ids.iter().find_map(|id| core.ix.commits.get(id).and_then(|m| misjudged_one(core, id, m)))
 }
@@ -1330,9 +1296,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 }
                 if *b {
                     rose.insert((x.tid, x.ak.clone()));
-                    if crate::flows::inbox::carries(x.ak.as_str()) {
-                        tx.core.ix.fires_due.insert(id);
-                    }
                     if m.dropped_invalid(ai) {
                         back.push((id, ai));
                     }

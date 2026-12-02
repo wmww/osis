@@ -74,11 +74,10 @@ fn pack(lp: &mut LocalPeer, i: usize, c: &CommitId) -> Package {
     lp.peers[i].engine.package(c).unwrap().unwrap()
 }
 
-/// What every node holds before the writes under test: the thing and its roles, the fires peer
-/// 0 owes, and the locators the fresh account is told its grant by.
+/// What every node holds before the writes under test: the thing and its roles, and the locators
+/// the fresh account is told its grant by.
 struct Base {
     packs: Vec<Package>,
-    fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>,
     /// Peer 0's locators of what it granted the fresh node: what that node is told.
     told: Vec<osis_blob::Locator>,
 }
@@ -87,7 +86,7 @@ fn base(lp: &mut LocalPeer) -> Base {
     let ids = lp.peers[0].engine.commit_ids();
     let mut x: Vec<(osis_base::Ts, Package)> = ids.iter().map(|c| (lp.peers[0].engine.header(c).unwrap().ts, pack(lp, 0, c))).collect();
     x.sort_by_key(|x| x.0);
-    Base { packs: x.into_iter().map(|x| x.1).collect(), fires: fires(lp), told: told_fresh(lp) }
+    Base { packs: x.into_iter().map(|x| x.1).collect(), told: told_fresh(lp) }
 }
 
 /// Peer 0's locators of the things it granted the fresh node (`fresh_account`).
@@ -95,11 +94,6 @@ fn told_fresh(lp: &mut LocalPeer) -> Vec<osis_blob::Locator> {
     let me = fresh_account().engine.tid();
     let e = &mut lp.peers[0].engine;
     e.grants_of(&me).into_iter().filter_map(|t| e.locator(&t, Vec::new()).unwrap()).collect()
-}
-
-/// The fires peer 0 owes, sealed.
-fn fires(lp: &mut LocalPeer) -> Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)> {
-    crate::order::owed_fires(&mut lp.peers[0].engine)
 }
 
 /// A node apart from `setup`'s (seeds 0 to 2).
@@ -117,7 +111,6 @@ fn fresh(d: Tid, base: &Base, order: &[&Package], at: Time) -> Peer {
     for x in &base.packs {
         p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
     }
-    crate::order::take_fires(&mut p, &base.fires);
     for x in order {
         p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
     }
@@ -997,7 +990,7 @@ fn covered_drops_history(seed: u64) -> usize {
     let mut ids: Vec<(osis_base::Ts, CommitId)> = lp.peers[0].engine.commit_ids().into_iter().map(|c| (lp.peers[0].engine.header(&c).unwrap().ts, c)).collect();
     ids.sort();
     let packs: Vec<Package> = ids.iter().filter_map(|(_, c)| lp.peers[0].engine.package(c).unwrap()).collect();
-    let packs = Base { packs, fires: fires(&mut lp), told: told_fresh(&mut lp) };
+    let packs = Base { packs, told: told_fresh(&mut lp) };
     let mut p = fresh(d, &packs, &[], lp.peers[0].engine.now());
     let p = &mut p;
     let on: Vec<(CommitId, &str)> =

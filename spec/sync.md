@@ -7,11 +7,11 @@
 - **Peer**: another node a node has a connection to. A **source** of S at a node: a peer with S open on a connection up now (spec/sync-opens.md §4). Connections, peers and sources are the only network roles; no node is of a kind.
 - **Node closure**: what a node holds, walked from its node root by strongs (spec/sync-set.md §2); its **sync set** is the sync IDs it syncs; a sync ID carries its thing's **sync unit**.
 - **Read secret** of a thing: its read-role secret at some epoch (spec/crypto.md §4). **Sync secret**: its sync-role secret, held by every holder of sync or above (spec/permissions.md §1).
-- **Writer** of S: a holder of S's head's write key; it **stamps** entries. A non-writer **deposits** (spec/sync-deposits.md §2).
+- **Writer** of S: a holder of S's head's write key; it **stamps** entries. A non-writer **deposits** (spec/sync-deposits.md §1).
 
 ## 2. One kind of node
 - Every node runs the same protocol and the same rules. Whether a node reads data is a property of the pair (node, S), never of the node: per S a node either holds S **read**, holds it **kept unread**, or does not sync it (§3).
-- Every node holding S keeps one store of S's ciphertext (spec/sync-ids.md §5), serves it to every peer S is open with, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items and Deletes it takes (spec/sync-ids.md §6, spec/sync-deposits.md §2); nothing else writes into another node's store.
+- Every node holding S keeps one store of S's ciphertext (spec/sync-ids.md §5), serves it to every peer S is open with, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items and Deletes it takes (spec/sync-ids.md §6, spec/sync-deposits.md §1); nothing else writes into another node's store.
 - What a node syncs is decided by its node closure alone (spec/sync-set.md §2); which peer it syncs S with is decided by each side alone (the open rule, spec/sync-opens.md §4). No list of peers or of sync IDs to serve exists.
 - Every feature works with no server, relay or internet: on a LAN, on a mesh, through any willing node.
 - **Transport boundary**: sync sees only connections: an ordered, confidential byte stream with an authenticated static key per side, a route rank and a dial by key, and the dial candidates discovery finds (spec/sync-transport.md §1). No rule above that boundary depends on how a peer is reached.
@@ -38,7 +38,7 @@ Each area has one principle; every rule in its file follows from it, and a rule 
 | 2. Sync IDs | spec/sync-ids.md | A thing's sync ID is its tid; its keys derive from the thing's current role secrets, and a step counts only by the admin write recording it. |
 | 3. Connections and opens | spec/sync-opens.md | Each side opens S toward a peer only on its own proof, judged on what it holds now, that the peer may hold S; who dialed proves nothing. |
 | 4. Judgement per sync ID | spec/sync-judgement.md, spec/sync-compaction.md | A reader's store of S holds what its own judgement says S needs, and a body leaves it only for a reason every holder sees after one exchange (expiry, purge, a right holder's covering snapshot, or S not needing it); a node acts at a peer only over what it knows that peer holds (`known`), deletes there only by a Delete signed for the right, and every delete and every logging again is bounded by a change of ground. A node keeping S unread judges nothing but signatures. |
-| 5. External signals, deposits | spec/sync-deposits.md | A deposit is the one way a non-writer adds an entry, taken by any holder whose verification it passes, whoever offers it; a fire grants nothing and makes nothing sync: only a strong in the node closure does. |
+| 5. Deposits | spec/sync-deposits.md | A deposit is the one way a non-writer adds an entry, taken by any holder whose verification it passes, whoever offers it. |
 | 6. Streams and flow control | spec/sync-streams.md | Every node pulls each open sync ID from each peer by one stream over that peer's node log; a push only continues a pull, and a gap is repaired by reading again, never by trusting order. |
 | 7. Status | spec/sync-status.md | Status says only what is true now, per sync ID, of the sources connected now. |
 | 8. Hostile peers | spec/sync-hostile.md | A peer's word changes only what that peer holds; nothing it says is taken as identity, authorization or deletion, and every message costs bounded work. |

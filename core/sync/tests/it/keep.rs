@@ -379,53 +379,6 @@ fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_i
     assert_eq!(at1(&w), Some(head), "back: registered");
 }
 
-// spec/sync-status.md §3, spec/sync-deposits.md §1 (delivery): a wait on all waits until each
-// sealed fire this node sends is delivered. Node 0 makes t, taking signal `x:f@~0`, and P, which t
-// reads; node 1's account reads P (told), so nodes 1 and 2 (siblings) hold t's keys and sync P.
-// Apart from node 0, node 1 fires on t: the wait on all at node 1 stays pending while the fire,
-// sealed to t's read key, is owed, though P is synced with node 2; it ends once node 0 is back and
-// takes the fire.
-#[test]
-fn a_wait_on_all_waits_for_a_sealed_fire_owed_spec_sync_status_3() {
-    use osis_schema::core_types as ct;
-    use osis_sync::types::{Scope, Waiting};
-    let mut w = crate::harness::siblings();
-    let me = w.node(0).account.unwrap();
-    let bob = w.node(1).account.unwrap();
-    let f = Ak::new("x:f@~0").unwrap();
-    let keep = ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() };
-    let setting = ct::RetentionSetting::from(std::collections::BTreeMap::from([(f.clone(), keep)]));
-    let [t, p] = w.write(0, |e| {
-        let mut m = Mutation::new();
-        let ts = [m.create(e.thing_record(me, None)), m.create(e.thing_record(me, None))];
-        for x in ts {
-            m.op(me, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
-        }
-        m.set(ts[0], &ct::RETENTION, &setting).unwrap();
-        e.commit(m).unwrap();
-        for x in ts {
-            e.make_independent(&x).unwrap();
-        }
-        e.grant(&ts[1], &ts[0], &crate::harness::grant(Role::Read)).unwrap();
-        ts
-    });
-    w.told(0, p, bob, &crate::harness::grant(Role::Read)).unwrap();
-    w.run();
-    w.partition(0, 1);
-    w.partition(0, 2);
-    assert_eq!(w.wait(1, Scope::All), Waiting::Done, "nothing owed yet");
-    w.write(1, |e| e.fire_open(&t, f.as_str(), Value::Int(1))).unwrap();
-    w.run();
-    let id = *w.engine(1).fires_owed().first().expect("the fire is owed");
-    assert!(w.engine(1).sealed_fire(&id).unwrap().is_some(), "sealed to t's read key");
-    assert_eq!(w.wait(1, Scope::Thing(p)), Waiting::Done, "P is synced with node 2");
-    assert_eq!(w.wait(1, Scope::All), Waiting::Pending, "the fire is held nowhere else");
-    w.heal();
-    w.advance(60_000);
-    assert!(w.engine(1).fires_owed().is_empty(), "node 0 took the fire");
-    assert_eq!(w.wait(1, Scope::All), Waiting::Done);
-}
-
 // spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t
 // unread and is removed; node 0 writes t after: node 1's store takes no entry of that write and
 // node 1 holds no sync secret its removal's rotation made.

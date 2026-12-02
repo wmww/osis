@@ -32,8 +32,8 @@ pub struct Part {
 /// A commit as a node holds it: the header, its signatures, the parts it opened and, where it
 /// states the split form, the path keys its opened encryptions carried (its stored form,
 /// `[Header, sig, [Part*]]`, then `[PathKey+]` where it holds
-/// one; a sealed fire's payload too, spec/wire.md §9, and a header-only copy of a commit stating
-/// one path is the commit blob plaintext without sections).
+/// one; a header-only copy of a commit stating one path is the commit blob plaintext without
+/// sections).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitBlob {
     pub header: Header,

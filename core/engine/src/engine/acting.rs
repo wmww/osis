@@ -126,8 +126,8 @@ impl Engine {
                 recs.push(crate::identity::thing_record(admin, None, &mut *tx.rng));
             }
             let ts: Vec<Tid> = recs.iter().map(osis_base::CreationRecord::tid).collect();
-            let mut muts = also(&ts)?;
-            mint_independent_in(tx, recs, &mut muts, &mut done)?;
+            let muts = also(&ts)?;
+            mint_independent_in(tx, recs, &mut done)?;
             for m in muts {
                 done.add(Engine::commit_tx(tx, m)?);
             }
@@ -139,12 +139,10 @@ impl Engine {
 /// Mints the things of `recs` independent (spec/permissions.md §3), in order, each one's record
 /// in its own-secrets rotation, ahead of `muts`, the commits the transaction writes for them.
 /// What the transaction gives each that a keyset written now carries a KEM key for (spec/crypto.md
-/// §3, Published KEM keys): admin on a thing minted after it (its record grant), a setting
-/// enabling a signal (`rotation::kem::enables_signal`).
-pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, muts: &mut [Mutation], done: &mut Done) -> Result<()> {
+/// §3, Published KEM keys): admin on a thing minted after it (its record grant).
+pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
     for (i, t) in recs.iter().map(osis_base::CreationRecord::tid).enumerate() {
-        let admin_of_later = recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t));
-        if admin_of_later || muts.iter().rev().find_map(|m| m.setting_of(&t)).is_some_and(|s| rotation::kem::enables_signal(&s)) {
+        if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) {
             tx.publishing.push(t);
         }
     }

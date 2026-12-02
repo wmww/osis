@@ -224,7 +224,7 @@ fn role_entries_pass_the_caps_spec_sync_ids_6() {
 }
 
 // spec/sync-ids.md §6 (role entries: a deposited one within the deposit budget), spec/sync-deposits.md
-// §3 (budget: one per sync ID): the store cannot check a role entry it keeps unread, so any
+// §1 (budget: one per sync ID): the store cannot check a role entry it keeps unread, so any
 // deposit-key holder may sign any blob as one; doing so gains no room past S's caps beyond the
 // one deposit budget, which plain and role-domain deposits share.
 #[test]
@@ -432,11 +432,11 @@ fn full_by_connections_alone_ends_at_a_restart_spec_sync_streams_4() {
     assert!(!st.waits_room(&s.id));
 }
 
-// spec/sync-deposits.md §2 (deposit refusals): 0 taken (and for a held or dropped blob, changing
+// spec/sync-deposits.md §1 (deposit refusals): 0 taken (and for a held or dropped blob, changing
 // nothing); 4 for a sync ID the node will hold but holds no head of yet; 5 past the budget; 12
 // past a cap; 14 for a bad signature, a relay-only blob, an unknown sync ID; never the head.
 #[test]
-fn deposit_answers_spec_sync_deposits_2() {
+fn deposit_answers_spec_sync_deposits_1() {
     let dev = Dev::new();
     let s = Sid::new(10);
     let mut st = dev.open();
@@ -460,11 +460,11 @@ fn deposit_answers_spec_sync_deposits_2() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::STORAGE_CAP);
 }
 
-// spec/sync-deposits.md §2 (deposit budget): one budget per sync ID for durable and ephemeral
+// spec/sync-deposits.md §1 (deposit budget): one budget per sync ID for durable and ephemeral
 // deposits alike, at least `64 + 4 ×` the head claim keys' count entries; past it, 5. An entry
 // leaves the budget when stamped or deleted.
 #[test]
-fn deposit_budget_spec_sync_deposits_2() {
+fn deposit_budget_spec_sync_deposits_1() {
     let (_dev, s, mut st) = one_unread();
     // no head claim keys: 64 entries
     let mut taken = Vec::new();
@@ -481,11 +481,11 @@ fn deposit_budget_spec_sync_deposits_2() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::OK, "a stamp freed one");
 }
 
-// spec/sync-deposits.md §2 (deposit from anyone): a Deposit item is taken by its signature and the
+// spec/sync-deposits.md §1 (deposit from anyone): a Deposit item is taken by its signature and the
 // budgets alone, whatever the connection proved and whoever offers it: a peer with a record, a
 // connection without one, or none.
 #[test]
-fn deposits_from_anyone_spec_sync_deposits_2() {
+fn deposits_from_anyone_spec_sync_deposits_1() {
     let (_dev, s, mut st) = one_unread();
     for (i, from) in [None, Some(Source::Conn(ConnId(3))), Some(Source::Record([4; 16]))].into_iter().enumerate() {
         let (b, x) = blob(100 + i, Class::Durable, None, &[]);

@@ -49,7 +49,7 @@ pub fn consistent(h: &Held) -> Vec<BTreeSet<CommitId>> {
 }
 
 /// Session-form commits carrying what another judgment reads: an `addenda.0` delta (vouching),
-/// a `retention^.0` delta (the current setting, which judges external fires) or a purge request
+/// a `retention^.0` delta (the current setting, which judges history) or a purge request
 /// (a destruction makes parts never received).
 pub fn rule_inputs(h: &Held) -> BTreeSet<CommitId> {
     let session: BTreeSet<CommitId> = h.dots.iter().filter(|r| matches!(r.source, Source::Session(_))).map(|r| r.commit).collect();
@@ -64,8 +64,8 @@ pub const W: NodeId = 2;
 pub const STRANGER: NodeId = 3;
 /// The plain aspect the sessions write.
 pub const K: Aspect = Aspect::plain(1);
-/// An external signal.
-pub const EXT: Aspect = Aspect::external(14);
+/// A signal.
+pub const SIG: Aspect = Aspect::signal(14);
 const FIRST: CommitId = 100;
 
 /// Node `n`'s session `k`.
@@ -117,10 +117,10 @@ pub fn addendum(removal: CommitId, listed: Vec<CommitId>) -> Body {
     Body::Held(Delta::Addenda(vec![(removal, listed)]))
 }
 
-/// A setting naming `EXT` (enabling it) or not.
-pub fn setting(enables: bool) -> Body {
+/// A setting keeping `SIG`'s fires or not.
+pub fn setting(keeps: bool) -> Body {
     let keep = SettingEntry { history: Opt::Keep { after: 0, until: NEVER }, expires: None, purge_before: 0 };
-    Body::Held(Delta::Retention(Setting { rules: if enables { vec![(EXT.name, keep)] } else { vec![] }, default: None, written: None }))
+    Body::Held(Delta::Retention(Setting { rules: if keeps { vec![(SIG.name, keep)] } else { vec![] }, default: None, written: None }))
 }
 
 /// A world: the commits every held set has and the events, any subset of which is held.
@@ -144,7 +144,7 @@ impl World {
     pub fn held(&self, mask: u64, me: NodeId) -> Held {
         let es = self.base.iter().chain(self.events.iter().enumerate().filter(|(k, _)| mask >> k & 1 == 1).map(|(_, e)| e));
         let (commits, dots): (Vec<Commit>, Vec<Vec<DotRange>>) = es.map(|e| (e.commit.clone(), e.dots.clone())).unzip();
-        Held { now: crate::gen::START + 20 * HOUR, me, records: RECORDS.to_vec(), commits, dots: dots.concat(), external_fires: ExternalFires::Enabled }
+        Held { now: crate::gen::START + 20 * HOUR, me, records: RECORDS.to_vec(), commits, dots: dots.concat() }
     }
     pub fn all(&self) -> u64 {
         (1u64 << self.events.len()) - 1
@@ -189,19 +189,6 @@ pub fn vouched_later() -> World {
     World { name: "vouched_later", base: base(), events }
 }
 
-/// X, an admin, writes a setting enabling `EXT` and a fire of it in one session-form commit S;
-/// its removal lists S; X then fires F on S's counters, holding no write: F is valid iff S is
-/// the current setting, and S is void iff F counts.
-pub fn liar_setting() -> World {
-    let s = session(X, 0);
-    let events = vec![
-        sess(FIRST, X, 1, &s, vec![(Aspect::RETENTION, setting(true), 1, 2), (EXT, NONE, 1, 2)]),
-        grant(FIRST + 1, ADMIN, 2, X, None, Some(vec![FIRST])),
-        sess(FIRST + 2, X, 3, &s, vec![(EXT, NONE, 1, 2)]),
-    ];
-    World { name: "liar_setting", base: base(), events }
-}
-
 /// C, X's write, counts only by W's addendum E; E (W removed after it) only by D, X's addendum
 /// once granted again (both listed by X's second removal); D shares C's counters: D is void iff
 /// C counts iff D counts.
@@ -223,7 +210,7 @@ pub fn liar_addenda() -> World {
 }
 
 pub fn hand() -> Vec<World> {
-    vec![removed_junk(), stranger_junk(), vouched_later(), liar_setting(), liar_addenda()]
+    vec![removed_junk(), stranger_junk(), vouched_later(), liar_addenda()]
 }
 
 /// A random world of `seed`, two to six events. `honest`: every session's counters on an aspect
@@ -251,13 +238,13 @@ pub fn world(seed: u64, honest: bool, rule_inputs: bool) -> World {
             0..=2 => {
                 let mut parts = vec![(K, NONE)];
                 if r.chance(30) {
-                    parts.push((EXT, NONE));
+                    parts.push((SIG, NONE));
                 }
                 let parts = parts.into_iter().map(|(a, b)| { let (lo, hi) = range(&mut r, &sx, a, true); (a, b, lo, hi) }).collect();
                 sess(id, X, h, &sx, parts)
             }
             3 => {
-                let a = r.pick(&[K, EXT]);
+                let a = r.pick(&[K, SIG]);
                 // in an honest world the stranger writes its own session
                 let src = if honest { session(STRANGER, 0) } else { sx.clone() };
                 let (lo, hi) = range(&mut r, &src, a, honest);
@@ -281,13 +268,13 @@ pub fn world(seed: u64, honest: bool, rule_inputs: bool) -> World {
                 }
             }
             7 => {
-                let enables = r.chance(70);
+                let keeps = r.chance(70);
                 if rule_inputs && r.chance(60) {
                     let (lo, hi) = range(&mut r, &sx, Aspect::RETENTION, true);
-                    let (elo, ehi) = range(&mut r, &sx, EXT, true);
-                    sess(id, X, h, &sx, vec![(Aspect::RETENTION, setting(enables), lo, hi), (EXT, NONE, elo, ehi)])
+                    let (elo, ehi) = range(&mut r, &sx, SIG, true);
+                    sess(id, X, h, &sx, vec![(Aspect::RETENTION, setting(keeps), lo, hi), (SIG, NONE, elo, ehi)])
                 } else {
-                    plain(id, r.pick(&[ADMIN, X]), h, vec![(Aspect::RETENTION, setting(enables))])
+                    plain(id, r.pick(&[ADMIN, X]), h, vec![(Aspect::RETENTION, setting(keeps))])
                 }
             }
             _ => {

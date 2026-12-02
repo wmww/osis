@@ -40,7 +40,7 @@ A member's class (spec/sync-opens.md §4 Source: reader, store or stub, notes/sy
 - Rejected: keeping stops across connections. A peer that drops S while away never tells, and its presence would count for good (leave and `later_held` read it); a digest over stops would be a wire change for a rare path.
 
 ## Credentials as built
-- **Read S** (`Creds::reader` over `Engine::read_credentials`): shows the sync proof of each distinct sync key on its path whose sync secret it holds and its head's deposit key; tests the sync proofs of the sync secrets it holds, newest first. A stub holder judges as a reader.
+- **Read S** (`Creds::reader` over `Engine::read_credentials`): shows the sync proof of each distinct sync key on its path whose sync secret it holds; tests the sync proofs of the sync secrets it holds, newest first. A stub holder judges as a reader.
 - **Kept unread**: `Creds::kept_unread` over `Unread::credentials` (notes/sync-unread.md, The rule). Showing nothing, `Creds` is empty; S stays synced, so its `changed_at` moves and the peer gets a generation. The scripted tests build their fake from the same function, so a test cannot pass on credentials the product lacks.
 - A claim's Hit is answered signed by the head's sync key (`Creds::step`); `Adm::of_head` says whether a credential is of the head.
 - **Claims**: both kinds also show their head claim keys (`Store::head_claim_keys`, from `store/claims.rs`: each entry's blocks indexed by the sync key they are bound to when its bytes arrive, each block verified once, rows dropped with the entry) and test the claim keys of the holders they reach S's thing through (engine `sync_ids/claims.rs`).

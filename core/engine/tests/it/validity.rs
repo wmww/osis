@@ -4670,7 +4670,7 @@ fn a_path_waiting_opens_when_its_roles_secret_comes_spec_commits_4() {
             unless_refused(lp.peers[2].engine.ingest(&pk.bytes, pk.blobs.clone()));
         }
         // the grant's fire takes it: its box opens then, no part of Bob's commit delivered
-        lp.pass_fires(2).unwrap();
+        lp.tell_unless_held(2).unwrap();
         lp.peers[2].reexamine().unwrap();
         assert!(lp.peers[2].engine.epochs(&d).is_some_and(|e| !e.read.held_roles().is_empty()), "Carol holds D's roles secret");
         assert!(!lp.peers[2].engine.core.ix.paths_unknown.contains(&id), "D's path opened (rolled back: {rolled_back})");

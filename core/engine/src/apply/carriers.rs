@@ -1,25 +1,22 @@
 //! What carries a pending commit (spec/commits.md §4 Pending storage): per commit that pends
 //! here, or holds a part that waits, the set of its carriers, persisted with it: an entry of it
-//! in the sync store, a fire held here that carries it, the newest stranded report on a sync ID
-//! whose holder keys carry it.
+//! in the sync store, or the newest stranded report on a sync ID whose holder keys carry it.
 //!
 //! Invariant: at the end of every durable storage transaction, a commit pends here only while
 //! its carrier set is not empty, and a commit pending no more has none. Every path taking a
 //! commit names what it came from (`taken`): `Engine::ingest` and its siblings an entry, which
 //! sync (or a test standing in for it) lets go with `Engine::release_entry`; `ingest_valid` a
-//! fire, a report or nothing. A carrier goes in one place each: an entry by `release_entry`
+//! report or nothing. A carrier goes in one place each: an entry by `release_entry`
 //! (sync's `store::follow::release`, once no entry in its store names a blob of the commit); a
-//! fire with its commit (`fire_gone`, from `apply::unindex`); a report when a newer one on its
+//! report when a newer one on its
 //! sync ID is taken (`report_taken`) or its holder or actor goes (`reports_gone`, beside the
 //! re-seal asks). The transaction where the last goes, or that took the commit from nothing,
 //! forgets its pending copy (`settle`): its parts count as never received.
 //!
 //! Who supplies a carrier: an entry, any peer, within its unvouched budget (spec/sync-ids.md §5);
-//! a fire, anyone holding the thing's public key record, within its deposit
-//! budget while unpromoted and its history setting once held; a report, anyone, but it
-//! carries only what `take_holder_keys` takes along a current holder's chain, one report per
-//! sync ID. Each carried commit is bytes of its carrier, so what pends for fires and reports is
-//! bounded by the fires and reports held.
+//! a report, anyone, but it carries only what `take_holder_keys` takes along a current holder's
+//! chain, one report per sync ID. Each carried commit is bytes of its carrier, so what pends for
+//! reports is bounded by the reports held.
 
 use crate::engine::Tx;
 use crate::error::{Error, Result};
@@ -35,8 +32,6 @@ pub enum Carrier {
     /// An entry in the sync store whose blob opened as the commit: the store says when the last
     /// goes (`Engine::release_entry`).
     Entry,
-    /// A fire held here (by its commit) whose value carries the commit.
-    Fire(CommitId),
     /// The newest stranded report taken on `sync_id` (a Stranded message), naming `holder`, a
     /// holder of `actor`, the sync ID's thing's independent: ordered by actor first, so an
     /// actor's reports are one range.
@@ -47,19 +42,17 @@ impl Carrier {
     fn encode(&self) -> Vec<u8> {
         match self {
             Carrier::Entry => vec![0],
-            Carrier::Fire(f) => [&[1u8][..], &f.0].concat(),
-            Carrier::Report { actor, sync_id, holder } => [&[2u8][..], actor.as_bytes(), &sync_id.0, holder.as_bytes()].concat(),
+            Carrier::Report { actor, sync_id, holder } => [&[1u8][..], actor.as_bytes(), &sync_id.0, holder.as_bytes()].concat(),
         }
     }
     fn decode(v: &[u8]) -> Option<Carrier> {
         match v.split_first()? {
             (0, []) => Some(Carrier::Entry),
-            (1, f) => Some(Carrier::Fire(CommitId(f.try_into().ok()?))),
-            (2, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), sync_id: SyncId(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
+            (1, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), sync_id: SyncId(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
             _ => None,
         }
     }
-    /// Whether it is followed by what it is (`Indexes::carrying`): a fire or a report.
+    /// Whether it is followed by what it is (`Indexes::carrying`): a report.
     fn followed(&self) -> bool {
         !matches!(self, Carrier::Entry)
     }
@@ -90,16 +83,11 @@ fn insert(tx: &mut Tx<'_>, c: CommitId, k: Carrier) {
 }
 
 /// Commit `c` was taken from `from` (`None`: from nothing): a carrier of it while it pends here,
-/// judged at the transaction's end (`settle`). A fire carries only while its commit is held.
+/// judged at the transaction's end (`settle`).
 pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) -> Result<()> {
     tx.core.carriers_due.insert(*c);
     let Some(k) = from else { return Ok(()) };
     if !tx.core.ix.pending.contains_key(c) || tx.core.ix.carriers.contains(c, &k) {
-        return Ok(());
-    }
-    if let Carrier::Fire(f) = k
-        && !tx.core.ix.commits.contains_key(&f)
-    {
         return Ok(());
     }
     insert(tx, *c, k);
@@ -117,16 +105,6 @@ fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) -> Result<()> {
         tx.core.ix.carrying.remove(k, c);
     }
     tx.txn.remove_local(&key(c, k), Shred::No)?;
-    Ok(())
-}
-
-/// Commit `id` is forgotten: it carries nothing as a fire any more.
-pub(crate) fn fire_gone(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    let k = Carrier::Fire(*id);
-    let carried: Vec<CommitId> = tx.core.ix.carrying.get(&k).into_iter().flatten().copied().collect();
-    for c in carried {
-        remove(tx, &c, &k)?;
-    }
     Ok(())
 }
 

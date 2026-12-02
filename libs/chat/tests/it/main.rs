@@ -81,7 +81,6 @@ pub fn deliver(from: &Osis, to: &Osis) {
     for pk in pks {
         to.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
     }
-    osis::internals::pass_fires(from, to);
 }
 
 /// How many commits `db` holds.

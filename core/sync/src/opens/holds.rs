@@ -38,7 +38,7 @@ pub struct Creds {
 impl Creds {
     /// What a node keeping S unread holds (spec/sync-opens.md §4 Admissible): it shows and tests
     /// the sync proof of each sync secret it shows (`UnreadCredentials::keys`), and shows its
-    /// head claim keys (`claims`) and its head's deposit key; its head's sync key, held, answers.
+    /// head claim keys (`claims`); its head's sync key, held, answers.
     /// At a head past its keys it tests its claim keys there (`UnreadCredentials::claims`).
     pub fn kept_unread(uc: &UnreadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds { holding: Some(Holding::Unread), ..Creds::default() };
@@ -47,9 +47,6 @@ impl Creds {
         }
         if uc.step.is_some() {
             c.shows.extend(claims.iter().map(|x| Shown::ClaimKey(*x)));
-        }
-        if let Some(d) = &uc.deposit {
-            c.shows.push(Shown::Deposit(d.to_bytes()));
         }
         for (k, p) in &uc.keys {
             c.tests.push(Tested::Proof(*p.expose(), k.verifying_key().to_bytes()));
@@ -63,8 +60,8 @@ impl Creds {
     }
 
     /// What a reader of S holds (spec/sync-opens.md §4 Admissible): it shows the sync proof of
-    /// each distinct sync key on its path whose sync secret it holds, its head claim keys
-    /// (`claims`) and its head's deposit key, and tests the sync proofs of the sync secrets it
+    /// each distinct sync key on its path whose sync secret it holds and its head claim keys
+    /// (`claims`), and tests the sync proofs of the sync secrets it
     /// holds, newest first, then its claim keys (`ReadCredentials::claim_keys`).
     pub fn reader(rc: &ReadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds::default();
@@ -77,7 +74,6 @@ impl Creds {
         }
         if let Some(head) = &rc.head {
             c.shows.extend(claims.iter().map(|x| Shown::ClaimKey(*x)));
-            c.shows.push(Shown::Deposit(head.keys.deposit.to_bytes()));
             c.head = Some(head.keys.sync.to_bytes());
             c.step = rc.keys.get(&head.id()).and_then(|k| k.sync.clone());
         }
@@ -160,7 +156,7 @@ pub trait Holds {
     fn until(&mut self, s: &SyncId, by: &Credential) -> Position;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
-    /// Takes a Deposit item (spec/sync-deposits.md §2) a peer offered; `src` is where its peer
+    /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
     /// A verified path of S a Head answer gave (`Engine::hear_path`).

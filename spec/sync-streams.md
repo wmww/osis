@@ -54,7 +54,7 @@ A node pulls every member of its shared set from its peer by one stream, whoever
 - **First sync** of a sync ID at a peer, from no stream position:
   - The node lists it (its stream there from the start, `inline_limit` 0, to its end, §4) and then fetches every listed entry it lacks, in the order of the wraps (spec/crypto.md §5):
     1. order 0;
-    2. then what does not open that the peer holds deposited (no stamp, spec/sync-deposits.md §2);
+    2. then what does not open that the peer holds deposited (no stamp, spec/sync-deposits.md §1);
     3. then the highest order first;
     4. last the rest of what does not open, ranked again as secrets arrive.
   - Order 0 goes before anything else is asked. How many are asked at a time is local policy.

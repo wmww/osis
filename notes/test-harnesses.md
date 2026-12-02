@@ -82,7 +82,7 @@ A fixpoint loop a bug could keep going forever panics in a debug build instead o
 
 ## Delivery by sync ID over `LocalPeer`
 A node takes content only of things in its node closure (spec/commits.md §4 Outside the node closure). So `LocalPeer::sync`/`sync_all` send what the sync IDs the receiver syncs carry, decided at the sender by the product's rule (`packages_under` over `Engine::carried_under`, `sync_bodies`).
-- A sender's packages are built once per engine state (`SyncMemo::whole`) and trimmed per set of sync IDs (`sent_parts`). Certificate parts (`Engine::certificate_parts`) go to every node, standing for routes the harness does not play (links, pairing); fires go apart (`LocalPeer::pass_fires`, to a node holding a read secret of the fire's thing).
+- A sender's packages are built once per engine state (`SyncMemo::whole`) and trimmed per set of sync IDs (`sent_parts`). Certificate parts (`Engine::certificate_parts`) go to every node, standing for routes the harness does not play (links, pairing); grantees are told apart (`LocalPeer::tell_unless_held`).
 - No repeat work: `sync_all` stops after a round of duplicates; `sync` re-offers a package the receiver dropped only once `retention::needed::needs` moved, and repeats no delivery that came back a duplicate, nor one the receiver holds whole (`Engine::holds_whole`).
 - **Hand deliveries** pick the same (each documented where defined): `common::packages_for` (`package_for` for one commit), `LocalPeer::packages_to`/`packages_to_peer` (on a copy), `common::packages_for_peer`, `common::packages_reading`, `common::give_carried`, `flows::send_carried`. In a per-seed or per-order loop use the copy-free forms.
 - An observer is an account granted read and holding the thing (`common::reader`, `LocalPeer::fresh_reader`, `fresh_net`, `share`); a role-less node keeps none of a thing's content, so comparing what it reads compares nothing. A fresh reader's seed must not be a net peer's (`net(n, s)` seeds `s*1000+i`): the same seed is the same account.
@@ -130,7 +130,7 @@ A part no honest writer makes, to test how receivers judge it: `Engine::commit_h
 ## Harness footguns
 **Engine and `LocalPeer`**
 - `Engine::local_census` keys keep the family's trailing `/` (`"pc/"`): a lookup by the bare prefix reads no rows and an "is zero" assert passes vacuously. Probe every row-count assert with its mechanism off.
-- `Engine::fires_owed` is in `FireId` order: `.last()` is the highest id, not the newest fire.
+- `Engine::publish_kem_keys` (`LocalPeer::sealable`): a thing's keysets carry KEM keys before it holds any role, as a holder others seal to from its first keysets.
 - `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends the moment R arrives. A rule "as of its wall clock" reads `Hlc::wall`; a wait on wall time sets a wake.
 - `local_peer::Peer::receive` wakes and re-examines after every ingest, so a wake a shortcut skips is invisible there: probe through `Engine::ingest`.
 - `local_peer::Peer::pulled_anew` fills only at `receive`/`reexamine`. The order harness's `fetch_missing` never delivers what a node pulls anew: a node relying on one fails `held_set_decides` with no hint.

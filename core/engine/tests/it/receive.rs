@@ -85,7 +85,7 @@ fn pending_until_created_spec_commits_4() {
     lp.peers[0].commit(m).unwrap();
     let pks = packages_to(&mut lp, 0, 1);
     // the last commit first, before the grant's fire: its author's created.0 is unknown
-    lp.hold_fires(true);
+    lp.hold_tells(true);
     let r = lp.deliver(1, pks.last().unwrap()).unwrap();
     assert!(matches!(r, Ingested::Pending(_, Reason::MissingChain(_))), "{r:?}");
     let me = lp.peers[0].engine.tid();
@@ -104,7 +104,7 @@ fn pending_until_created_spec_commits_4() {
         lp.deliver(1, p).unwrap();
     }
     // the grant's signal, then the creation
-    lp.hold_fires(false);
+    lp.hold_tells(false);
     lp.deliver(1, &pks[c]).unwrap();
     assert!(lp.peers[1].engine.pending().is_empty());
     assert_eq!(lp.peers[1].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("second")));
@@ -447,7 +447,7 @@ fn role_commits_before_their_creation_pend_then_apply_spec_commits_4() {
     assert_eq!(lp.peers[2].engine.pending().len(), roles.len(), "each kept pending");
     lp.peers[2].receive(&pks[c].bytes, pks[c].blobs.clone()).unwrap();
     // the grant's signal: 2 follows t
-    lp.pass_fires(2).unwrap();
+    lp.tell_unless_held(2).unwrap();
     let e = &mut lp.peers[2].engine;
     assert!(e.pending().is_empty(), "{:?}", e.pending());
     assert_eq!(e.roster(&t).get(&ps[1]).map(|x| x.role), Some(Role::Write));

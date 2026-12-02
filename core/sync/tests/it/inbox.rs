@@ -1,9 +1,7 @@
 //! Inbox and deposits (osis_sync::inbox): each rule's decision over plain values (`adds_delta`,
 //! `to_clear`), and Deposit items out (`Offers`) over a real store and a `Net` that records what
-//! is sent. One test per rule of spec/sync-deposits.md §1-§4 it implements. The module in a node over the engine
-//! (a sealed fire offered and taken) is tests/it/keep.rs.
+//! is sent. One test per rule of spec/sync-deposits.md it implements.
 
-use osis_base::format::STRANDED_LIFETIME_MS;
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, SyncId, Tid, Time};
 use osis_crypto::{Secret32, SeededRng, SigningSecret, deposit_key};
@@ -19,26 +17,14 @@ use osis_sync::store::Source;
 use osis_sync::types::{ConnId, Credential, Entry, SourceClass};
 use osis_sync::Store;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 const T0: u64 = 1_000_000;
 const THING: Tid = Tid::from_bytes([0x51; 15]);
-
-fn tid(i: u32) -> Tid {
-    let mut b = [3u8; 15];
-    b[..4].copy_from_slice(&i.to_le_bytes());
-    Tid::from_bytes(b)
-}
 
 fn sync_id(i: u32) -> SyncId {
     let mut b = [1u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
     SyncId(b)
-}
-
-/// A sealed fire on `THING` offered where `to` is proven.
-fn fire(to: Tid) -> Target {
-    Target::Fire { thing: THING, to: Arc::new(std::collections::BTreeSet::from([to])) }
 }
 
 fn conn(i: u64) -> ConnId {
@@ -60,12 +46,9 @@ fn blob(tag: u64, n: usize, expiry: Option<u64>) -> (BlobId, Vec<u8>) {
 /// Peers as inbox sees them, and what it sent.
 #[derive(Default)]
 struct FakeNet {
-    actors: BTreeMap<ConnId, Vec<Tid>>,
     members: Stamped<(ConnId, SyncId), Member>,
     present: StampedSet<(ConnId, SyncId, BlobId)>,
     generation: BTreeMap<ConnId, u64>,
-    /// (connection, S, deposit key) its peer's filter shows.
-    shown: BTreeSet<(ConnId, SyncId, [u8; 32])>,
     /// The kept record each connection holds (else the connection is its own source).
     rec: BTreeMap<ConnId, osis_sync::types::RecordId>,
     /// Connections whose digests agreed.
@@ -76,9 +59,8 @@ struct FakeNet {
 }
 
 impl Net for FakeNet {
-    fn named(&self, conn: ConnId) -> osis_store::Named {
-        // link keys: each counts whatever this node holds
-        osis_store::Named { claims: self.actors.get(&conn).cloned().unwrap_or_default().into_iter().map(|thing| osis_store::Claim { thing, key: [0; 32], path: Vec::new() }).collect() }
+    fn named(&self, _: ConnId) -> osis_store::Named {
+        osis_store::Named::default()
     }
     fn member(&self, conn: ConnId, s: &SyncId) -> Option<Member> {
         self.members.get(&(conn, *s)).cloned()
@@ -112,9 +94,6 @@ impl Net for FakeNet {
     fn filter_generation(&self, conn: ConnId) -> u64 {
         self.generation.get(&conn).copied().unwrap_or(0)
     }
-    fn shows_deposit_key(&self, conn: ConnId, s: &SyncId, key: &[u8; 32]) -> bool {
-        self.shown.contains(&(conn, *s, *key))
-    }
     fn source(&self, conn: ConnId) -> Source {
         self.rec.get(&conn).map_or(Source::Conn(conn), |r| Source::Record(*r))
     }
@@ -143,18 +122,14 @@ struct FakeJudge<'a> {
 }
 
 impl Judge for FakeJudge<'_> {
-    fn deposit_key(&mut self, s: &SyncId, _: Option<Tid>) -> Result<Option<SigningSecret>> {
+    fn deposit_key(&mut self, s: &SyncId) -> Result<Option<SigningSecret>> {
         Ok(self.keys.get(s).map(|n| deposit_key(&deposit_seed(*n), s)))
     }
     fn step_deposit_key(&mut self, s: &SyncId, _: &osis_blob::StepId) -> Result<Option<SigningSecret>> {
-        self.deposit_key(s, None)
+        self.deposit_key(s)
     }
     fn role_entry(&mut self, _: &SyncId, _: &BlobId) -> bool {
         false
-    }
-    /// Every thing a claim was signed as.
-    fn proven(&mut self, named: &osis_store::Named) -> Vec<Tid> {
-        named.things()
     }
 }
 
@@ -183,18 +158,23 @@ impl T {
         self.store.set_sync_set(&SyncSet { ids: ids.iter().map(|(s, h)| (*s, ([THING].into(), *h))).collect(), ..SyncSet::default() }).unwrap();
     }
 
-    /// `c` proved `actors`, its digests agreed at once.
-    fn connect(&mut self, c: ConnId, actors: &[Tid]) {
+    /// `c` proved, its digests agreed at once.
+    fn connect(&mut self, c: ConnId) {
         self.net.agreed.insert(c);
-        self.net.actors.insert(c, actors.to_vec());
-        self.offers.connected(c, &self.net);
+        self.offers.connected(c);
         self.settle();
+    }
+
+    /// `c` connected, joining `s` as a store source.
+    fn store_peer(&mut self, c: ConnId, s: SyncId) {
+        self.connect(c);
+        self.join(c, s, SourceClass::Store);
     }
 
     /// `c` takes kept record `r`, its digests not agreed yet.
     fn take(&mut self, c: ConnId, r: osis_sync::types::RecordId) {
         self.net.rec.insert(c, r);
-        self.offers.connected(c, &self.net);
+        self.offers.connected(c);
         self.offers.record_moved(c);
         self.settle();
     }
@@ -235,18 +215,13 @@ impl T {
         if !self.keys.contains_key(&s) {
             self.keys.insert(s, s.0[0]);
         }
-        let (b, bytes) = blob(tag, 64, Some(T0 + STRANDED_LIFETIME_MS));
-        match target {
-            // a sealed fire: held outside the store
-            Target::Fire { .. } => self.offers.add_fire(s, b, Arc::new(bytes), [5; 57], target),
-            // an own deposit, or (on given connections) an entry stamped under another step
-            Target::Stores | Target::On(_) => {
-                let on = matches!(target, Target::On(_));
-                let e = Entry { blob: b, wrap: [5; 57], stamp: on.then_some(osis_crypto::Signature([7; 64])), deposited: !on, own: true, role: false, class: Class::Durable, expires: Some(Time(T0 + STRANDED_LIFETIME_MS)) };
-                assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
-                self.offers.add(s, b, target);
-            }
-        }
+        let expires = T0 + osis_base::format::ROLE_KEEP_MS;
+        let (b, bytes) = blob(tag, 64, Some(expires));
+        // an own deposit, or (on given connections) an entry stamped under another step
+        let on = matches!(target, Target::On(_));
+        let e = Entry { blob: b, wrap: [5; 57], stamp: on.then_some(osis_crypto::Signature([7; 64])), deposited: !on, own: true, role: false, class: Class::Durable, expires: Some(Time(expires)) };
+        assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
+        self.offers.add(s, b, target);
         self.settle();
         b
     }
@@ -271,70 +246,33 @@ impl T {
     }
 }
 
-// spec/sync-deposits.md §2 (sending): a sealed fire is offered as a Deposit item signed by
-// the inbox's deposit key to a peer that may hold the inbox (the recipient proven there), never
-// to an unrelated peer.
-#[test]
-fn sealed_fire_offered_to_recipient_spec_sync_deposits_2() {
-    let mut t = T::new();
-    t.connect(conn(1), &[tid(9)]);
-    t.connect(conn(2), &[tid(0)]);
-    let s = sync_id(100);
-    let b = t.deposit(s, 1, fire(tid(0)));
-    assert_eq!(t.deposits_sent().iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)], "only to the recipient's node");
-    let Msg::Offer { items, .. } = &t.net.requests[0].2 else { panic!() };
-    let [OfferItem::Deposit(d)] = items.as_slice() else { panic!() };
-    let head = deposit_key(&deposit_seed(s.0[0]), &s).verifying_key();
-    assert!(osis_blob::verify_deposit(&head, &d.sync_id, &b, &d.wrap, &d.sig).is_ok());
-}
-
-// spec/sync-deposits.md §2 (sending): a sealed fire also goes to a peer whose filter shows the
-// inbox's deposit key (a node keeping it unread shows it to every connection,
-// spec/sync-opens.md §5 Filter), once that filter arrives; never to one showing another key.
-#[test]
-fn sealed_fire_offered_where_filter_shows_deposit_key_spec_sync_deposits_2() {
-    let mut t = T::new();
-    t.connect(conn(1), &[tid(9)]);
-    t.connect(conn(2), &[tid(8)]);
-    let s = sync_id(100);
-    t.deposit(s, 1, fire(tid(0)));
-    assert!(t.deposits_sent().is_empty(), "no peer may hold the inbox");
-    let key = deposit_key(&deposit_seed(s.0[0]), &s).verifying_key().to_bytes();
-    t.net.shown.insert((conn(1), s, key));
-    t.net.shown.insert((conn(2), s, [7; 32]));
-    t.settle();
-    assert!(t.deposits_sent().is_empty(), "nothing before the filter that shows it arrives");
-    t.net.generation.insert(conn(1), 1);
-    t.net.generation.insert(conn(2), 1);
-    t.settle();
-    assert_eq!(t.deposits_sent().iter().map(|x| x.0).collect::<Vec<_>>(), vec![conn(1)]);
-}
-
-// spec/sync-deposits.md §2 (sending): one unanswered Deposit item per connection; the next goes when
+// spec/sync-deposits.md §1 (sending): one unanswered Deposit item per connection; the next goes when
 // it is answered.
 #[test]
-fn one_deposit_item_unanswered_per_connection_spec_sync_deposits_2() {
+fn one_deposit_item_unanswered_per_connection_spec_sync_deposits_1() {
     let mut t = T::new();
+    t.hold(&[(sync_id(100), Holding::Read)]);
     for i in 0..3 {
-        t.deposit(sync_id(100), i, fire(tid(0)));
+        t.deposit(sync_id(100), i, Target::Stores);
     }
-    t.connect(conn(2), &[tid(0)]);
+    t.store_peer(conn(2), sync_id(100));
     assert_eq!(t.deposits_sent().len(), 1);
     let (c, id, ..) = t.deposits_sent()[0];
     t.reply(c, id, T::shared(Code::OK));
     assert_eq!(t.deposits_sent().len(), 2);
 }
 
-// spec/sync-deposits.md §2 (refused for now): 4, 5 or 12 is no answer: the item is offered again
+// spec/sync-deposits.md §1 (refused for now): 4, 5 or 12 is no answer: the item is offered again
 // after a back-off, never at once; one taken at that peer ends the back-off of the others of
 // its sync ID there.
 #[test]
-fn refused_for_now_backs_off_spec_sync_deposits_2() {
+fn refused_for_now_backs_off_spec_sync_deposits_1() {
     let mut t = T::new();
+    t.hold(&[(sync_id(100), Holding::Read)]);
     for i in 0..2 {
-        t.deposit(sync_id(100), i, fire(tid(0)));
+        t.deposit(sync_id(100), i, Target::Stores);
     }
-    t.connect(conn(2), &[tid(0)]);
+    t.store_peer(conn(2), sync_id(100));
     let (c, id, s, first) = t.deposits_sent()[0];
     t.reply(c, id, T::shared(Code::DEPOSIT_BUDGET_FULL));
     let (_, id2, _, second) = t.deposits_sent()[1];
@@ -358,9 +296,10 @@ fn refused_for_now_backs_off_spec_sync_deposits_2() {
 fn a_deposit_that_may_land_keeps_its_connection_spec_sync_opens_1() {
     for (code, may) in [(Code::RATE_LIMITED, true), (Code::DECLINED, false), (Code::OK, false)] {
         let mut t = T::new();
-        t.deposit(sync_id(100), 1, fire(tid(0)));
+        t.hold(&[(sync_id(100), Holding::Read)]);
+        t.deposit(sync_id(100), 1, Target::Stores);
         assert!(!t.offers.may_land(conn(2)), "not connected");
-        t.connect(conn(2), &[tid(0)]);
+        t.store_peer(conn(2), sync_id(100));
         let (c, id, ..) = t.deposits_sent()[0];
         assert!(t.offers.may_land(c), "out");
         t.reply(c, id, T::shared(code));
@@ -368,14 +307,15 @@ fn a_deposit_that_may_land_keeps_its_connection_spec_sync_opens_1() {
     }
 }
 
-// spec/sync-deposits.md §2 (14): a refused item is sent again where signing again changes the
+// spec/sync-deposits.md §1 (14): a refused item is sent again where signing again changes the
 // signature (the deposit key moved), else not on that connection until the receiver's next
 // filter arrives.
 #[test]
-fn refused_waits_for_filter_or_new_key_spec_sync_deposits_2() {
+fn refused_waits_for_filter_or_new_key_spec_sync_deposits_1() {
     let mut t = T::new();
-    t.deposit(sync_id(100), 1, fire(tid(0)));
-    t.connect(conn(2), &[tid(0)]);
+    t.hold(&[(sync_id(100), Holding::Read)]);
+    t.deposit(sync_id(100), 1, Target::Stores);
+    t.store_peer(conn(2), sync_id(100));
     let (c, id, ..) = t.deposits_sent()[0];
     t.reply(c, id, T::shared(Code::DECLINED));
     t.advance(60 * 60 * 1000);
@@ -390,38 +330,41 @@ fn refused_waits_for_filter_or_new_key_spec_sync_deposits_2() {
     assert_eq!(t.deposits_sent().len(), 3, "again at once under a new deposit key");
 }
 
-// spec/sync-deposits.md §2 (sending): an own deposit under a sync ID this node reads goes to each
-// source keeping S unread until it answers, never to a reader (readers pull it); scenario
-// eph-revert-reads: a body only a reader holds, deposited by it, reaches a node keeping S unread.
+// spec/sync-deposits.md §1 (sending): an own deposit under a sync ID this node reads goes to each
+// source keeping S unread until it answers, signed by S's deposit key, never to a reader (readers
+// pull it); scenario eph-revert-reads: a body only a reader holds, deposited by it, reaches a node
+// keeping S unread.
 #[test]
-fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_2() {
+fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
     let mut t = T::new();
     let s = sync_id(1);
     t.hold(&[(s, Holding::Read)]);
-    t.connect(conn(1), &[]);
-    t.connect(conn(2), &[]);
+    t.connect(conn(1));
     t.join(conn(1), s, SourceClass::Reader);
-    t.join(conn(2), s, SourceClass::Store);
+    t.store_peer(conn(2), s);
     let b = t.deposit(s, 1, Target::Stores);
     let sent = t.deposits_sent();
     assert_eq!(sent.iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)]);
+    let Msg::Offer { items, .. } = &t.net.requests[0].2 else { panic!() };
+    let [OfferItem::Deposit(d)] = items.as_slice() else { panic!() };
+    let head = deposit_key(&deposit_seed(s.0[0]), &s).verifying_key();
+    assert!(osis_blob::verify_deposit(&head, &d.sync_id, &b, &d.wrap, &d.sig).is_ok());
     t.reply(conn(2), sent[0].1, T::shared(Code::OK));
     assert_eq!(t.deposits_sent().len(), 1, "answered: done there");
 }
 
-// spec/sync-deposits.md §2 (sending: an entry given to a source as a Deposit item of itself, on
+// spec/sync-deposits.md §1 (sending: an entry given to a source as a Deposit item of itself, on
 // that source's connections while owed), spec/sync-ids.md §6 (Taking a stamped entry: a stamp
 // under a superseded write key goes as a deposit): a stamped entry offered on one connection
 // goes there alone, signed with the step's deposit key, stays through a refusal for now, and is
 // done there once taken; a connection ending lets it go.
 #[test]
-fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_2() {
+fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_1() {
     let mut t = T::new();
     let s = sync_id(1);
     t.hold(&[(s, Holding::Read)]);
     for c in [conn(1), conn(2)] {
-        t.connect(c, &[]);
-        t.join(c, s, SourceClass::Store);
+        t.store_peer(c, s);
     }
     let step = osis_blob::StepId([3; 32]);
     let b = t.deposit(s, 1, Target::On([(conn(2), step)].into()));
@@ -438,8 +381,7 @@ fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_2() {
     let b2 = t.deposit(s, 2, Target::On([(conn(1), step)].into()));
     assert_eq!(t.deposits_sent().last().map(|x| (x.0, x.3)), Some((conn(1), b2)));
     t.offers.closed(conn(1));
-    t.connect(conn(1), &[]);
-    t.join(conn(1), s, SourceClass::Store);
+    t.store_peer(conn(1), s);
     assert_eq!(t.deposits_sent().len(), 3, "not again on a new connection: read offers it again there");
 }
 
@@ -449,12 +391,12 @@ fn opened(parts: &[usize], sealed: &[u8]) -> Judged {
     Judged { parts: parts.iter().copied().collect(), sealed: sealed.iter().map(|b| [*b; 32]).collect() }
 }
 
-// spec/sync-deposits.md §3 (by its bytes alone): a writer that cannot open B's section holds a
+// spec/sync-deposits.md §2 (by its bytes alone): a writer that cannot open B's section holds a
 // stamped forgery of the commit (its checked part 0, junk where B's section goes); the genuine
 // deposit holds the same checked part and B's section by bytes it does not hold stamped, so it is
 // no duplicate and is promoted beside the forgery; one byte-identical to a stamped entry's is not.
 #[test]
-fn genuine_deposit_promoted_beside_stamped_forgery_spec_sync_deposits_3() {
+fn genuine_deposit_promoted_beside_stamped_forgery_spec_sync_deposits_2() {
     let need: BTreeSet<usize> = [0, 1].into();
     let forgery = opened(&[0], &[9]);
     assert!(adds_delta(&need, &opened(&[0], &[1]), std::slice::from_ref(&forgery)), "the genuine deposit");
@@ -490,11 +432,11 @@ fn forger_variants_hold_one_slot_until_an_opener_promotes_spec_sync_hostile_2() 
     assert!(adds_delta(&need, &opened(&[0, 1], &[]), &at_opener), "the genuine deposit adds part 1");
 }
 
-// spec/sync-deposits.md §3 (promotion): one stamped copy per delta, however many encryptions are
+// spec/sync-deposits.md §2 (promotion): one stamped copy per delta, however many encryptions are
 // deposited: a deposit adds a delta only by a part S must hold that no stamped entry of the
 // commit holds.
 #[test]
-fn one_stamped_copy_per_delta_spec_sync_deposits_3() {
+fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
     let need: BTreeSet<usize> = [0, 1].into();
     let stamped = [opened(&[0], &[])];
     assert!(!adds_delta(&need, &opened(&[0], &[]), &stamped), "a second copy of part 0");
@@ -503,7 +445,7 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_3() {
     assert!(adds_delta(&need, &opened(&[0], &[]), &[]), "the first copy");
 }
 
-// spec/sync-deposits.md §3 (promotion), §2 (what a node must log under S and cannot stamp, it
+// spec/sync-deposits.md §2 (promotion), §1 (what a node must log under S and cannot stamp, it
 // deposits), spec/sync-ids.md §6 (a stamped entry of a deposited entry's blob ID replaces it):
 // node 0 (admin) rotates S's write secret leaving node 2 (a writer) out, and goes off; node 2,
 // standing at the new head with no write key for it, writes: its entry goes to node 1 (keeping S
@@ -511,7 +453,7 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_3() {
 // (stamped in its store under the new head), and node 1 takes the stamped entry in place of the
 // deposit (what readers pull).
 #[test]
-fn a_writer_promotes_a_deposit_spec_sync_deposits_3() {
+fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::{Role, Value};
     use osis_engine::Mutation;
@@ -619,22 +561,22 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "inbox: deposit item sent").map(|(.., n)| n).sum()
 }
 
-// spec/sync-deposits.md §2 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
+// spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
 // (ended: judged in the step that applies the change, whether connected or not): a deposit owed to a
 // node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
 #[test]
-fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_2() {
+fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_1() {
     assert!(deposit_items_to_a_peer_back(false) >= 1, "owed: it goes as the peer is back");
     assert_eq!(deposit_items_to_a_peer_back(true), 0, "removed while away: nothing goes");
 }
 
-// spec/sync-deposits.md §3 Clearing deposits: a stranger flooding an inbox with deposits nobody can
-// act on (junk, fires with no expiry or one far off, a blob past the byte bound) leaves at most
+// spec/sync-deposits.md §2 Clearing deposits: a reader flooding a store with deposits nobody can
+// act on (junk with no expiry or one far off, a blob past the byte bound) leaves at most
 // `DEPOSITS_WAITING` entries and `DEPOSITS_WAITING_BYTES` bytes, whatever the flood's size: those
 // with no expiry go first, then earliest to expire; under the bounds nothing goes.
 #[test]
-fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_3() {
+fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_2() {
     use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
     let blob_of = |i: usize| {
         let mut b = [0u8; 32];
@@ -657,7 +599,7 @@ fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_3() {
     }
 }
 
-// spec/sync-deposits.md §2 (Sending: to each source of S keeping S unread until that source takes
+// spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread until that source takes
 // it there, on each connection), spec/sync-opens.md §3 (Agreement: nothing of S before the
 // digests agree): an own deposit goes on a connection of the record only once its digests agreed
 // there; unanswered as its connection ends, it goes on the next; taken (answered 0), it goes
@@ -665,7 +607,7 @@ fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_3() {
 // may have lost it since (a restart, S shredded and synced again), and nothing it shows says so.
 // Refused for now, it is backed off on that connection, and goes at once on the next.
 #[test]
-fn an_offer_goes_once_agreed_on_each_connection_until_moot_spec_sync_deposits_2() {
+fn an_offer_goes_once_agreed_on_each_connection_until_moot_spec_sync_deposits_1() {
     let mut t = T::new();
     let s = sync_id(1);
     let r = [7; 16];
@@ -703,11 +645,11 @@ fn an_offer_goes_once_agreed_on_each_connection_until_moot_spec_sync_deposits_2(
     assert_eq!(sent_of(&t, 4), vec![(conn(4), b2)], "refused: offered again on the next connection; the moot one not");
 }
 
-// spec/sync-deposits.md §2 (one unanswered Deposit item per connection), spec/sync.md §2 (work in
+// spec/sync-deposits.md §1 (one unanswered Deposit item per connection), spec/sync.md §2 (work in
 // proportion to change): a peer that never answers costs one item out per connection and holds
 // nothing across its reconnects: at n and 10n own deposits alike.
 #[test]
-fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_2() {
+fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1() {
     for n in [3u64, 30] {
         let mut t = T::new();
         let s = sync_id(1);

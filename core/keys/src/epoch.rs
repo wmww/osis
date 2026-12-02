@@ -195,8 +195,7 @@ pub struct Unchecked {
 }
 
 /// Most epochs held through reading-only secrets per role of one actor, and per author node
-/// (local policy: each costs a KEM or DH per open, claim and sealed fire, since wraps name no
-/// epoch). Authors whose chain the node does not hold share one author budget
+/// (local policy: each costs a KEM or DH per open and claim, since wraps name no epoch). Authors whose chain the node does not hold share one author budget
 /// (`ActorEpochs::set_chainless`): throwaway identities gain nothing.
 pub const MAX_READING: usize = 256;
 pub const MAX_READING_PER_AUTHOR: usize = 64;

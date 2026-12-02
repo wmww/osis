@@ -1055,9 +1055,9 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
         }
     };
     let xc = creation_of(&mut lp, 0, 2, x);
-    // 2 is told of its grant on y (`pass_fires`)
-    lp.pass_fires(2).unwrap();
-    lp.hold_fires(true);
+    // 2 is told of its grant on y (`tell_unless_held`)
+    lp.tell_unless_held(2).unwrap();
+    lp.hold_tells(true);
     lp.peers[0].engine.grant(&x, &r, &Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let mut m = Mutation::new();
     m.set(y, &REG, &s("y")).unwrap();
@@ -1082,7 +1082,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     }
     let cp = pks.iter().find(|p| p.id == c).unwrap();
     let Ingested::Pending(_, r) = lp.deliver(2, cp).unwrap() else { panic!("pends") };
-    lp.hold_fires(false);
+    lp.hold_tells(false);
     lp.deliver(2, &grant).unwrap();
     (r, x, lp.peers[2].engine.get(&y, &ak("t:reg.0")).unwrap())
 }
@@ -1116,7 +1116,7 @@ fn an_expiry_passed_while_pending_sets_no_timer_spec_commits_4() {
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = packages_to(&mut lp, 0, 1).into_iter().find(|p| p.id == c).unwrap();
     // nor has its grant's fire come
-    lp.hold_fires(true);
+    lp.hold_tells(true);
     assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Pending(..)));
     assert!(lp.peers[1].engine.next_timer().unwrap().is_some_and(|x| x <= at), "a wake at its expiry");
     lp.peers[1].clock.advance(2 * 3_600_000);

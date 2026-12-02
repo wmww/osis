@@ -499,13 +499,7 @@ impl Node {
         };
         // by the rosters, not by who has S open: a sync ID just joined is open at no peer yet;
         // a failed read keeps the wait waiting
-        let w = self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).unwrap_or(true));
-        // a wait on all also waits for each sealed fire this node sends to be delivered: a write
-        // of this node's held nowhere else until a peer takes it
-        match (scope, w) {
-            (Scope::All, Waiting::Done) if engine.delivering() => Waiting::Pending,
-            (_, w) => w,
-        }
+        self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).unwrap_or(true))
     }
 
     fn net(&self) -> NetView<'_> {
@@ -687,9 +681,8 @@ impl Node {
                             break;
                         }
                     }
-                    // after opens took it: the actors it names for the connection are known
                     if proved {
-                        self.inbox.proved(conn, &crate::inbox::Links { sessions: &mut self.driver.sessions, opens: &self.opens, streams: &self.streams });
+                        self.inbox.proved(conn);
                     }
                     self.moved(&mut moved, out);
                     if self.driver.sessions.get(conn).is_some_and(|s| s.closing().is_some()) {

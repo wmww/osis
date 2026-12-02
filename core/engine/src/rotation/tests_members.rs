@@ -607,7 +607,7 @@ fn keyset_in_joint_box_reached_alone_blocks_spec_crypto_4() {
     lp.peers[2].engine.grant(&n, &a1, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, 2, 3, &none);
     // a1 takes m2's grant on N by its fire
-    lp.pass_fires(3).unwrap();
+    lp.tell_unless_held(3).unwrap();
     lp.peers[3].engine.grant(&a, &n, &grant(Role::Read)).unwrap();
     assert!(blocked_at(&mut lp, 3, a).is_empty(), "N's epoch boxes nothing yet");
     lp.peers[2].engine.grant(&n, &m, &grant(Role::Read)).unwrap();

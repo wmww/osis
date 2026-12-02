@@ -881,18 +881,9 @@ impl Opens {
     }
 
     /// How many of the peer's filter generations have arrived through `conn`'s record: moves at
-    /// each arrival (spec/sync-deposits.md §2: a refused Deposit item waits for the next).
+    /// each arrival (spec/sync-deposits.md §1: a refused Deposit item waits for the next).
     pub fn filter_arrivals(&self, conn: ConnId) -> u64 {
         self.record_on(conn).and_then(|r| r.peer.as_ref()).map_or(0, |p| p.arrived)
-    }
-
-    /// Whether the peer's latest filter shows `key` as S's deposit key (spec/sync-opens.md §5
-    /// Filter: a node keeping S unread shows it to every connection): a deposit of S may land
-    /// there (filters have false positives: the answer tells).
-    pub fn shows_deposit_key(&self, conn: ConnId, s: &SyncId, key: &[u8; 32]) -> bool {
-        let Some(r) = self.record_on(conn) else { return false };
-        let Some(p) = &r.peer else { return false };
-        p.values.contains(beacon_value(&beacon_of(key, s, &r.r), p.f))
     }
 
     /// Whether streams may Pull on `conn`: the digests matched or the peer's last Members page
@@ -2240,7 +2231,7 @@ impl Opens {
         if !adm.shows.contains(&shown) {
             return refuse;
         }
-        // A deposit key's Hit carries no proof and opens nothing.
+        // A path mark's Hit carries no proof and opens nothing.
         let Some(by) = shown.credential() else { return refuse };
         // A sync proof's Hit is keyed by the proof; a claim's carries an open signature by it,
         // and its answer one by this side's head's sync key (spec/sync-opens.md §5 Proof).
@@ -2250,7 +2241,7 @@ impl Opens {
                 let Some(step) = adm.step.as_ref().filter(|_| sig.is_some_and(|g| bind.peer_signed(k, &s, g))) else { return refuse };
                 Some(bind.sign(step, &s))
             }
-            Shown::Deposit(_) | Shown::Mark(_) => return refuse,
+            Shown::Mark(_) => return refuse,
         };
         if self.served_past(ctx, conn, &s, &adm, &by, Some(class)) {
             return refuse;
