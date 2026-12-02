@@ -196,14 +196,14 @@ impl BodyId {
     }
 }
 
-/// A commit's bodies under the read sync IDs (`Engine::sync_bodies`): per (sync ID, thing), its
-/// sync unit body (no thing) or its certificate copy on that thing. Sorted by key, one entry per
+/// A commit's bodies under the read sync IDs (`Engine::sync_bodies`): per sync ID, its sync unit
+/// body (no copy) or a certificate copy (`CopyOf`). Sorted by key, one entry per
 /// key: a commit has a body or two, which a `BTreeMap` keeps in a node of eleven, and every held
 /// commit keeps its bodies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bodies(Box<[BodyEntry]>);
 
-/// A body in `Bodies`: its (sync ID, thing) and what the sync ID carries of it.
+/// A body in `Bodies`: its (sync ID, copy) and what the sync ID carries of it.
 pub type BodyEntry = ((SyncId, Option<CopyOf>), BodyMeta);
 
 impl Bodies {

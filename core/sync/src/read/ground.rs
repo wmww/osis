@@ -96,7 +96,7 @@ pub trait Ground {
     /// here: judged so wrongly, it is logged or pulled again once required).
     fn unlog(&mut self, s: &SyncId, b: &BlobId) -> Result<()>;
     /// Per sync ID of the sync set, `c`'s bodies there (`Engine::sync_bodies`): its sync unit
-    /// body (no thing) and its certificate copy on each thing outside the sync unit.
+    /// body (no thing) and its certificate copies (each cut) on each thing outside the sync unit.
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>>;
     fn facts(&mut self, s: &SyncId, c: &BodyId) -> Result<Facts>;
     /// `c`'s body under S taken as covered: per delta needing a carrier (holding a live write,
