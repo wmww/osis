@@ -1556,7 +1556,7 @@ fn a_deposit_is_stamped_only_as_promoted_spec_sync_deposits_2() {
 }
 
 // spec/sync-deposits.md §2 (Promotion: only once a complete pass of S begun after the deposit
-// arrived and after what its verdict reads last moved has ended), spec/commits.md §4
+// arrived and after the verdicts it rests on last turned has ended), spec/commits.md §4
 // Provisional: a deposit the promotion rule passes waits for such a pass (status runs one: read
 // wants it); a pass begun before its grounds moved again counts not.
 #[test]
@@ -1572,9 +1572,9 @@ fn a_deposit_is_promoted_only_past_a_complete_pass_spec_sync_deposits_2() {
     w.hold(cid(1), &[S], f.clone());
     assert!(w.g.restamped.is_empty(), "promoted with no pass since it arrived");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "a pass begun after place 5 is wanted");
-    // what its verdict reads moves at place 7
+    // a verdict it rests on moves at place 7
     w.g.place = 7;
-    f.later_unheld = vec![(cid(9), true)];
+    f.body.kept = true;
     w.judge(S, cid(1), f);
     w.pass(6);
     assert!(w.g.restamped.is_empty(), "promoted past a pass begun before its grounds moved");
@@ -1583,7 +1583,7 @@ fn a_deposit_is_promoted_only_past_a_complete_pass_spec_sync_deposits_2() {
 }
 
 // spec/sync-judgement.md §3 (Deletes: a delete resting on a verdict is sent only once a complete
-// pass of S begun after that verdict's inputs last moved has ended), spec/commits.md §4
+// pass of S begun after that verdict last turned has ended), spec/commits.md §4
 // Provisional: a body coming to be covered (its snapshot judged valid) is deleted at K only past
 // such a pass, as is one purged; a duplicate rests on no verdict and goes at once.
 #[test]
@@ -1606,13 +1606,60 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass_spec_sync_judgement_3
             true => Fx { facts: Facts { must_not: Some(Why::Purged), ..uncovered().facts }, carriers: Vec::new() },
         };
         w.judge(S, cid(1), f);
-        assert_eq!(w.deletes(), 0, "purged {purged}: deleted with no pass since its verdict's inputs moved");
+        assert_eq!(w.deletes(), 0, "purged {purged}: deleted with no pass since its verdict turned");
         assert_eq!(w.read.passes_wanted().get(&S), Some(&5), "purged {purged}: a pass wanted");
         w.pass(5);
         assert_eq!(w.deletes(), 0, "purged {purged}: a pass begun at its place counts not");
         w.pass(6);
         assert_eq!(w.deletes(), 1, "purged {purged}");
     }
+}
+
+// spec/commits.md §4 Provisional, spec/sync-deposits.md §2: a deposit the promotion rule comes to
+// pass only after a complete pass ended (its author's write came) waits for another, begun after
+// that.
+#[test]
+fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after_spec_sync_deposits_2() {
+    let blob = BlobId([66; 32]);
+    let deposit = Entry { blob, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
+    let mut w = W::new();
+    w.g.done.insert(S, 0);
+    w.g.place = 5;
+    w.g.own.insert((S, cid(1)), vec![deposit]);
+    w.g.promotions.insert(blob, Promotion::Wait);
+    let mut f = uncovered();
+    f.own = false;
+    w.hold(cid(1), &[S], f);
+    w.pass(6);
+    w.g.place = 9;
+    w.g.promotions.insert(blob, Promotion::Yes);
+    w.settle();
+    assert!(w.g.restamped.is_empty(), "promoted past no pass begun after it came to pass");
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
+    w.pass(10);
+    assert_eq!(w.g.restamped.len(), 1, "promoted past a pass begun after");
+}
+
+// spec/commits.md §4 Provisional: what moves no verdict a delete rests on (a later snapshot judged
+// invalid, which a hostile peer can send at will) holds the delete back for no pass.
+#[test]
+fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none_spec_sync_judgement_3() {
+    let mut w = W::new();
+    w.pulls = false;
+    w.g.done.insert(S, 0);
+    w.hold(cid(1), &[S], uncovered());
+    let b = w.own_blobs(S, cid(1))[0];
+    w.g.k.held.insert((S, b), cid(1));
+    w.stream();
+    w.pass(1);
+    w.g.place = 5;
+    let mut f = Fx { facts: Facts { must_not: Some(Why::Purged), ..uncovered().facts }, carriers: Vec::new() };
+    w.judge(S, cid(1), f.clone());
+    w.g.place = 7;
+    f.later_unheld = vec![(cid(9), true)];
+    w.judge(S, cid(1), f);
+    w.pass(6);
+    assert_eq!(w.deletes(), 1, "deleted past a pass begun after its verdict last turned");
 }
 
 /// A writer of S at head 0 holding `n` own must-hold bodies under S, each logged once, then S's

@@ -11,7 +11,7 @@ use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, SyncId, Tid};
 use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
+use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
 use osis_blob::StepId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -112,19 +112,27 @@ pub(crate) struct Judged {
     /// as judged now (`outside`, unjudged until one ends), or a promotion resting on a verdict
     /// (`verdict_since`).
     pub wait: Option<u64>,
-    /// What the body's verdicts of validity read here (`Grounds`): `Read` dates its moves
+    /// The verdicts the acts resting on them read here (`Grounds`): `Read` dates their moves
     /// (`Mine::decided`).
     pub grounds: Grounds,
 }
 
-/// The inputs of a body's verdicts of validity at S (spec/commits.md §4 Provisional): its facts
-/// and which of its entries known here strip. A delete at a peer or a promotion resting on them
-/// waits for a complete pass of S begun after they last moved.
-pub(crate) type Grounds = Option<(Facts, Vec<BlobId>)>;
+/// The verdicts a delete at a peer or a promotion rests on (spec/commits.md §4 Provisional): the
+/// body's must-not-hold, validity and coverage, which of its entries known here strip, and which
+/// of its deposits the promotion rule passes. Such an act waits for a complete pass of S begun
+/// after they last moved. Nothing else is in it: an input turning none of them (a later snapshot
+/// not held, one judged invalid, which any peer can send) holds back no act.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Grounds {
+    must_not: Option<Why>,
+    body: Option<BodyFacts>,
+    strips: Vec<BlobId>,
+    promotable: Vec<BlobId>,
+}
 
 impl Default for Judged {
     fn default() -> Self {
-        Judged { verdict: Verdict::Unjudged, role: false, held_role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None, grounds: None }
+        Judged { verdict: Verdict::Unjudged, role: false, held_role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None, grounds: Grounds::default() }
     }
 }
 
@@ -233,7 +241,7 @@ impl Mine<'_> {
 
 /// The pass place a complete pass of S must begin after for an act resting on body `c`'s
 /// verdicts at S to be taken (spec/commits.md §4 Provisional: a verdict on partial evidence may
-/// turn once the rest arrives; a pass of S begun after its inputs last moved brings what S's
+/// turn once the rest arrives; a pass of S begun after its grounds last moved brings what S's
 /// sources held of them): the later of its bodies and its grounds moving.
 fn verdict_since(mine: &Mine, s: &SyncId, c: &BodyId) -> u64 {
     mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0))
@@ -451,14 +459,27 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
     WHY.with(|x| x.set(why));
     #[cfg(not(debug_assertions))]
     let _ = why;
-    if let Some(f) = &f {
-        let mut strips: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
-        for b in g.own_tombstones(s, c)? {
-            if g.gone(&b).is_some() {
-                strips.push(b);
+    j.grounds.must_not = f.as_ref().and_then(|f| f.must_not);
+    j.grounds.body = f.as_ref().map(|f| f.body.clone());
+    j.grounds.strips = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
+    for b in g.own_tombstones(s, c)? {
+        if g.gone(&b).is_some() {
+            j.grounds.strips.push(b);
+        }
+    }
+    // the promotion rule on each peer's deposit that may stand as the body's log, whatever the
+    // verdict, so a verdict moving between must-hold and may-hold moves no ground
+    let mut promotions = BTreeMap::new();
+    if verdict != Verdict::Unjudged && let Some(meta) = mine.meta(s, c) {
+        for e in own.iter().filter(|e| live.contains(&e.blob) && e.deposited && !e.own) {
+            if g.holds_body(meta, &e.blob)? {
+                let p = g.promotion(s, c, &e.blob)?;
+                if p == Promotion::Yes {
+                    j.grounds.promotable.push(e.blob);
+                }
+                promotions.insert(e.blob, p);
             }
         }
-        j.grounds = Some((f.clone(), strips));
     }
     j.verdict = verdict.clone();
     j.role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.own && f.role);
@@ -539,7 +560,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
                 continue;
             }
             if e.deposited && !e.own {
-                match g.promotion(s, c, &e.blob)? {
+                match promotions.get(&e.blob).copied().unwrap_or(Promotion::No) {
                     // only past a complete pass of S begun after the deposit arrived and what its
                     // verdict reads last moved (spec/sync-deposits.md §2)
                     Promotion::Yes => {
@@ -911,7 +932,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         out
     };
     // invariant (spec/commits.md §4 Provisional): a delete resting on a verdict goes only once a
-    // complete pass of S begun after the verdict's inputs last moved has ended, so no evidence
+    // complete pass of S begun after the verdict last turned has ended, so no evidence
     // S's sources held when it was formed can still turn it
     let mut blobs = blobs;
     if !resting.is_empty() {
