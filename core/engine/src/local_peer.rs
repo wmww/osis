@@ -1098,14 +1098,12 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Peer `i`, an admin of thing `t`, makes `t` independent (where it is not), grants it read
-    /// on a new thing of its own and removes it again: `t`'s keysets carry KEM keys from then on
-    /// (spec/crypto.md §3 Published KEM keys, sticky), and `t` holds no role. A holder other
-    /// peers seal to at keysets of its own.
+    /// Peer `i`, an admin of thing `t`, grants `t` read on a new thing of its own and removes it
+    /// again: `t`'s keysets carry KEM keys from then on (spec/crypto.md §3 Published KEM keys,
+    /// sticky), and `t` holds no role. A holder other peers seal to.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn sealable(&mut self, i: usize, t: Tid) {
         let p = &mut self.peers[i];
-        p.engine.make_independent(&t).unwrap_or_else(|e| panic!("{t:?} independent: {e}"));
         let me = p.engine.tid();
         let mut m = Mutation::new();
         let x = p.engine.new_thing(&mut m, me);

@@ -776,7 +776,6 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 // admin on T2 by their record grants, each independent (or T1 left dependent): Alice, a reader of T0,
 // reads T1 and T2, and what is written on T2 after it was made independent.
 #[test]
-#[ignore = "addresses piece 3 (walk): T1, a dependent mint admin, is no longer made independent with T2; sync units carry it as before until the walk is rebuilt"]
 fn a_reader_reads_down_a_chain_of_standing_record_grants_spec_sync_set_2() {
     for key1 in [false, true] {
         let (mut w, _t0, t1, t2) = record_chain_of_three(key1);

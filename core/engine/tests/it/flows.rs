@@ -1249,9 +1249,6 @@ fn two_links(late_reads_k1: bool) -> (LocalPeer, Tid, Tid, Tid) {
     }
     lp.peers[0].engine.grant(&k1, &po, &grant_of(Role::Write)).unwrap();
     lp.peers[0].engine.grant(&k2, &pl, &grant_of(Role::Write)).unwrap();
-    // the grants made K1 and K2 independent: C's boxes to them, sealed through their independent,
-    // are stale (spec/crypto.md §4 Dependent holder), and alice rotates C as her pass end would
-    lp.peers[0].engine.ensure_rotated(&c).unwrap();
     if late_reads_k1 {
         lp.peers[0].engine.grant(&k1, &pl, &grant_of(Role::Read)).unwrap();
         spread(&mut lp);
@@ -1331,12 +1328,13 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
     assert!(lp.peers[1].engine.epochs(&c).is_none_or(|e| e.read.secret(&top).is_none()), "o0 does not");
 }
 
-// spec/crypto.md §4 (Dependent holder): a doc whose mint admin is a dependent thing T in holder
-// H becomes independent on its first grant; T stays dependent, and the rotation boxes T through
-// H's keysets, so H's writer reads and writes the doc and no rotation of it is due (left out,
-// the doc's write epoch would be orphaned at that writer).
+// spec/permissions.md §3, spec/crypto.md §4 (orphaned): a doc whose mint admin is a dependent thing T
+// in holder H becomes independent on its first grant; T gets its own first, so the rotation
+// boxes T and H's writer reads and writes the doc. Left out (T has no keyset), the doc's write
+// epoch was orphaned at that writer, whose rotation was orphaned at the admin: they rotated it
+// back and forth for good.
 #[test]
-fn dependent_mint_admin_is_sealed_through_its_independent_spec_crypto_4() {
+fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     let (mut lp, ps) = people(3);
     let h = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&h, &ps[1], &grant_of(Role::Write)).unwrap();
@@ -1346,7 +1344,7 @@ fn dependent_mint_admin_is_sealed_through_its_independent_spec_crypto_4() {
     lp.peers[0].engine.grant(&doc, &ps[2], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
     for i in 0..3 {
-        assert!(lp.peers[i].engine.get(&t, &ak("keys.0")).unwrap().is_none(), "peer {i}: T stays dependent");
+        assert!(lp.peers[i].engine.get(&t, &ak("keys.0")).unwrap().is_some(), "peer {i}: T is independent");
     }
     for i in 0..2 {
         let (done, _) = lp.peers[i].engine.ensure_rotated(&doc).unwrap();
@@ -2049,6 +2047,7 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
     let d = thing_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 1, ps[1]);
     lp.sealable(1, t);
+    lp.peers[1].engine.make_independent(&t).unwrap();
     spread(&mut lp);
     for p in [ps[1], ps[2], t] {
         lp.peers[0].engine.grant(&d, &p, &grant_of(Role::Write)).unwrap();

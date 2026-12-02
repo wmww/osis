@@ -161,6 +161,7 @@ pub(crate) fn independent_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     let g = lp.peers[i].engine.new_thing(&mut m, me);
     lp.peers[i].commit(m).unwrap();
     lp.sealable(i, g);
+    lp.peers[i].engine.make_independent(&g).unwrap();
     lp.hold(g);
     g
 }
@@ -282,11 +283,9 @@ pub(super) fn opens_from(states: &[(Tid, ct::Secrets)], secrets: &BTreeMap<Key, 
                 if skip.contains(&(*a, k.role, e, k.holder.0)) {
                     continue;
                 }
-                // a joint box opens for a holder of each keyset it names, whichever thing's
-                // (a dependent holder's are its independent's; epochs are distinct by nonce)
+                // a joint box opens for a holder of each keyset it names
                 let via = osis_keys::box_keysets(b);
-                let opened = |x: &osis_crypto::Epoch| out.keys().any(|(_, r, y)| *r == k.role && y == x);
-                if k.holder == osis_base::Weak(party) || !via.is_empty() && via.iter().all(opened) {
+                if k.holder == osis_base::Weak(party) || !via.is_empty() && via.iter().all(|x| out.contains_key(&(k.holder.0, k.role, *x))) {
                     out.entry((*a, k.role, e)).or_insert(Via::Box(*a, k.role, e, k.holder.0, via));
                 }
             }
@@ -2634,11 +2633,10 @@ fn departs_mark_void_elsewhere_through_holder_spec_crypto_4() {
     assert!(!(opens && removed_reader_reads(&mut lp, g, &tids, 4)), "A encrypts under P's epoch, which V re-sealed to M");
 }
 
-/// D (0's) whose admin is T, a thing of holder H made independent while it held nothing, so its
-/// keysets carry no KEM key (granted past the writer rules, which would make them carry one:
-/// no rotation seals to T until KEM key due rotates it); H's writers W1 (1), W2 (2) read D;
-/// with a peer 3, it is a direct admin of D. D's rotator (0) has left. (lp, H, T, D).
-fn admin_through_a_bare_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
+/// D (0's) whose admin is T, a dependent thing of holder H (granted past the writer rules); H's writers
+/// W1 (1), W2 (2) read D; with a peer 3, it is a direct admin of D. D's rotator (0) has left.
+/// (lp, H, T, D).
+fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
     let mut lp = synced(n);
     let (o, w1, w2) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let h = independent_thing(&mut lp, 0);
@@ -2648,7 +2646,6 @@ fn admin_through_a_bare_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, h);
         lp.peers[0].commit(m).unwrap();
-        lp.peers[0].engine.make_independent(&t).unwrap();
         lp.hold(t);
         t
     };
@@ -2677,14 +2674,15 @@ fn admin_through_a_bare_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
 
 // spec/crypto.md §4 (orphaned): a rotation due only because an epoch is orphaned is made only
 // when its new epoch boxes a holder that may rotate the role, so orphaned rotations do not trade
-// back and forth. D's admin is T, a thing of holder H with no keyset carrying a KEM key, so every
+// back and forth. D's admin is T, a thing of holder H with no keyset (granted past the writer
+// rules: a dependent holder, as a thing whose only keyset part turned invalid is), so every
 // rotation leaves T out; H's writers W1, W2 read D directly and write it through T. D's rotator
 // leaves: W1 rotates (its departure), a write epoch boxed to nobody that may rotate write, so
 // orphaned at W2, whose rotation would be orphaned at W1 again.
 #[test]
-#[ignore = "dep-holders: no fixture without a dependent holder yet; T's writers rotate it a KEM key, so it is sealed and nothing is orphaned"]
 fn orphaned_rotations_do_not_trade_spec_crypto_4() {
-    let (mut lp, _, t, d) = admin_through_a_bare_thing(3);
+    let (mut lp, h, t, d) = admin_through_a_dependent_thing(3);
+    assert!(!lp.peers[1].engine.core.is_independent(&t), "T is dependent");
     let mut made = 0;
     for _ in 0..4 {
         for i in [1, 2] {
@@ -2696,10 +2694,12 @@ fn orphaned_rotations_do_not_trade_spec_crypto_4() {
     assert!(made <= 2, "{made} rotations: orphaned epochs traded back and forth");
     let writes = |lp: &LocalPeer, i: usize| lp.peers[i].engine.epochs(&d).unwrap().write.newest_held().is_some();
     assert!(!writes(&lp, 1) && !writes(&lp, 2), "no rotation boxes T: H's writers hold no write epoch of D");
-    // the stall ends once T's keysets carry KEM keys (spec/crypto.md §3 KEM key due): T's admin
-    // rotates it at the end of a complete pass, and the next rotation of D boxes T
-    assert!(lp.peers[0].engine.kem_due(&t).unwrap(), "KEM key due on T");
+    // the stall ends once T is independent again (spec/permissions.md §3): a dependent holder
+    // actor gets secrets of its own at the end of a complete pass of H's units at H's admin,
+    // and the next rotation of D boxes T
+    assert_eq!(super::own_secrets_candidates(&lp.peers[0].engine.core, &h), vec![t]);
     super::tests_members::driver_duties(&mut lp, 0);
+    assert!(lp.peers[0].engine.core.is_independent(&t), "T has secrets of its own after H's pass end");
     lp.sync_all().unwrap();
     for i in [1, 2] {
         lp.peers[i].engine.ensure_rotated(&d).unwrap();
@@ -2710,13 +2710,13 @@ fn orphaned_rotations_do_not_trade_spec_crypto_4() {
 
 // spec/crypto.md §4 (Encrypting under: a current epoch whose secret the node lacks, ordered
 // after a departure, is the rotators' boxed at it to judge): rotations stop once every epoch is
-// covered where it is read. D's admins are A (direct) and T, a thing of holder H (no keyset
-// carrying a KEM key: every rotation leaves it out); H's writers W1, W2 read D directly, so each may rotate
+// covered where it is read. D's admins are A (direct) and T, a dependent thing of holder H (no
+// keyset: every rotation leaves it out); H's writers W1, W2 read D directly, so each may rotate
 // D's write role and holds only the write epochs it makes. D's rotator leaves; W1 rotates. Each
 // write epoch boxes A, which judges it; W2, lacking W1's, rotated, then W1, lacking W2's, for good.
 #[test]
 fn a_rotator_lacking_an_epoch_leaves_it_to_its_readers_spec_crypto_4() {
-    let (mut lp, _, _, d) = admin_through_a_bare_thing(4);
+    let (mut lp, _, _, d) = admin_through_a_dependent_thing(4);
     let rounds = |lp: &mut LocalPeer| {
         let mut made = 0;
         for i in [1, 2, 3] {
@@ -2987,14 +2987,17 @@ fn a_dependent_thing_with_a_holder_gets_secrets_of_its_own_at_a_pass_end_spec_pe
     assert_eq!(read_at(&mut lp, 4, t, "x:a.0"), Some(osis_base::Value::Int(1)), "Z reads T");
 }
 
-// spec/crypto.md §4 (Dependent holder; Stale): A, removed from G by peer 0 concurrently, makes T
-// independent by granting peer 2 read on it; Y, seeing T so, grants T read on X, an independent
-// thing of Y's, sealing T at T's own keyset. Once all is held A's rotation is invalid and T
-// dependent again, holding X: X's box to T names a keyset held invalid (stale), so Y's next
-// rotation of X seals T through G's keysets, and peer 0 (reading G) reads X's new epoch through T.
-// Nothing makes T independent again: a holder needs no secrets of its own.
+// spec/permissions.md §3 (Complete pass: a dependent thing holding a role with key access on an
+// independent thing, left so by its only keyset part turning invalid, is made independent): A, removed from G
+// by peer 0 concurrently, makes T independent by granting peer 2 read on it; Y, seeing T so,
+// grants T read on X, an independent thing of Y's. Once all is held A's rotation is invalid and T
+// dependent again, holding X: no rotation of X boxes it. Peer 0's pass end gives T secrets of its
+// own, under the unit A's promotion gave it (spec/sync-store.md §2: fixed at minting; failed with
+// one made afresh); Y's next rotation of X boxes T, so peer 0 (holding T through G) reads X's
+// writes under it. Fails if nothing decides at a pass end: peer 0 reads nothing under X's new
+// epoch.
 #[test]
-fn a_dependent_holder_left_so_by_an_invalid_keyset_is_sealed_through_its_independent_spec_crypto_4() {
+fn a_dependent_holder_left_so_by_an_invalid_keyset_gets_secrets_of_its_own_spec_perm_3() {
     let (mut lp, g, t, tids) = dependent_of_g();
     let x = independent_thing(&mut lp, 3);
     lp.sync_all().unwrap();
@@ -3013,17 +3016,11 @@ fn a_dependent_holder_left_so_by_an_invalid_keyset_is_sealed_through_its_indepen
         assert!(!core.is_independent(&t), "peer {i}: T dependent again");
         assert_eq!(core.role_now(&t, &x), Some(Role::Read), "peer {i}: T holds X");
     }
-    for i in [0, 3] {
-        super::tests_members::driver_duties(&mut lp, i);
-    }
-    lp.sync_all().unwrap();
-    assert!(!lp.peers[0].engine.core.is_independent(&t), "T stays dependent");
-    lp.peers[3].engine.ensure_rotated(&x).unwrap();
-    lp.sync_all().unwrap();
-    let e = newest_read(&lp, 3, x).unwrap();
-    let named = lp.peers[3].engine.run(|tx| super::members::boxed_keysets(tx, &x, Role::Read, &e)).unwrap();
-    assert!(named.iter().any(|(h, ks)| *h == t && ks.iter().all(|k| lp.peers[3].engine.core.keyset(&g, Role::Read, k).is_some())), "X seals T at G's keyset");
-    assert!(lp.peers[0].engine.epochs(&x).is_some_and(|ep| ep.read.secret(&e).is_some()), "peer 0 reads X's new epoch through T");
+    pass_end_at_0(&mut lp, g, t);
+    assert_eq!(lp.peers[0].engine.unit_tid_of(&t).unwrap(), first, "made independent again: the same unit");
+    lp.peers[3].engine.rotate_leaving_out(&x, &[Role::Read], &[]).unwrap();
+    write_on(&mut lp, 3, x, "x:a.0", 1);
+    assert_eq!(read_at(&mut lp, 0, x, "x:a.0"), Some(osis_base::Value::Int(1)), "peer 0 reads X through T");
 }
 
 // spec/sync-store.md §2 (Unit: concurrent promotions give sibling roots), §3 (Head),
@@ -3091,12 +3088,13 @@ fn writes_under_both_forks_of_own_secrets_are_read_spec_perm_3() {
     }
 }
 
-// spec/crypto.md §4 (Dependent holder), spec/permissions.md §3: peer 2, no admin of G, grants T
-// read on X, an independent thing of its own. T stays dependent at every pass end; peer 2's
-// rotation of X seals T through G's keysets, so peer 0 (reading G) reads X's new epoch through T.
+// spec/permissions.md §3 (Complete pass: a dependent thing holding a role with key access): peer
+// 2, no admin of G, grants T read on X, an independent thing of its own, past the writer rules (it
+// cannot make T independent first). Only G's admin nodes make T independent at their pass ends;
+// peer 2 and Z make no rotation of T; afterwards peer 0 reads X's writes through T.
 #[test]
-fn a_grant_to_a_dependent_thing_by_a_non_admin_seals_it_through_its_independent_spec_crypto_4() {
-    let (mut lp, _, t, _) = dependent_of_g();
+fn a_foreign_grant_to_a_dependent_thing_gets_it_secrets_from_its_admins_alone_spec_perm_3() {
+    let (mut lp, g, t, _) = dependent_of_g();
     let x = independent_thing(&mut lp, 2);
     lp.sync_all().unwrap();
     lp.peers[2]
@@ -3117,16 +3115,14 @@ fn a_grant_to_a_dependent_thing_by_a_non_admin_seals_it_through_its_independent_
         assert!(!lp.peers[i].engine.core.is_independent(&t), "peer {i}: T dependent");
         assert_eq!(lp.peers[i].engine.core.role_now(&t, &x), Some(Role::Read), "peer {i}: T holds X");
     }
-    for i in 0..5 {
+    for i in [2, 4] {
         super::tests_members::driver_duties(&mut lp, i);
-        assert!(!lp.peers[i].engine.core.is_independent(&t), "peer {i} leaves T dependent");
+        assert!(!lp.peers[i].engine.core.is_independent(&t), "peer {i}, no admin of G, leaves T dependent");
     }
-    lp.sync_all().unwrap();
+    pass_end_at_0(&mut lp, g, t);
     lp.peers[2].engine.rotate_leaving_out(&x, &[Role::Read], &[]).unwrap();
-    lp.sync_all().unwrap();
-    let e = newest_read(&lp, 2, x).unwrap();
-    assert!(lp.peers[0].engine.epochs(&x).is_some_and(|ep| ep.read.secret(&e).is_some()), "peer 0 reads X's new epoch through T");
-    assert!(!lp.peers[0].engine.core.is_independent(&t), "T stays dependent");
+    write_on(&mut lp, 2, x, "x:a.0", 1);
+    assert_eq!(read_at(&mut lp, 0, x, "x:a.0"), Some(osis_base::Value::Int(1)), "peer 0 reads X through T");
 }
 
 // spec/permissions.md §3 (Complete pass: a `keys.0` commit of a holder the thing's re-seal

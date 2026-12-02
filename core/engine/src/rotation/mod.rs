@@ -200,25 +200,21 @@ fn walk_from(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, root: (Tid, osis_cryp
         if !rotator && walk == Walk::Log {
             continue;
         }
-        for (h, js) in members::boxed_keysets(tx, &x, r, &k)? {
-            // each keyset walked at its own thing (a dependent holder's: its independent)
-            let at = |j: &osis_crypto::Epoch| members::keyset_thing(tx.core, &h, r, j).0;
+        for (m, js) in members::boxed_keysets(tx, &x, r, &k)? {
             if let [j] = js.as_slice() {
-                let m = at(j);
                 if seen.insert((m, *j)) {
                     todo.push((m, *j));
                 }
                 continue;
             }
-            let js: Vec<(Tid, osis_crypto::Epoch)> = js.iter().map(|j| (at(j), *j)).collect();
             // a joint box: each keyset it names judged on its own walk, the box as a whole. A
             // keyset already on this walk (or an enclosing one) counts as not blocked here: that
             // walk judges it, and blocks for it whatever this box does. The keysets are not marked
             // seen: one reached alone by another box is still walked.
             let mut why = BTreeMap::new();
             let mut found = BTreeSet::new();
-            for (m, j) in js.iter().filter(|j| !seen.contains(*j)) {
-                if let Some(b) = walk_from(tx, who, a, r, (*m, *j), deps, walk, true, seen.clone(), &mut found)? {
+            for j in js.iter().filter(|j| !seen.contains(&(m, **j))) {
+                if let Some(b) = walk_from(tx, who, a, r, (m, *j), deps, walk, true, seen.clone(), &mut found)? {
                     why.insert(*j, b);
                 }
             }
@@ -801,8 +797,17 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
         return Err(Error::Misuse("the keysets of a thing minted with a key are not held here"));
     }
     let who = if key { t } else { tx.core.tid() };
-    // its mint admin is a holder of `t` like any other: dependent, it is sealed through its
-    // independent (spec/crypto.md §4 Dependent holder)
+    // its boxes make its mint admin a holder of `t`, which is made independent first, as
+    // a grant's holder does (spec/permissions.md §3): a dependent one has no keyset to be sealed at, so
+    // it is left out and its holders lose `t` (where this node administers it). Up the record
+    // chain only, so the recursion ends (holders may form cycles, record chains do not).
+    let up = tx.core.mint_admin(&t).filter(|m| tx.core.key_holders(&t).iter().any(|(h, _)| h == m));
+    if let Some(m) = up
+        && !tx.core.is_independent(&m)
+        && tx.core.role_now(&who, &m) == Some(Role::Admin)
+    {
+        own_secrets(tx, m, done)?;
+    }
     let held = match key {
         true => Arc::new(ActorEpochs::default()),
         false => {
@@ -834,22 +839,28 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
 }
 
 /// The dependent things whose secrets derive from `a` that this node, an admin of each, sees with a
-/// current holder other than its mint admin (spec/permissions.md §3: such a thing is left by its
-/// only keyset part turning invalid, spec/crypto.md §3); each is made independent again at the
-/// end of a complete pass of `a`'s units (`Engine::pass_end`).
+/// current holder other than its mint admin, or holding a role with key access on an independent
+/// thing (spec/permissions.md §3: such a thing is left by its only keyset part
+/// turning invalid, spec/crypto.md §3); each is made independent again at the end of a complete
+/// pass of `a`'s units (`Engine::pass_end`). A dependent holder has no keyset to
+/// be sealed at, so no rotation of what it holds a role on boxes it: its members read nothing new
+/// there, and rotators reaching it only through it hold no epoch there (`boxes_rotator`).
 pub(crate) fn own_secrets_candidates(core: &Core, a: &Tid) -> Vec<Tid> {
     let me = core.tid();
     // only a thing minted with a mint admin is ever dependent
     let plain = |t: &Tid| !core.is_independent(t) && core.mint_admin(t).is_some() && core.secret_actor(t) == Some(*a) && core.role_now(&me, t) == Some(Role::Admin);
-    // a scan per call; only dependent targets go further
+    // a scan per call; only dependent targets and holders go further
     let mut out = BTreeSet::new();
     // things' grants alone: a key holds no secret (spec/permissions.md §1 Signing key)
     for ((x, _, _), (m, _)) in core.ix.holder_keys.iter() {
-        if !matches!(m, osis_base::Holder::Thing(_)) {
-            continue;
-        }
+        let osis_base::Holder::Thing(m) = m else { continue };
         if !out.contains(x) && plain(x) && core.key_holders(x).iter().any(|(h, _)| Some(*h) != core.mint_admin(x)) {
             out.insert(*x);
+        }
+        // a dependent thing holds the dependent things minted with it by derivation: only an actor with secrets
+        // of its own seals to its holders
+        if !out.contains(m) && plain(m) && core.is_independent(x) && core.key_holders(x).iter().any(|(h, _)| h == m) && members::keyed(core, x, m) {
+            out.insert(*m);
         }
     }
     out.into_iter().collect()
@@ -1350,5 +1361,3 @@ mod tests_foreign;
 mod tests_public;
 #[cfg(test)]
 mod tests_kem;
-#[cfg(test)]
-mod tests_dep_holder;

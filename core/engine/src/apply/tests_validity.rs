@@ -293,6 +293,7 @@ mod tests {
         lp.peers[2].commit(m).unwrap();
         lp.hold(holder);
         lp.sealable(2, holder);
+        lp.peers[2].engine.make_independent(&holder).unwrap();
         lp.sync_all().unwrap();
         let done = lp.peers[1].engine.grant(&t, &holder, &read).unwrap();
         let id = *done.commits.last().unwrap();

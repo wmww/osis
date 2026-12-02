@@ -142,16 +142,12 @@ impl Engine {
         Ok(Some(Claim { key, w }))
     }
 
-    /// The KEM key of the keyset of role `r` a box to `m` is to (a dependent holder's: its
-    /// independent's, spec/crypto.md §4 Dependent holder): a sealed box's, read from the body
+    /// The KEM key of `m`'s keyset of role `r` a box is to: a sealed box's, read from the body
     /// noting it; a symmetric box's, derived from the held secret.
     fn holder_kem_key(&mut self, m: &Tid, r: Role, to: To) -> Result<Option<KemPublicKey>> {
         match to {
-            To::Sealed(e) => self.read(|tx| {
-                let x = crate::rotation::members::keyset_thing(tx.core, m, r, &e).0;
-                crate::apply::keys::keyset_kem(tx, &x, r, &e)
-            }),
-            To::Symmetric(e) => Ok(self.core.epochs(&self.core.reader_of(m)).and_then(|x| x.role(r).secret(&e).map(|s| s.kem().public().clone()))),
+            To::Sealed(e) => self.read(|tx| crate::apply::keys::keyset_kem(tx, m, r, &e)),
+            To::Symmetric(e) => Ok(self.core.epochs(m).and_then(|x| x.role(r).secret(&e).map(|s| s.kem().public().clone()))),
         }
     }
 }

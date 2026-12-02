@@ -249,9 +249,7 @@ impl Engine {
         // a claim is sealed to the keyset its box of its role is to: a read claim to a read
         // keyset, a sync claim to a sync keyset (spec/sync-store.md §3 Claims)
         for m in holders {
-            // sealed to the keysets of the thing `m` is sealed through (spec/crypto.md §4
-            // Dependent holder)
-            let Some(e) = self.core.epochs(&self.core.reader_of(&m)) else { continue };
+            let Some(e) = self.core.epochs(&m) else { continue };
             for (_, x) in e.role(Role::Read).held_newest_first().into_iter().chain(e.role(Role::Sync).held_newest_first()) {
                 let k = x.kem();
                 if !keys.iter().any(|(_, y)| y.public() == k.public()) {

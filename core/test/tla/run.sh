@@ -164,9 +164,6 @@ instances=(
   "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no stub of A): a KEM-less keyset leaves M out of A for good
   "kemkeys rotation KemKeys KK_sticky_untold.cfg pass"    # ... a keyset carrying a KEM key wherever the one it supersedes does: M boxed for good, untold
   "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale keyset
-  "depholder rotation DepHolder DH_full.cfg pass"        # sealing to a dependent holder at its independent's keyset (spec/crypto.md §4 Holders, Dependent holder): stale when that keyset is superseded or the holder counts independent
-  "depholder rotation DepHolder DH_nopromo.cfg fail:NoLeak" # negative control: no staleness at promotion: I lowered on B, x opens C through I's keyset
-  "depholder rotation DepHolder DH_noI.cfg fail:NoLeak"  # negative control: I's rotations do not supersede the box: x removed from I opens C
   "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder by its step path: the store rule plus evidence on a sibling
   "stepkeys rotation StepKeys SK_writer.cfg pass"          # ... a writer's removal, bound once an admin steps
   "stepkeys rotation StepKeys SK_writer_all.cfg fail:NoLeakAll" # cost: an outsider lags a writer's rotation until an admin steps

@@ -99,27 +99,29 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         rotation::kem::grant_holder(tx, holder);
     }
     let mut done = Done::default();
-    let promote = !tx.core.is_independent(&target);
-    if promote && !admin {
-        return Err(Error::Permission { tid: target, needs: Role::Admin });
+    // a thing is made a holder only once independent; a target gets them on its first
+    // holder other than its mint admin (spec/permissions.md §3)
+    // (the public is no thing: it has no secrets of its own to get or rotate)
+    // (where this node may: else its admins do once they hold the grant, and it is left out
+    // until then)
+    if !holder.is_public() && !tx.core.is_independent(&holder) && tx.core.role_now(&tx.core.tid(), &holder) == Some(Role::Admin) {
+        rotation::own_secrets(tx, holder, &mut done)?;
+    }
+    if !tx.core.is_independent(&target) {
+        if !admin {
+            return Err(Error::Permission { tid: target, needs: Role::Admin });
+        }
+        rotation::own_secrets(tx, target, &mut done)?;
     }
     // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
     // is encrypted under its recipient's key, not under that epoch (spec/crypto.md §4,
-    // Encrypting under; `rotation::reseal_one` alike). The holder is sealed through itself or
-    // its independent (spec/crypto.md §4 Dependent holder), rotated first: a target deriving from
-    // that thing derives from its new epochs. The public is no thing, with no secrets to rotate.
+    // Encrypting under; `rotation::reseal_one` alike)
     let me = tx.core.tid();
-    let through = tx.core.reader_of(&holder);
-    if !holder.is_public() && tx.core.is_independent(&through) {
-        rotation::ensure_rotated(tx, me, through, &mut done)?;
+    if !holder.is_public() && tx.core.is_independent(&holder) {
+        rotation::ensure_rotated(tx, me, holder, &mut done)?;
         // KEM keys at every role, rotated in here where missing and this node may
-        rotation::kem::rotate_due(tx, through, &mut done)?;
-    }
-    // a target gets secrets of its own on its first holder other than its mint admin; a
-    // dependent holder stays dependent (spec/permissions.md §3)
-    if promote {
-        rotation::own_secrets(tx, target, &mut done)?;
+        rotation::kem::rotate_due(tx, holder, &mut done)?;
     }
     let mut roles = roles_up_to(grant.role);
     // a renewal of an ended grant is not finalized first: the grant writes it anew

@@ -4,8 +4,8 @@
 //! `rotate_due`).
 //!
 //! Invariant: every keyset of a thing carries a KEM key wherever something may seal to the thing:
-//! it is minted with a key, or it or a dependent of it holds a role on some thing for keys (or
-//! is granted one in this transaction); and wherever the keyset it
+//! it is minted with a key, or holds a role on some thing for keys (or is granted one in this
+//! transaction); and wherever the keyset it
 //! supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
 //! learned of keeps its holder sealable). Nothing seals to a keyset without one
 //! (`members::sealing_at`: no candidate, so a newer KEM-less keyset leaves the holder out rather
@@ -34,17 +34,11 @@ pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     Ok(cheap || carries(tx, t, r)?)
 }
 
-/// Whether `t`, or a dependent thing sealed through it (spec/crypto.md §4 Dependent holder),
-/// holds a role on some thing for keys, with key access (a grant or a record grant,
-/// `Core::grant_holders`: every `until` disregarded, as keys read no clock). A scan of the
-/// holders named on anything for the dependents: one per rotation of a thing that holds nothing.
+/// Whether `t` holds a role on some thing for keys, with key access (a grant or a record grant,
+/// `Core::grant_holders`: every `until` disregarded, as keys read no clock).
 fn holds_for_keys(core: &Core, t: &Tid) -> bool {
-    let holds = |m: &Tid| core.ix.held.named_on(m).any(|y| core.grant_holders(y).into_iter().any(|(h, _)| h == *m && members::keyed(core, y, m)));
-    if holds(t) {
-        return true;
-    }
-    let below: Vec<Tid> = core.ix.held.holders().filter(|m| *m != t && !core.is_independent(m)).copied().collect();
-    below.iter().any(|m| core.reader_of(m) == *t && holds(m))
+    let on: Vec<Tid> = core.ix.held.named_on(t).copied().collect();
+    on.iter().any(|y| core.grant_holders(y).into_iter().any(|(h, _)| h == *t && members::keyed(core, y, t)))
 }
 
 /// The roles of `roles` a rotation of `a` now writes without a KEM key (`publishes`).
@@ -131,13 +125,8 @@ fn carries(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
 }
 
 /// A grant or change naming holder `h`, a thing, by this node: from here the transaction's
-/// keysets of `h`, and of the thing it is sealed through (its independent while dependent,
-/// spec/crypto.md §4 Dependent holder), carry KEM keys (`publishing`). Run before anything of
-/// the grant is made.
+/// keysets of `h` carry KEM keys (`publishing`), its making independent among them. Run before
+/// anything of the grant is made.
 pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid) {
-    let x = tx.core.reader_of(&h);
     tx.publishing.push(h);
-    if x != h {
-        tx.publishing.push(x);
-    }
 }
