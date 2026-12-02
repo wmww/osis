@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: tess-call, sync, spec, engine
 
-Breaks issues/behaviour-depends-on-own-keys.md. D a dependent thing, I its independent (first independent up its record chain), D' the same thing independent. Constraints (Tess): sync and keeping follow strong references alone, never adminship or the mint admin's unit; a dependent thing's per-thing overhead is near zero (minimal thing about 50 bytes; no head, steps, role entries or sync state of its own).
+A face of issues/dependent-things.md. D a dependent thing, I its independent (first independent up its record chain), D' the same thing independent. Constraints (Tess): sync and keeping follow strong references alone, never adminship or the mint admin's unit; a dependent thing's per-thing overhead is near zero (minimal thing about 50 bytes; no head, steps, role entries or sync state of its own).
 
 ## The condition
 A unit carries D while its thing's strongs reach D through things it opens, and only once a node holding D another way logs D there (a bridge, spec/sync-set.md §2 Carriers). Every reader of D' syncs D''s own unit, so is a bridge for it. D has no unit: its writes reach a holder only along a chain of units carrying D, linked by nodes reading two of them. I's unit, which Dependent entry brings to holders, carries D only while I's own strongs reach D. Two nodes hold D with no unit in common exactly when they hold it from different units (the local part counting as a one-node unit) and no chain of bridges links those, I's unit included.

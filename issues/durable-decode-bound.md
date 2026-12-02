@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: security, crdt, engine
 
+A face of issues/work-grows-past-change.md.
+
 The pieces: streaming re-encode and piece iterator (osis-crdt `stream.rs`, notes/crdt.md Wire), engine apply per piece (notes/engine-paged.md Streamed apply), streamed readers of held parts (Streamed readers), encoder pages as elements come (`codec::Pager`). Target: memory about one decoded page plus the state pages touched, the store transaction's 16 MiB spill buffer, and a few bytes per element of tracking.
 
 ## Whole at the writer, within the rule (10^6 keys)

@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: security, crypto, engine, sync
 
+A face of issues/roster-shown-past-promise.md.
+
 **Decided:** a violation of the strict model, not to be acted on before shipping; fix it if a way comes up with no added complexity or other tradeoff. In practice a lag or ordering effect: with everyone online and an admin removing, the step for e is issued at once and registered at each store as the rotation reaches it, and a peer holding the step serves the removed party's older credential only up to that step's end (spec/sync-opens.md §4 One open rule), so it fetches nothing later; it shows only through a store behind the step, a rotation by a writer (no step until an admin acts), or a grant made before the step spreads.
 
 ## The leak

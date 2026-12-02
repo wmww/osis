@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: sync, performance, tests
 
+A face of issues/work-grows-past-change.md.
+
 `Effects` counts a settle giving the value held as `"{name} unchanged"`, split by the container whose stamp moved under it (`"{name} unchanged <- {container}"`): `costs::take` after a run lists the causes. Guards: `read::a_new_unit_judges_nothing_again_under_the_others` (a granted thing's judgements and no-change re-runs the same at n and 10n other units) and `growth::flat_work` (judgements, store rows read, no-change re-runs per round no more late than early; its grant-rounds caller `granting_costs_read_what_the_grant_changed` is ignored on issues/many-units-cost.md, its decline-arm caller runs).
 
 Grant rounds (`growth::grant_rounds`, held arm, both nodes, per round over ten rounds): 432 to 488 judgements, 60 to 85 giving the value held. What remains, per three rounds early and late:

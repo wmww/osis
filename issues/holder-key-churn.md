@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: sync, engine, keys
 
+A face of issues/work-grows-past-change.md.
+
 1. **Every box to every reader.** A rotation's boxes page (spec/crdt.md §8), and a commit applies only once every page is fetched. Nesting (notes/principles.md Core permits) cuts m per level and leaves the top level's rotation to every member.
 
 Directions (design work, model first):

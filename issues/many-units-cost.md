@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: sync, engine, performance
 
+A face of issues/work-grows-past-change.md.
+
 Counts at n and 10n shared units: core/sync/tests/it/idle.rs (an idle reconnect's bytes, judgements, members moved, store rows) and first.rs (a first sync of a root with n members); the ignored `idle::probe_counts` prints every counter. A first sync's round trips are counted from 2 members: with one, no blob is carried under two members' units, which costs two Fetch round trips more from 2 members on, flat after.
 
 ## Left

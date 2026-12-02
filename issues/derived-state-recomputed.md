@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: engine, performance, tests
 
+A face of issues/work-grows-past-change.md.
+
 ## The rule (notes/principles.md, Fast by construction)
 - A function of something immutable is computed where the input enters and kept beside it while the input lives.
 - A function of mutable facts is a memo that records what it read, stamped where the facts are written (store rows, blob holds, `Core`'s indexes, held set, timelines at the grain each read sees).

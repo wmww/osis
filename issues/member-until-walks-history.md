@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: sync, performance
 
+A face of issues/work-grows-past-change.md.
+
 Measured by count: 27 lookups in the small reproducer world of 45314ea127; before the certificate-blob clause it read rotations only. Keep the covered set incrementally (a member's end moves only when a covered blob is logged) instead of recomputing it. The certificate-copy half of `certificate_blobs_ranked` is also untested.

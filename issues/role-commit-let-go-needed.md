@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: security, keys, perm, engine, sync
 
+A face of issues/diverged-while-held.md.
+
 The rule: a grant write the walk does not apply gives nothing and goes once no entry keeps it (`Core::judge_gives`; past its bringer's budget, spec/sync-store.md §5 Peer budget), and no node keeps an entry of a body it judges invalid in its own store. Keeping every such write instead hands a hostile writer unbounded storage (compare issues/dispute-writes-kept-uncharged.md, the kept side of the same rule). issues/forks.md rule 2 needs contested lowerings kept the same way.
 
 ## A keyset carrying a dropped lowering

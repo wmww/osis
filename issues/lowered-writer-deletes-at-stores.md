@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: security, sync, tess-call
 
+A face of issues/waits-on-a-designated-node.md.
+
 **Open design problem:** both options as stated are broken. Option 1 is not "anyone holding the right now": at a store of another unit R carrying D it is "someone current on R who holds a D key", a rule that depends on which units carry the thing (a store cannot tell its own thing's blobs from a carried thing's). Option 3 leaves a lowered writer able to erase its own past writes at stores until it is removed. Option 2 may be too expensive. Wants a design pass.
 
 What a user sees: Bob writes messages in a chat, then is made a reader. Bob can still delete his old messages from a server that only stores the chat. People who have them keep them; a new node syncing only through that server never gets them. (Pinned: osis-sync `delete_keys::a_lowered_writers_old_keys_keep_its_writes_out_of_an_unread_store_*`.)

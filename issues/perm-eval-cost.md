@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: perm, performance
 
+A face of issues/work-grows-past-change.md.
+
 Cost shapes and their count tests: notes/perm-paths.md (Cost shapes, Counts, The query layer and the engine).
 
 - A backdated or forgotten grant-class part, or a lowering applying with drops, replays its component from the earliest key touched; a walk replaying only the parts whose step reads something that changed is not built: the simplest correct walk wins, and a very large number of role changes being fast is no priority.

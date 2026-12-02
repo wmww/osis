@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: ephemeral, sync
 
+A face of issues/work-grows-past-change.md.
+
 Wanted: list them again only after the peer restarted. Needs a design first: the requester cannot tell a restart (a cursor is sealed, and a restarted log draws its new incarnation only at its first append), the memory part of the node log has no cursor and keeps no deletion events, and the requester would keep presence per peer across connections.

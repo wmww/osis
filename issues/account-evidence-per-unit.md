@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
+A face of issues/roster-shown-past-promise.md.
+
 Counting: engine `scale::evidence_per_unit_spec_permissions_4`, `scale::an_accounts_key_record_per_unit_*` (by hand `an_accounts_key_record_table`), osis-sync `growth::a_holders_key_record_crosses_the_wire_once_*` (by hand); figures in notes/thing-cost.md (Accounts at n and 10n nodes). Pairing adds nothing per unit; every unit carries the same cuts, so they dedup to one blob each whatever the count of units.
 
 ## Copies holding more than S's cut

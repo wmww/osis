@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: retention, engine, sync, held-model, tess-call
 
+A face of issues/diverged-while-held.md.
+
 Under purge on replace and out of history every honest node drops what a valid cover carries, so once the cover changes no node may hold the body to fetch: a fetch rule cannot fix any of these. The rules must say what a changed cover gives back, the same at every node whatever the order. Related: issues/drop-rejoin-robust.md (tests of drops a validity flip undoes).
 
 ## A late purge of a replacer (tess-call)

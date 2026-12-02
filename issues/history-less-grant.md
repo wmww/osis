@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: security, spec, perm, keys, crypto, engine, sync
 
+A face of issues/dependent-things.md.
+
 ## From now through holders (transitively, where practical)
 A newcomer N granted on G without history must read every thing G holds a role on (a realm's channels), transitively, as it reads G: the current state, no past. It reads their whole history instead: G's cut is a rotation of G, each thing T holding a box to G finds it stale (spec/crypto.md §4 Holders) and rotates, sealing G at the cut's keyset k, and that rotation's history box carries T's earlier secrets to N. Design (new rules across holders, so model first):
 1. **A cut keyset**: G's keyset at a cut records that it is one (spec/wire.md §7, one flag), judged only on a keyset whose rotation commit (carried to T's units) is a grant without history by an admin of G, its `roles.0` delta carried with it (else a history-less writer of G clears the flag).

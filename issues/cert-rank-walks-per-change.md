@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: engine, sync, perm, security, performance
 
+Its leaks are faces of issues/roster-shown-past-promise.md, its cost of issues/work-grows-past-change.md.
+
 The same rule lets a writer without admin grow a unit's storage with grant writes that never apply, and lets a writer stating a path through things no grant joins show its readers a roster that gives no role on its things (both stated in spec/sync-hostile.md §2).
 
 **Leak to a removed holder**: every grant write made after a removal on that removal's path, with its evidence, goes under the epoch the removal superseded, so a holder it removed opens them wherever a source serves it past its `until`, against "learns at most one rotation past what it read" (spec/sync-hostile.md). Honest sources serve a removed holder only up to its step's end (spec/sync-opens.md §6), so this needs a store that kept the holder's older proof admissible, or a colluding one. It exposes who holds roles through the remover's chain, never content.

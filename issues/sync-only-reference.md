@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: sync, engine, spec
 
+A face of issues/dependent-things.md.
+
 ## Wanted
 G holds sync on T (no read), G -> T strongly. Whoever syncs G should hold T kept unread: a reader of G, and a node keeping G unread.
 

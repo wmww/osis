@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: sync, engine
 
+Its Convergence rows are faces of issues/diverged-while-held.md, the store on a step no running node holds also of issues/waits-on-a-designated-node.md, and its Cost rows of issues/work-grows-past-change.md.
+
 The module notes (notes/sync-*.md) point here.
 
 ## Convergence

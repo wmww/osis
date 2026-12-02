@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: engine, performance
 
+A face of issues/work-grows-past-change.md.
+
 No cause found. First step: a counting test at 0, k and 10k earlier rotations with the remover's loads per component, then a cpuprof of the grown case.

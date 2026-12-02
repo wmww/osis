@@ -1,13 +1,11 @@
 # Behaviour depends on whether a thing is independent
-> Summary: Whether a thing derives its keys from its mint admin (dependent) or has its own (independent) may change cost, never behaviour, and the mint admin of an independent thing is an admin like any other. Two divergences need design (dependent-carriage, public-read-through-holders); this lists the locally fixable ones and the ways the mint admin stays special.
+> Summary: Faces of issues/dependent-things.md without an issue of their own: the divergences between a dependent thing and the same thing independent that look fixable locally, the ways the mint admin stays special, and what differs in cost only or not at all.
 > Priority: normal
 > Tags: api, perm, engine, sync, spec
 
-The rule: no API behaviour depends on it. Docs may state the cost difference where it matters, hedged and without the internal terms (notes/api-design.md, Public docs). Compared like with like: dependent D of M against D' the same thing independent, held only through M (by the record grant). "Probe" marks an unlanded hand test run on both (dependent result first).
+The promise, its root cause and the faces needing design: issues/dependent-things.md. Promotion needs an admin is also a face of issues/waits-on-a-designated-node.md.
 
-## Needing design
-- Carriage: issues/dependent-carriage.md.
-- The public's read: issues/public-read-through-holders.md.
+The rule: no API behaviour depends on it. Docs may state the cost difference where it matters, hedged and without the internal terms (notes/api-design.md, Public docs). Compared like with like: dependent D of M against D' the same thing independent, held only through M (by the record grant). "Probe" marks an unlanded hand test run on both (dependent result first).
 
 ## Fixable locally
 - **Grants without history through the mint admin**: a holder granted on M without history reads D's state only (D's epochs carry M's floor) but all of D''s history (D' rotates for the stale box and its history box carries everything). The design is issues/history-less-grant.md (From now through holders).

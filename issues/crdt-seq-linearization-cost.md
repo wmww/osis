@@ -3,6 +3,8 @@
 > Priority: low
 > Tags: performance, crdt
 
+A face of issues/work-grows-past-change.md.
+
 Fallbacks to a whole pass (the full list: osis-crdt `seq_lin` module doc):
 - resets (O(n) by nature: every older element re-anchors on END; the bare records merge into range records, so the next pass places a node per stretch);
 - a new `Derived` record or an anchor at an absent one, 256 or more newer siblings at one anchor;

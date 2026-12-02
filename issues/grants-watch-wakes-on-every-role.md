@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: osis, performance
 
+A face of issues/work-grows-past-change.md.
+
 They listen on every role change because `grants(thing)` shows a roster only to a reader of the thing (`Reader::shows_roster`), and a role change on another thing may give or take this reader's read. Fast by construction (notes/principles.md) wants a grants watch woken only by what can change its answer: a role change on the thing, or one changing whether the subscriber reads it (as `role_on` follows the subscriber's role).

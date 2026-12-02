@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: perm, api
 
+A face of issues/work-grows-past-change.md.
+
 Detection (engine `sides::after_update`) reads every open dispute, and every recorded side is listed whatever the cap; nothing hides silently (the count is reported). Options: the bound as a parameter of `Osis::disputes`, or listing the recently flipped candidates first as detection does.

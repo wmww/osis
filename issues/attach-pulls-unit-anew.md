@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: sync, engine, performance
 
+A face of issues/work-grows-past-change.md.
+
 A thing minted by another node pulls nothing anew (its minting arrives in the pass the strong does: spec/sync-judgement.md §3 Dropped bodies, notes/node-closure.md Fetched again). An attach does: the thing's minting was held before, so something of it may have been forgotten (its content outside the node closure, a body judged outside the required set), and the whole unit is pulled anew.
 
 **Attach**: a pull limited to the attached thing's entries, if it meets the spec's reason for the pull anew (what was forgotten of the thing is fetched again); else state why the spec needs the whole unit. The pass rule does not reach it: nothing local says what of the thing went, and notes/certificates.md rejects a durable mark per forgotten thing.
