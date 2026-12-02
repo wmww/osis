@@ -1,5 +1,5 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (First); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
+> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
 
 ## In flight
 - **Entry rows** (slim-design F): landed (0274d4e958), review `cleat-entry-rows-review` running. Optimization is off the path now (notes/priorities.md); nothing follows it.
@@ -7,7 +7,7 @@
 - **Sync ID tail** (issues/sync-id-is-tid.md): the "sync ID" → tid rename and the sync-only cut's sync ID field, after the above land (they share files).
 
 ## Waiting on Tess
-- **Forks**: the proposal is on local branch `tern-forks-design` (issues/forks.md), not landed. Cleat's read: build only the key part (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; no answer yet. Nothing built or modelled.
+- **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; no answer yet. Nothing built or modelled.
 - Every other question is an issue tagged `tess-call`.
 
 ## Not to build
