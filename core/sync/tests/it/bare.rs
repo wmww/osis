@@ -3,6 +3,7 @@
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
 //! its head, nor any of its activity.
 
+use osis_sync::types::unit_id;
 use crate::harness::history::world_of;
 use crate::harness::{World, grant};
 use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
@@ -86,13 +87,13 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new(), copies: Default::default() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     let asks = [
-        Msg::Head { id: 2, unit_tid: s, after: None },
-        Msg::Delete { id: 3, unit_tid: s, items: vec![osis_blob::DeleteItem { blob, by: Vec::new(), sig: osis_crypto::Signature([7; 64]) }] },
-        Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit_tid: s, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
-        Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(s, vec![blob])] },
-        Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(s, vec![commit])] },
-        Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(s, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
-        Msg::Lost { id: TOP_BIT | 8, items: vec![(s, None)] },
+        Msg::Head { id: 2, tid: s, after: None },
+        Msg::Delete { id: 3, unit: unit_id(&s), items: vec![osis_blob::DeleteItem { blob, by: Vec::new(), sig: osis_crypto::Signature([7; 64]) }] },
+        Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit: unit_id(&s), blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
+        Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(unit_id(&s), vec![blob])] },
+        Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(unit_id(&s), vec![commit])] },
+        Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(unit_id(&s), None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
+        Msg::Lost { id: TOP_BIT | 8, items: vec![(unit_id(&s), None)] },
     ];
     msgs.extend(asks.iter().map(bytes));
     for b in msgs {
@@ -122,7 +123,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     let (mut w, s) = held();
     let random = Tid::from_bytes([0x9d; 15]);
-    let mask = |v: &[Msg]| format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
+    let mask = |v: &[Msg]| [s, random].iter().fold(format!("{v:?}"), |x, t| x.replace(&format!("{t:?}"), "S").replace(&format!("{:?}", unit_id(t)), "S"));
     let mut n = 0;
     let mut ask = |w: &mut World, i: usize, s: Tid| {
         n += 1;

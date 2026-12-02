@@ -3,6 +3,7 @@
 //! for a NetOpen control (core/test/tla/net/NetOpen.tla, `ON_*`) fails when that control's rule
 //! is taken out of `osis_sync::opens`.
 
+use osis_sync::types::unit_id;
 use crate::harness::scripted::*;
 use osis_base::Tid;
 use osis_proto::{Code, Msg, OfferItem};
@@ -418,7 +419,7 @@ fn a_deposit_for_s_not_open_is_answered_as_unknown_spec_sync_opens_4() {
         r.table.deposited = store;
         r.settle();
         let (mut adv, _) = Adv::dials(&mut r, Proven::default(), [2; 32]);
-        let d = osis_proto::DepositItem { unit_tid: S, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) };
+        let d = osis_proto::DepositItem { unit: unit_id(&S), blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) };
         assert_eq!(adv.offer(&mut r, vec![OfferItem::Deposit(d)])[0].code, Code::DECLINED, "store answering {store:?}");
     }
 }
@@ -588,13 +589,13 @@ fn store_dialed_by_adv(head: &StepKeys, ch_adv: [u8; 32]) -> (Side, Adv) {
 
 /// Adv's Hit on the sync proof of a step it holds the secret of.
 fn proof_hit(adv: &Adv, st: &StepKeys) -> OfferItem {
-    OfferItem::Hit { hit: adv.hit_on(&st.proof, &S), sig: None, class: osis_proto::SourceClass::Reader }
+    OfferItem::Hit { hit: adv.hit_on(&st.proof, &S), sig: None, level: osis_proto::Level::Sync }
 }
 
 /// Adv Hits nothing K shows, so K indexes the Hits its filter makes possible now: what it shows
 /// later must not take an entry of that index for proof.
 fn hit_once(h: &mut Side, adv: &mut Adv) {
-    assert_eq!(adv.offer(h, vec![OfferItem::Hit { hit: [0; 32], sig: None, class: osis_proto::SourceClass::Reader }])[0].code, Code::DECLINED);
+    assert_eq!(adv.offer(h, vec![OfferItem::Hit { hit: [0; 32], sig: None, level: osis_proto::Level::Sync }])[0].code, Code::DECLINED);
 }
 
 // spec/sync-opens.md §4: the sync proof of a step off this side's path proves nothing.
@@ -604,7 +605,7 @@ fn an_older_steps_proof_proves_nothing_spec_sync_opens_4() {
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     k.table.set(S, Some(store(&s1)));
     k.settle();
-    let a = adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &S), sig: None, class: osis_proto::SourceClass::Reader }]);
+    let a = adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &S), sig: None, level: osis_proto::Level::Sync }]);
     assert_eq!(a[0].code, Code::DECLINED);
     assert!(!k.open(adv.peer, &S));
 }
@@ -617,6 +618,7 @@ fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.name(&mut k, &S, SourceClass::Reader);
     k.table.set(S, Some(store_with(&s1, &[&s0])));
     k.settle();
     let until = k.table.until;
@@ -628,7 +630,7 @@ fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
     // past `until`: the Lost names `until`, the lower (spec/sync-opens.md §6 Lost)
     k.reported_stream(adv.peer, until + 5);
     assert!(!k.open(adv.peer, &S));
-    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (S, osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
+    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (unit_id(&S), osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
 }
 
 // ON_endhead (spec/sync-opens.md §6): an open by a sync proof is re-judged at a rotation.
@@ -636,7 +638,8 @@ fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
 fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    assert_eq!(adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &S), sig: None, class: osis_proto::SourceClass::Reader }])[0].code, Code::OK);
+    assert_eq!(adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &S), sig: None, level: osis_proto::Level::Sync }])[0].code, Code::OK);
+    adv.name(&mut k, &S, SourceClass::Reader);
     k.table.set(S, Some(store_with(&s1, &[&s0])));
     k.settle();
     assert!(k.opens.members(adv.peer)[&S].until.is_some(), "ended");
@@ -705,7 +708,7 @@ fn s_shredded_and_synced_again_rejoins_from_the_start_spec_sync_set_3() {
         p.a.settle();
         if connected {
             p.run();
-            assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (S, None))), "its Lost names no position: {:?}", p.log);
+            assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (unit_id(&S), None))), "its Lost names no position: {:?}", p.log);
             assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(None))), "b from the start: {:?}", p.b.moved);
         } else {
             p.connect(2, account(1), account(2));
@@ -800,6 +803,7 @@ fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
         let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
         let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
         adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.name(&mut k, &S, SourceClass::Reader);
         k.reported(adv.peer, S, 3);
         if ending {
             k.table.set(S, Some(store_with(&s1, &[&s0])));
@@ -807,14 +811,14 @@ fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
         }
         k.sent();
         let id = adv.id();
-        adv.send(&mut k, Msg::Lost { id, items: vec![(S, None)] });
+        adv.send(&mut k, Msg::Lost { id, items: vec![(unit_id(&S), None)] });
         let sent = k.sent();
         assert!(!k.open(adv.peer, &S));
         assert_eq!(shared(&sent, id).unwrap()[0].code, Code::OK);
-        assert!(matches!(&of_kind(&sent, 38)[..], [Msg::Lost { items, .. }] if items[0] == (S, osis_proto::Cursor::new(3u64.to_be_bytes().to_vec()).ok())), "ending {ending}: {sent:?}");
+        assert!(matches!(&of_kind(&sent, 38)[..], [Msg::Lost { items, .. }] if items[0] == (unit_id(&S), osis_proto::Cursor::new(3u64.to_be_bytes().to_vec()).ok())), "ending {ending}: {sent:?}");
         // S closed: the peer's Lost again names no member open here
         let id = adv.id();
-        adv.send(&mut k, Msg::Lost { id, items: vec![(S, None)] });
+        adv.send(&mut k, Msg::Lost { id, items: vec![(unit_id(&S), None)] });
         assert!(of_kind(&k.sent(), 38).is_empty(), "ending {ending}: not answered");
     }
 }
@@ -827,6 +831,7 @@ fn an_ended_member_admissible_again_stays_ended_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.name(&mut k, &S, SourceClass::Reader);
     k.table.set(S, Some(store_with(&s1, &[&s0])));
     k.settle();
     let until = k.opens.members(adv.peer)[&S].until.expect("ended");
@@ -837,7 +842,7 @@ fn an_ended_member_admissible_again_stays_ended_spec_sync_opens_6() {
     k.join_merged(adv.peer, S);
     k.reported_stream(adv.peer, until + 5);
     assert!(!k.open(adv.peer, &S));
-    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (S, osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
+    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (unit_id(&S), osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
 }
 
 // spec/sync-opens.md §5 (opening): a Lost after an Offer names only a unit whose Hit the peer
@@ -853,7 +858,7 @@ fn no_lost_names_s_without_a_valid_tag_spec_sync_opens_5() {
     adv.filter(&mut r, &[st.proof], &S);
     let sent = r.sent();
     let Some(Msg::Offer { id, .. }) = of_kind(&sent, 37).pop() else { panic!("an Offer") };
-    adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some([0; 32]), sig: None, class: osis_proto::SourceClass::Reader }] });
+    adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some([0; 32]), sig: None, level: osis_proto::Level::Sync }] });
     assert!(!r.open(adv.peer, &S));
     assert!(of_kind(&r.sent(), 38).is_empty(), "no Lost");
 }
@@ -940,10 +945,10 @@ fn a_lost_for_no_member_open_here_remarks_nothing_spec_sync_opens_5() {
     // Adv acknowledged no generation of r's filter: still no Hit again at the answer.
     assert_eq!(offered_hits(&r.sent()), 0, "a refused Hit is not sent again at its answer");
     let id = adv.id();
-    adv.send(&mut r, Msg::Lost { id, items: vec![(sid(77), None)] });
+    adv.send(&mut r, Msg::Lost { id, items: vec![(unit_id(&sid(77)), None)] });
     assert_eq!(offered_hits(&r.sent()), 0, "not re-marked");
     let id = adv.id();
-    adv.send(&mut r, Msg::Lost { id, items: vec![(S, None)] });
+    adv.send(&mut r, Msg::Lost { id, items: vec![(unit_id(&S), None)] });
     assert_eq!(offered_hits(&r.sent()), 0, "S not open: not re-marked");
 }
 
@@ -1435,6 +1440,7 @@ fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() 
         let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
         let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
         adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.name(&mut k, &S, SourceClass::Reader);
         k.table.set(S, Some(store_with(&s1, &[&s0])));
         k.settle();
         k.reported(adv.peer, S, k.table.until);
@@ -1442,10 +1448,11 @@ fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() 
         assert_eq!(left_how(&k.moved, adv.peer, S), Some(Leaving::Kept));
         if answered {
             let id = adv.id();
-            adv.send(&mut k, Msg::Lost { id, items: vec![(S, cursor(5))] });
+            adv.send(&mut k, Msg::Lost { id, items: vec![(unit_id(&S), cursor(5))] });
         }
         k.moved.clear();
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
+        adv.name(&mut k, &S, SourceClass::Reader);
         let want = if answered { Rejoin::From(Some(5u64.to_be_bytes().to_vec())) } else { Rejoin::Held };
         assert!(k.moved.contains(&Moved::Joined(adv.peer, S, want.clone())), "answered {answered}: {want:?} in {:?}", k.moved);
     }
@@ -1460,7 +1467,7 @@ fn a_lost_for_s_that_left_the_senders_sync_set_names_none_spec_sync_opens_6() {
     p.a.table.set(S, None);
     p.a.settle();
     p.run();
-    assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (S, None))), "{:?}", p.log);
+    assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (unit_id(&S), None))), "{:?}", p.log);
     assert_eq!(left_how(&p.b.moved, p.cb, S), Some(Leaving::Forgot));
 }
 
@@ -1494,24 +1501,26 @@ fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.name(&mut k, &S, SourceClass::Reader);
     k.table.set(S, Some(store_with(&s1, &[&s0])));
     k.settle();
     k.reported(adv.peer, S, k.table.until);
     assert_eq!(left_how(&k.moved, adv.peer, S), Some(Leaving::Kept));
     k.moved.clear();
     let id = adv.id();
-    adv.send(&mut k, Msg::Lost { id, items: vec![(S, None)] });
+    adv.send(&mut k, Msg::Lost { id, items: vec![(unit_id(&S), None)] });
     assert!(k.moved.contains(&Moved::Forgot(adv.peer, S)), "{:?}", k.moved);
     // and k, leaving S with a stop kept, tells the peer
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.name(&mut k, &S, SourceClass::Reader);
     k.table.set(S, Some(store_with(&s1, &[&s0])));
     k.settle();
     k.reported(adv.peer, S, k.table.until);
     k.sent();
     k.table.set(S, None);
     k.settle();
-    assert!(of_kind(&k.sent(), 38).iter().any(|m| matches!(m, Msg::Lost { items, .. } if items[0] == (S, None))));
+    assert!(of_kind(&k.sent(), 38).iter().any(|m| matches!(m, Msg::Lost { items, .. } if items[0] == (unit_id(&S), None))));
 }
 
 // spec/sync-opens.md §4 (Source: a member's class is what its peer declared, whichever side's
@@ -1613,14 +1622,15 @@ fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class_spec_s
         adv.filter(&mut k, &[s0.proof], &S);
         let sent = k.sent();
         let Some(Msg::Offer { id, items }) = of_kind(&sent, 37).pop() else { panic!("K Hits the sync proof Adv shows") };
-        assert!(matches!(items[..], [OfferItem::Hit { class: osis_proto::SourceClass::Store, .. }]), "{items:?}");
+        assert!(matches!(items[..], [OfferItem::Hit { level: osis_proto::Level::Sync, .. }]), "{items:?}");
         if moved {
             k.table.set(S, Some(reader(&s0, &[])));
             k.settle();
             k.sent();
         }
         let tag = adv.tag_on(&s0.proof, &S);
-        adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, class: osis_proto::SourceClass::Reader }] });
+        adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
+        adv.name(&mut k, &S, SourceClass::Reader);
         let own = k.opens.members(adv.peer).get(&S).map(|m| m.own);
         let want = if moved { None } else { Some(SourceClass::Store) };
         assert_eq!(own, want, "moved {moved}");
@@ -1869,7 +1879,7 @@ fn a_node_with_no_path_asks_head_spec_sync_store_6() {
     g.table.set(S, Some(claimant(&st, &claim)));
     let mut p = Pair::new(g, k, Proven::default(), Proven::default());
     p.run();
-    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, after: None, .. } if *unit_tid == S)).count();
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { tid, after: None, .. } if *tid == S)).count();
     assert_eq!(heads(&p), 1, "asked Head once");
     let answered = p.log.iter().any(|(by_a, m)| !*by_a && matches!(m, Msg::Error { code: Code::UNKNOWN_UNIT, .. }));
     assert!(answered, "a node not holding S answers 13");
@@ -1890,7 +1900,7 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5()
     g.table.set(S, Some(claimant(&st, &claim)));
     k.table.set(S, Some(reader(&st, &[])));
     let mut p = Pair::new(g, k, account(1), account(2));
-    let is_head = |m: &Msg| matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S);
+    let is_head = |m: &Msg| matches!(m, Msg::Head { tid, .. } if *tid == S);
     let mut lost = 0;
     route_with(&mut p, |by_a, _, m| {
         if by_a && is_head(&m) {
@@ -1937,12 +1947,12 @@ fn waiting_claimant(n: u8, answered: bool) -> (usize, usize, u64, usize) {
     }
     let mut p = Pair::new(g, k, Proven::default(), Proven::default());
     p.run();
-    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S)).count();
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { tid, .. } if *tid == S)).count();
     let before = heads(&p);
     let tested = p.a.opens.work().tested;
     p.b.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
     p.settle();
-    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S)).count();
+    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { tid } if *tid == S)).count();
     (before, heads(&p), p.a.opens.work().tested - tested, told)
 }
 

@@ -8,6 +8,7 @@
 //! keeping thing 0 unread, node 2 a writer) and `four` (node 3 a second writer); `two_things`
 //! adds thing 1 to `three`.
 
+use osis_sync::types::unit_id;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, three};
 use crate::harness::{World, fixture_with, play};
@@ -64,7 +65,7 @@ fn take(w: &World, s: &Tid, item: DeleteItem) -> Code {
 /// The reply answers an id `from`'s session never used, which it drops; tests read the store.
 fn over_wire(w: &mut World, from: usize, s: &Tid, items: Vec<DeleteItem>) {
     let conn = w.links_of(from).into_iter().find(|(_, j)| *j == 1).map(|(c, _)| c).expect("a connection up to node 1");
-    let m = Msg::Delete { id: 0x3fff_0000, unit_tid: *s, items };
+    let m = Msg::Delete { id: 0x3fff_0000, unit: unit_id(s), items };
     w.apply_as(from, vec![Out::Send(conn, encode_frame(&m.encode()))]);
     w.flush();
 }

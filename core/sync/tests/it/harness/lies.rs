@@ -6,9 +6,10 @@
 //! could build: it signs nothing, so it lies only in its own log and its own answers. The
 //! network itself never alters content (`Loss` is content-blind).
 
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
+use osis_blob::UnitId;
 use osis_proto::msg::flow;
-use osis_proto::{Code, Event, Flow, FrameDecoder, Msg, OfferItem, Stream, encode_frame};
+use osis_proto::{Code, Event, Flow, FrameDecoder, Msg, Stream, encode_frame};
 use osis_sync::{ConnId, Out};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,8 +28,8 @@ pub enum Lie {
     /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1), while it
     /// takes them.
     RefuseRoles,
-    /// Declares this class for every unit it opens (`class` in its Offer items and its
-    /// accepting answers, spec/wire.md §11.2), whatever it holds.
+    /// Declares this class for every unit it names in Units (spec/sync-opens.md §4 Finding
+    /// units), whatever it holds.
     Declare(osis_proto::SourceClass),
 }
 
@@ -47,13 +48,13 @@ pub struct Liar {
     pub lie: Lie,
     conns: BTreeMap<ConnId, Frames>,
     /// `full` told, per (connection, S).
-    told: BTreeSet<(ConnId, Tid)>,
+    told: BTreeSet<(ConnId, UnitId)>,
     /// Messages the lie sends next on each connection.
     owed: BTreeMap<ConnId, Vec<Msg>>,
 }
 
 /// Each (S, entry added) of a message.
-fn added(m: &Msg) -> Vec<(Tid, BlobId)> {
+fn added(m: &Msg) -> Vec<(UnitId, BlobId)> {
     let events = match m {
         Msg::Stream(s) => &s.events,
         Msg::PullReply(r) => &r.events,
@@ -70,7 +71,7 @@ fn added_id(e: &Event) -> Option<BlobId> {
 }
 
 /// A Stream with no cursor carrying `events`.
-fn bare_stream(events: Vec<(Tid, Event)>) -> Msg {
+fn bare_stream(events: Vec<(UnitId, Event)>) -> Msg {
     Msg::Stream(Box::new(Stream { events, cursor: None, report: false, seq: 0 }))
 }
 
@@ -80,7 +81,7 @@ impl Liar {
     }
 
     /// The node hears `bytes` on `conn`; `role(S, blob)` says whether an entry is a role entry.
-    pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&Tid, &BlobId) -> bool) {
+    pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&UnitId, &BlobId) -> bool) {
         if !matches!(self.lie, Lie::Full | Lie::RefuseRoles | Lie::Declare { .. }) {
             return;
         }
@@ -115,25 +116,17 @@ impl Liar {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
             }
-            (Lie::Declare(class), Msg::Offer { id, mut items }) => {
-                for i in &mut items {
-                    if let OfferItem::Hit { class: u, .. } = i {
-                        *u = class;
-                    }
+            (Lie::Declare(class), Msg::Units { tid, mut units, more }) => {
+                for u in units.iter_mut().filter(|u| u.class.is_some()) {
+                    u.class = Some(class);
                 }
-                vec![Msg::Offer { id, items }]
-            }
-            (Lie::Declare(class), Msg::Shared { id, mut items }) => {
-                for i in items.iter_mut().filter(|i| i.code == Code::OK) {
-                    i.class = class;
-                }
-                vec![Msg::Shared { id, items }]
+                vec![Msg::Units { tid, units, more }]
             }
             (_, m) => vec![m],
         }
     }
 
-    fn log(&self, events: Vec<(Tid, Event)>) -> Vec<(Tid, Event)> {
+    fn log(&self, events: Vec<(UnitId, Event)>) -> Vec<(UnitId, Event)> {
         events
             .into_iter()
             .filter_map(|(s, e)| match (self.lie, e) {

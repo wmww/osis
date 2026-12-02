@@ -213,13 +213,13 @@ impl T {
     }
 
     /// The Deposit items sent so far: (connection, request, unit, blob).
-    fn deposits_sent(&self) -> Vec<(ConnId, RequestId, Tid, BlobId)> {
+    fn deposits_sent(&self) -> Vec<(ConnId, RequestId, osis_blob::UnitId, BlobId)> {
         self.net
             .requests
             .iter()
             .filter_map(|(c, id, m)| match m {
                 Msg::Offer { items, .. } => match items.as_slice() {
-                    [OfferItem::Deposit(d)] => Some((*c, *id, d.unit_tid, osis_blob::blob_id(&d.blob))),
+                    [OfferItem::Deposit(d)] => Some((*c, *id, d.unit, osis_blob::blob_id(&d.blob))),
                     _ => None,
                 },
                 _ => None,
@@ -334,7 +334,7 @@ fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
     let Msg::Offer { items, .. } = &t.net.requests[0].2 else { panic!() };
     let [OfferItem::Deposit(d)] = items.as_slice() else { panic!() };
     let head = deposit_key(s.as_bytes()[0]).verifying_key();
-    assert!(osis_blob::verify_deposit(&head, &d.unit_tid, &b, &d.wrap, &d.sig).is_ok());
+    assert!(osis_blob::verify_deposit(&head, &d.unit, &b, &d.wrap, &d.sig).is_ok());
     t.reply(conn(2), sent[0].1, T::shared(Code::OK));
     assert_eq!(t.deposits_sent().len(), 1, "answered: done there");
 }

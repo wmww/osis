@@ -314,9 +314,10 @@ pub enum Msg {
     /// (no listing from the start under way); `anchor`, a cursor of the requester's own log at or
     /// past its events of what the messages reported carried.
     Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
-    /// The digest over the record's opens, and each open's digest of its shared units.
-    Digest { digest: [u8; 32], opens: Vec<(Tid, Level, [u8; 32])> },
-    Members { opens: Vec<(Tid, Level)>, more: bool },
+    /// The digest over the record's opens.
+    Digest { digest: [u8; 32] },
+    /// The record's opens, each with its units' digest.
+    Members { opens: Vec<(Tid, Level, [u8; 32])>, more: bool },
     /// Units the sender names within its open of `tid` (spec/sync-opens.md §4 Finding units).
     Units { tid: Tid, units: Vec<UnitItem>, more: bool },
     /// The sender's head of `tid` moved (spec/sync-opens.md §5 HeadMoved).
@@ -534,8 +535,8 @@ impl Msg {
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
-            M::Digest { digest, opens } => vec![k, id, Value::bytes(digest), Value::List(opens.iter().map(|(t, l, d)| Value::List(vec![s(t), l.value(), Value::bytes(d)])).collect())],
-            M::Members { opens, more } => vec![k, id, Value::List(opens.iter().map(|(t, l)| Value::List(vec![s(t), l.value()])).collect()), Value::Bool(*more)],
+            M::Digest { digest } => vec![k, id, Value::bytes(digest)],
+            M::Members { opens, more } => vec![k, id, Value::List(opens.iter().map(|(t, l, d)| Value::List(vec![s(t), l.value(), Value::bytes(d)])).collect()), Value::Bool(*more)],
             M::Units { tid, units, more } => vec![k, id, s(tid), Value::List(units.iter().map(unit_item_value).collect()), Value::Bool(*more)],
             M::Head { tid, after, .. } => vec![k, id, s(tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
             M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
@@ -683,9 +684,9 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
             Msg::Stream(Box::new(st))
         }
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
-        45 => Msg::Digest { digest: f.fixed()?, opens: f.list(0, MAX_MEMBERS, "open digests")?.into_iter().map(open_digest).collect::<Result<_, _>>()? },
+        45 => Msg::Digest { digest: f.fixed()? },
         51 => Msg::HeadMoved { tid: tid(&mut f)? },
-        46 => Msg::Members { opens: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(open_member).collect::<Result<_, _>>()?, more: f.bool()? },
+        46 => Msg::Members { opens: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(open_digest).collect::<Result<_, _>>()?, more: f.bool()? },
         52 => Msg::Units { tid: tid(&mut f)?, units: f.list(0, MAX_MEMBERS, "units")?.into_iter().map(unit_item).collect::<Result<_, _>>()?, more: f.bool()? },
         49 => {
             let tid = tid(&mut f)?;
@@ -759,16 +760,10 @@ fn unit_id(f: &mut Fields) -> Result<UnitId, Error> {
     Ok(UnitId(f.fixed()?))
 }
 
-/// A Digest's `[tid, level, digest]`.
+/// A Members `[tid, level, digest]`.
 fn open_digest(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
     let mut g = Fields::exact(v, 3, "open digest")?;
     Ok((tid(&mut g)?, Level::of(g.uint()?)?, g.fixed()?))
-}
-
-/// A Members `[tid, level]`.
-fn open_member(v: Value) -> Result<(Tid, Level), Error> {
-    let mut g = Fields::exact(v, 2, "member")?;
-    Ok((tid(&mut g)?, Level::of(g.uint()?)?))
 }
 
 /// A Units item `[unit, class, flags]`: class 0..2 or 255, flags bits 0 and 1 alone.

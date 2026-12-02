@@ -2,6 +2,7 @@
 //! spec/sync-deposits.md §2 and spec/sync-streams.md §3 it implements, crash and reopen at every
 //! durable write of an operation, and its costs counted at n and 10n.
 
+use osis_sync::types::unit_id;
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{DeleteSecret, RoleKey, Secret32, SeededRng, SigningSecret, WRAP_LEN, role_key};
@@ -76,15 +77,15 @@ fn wrap(n: u8) -> [u8; WRAP_LEN] {
 /// A stamped entry of `b` under `s`'s current write key.
 fn stamped(s: &Sid, b: BlobId, role: bool) -> Entry {
     let w = wrap(1);
-    let stamp = osis_blob::sign_stamp(&s.write_key(), &s.id, &b, &w, role);
+    let stamp = osis_blob::sign_stamp(&s.write_key(), &unit_id(&s.id), &b, &w, role);
     Entry { blob: b, wrap: w, stamp: Some(stamp), deposited: false, own: false, role, class: Class::Durable, expires: None }
 }
 
 fn deposit(s: &Sid, bytes: &[u8], role: bool) -> DepositItem {
     let b = osis_blob::blob_id(bytes);
     let w = wrap(2);
-    let sig = osis_blob::sign_deposit(&s.deposit_key(), &s.id, &b, &w, role);
-    DepositItem { unit_tid: s.id, blob: bytes.to_vec(), wrap: w, sig }
+    let sig = osis_blob::sign_deposit(&s.deposit_key(), &unit_id(&s.id), &b, &w, role);
+    DepositItem { unit: unit_id(&s.id), blob: bytes.to_vec(), wrap: w, sig }
 }
 
 fn events_of(st: &Store, s: &Tid) -> Vec<NodeEvent> {
@@ -197,7 +198,7 @@ fn a_stamp_replaces_a_deposit_once_spec_sync_store_6() {
     let before = st.read_sync(&s.id, None, None, 100).unwrap().events;
     let mut other = e.clone();
     other.wrap = wrap(5);
-    other.stamp = Some(osis_blob::sign_stamp(&s.write_key(), &s.id, &b, &other.wrap, false));
+    other.stamp = Some(osis_blob::sign_stamp(&s.write_key(), &unit_id(&s.id), &b, &other.wrap, false));
     assert_eq!(st.take_stamped(&s.id, &other, bytes.clone(), &[]).unwrap(), Code::OK);
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK, "a deposit of a held blob");
     assert_eq!(st.entry(&s.id, &b).unwrap().unwrap(), e, "wrap and stamp kept");
@@ -1471,7 +1472,7 @@ fn a_forged_stamp_is_charged_as_unstamped_spec_sync_store_5() {
     let s = Sid::new(60);
     let mut st = reader(&s, 1500);
     let c = Source::Conn(ConnId(5));
-    let forged = |b: BlobId| Entry { stamp: Some(osis_blob::sign_stamp(&role_key(RoleKey::Write, &Secret32::from_bytes([3; 32])), &s.id, &b, &wrap(1), false)), ..stamped(&s, b, false) };
+    let forged = |b: BlobId| Entry { stamp: Some(osis_blob::sign_stamp(&role_key(RoleKey::Write, &Secret32::from_bytes([3; 32])), &unit_id(&s.id), &b, &wrap(1), false)), ..stamped(&s, b, false) };
     let (b1, x1) = blob(1000, Class::Durable, None, &[]);
     let (b2, x2) = blob(1001, Class::Durable, None, &[]);
     assert_eq!(st.log(&s.id, forged(b1), Some(x1), Some(c)).unwrap(), Code::OK);

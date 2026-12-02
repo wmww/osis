@@ -410,7 +410,7 @@ impl Net {
             if self.count_fetched && (kind == "Fetch" || kind == "FetchReply") {
                 match osis_proto::Msg::decode(&body) {
                     Ok(osis_proto::Msg::Fetch { id, ids, .. }) => {
-                        let asked = ids.iter().flat_map(|(s, bs)| bs.iter().map(move |b| (*b, store.holding(s)))).collect();
+                        let asked = ids.iter().flat_map(|(s, bs)| bs.iter().map(move |b| (*b, store.unit_of(s).and_then(|s| store.holding(&s))))).collect();
                         self.asks.insert((from, conn, id), asked);
                     }
                     Ok(osis_proto::Msg::FetchReply { id, items }) => {
@@ -1080,7 +1080,7 @@ impl World {
             match &input {
                 Input::Bytes { conn, bytes } => {
                     let nodes = &self.nodes;
-                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().entry(s, b).ok().flatten().is_some_and(|e| e.role)));
+                    l.heard(*conn, bytes, &|u, b| nodes.iter().any(|n| n.node.store().unit_of(u).is_some_and(|s| n.node.store().entry(&s, b).ok().flatten().is_some_and(|e| e.role))));
                 }
                 Input::Closed { conn } | Input::Down { conn, .. } => l.closed(*conn),
                 _ => {}

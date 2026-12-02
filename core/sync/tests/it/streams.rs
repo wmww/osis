@@ -4,6 +4,7 @@
 //! each `SN_*` control of core/test/tla/net/NetStream.tla named on its test, and costs at n and
 //! 10n.
 
+use osis_sync::types::unit_id;
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{RoleKey, Secret32, SeededRng, WRAP_LEN, role_key};
@@ -477,8 +478,8 @@ fn no_shared_set_yet_answers_pull_fetch_want_14_spec_sync_opens_4() {
     side.open.unagreed.insert(C);
     let asks = [
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 1, ..plain_pull(None, vec![(s, None)], 32_768) })),
-        Msg::Fetch { id: TOP_BIT | 2, max_reply: 32_768, ids: vec![(s, vec![BlobId([1; 32])])] },
-        Msg::Want { id: TOP_BIT | 3, max_reply: 32_768, ids: vec![(s, vec![osis_base::CommitId([1; 32])])] },
+        Msg::Fetch { id: TOP_BIT | 2, max_reply: 32_768, ids: vec![(unit_id(&s), vec![BlobId([1; 32])])] },
+        Msg::Want { id: TOP_BIT | 3, max_reply: 32_768, ids: vec![(unit_id(&s), vec![osis_base::CommitId([1; 32])])] },
     ];
     for m in asks {
         let (id, kind) = (m.id(), m.kind());
@@ -501,10 +502,10 @@ fn pull_at(side: &mut Side, now: u64, p: Pull) -> osis_proto::PullReply {
 
 fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(Tid, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
     let cur = |c: Option<Vec<u8>>| c.map(|c| osis_proto::Cursor::new(c).unwrap());
-    Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (s, cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false, anchor: None }
+    Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (unit_id(&s), cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false, anchor: None }
 }
 
-fn added(r: &[(Tid, Event)]) -> Vec<BlobId> {
+fn added(r: &[(osis_blob::UnitId, Event)]) -> Vec<BlobId> {
     r.iter().filter_map(|(_, e)| if let Event::Added { blob_id, .. } = e { Some(*blob_id) } else { None }).collect()
 }
 
@@ -535,7 +536,7 @@ impl OnSide for Sid {
         let (b, bytes) = blob(n, Class::Durable);
         let w = [3u8; WRAP_LEN];
         let key = role_key(RoleKey::Write, &write);
-        let stamp = osis_blob::sign_stamp(&key, &self.id, &b, &w, false);
+        let stamp = osis_blob::sign_stamp(&key, &unit_id(&self.id), &b, &w, false);
         let e = Entry { blob: b, wrap: w, stamp: Some(stamp), deposited: false, own: false, role: false, class: Class::Durable, expires: None };
         // a bad stamp is planted as a read S's own entry would be: the server serves what it holds
         if good {
@@ -668,7 +669,7 @@ fn served_by_the_shared_set_now_spec_sync_streams_4() {
     p.run();
     assert!(!knows(&p.b, p.b.src(), s, x));
     assert!(knows(&p.b, p.b.src(), t, y));
-    assert!(p.sent_by_a(43).iter().all(|m| matches!(m, Msg::Stream(st) if st.events.iter().all(|(x, _)| *x != s))));
+    assert!(p.sent_by_a(43).iter().all(|m| matches!(m, Msg::Stream(st) if st.events.iter().all(|(x, _)| *x != unit_id(&s)))));
 }
 
 // spec/sync-streams.md §3 (Cursor: one naming no position of this history), SN_inc, SN_copies:
@@ -722,7 +723,7 @@ fn a_whole_listing_carries_deletions_spec_sync_streams_3() {
     a.open.members.entry(C).or_default().insert(s, member());
     let r = pull_at(&mut a, 1, plain_pull(None, vec![], REPLY_BUDGET));
     assert!(r.whole);
-    assert!(r.events.contains(&(s, Event::Deleted(x))));
+    assert!(r.events.contains(&(unit_id(&s), Event::Deleted(x))));
 }
 
 // spec/sync-streams.md §4 (Applying: a listing never treats an absent entry as deleted, except
@@ -810,7 +811,7 @@ fn a_join_in_pages_keeps_its_position_spec_sync_streams_4() {
     a.open.members.get_mut(&C).unwrap().insert(t, member());
     let r = pull_at(&mut a, 1, plain_pull(Some(c.clone()), vec![(t, None)], SMALL_REPLY));
     let [(jt, Some(jc))] = r.joins.as_slice() else { panic!("the join is in pages: {:?}", r.joins) };
-    assert_eq!(*jt, t);
+    assert_eq!(*jt, unit_id(&t));
     let first = added(&r.events).len();
     assert!(first > 0 && first < 300);
     assert_eq!(a.reported_at(t), None, "joined from the start: no position yet");
@@ -903,7 +904,7 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start_spec_sync_s
     p.join(t);
     let Frame::Ans(id, _) = reply else { panic!("a reply") };
     p.b.with(p.now, |st, cx| st.message(cx, C, Incoming::Reply(To::Streams, id, reply.msg())));
-    p.run_with(|ab, m| !ab && matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t)));
+    p.run_with(|ab, m| !ab && matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == unit_id(&t))));
     assert!(!knows(&p.b, p.b.src(), t, x), "T's join lost");
     p.a.streams.closed(C);
     p.b.streams.closed(C);
@@ -954,7 +955,7 @@ fn a_rejoin_from_the_start_names_no_cursor_spec_sync_opens_3() {
     p.b.join_on(p.now, C, s, Rejoin::From(None));
     p.run();
     let last = p.sent_by_b(41).into_iter().last().unwrap();
-    assert!(matches!(last, Msg::Pull(q) if q.joins == vec![(s, None)]));
+    assert!(matches!(last, Msg::Pull(q) if q.joins == vec![(unit_id(&s), None)]));
 }
 
 // spec/sync-opens.md §6 (Where it stopped), spec/sync-judgement.md §3 (`known`): what a source
@@ -973,7 +974,7 @@ fn what_a_source_showed_lasts_with_its_stop_spec_sync_opens_6() {
     p.b.join(p.now, s);
     p.run();
     let last = p.sent_by_b(41).into_iter().last().unwrap();
-    assert!(matches!(last, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == s)), "rejoined from where it stood");
+    assert!(matches!(last, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == unit_id(&s))), "rejoined from where it stood");
     assert!(knows(&p.b, src, s, y));
     // nothing kept: it goes
     p.b.leave_as(p.now, s, Leaving::Forgot);
@@ -1057,7 +1058,7 @@ fn a_pull_anew_while_closed_stands_over_a_lost_cursor_spec_sync_opens_6() {
     let pulls = p.sent_by_b(41).len();
     p.b.join_on(p.now, C, k.id, Rejoin::From(Some(u64::MAX.to_be_bytes().to_vec())));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "rejoined from the start");
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "rejoined from the start");
     assert!(p.b.store.entry(&k.id, &x).unwrap().is_some(), "what it dropped held again");
 }
 
@@ -1220,7 +1221,7 @@ fn one_fetch_asks_the_bodies_of_several_sync_store_spec_wire_11_2() {
     p.shared_read(t);
     p.run();
     let id = TOP_BIT | 99;
-    let ask = Msg::Fetch { id, max_reply: REPLY_BUDGET as u64, ids: vec![(t, vec![y]), (u, vec![z, made_up]), (s, vec![x, w])] };
+    let ask = Msg::Fetch { id, max_reply: REPLY_BUDGET as u64, ids: vec![(unit_id(&t), vec![y]), (unit_id(&u), vec![z, made_up]), (unit_id(&s), vec![x, w])] };
     p.a.with(p.now, |st, c| st.message(c, C, Incoming::Request(id, ask)));
     let answer = p.a.pipe.out.iter().find_map(|(_, f)| match f {
         Frame::Ans(i, _) if *i == id => Some(f.msg()),
@@ -1361,7 +1362,7 @@ fn full_told_then_room_again_spec_sync_streams_4() {
         p.b.store.drop_entry(&k.id, &held, Vec::new()).unwrap();
         p.run();
         assert!(!p.a.streams.known().full(C, &k.id));
-        assert!(matches!(p.sent_by_b(41).last().unwrap(), Msg::Pull(q) if q.joins == vec![(k.id, None)]), "pulled again from the start");
+        assert!(matches!(p.sent_by_b(41).last().unwrap(), Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)]), "pulled again from the start");
         let refused = if held == x { y } else { x };
         assert!(p.b.store.entry(&k.id, &refused).unwrap().is_some(), "what it refused for room taken once room grew (restart: {restart})");
         // what status waits on (spec/sync-status.md §1): b not full, caught up both ways
@@ -1403,7 +1404,7 @@ fn full_ends_only_with_room_for_what_it_refused_spec_sync_streams_4() {
     p.run();
     assert!(p.a.streams.known().full(C, &k.id));
     let judged = || osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "store: room judged").map(|(.., c)| c).sum::<u64>();
-    let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])).count();
+    let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])).count();
     let pulls = anew(&p);
     judged();
     for _ in 0..10 {
@@ -1441,7 +1442,7 @@ fn full_ends_once_what_it_refused_left_its_source_spec_sync_streams_4() {
         let refused = if held == x { y } else { x };
         assert!(!oversized || refused == y, "the oversized one refused");
         let fulls = |p: &Pair| p.sent_by_b(43).iter().filter(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| *e == Event::Full(true)))).count();
-        let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])).count();
+        let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])).count();
         let (told, pulls) = (fulls(&p), anew(&p));
         // a third entry, taken and then deleted at a: no room grows, nothing refused left
         let z = k.stamped(&mut p.a, 100, true);
@@ -1515,7 +1516,7 @@ fn a_sign_at_one_source_pulls_anew_there_alone_spec_sync_streams_4() {
         let (pulls, fetches, cursor) = (RefCell::new(BTreeMap::<ConnId, usize>::new()), RefCell::new(BTreeMap::<ConnId, usize>::new()), RefCell::new(None));
         let mut count = |ab: bool, conn: ConnId, m: &Msg| {
             match m {
-                Msg::Pull(q) if !ab && q.joins == vec![(k.id, None)] => *pulls.borrow_mut().entry(conn).or_default() += 1,
+                Msg::Pull(q) if !ab && q.joins == vec![(unit_id(&k.id), None)] => *pulls.borrow_mut().entry(conn).or_default() += 1,
                 Msg::Fetch { .. } if !ab => *fetches.borrow_mut().entry(conn).or_default() += 1,
                 Msg::PullReply(r) if ab && conn == C && r.cursor.is_some() => *cursor.borrow_mut() = r.cursor.clone(),
                 Msg::Stream(st) if ab && conn == C && st.cursor.is_some() => *cursor.borrow_mut() = st.cursor.clone(),
@@ -1528,7 +1529,7 @@ fn a_sign_at_one_source_pulls_anew_there_alone_spec_sync_streams_4() {
         assert_eq!(p.b.store.room_marks(&k.id).unwrap().len(), 3, "marked at every source");
         let (pulls0, fetches0) = (pulls.borrow().clone(), fetches.borrow().clone());
         for i in 0..n {
-            let st = osis_proto::Stream { events: vec![(k.id, Event::Deleted(BlobId([i as u8; 32])))], cursor: cursor.borrow().clone(), report: false, seq: 0 };
+            let st = osis_proto::Stream { events: vec![(unit_id(&k.id), Event::Deleted(BlobId([i as u8; 32])))], cursor: cursor.borrow().clone(), report: false, seq: 0 };
             p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
             p.run_on(&[C, D, E], &mut count);
             assert!(p.b.store.waits_room(&k.id), "full throughout");
@@ -1574,7 +1575,7 @@ fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused_spec_syn
     let e = p.a.store.entry(&k.id, &refused).unwrap().unwrap();
     let bytes = p.a.store.kept_bytes(&refused).unwrap().unwrap();
     let lacked = BlobId([0x99; 32]);
-    let events = vec![(k.id, Event::Added { blob_id: refused, blob: Some(bytes), wrap: e.wrap, stamp: e.stamp }), (k.id, Event::Added { blob_id: lacked, blob: None, wrap: e.wrap, stamp: e.stamp })];
+    let events = vec![(unit_id(&k.id), Event::Added { blob_id: refused, blob: Some(bytes), wrap: e.wrap, stamp: e.stamp }), (unit_id(&k.id), Event::Added { blob_id: lacked, blob: None, wrap: e.wrap, stamp: e.stamp })];
     let st = osis_proto::Stream { events, cursor: cursor.borrow().clone(), report: false, seq: 0 };
     p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     // room grows: S is pulled from the start at C (D silent), its listing names the refused entry
@@ -1649,10 +1650,10 @@ fn kept_again_fetches_anew_spec_sync_judgement_6() {
     p.b.store.set_unheld(&k.id, true).unwrap();
     p.run();
     assert!(p.b.store.entry(&k.id, &x).unwrap().is_none(), "its copy dropped");
-    assert!(!p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "nothing pulled while past its keys");
+    assert!(!p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "nothing pulled while past its keys");
     p.b.store.set_unheld(&k.id, false).unwrap();
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "pulled again from the start");
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "pulled again from the start");
     assert!(p.b.store.entry(&k.id, &x).unwrap().is_some(), "what it dropped held again");
 }
 
@@ -1677,7 +1678,7 @@ fn a_raise_to_read_fetches_anew_after_a_restart_spec_sync_judgement_6() {
         p.join(k.id);
         let pulls = p.sent_by_b(41).len();
         p.run();
-        p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)]))
+        p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)]))
     };
     assert!(!reconnect(&mut p, 7), "kept unread: pulled from its stored place");
     p.b.hold(k.id, Holding::Read);
@@ -1701,7 +1702,7 @@ fn refusals_told_and_kept_spec_sync_streams_4() {
     p.run();
     let src = p.a.src();
     assert_eq!(p.a.streams.known().refusal(src, &k.id, &bad), Some(Code::REFUSED));
-    assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.cursor.is_none() && st.events.contains(&(k.id, Event::Refused(good, Code::TOMBSTONED))))));
+    assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.cursor.is_none() && st.events.contains(&(unit_id(&k.id), Event::Refused(good, Code::TOMBSTONED))))));
     assert!(!p.a.streams.known().knows(src, &k.id, &good), "6 counts as deleted there");
 }
 
@@ -1742,7 +1743,7 @@ fn a_refusal_ends_with_its_ground_spec_sync_streams_4() {
     let y = k.stamped(&mut p.a, 501, true);
     p.join(k.id);
     p.run();
-    let st = osis_proto::Stream { events: vec![(k.id, Event::Refused(y, Code::REFUSED))], cursor: None, report: false, seq: 0 };
+    let st = osis_proto::Stream { events: vec![(unit_id(&k.id), Event::Refused(y, Code::REFUSED))], cursor: None, report: false, seq: 0 };
     p.a.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     assert!(refused(&p, &k));
     p.a.leave(p.now, k.id);
@@ -1764,7 +1765,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced_spec_sync_streams_4() {
             let (_, bytes) = osis_blob::frame(&pre, &[9; 300], &mut SeededRng::from_u64(9)).unwrap();
             let b = osis_blob::blob_id(&bytes);
             let w = [3u8; WRAP_LEN];
-            let stamp = osis_blob::sign_stamp(&role_key(RoleKey::Write, &k.write), &k.id, &b, &w, false);
+            let stamp = osis_blob::sign_stamp(&role_key(RoleKey::Write, &k.write), &unit_id(&k.id), &b, &w, false);
             let e = Entry { blob: b, wrap: w, stamp: Some(stamp), deposited: false, own: false, role: false, class, expires: Some(Time(exp)) };
             assert_eq!(p.a.store.take_stamped(&k.id, &e, bytes, &[]).unwrap(), Code::OK);
             p.b.store.settle_at(Time(exp)).unwrap();
@@ -1800,7 +1801,7 @@ fn a_moved_head_shows_a_refused_entry_again_spec_sync_streams_4() {
     p.join(k.id);
     p.run();
     let held = |p: &Pair, b: &BlobId| p.b.store.entry(&k.id, b).unwrap().is_some();
-    let anew = |p: &Pair, from: usize| p.sent_by_b(41).iter().skip(from).filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])).count();
+    let anew = |p: &Pair, from: usize| p.sent_by_b(41).iter().skip(from).filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])).count();
     assert!(!held(&p, &x), "refused under its head");
     assert_eq!(p.a.streams.known().refusal(p.a.src(), &k.id, &x), Some(Code::REFUSED));
     let pulls = p.sent_by_b(41).len();
@@ -1869,12 +1870,12 @@ fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal_spec_sync_streams_4(
     p.b.store.drop_entry(&k.id, &gone, Vec::new()).unwrap();
     p.join(k.id);
     p.run();
-    assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.contains(&(k.id, Event::Refused(gone, Code::TOMBSTONED))))));
+    assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.contains(&(unit_id(&k.id), Event::Refused(gone, Code::TOMBSTONED))))));
     let pulls = p.sent_by_b(41).len();
     let one = k.child(k.root(), 1, 0xee);
     p.b.store.serve(&k, std::slice::from_ref(&one));
     p.run();
-    let anew = p.sent_by_b(41).iter().skip(pulls).filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])).count();
+    let anew = p.sent_by_b(41).iter().skip(pulls).filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])).count();
     assert_eq!(anew, 0, "a tombstone refusal is no reason to pull S again");
 }
 
@@ -2126,7 +2127,7 @@ fn a_lying_source_leaves_nothing_held_spec_sync_streams_4() {
     assert!(x.iter().all(|b| !knows(&p.b, p.b.src(), s, *b)), "no presence of what it never gave");
     assert_eq!(p.b.streams.holding(C), 0, "nothing kept for it");
     // refusals of entries b never held: nothing kept
-    let junk: Vec<(Tid, Event)> = (0..50u8).map(|i| (s, Event::Refused(BlobId([i; 32]), Code::REFUSED))).collect();
+    let junk: Vec<(osis_blob::UnitId, Event)> = (0..50u8).map(|i| (unit_id(&s), Event::Refused(BlobId([i; 32]), Code::REFUSED))).collect();
     let st = osis_proto::Stream { events: junk, cursor: None, report: false, seq: 0 };
     p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     let src = p.b.src();
@@ -2157,7 +2158,7 @@ fn a_source_listing_what_it_never_gives_grows_nothing_spec_sync_judgement_3() {
             p.a.store.drop_entry(&s, b, Vec::new()).unwrap();
         }
         p.run();
-        let refusals: Vec<(Tid, Event)> = x.iter().map(|b| (s, Event::Refused(*b, Code::TOMBSTONED))).collect();
+        let refusals: Vec<(osis_blob::UnitId, Event)> = x.iter().map(|b| (unit_id(&s), Event::Refused(*b, Code::TOMBSTONED))).collect();
         let st = osis_proto::Stream { events: refusals, cursor: None, report: false, seq: 0 };
         p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
         p.run();
@@ -2220,7 +2221,7 @@ fn a_blob_held_under_one_unit_goes_inline_under_no_other_spec_sync_streams_4() {
 }
 
 /// The events of `m` (a reply or a push) adding blob `x`, and whether each carried its bytes.
-fn adds_of(m: &Msg, x: BlobId) -> Vec<(Tid, bool, [u8; WRAP_LEN])> {
+fn adds_of(m: &Msg, x: BlobId) -> Vec<(osis_blob::UnitId, bool, [u8; WRAP_LEN])> {
     let evs = match m {
         Msg::PullReply(r) => &r.events,
         Msg::Stream(st) => &st.events,
@@ -2245,7 +2246,7 @@ fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap_spec_sync_streams_4
     let e = Entry { blob: x, wrap: [7; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
     assert_eq!(p.a.store.log(&s2, e, Some(bytes), None).unwrap(), Code::OK);
     p.run();
-    assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == s2 && !inl), "announced under S2 without its bytes");
+    assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == unit_id(&s2) && !inl), "announced under S2 without its bytes");
     assert_eq!(p.b.store.entry(&s1, &x).unwrap().unwrap().wrap, [100; WRAP_LEN]);
     assert_eq!(p.b.store.entry(&s2, &x).unwrap().unwrap().wrap, [7; WRAP_LEN], "S2's wrap, not S1's");
 }
@@ -2264,7 +2265,7 @@ fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched_spec_syn
     assert!(p.b.store.blob_len(&x).unwrap().is_none(), "b holds no bytes of it");
     p.a.log(s2, 100);
     p.run();
-    assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == s2 && !inl), "announced under S2 without its bytes");
+    assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == unit_id(&s2) && !inl), "announced under S2 without its bytes");
     assert!(p.b.store.entry(&s2, &x).unwrap().is_some(), "fetched under S2");
     assert!(p.b.store.blob_len(&x).unwrap().is_some());
 }
@@ -2282,7 +2283,7 @@ fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection_spec_sync
     p.a.log(s2, 100);
     p.run_with(|ab, m| ab && !adds_of(m, x).is_empty());
     let lost: Vec<_> = p.held.drain(..).flat_map(|(_, f)| adds_of(&f.msg(), x)).collect();
-    assert_eq!(lost.iter().map(|(s, inl, _)| (*s, *inl)).collect::<Vec<_>>(), [(s1, true), (s2, false)], "inline once, then not, both lost");
+    assert_eq!(lost.iter().map(|(s, inl, _)| (*s, *inl)).collect::<Vec<_>>(), [(unit_id(&s1), true), (unit_id(&s2), false)], "inline once, then not, both lost");
     p.a.streams.closed(C);
     p.b.streams.closed(C);
     let n = p.seen.len();
@@ -2352,7 +2353,7 @@ fn a_member_gone_mid_listing_holds_back_no_applied_spec_sync_streams_4() {
         p.a.log(t, 200);
         p.join(t);
         // a's reply listing T held back
-        p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(r) if r.events.iter().any(|(x, _)| *x == t)));
+        p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(r) if r.events.iter().any(|(x, _)| *x == unit_id(&t))));
         assert!(!p.held.is_empty(), "the listing's reply held back");
         if gone {
             p.a.leave(p.now, t);
@@ -3501,7 +3502,7 @@ fn refusals_of_entries_never_sent_grow_nothing_spec_sync_streams_4() {
         p.a.log(s, 100);
         p.run();
         for k in 0..n {
-            let events = (0..20u8).map(|i| (s, Event::Refused(junk_id(k, i), Code::DECLINED))).collect();
+            let events = (0..20u8).map(|i| (unit_id(&s), Event::Refused(junk_id(k, i), Code::DECLINED))).collect();
             let st = osis_proto::Stream { events, cursor: None, report: false, seq: 0 };
             p.a.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
         }
@@ -3519,7 +3520,7 @@ fn streams_passed_over_grow_nothing_spec_sync_streams_4() {
         let mut p = Pair::sharing(&[s]);
         p.run();
         for k in 0..n {
-            let events = (0..20u8).map(|i| (s, Event::Added { blob_id: junk_id(k, i), blob: None, wrap: [1; WRAP_LEN], stamp: None })).collect();
+            let events = (0..20u8).map(|i| (unit_id(&s), Event::Added { blob_id: junk_id(k, i), blob: None, wrap: [1; WRAP_LEN], stamp: None })).collect();
             let st = osis_proto::Stream { events, cursor: Some(osis_proto::Cursor::new(vec![k; 8]).unwrap()), report: true, seq: 1000 + u64::from(k) };
             p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
         }
@@ -3666,9 +3667,9 @@ fn relay_stream(x: &Sid, n: usize, expiry: u64, stamp: Option<&Secret32>) -> (Bl
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     let b = osis_blob::blob_id(&bytes);
     let wrap = [0; WRAP_LEN];
-    let stamp = stamp.map(|w| osis_blob::sign_stamp(&role_key(RoleKey::Write, w), &x.id, &b, &wrap, false));
+    let stamp = stamp.map(|w| osis_blob::sign_stamp(&role_key(RoleKey::Write, w), &unit_id(&x.id), &b, &wrap, false));
     let ev = Event::Added { blob_id: b, blob: Some(bytes), wrap, stamp };
-    (b, Msg::Stream(Box::new(osis_proto::Stream { events: vec![(x.id, ev)], cursor: None, report: false, seq: 0 })))
+    (b, Msg::Stream(Box::new(osis_proto::Stream { events: vec![(unit_id(&x.id), ev)], cursor: None, report: false, seq: 0 })))
 }
 
 /// The pushes of relay-only entry `b` a side sent on `c`.
@@ -3796,7 +3797,7 @@ fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join_spec_sync_streams_4(
     p.join(t);
     p.run();
     let first = p.sent_by_b(41).into_iter().nth(pulls).unwrap();
-    assert!(matches!(first, Msg::Pull(q) if q.joins.len() == 1 && q.joins[0].0 == s && q.joins[0].1.is_some()), "s joins from where it stopped, t with no join: {first:?}");
+    assert!(matches!(first, Msg::Pull(q) if q.joins.len() == 1 && q.joins[0].0 == unit_id(&s) && q.joins[0].1.is_some()), "s joins from where it stopped, t with no join: {first:?}");
     let src = p.b.src();
     assert!(knows(&p.b, src, s, away), "what s missed while away");
 }
@@ -3821,7 +3822,7 @@ fn a_pull_anew_while_away_reaches_the_place_held_spec_sync_streams_4() {
     p.a.join(p.now, k.id);
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "joined from the start");
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "joined from the start");
     assert!(p.b.store.entry(&k.id, &x).unwrap().is_some());
 }
 
@@ -3838,7 +3839,7 @@ fn a_reply_after_its_member_left_moves_nothing_of_it_spec_sync_streams_4() {
     let pulls = p.sent_by_b(41).len();
     p.b.join_on(p.now, C, k.id, Rejoin::From(Some(stopped)));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "joined from the start");
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "joined from the start");
 }
 
 // spec/sync-status.md §1 (caught up: on the connection S is open on, this node's last Pull there
@@ -3938,7 +3939,7 @@ fn a_member_gone_or_shredded_while_away_joins_anew_spec_sync_opens_6() {
         p.a.join(p.now, s);
         p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
         p.run();
-        assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s, None)])), "joined from the start (shred {shred})");
+        assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&s), None)])), "joined from the start (shred {shred})");
         assert!(knows(&p.b, p.b.src(), s, x), "shred {shred}");
     }
 }
@@ -3956,7 +3957,7 @@ fn a_listing_of_made_up_ids_grows_nothing_spec_sync_streams_4() {
             p.run_with(|ab, m| ab && m.kind() == 42);
             for (_, f) in std::mem::take(&mut p.held) {
                 let Frame::Ans(id, _) = f else { continue };
-                let events = (0..20u8).map(|i| (s, Event::Added { blob_id: BlobId([page, i, 0xaa, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), blob: None, wrap: [1; WRAP_LEN], stamp: None })).collect();
+                let events = (0..20u8).map(|i| (unit_id(&s), Event::Added { blob_id: BlobId([page, i, 0xaa, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), blob: None, wrap: [1; WRAP_LEN], stamp: None })).collect();
                 let r = osis_proto::PullReply { id, events, cursor: None, whole: true, trimmed: false, more: true, report: false, joins: Vec::new() };
                 p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::PullReply(Box::new(r)))));
             }
@@ -3998,11 +3999,11 @@ fn a_reply_after_its_member_opened_again_moves_nothing_of_it_spec_sync_streams_4
     p.b.join(p.now, k.id);
     p.release();
     p.run_with(|ab, m| ab && m.kind() == 42);
-    assert!(matches!(p.sent_by_b(41).last(), Some(Msg::Pull(q)) if q.joins == vec![(k.id, None)]), "opened again: joined from the start");
+    assert!(matches!(p.sent_by_b(41).last(), Some(Msg::Pull(q)) if q.joins == vec![(unit_id(&k.id), None)]), "opened again: joined from the start");
     p.b.leave(p.now, k.id);
     p.release();
     let pulls = p.sent_by_b(41).len();
     p.b.join_on(p.now, C, k.id, Rejoin::From(Some(stopped)));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])), "joined from the start");
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(unit_id(&k.id), None)])), "joined from the start");
 }

@@ -191,8 +191,24 @@ impl Side {
         Side { opens: Opens::default(), store, device: (backend, root), table: Table::new(seed), pipe: Pipe::default(), moved: Vec::new(), mono: osis_base::Mono(1_000) }
     }
 
+    /// The store syncs what the table holds: a peer's unit IDs map back to it (`Store::unit_of`).
+    fn sync_held(&mut self) {
+        let syncs = self.store.syncs();
+        let mut moved: Vec<(Tid, Option<osis_engine::sync::Held>)> = syncs.keys().filter(|s| !self.table.creds.contains_key(s)).map(|s| (*s, None)).collect();
+        for (s, c) in &self.table.creds {
+            let h = c.holding.unwrap_or(osis_engine::sync::Holding::Read);
+            if syncs.get(s).is_none_or(|x| x.1 != h) {
+                moved.push((*s, Some((BTreeSet::from([*s]), h))));
+            }
+        }
+        if !moved.is_empty() {
+            self.store.set_holdings(&moved).unwrap();
+        }
+    }
+
     /// Settles (the driver's settle round for opens).
     pub fn settle(&mut self) {
+        self.sync_held();
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
         self.flush();
@@ -218,6 +234,7 @@ impl Side {
     /// that step are not written (what the store took in the step stays), nothing it sent goes,
     /// and it restarts.
     pub fn crash_taking(&mut self, conn: ConnId, m: Incoming) {
+        self.sync_held();
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.message(&mut ctx, conn, m, &mut self.moved);
         self.opens.tick(&mut ctx, &mut self.moved);
@@ -226,6 +243,7 @@ impl Side {
 
     /// Takes one message, then settles.
     pub fn take(&mut self, conn: ConnId, m: Incoming) {
+        self.sync_held();
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.message(&mut ctx, conn, m, &mut self.moved);
         self.settle();
@@ -479,6 +497,13 @@ impl Adv {
         self.send(h, Msg::Offer { id, items });
         let sent = h.sent();
         shared(&sent, id).expect("an Offer is answered")
+    }
+
+    /// Names S's unit within the open of S with `class` (a Units push, spec/sync-opens.md §4
+    /// Finding units), as a side does at its opening.
+    pub fn name(&mut self, h: &mut Side, s: &Tid, class: osis_proto::SourceClass) {
+        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(s), class: Some(class), list: true, wanted: false };
+        self.send(h, Msg::Units { tid: *s, units: vec![unit], more: false });
     }
 
     /// Adv's Hit on match value `m` of S on this connection.

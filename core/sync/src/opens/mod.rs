@@ -354,11 +354,15 @@ struct Awaiting {
     beacon: [u8; 32],
 }
 
-/// The record's Digest (spec/sync-opens.md §3 Agreement) over its opens, and each open's digest
-/// of its shared units: every open is at sync and covers its thing's unit alone.
-fn record_digest<'a>(r: &[u8; 32], opens: impl Iterator<Item = &'a Tid> + Clone) -> ([u8; 32], Vec<(Tid, Level, [u8; 32])>) {
-    let d = xor_digest(r, opens.clone().map(|t| [&t.as_bytes()[..], &[0]].concat()));
-    (d, opens.map(|t| (*t, Level::Sync, xor_digest(r, [crate::types::unit_id(t).0]))).collect())
+/// The record's opens with their units' digests (spec/sync-opens.md §3 Agreement): every open
+/// is at sync and covers its thing's unit alone.
+fn record_opens<'a>(r: &[u8; 32], opens: impl Iterator<Item = &'a Tid>) -> Vec<(Tid, Level, [u8; 32])> {
+    opens.map(|t| (*t, Level::Sync, xor_digest(r, [crate::types::unit_id(t).0]))).collect()
+}
+
+/// The record's Digest over its opens, each with its units' digest.
+fn record_digest(r: &[u8; 32], opens: &[(Tid, Level, [u8; 32])]) -> [u8; 32] {
+    xor_digest(r, opens.iter().map(|(t, l, d)| [&t.as_bytes()[..], &[u8::from(*l == Level::Read)], &d[..]].concat()))
 }
 
 /// `Conn::tested_ix`: beacon -> S, and per S its beacons.
@@ -1354,6 +1358,7 @@ impl Opens {
         for rid in self.held.get(&s).cloned().unwrap_or_default() {
             self.judge(ctx, rid, s, moved);
         }
+        self.judge_awaiting(ctx, s);
         for k in self.conns.values_mut() {
             k.adds.insert(s);
             k.test_due = true;
@@ -1526,9 +1531,9 @@ impl Opens {
         c.test_due = true;
         if digest {
             // spec/sync-opens.md §3 Agreement: Digest first, from the record before anything else.
-            let (d, opens) = record_digest(&r.r, r.members.keys());
+            let d = record_digest(&r.r, &record_opens(&r.r, r.members.keys()));
             c.agree = Agree::Sent(d);
-            ctx.wire.push(conn, Msg::Digest { digest: d, opens });
+            ctx.wire.push(conn, Msg::Digest { digest: d });
         } else {
             c.agree = Agree::Done;
             c.peer_digest = true;
@@ -1726,9 +1731,8 @@ impl Opens {
 
     fn push(&mut self, ctx: &mut Ctx, conn: ConnId, m: Msg, moved: &mut Vec<Moved>) {
         match m {
-            // the opens' own digests serve finding units, not built (notes/thing-addresses.md, Build plan 4)
             Msg::Digest { digest, .. } => self.digest(ctx, conn, digest),
-            Msg::Members { opens, more } => self.members_page(ctx, conn, opens.into_iter().map(|(t, _)| t).collect(), more, moved),
+            Msg::Members { opens, more } => self.members_page(ctx, conn, opens.into_iter().map(|(t, ..)| t).collect(), more, moved),
             Msg::Units { tid, units, .. } => self.units(ctx, conn, tid, units, moved),
             Msg::HeadMoved { tid } => self.head_moved(conn, tid),
             _ => {}
@@ -1762,14 +1766,14 @@ impl Opens {
         }
         // On a difference each side sends its set as Members pages, before acting on any later message.
         c.agree = Agree::Members(Vec::new());
-        let set: Vec<Tid> = c.rec.and_then(|r| self.records.get(&r)).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
-        let mut chunks: Vec<Vec<Tid>> = set.chunks(MAX_MEMBERS).map(<[Tid]>::to_vec).collect();
+        let set = c.rec.and_then(|r| self.records.get(&r)).map(|r| record_opens(&r.r, r.members.keys())).unwrap_or_default();
+        let mut chunks: Vec<Vec<_>> = set.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());
         }
         let n = chunks.len();
         for (i, page) in chunks.into_iter().enumerate() {
-            ctx.wire.push(conn, Msg::Members { opens: page.into_iter().map(|t| (t, Level::Sync)).collect(), more: i + 1 < n });
+            ctx.wire.push(conn, Msg::Members { opens: page, more: i + 1 < n });
         }
     }
 
@@ -2282,6 +2286,33 @@ impl Opens {
             let Some(c) = self.conns.get_mut(&conn) else { return };
             if c.offer.as_ref().is_some_and(|o| o.iter().any(|Sent::Hit { s, .. }| *s == tid)) {
                 c.named_early.insert(tid, class);
+            }
+        }
+    }
+
+    /// Opens of S awaiting the peer's naming, judged as a member is (`judge`) at each change of
+    /// S: one whose credential is no longer admissible, or whose class moved, goes with a Lost,
+    /// so the peer's half of it closes too.
+    fn judge_awaiting(&mut self, ctx: &mut Ctx, s: Tid) {
+        let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.awaiting.contains_key(&s)).map(|(k, _)| *k).collect();
+        if conns.is_empty() {
+            return;
+        }
+        let adm = self.admissible(&s);
+        for conn in conns {
+            let Some(rr) = self.conns.get(&conn).and_then(|c| c.rec).and_then(|r| self.records.get(&r)).map(|r| r.r) else { continue };
+            let Some(a) = self.conns.get(&conn).and_then(|c| c.awaiting.get(&s)).cloned() else { continue };
+            let stands = adm.as_ref().is_some_and(|adm| {
+                adm.own == a.own
+                    && ((matches!(a.by, Credential::ClaimKey(_)) && adm.head.is_some())
+                        || adm.shows.iter().any(|x| beacon_of(x.matched(), &s, &rr) == a.beacon)
+                        || adm.tests.iter().any(|t| beacon_of(&t.matched(), &s, &rr) == a.beacon))
+            });
+            if !stands {
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.awaiting.remove(&s);
+                }
+                self.send_lost(ctx, conn, vec![(s, None)]);
             }
         }
     }
