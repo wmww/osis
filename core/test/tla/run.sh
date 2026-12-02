@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -138,6 +138,10 @@ instances=(
   "forkdepth rotation ForkDepth FD_race.cfg pass"         # foreign at depth (spec/crypto.md §4 Foreign): the honest race, a party removed from U reads no T content its knowing keyset reached the writer of
   "forkdepth rotation ForkDepth FD_race_u.cfg pass"       # ... with unprompted rotations of U and T
   "forkdepth rotation ForkDepth FD_fork.cfg pass"         # the fork two levels below T: rotations stop, each side seals U at its own keyset
+  "forkcarry rotation ForkCarry FC_none_admins.cfg pass"   # trimmed forks trial (issues/forks.md, Trial build)
+  "forkcarry rotation ForkCarry FC_none_writer.cfg fail:NoLeak"  # ... a side with no admin of Y: its writes count on the other side, passed on to the party it removed
+  "forkcarry rotation ForkCarry FC_none_nopass.cfg fail:Readable" # ... without passing on: counting writes unreadable to later holders
+  "forkcarry rotation ForkCarry FC_epoch_nopass.cfg pass"  # ... a write bound to the epoch it names
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
