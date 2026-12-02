@@ -74,8 +74,8 @@ fn a_paired_node_pairs_another_spec_permissions_8() {
     assert!(w.engine(n).node_root().is_some());
 }
 
-// spec/crypto.md §4 (State at a cut), §5 (Passing on: floors), notes/history-less-grant.md (From
-// now means current state): node 0 writes t twice, then grants node 1's account read without
+// spec/crypto.md §4 (State at a cut), §5 (Passing on: floors), notes/history-less-grant.md (What
+// a newcomer gets): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
 #[test]
