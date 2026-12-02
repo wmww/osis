@@ -18,6 +18,7 @@ pub mod certificates;
 pub mod link;
 pub mod step;
 pub mod tree;
+pub mod unit;
 
 pub use addr::{Address, address_from_text, address_to_text};
 pub use auth::{DeleteItem, Signed, cover_levels, delete_digest, entry_digest, key_for_levels, sign_deposit, sign_stamp, verify_deposit, verify_stamp};
@@ -29,4 +30,5 @@ pub use sync_steps::{StepRecord, SyncSteps, parse_record, step_record, sync_step
 pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
 pub use step::{Step, StepId, StepKeys, is_path};
+pub use unit::{Unit, UnitId, UnitKind};
 pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, Written, linked_prefix_inputs, read_tree, write_tree};

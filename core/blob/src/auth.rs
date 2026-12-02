@@ -5,22 +5,22 @@
 use crate::blob::{Level, Prefix};
 use crate::cbor::{get_bytes, get_uint};
 use crate::step::Step;
+use crate::unit::UnitId;
 use crate::Error;
 use osis_base::cbor::encode;
 use osis_base::format::{DELETE_ADMIN, DELETE_WRITER};
 use osis_base::{BlobId, Tid, Value};
 use osis_crypto::{DeleteSecret, Domain, RoleKey, Signature, SigningSecret, VerifyingKey, verify_delete};
 
-/// Digest of a stamp, deposit or publish authorization: BLAKE3 of canonical
-/// `[unit_tid, blob_id, wrap]`.
-pub fn entry_digest(unit_tid: &Tid, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
-    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(unit_tid.as_bytes()), Value::bytes(&blob.0), Value::bytes(wrap)])))
+/// Digest of a stamp or deposit: BLAKE3 of canonical `[unit, blob_id, wrap]`, `unit` the unit ID.
+pub fn entry_digest(unit: &UnitId, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
+    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&unit.0), Value::bytes(&blob.0), Value::bytes(wrap)])))
 }
 
 /// A stamp: the unit write key's signature under `"osis v1 stamp"`, or `"osis v1 role
 /// entry"` for an entry deletes are judged by (`role`: a role commit or a request).
-pub fn sign_stamp(write: &SigningSecret, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    write.sign(entry_domain(Domain::Stamp, role), &entry_digest(unit_tid, blob, wrap))
+pub fn sign_stamp(write: &SigningSecret, unit: &UnitId, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
+    write.sign(entry_domain(Domain::Stamp, role), &entry_digest(unit, blob, wrap))
 }
 
 /// Which domain a good stamp or deposit signature verified under.
@@ -33,8 +33,8 @@ pub enum Signed {
 }
 
 /// Checks a stamp against the head's write key, under either domain; an altered wrap fails.
-pub fn verify_stamp(head_write: &VerifyingKey, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], stamp: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_write, Domain::Stamp, &entry_digest(unit_tid, blob, wrap), stamp).ok_or(Error::Verify("stamp"))
+pub fn verify_stamp(head_write: &VerifyingKey, unit: &UnitId, blob: &BlobId, wrap: &[u8], stamp: &Signature) -> Result<Signed, Error> {
+    verify_entry(head_write, Domain::Stamp, &entry_digest(unit, blob, wrap), stamp).ok_or(Error::Verify("stamp"))
 }
 
 /// Which domain of an entry's signature verifies.
@@ -47,14 +47,14 @@ fn verify_entry(key: &VerifyingKey, plain: Domain, d: &[u8; 32], sig: &Signature
 
 /// A deposit signature by the deposit key under `"osis v1 deposit"`, or `"osis v1 role entry"`
 /// for a request (`role`).
-pub fn sign_deposit(deposit: &SigningSecret, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    deposit.sign(entry_domain(Domain::Deposit, role), &entry_digest(unit_tid, blob, wrap))
+pub fn sign_deposit(deposit: &SigningSecret, unit: &UnitId, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
+    deposit.sign(entry_domain(Domain::Deposit, role), &entry_digest(unit, blob, wrap))
 }
 
 /// Checks a deposit's signature against the head's deposit key, under either domain; an
 /// altered wrap fails.
-pub fn verify_deposit(head_deposit: &VerifyingKey, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], sig: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_deposit, Domain::Deposit, &entry_digest(unit_tid, blob, wrap), sig).ok_or(Error::Verify("deposit"))
+pub fn verify_deposit(head_deposit: &VerifyingKey, unit: &UnitId, blob: &BlobId, wrap: &[u8], sig: &Signature) -> Result<Signed, Error> {
+    verify_entry(head_deposit, Domain::Deposit, &entry_digest(unit, blob, wrap), sig).ok_or(Error::Verify("deposit"))
 }
 
 /// The signing domain of an entry's stamp or deposit signature (`plain`: `Stamp` or
@@ -246,19 +246,19 @@ mod tests {
     fn entry_signatures() {
         let g = Secrets::new(30);
         let s0 = g.root();
-        let (l, b, w) = (s0.unit_tid, BlobId([1; 32]), [2u8; 49]);
+        let (u, b, w) = (crate::Unit::kept(s0.unit_tid).id(), BlobId([1; 32]), [2u8; 49]);
         let write = role_key(RoleKey::Write, &g.write);
-        let stamp = sign_stamp(&write, &l, &b, &w, false);
-        assert_eq!(verify_stamp(&s0.keys.write, &l, &b, &w, &stamp).unwrap(), Signed::Plain);
-        assert_eq!(verify_stamp(&s0.keys.write, &l, &b, &w, &sign_stamp(&write, &l, &b, &w, true)).unwrap(), Signed::RoleEntry, "a role entry's stamp says so");
-        assert!(verify_stamp(&s0.keys.sync, &l, &b, &w, &stamp).is_err());
+        let stamp = sign_stamp(&write, &u, &b, &w, false);
+        assert_eq!(verify_stamp(&s0.keys.write, &u, &b, &w, &stamp).unwrap(), Signed::Plain);
+        assert_eq!(verify_stamp(&s0.keys.write, &u, &b, &w, &sign_stamp(&write, &u, &b, &w, true)).unwrap(), Signed::RoleEntry, "a role entry's stamp says so");
+        assert!(verify_stamp(&s0.keys.sync, &u, &b, &w, &stamp).is_err());
         let mut altered = w;
         altered[48] ^= 1;
-        assert!(verify_stamp(&s0.keys.write, &l, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
-        let digest = entry_digest(&l, &b, &w);
+        assert!(verify_stamp(&s0.keys.write, &u, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
+        let digest = entry_digest(&u, &b, &w);
         assert!(s0.keys.write.verify(Domain::Deposit, &digest, &stamp).is_err());
         let dep = role_key(RoleKey::Deposit, &g.sync);
-        s0.keys.deposit.verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
+        s0.keys.deposit.verify(Domain::Deposit, &digest, &sign_deposit(&dep, &u, &b, &w, false)).unwrap();
     }
 
     // spec/sync-store.md §6 (Delete): the keys `cover_levels` picks sign a Delete the

@@ -11,7 +11,7 @@ use crate::limits::*;
 use crate::Proof;
 use osis_base::{BlobId, CommitId, Limits, Tid, Value, cbor};
 pub use osis_crypto::Signature;
-pub use osis_blob::{Certificates, DeleteItem, Step, StepId};
+pub use osis_blob::{Certificates, DeleteItem, Step, StepId, UnitId};
 use std::cell::Cell;
 
 pub const WRAP_LEN: usize = osis_crypto::WRAP_LEN;
@@ -109,7 +109,7 @@ pub struct WantedItem {
 /// A member entering a Pull's stream from its own cursor, or (none) the start; in a PullReply,
 /// a join still in pages at its cursor or (none) one the server does not share. A Lost item has
 /// the same shape: the unit and where it stopped for the receiver.
-pub type Join = (Tid, Option<Cursor>);
+pub type Join = (UnitId, Option<Cursor>);
 
 /// `Pull [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]`:
 /// `anchor` is a cursor of the server's log its Applied gave the requester, which the server
@@ -126,14 +126,14 @@ pub struct Pull {
     pub anchor: Option<Cursor>,
 }
 
-/// `PullReply [42, id, [[unit_tid, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]`:
+/// `PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]`:
 /// `trimmed` (with `whole`): a cursor the Pull named is on this store's history below its
 /// deletion horizon, so deletions since it are not all in the log. `joins` are the Pull's joins
 /// not in the stream at `cursor`: still in pages at their own cursor, or (none) not shared here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullReply {
     pub id: Id,
-    pub events: Vec<(Tid, Event)>,
+    pub events: Vec<(UnitId, Event)>,
     pub cursor: Option<Cursor>,
     pub whole: bool,
     pub trimmed: bool,
@@ -142,10 +142,10 @@ pub struct PullReply {
     pub joins: Vec<Join>,
 }
 
-/// `Stream [43, 0, [[unit_tid, event]*], Opt(cursor), report, seq]`.
+/// `Stream [43, 0, [[unit, event]*], Opt(cursor), report, seq]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stream {
-    pub events: Vec<(Tid, Event)>,
+    pub events: Vec<(UnitId, Event)>,
     pub cursor: Option<Cursor>,
     pub report: bool,
     /// Streams with a cursor the server sent on the connection since its last PullReply; 0 in
@@ -153,18 +153,18 @@ pub struct Stream {
     pub seq: u64,
 }
 
-/// A Deposit item `[2, unit_tid, blob, wrap, sig]` (spec/wire.md §11.2 Offer, Deposit item).
+/// A Deposit item `[2, unit, blob, wrap, sig]` (spec/wire.md §11.2 Offer, Deposit item).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DepositItem {
-    pub unit_tid: Tid,
+    pub unit: UnitId,
     pub blob: Vec<u8>,
     pub wrap: Wrap,
     /// By the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry).
     pub sig: Signature,
 }
 
-/// What a side does with S, as it declares opening S (spec/sync-opens.md §4 Source; `class`,
-/// spec/wire.md §11.2 Offer): how it holds S (spec/sync.md §3).
+/// What a side does with a unit, as it declares naming it (spec/sync-opens.md §4 Source; `class`,
+/// spec/wire.md §11.2 Units): how it holds it (spec/sync.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SourceClass {
     /// It reads S (0).
@@ -194,31 +194,69 @@ impl SourceClass {
     }
 }
 
-/// `item := [0, hit, Opt(sig), class] | [2, unit_tid, blob, wrap, sig]`.
+/// The level of an open (spec/sync-opens.md §4): 0 sync, 1 read. An open at read is one at
+/// sync too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Level {
+    Sync,
+    Read,
+}
+
+impl Level {
+    fn value(self) -> Value {
+        Value::uint(match self {
+            Level::Sync => 0,
+            Level::Read => 1,
+        })
+    }
+
+    fn of(n: u64) -> Result<Level, Error> {
+        match n {
+            0 => Ok(Level::Sync),
+            1 => Ok(Level::Read),
+            _ => Err(Error::Malformed("level")),
+        }
+    }
+}
+
+/// A Units item `[unit, class, flags]` (spec/wire.md §11.2 Units).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitItem {
+    pub unit: UnitId,
+    /// The sender's class for it; none (255): it no longer syncs it.
+    pub class: Option<SourceClass>,
+    /// Flag bit 0: a list after a digest difference or first opening, answered with the listed
+    /// units the receiver shares.
+    pub list: bool,
+    /// Flag bit 1: the sender lacks the thing's record.
+    pub wanted: bool,
+}
+
+/// `item := [0, hit, Opt(sig), level] | [2, unit, blob, wrap, sig]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OfferItem {
-    /// A Hit with the open signature proving its credential, where it needs one; `class`: the
-    /// sender's (spec/sync-opens.md §4 Source).
-    Hit { hit: [u8; 32], sig: Option<Signature>, class: SourceClass },
+    /// A Hit with the open signature proving its credential, where it needs one; `level`: the
+    /// open's (read only for a read proof's Hit).
+    Hit { hit: [u8; 32], sig: Option<Signature>, level: Level },
     Deposit(DepositItem),
 }
 
-/// One answer of a Shared: `[code, Opt(tag), Opt(sig), class]`. Only code 0 carries anything
-/// (any other names class 0), and a `sig` only beside a tag.
+/// One answer of a Shared: `[code, Opt(tag), Opt(sig), level]`. Only code 0 carries anything
+/// (any other names level 0), and a `sig` only beside a tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharedItem {
     pub code: Code,
     pub tag: Option<[u8; 32]>,
     /// An open signature by the sync key of the replier's step.
     pub sig: Option<Signature>,
-    /// Accepting a Hit: the replier's class.
-    pub class: SourceClass,
+    /// Accepting a Hit: the Hit's level.
+    pub level: Level,
 }
 
 impl SharedItem {
     /// An answer carrying its code alone.
     pub fn code(code: Code) -> SharedItem {
-        SharedItem { code, tag: None, sig: None, class: SourceClass::Reader }
+        SharedItem { code, tag: None, sig: None, level: Level::Sync }
     }
 }
 
@@ -232,17 +270,18 @@ pub enum Msg {
     Pong { id: Id, wall_ms: u64 },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
-    /// The answerer's path of S after `after` (none: from its root; spec/sync-store.md §6 Head).
-    Head { id: Id, unit_tid: Tid, after: Option<StepId> },
+    /// The answerer's path of independent thing `tid` after `after` (none: from its root;
+    /// spec/sync-store.md §6 Head).
+    Head { id: Id, tid: Tid, after: Option<StepId> },
     /// Steps of the answerer's path, in order, at most `MAX_HEAD_STEPS`.
     HeadReply { id: Id, steps: Vec<Step> },
-    Delete { id: Id, unit_tid: Tid, items: Vec<DeleteItem> },
+    Delete { id: Id, unit: UnitId, items: Vec<DeleteItem> },
     /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
-    Fetch { id: Id, max_reply: u64, ids: Vec<(Tid, Vec<BlobId>)> },
+    Fetch { id: Id, max_reply: u64, ids: Vec<(UnitId, Vec<BlobId>)> },
     FetchReply { id: Id, items: Vec<Fetched> },
     /// Commit IDs whose bodies are asked for, grouped by unit (spec/sync-judgement.md §3 Asked
     /// by ID; at most `MAX_FETCH_IDS` in all, each once per unit).
-    Want { id: Id, max_reply: u64, ids: Vec<(Tid, Vec<CommitId>)> },
+    Want { id: Id, max_reply: u64, ids: Vec<(UnitId, Vec<CommitId>)> },
     /// One item per commit asked, in request order, a prefix of them.
     Wanted { id: Id, items: Vec<WantedItem> },
     /// A main session sends no secret; a client session its bearer secret.
@@ -253,9 +292,9 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// A unit the sender is stranded on, the holder it reads the unit's actor through and
+    /// A thing the sender is stranded on, the holder it reads the thing's actor through and
     /// that holder's holder keys (spec/wire.md §9).
-    Stranded { id: Id, unit_tid: Tid, holder: Tid, keys: Certificates },
+    Stranded { id: Id, tid: Tid, holder: Tid, keys: Certificates },
     /// Proofs, and certificate copies of grant writes on their key hops and claimed paths with
     /// their evidence and records (spec/wire.md §11.2 Prove).
     Prove { id: Id, proofs: Vec<Proof>, copies: Certificates },
@@ -275,10 +314,13 @@ pub enum Msg {
     /// (no listing from the start under way); `anchor`, a cursor of the requester's own log at or
     /// past its events of what the messages reported carried.
     Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
-    Digest { digest: [u8; 32] },
-    Members { unit_tids: Vec<Tid>, more: bool },
-    /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
-    HeadMoved { unit_tid: Tid },
+    /// The digest over the record's opens, and each open's digest of its shared units.
+    Digest { digest: [u8; 32], opens: Vec<(Tid, Level, [u8; 32])> },
+    Members { opens: Vec<(Tid, Level)>, more: bool },
+    /// Units the sender names within its open of `tid` (spec/sync-opens.md §4 Finding units).
+    Units { tid: Tid, units: Vec<UnitItem>, more: bool },
+    /// The sender's head of `tid` moved (spec/sync-opens.md §5 HeadMoved).
+    HeadMoved { tid: Tid },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -297,7 +339,7 @@ pub fn flow(kind: u64) -> Option<Flow> {
     Some(match kind {
         2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 => Flow::Request,
         0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
-        29 | 43 | 44 | 45 | 46 | 51 => Flow::Push,
+        29 | 43 | 44 | 45 | 46 | 51 | 52 => Flow::Push,
         _ => return None,
     })
 }
@@ -422,6 +464,7 @@ impl Msg {
             Head { .. } => 49,
             HeadReply { .. } => 50,
             HeadMoved { .. } => 51,
+            Units { .. } => 52,
         }
     }
 
@@ -432,7 +475,7 @@ impl Msg {
             Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } => 0,
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | Units { .. } | HeadMoved { .. } => 0,
         }
     }
 
@@ -447,7 +490,7 @@ impl Msg {
             Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } => {}
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | Units { .. } | HeadMoved { .. } => {}
         }
     }
 
@@ -456,15 +499,16 @@ impl Msg {
         let k = Value::uint(self.kind());
         let id = Value::uint(u64::from(self.id()));
         let s = |x: &Tid| Value::bytes(x.as_bytes());
+        let u = |x: &UnitId| Value::bytes(&x.0);
         let items = match self {
             M::Error { code, .. } => vec![k, id, Value::uint(code.0)],
             M::Ok { .. } | M::NoRecord { .. } => vec![k, id],
             M::Ping { wall_ms, .. } | M::Pong { wall_ms, .. } => vec![k, id, Value::uint(*wall_ms)],
             M::Status { codes, .. } => vec![k, id, Value::List(codes.iter().map(|c| Value::uint(c.0)).collect())],
-            M::Delete { unit_tid, items, .. } => vec![k, id, s(unit_tid), Value::List(items.iter().map(DeleteItem::to_value).collect())],
-            M::Fetch { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, bs)| Value::List(vec![s(x), Value::List(bs.iter().map(|i| Value::bytes(&i.0)).collect())])).collect())],
+            M::Delete { unit, items, .. } => vec![k, id, u(unit), Value::List(items.iter().map(DeleteItem::to_value).collect())],
+            M::Fetch { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, bs)| Value::List(vec![u(x), Value::List(bs.iter().map(|i| Value::bytes(&i.0)).collect())])).collect())],
             M::FetchReply { items, .. } => vec![k, id, Value::List(items.iter().map(fetched_value).collect())],
-            M::Want { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, cs)| Value::List(vec![s(x), Value::List(cs.iter().map(|c| Value::bytes(&c.0)).collect())])).collect())],
+            M::Want { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, cs)| Value::List(vec![u(x), Value::List(cs.iter().map(|c| Value::bytes(&c.0)).collect())])).collect())],
             M::Wanted { items, .. } => vec![k, id, Value::List(items.iter().map(|w| entry_item(&w.commit.0, w.entry.as_ref())).collect())],
             M::Auth { secret, session_id, .. } => vec![k, id, Value::opt(secret.as_ref().map(|s| Value::bytes(s.expose()))), Value::bytes(session_id)],
             M::Call { max_reply, method, args, .. } => vec![k, id, Value::uint(*max_reply), Value::uint(*method), Value::List(args.clone())],
@@ -472,9 +516,9 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Stranded { unit_tid, holder, keys, .. } => {
+            M::Stranded { tid, holder, keys, .. } => {
                 let [commits, records] = keys.to_values();
-                vec![k, id, s(unit_tid), Value::bytes(holder.as_bytes()), commits, records]
+                vec![k, id, s(tid), Value::bytes(holder.as_bytes()), commits, records]
             }
             M::Prove { proofs, copies, .. } | M::Proved { proofs, copies, .. } => {
                 let [commits, records] = copies.to_values();
@@ -490,11 +534,12 @@ impl Msg {
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
-            M::Digest { digest } => vec![k, id, Value::bytes(digest)],
-            M::Members { unit_tids, more } => vec![k, id, Value::List(unit_tids.iter().map(s).collect()), Value::Bool(*more)],
-            M::Head { unit_tid, after, .. } => vec![k, id, s(unit_tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
+            M::Digest { digest, opens } => vec![k, id, Value::bytes(digest), Value::List(opens.iter().map(|(t, l, d)| Value::List(vec![s(t), l.value(), Value::bytes(d)])).collect())],
+            M::Members { opens, more } => vec![k, id, Value::List(opens.iter().map(|(t, l)| Value::List(vec![s(t), l.value()])).collect()), Value::Bool(*more)],
+            M::Units { tid, units, more } => vec![k, id, s(tid), Value::List(units.iter().map(unit_item_value).collect()), Value::Bool(*more)],
+            M::Head { tid, after, .. } => vec![k, id, s(tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
             M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
-            M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
+            M::HeadMoved { tid } => vec![k, id, s(tid)],
         };
         Value::List(items)
     }
@@ -571,9 +616,9 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         3 => Msg::Pong { id, wall_ms: f.uint()? },
         11 => Msg::Status { id, codes: f.list(1, MAX_DELETE_ITEMS, "status codes")?.into_iter().map(|v| dec::uint(v, "code").map(Code)).collect::<Result<_, _>>()? },
         14 => {
-            let unit_tid = unit_tid(&mut f)?;
+            let unit = unit_id(&mut f)?;
             let items = f.list(1, MAX_DELETE_ITEMS, "delete items")?.iter().map(DeleteItem::from_value).collect::<Result<_, _>>()?;
-            Msg::Delete { id, unit_tid, items }
+            Msg::Delete { id, unit, items }
         }
         19 => Msg::Fetch { id, max_reply: max_reply(&mut f)?, ids: fetch_ids(f.list(1, MAX_FETCH_IDS, "fetch groups")?)? },
         20 => Msg::FetchReply { id, items: f.list(0, MAX_FETCH_IDS, "fetch items")?.into_iter().map(fetched).collect::<Result<_, _>>()? },
@@ -589,10 +634,10 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         28 => Msg::Unsub { id, sub_id: sub_id(&mut f)? },
         29 => Msg::Notify { sub_id: sub_id(&mut f)?, payload: Payload::from_value(f.next()?)? },
         30 => {
-            let unit_tid = unit_tid(&mut f)?;
+            let tid = tid(&mut f)?;
             let holder = Tid::from_bytes(f.fixed()?);
             let (commits, records) = (f.next()?, f.next()?);
-            Msg::Stranded { id, unit_tid, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
+            Msg::Stranded { id, tid, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
         }
         32 => {
             let (proofs, copies) = proofs(&mut f)?;
@@ -638,13 +683,14 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
             Msg::Stream(Box::new(st))
         }
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
-        45 => Msg::Digest { digest: f.fixed()? },
-        51 => Msg::HeadMoved { unit_tid: unit_tid(&mut f)? },
-        46 => Msg::Members { unit_tids: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(|v| dec::fixed(v, "unit").map(Tid::from_bytes)).collect::<Result<_, _>>()?, more: f.bool()? },
+        45 => Msg::Digest { digest: f.fixed()?, opens: f.list(0, MAX_MEMBERS, "open digests")?.into_iter().map(open_digest).collect::<Result<_, _>>()? },
+        51 => Msg::HeadMoved { tid: tid(&mut f)? },
+        46 => Msg::Members { opens: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(open_member).collect::<Result<_, _>>()?, more: f.bool()? },
+        52 => Msg::Units { tid: tid(&mut f)?, units: f.list(0, MAX_MEMBERS, "units")?.into_iter().map(unit_item).collect::<Result<_, _>>()?, more: f.bool()? },
         49 => {
-            let unit_tid = unit_tid(&mut f)?;
+            let tid = tid(&mut f)?;
             let after = f.opt()?.map(|v| dec::fixed(v, "step id").map(StepId)).transpose()?;
-            Msg::Head { id, unit_tid, after }
+            Msg::Head { id, tid, after }
         }
         50 => Msg::HeadReply { id, steps: f.list(0, MAX_HEAD_STEPS, "head steps")?.into_iter().map(|v| step(v, n)).collect::<Result<_, _>>()? },
         _ => return Err(Error::UnknownKind(kind)),
@@ -705,8 +751,44 @@ fn sub_id(f: &mut Fields) -> Result<Id, Error> {
     }
 }
 
-fn unit_tid(f: &mut Fields) -> Result<Tid, Error> {
+fn tid(f: &mut Fields) -> Result<Tid, Error> {
     Ok(Tid::from_bytes(f.fixed()?))
+}
+
+fn unit_id(f: &mut Fields) -> Result<UnitId, Error> {
+    Ok(UnitId(f.fixed()?))
+}
+
+/// A Digest's `[tid, level, digest]`.
+fn open_digest(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
+    let mut g = Fields::exact(v, 3, "open digest")?;
+    Ok((tid(&mut g)?, Level::of(g.uint()?)?, g.fixed()?))
+}
+
+/// A Members `[tid, level]`.
+fn open_member(v: Value) -> Result<(Tid, Level), Error> {
+    let mut g = Fields::exact(v, 2, "member")?;
+    Ok((tid(&mut g)?, Level::of(g.uint()?)?))
+}
+
+/// A Units item `[unit, class, flags]`: class 0..2 or 255, flags bits 0 and 1 alone.
+fn unit_item(v: Value) -> Result<UnitItem, Error> {
+    let mut g = Fields::exact(v, 3, "units item")?;
+    let unit = unit_id(&mut g)?;
+    let class = match g.uint()? {
+        255 => None,
+        n => Some(SourceClass::of(n)?),
+    };
+    let flags = g.uint()?;
+    if flags > 3 {
+        return Err(Error::Malformed("units flags"));
+    }
+    Ok(UnitItem { unit, class, list: flags & 1 != 0, wanted: flags & 2 != 0 })
+}
+
+fn unit_item_value(i: &UnitItem) -> Value {
+    let class = i.class.map_or(Value::uint(255), SourceClass::value);
+    Value::List(vec![Value::bytes(&i.unit.0), class, Value::uint(u64::from(i.list) | u64::from(i.wanted) << 1)])
 }
 
 fn step(v: Value, n: &Items) -> Result<Step, Error> {
@@ -721,8 +803,8 @@ fn step_value(s: &Step) -> Value {
 fn offer_item(v: Value) -> Result<OfferItem, Error> {
     let mut f = Fields::range(v, 4, 5, "offer item")?;
     let item = match (f.uint()?, f.remaining()) {
-        (0, 3) => OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, class: SourceClass::of(f.uint()?)? },
-        (2, 4) => OfferItem::Deposit(DepositItem { unit_tid: unit_tid(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
+        (0, 3) => OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, level: Level::of(f.uint()?)? },
+        (2, 4) => OfferItem::Deposit(DepositItem { unit: unit_id(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
         _ => return Err(Error::Malformed("offer item")),
     };
     f.end()?;
@@ -732,8 +814,8 @@ fn offer_item(v: Value) -> Result<OfferItem, Error> {
 fn offer_item_value(i: &OfferItem) -> Value {
     let sig = |s: &Signature| Value::bytes(&s.0);
     Value::List(match i {
-        OfferItem::Hit { hit, sig: s, class } => vec![Value::uint(0), Value::bytes(hit), Value::opt(s.as_ref().map(sig)), class.value()],
-        OfferItem::Deposit(d) => vec![Value::uint(2), Value::bytes(d.unit_tid.as_bytes()), Value::bytes(&d.blob), Value::bytes(&d.wrap), sig(&d.sig)],
+        OfferItem::Hit { hit, sig: s, level } => vec![Value::uint(0), Value::bytes(hit), Value::opt(s.as_ref().map(sig)), level.value()],
+        OfferItem::Deposit(d) => vec![Value::uint(2), Value::bytes(&d.unit.0), Value::bytes(&d.blob), Value::bytes(&d.wrap), sig(&d.sig)],
     })
 }
 
@@ -743,9 +825,9 @@ fn shared_item(v: Value) -> Result<SharedItem, Error> {
         code: Code(g.uint()?),
         tag: g.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?,
         sig: g.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?,
-        class: SourceClass::of(g.uint()?)?,
+        level: Level::of(g.uint()?)?,
     };
-    let carries = item.tag.is_some() || item.sig.is_some() || item.class != SourceClass::Reader;
+    let carries = item.tag.is_some() || item.sig.is_some() || item.level != Level::Sync;
     if (item.code != Code::OK && carries) || (item.sig.is_some() && item.tag.is_none()) {
         return Err(Error::Malformed("shared item"));
     }
@@ -757,7 +839,7 @@ fn shared_item_value(i: &SharedItem) -> Value {
         Value::uint(i.code.0),
         Value::opt(i.tag.as_ref().map(|t| Value::bytes(t))),
         Value::opt(i.sig.as_ref().map(|s| Value::bytes(&s.0))),
-        i.class.value(),
+        i.level.value(),
     ])
 }
 
@@ -840,22 +922,22 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Head(s) => 1 + 1 + bstr(s.to_bytes().len()),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
     };
-    1 + bstr(osis_base::format::TID_LEN) + event
+    1 + bstr(32) + event
 }
 
-fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(Tid, Event)>, Error> {
+fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(UnitId, Event)>, Error> {
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "stream event")?;
-            let s = unit_tid(&mut g)?;
+            let s = unit_id(&mut g)?;
             let e = event(g.next()?, n)?;
             Ok((s, e))
         })
         .collect()
 }
 
-fn events_value(es: &[(Tid, Event)]) -> Value {
-    Value::List(es.iter().map(|(s, e)| Value::List(vec![Value::bytes(s.as_bytes()), event_value(e)])).collect())
+fn events_value(es: &[(UnitId, Event)]) -> Value {
+    Value::List(es.iter().map(|(s, e)| Value::List(vec![Value::bytes(&s.0), event_value(e)])).collect())
 }
 
 fn opt_cursor(c: &Option<Cursor>) -> Value {
@@ -868,13 +950,13 @@ fn opt_cursor_of(f: &mut Fields) -> Result<Option<Cursor>, Error> {
 
 /// A Fetch's groups: a unit and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
 /// blob ID once (a FetchReply item names its blob ID alone).
-fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(Tid, Vec<BlobId>)>, Error> {
+fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(UnitId, Vec<BlobId>)>, Error> {
     let mut left = MAX_FETCH_IDS;
     let mut seen = std::collections::BTreeSet::new();
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "fetch group")?;
-            let s = unit_tid(&mut g)?;
+            let s = unit_id(&mut g)?;
             let ids: Vec<BlobId> = g.list(1, left, "fetch ids")?.into_iter().map(|v| dec::fixed(v, "blob id").map(BlobId)).collect::<Result<_, _>>()?;
             left -= ids.len();
             if !ids.iter().all(|b| seen.insert(*b)) {
@@ -887,12 +969,12 @@ fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(Tid, Vec<BlobId>)>, Error> {
 
 /// A Want's groups: a unit and its commit IDs, at most `MAX_FETCH_IDS` in all, each commit ID
 /// once per unit.
-fn want_ids(vs: Vec<Value>) -> Result<Vec<(Tid, Vec<CommitId>)>, Error> {
+fn want_ids(vs: Vec<Value>) -> Result<Vec<(UnitId, Vec<CommitId>)>, Error> {
     let mut left = MAX_FETCH_IDS;
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "want group")?;
-            let s = unit_tid(&mut g)?;
+            let s = unit_id(&mut g)?;
             let ids: Vec<CommitId> = g.list(1, left, "want ids")?.into_iter().map(|v| dec::fixed(v, "commit id").map(CommitId)).collect::<Result<_, _>>()?;
             left -= ids.len();
             let mut seen = std::collections::BTreeSet::new();
@@ -908,13 +990,13 @@ fn joins(vs: Vec<Value>) -> Result<Vec<Join>, Error> {
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "join")?;
-            Ok((unit_tid(&mut g)?, opt_cursor_of(&mut g)?))
+            Ok((unit_id(&mut g)?, opt_cursor_of(&mut g)?))
         })
         .collect()
 }
 
 fn joins_value(js: &[Join]) -> Value {
-    Value::List(js.iter().map(|(s, c)| Value::List(vec![Value::bytes(s.as_bytes()), opt_cursor(c)])).collect())
+    Value::List(js.iter().map(|(s, c)| Value::List(vec![Value::bytes(&s.0), opt_cursor(c)])).collect())
 }
 
 #[cfg(test)]

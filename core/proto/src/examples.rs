@@ -62,7 +62,7 @@ impl Fixture {
     /// A stamped entry of `blob` under the head's write key (wrap: one byte repeated).
     pub fn entry(&self, blob: Vec<u8>) -> Stamped {
         let wrap = [blob.len() as u8; WRAP_LEN];
-        let stamp = sign_stamp(&self.write, &self.unit_tid, &osis_blob::blob_id(&blob), &wrap, false);
+        let stamp = sign_stamp(&self.write, &osis_blob::Unit::kept(self.unit_tid).id(), &osis_blob::blob_id(&blob), &wrap, false);
         Stamped { blob, wrap, stamp }
     }
 }
@@ -92,13 +92,15 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let l = f.unit_tid;
     let other = Tid::from_bytes([0x0b; 15]);
+    let lu = osis_blob::Unit::kept(l).id();
+    let ou = osis_blob::Unit::thing(other).id();
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));
     let added = Event::Added { blob_id: osis_blob::blob_id(&entry.blob), blob: Some(entry.blob.clone()), wrap: entry.wrap, stamp: Some(entry.stamp) };
     let deposited = Fixture::blob(2);
     let dep_wrap = [0x78; WRAP_LEN];
-    let dep_sig = osis_blob::sign_deposit(&f.deposit, &l, &osis_blob::blob_id(&deposited), &dep_wrap, false);
+    let dep_sig = osis_blob::sign_deposit(&f.deposit, &lu, &osis_blob::blob_id(&deposited), &dep_wrap, false);
     let dk = osis_crypto::DeleteSecret::write(&s32(0x7a));
     let open = |k: &SigningSecret| osis_crypto::sign_open(k, false, &l, &CHALLENGE, &STATIC_KEY);
     let gcs = crate::filter::encode_gcs(&[3, 200, 201, 511], 0);
@@ -109,14 +111,14 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NOT_HEAD_KEY] }),
-        ("head", Msg::Head { id: 15, unit_tid: l, after: Some(f.root.id()) }),
-        ("head from the roots", Msg::Head { id: 16, unit_tid: l, after: None }),
+        ("head", Msg::Head { id: 15, tid: l, after: Some(f.root.id()) }),
+        ("head from the roots", Msg::Head { id: 16, tid: l, after: None }),
         ("head reply", Msg::HeadReply { id: 15, steps: vec![f.child.clone()] }),
         ("head reply at the head", Msg::HeadReply { id: 16, steps: vec![] }),
-        ("delete", Msg::Delete { id: 14, unit_tid: l, items: vec![DeleteItem::sign(&f.delete, &l, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &l, id(0xd2)).expect("fixed delete")] }),
-        ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(l, vec![id(0xb2), id(0xb5)])] }),
+        ("delete", Msg::Delete { id: 14, unit: lu, items: vec![DeleteItem::sign(&f.delete, &l, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &l, id(0xd2)).expect("fixed delete")] }),
+        ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(lu, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
-        ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(l, vec![osis_base::CommitId([0xc1; 32]), osis_base::CommitId([0xc4; 32])])] }),
+        ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(lu, vec![osis_base::CommitId([0xc1; 32]), osis_base::CommitId([0xc4; 32])])] }),
         ("wanted", Msg::Wanted { id: top(47), items: vec![crate::WantedItem { commit: osis_base::CommitId([0xc1; 32]), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, crate::WantedItem { commit: osis_base::CommitId([0xc4; 32]), entry: None }] }),
         ("auth of a main session", Msg::Auth { id: 24, secret: None, session_id: [0x24; 16] }),
         ("auth of a client's thing", Msg::Auth { id: 24, secret: Some(s32(0x25)), session_id: [0x24; 16] }),
@@ -132,7 +134,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
             "stranded",
             Msg::Stranded {
                 id: 30,
-                unit_tid: l,
+                tid: l,
                 holder: Tid::from_bytes([0x0d; 15]),
                 keys: osis_blob::Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 15]), [0x0f; 32])] },
             },
@@ -150,24 +152,37 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]) }),
         ("beacons", Msg::Beacons { id: top(36), generation: 1, base: None, f: 9, lo: 0, hi: 512, gcs, more: false }),
         ("beacons additions", Msg::Beacons { id: top(37), generation: 2, base: Some(1), f: 9, lo: 0, hi: 512, gcs: vec![], more: false }),
-        ("offer", Msg::Offer { id: top(37), items: vec![OfferItem::Hit { hit: [9; 32], sig: None, class: SourceClass::Reader }, OfferItem::Hit { hit: [10; 32], sig: Some(open(&f.sync)), class: SourceClass::Stub }] }),
-        ("offer with a deposit", Msg::Offer { id: top(38), items: vec![OfferItem::Deposit(DepositItem { unit_tid: l, blob: deposited, wrap: dep_wrap, sig: dep_sig })] }),
-        ("lost", Msg::Lost { id: top(38), items: vec![(l, None), (other, Some(cursor(0x38)))] }),
-        ("shared", Msg::Shared { id: top(37), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: None, class: SourceClass::Store }, SharedItem::code(Code::DECLINED)] }),
-        ("shared on a claim", Msg::Shared { id: top(39), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: Some(open(&f.sync)), class: SourceClass::Stub }, SharedItem::code(Code::UNKNOWN_UNIT)] }),
+        ("offer", Msg::Offer { id: top(37), items: vec![OfferItem::Hit { hit: [9; 32], sig: None, level: Level::Read }, OfferItem::Hit { hit: [10; 32], sig: Some(open(&f.sync)), level: Level::Sync }] }),
+        ("offer with a deposit", Msg::Offer { id: top(38), items: vec![OfferItem::Deposit(DepositItem { unit: lu, blob: deposited, wrap: dep_wrap, sig: dep_sig })] }),
+        ("lost", Msg::Lost { id: top(38), items: vec![(lu, None), (ou, Some(cursor(0x38)))] }),
+        ("shared", Msg::Shared { id: top(37), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: None, level: Level::Read }, SharedItem::code(Code::DECLINED)] }),
+        ("shared on a claim", Msg::Shared { id: top(39), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: Some(open(&f.sync)), level: Level::Sync }, SharedItem::code(Code::UNKNOWN_UNIT)] }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
-        ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(l, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
+        ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(lu, None), (ou, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
         (
             "pull reply",
-            Msg::PullReply(Box::new(PullReply { id: top(41), events: vec![(l, added.clone()), (l, Event::Deleted(id(0xb7))), (l, Event::Head(f.child.clone()))], cursor: Some(cursor(0x2e)), whole: false, trimmed: false, more: true, report: true, joins: vec![(other, Some(cursor(0x2f)))] })),
+            Msg::PullReply(Box::new(PullReply { id: top(41), events: vec![(lu, added.clone()), (lu, Event::Deleted(id(0xb7))), (lu, Event::Head(f.child.clone()))], cursor: Some(cursor(0x2e)), whole: false, trimmed: false, more: true, report: true, joins: vec![(ou, Some(cursor(0x2f)))] })),
         ),
-        ("stream", Msg::Stream(Box::new(Stream { events: vec![(l, added.clone())], cursor: Some(cursor(0x30)), report: true, seq: 3 }))),
+        ("stream", Msg::Stream(Box::new(Stream { events: vec![(lu, added.clone())], cursor: Some(cursor(0x30)), report: true, seq: 3 }))),
         ("stream with no events", Msg::Stream(Box::new(Stream { events: vec![], cursor: Some(cursor(0x30)), report: true, seq: 0 }))),
-        ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(l, Event::Full(true)), (l, Event::Refused(id(0xb1), Code::NOT_HEAD_KEY)), (l, added)], cursor: None, report: false, seq: 0 }))),
+        ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(lu, Event::Full(true)), (lu, Event::Refused(id(0xb1), Code::NOT_HEAD_KEY)), (lu, added)], cursor: None, report: false, seq: 0 }))),
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
-        ("digest", Msg::Digest { digest: [0x31; 32] }),
-        ("members", Msg::Members { unit_tids: vec![l, other], more: false }),
-        ("head moved", Msg::HeadMoved { unit_tid: l }),
+        ("digest", Msg::Digest { digest: [0x31; 32], opens: vec![(l, Level::Read, [0x32; 32]), (other, Level::Sync, [0x33; 32])] }),
+        ("digest of no opens", Msg::Digest { digest: [0; 32], opens: vec![] }),
+        ("members", Msg::Members { opens: vec![(l, Level::Read), (other, Level::Sync)], more: false }),
+        ("head moved", Msg::HeadMoved { tid: l }),
+        (
+            "units",
+            Msg::Units {
+                tid: l,
+                units: vec![
+                    UnitItem { unit: lu, class: Some(SourceClass::Store), list: true, wanted: false },
+                    UnitItem { unit: ou, class: Some(SourceClass::Stub), list: false, wanted: true },
+                    UnitItem { unit: osis_blob::Unit::thing(l).id(), class: None, list: false, wanted: false },
+                ],
+                more: true,
+            },
+        ),
     ]
 }
 
@@ -260,7 +275,11 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("stream refusing for room", "shape", event_in("stream with no cursor", 2, list(vec![int(4), bytes(32, 1), int(12)]))),
         ("applied with a cursor of 257 bytes", "size", with(&m("applied"), 2, Some(bytes(257, 0)))),
         ("digest of 31 bytes", "size", with(&m("digest"), 2, Some(bytes(31, 0)))),
-        ("members with a unit of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![bytes(16, 0)])))),
-        ("head moved with a unit of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
+        ("digest with level 2", "range", with(&m("digest"), 3, Some(list(vec![list(vec![bytes(15, 0), int(2), bytes(32, 0)])])))),
+        ("members with a tid of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![list(vec![bytes(16, 0), int(0)])])))),
+        ("head moved with a tid of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
+        ("units with flag bit 2", "range", with(&m("units"), 3, Some(list(vec![list(vec![bytes(32, 0), int(0), int(4)])])))),
+        ("units with class 3", "range", with(&m("units"), 3, Some(list(vec![list(vec![bytes(32, 0), int(3), int(0)])])))),
+        ("units with a unit of 15 bytes", "size", with(&m("units"), 3, Some(list(vec![list(vec![bytes(15, 0), int(0), int(0)])])))),
     ]
 }

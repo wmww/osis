@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use std::collections::BTreeSet;
 
 /// Every kind version 1 names (spec/wire.md §11.2).
-const KINDS: [u64; 35] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51];
+const KINDS: [u64; 36] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52];
 
 fn enc(v: Value) -> Vec<u8> {
     cbor::encode(&v)
@@ -133,7 +133,7 @@ fn list_caps_spec_wire_11_2() {
     use crate::limits::*;
     let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
-    let cases: [Case; 11] = [
+    let cases: [Case; 13] = [
         ("delete", 3, None, MAX_DELETE_ITEMS),
         ("status", 2, None, MAX_DELETE_ITEMS),
         ("fetch reply", 2, None, MAX_FETCH_IDS),
@@ -142,6 +142,8 @@ fn list_caps_spec_wire_11_2() {
         ("lost", 2, None, MAX_OFFER_ITEMS),
         ("shared", 2, None, MAX_OFFER_ITEMS),
         ("members", 2, None, MAX_MEMBERS),
+        ("digest", 3, None, MAX_MEMBERS),
+        ("units", 3, None, MAX_MEMBERS),
         ("prove", 2, None, MAX_PROOFS),
         ("prove", 3, None, MAX_PROOF_COPIES),
         ("resume", 3, None, MAX_RESUME_TAGS),
@@ -168,7 +170,7 @@ fn list_caps_spec_wire_11_2() {
     assert_eq!(rejected(junk_first(MAX_HEAD_STEPS)).error, Error::Malformed("step"), "head reply at its cap");
     assert_eq!(rejected(junk_first(MAX_HEAD_STEPS + 1)).error, Error::Cap("head steps"), "head reply past its cap");
     // a Fetch names each blob ID once: its cap of distinct ones
-    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::Tid::from_bytes([0x0a; 15]), (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
+    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_blob::UnitId([0x0a; 32]), (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
     let at = fetch(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "fetch: {} bytes at its cap", at.len());
     assert!(Msg::decode(&at).is_ok(), "fetch at its cap");
@@ -180,7 +182,7 @@ fn list_caps_spec_wire_11_2() {
             b[..8].copy_from_slice(&(i as u64).to_be_bytes());
             osis_base::CommitId(b)
         };
-        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::Tid::from_bytes([0x0a; 15]), (0..n / 2).map(c).collect()), (osis_base::Tid::from_bytes([0x0b; 15]), (n / 2..n).map(c).collect())] }
+        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_blob::UnitId([0x0a; 32]), (0..n / 2).map(c).collect()), (osis_blob::UnitId([0x0b; 32]), (n / 2..n).map(c).collect())] }
     };
     let at = want(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "want: {} bytes at its cap", at.len());
@@ -216,12 +218,12 @@ fn stream_event_len_is_exact_spec_wire_11_2() {
             _ => continue,
         };
         for (s, e) in events {
-            let v = Value::List(vec![Value::bytes(s.as_bytes()), event_value(&e)]);
+            let v = Value::List(vec![Value::bytes(&s.0), event_value(&e)]);
             assert_eq!(stream_event_len(&e), enc(v).len(), "{name}: {e:?}");
         }
     }
     let big = Event::Refused(BlobId([1; 32]), Code(u64::MAX));
-    assert_eq!(stream_event_len(&big), enc(Value::List(vec![Value::bytes(&[0; 15]), event_value(&big)])).len());
+    assert_eq!(stream_event_len(&big), enc(Value::List(vec![Value::bytes(&[0; 32]), event_value(&big)])).len());
 }
 
 // spec/wire.md §11.1: the kind and id of a frame still arriving
@@ -261,7 +263,7 @@ fn item_cap_spec_wire_12() {
     body.extend_from_slice(&(n as u32).to_be_bytes());
     body.extend(std::iter::repeat_n(0u8, n));
     assert_eq!(Msg::decode(&body).expect_err("decoded").error, Error::Cap("message items"));
-    let deleted = (Tid::from_bytes([0xdd; 15]), Event::Deleted(BlobId([0xee; 32])));
+    let deleted = (osis_blob::UnitId([0xdd; 32]), Event::Deleted(BlobId([0xee; 32])));
     let k = (MAX_MESSAGE - 300) / stream_event_len(&deleted.1);
     let m = Msg::PullReply(Box::new(PullReply { id: crate::limits::TOP_BIT | 1, events: vec![deleted; k], cursor: Some(Cursor::new(vec![1; 72]).unwrap()), whole: false, trimmed: false, more: true, report: false, joins: vec![] }));
     let body = m.encode();
