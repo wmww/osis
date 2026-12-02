@@ -1,5 +1,5 @@
-# Forks as one piece: side-bound writes, storage, box records, per-thing headers
-> Summary: Proposal (not built, not modelled yet): a keyset carrying a contested lowering is the other side's; a node uses the other side's keys for nothing, and a write naming them (its step, a grant's holder keyset) or naming a lowering contested there applies nowhere there. That binds post-fork grants and content to their side, lets every node act at storage by its own side alone (replacing notes/disputes.md Storage under a fork), and lets box records leave `keys.0`. Fourth part: a signed header of per-thing hashes, each copy carrying its own thing's entry. Open for Tess: one side per party against a writer that hides its side.
+# Forks as one piece: side-bound writes, storage, box records
+> Summary: Proposal (not built, not modelled yet): a keyset carrying a contested lowering is the other side's; a node uses the other side's keys for nothing, and a write naming them (its step, a grant's holder keyset) or naming a lowering contested there applies nowhere there. That binds post-fork grants and content to their side, lets every node act at storage by its own side alone (replacing notes/disputes.md Storage under a fork), and lets box records leave `keys.0`. Open for Tess: one side per party against a writer that hides its side.
 > Priority: normal
 > Tags: security, perm, keys, sync, tess-call
 
@@ -27,26 +27,16 @@ So, in the example: Bob's first rotation of Y after the fight carries P's remova
 
 **Box records (part 3)**: Foreign no longer reads boxes, so `keys.0` loses `sealed` (spec/wire.md field 8) and the Box records rule; a holder's public key record carries its keysets, their lists, carried lowerings, names digest and step keys. Readers above see that a holder's keys changed and its removals (spec/permissions.md §4 Public key record), not how many nodes it boxed. Left-out records (keyset field 5) still name left-out holders and are read only by the thing's own rotators: move them to `secrets.0` too (check at build).
 
-**Per-thing headers (part 4)**: today the signed header lists every thing written (`aspects`, `purge`, `keys`, the path), and every copy and blob carries it whole.
-- The signed header holds the commit-wide fields (version, signer, kind, ts, form, expires, undoes, blind, ephemeral, flags) and, per thing written, the hash BLAKE3(salt ‖ canonical entry) of its **entry**, sorted by value (not by tid), padded with dummy hashes to a power of two so the count leaks only coarsely.
-- A thing's entry: T's tid, its aspect group, its purge items, the delete keys its deltas list (its level-2 key included), its path (with marks and purge-author index), its frontier (a lowering is on one thing), and a random 16-byte salt (random, not derived from `blind`, or anyone holding one copy could test guessed tids against the others).
-- Every encryption carries the entry sealed under T's roles secret (sync for a role commit, read otherwise, as the path key does today) for each thing it carries a section of; a copy cut to T carries T's entry and the others' hashes only. Commit ID = BLAKE3(commit-wide fields ‖ the sorted hashes); the signature is unchanged over it.
-- Deletes: the `Split` form, path keys and commitments, the "one path" rule (Confidentiality between readers), and the commit-wide `keys` and `purge` lists.
-- Where it meets the other parts: steps and grant keysets are named inside the thing's own entry, so rule 5 is judged per entry; carried lowerings and frontiers name commit IDs, which still cover every entry; evidence already takes a commit's parts on one thing (spec/permissions.md §4).
-- Check at build: every rule that reads another thing's part of the same commit (atomic grant writes across things, wraps gating headers, a rotation of things above riding in the removal's commit); each must be per thing or name what it reads. Open: a hostile writer can put two entries for one thing; a node holding the body sees both (bad input), a copy holder sees only the one its copy carries, and two readers handed copies with different entries read different deltas. No rule over salted hashes closes it, since a copy holder cannot tell another salted hash from its thing's. The candidate: list per entry a tag BLAKE3(tid ‖ commit-wide random) beside its hash, the entry checked against its tag on opening; two equal tags make the commit bad by itself, visible to every node. Its cost is the salt's reason: anyone holding a copy and knowing tid G can test whether the commit also wrote G. A tag keyed by a secret every holder of T has at every epoch would avoid it, but no such secret exists (epoch secrets let a writer tag the two entries under different epochs, and a holder without history holds only the newer). A tradeoff for Tess.
-
 ## What it deletes
 - spec/crypto.md §4 Foreign as written (box-record based; re-sealing into and carrying the other side's epochs), Box records, `keys.0` field 8; ForkRot/ForkDepth's box-record predicate.
 - notes/disputes.md Storage under a fork whole: the "no side needs it" delete check, one branch per side at each peer, members carrying clean bodies across, the several-forks subset check, and its holes; core/test/tla/sides becomes the record of rejected modes.
 - The coherence rule's item 3 shrinks to one walk output, the contested lowerings, read by the keep rule, Foreign and rule 6's check (spec/permissions.md §5.1, notes/disputes.md); the writer's check filling rule 6's list is the one added site.
-- Part 4: `Split`, path keys and commitments, the one-path rule, commit-wide `keys`/`purge`.
 
 ## What users observe
 - Bob and Carol each see their own side's version of every thing the fight reaches: the other side's later writes vanish once they name a contested lowering or a step of that side; writes made before their writer heard of the fight, and pre-fork content, stay on both.
 - The thief reads what Carol's side holds and writes (a wrong default sealing keys to the attacker, as the ground rules allow), never Bob's side's later writes or Bob's grants made after the fight.
 - Switching sides fetches the new side's writes and drops one's own writes made on the old side's version (they come back on switching back).
 - A store serves one side for things the fight reaches; the other side's nodes sync those among themselves or through their own stores. Things outside the reach are unaffected.
-- A sync holder of T sees, of a commit, only T's entry and how many things it wrote, roughly.
 
 ## Violations of the strict model it would leave (each a low issue if accepted)
 - A write naming no fight lowering and no side's step counts on every side holding its writer valid: one made before its writer heard of the fight (race), or by a writer omitting rule 6's list (the question for Tess under rule 6). A grant whose holder has no candidate keyset is bound by rule 6 alone.
