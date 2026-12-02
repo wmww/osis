@@ -7,8 +7,14 @@ These build on the concepts in [abstract-model](abstract-model.md). They are use
 - **Sync unit** (of a thing): its closure, except only references to things it has at least read on are considered.
 - **Peer:** another node a node syncs with directly.
 - **Relay:** forwards a connection's encrypted data. Stores nothing, and is not a node.
-- **Signer:** the actor which holds the keys that sign a commit.
 - **Actor chain:** starts with the commit's signer and ends with the thing being acted on. Each actor holds at least `write` on the next.
+- **Part:** TODO
+- **The public:** TODO
+- **Creation record:** TODO
+- **Mint admin:** TODO
+- **Dependent thing:** TODO
+- **Independent thing:** TODO
+- **Stub:** data held in a sync unit about a thing, without including the thing's data/closure.
 - (this list is incomplete)
 
 ## Sync

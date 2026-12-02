@@ -13,21 +13,21 @@ These are what application developers are expected to understand, and may appear
   - **Signal:** an aspect representing an action/event.
 - **AK:** aspect key. A short string containing an aspect's name, namespace (if any), version, and a few other properties.
 - **Reference/Ref:** A tid stored in an aspect, and tracked by osis.
-  - **Strong ref:** syncs the target thing along with the referrer (where possible), and prevents the target being garbage collected as long as referrer is retained.
-  - **Weak ref:** no effect on storage or garbage collection.
   - **Referrer:** the thing containing the reference.
   - **Reference Target:** the thing being referred to.
+  - **Strong ref:** syncs the target thing along with the referrer (where possible), and prevents the target being garbage collected as long as referrer is retained.
+  - **Weak ref:** points without pulling the target into the referrer's closure or preventing it from being guarbage collected.
 - **Closure** (of a thing): itself, and all the things reachable by strong references from it.
 - **Commit:** a signed, semi-atomic action. contains an arbitrary number of parts touching an arbitrary number of things.
-- **Role:** the level of permissions held on a thing. Each role is a superset of the permissions of the previous role.
-- **Grant:** the act of giving a role.
+- **Role:** a level of permissions held on a thing. Each role is a superset of the permissions of the previous role.
+- **Grant:** a specific role held on a thing by something.
 - **Holder:** what holds a role on a thing.
 - **Actor:** a thing which authorizes an action.
 - **Client:** anything using the osis client protocol to reach a node, on the same machine or another.
 - **Schema:** a file defining aspects and their types. Uses a DSL and the .osis file extension.
 
 ### Architecture
-The osis API allows applications to store, query and listen for changes to osis data. A node (generally an instance of [osis core](core/)) implements the API. Nodes sync with each other in a mesh network. Each node locally stores the data it syncs. The permission system offers fine-grained control for which nodes have access to what data. The node software can be embedded in an app, a system service or running on a server.
+The osis API allows applications to store, query and listen for changes to osis data. A node (generally an instance of [osis core](../core/)) implements the API. Nodes sync with each other in a mesh network. Each node locally stores the data it syncs. The permission system offers fine-grained control for which nodes have access to what data. The node software can be embedded in an app, a system service or running on a server.
 
 ### Things
 In osis a thing is the unit of sync, permissions and references. Each thing has a permanent and globally unique 120-bit tid (thing ID), commonly displayed as 20 base64 URL characters.
