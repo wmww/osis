@@ -1,5 +1,5 @@
 # Reference models of paths, evidence and the readable closure
-> Summary: The three reference models behind the permission and sync-unit design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), held-model `evidence` (evidence per unit, lazy delivery, the gap) and held-model `closure` (sync units, carrying, release, removing a strong); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
+> Summary: The reference models behind the permission and sync-unit design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), held-model `evidence` (evidence per unit, lazy delivery, the gap), held-model `closure` (sync units, carrying, release, removing a strong) and held-model `addresses` (thing addresses: coverage, reached stubs); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/test-properties.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
 
@@ -77,6 +77,13 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 40. Keysets carry whole lowerings; in the model they close no gap, since a rotating writer already syncs the thing.
 41. The reader's deposit on sight (D4) closes the gap where some node reading the unit holds the removal; it needs no mechanism of its own only in its promoted form, where a writer logs the deposit and readers judge only what is logged.
 42, 43. A write's key hop brings the grant writes on it; a key hop no held write puts pends, never judges invalid.
+
+## held-model `addresses`
+core/test/held-model/src/addresses.rs (core/test/held-model/README.md): the thing-address design (notes/thing-addresses.md) against an oracle holding every commit a node could receive. Findings, each a rule of `Rule::FIX` that `Rule::SPEC` lacked, each failing the split-units hand world when taken away:
+- **Coverage by role**: an open of H covers X by H's effective role on X through any holders. By the record chain alone a referrer's readers, reaching X through a holder off X's record chain, open nothing covering X and never find it.
+- **Reached stubs**: the thing a held strong reaches, and its record chain up to the first independent thing above it, are stubs whatever the role: a node's role on a thing is judged from role entries it would otherwise follow only once it held the thing.
+- **Stub units judged by the holder**: a stub-class thing unit is shared on the judgement of the side holding the thing; the asker can judge coverage only from what that unit brings.
+- A node finds a thing only through an open it shares with a holder that covers it, or a locator: the random histories write strongs only to tids the writer learned of and tell grantees their grants; a grantee through holders it holds no role entries of is told by nothing (as on main).
 
 ## held-model `closure`
 core/test/held-model/src/closure.rs, tests `tests/it/spec_closure.rs` (24 tests, about a second); first entry by stubs and signals is `closure::entry` (`spec_entry`, the sync differential's oracle: notes/stubs.md, notes/test-properties.md). `closure` walks by the own things' roles over the world's grants, with no stubs; it leaves out validity, disputes, rotation, the wire, sealing, purge and storage rows.
