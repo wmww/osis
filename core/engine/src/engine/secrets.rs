@@ -295,7 +295,10 @@ impl Core {
         // the public's boxes are open: every node reads them, holding nothing (spec/crypto.md §4
         // Boxes), as far as `may_take_role` below lets the public's role give them
         let open = ActorEpochs::default();
-        let openers: Vec<(Tid, &ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { &open } else { self.ix.secrets.get(t)? }))).collect();
+        // a dependent holder's boxes name its independent's keysets (spec/crypto.md §4 Dependent
+        // holder): opened by that thing's secrets, and by its own where it once had some
+        let mut openers: Vec<(Tid, &ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { &open } else { self.ix.secrets.get(t)? }))).collect();
+        openers.extend(holders.iter().filter(|t| !t.is_public()).filter_map(|t| Some((*t, self.reader_of(t))).filter(|(t, x)| x != t)).filter_map(|(t, x)| Some((t, self.ix.secrets.get(&x)?))));
         // a held link key opens by its seed's secrets, held nowhere else
         let links: Vec<(Tid, ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, self.link_key_epochs(t)?))).collect();
         for (m, e) in openers.iter().map(|(m, e)| (m, *e)).chain(links.iter().map(|(m, e)| (m, e))) {

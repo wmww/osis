@@ -127,6 +127,41 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     osis_keys::key_access(gs).contains(&(*target, *holder))
 }
 
+/// The thing whose keyset `k` of role `r` a box to holder `m` names (spec/crypto.md §4 Dependent
+/// holder): the first of `m` and the things up its record chain that holds `k` (valid or
+/// invalid); a keyset held of none of them is read as one of `m`'s independent (`Core::reader_of`),
+/// the thing `m` is sealed through now, and is never stale for being another thing's.
+pub(crate) fn keyset_thing(core: &Core, m: &Tid, r: Role, k: &Epoch) -> (Tid, bool) {
+    for step in core.record_chain(m) {
+        let Some(x) = step.thing() else { break };
+        if core.keyset(&x, r, k).is_some() || core.keyset_invalid(&x, r, k) {
+            return (x, true);
+        }
+    }
+    (core.reader_of(m), false)
+}
+
+/// Whether a box to holder `m` naming keyset `k` of role `r` names a keyset of a thing other
+/// than the one `m` is sealed through now (`Core::reader_of`: `m`, or its independent while
+/// dependent): stale (spec/crypto.md §4 Stale, Dependent holder). With the rotation commits of
+/// that thing's held keysets as causes (a box is stale here for as long as it counts it
+/// independent; a keyset rotation commit stands for good, `stands`).
+///
+/// Invariant: a box to `m` reaches exactly `m`'s readers only while it names a keyset of the
+/// thing whose holders read `m`: once `m` (or a thing between it and its old independent) has
+/// secrets of its own, its readers are that thing's holders, which may differ (DepHolder.tla
+/// `DH_nopromo`). Who writes the input: `m`'s independence is this node's judgement of held
+/// `keys.0` parts; the box any writer of the actor.
+fn names_other_thing(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<CommitId>> {
+    let (x, found) = keyset_thing(core, m, r, k);
+    let now = core.reader_of(m);
+    if !found || x == now {
+        return None;
+    }
+    let causes: BTreeSet<CommitId> = core.keysets_of(&now).filter_map(|(r, e, _)| keyset_commit(core, &now, r, &e)).collect();
+    Some(causes)
+}
+
 /// The held keysets of role `r` of actor `m` (spec/crypto.md §4): the valid ones from `keysets`
 /// (a foreign one among them: its list keeps what it lists stale, Foreign), and `k`, when it is
 /// none of those, if held invalid.
@@ -199,11 +234,13 @@ impl Foreign {
             let Some(at) = core.ix.sealed.get(&(y, r, j)) else { continue };
             for (h, js) in &at.keysets {
                 for i in js {
-                    if core.keyset_invalid(h, r, i) {
+                    // the keyset's own thing (a dependent holder's: its independent's)
+                    let h = keyset_thing(core, h, r, i).0;
+                    if core.keyset_invalid(&h, r, i) {
                         return true;
                     }
-                    if !self.clean.contains(&(*h, r, *i)) && core.keyset(h, r, i).is_some() && seen.insert((*h, r, *i)) {
-                        todo.push((*h, *i));
+                    if !self.clean.contains(&(h, r, *i)) && core.keyset(&h, r, i).is_some() && seen.insert((h, r, *i)) {
+                        todo.push((h, *i));
                     }
                 }
             }
@@ -295,7 +332,7 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     if recs.is_empty() {
         return Ok(out);
     }
-    let held: BTreeSet<Epoch> = tx.core.keysets_of(m).filter(|x| x.0 == r).map(|x| x.1).collect();
+    let held: BTreeSet<Epoch> = tx.core.keysets_of(&tx.core.reader_of(m)).filter(|x| x.0 == r).map(|x| x.1).collect();
     for (q, causes) in recs.into_iter().filter(|(q, _)| held.contains(q)) {
         let mut counts = false;
         for c in &causes {
@@ -359,8 +396,9 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| a.ak.as_str() == "keys.0" && core.ix.keyset_parts.get(&a.tid).is_some_and(|s| s.contains(c))))
 }
 
-/// Re-key (spec/crypto.md §4, Left out): whether `a` leaves its holder `m`, holding `r` or
-/// more on `a` for keys with key access, out of `r` at a current keyset of `m` (a held valid one
+/// Re-key (spec/crypto.md §4, Left out): whether `a` leaves a holder `m` sealed through `x`
+/// (`x` itself, or a dependent of it), holding `r` or more on `a` for keys with key access, out
+/// of `r` at a current keyset of `x` (a held valid one
 /// no other held valid keyset that is not foreign lists, and none this node's view of `m`
 /// holds superseded: a foreign keyset is listed nowhere, superseded by the history box of the
 /// rotation carrying it, so the re-key's rotator holds it superseded). A node
@@ -374,24 +412,28 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 /// standing (or never held) cause forces at most one rotation of `m` per rotator of `m`, after
 /// which that keyset is no longer current; a hostile writer's end with its removal from `a`.
 /// `m`'s keysets and `a`'s holders are read only where a record counts.
-pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
-    let out = left_out_at(tx, a, m, r)?;
-    if out.is_empty() {
+pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, x: &Tid, r: Role) -> Result<bool> {
+    // the holders of `a` sealed through `x`: `x`, and its dependents holding a role on `a`
+    // (spec/crypto.md §4 Dependent holder: their keysets are `x`'s)
+    let through: Vec<Tid> = tx.core.key_holders(a).into_iter().filter(|(h, role)| *role >= r && !h.is_public() && tx.core.reader_of(h) == *x && keyed(tx.core, a, h)).map(|(h, _)| h).collect();
+    if through.is_empty() {
         return Ok(false);
     }
-    let held = keysets_of(tx, m, r, None)?;
+    let held = keysets_of(tx, x, r, None)?;
     // a foreign keyset supersedes nothing (spec/crypto.md §4 Holders, Foreign)
     let mut foreign = Foreign::default();
-    let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !foreign.is(tx.core, m, r, k)).map(|(_, l)| l).collect();
-    // and none this node's view of `m` holds superseded: a foreign keyset is listed nowhere, its
+    let listing: Vec<BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !foreign.is(tx.core, x, r, k)).map(|(_, l)| l.clone()).collect();
+    // and none this node's view of `x` holds superseded: a foreign keyset is listed nowhere, its
     // supersession read from the history box of the rotation carrying it, at a node holding its
     // secret (spec/crypto.md §4 Supersedes; the re-key's rotator does)
-    let view = tx.core.epochs(m);
+    let view = tx.core.epochs(x);
     let current = |q: &Epoch| held.valid.contains_key(q) && !listing.iter().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q));
-    if !out.keys().any(current) {
-        return Ok(false);
+    for m in through {
+        if left_out_at(tx, a, &m, r)?.keys().any(current) {
+            return Ok(true);
+        }
     }
-    Ok(tx.core.key_holders(a).into_iter().any(|(h, role)| h == *m && role >= r && keyed(tx.core, a, m)))
+    Ok(false)
 }
 
 /// How a rotation, grant or re-seal of an actor boxes one holder (`sealed`).
@@ -435,23 +477,26 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
     if m.is_public() {
         return Ok(Sealed::Boxed(Recipient::public(role, 0)));
     }
-    let own = tx.core.own_epochs(m);
-    let deps = super::departures(tx, m)?;
+    // the thing `m` is sealed through: `m`, or its independent while dependent (spec/crypto.md
+    // §4 Dependent holder): its keysets, secrets and departures are read for `m`'s
+    let x = tx.core.reader_of(m);
+    let own = tx.core.own_epochs(&x);
+    let deps = super::departures(tx, &x)?;
     let (mut keysets, mut secrets, mut top) = (BTreeMap::new(), BTreeMap::new(), None);
     for r in ROLES.into_iter().filter(|r| *r <= role) {
-        let held = keysets_of(tx, m, r, None)?;
+        let held = keysets_of(tx, &x, r, None)?;
         // a foreign keyset anchors nothing and is sealed to nowhere (spec/crypto.md §4 Holder
         // actors, Foreign): its list keeps what it lists stale all the same
         let mut foreign = Foreign::default();
-        let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| foreign.is(tx.core, m, r, k)).copied().collect();
+        let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| foreign.is(tx.core, &x, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
         // a candidate carries a KEM key or its secret is held here (spec/crypto.md §4 Seal). An
         // anchor carries one (`kem::rotate_due`) and so does all that descends from it (sticky),
         // so this changes nothing while an anchor is held; with none, Seal passes over a newer
         // KEM-less keyset to an older fork's that carries one. A candidate below a KEM-less one is
         // stale: `m` is left out (blocked by a box), never sealed where a party removed since may be
-        let bare: BTreeSet<Epoch> = held.valid.keys().filter(|k| tx.core.keyset(m, r, k).is_none_or(|x| x.kem_in.is_none()) && own.as_ref().is_none_or(|e| !e.role(r).is_established(k) || e.role(r).secret(k).is_none())).copied().collect();
-        let skip: BTreeSet<Epoch> = tainted(tx, m, r)?.union(&foreign).chain(&bare).copied().collect();
+        let bare: BTreeSet<Epoch> = held.valid.keys().filter(|k| tx.core.keyset(&x, r, k).is_none_or(|x| x.kem_in.is_none()) && own.as_ref().is_none_or(|e| !e.role(r).is_established(k) || e.role(r).secret(k).is_none())).copied().collect();
+        let skip: BTreeSet<Epoch> = tainted(tx, &x, r)?.union(&foreign).chain(&bare).copied().collect();
         let Seal::At(ks) = osis_keys::seal_keyset(&held, &anchors, &skip) else { break };
         if !seal_blocked(tx, who, a, m, r, &ks, &deps)?.is_empty() {
             break;
@@ -459,7 +504,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         let (mut row, mut wrap) = (Vec::new(), None);
         for k in &ks {
             let secret = own.as_ref().filter(|e| e.role(r).is_established(k)).and_then(|e| e.role(r).secret(k)).cloned();
-            let written = crate::apply::keys::keyset_kem(tx, m, r, k)?;
+            let written = crate::apply::keys::keyset_kem(tx, &x, r, k)?;
             let Some(kem) = written.or_else(|| secret.as_ref().map(|s| s.kem().public().clone())) else { break };
             row.push((*k, kem));
             if wrap.is_none() {
@@ -482,13 +527,14 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
 /// keyset `a` leaves `m` out at (`left_out_at`) is blocked by a box.
 fn seal_blocked(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, r: Role, ks: &BTreeSet<Epoch>, deps: &[osis_keys::Departure]) -> Result<BTreeSet<Epoch>> {
     let out = left_out_at(tx, a, m, r)?;
-    let held = keysets_of(tx, m, r, None)?;
+    let x = tx.core.reader_of(m);
+    let held = keysets_of(tx, &x, r, None)?;
     let mut why = BTreeMap::new();
     for k in ks {
         // stale: Seal gives it only where the keyset listing it is foreign (no candidate)
         if out.contains_key(k) || osis_keys::stale(k, &held, &BTreeSet::new()) {
             why.insert(*k, super::Block::Box);
-        } else if let Some((b, _)) = super::blocking(tx, who, m, r, k, deps, super::Walk::Encrypt)? {
+        } else if let Some((b, _)) = super::blocking(tx, who, &x, r, k, deps, super::Walk::Encrypt)? {
             why.insert(*k, b);
         }
     }
@@ -518,7 +564,9 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
     if m.is_public() {
         return Ok(());
     }
-    let deps = super::departures(tx, m)?;
+    // `m`'s keysets are those of the thing it is sealed through (spec/crypto.md §4 Dependent holder)
+    let x = tx.core.reader_of(m);
+    let deps = super::departures(tx, &x)?;
     for r in ROLES.into_iter().filter(|r| *r <= role && Some(*r) > boxed) {
         let mut ks: BTreeMap<Epoch, BTreeSet<CommitId>> = BTreeMap::new();
         if let Some(epochs) = tx.core.epochs(a) {
@@ -528,27 +576,28 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
                 }
             }
         }
-        let held = keysets_of(tx, m, r, None)?;
+        let held = keysets_of(tx, &x, r, None)?;
         // current as `rekey_due` reads it: a foreign keyset a rotation carries is superseded
         // where this node holds that rotation's secret
-        let view = tx.core.epochs(m);
+        let view = tx.core.epochs(&x);
         let current: Vec<Epoch> = held.valid.keys().filter(|q| !held.valid.values().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q))).copied().collect();
         for k in current {
-            if let Some((_, causes)) = super::blocking(tx, who, m, r, &k, &deps, super::Walk::Encrypt)? {
+            if let Some((_, causes)) = super::blocking(tx, who, &x, r, &k, &deps, super::Walk::Encrypt)? {
                 ks.entry(k).or_default().extend(causes);
             }
         }
         if ks.is_empty() {
             continue;
         }
-        let frontier: BTreeMap<Epoch, BTreeSet<CommitId>> = ks.iter().filter(|(q, _)| !ks.keys().any(|x| x != *q && held.descends(x, q))).map(|(q, c)| (*q, c.clone())).collect();
+        let frontier: BTreeMap<Epoch, BTreeSet<CommitId>> = ks.iter().filter(|(q, _)| !ks.keys().any(|y| y != *q && held.descends(y, q))).map(|(q, c)| (*q, c.clone())).collect();
         out.entry(r).or_default().insert(*m, frontier);
     }
     Ok(())
 }
 
 /// The holders `a`'s epoch `e` of role `r` boxes, each with the keysets its box names (one,
-/// or several jointly), by the boxes of `a`'s `secrets.0` state.
+/// or several jointly), by the boxes of `a`'s `secrets.0` state. A keyset's own thing is
+/// `keyset_thing`'s (a dependent holder's: its independent's).
 pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<(Tid, Vec<Epoch>)>> {
     let s = secrets_in(tx, a)?;
     Ok(s.boxes
@@ -574,19 +623,25 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     let (mut hit, mut causes) = (false, BTreeSet::new());
     let mut outs: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
     for (m, k) in named {
-        let held = keysets_of(tx, &m, r, Some(&k))?;
-        let tainted = tainted(tx, &m, r)?;
+        // the keyset's own thing: a dependent holder's boxes name its independent's keysets
+        let x = keyset_thing(tx.core, &m, r, &k).0;
+        let held = keysets_of(tx, &x, r, Some(&k))?;
+        let tainted = tainted(tx, &x, r)?;
         if osis_keys::stale(&k, &held, &tainted) {
             hit = true;
             for (j, _) in held.valid.iter().filter(|(_, l)| l.contains(&k)) {
-                causes.extend(keyset_commit(tx.core, &m, r, j));
+                causes.extend(keyset_commit(tx.core, &x, r, j));
             }
             if held.invalid.contains(&k) {
-                causes.extend(invalid_writers(tx.core, &m, r, &k));
+                causes.extend(invalid_writers(tx.core, &x, r, &k));
             }
             if tainted.contains(&k) {
-                causes.extend(keyless_causes(tx.core, &m));
+                causes.extend(keyless_causes(tx.core, &x));
             }
+        }
+        if let Some(c) = names_other_thing(tx.core, &m, r, &k) {
+            hit = true;
+            causes.extend(c);
         }
         if let std::collections::btree_map::Entry::Vacant(v) = outs.entry(m) {
             v.insert(left_out_at(tx, a, &m, r)?);
@@ -632,8 +687,9 @@ pub(crate) fn carried(core: &Core, w: &osis_keys::SecretsWrite, keys: Option<&os
     let mut out: Vec<osis_base::CommitId> = boxed
         .chain(out)
         .flat_map(|(m, r, e)| {
-            let carries = core.keyset(&m.0, r, &e).into_iter().flat_map(|x| x.lowerings.iter().copied());
-            core.ix.epoch_intro.get(&(m.0, r, e)).map(|x| x.1).into_iter().chain(carries).collect::<Vec<_>>()
+            let x = keyset_thing(core, &m.0, r, &e).0;
+            let carries = core.keyset(&x, r, &e).into_iter().flat_map(|k| k.lowerings.iter().copied());
+            core.ix.epoch_intro.get(&(x, r, e)).map(|k| k.1).into_iter().chain(carries).collect::<Vec<_>>()
         })
         .chain(causes)
         .collect();

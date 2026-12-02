@@ -533,8 +533,15 @@ impl Engine {
     /// projected to `keys.0`, each a certificate copy with its evidence (the steps placing the
     /// keys it lists among them: a reader judges it) and the lowerings its keysets carry
     /// (spec/permissions.md §4), added to `out`.
+    /// A dependent thing's is its record chain and its independent's (spec/permissions.md §4):
+    /// what a sealer to it seals at.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
         out.records.insert(*t);
+        let x = self.core.reader_of(t);
+        if x != *t {
+            self.public_key_record_into(ev, &x, out);
+            return;
+        }
         let mut seeds = BTreeSet::new();
         for c in self.current_keys(t).unwrap_or_default() {
             out.add(c, self.cut_parts(&c, t, Cut::Keys));
@@ -713,7 +720,6 @@ mod tests {
         let t = lp.peers[0].engine.new_thing(&mut m, a);
         lp.peers[0].commit(m).unwrap();
         lp.sealable(0, t);
-        lp.peers[0].engine.make_independent(&t).unwrap();
         (lp, a, t, k, rot)
     }
 

@@ -34,7 +34,7 @@ A grant on C to B, with B a dependent of I, seals B's boxes to I's keysets (spec
 The public's grant on I opens I's secrets to everyone, and with them every box to I: its effective role reaches through holders like any holder's (spec/permissions.md §1). So a thing minted with a public thing stays public to strangers after promotion (I still holds it by the record grant), and a locator naming any thing that covers its target keeps working.
 
 ### Promotion
-Keys only. The address does not move; coverage gains the thing's own opens. A kept unit of the promoted thing moves to the thing's own path (its head was its old independent's), stamps taken staying valid: the one sync consequence, met only by keepers of that thing.
+The address does not move; coverage gains the thing's own opens. A kept unit of the promoted thing moves to the thing's own path (its head was its old independent's), stamps taken staying valid: the one sync consequence, met only by keepers of that thing. Keys: every box to the promoted thing naming its old independent's keyset is stale, so each thing it holds a role on is rotated by that thing's rotators before its new holders read it: O(things held) per promotion of a holder (issues/holder-promotion-fanout.md, open).
 
 ## What it fixes
 - Every case of issues/dependent-carriage.md: split units, the local part, locators, a sync-only referrer (kept unread as its own kept unit), a dependent holder.
@@ -43,6 +43,7 @@ Keys only. The address does not move; coverage gains the thing's own opens. A ke
 - Cost: Dependent entry over-fetching, attach and per-enclosing-unit entries between readers (issues/attach-pulls-unit-anew.md and issues/enclosing-unit-commit-cost.md shrink to keepers' kept units).
 
 ## What is left
+- **Promoting a holder re-seals what it holds** (issues/holder-promotion-fanout.md): found building piece 1; pieces 2 on wait on Tess.
 - **Promotion needs an admin**: a may-grant writer is refused a grant on a dependent thing; a due promotion waits on an admin (issues/behaviour-depends-on-own-keys.md, issues/own-secrets-waits.md).
 - **Grants without history through the mint admin** (issues/history-less-grant.md).
 - **`Osis::keys`** answers differently; delete keys up the record chain; chain depth; the record naming the mint admin for good.
@@ -74,7 +75,7 @@ Non-storage costs at millions, in order: removal fan-out (fixed by derivation); 
 
 ## Build plan (phase 2)
 Pieces in order; each lands green on the branch before the next.
-1. **Crypto: dependent holders** (core/keys, core/perm, core/engine rotation). Box form naming the independent's keyset for a dependent holder; claims and Seal through the holder's independent; the two staleness clauses; KEM keys published where a dependent holds a role; delete "promote a holder first" (engine `flows::grants`, the admin pass promoting holders). Tests: rewrite the promotion-before-grant tests to grant to a dependent; add a test per staleness clause that fails with it undone (DepHolder's two traces).
+1. **Crypto: dependent holders** (core/keys, core/perm, core/engine rotation). Built, but for issues/holder-promotion-fanout.md (its five tests failing). Box form naming the independent's keyset for a dependent holder; claims and Seal through the holder's independent; the two staleness clauses; KEM keys published where a dependent holds a role; delete "promote a holder first" (engine `flows::grants`, the admin pass promoting holders). Tests: rewrite the promotion-before-grant tests to grant to a dependent; add a test per staleness clause that fails with it undone (DepHolder's two traces).
 2. **Wire** (core/proto): unit ID (32 bytes) in place of the unit tid in every message; Step keeps the independent's tid; Hit/Shared per (independent, level); read proof; Open membership messages (units, wanted, digest per open); locator's covering thing.
 3. **Walk** (core/engine sync/units.rs, held-model closure): node closure by the node's role (read: thing unit, walk on; sync: kept unit, stop); derivation-chain and chain-holder stubs as stub-class thing units; delete sync units as carriers, stubs carried, Carriers, bridges, Dependent entry, the local part's log, NotCarried's sync-unit form. held-model: replace `closure/entry.rs` and `spec_closure` with the new walk; differential-classes re-derived.
 4. **Units and judgement** (core/sync read/, store/, engine per_unit/): thing units (scope one thing; no stamps, deposits or Deletes); kept units (today's unit rules, scope the kept thing's readable closure, held at a reader only while a record holds it with a keeper); retag only in kept units; per-unit copies only in kept units; kept unit of a dependent (head = its independent's; path moves at promotion).
