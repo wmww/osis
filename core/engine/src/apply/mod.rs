@@ -1994,7 +1994,7 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`: the walk applies none of its grant writes and it holds no dispute's R)
+    /// (`Meta::gives`, `Core::judge_gives`: none of its grant writes kept)
     /// goes as never received, fetched again where present once needed, so what one peer brings
     /// of it is bounded by that peer's budget alone, at a reader as at a store
     /// (spec/permissions.md §5.1 What a node keeps). Whether it went.

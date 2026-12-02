@@ -167,7 +167,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         let told = core.sides.told(op, holder);
         if trust || !told {
             core.sides.set(op, holder, trust.then_some(Side { trust, chosen: false }));
-            core.judge_applies(&op.0);
+            core.judge_gives(&op.0);
         }
         trusts |= trust;
         if !told {
@@ -286,7 +286,7 @@ impl crate::engine::Engine {
         };
         self.run(|tx| {
             tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
-            tx.core.judge_applies(&commit);
+            tx.core.judge_gives(&commit);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
             for t in tx.core.ix.held.reach(&std::iter::once(target).collect()) {

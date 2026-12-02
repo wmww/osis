@@ -228,11 +228,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
 /// one entry per holder.
 fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crdt::Dot, osis_base::Value)> {
     let c = tx.core.timelines().get(target)?.in_force(holder, target)?;
-    let view = &tx.core.ix.commits.get(&c)?.view;
     let g = Grants::of_holder(holder);
-    let ai = view.aspect(target, g.ak())?;
-    let own = crate::engine::Owned::of_view(view, &c, ai)?;
-    tx.core.ix.holder_keys.iter().find(|((t, x, d), m)| t == target && *x == g && *m == holder && own.owns(d.origin())).map(|((_, _, d), m)| (d.clone(), Grants::key(m)))
+    tx.core.ix.holder_keys.iter().find(|((t, x, _), (m, by))| t == target && *x == g && m == holder && *by == c).map(|((_, _, d), (m, _))| (d.clone(), Grants::key(m)))
 }
 
 /// Resets `holder`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2):

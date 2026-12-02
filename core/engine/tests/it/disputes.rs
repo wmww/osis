@@ -245,6 +245,65 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
+// spec/permissions.md §5.1 What a node keeps (closed under what kept grant writes are read
+// through), §2 (a removal waits for its entry's creation): at peer 3, on a's side, b's grant g
+// to k gives nothing, but k's self-removal resets the entry g created, so it applies only while g
+// is held. g gives with it and is not let go: letting it go would leave k removed live and back
+// at a reopen. Fails where `gives` judges g alone.
+#[test]
+fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
+    let mut f = fight(5);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let k = f.lp.peers[4].engine.tid();
+    let before = ids(&f.lp, 1);
+    f.lp.peers[1].engine.grant(&f.t, &k, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&f.lp, 1, &before);
+    send_carried(&mut f.lp, 1, 4, &w);
+    send_carried(&mut f.lp, 1, 4, &g);
+    let before = ids(&f.lp, 4);
+    f.lp.peers[4].engine.lower(&f.t, &Lowering { holder: k, new: None, retain: None }).unwrap();
+    let sr = new_ids(&f.lp, 4, &before);
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 1, 3, &g);
+    send_carried(&mut f.lp, 4, 3, &sr);
+    let e = &mut f.lp.peers[3].engine;
+    assert!(!e.roster(&f.t).contains_key(&k), "k's self-removal applies");
+    assert!(g.iter().all(|c| e.gives(c)), "g gives by the removal read through it");
+    for c in &g {
+        e.release_entry(c).unwrap();
+    }
+    e.reload().unwrap();
+    assert!(!f.lp.peers[3].engine.roster(&f.t).contains_key(&k), "k stays removed across a reopen");
+}
+
+// The same, neither giving: at peer 3 b's grant g to k and b's removal of k after it (resetting
+// g's entry) are both of the other side. Letting g go leaves the removal read as at a node that
+// never held g: waiting for g's entry, as a reopen reads it. Fails where the commits reading
+// through what goes are not read again.
+#[test]
+fn letting_go_a_creation_rereads_what_waits_for_it_spec_permissions_5_1() {
+    let mut f = fight(5);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let k = f.lp.peers[4].engine.tid();
+    let before = ids(&f.lp, 1);
+    f.lp.peers[1].engine.grant(&f.t, &k, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&f.lp, 1, &before);
+    let before = ids(&f.lp, 1);
+    f.lp.peers[1].engine.lower(&f.t, &Lowering { holder: k, new: None, retain: None }).unwrap();
+    let removal = new_ids(&f.lp, 1, &before);
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 1, 3, &g);
+    send_carried(&mut f.lp, 1, 3, &removal);
+    let e = &mut f.lp.peers[3].engine;
+    assert!(g.iter().chain(&removal).all(|c| !e.gives(c)), "both of the other side");
+    for c in &g {
+        assert!(e.release_entry(c).unwrap(), "g let go");
+    }
+    e.check_index();
+}
+
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation
 // (spec/permissions.md §2) counts from when it applies. `a` plants a forward-stamped removal of
 // `b` waiting at peer 2 on an entry only `a` holds; `b`'s removal of `a` (stamped earlier)

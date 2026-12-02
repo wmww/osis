@@ -669,8 +669,14 @@ indexes! {
     /// Per thing with a `sync.0` state, the steps it places (`sync_ids::steps`, `Tx::derive`):
     /// what delete keys are listed from and checked against (spec/crypto.md §7).
     pub steps: JMap<Tid, Arc<crate::sync_ids::steps::Recorded>>,
-    /// Keyed grant entries seen: (target, grant aspect, entry dot) -> holder.
-    pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), osis_base::Holder>,
+    /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
+    /// commit creating it).
+    pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), (osis_base::Holder, CommitId)>,
+    /// Per held role commit, the held role commits creating the entries its resets name
+    /// (`holder_keys`): what its grant writes are read through (`validity::note_reads`).
+    pub reads_from: JSetMap<CommitId, CommitId>,
+    /// `reads_from` the other way: per held role commit, those reading through its entries.
+    pub read_by: JSetMap<CommitId, CommitId>,
     /// Role commits whose removed keys are not known yet.
     pub unresolved: JSet<CommitId>,
     /// Roles `secrets.0` and `keys.0` deltas need (by commit and part index).
@@ -1373,17 +1379,31 @@ impl Core {
     }
 
     /// Sets whether held commit `id` gives by its grant writes (`Meta::gives`): the walk applies
-    /// one, or one is the contested write of a dispute told here (`sides`), kept on either side so
-    /// the node can list the dispute and offer the choice (spec/permissions.md §5.1 Sides). Every
-    /// other grant write of the other side gives nothing here.
+    /// one, one is the contested write of a dispute told here (`sides`), kept on either side so
+    /// the node can list the dispute and offer the choice (spec/permissions.md §5.1 Sides), or a
+    /// held role commit that gives reads its grant writes through an entry `id` created
+    /// (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
     ///
-    /// Invariant: another's role commit giving nothing is held only while a store entry of it
-    /// is, charged to its bringer (sync's `release`), so what anyone brings that no side here
-    /// applies is bounded by its budget. Its inputs: the walk over held signed commits, and the
-    /// sides, local and carried by nothing on the wire.
-    pub(crate) fn judge_applies(&mut self, id: &CommitId) {
-        let applies = self.sides.names(id) || self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| self.timelines.is_applied(&osis_perm::WriteId(*id, i as u32))));
-        self.ix.commits.update(id, |m| m.set_applies(applies));
+    /// Invariant: what a node keeps is closed under what its kept grant writes are read through,
+    /// so letting go of a commit giving nothing moves no grant write held (spec/permissions.md
+    /// §5.1 What a node keeps). Another's role commit giving nothing is held only while a store
+    /// entry of it is, charged to its bringer (sync's `release`), so what anyone brings that no
+    /// side here applies is bounded by its budget. Its inputs: the walk over held signed commits,
+    /// the entries held role commits create and reset, and the sides, local and carried by nothing
+    /// on the wire.
+    pub(crate) fn judge_gives(&mut self, id: &CommitId) {
+        let Some(was) = self.ix.commits.get(id).map(|m| m.gives()) else { return };
+        let read = self.ix.read_by.get(id).is_some_and(|by| by.iter().any(|y| self.ix.commits.get(y).is_some_and(|m| m.gives())));
+        let gives = read || self.sides.names(id) || self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| self.timelines.is_applied(&osis_perm::WriteId(*id, i as u32))));
+        self.ix.commits.update(id, |m| m.set_grants_give(gives));
+        // what it reads through gives while it does (acyclic: a reset names an entry of a commit
+        // whose ID its writer knew)
+        if self.ix.commits.get(id).is_some_and(|m| m.gives()) != was {
+            let from: Vec<CommitId> = self.ix.reads_from.get(id).into_iter().flatten().copied().collect();
+            for x in from {
+                self.judge_gives(&x);
+            }
+        }
     }
 
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
@@ -1396,7 +1416,7 @@ impl Core {
         crate::flows::addenda::note_changed(self, &c);
         let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
         for id in &commits {
-            self.judge_applies(id);
+            self.judge_gives(id);
         }
         self.stale_commits.extend(commits);
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
@@ -2413,7 +2433,7 @@ impl Core {
     pub(crate) fn put_meta(&mut self, id: CommitId, mut m: Meta) {
         // whether a grant write of it applies is the walk's (`timelines_changed`)
         if let Some(o) = self.ix.commits.get(&id) {
-            m.set_applies(o.applies());
+            m.set_grants_give(o.grants_give());
         }
         self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
