@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: engine, sync
 
-Any thing takes external signals; no thing is an inbox. Names to change: `osis_engine::flows::inbox` (fires: `fire`, `carries`, `FIRES`, `drop_fires_on`), osis-sync `inbox/` (deposits, held fires, links, stranded), notes/sync-inbox.md (to notes/sync-deposits.md, its links with it), and "inbox" in comments and test names (engine `strangers.rs`, `carriers.rs`, `rotation/tests_stranded.rs`, osis-sync `inbox.rs`, `driver/`).
+Any thing takes external signals; no thing is an inbox. Names to change: `osis_engine::flows::inbox` (fires: `fire`, `carries`, `FIRES`, `drop_fires_on`), osis-sync `inbox/` (deposits, held fires, links, stranded), notes/sync-inbox.md (renamed for deposits, its links with it), and "inbox" in comments and test names (engine `strangers.rs`, `carriers.rs`, `rotation/tests_stranded.rs`, osis-sync `inbox.rs`, `driver/`).

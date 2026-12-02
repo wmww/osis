@@ -2659,7 +2659,7 @@ fn a_fork_by_two_siblings_ends_quiet_spec_crypto_4() {
     assert_eq!(cur(&lp, 0), cur(&lp, 1));
 }
 
-// spec/sync-set.md §2 (a thing's grants count where the node syncs it: a link it follows), §4: a
+// spec/sync-set.md §2 (Own things: a link it redeems counts as synced), §4: a
 // node handed D's grant to it, and D's commits, before it follows D's locator takes D's read
 // secrets once it follows, as a node that followed first does (the engine's index check, at its
 // end, compares it with its store opened afresh).
