@@ -1,5 +1,5 @@
 # A dependent thing can be held with no unit in common
-> Summary: Holders of a dependent thing D share a unit carrying D only when D's independent reaches D by its own strongs; otherwise D is carried by the units that happen to reach it, linked only by nodes reading two of them, and writes on D stop crossing. The cases (split units, the local part, locators, sync-only referrers) are one case; none of options (a)-(d) yet meets every constraint.
+> Summary: Holders of a dependent thing D share a unit carrying D only when D's independent reaches D by its own strongs; otherwise D is carried by the units that happen to reach it, linked only by nodes reading two of them, and writes on D stop crossing. The cases (split units, the local part, locators, sync-only referrers, a dependent holder) are one cause, D having no address; none of options (a)-(d) yet meets every constraint.
 > Priority: normal
 > Tags: tess-call, sync, spec, engine
 
@@ -32,9 +32,11 @@ Who can act: no node can see it; a node sees only its own units, not who else re
 
 **4. A sync-only referrer.** G holds sync on I, and G strongly references D. The strong is not followed (issues/sync-only-reference.md); for D' a reader of G gets D''s unit kept unread. Holding D here needs I's whole unit kept unread, or (c). Under 1(a) such a strong is refused.
 
+**5. A dependent holder.** A granter needs admin (or may-grant) on the target only, so the holder can be anyone's dependent thing. spec/permissions.md §3 makes a thing independent before it is granted a role ("A thing that is to be granted a role on anything becomes independent first"; notes/engine-roles.md: the grant makes "the rotations it may" on the holder first), since sealing to a holder seals at its keyset and a dependent thing has none; nothing says what happens when the granter may not promote the holder. And a dependent holder B on a chain A -> B -> C would have no unit of its own, so a node reading through B could not keep B's role data current from B's unit (spec/sync-set.md §2 Sync set, holders it reads through): the role-data side of D having no address. Promotion by a non-admin: issues/behaviour-depends-on-own-keys.md, Promotion needs an admin.
+
 Related, not a split: Dependent entry brings I's whole unit for one strong, where D' brings nothing more.
 
 Not cases (alike for D and D', or fixable locally): a grant on D (promotes it first), a unit kept unread, destroying I or D, an adminless D.
 
 ## What decides
-Case 1. It arises from ordinary writes by non-admins and from releases, no node can see it, and often no one may promote. That rules out (b) as a general answer and leaves (a), (c) at near-zero cost (method unknown), or (d). Cases 2 to 4 follow from whichever is chosen. Root: D has no address of its own (notes/sync-unit-scope.md, One root).
+Case 1. It arises from ordinary writes by non-admins and from releases, no node can see it, and often no one may promote. That rules out (b) as a general answer and leaves (a), (c) at near-zero cost (method unknown), or (d). Cases 2 to 5 follow from whichever is chosen. Root: D has no address of its own (notes/sync-unit-scope.md, One root).

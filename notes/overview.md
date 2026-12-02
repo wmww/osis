@@ -24,7 +24,7 @@ Crate graph and its rules: notes/architecture.md.
 - Models: `cargo run --bin roles-model`; `core/test/tla/run.sh <module>` (Java).
 
 ## Finding a note
-Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Index notes group families: notes/sync.md (sync-*), notes/engine.md (engine-*), notes/engine-retention.md. What to work on next: notes/priorities.md. The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
+Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Index notes group families: notes/sync.md (sync-*), notes/engine.md (engine-*), notes/engine-retention.md. What to work on next: notes/priorities.md. Which promises hold: notes/promises.md. The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
 ## Direction
 The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it (a realm), notes become osis documents, and Tess joins in the app.

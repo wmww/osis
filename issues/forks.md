@@ -57,7 +57,7 @@ So, in the example: Bob's first rotation of Y after the fight carries P's remova
 - **Today's steps**: both sides' steps count, so the head is picked by depth and step ID (incidental dependence); rule 4 fixes it.
 
 ## Before building
-Model first: ForkRot and ForkDepth with rule 2 in place of box records and no carrying of foreign epochs (bounded rotations, no cross-side leak, pre-fork history to later holders on both sides); the walk's stratified grant drop in roles-model `paths`; a small model of the source rule (no cross-side delete, quiesce). The keep rule must keep every contested lowering a held keyset carries, or rule 2 cannot be read at the other side: issues/keyset-carries-dropped-lowering.md is the same gap outside fights.
+Model first: ForkRot and ForkDepth with rule 2 in place of box records and no carrying of foreign epochs (bounded rotations, no cross-side leak, pre-fork history to later holders on both sides); the walk's stratified grant drop in roles-model `paths`; a small model of the source rule (no cross-side delete, quiesce). The keep rule must keep every contested lowering a held keyset carries, or rule 2 cannot be read at the other side: issues/role-commit-let-go-needed.md is the same gap outside fights.
 
 ## Trial build
 Branch `cleat-forks-try` (not for main): `core/test/tla/rotation/ForkCarry.tla`, results in that README. Tried the trim: rules 1-5, no rule 6, F6 read as "a write counts wherever its writer is valid unless it names the other side's keys or steps", storage by the source-head rule. Stopped after the model; nothing built in perm/engine.
