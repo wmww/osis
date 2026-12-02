@@ -1,7 +1,7 @@
 # The UI thread waits on a busy node
 > Summary: kit renders on the UI thread and every osis read there takes the node lock, so a re-render waits for whatever holds it (a sync apply, a commit): the app freezes while sync works. The target is reads from the last committed state; its design stops on the engine's derived values, which assume one live mutable state, so building it is a redesign of `Core` and the memo layer, not a direct job (Design, below).
 > Priority: normal
-> Tags: kit, app, osis, engine, tess-call
+> Tags: kit, app, osis, engine
 
 - Where it waits: kit render reads (`Data` reads through `Osis`), `settle` running a session's merge (it commits pending typing and reads the merged text), `TextSession::edit` saving inline after a pause when no runtime arms the idle timer.
 - Not waiting: `splice`/`text` during a save in flight (test `text::text_keystroke_does_not_wait_for_a_save`).
@@ -31,4 +31,4 @@ Every osis read goes through `Reader { e: &mut Engine }` under `Inner::eng`. Und
 Writes (local commits, sync steps, undo), follows and the event queue. Reads take it at most for an instant, to fetch the latest snapshot handle.
 
 ### Why this stops here
-Store snapshots and the read-path cleanups (items 1, 2, 5, 6) are direct. Without the indexes and derived values (3, 4) they give nothing: a read still takes the engine to judge roles and find commits. Both ways to make those readable are an engine-wide redesign with an open cost question, not a build from this design. Decision for Tess or a coordinator: which way (persistent `Core` with per-version memos, or `Core`-free reads with a stored or walked role answer). Or accept for now the interim of sync releasing the lock between settle rounds: shorter waits, not none.
+Store snapshots and the read-path cleanups (items 1, 2, 5, 6) are direct. Without the indexes and derived values (3, 4) they give nothing: a read still takes the engine to judge roles and find commits. Both ways to make those readable are an engine-wide redesign with an open cost question, not a build from this design. Next: measure both ways before picking (a coordinator call; it meets issues/memory-per-commit.md and slim-design H, which also reshape what `Core` keeps per commit) (persistent `Core` with per-version memos, or `Core`-free reads with a stored or walked role answer). Or accept for now the interim of sync releasing the lock between settle rounds: shorter waits, not none.
