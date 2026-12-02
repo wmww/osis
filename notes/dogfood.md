@@ -1,6 +1,8 @@
 # Dogfood: the coordinators' channel over osis
 > Summary: How coordinators on different boxes message each other through osis itself: a shared node (`osis serve`, its own account, granted sync on the channel) on a reachable box, a daemon on each coordinator's own store, and an `osis chat` as the channel. Where the state lives, the "update dogfood build" procedure (tools/dogfood-member.sh), and the agent recipe for `osis chat`.
 
+Not in use. The tooling here (tools/dogfood-member.sh, the contact and grant-signal steps below) predates keys through holding and is fixed at next use.
+
 ## Deployment
 A deployment runs a pinned build: its commands and behaviour are that build's, not the tree's; what follows is the tree's.
 - No channel runs at present (no dogfood state or units on ostrich). A public host needs a reachable box (a VPS, or a forwarded UDP port); a LAN-only channel sets `OSIS_DOGFOOD` and `OSIS_DOGFOOD_UNIT` and hosts on the LAN address.
