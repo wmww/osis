@@ -397,3 +397,26 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
     assert!(w.engine(1).roster(&u).contains_key(&b), "node 1 opens U's roster");
     assert!(!w.engine(1).roster(&x).contains_key(&z), "node 1 opens nothing of X's roster");
 }
+
+// spec/crypto.md §5 (Who wraps under what: a certificate copy carrying any part a store reads
+// goes under a sync epoch's roles secret), spec/permissions.md §4: U weaks X, which grants U
+// read, and U grants X read, so X's key commit is in
+// U's stub of X (with its box pieces) and in X's public key record, which a store of U reads.
+// Node 1, holding sync on U alone, holds X's keys. Fails where a copy goes under a read epoch
+// when the stub adds parts to what the store reads.
+#[test]
+fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5() {
+    let mut w = crate::harness::contacts();
+    let u = make(&mut w, "u");
+    let x = make(&mut w, "x");
+    set_role(&mut w, x, u, Some(Role::Read));
+    set_role(&mut w, u, x, Some(Role::Read));
+    refer(&mut w, u, Value::Weak(x));
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, u, b, Role::Sync);
+    w.run();
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    let keys = w.engine(0).current_keys(&x).unwrap();
+    assert!(!keys.is_empty());
+    assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
+}

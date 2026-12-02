@@ -69,9 +69,10 @@ impl Walk {
         self.records.extend(c.records.iter().copied());
     }
 
-    /// Whether a copy of `c` carrying `parts` (none: header-only) is read by the walk.
-    pub fn holds(&self, c: &CommitId, parts: &[usize]) -> bool {
-        self.commits.get(c).is_some_and(|p| parts.iter().all(|ai| p.contains(ai)))
+    /// Whether the walk reads a copy of `c` carrying `parts` (none: header-only): a part of it,
+    /// or its header. A copy is one cut per commit and thing, so one a stub widens is still read.
+    pub fn reads(&self, c: &CommitId, parts: &[usize]) -> bool {
+        self.commits.get(c).is_some_and(|p| parts.is_empty() || parts.iter().any(|ai| p.contains(ai)))
     }
 }
 

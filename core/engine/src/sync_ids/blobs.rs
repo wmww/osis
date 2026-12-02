@@ -791,7 +791,7 @@ impl Engine {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();
         let walked = match cert {
-            Cert::Copy(id) => walk.holds(id, parts),
+            Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
             Cert::SyncCut => true,
         };
