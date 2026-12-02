@@ -74,7 +74,7 @@ Encoding: spec/wire.md §4. Fields:
   - Session form on any other kind (§2: role, compaction snapshot) is bad input.
 
 ## 4. Verification and application
-- A commit's signature MUST verify, under its author's key; receivers dedup by commit ID.
+- A commit's signature MUST verify, under its signing key (the signer field's key, else its author's record's key); receivers dedup by commit ID.
 - Each **delta** is judged on its own, along the path its commit states for that delta's thing (spec/permissions.md §1 Path, §5); an invalid delta is un-merged alone (spec/crdt.md §4.6), the commit's other deltas stand.
 - A commit is **pending**, not applied and counted as not received, while any of these holds:
   - it is parked (spec/versioning.md §2);

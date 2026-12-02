@@ -114,6 +114,9 @@ PLANTS = [
     # (split, so this file names none)
     ("notes/testing.md", None, "\nThe Key-" "Actor came the Way " "In\nand left.\n"),
     ("core/base/src/format.rs", None, "\nstruct Edge" "Write;\n"),
+    # a dead word in a file its DEAD_WORDS_OK entry does not name; one it names (a near miss)
+    ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
+    ("notes/dogfood.md", None, "\nBy a grant sig" "nal.\n"),
     # role words: a CamelCase compound; crdt keeps its cycle-break sense; a line Tess has not reworded
     # is exempt for the role words alone
     ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
@@ -184,6 +187,7 @@ EXPECT = [  # regexes the output must hold
     r'notes/testing\.md:\d+: uses "key ' 'actor"',
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
+    r'notes/build\.md:\d+: uses "grant sig' 'nal"',
     r'core/base/src/format\.rs:\d+: uses "rev' 'oke"',
     r'spec/requirements\.md:\d+: uses "min' 'ter"',
     r"notes/planted-nosummary\.md: no `> Summary",
@@ -204,6 +208,7 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"planted.fresh",
     r"registry item 1 after 5",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
+    r'notes/dogfood\.md:\d+: uses "grant sig' 'nal"',
     r'spec/requirements\.md:\d+: uses "rev' 'oke"',
     r"engine-lost-access\.md:\d+: heading",
     r"issues/planted-tags\.md: tag `engine`",

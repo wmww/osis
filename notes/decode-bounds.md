@@ -7,7 +7,7 @@
 | input | supplied by | decoded at | bound |
 |---|---|---|---|
 | a durable delta's root fragment and pages | writer | `codec::check_items`/`check_root`, `stream` | `MAX_PAGE_ITEMS` items per blob, counted from heads before the blob is checked (its bytes: `MAX_BLOB`); verified and joined a page at a time (notes/crdt.md, Page items and Wire; notes/engine-paged.md, Streamed apply) |
-| a paged delta's link tree | writer | `codec::walk_tree` (both decoders), osis-engine `apply::reach` (sync's fetch) | one link list per level on the way down; each page fetched once (a blob linked twice is bad input); `LinkTree` refuses a page that cannot lie in the canonical tree as it comes, so depth (and fetch rounds) are at most about log2 of the pages delivered |
+| a paged delta's link tree | writer | `codec::walk_tree` (both decoders), osis-engine `apply::walks` (sync's fetch) | one link list per level on the way down; each page fetched once (a blob linked twice is bad input); `LinkTree` refuses a page that cannot lie in the canonical tree as it comes, so depth (and fetch rounds) are at most about log2 of the pages delivered |
 | a value inside a blob or message | writer, peer | `osis_base::decode` and readers by shape | its bytes (`Limits::max_bytes`; at most about 56 B per byte; messages also 2^20 items) |
 | a large value read whole | writer | `osis_blob::read_value` (engine `read_large_max`, osis `read_link`) | the reader's bound: canonical bytes, and as much again decoded (`Limits::max_alloc`) |
 | an aspect's state, read whole or at a path | writers (as stored) | `Tx::load_lazy`, `pages::join_row` under `Tx::reading` | the reader's bound: each piece charged its bytes or decode, whichever is more (`pages::charge`) |
@@ -15,7 +15,7 @@
 | a stored state read for its snapshot or sweep | writers (as stored) | `osis_crdt::Paged` (`page_view`), `SnapState::walk`, `pages::StoredPages` | the skeleton, a page per collection the walk is inside, a path shell per paged collection in that page's range (what the node's page index holds per collection anyway): one dot naming many keys holds no more (crdt `tests_walk::one_dot_many_keys_holds_a_page_at_a_time_spec_8`); read once writes with an end end, also what they reach in the held bodies (`osis_crdt::Joined`, notes/engine-paged.md) |
 | a body judged covered | writer | `retention::snapshot::covered_body` | a group of its pages about the two parts' root bytes, with its skeleton, and per write a dot |
 | a commit's linked header lists | author | `Header::resolve` | the bytes of its own lists: a list's tree is keyed to its header (list key) |
-| a lowering's frontier | signer | `osis_commit::frontier_ids` | its bytes: 32 B an ID held against 34 sent, one copy |
+| a lowering's frontier | author | `osis_commit::frontier_ids` | its bytes: 32 B an ID held against 34 sent, one copy |
 | the trees a thing's sources link | writers | `tree_refs::Reach` | what opens each counted link and its counts, about 350 B a link |
 | a peer's filter | stranger | `Opens::beacons`, records load | its coding (`osis_proto::filter::Beacons`) |
 

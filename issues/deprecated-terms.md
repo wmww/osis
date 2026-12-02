@@ -26,8 +26,8 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - `UnknownActor` (refused), **actor** for a holder, a link's thing or a lost thing: `UnknownKeys`, `HolderKind::Thing`, `Holder::thing`, `LinkId::thing`, `LostAccess::thing`.
 - **holder actor**, **actor grant** (refused): a **holder** (for keys), its **grant** (spec/crypto.md §4 Holders).
 - **custody**, account **thing lists**: none; an account is an ordinary thing.
-- **card** for a thing's published keys (`:<A>:card.0`), **contact card**, **externally grantable**: a node grants to A by reading a thing A holds a role on, or from keys shown by hand (notes/key-holding.md).
-- **inbox** for an account's inbox thing (the `inbox` field of `keys.0`): none; sync's deposit inbox keeps its word (notes/sync-inbox.md).
+- **card** for a thing's published keys (`:<A>:card.0`), **contact card**, **externally grantable** (refused): a node grants to A by reading a thing A holds a role on, or from keys shown by hand (notes/key-holding.md).
+- **inbox** for an account's inbox thing (the `inbox` field of `keys.0`; "inbox thing" refused): none; sync's deposit inbox keeps its word (notes/sync-inbox.md).
 - **grant signal** (`grant@~0`), a **grant from outside** (refused but as Still in the repo names): a grantee learns of a grant by being told (a locator) or by what it already syncs.
 - **public profile** by default: a profile is an ordinary thing the account admins, public only where an app grants the public on it (notes/stubs.md).
 - **node card** and `reach.0` (refused), `node.0`: a node's entries in `dial.0` (spec/sync-transport.md §3).
@@ -43,8 +43,8 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **claim key** for the sync epoch's X25519 pair: its **step key**; the private half the **step secret**.
 - **notice** for a role commit's per-connection copy, **tells**, **by role** (`ByRole`, refused), the **Departed rule** (refused), **read-secret** and **sync-key credentials** (refused), **Behind**, the **claim walk** and **sync copy** (refused), **holders by copies** (refused), a **step without rotation** listing readers, **step-key erasure**: one open rule (spec/sync-opens.md §4), claims and `Head` (spec/sync-ids.md §3, §6).
 - **several sync IDs** per thing, "greatest wins" (refused): one sync ID per thing, its tid (spec/sync-ids.md §2).
-- **genesis seed**, **genesis step**: none; a thing's steps hang off its tid as roots (spec/sync-ids.md §2).
-- **Owner** of a sync ID, the **Owner rule**: none; every holder judges steps by admin writes (spec/sync-ids.md §2).
+- **genesis seed**, **genesis step** (refused): none; a thing's steps hang off its tid as roots (spec/sync-ids.md §2).
+- **Owner** of a sync ID, the **Owner rule** (refused): none; every holder judges steps by admin writes (spec/sync-ids.md §2).
 - **ticket** (the reference kind, `ticket@~0`): grants belong to the thing granted and sync with it. TLS session tickets are another sense.
 - **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/permissions.md §4) and reaches a far thing with its next rotation.
 - **chain certificate**, the **author's chain**, "closed under authors": a commit states its path and is judged along it (notes/evidence-derivation.md).
