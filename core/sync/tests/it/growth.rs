@@ -797,6 +797,9 @@ type Work = [u64; 3];
 fn grant_rounds(held: bool, redeem: bool) -> ([(World, Vec<Held>); 2], Vec<Work>) {
     let mut work = Vec::new();
     let round = |w: &mut World, k: usize| {
+        // counts exact: no memo debug comparison (the history world turns them on) re-runs
+        // every followed key at the round its call count reaches a power of 4
+        osis_base::memo::check_effects(false);
         osis_base::costs::take();
         grant_round(w, k, held, redeem);
         work.push(round_work());
@@ -842,6 +845,7 @@ fn probe_counts() {
     for (name, world, round) in arms.into_iter().filter(|a| pick.as_ref().is_none_or(|p| a.0 == p)) {
         let mut w = world();
         let mut per: std::collections::BTreeMap<&str, [u64; 10]> = Default::default();
+        osis_base::memo::check_effects(false);
         osis_base::costs::take();
         for k in 0..10 {
             round(&mut w, k);
