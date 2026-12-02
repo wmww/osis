@@ -1,12 +1,9 @@
 # Parts of the rebuilt sync not built yet
-> Summary: osis-sync's and its engine facade's missing rules and known wrong shapes, by risk (data loss, convergence, cost, status/API), each with the spec rule it leaves unmet and what it costs now. Built but untested: issues/sync-tests-owed.md; spec and code disagreeing: issues/spec-code-gaps.md.
+> Summary: osis-sync's and its engine facade's missing rules and known wrong shapes, by risk (convergence, cost, status/API), each with the spec rule it leaves unmet and what it costs now. Built but untested: issues/sync-tests-owed.md; spec and code disagreeing: issues/spec-code-gaps.md.
 > Priority: normal
 > Tags: sync, engine
 
 The module notes (notes/sync-*.md) point here.
-
-## Data loss
-- **A reader's copy under a superseded stamp** (spec/sync-judgement.md §3 Giving a body, notes/sync-deposits.md) is not deposited once the source's head moved: `Live::deposit` ran only while the reader saw the old head (relay under stamp); nothing deposits after the head event. Seen in a World: a writer writes an ephemeral value, rotates write and goes off while the reader is partitioned; the node keeping S unread restarts and loses it.
 
 ## Convergence
 - **Acting only after a complete pass** (spec/commits.md §4 Provisional, spec/sync-judgement.md §3 Deletes): a delete at a peer resting on a verdict, and promoting a deposit, are taken without waiting for a complete pass of the sync IDs the verdict's inputs are under.

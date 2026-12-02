@@ -1018,3 +1018,51 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     assert!(kept < flood.len(), "node 1 keeps them within node 2's budget: {kept} of {}", flood.len());
     assert_eq!(held, kept, "node 1 holds no commit of an entry it does not keep");
 }
+
+// spec/sync-judgement.md §3 Giving a body (a reader's entries go as deposits wherever a stamp it
+// holds is not under the source's head): node 0 writes an ephemeral value, read by node 2 and
+// kept unread by node 1; node 0 rotates S's write secret (S steps) and goes off, with node 2
+// apart from node 1 or beside it (it sees the head move), and node 1 restarts, losing the entry.
+// Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
+// deposit.
+#[test]
+fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
+    use crate::harness::history::{Gives, three};
+    use osis_base::{Ak, Role, Value};
+    use osis_engine::Mutation;
+    for apart in [true, false] {
+        let (mut w, t, s) = three(Gives::Reads, 1);
+        let ak = Ak::new("u:e+.0").unwrap();
+        let c = w.write(0, |e| {
+            let mut m = Mutation::new();
+            m.set(t, &ak, &Value::Int(7)).unwrap();
+            e.write(m).unwrap().unwrap().id
+        });
+        w.run();
+        let blobs: Vec<BlobId> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
+        let entry = |w: &crate::harness::World, i: usize| blobs.iter().find_map(|b| w.store(i).entry(&s, b).unwrap());
+        assert!(entry(&w, 2).is_some_and(|e| e.stamp.is_some()), "node 2 holds it stamped");
+        assert!(entry(&w, 1).is_some(), "node 1 holds it");
+        w.partition(0, 2);
+        if apart {
+            w.partition(1, 2);
+        }
+        let before = w.store(1).head(&s).unwrap().map(|h| h.id());
+        w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Write], &[])).unwrap().expect("a rotation");
+        w.run();
+        let head = w.store(1).head(&s).unwrap().map(|h| h.id());
+        assert_ne!(head, before, "node 1 moved to the new head");
+        if !apart {
+            assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), head, "node 2 saw the move");
+        }
+        w.power_off(0);
+        w.partition(1, 2);
+        w.power_off(1);
+        w.power_on(1);
+        w.run();
+        assert!(entry(&w, 1).is_none(), "lost at the restart");
+        w.rejoin(1, 2);
+        w.run();
+        assert!(entry(&w, 1).is_some_and(|e| e.deposited), "apart {apart}: node 2 deposited its copy: {:?}", entry(&w, 1));
+    }
+}
