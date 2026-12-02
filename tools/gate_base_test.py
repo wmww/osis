@@ -162,15 +162,15 @@ try:
     got = [l for l in lines if l.startswith(("NEW", "ON-BASE", "seed", "base replay"))]
     sha = base[:9]
     check("on base", (code, sorted(got)), (1, sorted([
-        f"ON-BASE gate.properties  all_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/coordination.md, Known failures)",
+        f"ON-BASE gate.properties  all_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         "seed 2 (replay: PROBE_START=2 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact all_plain) (fails on the base too)",
         f"NEW   gate.properties  some_plain: 1 of 3 new failing seeds pass on the base {sha} (each failing there too marked)",
         "seed 2 (replay: PROBE_START=2 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain) (fails on the base too)",
         "seed 4 (replay: PROBE_START=4 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain) (fails on the base too)",
         "seed 6 (replay: PROBE_START=6 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain)",
-        f"ON-BASE gate.properties  tests::lib_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/coordination.md, Known failures)",
+        f"ON-BASE gate.properties  tests::lib_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         "seed 7 (replay: PROBE_START=7 PROBE_SEEDS=1 cargo test -p probe --lib -- --ignored --exact tests::lib_plain) (fails on the base too)",
-        f"ON-BASE gate.sim  sim-sweep:drift: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/coordination.md, Known failures)",
+        f"ON-BASE gate.sim  sim-sweep:drift: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         'seed 9 (replay: osis_sim::replay("drift", 9)) (fails on the base too)',
         "NEW   gate.sim  sim-sweep:fresh",
         'seed 8 (replay: osis_sim::replay("fresh", 8))',

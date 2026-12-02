@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The cleanup's `#[deprecated]` probe (notes/coordination.md, Cleanup): mark every `pub` item and
+"""The cleanup's `#[deprecated]` probe (notes/agents/standing-jobs.md, Cleanup): mark every `pub` item and
 field in CRATE's src/ `#[deprecated]`, run one `cargo clippy --workspace --all-targets
 --message-format=short` (every member, the GUI's included) and `cargo +nightly fuzz check` of the
 fuzz targets (core/test/fuzz, outside the workspace), and list per item its use sites outside

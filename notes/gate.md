@@ -1,7 +1,7 @@
 # Merge gate
 > Summary: What `tools/gate.sh` runs and in what order, which steps the changed paths select (GUI, docs-only, comments-only), how `tools/test_select.py` picks the properties and sim scenarios, how failures are marked KNOWN or NEW (`tools/known_failures.txt`) and each default-test binary held to its instruction budget (`tools/test_cost.txt`), and the instant checks (policy.py with the spec map's, the tools' own tests).
 
-The gate runs once per reviewed change (notes/coordination.md, The task loop). Each tool's docstring has its exact rules; this note says what they do. Stage limits: notes/time-limits.md, Limits.
+The gate runs once per reviewed change, by its reviewer (notes/agents/reviewer.md). Each tool's docstring has its exact rules; this note says what they do. Stage limits: notes/time-limits.md, Limits.
 
 ## Running it
 `tools/merge-branch gate <name> [GATE ARGS]` (its header) runs `tools/gate.sh [--all] [--base REV] [--plan]` in the worktree holding `<name>`; `tools/merge-branch land <name>` then lands it (after a rebase onto a moved main, clippy and `cargo test -p` of each crate both sides changed, its failures judged as the gate's: KNOWN only passes), leaving the worktree holding `<name>` at the landed commit (a next fix there is gated again; `wt release` stays the holder's last step). Never call the gate by hand. Fixes after a gate go as commits on top of the gated HEAD, never a rebase or squash of it: land refuses rewritten history and a second full gate follows; land does the rebase. A big change already on main is gated from a fresh claim at origin/main with `--base` naming the commit before it (or `--all`); what it finds is fixed on main like any job.
@@ -9,6 +9,9 @@ The gate runs once per reviewed change (notes/coordination.md, The task loop). E
 - **Never** piped and never under `tools/heavy` (it takes the lock itself). Run it with `run_in_background` and `claudewait`. Each run's log `gate-N.log` and record go under gate-logs/<name>/ in the common git dir, for `merge-branch land`, which removes the directory once landed.
 - **Base**: the merge base with a fresh origin/main, never local main. It refuses a tree mid-rebase or with conflicts, and a HEAD lacking origin/main. `--all` selects every crate (as does a HEAD equal to origin/main without `--base`); `--plan` prints `core= gui= unify= select=all|diff|none` (plus `doc=` and `tooling=1` when they apply) and exits.
 - **Exit**: 0 `== gate passed`; 3 `== gate FAILED, KNOWN failures only` (ON-BASE ones among them: The summary, On the base); 1 `== gate FAILED: N NEW, M KNOWN`; 2 bad use or refused. Lines may end `; N KNOWN-BUT-PASSED to remove`, `; N STALE-RATE to remove` or `; N STALE-COST to lower`: `merge-branch land` applies those in a commit of its own (a `rate:` known line not replayed passing, and a cost line main changed since the gate, kept). After exit 1, land rereads the summary against the known list it carries (HEAD's set-merged with origin/main's, as its rebase merges them: each side's removals and additions, also when both changed one test's lines): a NEW failure since listed on main lands without `--fixed`.
+
+## Known failures
+A gate with only KNOWN failures lands when each reads as its issue describes. A NEW failure never lands as gated: the change fixes it, or it is shown failing on main too (`tools/bin-at`) and gets its issue and line there first, committed onto origin/main from a detached checkout (the gated branch stays as it is: land rereads the summary against main's list). Formats: The summary.
 
 ## Steps
 Each prints its wall and CPU-s and checks its time limit. Steps before the tests fail fast; every test stage runs to its end.

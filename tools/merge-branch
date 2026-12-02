@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""tools/merge-branch gate|land NAME: the gater's loop for task branch NAME (notes/coordination.md,
-The task loop), every step checked and reported, run from any checkout of the repo.
+"""tools/merge-branch gate|land NAME: the gater's loop for task branch NAME (notes/agents/reviewer.md,
+Gate), every step checked and reported, run from any checkout of the repo.
 
   gate NAME [GATE ARGS]   W = NAME's worktree (the one `wt list` shows holding NAME, else
       `tools/claim NAME`); `git fetch`; rebase W on origin/main (rerere off), a conflict in

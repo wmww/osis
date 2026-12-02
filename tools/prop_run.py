@@ -22,7 +22,7 @@ counts NEW, as for a crashed target.
 
 A test listed in tools/known_failures.txt with a `counts:` baseline runs at that line's REPRO
 setting (`VAR=VAL,...`; `-` keeps the gate's), so its failing counts compare with the baseline
-(tools/gate_failures.py, notes/coordination.md, Known failures)."""
+(tools/gate_failures.py, notes/gate.md, Known failures)."""
 import os, re, select, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True

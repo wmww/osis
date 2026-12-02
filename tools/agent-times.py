@@ -21,7 +21,7 @@ running command named tools/heavy or gate.sh when the run asked for the lock).
 --long N lists each agent's N longest commands (a minute or more). --since HH:MM is the last such
 local time (yesterday if later than now); an ISO date-time must carry its UTC offset; a commit
 (hash or ref) means its commit time. The watchdog
-(notes/coordination.md) reads this first.
+(notes/agents/coordinator.md) reads this when agents' time is in question.
 """
 import datetime as dt, glob, json, os, re, statistics, subprocess, sys
 

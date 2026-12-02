@@ -2,7 +2,7 @@
 > Summary: The ordered list of big osis-core projects the primary workstream draws from (major design change/refactor first, then complex bugs, then polish), each with its issues and notes; how coordinators use and maintain the list. Core only for now.
 
 ## How to use and maintain
-- The primary workstream (notes/coordination.md, Job mix) takes the top unfinished item. Coordinators may reorder locally when convenient (an item blocked, two items that collide, a cheap item that unblocks a bigger one) and run non-colliding lower items in parallel, but when in doubt, follow this list, especially while Tess is away.
+- The primary workstream (notes/agents/coordinator.md, Job mix) takes the top unfinished item. Coordinators may reorder locally when convenient (an item blocked, two items that collide, a cheap item that unblocks a bigger one) and run non-colliding lower items in parallel, but when in doubt, follow this list, especially while Tess is away.
 - Keep it big-picture: an item is a project or a cluster of related issues, never one small bug. Order by what makes osis's architecture right (design changes before the bugs they would reshape), not by what was discussed last. Don't promote an item just because it is on your mind.
 - Update it when an item finishes (delete it), when a finding reshapes the order (say why in the commit), or when Tess sets direction. Keep each item to a few lines with pointers; detail lives in its issues and notes.
 - Cleanup and workflow jobs (Job mix) run beside this list, not from it.

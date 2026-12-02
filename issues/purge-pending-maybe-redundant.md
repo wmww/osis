@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: engine, retention, tests
 
-A surviving mutant shows the tests are blind, not that the check is redundant (notes/coordination.md): decide by reading every path that reaches a waiting copy of a purged part.
+A surviving mutant shows the tests are blind, not that the check is redundant (notes/agents/worker.md, The work): decide by reading every path that reaches a waiting copy of a purged part.

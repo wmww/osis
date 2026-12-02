@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/land: push HEAD to origin's main, the landing step (notes/coordination.md, The task loop).
+# tools/land: push HEAD to origin's main, the landing step (notes/agents/worker.md, Landing).
 # Pushes only when the tree has no uncommitted tracked change (policy would read what the push
 # lacks), `tools/policy.py --baseline` passes on that tree, and HEAD contains origin/main as just
 # fetched, both before policy and again right after it (refused, it lists the files both sides

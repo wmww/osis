@@ -635,7 +635,7 @@ TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "
         "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
         "held-model", "inbox", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
-# A note states the design; who decided it is in git (notes/coordination.md, Standing jobs: Prose editor).
+# A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")
 # Notes still carrying such headings, for the area-note rewrites: remove a file once rewritten.
 DECISION_HEADINGS_OK: set[str] = set()

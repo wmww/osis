@@ -1,0 +1,33 @@
+# Worker
+> Summary: The worker's prompt: setup, what the work must do, tests, landing, the report. A brief names this file and adds only the task.
+
+A worker does one job from its brief and lands it on main. Read CLAUDE.md and notes/principles.md first, then what the brief names.
+
+## Setup
+- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees); work only there and touch nothing in the main checkout. A helper you spawn gets its own claimed worktree.
+- **Notes, issues and spec only**: edit in the main checkout, no worktree. Others may have uncommitted edits there: `git add` only your files, never `commit -a`, never stash.
+- One session that never waits on another job: pieces in order, each landed. Once the session is long, stop at the next landed point and report what is left.
+
+## The work
+- **Delete first, build the end state directly**; the result reads as if built that way (notes/agents/coordinator.md, Keep it simple). Remove everything the change makes redundant and say what went.
+- **On a failed design, find which assumption failed**: fix it with a better design or stop and report the cause. No workaround loops.
+- **A fix's test fails with the fix undone** and asserts the fix's own effect, not a quiet end state another rule also reaches (several fixes: `tools/mutate.py`, one revert per fix). Two routes to one behaviour get a test each.
+- **Security or convergence fixes**: state the invariant as a code comment; for every input the rule reads, ask who can write it and whether a removed node can forge it; cover every path that reaches the rule; write a randomized differential that fails with the fix disabled; fix the behaviour, never widen a checker or oracle.
+- **A new rule is modelled first** (roles-model, held-model, TLA); a search's silence counts only once it fails under a rule known to be weaker. A new test hook is named in notes/test-harnesses.md.
+- A new kind of permanent data adds or updates its row in notes/growth.md.
+- **An issue** is searched for first (issue summaries, by function or rule name), marks its cause checked or guessed, quotes the failing assertion (file:line and message, from a run), and for a difference says which value the spec gives.
+- A failure or cause in the brief is a lead: replay it before chasing.
+
+## Tests
+- Run what notes/testing.md (When tests run) lists for a job, and clippy. A crate others use runs its dependents' tests too (an engine change: osis-sync's and osis's); an API change others use builds the workspace (`cargo test --workspace --no-run`).
+- Seed breadth is the release checks' (notes/test-design.md, What finds bugs): no large sizes, no confirming sweep after a seed fix. A new or rewritten randomized harness runs once at full size.
+- Main keeps compiling and is red only with listed failures: a failure your landing caused is fixed, or listed (tools/known_failures.txt plus an issue) in the same session.
+
+## Landing
+- Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with the brief's Co-Authored-By line.
+- Code: `tools/land` (policy, then push to main). Notes only: `python3 tools/policy.py >/dev/null && git commit ... && git pull --rebase && python3 tools/policy.py >/dev/null && git push`, each exit checked; never pipe policy.
+- Onto a moved main: `git rebase origin/main`, never `git reset --soft` onto a remote ref. Before a push, `git diff --stat origin/main...HEAD` lists only your files.
+- Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
+
+## Report
+At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""tools/claim BRANCH [--from REF]: the one command that starts an agent's task (notes/coordination.md,
-The task loop). Fetches origin; `wt claim BRANCH origin/main`; checks `wt list` shows BRANCH on the
+"""tools/claim BRANCH [--from REF]: the one command that starts an agent's task (notes/build.md,
+Worktrees). Fetches origin; `wt claim BRANCH origin/main`; checks `wt list` shows BRANCH on the
 path claimed; then brings the branch to its pushed copy: REF, or else the one remote branch named
 `origin/<coordinator>-BRANCH` if exactly one exists (a worker's push), fast-forwarding, or resetting
 a local branch that is no ancestor of it (`wt claim` checks out a local branch as it is, ignoring the

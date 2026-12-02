@@ -1,5 +1,5 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (First); standing rules are notes/coordination.md and notes/principles.md. Written by Tern.
+> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (First); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Tern.
 
 ## In flight
 - **Keys through holding**: tern-holding-1 landed and reviewed (7ed993231b to e84d406a7c). tern-holding-2: sims fixed, told-grant tests done (5 bugs filed as issues); issues/inbox-names.md next. tern-holding-3 landed and reviewed (65c3eeaef2: KEM keys on every keyset of a holder). tern-signals-out running: checks removals carry new keys, then deletes external signals and stranded notices (Tess approved). Later: the dogfood cut-over (tools/dogfood-member.sh still calls removed contact commands; touches the live channel, so with Tess).

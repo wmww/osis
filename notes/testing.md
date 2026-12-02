@@ -30,12 +30,12 @@ Everything runs locally; there is no CI.
 | when | what | how |
 |---|---|---|
 | the gate, once per reviewed change | the default tests (every test not `#[ignore]`) plus the properties and sim scenarios the change reaches, at small size | `tools/gate.sh` (notes/gate.md) |
-| release checks | the same at large size on fresh seeds | notes/coordination.md, Release checks |
+| release checks | the same at large size on fresh seeds | Release checks, below |
 | by hand | fuzz, TLA+, model searches beyond the gate's samples, benches, memory checks, coverage, real-network tests, `#[ignore]` tests without a size word | By hand, below |
 
 A seed runner's sample is a property, never a default test: a test running a harness that a `_large` or `_exhaustive` property runs at more seeds (a fixed seed list, every nth case, a slice of a family) is that harness's `_plain` property, its covering set kept; so is a sampled search in a model crate. Hand-written fixed worlds stay default tests, as does a random proptest drawing fresh seeds per run.
 
-**A job** runs, before landing (notes/coordination.md, Test budget):
+**A job** runs, before landing (notes/agents/worker.md, Tests):
 - `cargo test -p <crate>` for each crate it touched;
 - the `_plain` property of each seed runner it changed or whose property its change is about (`cargo test -p <crate> <binary> -- --ignored <name>_plain`; for a quick look at `held_set_decides_plain` set `OSIS_ORDER_SEEDS=1`);
 - `cargo test -p osis --test it` when it changed engine judgment (validity, keys, rotation, ending) or what syncs or is kept: the osis crate holds the cross-crate flows;
@@ -50,6 +50,21 @@ A seed runner's sample is a property, never a default test: a test running a har
 - Networking, for a sync, link or transport change: notes/build.md, Profile and command forms. Real sockets, not seeded: any failure is a bug.
 - osis-crdt's lib test `stream_memory_big_map` (alone, `--exact`).
 - Fuzz (notes/test-properties.md, Fuzzing); roles-model searches (notes/test-properties.md, Models); sim seeds beyond the gate's (notes/test-sim.md); `cargo bench` and memory checks (notes/test-scale.md); coverage with `cargo llvm-cov --lcov --output-path lcov.info` if installed (never gated).
+
+## Release checks
+Seed-breadth runs reach what per-change sizes never do. They detect design smells, not a safety net: a bug only they find names a subtle property (notes/principles.md, Testing), fixed by a simpler rule plus a small default test.
+- **When** (Tess): in the release process (not yet defined), and when Tess asks. Never on a coordinator's own initiative.
+- **Alone**: only while no agent is building or testing, and no cargo-heavy agent is briefed until it ends (nice 19 does not shield the others).
+- Every offset (`--from`, `_START`, `OSIS_*_SEED`) drawn at random below 10^12 (`python3 -c 'import random; print(random.randrange(10**12))'`).
+- After a run: update the counts in notes/test-design.md (What finds bugs); an issue per new failure, naming the property behind it and whether the gate's selection fails it at small size (if so the selection missed it, usually a property without a size word). Check each harness's printed seed range, not only `1 passed`; judge a slow item by its CPU-s. The full set takes about 120,000 CPU-s.
+
+Commands (the full set; an area run takes its own items), under `nice -n 19`:
+- `cargo run --bin sim-sweep -- --seeds 150 --from <F> --budget-secs 3600` (every scenario). A sweep cut by its budget says so only in its per-scenario seed counts: log the seeds that ran.
+- Every property not named below: `OSIS_FULL=1 PROPTEST_CASES=256 cargo test -- --include-ignored --skip sweep --skip repro_ --skip _probe --skip memory:: --skip multi_gb_value_streams` (memory checks run alone, notes/test-scale.md).
+- `OSIS_FULL=1 OSIS_ORDER_START=<S> cargo test -p osis-engine --test it -- --ignored order::held_set_decides_`.
+- `OSIS_CRDT_SEED=<C> cargo test -p osis-crdt -- --include-ignored --skip repro_ --skip hostile_moves --skip shrink_script`.
+
+TLA is not a release check: it runs by hand when TLA is touched.
 
 ## Conventions
 - **One test binary per crate**: `tests/it/main.rs` with a module per file, so a test's name is `<module>::<fn>`. Single-file crates (osis-base, osis-vectors, crdt-model) keep `tests/<file>.rs` (`--test cbor`, `--test vectors`, `--test props`). Nothing requires nextest, nightly or cargo-fuzz.

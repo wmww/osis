@@ -540,12 +540,12 @@ def main():
                     now.update(failing_counts(u, listed[0].pattern))
             if now is not None and dict(now) != base:
                 rows.append(("NEW-COUNTS", stage, f"{name}: listed ({listed[0].issue}) with failing counts {fmt_counts(base)}, this run {fmt_counts(now)}: "
-                             "the branch changed what fails: read it; a landing that explains it refreshes the `counts:` (notes/coordination.md, Known failures)"))
+                             "the branch changed what fails: read it; a landing that explains it refreshes the `counts:` (notes/gate.md, Known failures)"))
             elif listed and all(hit):
                 rows.append(("KNOWN", stage, f"{name}: {', '.join(dict.fromkeys(hit))}{', same failing counts' if now is not None else ''}"))
             elif new and len(there) == len(new):
                 rows.append(("ON-BASE", stage, f"{name}: {'its seeds no pattern matches' if listed else 'its failing seeds'} fail on the base {sha} too: "
-                             f"failing on main, so add its known line ({KNOWN}; notes/coordination.md, Known failures)"))
+                             f"failing on main, so add its known line ({KNOWN}; notes/gate.md, Known failures)"))
             elif there:
                 rows.append(("NEW-TEXT" if listed else "NEW", stage, f"{name}: {len(new) - len(there)} of {len(new)} new failing seeds pass on the base {sha} (each failing there too marked)"))
             elif listed:
@@ -630,7 +630,7 @@ def main():
         print(f"== gate FAILED: {new} NEW, {old} KNOWN{also}{tail}")
         return 1
     if old or on_main:
-        print(f"== gate FAILED, KNOWN failures only ({old}{also}, {KNOWN}): mergeable{'; each ON-BASE gets its known line' if on_main else ''} (notes/coordination.md, Known failures){tail}")
+        print(f"== gate FAILED, KNOWN failures only ({old}{also}, {KNOWN}): mergeable{'; each ON-BASE gets its known line' if on_main else ''} (notes/gate.md, Known failures){tail}")
         return 3
     if failed:
         print(f"== gate FAILED: {failed} stages failed, the summary found no failure in them: read their output")
