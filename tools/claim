@@ -14,7 +14,7 @@ the worktree, and bounds the fuzz target (`fuzz_target`). Prints the worktree's 
 
 Exit 1 when the claim failed (a release still holding BRANCH says so: retry once `wt list` shows
 its worktree free) or the worktree is not clean (nothing moved)."""
-import glob, hashlib, os, shutil, subprocess, sys
+import glob, hashlib, os, shutil, subprocess, sys, time
 
 
 def run(*a, cwd=None, check=True):
@@ -103,6 +103,16 @@ def main(argv):
     path = holder(branch)
     if path:
         print(f"claim: {branch} is held by {path} (a worker left it for its reviewer): taking it", file=sys.stderr)
+        # a worker's `wt release` frees the worktree with the branch still checked out: claim it
+        # again, or `merge-branch` finds no holder and the next `wt claim` may hand it out
+        marker = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "wt-claims", os.path.basename(path))
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        try:
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            os.write(fd, f"{branch} (claimed {time.strftime('%Y-%m-%d %H:%M')})\n".encode())
+            os.close(fd)
+        except FileExistsError:
+            pass
     else:
         r = run(wt(), "claim", branch, "origin/main", check=False)
         if r.returncode:
