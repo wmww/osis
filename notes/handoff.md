@@ -4,7 +4,7 @@
 ## In flight
 - **Sync rules that lose data or break convergence** (`cleat-sync-unbuilt`, issues/sync-unbuilt.md): building row by row; review owed after it lands.
 - **Forks trial**: done, stopped at the model (issues/forks.md, Trial build; model core/test/tla/rotation/ForkCarry.tla). Rules 2-4 hold; dropping rule 6 leaks; a write naming its read epoch fixes it in the model. Open for Tess: a side with no admin of a thing has no step or sync rotation of its own there.
-- **Dependent/independent audit** (`cleat-dep-audit`): behaviour that differs by dependence; Tess suspects serious ones remain.
+- **Dependent/independent audit**: done (issues/behaviour-depends-on-own-keys.md); two divergences need design, filed `tess-call`: issues/dependent-carriage.md, issues/public-read-through-holders.md.
 - **Sync ID tail** (issues/sync-id-is-tid.md): the "sync ID" → tid rename and the cut's field, after `cleat-sync-unbuilt` lands (same files).
 
 ## Waiting on Tess
