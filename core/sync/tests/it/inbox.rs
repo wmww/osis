@@ -877,8 +877,10 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_ids_
 // {2, 3}: node 0 removes node 2, and node 2, unaware, writes role commits on T that node 3 takes
 // as valid. With nodes 0 and 2 off, node 3 meets node 1, which holds the removal: node 1 judges
 // them invalid (node 2's stamps are under a write key the removal superseded), so they fill node
-// 3's peer budget there alone, and what node 1 does not keep it does not hold. Fails where a
-// store takes a role entry on its own signature whatever its validity.
+// 3's peer budget there alone, and what node 1 does not keep it does not hold. Node 3, taking the
+// removal, charges them to node 2 once node 2's stamps vouch under its head no more. Fails where
+// a store takes a role entry on its own signature whatever its validity, or keeps one that stopped
+// giving anything held on a stamp the head moved past.
 #[test]
 fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_ids_5() {
     use crate::harness::history::world_of;
@@ -942,4 +944,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_ids
     let unkept: Vec<BlobId> = theirs.iter().copied().filter(|b| w.store(1).entry(&s, b).unwrap().is_none()).collect();
     let held = unkept.iter().filter(|b| w.engine(1).blob_commit(b).is_some_and(|c| w.engine(1).holds_commit(&c))).count();
     assert_eq!(held, 0, "node 1 holds no commit of an entry it does not keep");
+    // node 3 took them valid on node 2's stamps, which vouch under no head past the removal
+    let at3 = size(&w, 3, &theirs);
+    assert!(at3 <= BUDGET, "node 3 keeps node 2's role commits, invalid now, within node 2's budget: {at3} bytes");
 }

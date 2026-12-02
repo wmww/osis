@@ -252,8 +252,8 @@ pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Resul
         return Ok(());
     }
     let blobs = engine.commit_blobs(c)?;
-    // a held commit no entry ever carried came by no store; one a read sync ID carries is
-    // forgotten by read's judgement, once no entry of it is known (`read::judge::local`)
+    // a held commit no entry ever carried came by no store; one a read sync ID carries is read's
+    // to judge (`read::judge::local`: a reader keeps a role commit)
     if !pends && (blobs.is_empty() || read_here(engine, store, c)) {
         return Ok(());
     }
@@ -588,19 +588,20 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
     Ok(opened)
 }
 
-/// Charges S's peer entries kept as carriers (their commit pending, or a record loose) whose
-/// stamp no longer vouches under S's served head to the peer that brought them
-/// (`Store::charge_unvouched`): a stamp vouches only under the head, otherwise the entry is
-/// charged (spec/sync-ids.md §5 Peer budget). One past its peer's budget, or whose peer went, is
-/// not kept, and its pending copy goes as its blob goes unnamed (`Carriers`). At a start and each
-/// move of the head: O(entries of S).
+/// Charges S's stamped peer entries giving nothing held (their commit pending, a record loose, or
+/// a held commit giving nothing: `Engine::gives`) whose stamp no longer vouches under S's served
+/// head to the peer that brought them (`Store::charge_unvouched`): a stamp vouches only under the
+/// head, otherwise the entry is charged (spec/sync-ids.md §5 Peer budget). One past its peer's
+/// budget, or whose peer went, is not kept, and what it carried goes as its blob goes unnamed
+/// (`Carriers`). At a start and each move of the head: O(entries of S).
 fn charge_unvouched(engine: &mut Engine, store: &mut Store, s: &SyncId) -> Result<()> {
     for e in store.entries(s)? {
         if e.own || e.stamp.is_none() {
             continue;
         }
         let carries = match engine.blob_commit(&e.blob) {
-            Some(c) => engine.pends(&c) && !engine.holds_commit(&c),
+            Some(c) if engine.holds_commit(&c) => !engine.pends(&c) && !engine.gives(&c),
+            Some(c) => engine.pends(&c),
             None => engine.carries_loose(&e.blob),
         };
         if carries {
