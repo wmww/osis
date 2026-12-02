@@ -13,7 +13,7 @@
 1. **Keys through holding.** A party grants to A by reading something A holds a role on (A's keys are carried there); contacts are share links to a non-public profile; nothing looks up an outsider's keys (notes/key-holding.md). No role or relation gives one thing standing to find another, and first contact needs no request/accept exchange: both were considered and dropped.
 2. **Sync ID = tid** (issues/sync-id-is-tid.md): built at readers (no genesis, roots, the clock-free head; model core/test/tla/syncid). Left: every holder judges steps by admin writes.
 3. **Workspace cleanup** beside both (Tess: a priority): notes state the design plainly, issues current, terms consistent, spec slimmed once the design lands.
-Next after these (Tess: soon): forks as one piece: grants bound to a fork side (issues/fork-bound-grants.md) and storage under a fork (notes/disputes.md). Kept for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
+Next after these (Tess: soon): forks as one piece: side-bound writes, storage, box records and per-thing headers (issues/forks.md). Kept for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
 
 ## Failing on main
 Tests failing on main wait for the structural work; each has its issue and a line in tools/known_failures.txt.
