@@ -3,6 +3,7 @@
 
 ## How to use and maintain
 - **The target** (Tess): a prototype that works, is simple, and has every big design decision made. Not an MVP: serious bugs may remain. Speed and hardening come after, with earlier commits to fall back on.
+- **While the design is incomplete** (Tess): a big change goes ahead only if it simplifies, improves behaviour at least marginally, and does not clearly contradict a likely direction. One that fails any of these is held, and work stops on it until Tess and the coordinator have a plan.
 - **On the path**: design decisions, the structural changes they imply, what the model promises that is not built, and bugs that may cascade into a design change. **Off the path**: optimization and cost passes, hardening, and bugs that reshape nothing, unless very minor or in code a job is changing anyway. Their issues stay open, unworked (Later).
 - The primary workstream (notes/agents/coordinator.md, Job mix) takes the top unfinished item; coordinators may reorder locally (an item blocked, two that collide, a cheap one that unblocks a bigger one), but while Tess is away follow this list.
 - Keep items big-picture, a few lines each with pointers; detail lives in issues and notes. Delete an item when done; reorder when a finding reshapes the order (say why in the commit) or when Tess sets direction.
