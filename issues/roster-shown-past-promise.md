@@ -22,5 +22,5 @@ What role data reaches a reader is decided by what a body names and how a commit
 - What a sync holder opens (issues/sync-holder-sees.md): another promise (roles nest; sync receives without decrypting).
 
 ## What deciding needs
-- Tess: hold the promise as written, or accept a weaker one, and which (each face then either a bug or an accepted limit the promise names).
+- Tess: hold the promise as written, or weaken it, and to what. Each face is then a bug, or a case the weaker promise names.
 - If held: for each face, whether evidence, rank, wraps and cuts can carry only what the reader's role allows while still letting every node judge and deliver; the issues name what each would touch.
