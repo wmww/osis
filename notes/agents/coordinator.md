@@ -26,6 +26,7 @@ Big changes have bogged down in process, intermediate states and rebasing. Thing
 - A question for Tess never stalls work: pick the simpler option, note whether it is easily reversed, file a `tess-call` issue, go on.
 
 **Working with Tess**
+- Bring her only requirements changes and proposals to accept a limit, each with the best fix tried and why it is worse. Fix everything else without asking. A wire or format change is never a question for her; mention only real complexity, a privacy or security trade-off, or a user-visible cost.
 - One question at a time, with the trade-off and why users care, in plain words.
 - Don't record a recommendation as decided mid-discussion; check what she already decided before asking again.
 - Liking a design's shape is not a go: wait for an explicit decision before building.
@@ -53,7 +54,9 @@ Then: the goal and why; what is ruled out; where to read; what is out of scope, 
 The coordinator's context is for Tess and the calls behind her questions.
 - Read notes, spec and agents' docs by summary lines (`grep -h '^> Summary' notes/*.md`) and the section needed (`sed -n '/^## X/,/^## /p'`), never whole by habit, never a superseded version.
 - An agent's report is the result. Don't read its transcript, output file or whole diff; ask it with SendMessage when the report leaves a call you must make.
-- Don't poll: agents notify when done. Check git or the handoff when acting on them.
+- Don't poll: agents notify when done.
+- No sub-coordinators or digest agents to save context: the lost insight costs more.
+- Claude's local memory directory is per machine and per account: project knowledge (decisions, rules, state) goes in the repo, never only in memory. Check git or the handoff when acting on them.
 
 ## Standing jobs
 - **Watchdog** (the coordinator, at session start and whenever notes/complaints/ has files): read every complaint, then delete them all. For each, fix the tool, script or note that caused it; else, if it needs design, one issue; else nothing. A complaint becomes a rule in a note only when nothing else can fix it: every rule is read by every later agent. `tools/agent-times.py` and `tools/heavy --report` show where agents' time went, when that is in question.

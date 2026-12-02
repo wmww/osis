@@ -1,5 +1,5 @@
 # Design principles
-> Summary: How osis is meant to be designed and tested (Tess): the model comes first, fast by construction, principle first, carve-outs are smells, one mechanism, options keep their property, test what users observe, never pin a seed, model before building; rewriting an area from its spec.
+> Summary: How osis is meant to be designed and tested (Tess): the model comes first, fast by construction, principle first, carve-outs are smells, one mechanism, no incidental dependence, no designated node, options keep their property, test what users observe, never pin a seed, model before building; rewriting an area from its spec.
 
 How osis is meant to be designed. Most fiddly bugs this project has had came from breaking one of these upstream, so apply them before writing code and check them in every review.
 
@@ -19,6 +19,9 @@ How osis is meant to be designed. Most fiddly bugs this project has had came fro
 - **Rewrite, don't tack on.** Coordinators may change the design within the requirements' words or spirit. A precisely stated design problem beats a hollow finished build.
 - **Things are all made of the same stuff (Tess).** Every thing is fully editable and works like every other: no kind of thing is permanently distinct, restricted in what may be granted on it or written to it, or fixed in something another thing could change. Where a concept does not fit a thing (a key that signs), it is a concept of its own, never a special thing. How a thing came to exist (its mint admin, or the key it was minted with) is the one fact fixed in it, and matters to nothing afterwards.
 - **One mechanism, used everywhere.** Before adding a mechanism, look for the existing one it really is (e.g. a key rotation's list and a removal's list are the same witness rule at two levels). Don't drive a general mechanism from one feature's needs (expiry is not designed around ephemeral data).
+- **Features shrink to their purpose.** When another design takes over a feature's job, shrink or delete the feature and every reference to it, however widely it is written.
+- **No incidental dependence.** Behaviour never depends on something incidental: which admin came first, arrival order, tid order, which node merged. A rule that does is a carve-out, and likely a bug.
+- **No designated node (Tess).** No design waits for a particular node to do something: any node may be gone for good, and a stall with no bound is a bug however rare. If it is fine for nobody to do X, nobody needs the power to do X.
 - **Close leaks; don't shrink them.** Prefer dropping data and fetching again when needed over keeping markers or tombstones "to know". A smaller leak is still a leak.
 - **App workarounds for engine costs are a red flag** (chat split messages by calendar year to cap an engine cost). Fix the cost in the engine for every app.
 - **Complete refactors.** A rename or concept removal must read as if the code was built that way: code, API, CLI, errors, tests, spec, notes, comments; no aliases or "formerly X". Reviewers grep for remnants.

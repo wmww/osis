@@ -31,4 +31,4 @@ This list stays short: a new rule replaces one here or goes into a tool.
 - Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
 
 ## Report
-At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read.
+At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read. What a later session needs goes in the repo (notes, issues), never only in Claude's local memory, which is per machine and per account.

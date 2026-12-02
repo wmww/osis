@@ -32,6 +32,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 - **Gates first**: a gate's hold (`tools/heavy --gate`, gate.sh's) goes ahead of every by-hand hold still waiting, so a by-hand run waits out every gate queued meanwhile; a running hold is never pre-empted. The short lane is unaffected.
 - **Waits are long** (often 10+ min): build first, take the lock only for the run. Batch several runs into one `tools/heavy sh -c '...'` hold, with no `| head` inside. Use `--log FILE`, not a redirect. Options go before the command: `tools/heavy --no-fail-fast cargo test` prints usage and runs nothing.
 - **Not beside your own hold**: your crate tests beside your own search push the hold past its wall limit. Give an exhaustive model search its own hold.
+- **Which runs take it**: a test run of two or more big crates in one command does; one crate (even `cargo test -p osis --test it`) and builds do not.
 - **Short lane** (`--short`): judge by CPU-s, not wall (a roles-model search a README times at 15 s is about 230 CPU-s; a 15-seed sim sweep about 130: both take a hold). Past its caps (limit `heavy.short`, 4 GB resident) a run is stopped and rerun at once in a hold, so a slightly wrong guess costs little. Not for a command that edits the tree (`tools/mutate.py`), nor a loop of `--short` calls doing one big job.
 - **A quiet hold yields** its lock to a waiting run and is SIGSTOPped if it then grows: wall-clock timeouts inside a stopped run see the stop.
 
