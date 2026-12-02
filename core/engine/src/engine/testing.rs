@@ -66,28 +66,6 @@ impl Engine {
         })
     }
 
-    /// Tests only: `a`'s keysets carry KEM keys from now on, as those of a thing granted its
-    /// first role in the same transaction do (spec/crypto.md §3 Published KEM keys; `publishes`
-    /// keeps them sticky): made independent so where it is dependent, else every role rotated.
-    /// A holder other nodes seal to before it holds any role.
-    #[doc(hidden)]
-    pub fn publish_kem_keys(&mut self, a: &Tid) -> Result<()> {
-        let a = *a;
-        self.run(|tx| {
-            tx.publishing.push(a);
-            if !tx.core.is_independent(&a) {
-                return crate::rotation::own_secrets(tx, a, &mut crate::flows::Done::default());
-            }
-            let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the actor"))?;
-            let me = tx.core.tid();
-            let holders = crate::rotation::recipients(tx, &me, &a, &[])?;
-            let mut m = crate::Mutation::new();
-            let r = crate::rotation::rotation_into(tx, &mut m, a, &osis_keys::ROLES.into_iter().collect(), &held, &holders, crate::rotation::Departs::No)?;
-            let c = Engine::commit_tx(tx, m)?;
-            crate::rotation::recorded(tx, a, c, &r, &mut crate::flows::Done::default())
-        })
-    }
-
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs

@@ -2147,7 +2147,8 @@ fn left_out_waits_for_a_withheld_cause_spec_crypto_4() {
     let start = held_by(&lp, 2, &[m, g]);
     let before = commit_ids(&mut lp, 0);
     let rm = g0_leaves_m_out(&mut lp, 1, m, g, k0);
-    let rot = *commit_ids(&mut lp, 0).difference(&before).find(|c| !rm.contains(c)).unwrap();
+    let g0 = lp.peers[0].engine.tid();
+    let rot = *commit_ids(&mut lp, 0).difference(&before).find(|c| lp.peers[0].engine.header(c).is_some_and(|h| h.signer == g0)).unwrap();
     let with = lp.peers[0].engine.logged_with(&rot).unwrap();
     assert!(rm.iter().all(|c| with.contains(c)), "the cause is logged with the rotation: {with:?}");
     rotate_skipping(&mut lp, 3, g, &read, &[]);

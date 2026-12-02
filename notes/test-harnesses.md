@@ -130,7 +130,7 @@ A part no honest writer makes, to test how receivers judge it: `Engine::commit_h
 ## Harness footguns
 **Engine and `LocalPeer`**
 - `Engine::local_census` keys keep the family's trailing `/` (`"pc/"`): a lookup by the bare prefix reads no rows and an "is zero" assert passes vacuously. Probe every row-count assert with its mechanism off.
-- `Engine::publish_kem_keys` (`LocalPeer::sealable`): a thing's keysets carry KEM keys before it holds any role, as a holder others seal to from its first keysets.
+- `LocalPeer::sealable` grants a thing a role on a new private thing of the peer's and removes it, so its keysets carry KEM keys (sticky) before it holds any role. That private thing's commits reach any peer `send`/`sync` hands everything to: pick commits by signer or thing, not by "new since".
 - `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends the moment R arrives. A rule "as of its wall clock" reads `Hlc::wall`; a wait on wall time sets a wake.
 - `local_peer::Peer::receive` wakes and re-examines after every ingest, so a wake a shortcut skips is invisible there: probe through `Engine::ingest`.
 - `local_peer::Peer::pulled_anew` fills only at `receive`/`reexamine`. The order harness's `fetch_missing` never delivers what a node pulls anew: a node relying on one fails `held_set_decides` with no hint.

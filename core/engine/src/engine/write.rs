@@ -425,9 +425,8 @@ pub(crate) enum Stated {
 /// thing). One path in the clear where every thing's own path is read off one `Path`
 /// (`Path::one_of`) and that path tells no reader of a thing written a roster fact it could not
 /// read already (`clear_tells_nothing`); else the split form. Never a longer route for one thing
-/// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes states
-/// `plain_path` (a fire valid by its thing's setting); acting as a thing through which no path
-/// gives the role is refused. A path listing more than `MAX_PATH_THINGS` things is refused.
+/// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes is
+/// refused (past the writer's rules, `skip_writer_rules`, it states `plain_path`). A path listing more than `MAX_PATH_THINGS` things is refused.
 pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Stated> {
     let (node, actor) = (plan.signer, plan.actor);
     let fallback = Stated::One(plain_path(node, actor));
@@ -458,10 +457,9 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
             })
         };
         let Some(path) = path.filter(|(p, _)| p.things.iter().collect::<BTreeSet<_>>().len() == p.things.len() && !p.things.contains(&node)) else {
-            // acting as a thing whose authority does not reach the write is refused: no path
-            // through it gives the role (spec/permissions.md §1 Path); a writer past the rules
-            // (tests: `skip_writer_rules`) states the thing alone
-            if actor != node && !core.skip_writer_rules {
+            // a write no path gives the role for is refused (spec/permissions.md §1 Path); a
+            // writer past the rules (tests: `skip_writer_rules`) states the thing alone
+            if !core.skip_writer_rules {
                 return Err(Error::Permission { tid: t, needs: r });
             }
             return Ok(fallback);

@@ -1098,11 +1098,20 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Peer `i`, an admin of thing `t`, makes `t`'s keysets carry KEM keys (`Engine::publish_kem_keys`):
-    /// a holder other peers seal to before it holds any role.
+    /// Peer `i`, an admin of thing `t`, grants `t` read on a new thing of its own and removes it
+    /// again: `t`'s keysets carry KEM keys from then on (spec/crypto.md §3 Published KEM keys,
+    /// sticky), and `t` holds no role. A holder other peers seal to.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn sealable(&mut self, i: usize, t: Tid) {
-        self.peers[i].engine.publish_kem_keys(&t).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
+        let p = &mut self.peers[i];
+        let me = p.engine.tid();
+        let mut m = Mutation::new();
+        let x = p.engine.new_thing(&mut m, me);
+        p.commit(m).unwrap_or_else(|e| panic!("a thing for {t:?}: {e}"));
+        let g = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        p.engine.grant(&x, &t, &g).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
+        p.engine.lower(&x, &crate::flows::Lowering { holder: t, new: None, retain: None }).unwrap_or_else(|e| panic!("{t:?} off: {e}"));
+        p.engine.ensure_rotated(&x).unwrap_or_else(|e| panic!("{t:?} off: {e}"));
     }
 
     /// Tells peer `to` of its grants (`tell_peer`), unless tells are held (`hold_tells`).

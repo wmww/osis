@@ -85,8 +85,8 @@ impl crate::engine::Engine {
     /// Whether a current keyset of held actor `a`, of a role this node may rotate, lacks the KEM
     /// key the rule gives (`due`; spec/crypto.md §3 KEM key due): noted as a cause a complete pass
     /// waits after (`Cause::Kem`), so one is wanted (`pass_wanted`) and its end makes the rotation
-    /// (`pass_end`), whatever else wants a pass: what makes it due (a setting enabling a signal, a
-    /// role for keys) may be an own write, which wants none otherwise. A value of the
+    /// (`pass_end`), whatever else wants a pass: what makes it due (a role for keys) may be an own
+    /// write, which wants none otherwise. A value of the
     /// state, followed per held actor by sync's `Life`; the place is forgotten once not due.
     pub fn kem_due(&mut self, a: &Tid) -> Result<bool> {
         let a = *a;

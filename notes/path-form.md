@@ -89,7 +89,7 @@ Every error stating paths can raise:
 | `CommitBuilder::build`, `COMMIT_PAST_BLOB` / `TooLarge` | a commit near `MAX_BLOB` (an ephemeral one near its blob) that fits in the clear form: the split form adds 3 B, 117 B (to 1087 B) a thing in the header and 38 B a section | refused (Writes across things) |
 | `CommitBuilder::build`, `check_paths` (a part without its thing's path), `Split::read` (fewer than two entries, purge author: the author) | an honest split whose entry opens bad, or a split of one thing | unreachable: `stated_paths` splits only where each path goes through the purge author, never one thing (`Path::one_of` serves any single thing) |
 | `write::stated_paths` | `act_as(X)` with some thing reached through no path naming X | refused, `Permission` (Whom a write is by) |
-| `write::stated_paths` | no path gives the role (a fire valid by its thing's setting) | states `plain_path`: the empty path, or `[X]` acting as X |
+| `write::stated_paths` | no path gives the role | refused, `Permission` (past the writer's rules, `skip_writer_rules`: `plain_path`) |
 
 ## Left
 - A per-sync-ID copy (one section under the blob key) of a split commit, end to end through osis-sync: untested. The engine takes a sealed commit's keys from what each reader opens (`validity::a_sealed_split_commit_gives_each_reader_its_own_things_keys_spec_wire_4`, `LocalPeer::sealed`); `LocalPeer`'s plaintext packages carry every key (`osis_commit::rewrite` keeps them).
