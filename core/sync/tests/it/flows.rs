@@ -112,9 +112,9 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
 
 // spec/commits.md §5 (Fixed retention; Covered), spec/crypto.md §4 (Established: a `secrets.0`
 // snapshot keys its epochs): node 0 grants and removes node 1 three times on t (each removal
-// rotates; three, so the replaced bodies outweigh the snapshot whatever the boxes' sizes:
-// spec/sync-compaction.md §1 trigger), node 2 writing; past `ROLE_KEEP` its role-class snapshots cover the replaced boxes, which every
-// node drops. Node 3, granted afterwards, holds what the others hold and judges every
+// rotates), node 2 writing; past `ROLE_KEEP` its role-class snapshots cover the replaced boxes,
+// which every node drops. Three: after two the bodies cost about twice the snapshot, on the
+// trigger's edge (spec/sync-compaction.md §1), so whether it fires turns on the boxes' sizes. Node 3, granted afterwards, holds what the others hold and judges every
 // commit as they do (the reference), reading t.
 #[test]
 fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {

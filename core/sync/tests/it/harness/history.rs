@@ -787,13 +787,14 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
 
 /// Every account becomes every other's contact (notes/key-holding.md): of each pair of accounts,
 /// the later one's first node (by node order) makes a read link to its profile and the earlier
-/// one's redeems it, so
-/// each holds the other's keys (the joiner reads the profile, the sharer administers the link's
-/// thing the joiner holds). Before any history only; nothing is handed by hand.
+/// one's redeems it, so each holds the other's keys (the joiner reads the profile, the sharer
+/// administers the link's thing the joiner holds). Only the joiner reads the other's `dial.0`, so
+/// an earlier node dials a later one and not back (tests of redials rely on node 0 dialing
+/// node 1). Before any history only; nothing is handed by hand.
 pub fn introduce(w: &mut World) {
     assert!(w.history.things.is_empty(), "introduce before any history only");
     let n = w.len();
-    // by node order, never by account tid (random)
+    // by node order, never by account tid (random, so who dials whom would be)
     let mut seen = BTreeSet::new();
     let mut ones: Vec<usize> = (0..n).filter(|&i| w.node(i).account.is_some_and(|a| seen.insert(a))).collect();
     ones.reverse();

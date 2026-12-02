@@ -108,7 +108,7 @@ impl Net for FakeNet {
     }
 }
 
-/// Deposit items out over a real store: each S's deposit key from `keys` (its seed number, a
+/// Deposit items out over a real store: each S's deposit key from `keys` (its sync secret's number, a
 /// stamped value as the engine's reads are).
 struct T {
     net: FakeNet,
