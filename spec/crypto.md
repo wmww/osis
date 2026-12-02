@@ -1,5 +1,11 @@
 # Cryptography
-> Summary: The algorithms and key material of suite 1: primitives, signatures, key derivation (signing keys, things minted with a key, dependent and independent things), per-role epochs and boxes, wraps, hashes, delete keys and algorithm agility.
+> Summary: The confidentiality properties, then the algorithms and key material of suite 1: primitives, signatures, key derivation (signing keys, things minted with a key, dependent and independent things), per-role epochs and boxes, wraps, hashes, delete keys and algorithm agility.
+
+**Properties**:
+- **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
+- **Nothing guessable**: no identifier on the wire is predictable without a read key, and nothing on the wire derives from plaintext that could be guessed. Nothing retained lets anyone, a reader included, confirm a guess of purged content, however low its entropy.
+- **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets resist a future quantum attacker; signatures need not.
+- **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage.
 
 ## 1. Suite 1 primitives
 - **Signature**: Ed25519 (RFC 8032) with strict verification: reject non-canonical encodings and small-order points (as ed25519-dalek `verify_strict`).

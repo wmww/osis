@@ -11,7 +11,7 @@
 - A change to the public `osis` API: notes/api-design.md.
 - A change to app/ or libs/kit/: notes/app.md (The rule): the app is divided by view, never by feature.
 - A picked number (threshold, cap, timeout, grace period): notes/arbitrary-values.md.
-- No backward compatibility until stability: no legacy readers, migrations, old-format fallbacks or version shims in code, protocol, schemas, stores or spec. Formats change in place; data from an older commit may fail to load. spec/requirements.md Versioning is the target for released nodes, not a limit on changing today's formats.
+- No backward compatibility until stability: no legacy readers, migrations, old-format fallbacks or version shims in code, protocol, schemas, stores or spec. Formats change in place; data from an older commit may fail to load. spec/versioning.md binds released formats, not today's.
 - `tools/policy.py` (run by `tools/land`) checks bookkeeping, dead words and more; never edit human-owned files to satisfy it (CLAUDE.md, Ownership).
 
 ## Building and testing

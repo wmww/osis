@@ -26,7 +26,7 @@ Big changes have bogged down in process, intermediate states and rebasing. Thing
 - A question for Tess never stalls work: pick the simpler option, note whether it is easily reversed, file a `tess-call` issue, go on.
 
 **Working with Tess**
-- Bring her only requirements changes and proposals to accept a limit, each with the best fix tried and why it is worse. Fix everything else without asking. A wire or format change is never a question for her; mention only real complexity, a privacy or security trade-off, or a user-visible cost.
+- Bring her only changes to the model or to promised properties, and proposals to accept a limit, each with the best fix tried and why it is worse. Fix everything else without asking. A wire or format change is never a question for her; mention only real complexity, a privacy or security trade-off, or a user-visible cost.
 - One question at a time, with the trade-off and why users care, in plain words.
 - Don't record a recommendation as decided mid-discussion; check what she already decided before asking again.
 - Liking a design's shape is not a go: wait for an explicit decision before building.

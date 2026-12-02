@@ -417,7 +417,7 @@ Each encoding below gives: state, delta shape (= grammar of §3.2, restated wher
 - Tombstones: an older nested write is dropped by the tombstone. Map tombstones live **until the map fragment is reset** (then every tombstone older than the reset is itself pruned). No other GC.
 
 ### 5.7 Sequences: list (8) and text (9)
-Text is `list<char>` with run compression and immutable element content; list elements carry a recursive fragment. The two differ in how an element is removed: text by a **deleted flag**, list by an **element reset** (a concurrent newer nested write survives in the state, hidden, and does not show the element again, as in maps; spec/requirements.md, Data model).
+Text is `list<char>` with run compression and immutable element content; list elements carry a recursive fragment. The two differ in how an element is removed: text by a **deleted flag**, list by an **element reset** (a concurrent newer nested write survives in the state, hidden, and does not show the element again, as in maps: removal is final, §1).
 
 **State** per element (identity = creation dot):
 - `created`: the creation write `(stamp, anchor)`, kept as long as it survives pruning even when two later moves have pushed it out of `pos`. Text content has no stamp of its own: it is present iff `created` is.
@@ -480,7 +480,7 @@ The result does not depend on which cycle is found first.
 
 ## 7. Encoding slots and lattice embeddings
 
-A position may see fragments of different encodings: an aspect upgraded from `string` to `text` (spec/versioning.md §4), or two schemas claiming one AK (spec/requirements.md, Versioning). The state at such a position is a **`Slots`** fragment: an optional **register slot** plus one slot per non-register encoding seen, joined **pointwise** (same encoding: §4.1; absent on one side: taken). Writers never produce `Slots`; a delta always has one encoding, and the join forms the position.
+A position may see fragments of different encodings: an aspect upgraded from `string` to `text` (spec/versioning.md §4), or two schemas claiming one AK (spec/versioning.md §3). The state at such a position is a **`Slots`** fragment: an optional **register slot** plus one slot per non-register encoding seen, joined **pointwise** (same encoding: §4.1; absent on one side: taken). Writers never produce `Slots`; a delta always has one encoding, and the join forms the position.
 
 **Embedding.** The register slot is embedded into every non-register slot: after a join, each slot `X` is `X ⊔ embed(R)`. `embed` is total from a register into every non-register encoding and depends only on the register fragment `{R: r, write (s, v)}`:
 | target | embed |

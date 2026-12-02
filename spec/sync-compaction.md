@@ -31,6 +31,7 @@
   - **Only what the node checked**: duplicates here and losses as needed (spec/sync-judgement.md §2 Per blob) compare the deltas the node opened and checked against the header (each part's hash under its thing's record held) and, by their bytes alone, every other section: two blobs have the same delta set only if their checked deltas are equal and their other sections byte-identical; one loses to another as needed only if its other sections are each byte-identical to one of the other's and the deltas its extra holds that only a blob carries are checked ones. Otherwise neither goes on that ground. A blob holding a part not yet checked for want of its thing's record is judged so until the record is held, then judged again.
 
 ## 2. Ephemeral commits
+Ephemeral state lives in memory, converges among the nodes holding it as durable state does, outlives contact with its author, and is lost once no node holds it; a node that restarts gets it back from those that still do. Nothing is kept until everyone has seen it, and whether others are alive is never a condition of any rule.
 - **Sending**: a node's own writes of ephemeral aspects (spec/data-model.md §2) are ephemeral commits (spec/commits.md §2) like its durable writes are durable commits.
   - **One commit**: a write's ephemeral writes are one commit (spec/commits.md §3; in session form, without `expires` under the node's session, with one under its second session, spec/crdt.md §2.1).
   - **Ephemeral signals**: a write's ephemeral signal writes go as one relay-only commit, at once.

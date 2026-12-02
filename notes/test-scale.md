@@ -1,8 +1,23 @@
 # Scale, budgets and performance
-> Summary: How scaling is checked (work counted at n and 10n in default tests, never timed) and the table of scale checks per property; size budgets and benches (core/bench); by-hand memory checks; the performance targets (Tess delegated).
+> Summary: What osis must scale to and the cost goals; how scaling is checked (work counted at n and 10n in default tests, never timed) and the table of scale checks per property; size budgets and benches (core/bench); by-hand memory checks; the performance targets (Tess delegated).
+
+## Scale
+What every build must handle, whatever the arrangement of things, roles and references:
+- Many GB per node, multi-GB single values, maps with millions of keys, millions of things referenced from one thing, millions of things never shared directly.
+- A change inside a huge value costs in proportion to the change. Large values stream: no whole value is ever needed in memory.
+- Storage follows live data and the history a setting keeps, never the number of writes ever made (notes/growth.md).
+
+## Cost goals
+- Bytes transferred and stored are close to the size of what changed. A small commit carries a small fixed overhead; a thing never shared directly costs little more than its content.
+- Round trips: a small constant in the incremental case; a holder that missed key changes may need one per change.
+- Nothing a node already holds is sent again. Data reachable from many places is stored and transferred once per node.
+- Every operation costs in proportion to what it changes, never to the size of what holds it, to total data, or to history.
+- Removing a holder costs in proportion to the rosters of what it could read and to those of its edits the other writers still hold.
+- A role change that arrives out of order (stamped before role changes a node already holds on that thing) may cost in proportion to the role history after it on that thing.
+- Connected nodes see each other's commits promptly, pushed, not polled.
 
 ## Scale checks
-Default tests against spec/requirements.md (Scale): each runs one operation at a size n and at 10n and counts its work, never time (notes/principles.md). `flat` (at 10n at most 2x + 2 the count at n) is O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n), never quadratic. A failing count names the phase and both counts; a known violation is an ignored `repro_*` naming its issue.
+Default tests against Scale and Cost goals above: each runs one operation at a size n and at 10n and counts its work, never time (notes/principles.md). `flat` (at 10n at most 2x + 2 the count at n) is O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n), never quadratic. A failing count names the phase and both counts; a known violation is an ignored `repro_*` naming its issue.
 - Store reads include debug-only checks, so tests count reads by spans and use the store for rows and bytes written; rows are the sharper count (each write's 20-40 KB of fixed bytes hides a per-commit term under 100 B).
 - A collection of two or more elements pages above 3 KB of its own (notes/engine-paged.md): a check keeps n and 10n on one side of that (or both paged), or a count that is zero unpaged fails `linear` at 10n.
 - Engine checks (core/engine/tests/it/scale.rs) run on `osis_engine::local_peer`: a few peers, packages delivered by hand, a peer's `restart` for a new session. Their wall time is mostly debug checks (O(state) each, uncounted); cut a check's cost by its n, never by its 10x.

@@ -1,7 +1,7 @@
 # Terms
 > Summary: The one set of words for osis's concepts: each word, what it means and what it is never used for; accounts, signing and paths as built; how to write about them. Read before writing any spec, note, issue, comment or API doc.
 
-The model's concepts are vision/abstract-model.md; the properties they must have, spec/requirements.md. This note fixes the words. Old words, those still in the repo with what removing each takes and those gone: issues/deprecated-terms.md.
+The model's concepts are vision/abstract-model.md; the properties they must have, the spec (spec/overview.md, Properties). This note fixes the words. Old words, those still in the repo with what removing each takes and those gone: issues/deprecated-terms.md.
 
 ## Words
 - **Thing**: anything with an identity. A role is **on a thing**; say "thing" wherever any thing will do, never "actor".
@@ -37,7 +37,7 @@ The model's concepts are vision/abstract-model.md; the properties they must have
 - **Head** (`Head(S)`): asking any node holding S for its path; answered without a credential (spec/sync-ids.md §6 Head).
 - **Locator**: a link holding no secret and granting nothing, which names a thing and where to find it: the thing, its independent's sync ID and the nodes to dial (spec/wire.md §10). A grant notice by hand and pairing's hand-over are one. It grants the public nothing, whatever the old name said (issues/deprecated-terms.md). It **reaches** its target once the redeemer holds a role on it, the public's counting as every party's (spec/sync-set.md §4). That is the one defined sense of "reach"; otherwise it is the plain verb (what strong references reach, a message reaching a node), never a role or a relation between things (say what holds what).
 - **Stub class**: the source class of a peer holding S's thing as a stub: it is served S's role entries alone (spec/sync-opens.md §4 Source; wire value 2).
-- Sync words (sync unit, sync ID, closure, release, store, peer, source): spec/requirements.md Concepts and spec/sync-set.md.
+- Sync words (sync unit, sync ID, closure, release, store, peer, source): spec/sync.md §1 and spec/sync-set.md.
 
 ## API words
 The `osis` API's names for the concepts above (notes/api-design.md: one word per concept):
@@ -54,6 +54,6 @@ An account is an ordinary independent thing whose members are things holding rol
 - No time words for an untimed sequence of events ("a short window"): osis orderings are not time-bounded; say "until X hears of Y".
 - A rename reads as if the text was written that way: no aliases, no "formerly X", no "(was Y)".
 - **Never call an old concept by a new name**: where code still builds an old concept, keep its word until the change lands.
-- No **Limit** items, in the requirements or anywhere: a fact that makes a stated property untrue means the property is the weaker one, so state that; a fact that contradicts nothing is stated plainly as what holds, or dropped where it is nobody's concern. Keep every fact a subsystem spec needs; lose only the framing.
-- Requirements state concepts and properties, never the build (notes/principles.md, Requirements state properties).
+- No **Limit** items, in the spec or anywhere: a fact that makes a stated property untrue means the property is the weaker one, so state that; a fact that contradicts nothing is stated plainly as what holds, or dropped where it is nobody's concern. Keep every fact a subsystem spec needs; lose only the framing.
+- The spec states properties ahead of its rules, never the build in a property (notes/principles.md, Properties, stated plainly).
 - API docs state a cost only where it matters to the reader's choice, hedged and comparative, in what the reader can see (notes/api-design.md, Public docs).

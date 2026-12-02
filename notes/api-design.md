@@ -46,8 +46,10 @@ The right shape drifts as an area grows, and adding to what exists is always eas
 - Can the compiler reject the misuse? Prefer that over a runtime `Invalid`.
 
 ## Standing rules
-Collected from notes/api.md and notes/client-port.md and spec/requirements.md (API).
+Collected from notes/api.md and notes/client-port.md.
 - **Plain values and listeners**, no CRDT concepts, no conflict UI. A lost concurrent write looks like any last-writer-wins loss. No correctness depends on surfacing something to a user; diagnostics are informational.
+- **Atomic, not isolated.** A write is one commit or is refused. Concurrent commits merge, so an app's invariants must hold under merge.
+- **Storage is invisible.** Nothing an app can observe depends on how osis stores or keys a thing; the docs may say where a cost differs.
 - **Untyped access works** on any stored data. Large values are usable both materialized and streamed; there must be tools to read, edit and listen to one without materializing it.
 - **Local and synchronous.** Every data operation completes against the local store with nobody online, so it is a plain synchronous call. Only what waits for another node is `async`, and those futures are runtime-agnostic. They take no timeout: a wait lasts until it is done or dropped, a caller wraps it in its own runtime's timeout, and dropping one leaves nothing half done. A wait that is sure never to finish fails instead; one on `Stranded` fails too, though it is not sure never to finish.
 - **Explicit where a wrong default is silent.** Where a default is safe, default it.

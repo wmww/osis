@@ -3,7 +3,7 @@
 
 ## What osis needs from the network (spec/requirements.md)
 - Long-lived connections with push from the serving side (the stream, relay-only signals, client-port Notifies), several sync IDs per connection, one round trip for the common case.
-- No always-on node or public IP is assumed (spec/requirements.md, Offline and network): nodes that share data sync directly, and any node may also keep and serve data it cannot read (a sync ID kept unread). P2P (`p2p`) is on in every build; LAN announcements (`lan`, `Config::lan`) are on in every build (spec/sync-transport.md).
+- No always-on node, public IP or internet connection is assumed (spec/sync.md §2): nodes that share data sync directly by default, between different users too, with address privacy handled without turning that off (IP consent, below), and any node may also keep and serve data it cannot read (a sync ID kept unread). P2P (`p2p`) is on in every build; LAN announcements (`lan`, `Config::lan`) are on in every build (spec/sync-transport.md).
 - No required coordinator: any helper is replaceable and self-hostable; osis works without it (LAN, any peer, a known address).
 - For data it cannot read a node must not learn authorship or role grants. It learns client IPs (accepted), not node identities.
 - Authorization is application-level (node signatures, sync IDs' role keys), so the transport only needs confidentiality and a stable peer key to dial.

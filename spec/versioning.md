@@ -1,5 +1,7 @@
 # Versioning
-> Summary: How formats and schemas change: extension points, parking of data a node cannot interpret, additive schema evolution and reads across schema revisions.
+> Summary: How formats and schemas change: what released formats promise, extension points, parking of data a node cannot interpret, additive schema evolution and reads across schema revisions.
+
+These rules bind released formats (spec/overview.md, Pre-release). Old data stays readable forever. Everything on the wire only grows: nothing is reused, removed or given a new meaning in place. An app update never by itself changes stored data: there are no migrations and no agreement on who has upgraded.
 
 ## 1. Extension points
 Four independent extension points, each parked separately so a node with one unknown item still reads everything else:
