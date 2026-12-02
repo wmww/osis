@@ -87,6 +87,8 @@ pub(crate) struct Certified {
     /// Per read thing, the stubs whose sync-only cut its certificates carry, each with the chain
     /// holders it names (`Certs::sync_cuts`).
     pub(crate) sync_cuts: Stamped<Tid, Arc<BTreeMap<Tid, BTreeSet<Tid>>>>,
+    /// Per read thing, what a node keeping it unread reads of its certificates (`Certs::walk`).
+    pub(crate) walk: Stamped<Tid, Arc<crate::sync_ids::Walk>>,
 }
 
 /// Adds `t` to the set at `k` (`add`) or takes it out, an emptied set leaving; `fed`: a key new
@@ -147,6 +149,10 @@ impl Certified {
         if was.sync_cuts != now.sync_cuts {
             let v = (!now.sync_cuts.is_empty()).then(|| Arc::new(now.sync_cuts.clone()));
             self.sync_cuts.update(*g, |_| v);
+        }
+        if was.walk != now.walk {
+            let v = (now.walk != Default::default()).then(|| Arc::new(now.walk.clone()));
+            self.walk.update(*g, |_| v);
         }
     }
 }
@@ -254,7 +260,7 @@ impl Engine {
         if !c.read.iter().eq(read.iter()) {
             return Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>()));
         }
-        (!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.sync_cuts.iter().eq(anew.sync_cuts.iter())).then(|| "a certificate row is not the one written from nothing".to_string())
+        (!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.sync_cuts.iter().eq(anew.sync_cuts.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string())
     }
 
     /// `certified_differs` of the state as followed (tests: `check_evidence`).

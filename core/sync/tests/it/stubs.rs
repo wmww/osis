@@ -374,3 +374,26 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
 
+
+// spec/crypto.md §5 (Who wraps under what: a certificate a node keeping the unit unread reads
+// under a sync epoch's roles secret, any other under a read epoch's), spec/permissions.md §4
+// (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
+// Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
+// Fails where every certificate blob under U's sync ID is wrapped under the sync roles secret.
+#[test]
+fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
+    let mut w = crate::harness::contacts();
+    let u = make(&mut w, "u");
+    let x = make(&mut w, "x");
+    let z = make(&mut w, "z");
+    set_role(&mut w, x, u, Some(Role::Read));
+    set_role(&mut w, x, z, Some(Role::Write));
+    refer(&mut w, u, Value::Weak(x));
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, u, b, Role::Sync);
+    w.run();
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert!(w.engine(0).roster(&x).contains_key(&z));
+    assert!(w.engine(1).roster(&u).contains_key(&b), "node 1 opens U's roster");
+    assert!(!w.engine(1).roster(&x).contains_key(&z), "node 1 opens nothing of X's roster");
+}

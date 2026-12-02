@@ -758,11 +758,14 @@ impl Engine {
 
     /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
     /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a sync ID of
-    /// `g` (spec/crypto.md §5 Who wraps under what): the roles secret of its rank, the least epoch
-    /// a held commit giving sync epochs whose evidence holds it is wrapped under (`cert_ranks`),
-    /// else of the newest current sync epoch. So a holder any such commit removed opens all the
-    /// evidence judging it needs, whatever rotated since. `None` where `wrap_secret` would wrap
-    /// nothing.
+    /// `g` (spec/crypto.md §5 Who wraps under what). One a node keeping `g` unread reads
+    /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
+    /// roles secret of its rank, the least epoch a held commit giving sync epochs whose evidence
+    /// holds it is wrapped under (`cert_ranks`), else of the newest current sync epoch, so a
+    /// holder any such commit removed opens all the evidence judging it needs, whatever rotated
+    /// since. Any other (another thing's stub, keys or records): the roles secret of the read
+    /// epoch a commit is wrapped under, which no holder of only sync opens. `None` where
+    /// `wrap_secret` would wrap nothing.
     pub fn cert_wrap_secret(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>, cert: Cert<'_>) -> Result<Option<Secret32>> {
         Ok(self.cert_wrap_under(g, c, cert)?.map(|(_, s)| s))
     }
@@ -773,13 +776,36 @@ impl Engine {
     /// holds; the newest current sync epoch's secret is held). Read without the ranks, so what judges
     /// a body loggable moves with no other commit's evidence.
     pub fn cert_wraps(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>) -> Result<bool> {
-        Ok(self.wrap_under(g, c, Role::Sync)?.is_some())
+        let role = match c {
+            Some((id, parts)) => self.cert_role(g, Cert::Copy(id), parts)?,
+            // a record blob: of either class
+            None => return Ok(self.wrap_under(g, c, Role::Sync)?.is_some() || self.wrap_under(g, c, Role::Read)?.is_some()),
+        };
+        Ok(self.wrap_under(g, c, role)?.is_some())
+    }
+
+    /// The role whose epochs certificate `cert` of `g`'s sync IDs (carrying `parts` of its
+    /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
+    /// (`Certs::walk`; a sync-only cut always), else read.
+    fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
+        self.follow_certificates()?;
+        let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();
+        let walked = match cert {
+            Cert::Copy(id) => walk.holds(id, parts),
+            Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
+            Cert::SyncCut => true,
+        };
+        Ok(if walked { Role::Sync } else { Role::Read })
     }
 
     /// `cert_wrap_secret` with the rank it wraps under.
     pub(crate) fn cert_wrap_under(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>, cert: Cert<'_>) -> Result<Option<(Epoch, Secret32)>> {
-        let Some((plain, _)) = self.wrap_under(g, c, Role::Sync)? else { return Ok(None) };
+        let role = self.cert_role(g, cert, c.map(|x| x.1).unwrap_or_default())?;
+        let Some((plain, _)) = self.wrap_under(g, c, role)? else { return Ok(None) };
         let Some(e) = self.epochs(g) else { return Ok(None) };
+        if role == Role::Read {
+            return Ok(e.read.checked_roles(&plain).map(|s| (plain, s)));
+        }
         let under = self.cert_rank(g, cert, plain)?;
         Ok(e.sync.checked_roles(&under).map(|s| (under, s)))
     }

@@ -43,6 +43,36 @@ pub struct Certs {
     /// The things whose stub's sync-only cut goes, each with the chain holders it names
     /// (spec/permissions.md §4 Stub, spec/wire.md §4): no header, record or evidence goes with it.
     pub sync_cuts: BTreeMap<Tid, BTreeSet<Tid>>,
+    /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
+    /// role entries and its holders' public key records, copies by commit with their parts (a
+    /// header-only copy: none) and records. Wrapped under a sync epoch's roles secret, the rest
+    /// under a read epoch's (spec/crypto.md §5 Who wraps under what).
+    pub walk: Walk,
+}
+
+/// The certificates of a read thing a node keeping it unread reads (`Certs::walk`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Walk {
+    pub commits: BTreeMap<CommitId, Parts>,
+    pub records: BTreeSet<Tid>,
+}
+
+impl Walk {
+    /// Adds what `c` carries: its copies, header-only copies and records.
+    fn take(&mut self, c: &Certs) {
+        for (id, p) in &c.commits {
+            self.commits.entry(*id).or_default().extend(p.iter().copied());
+        }
+        for id in c.headers.iter().chain(c.mintings.keys()) {
+            self.commits.entry(*id).or_default();
+        }
+        self.records.extend(c.records.iter().copied());
+    }
+
+    /// Whether a copy of `c` carrying `parts` (none: header-only) is read by the walk.
+    pub fn holds(&self, c: &CommitId, parts: &[usize]) -> bool {
+        self.commits.get(c).is_some_and(|p| parts.iter().all(|ai| p.contains(ai)))
+    }
 }
 
 impl Certs {
@@ -68,6 +98,10 @@ impl Certs {
         for (x, hs) in &other.sync_cuts {
             self.sync_cuts.entry(*x).or_default().extend(hs.iter().copied());
         }
+        for (c, p) in &other.walk.commits {
+            self.walk.commits.entry(*c).or_default().extend(p.iter().copied());
+        }
+        self.walk.records.extend(other.walk.records.iter().copied());
     }
 
     /// Adds `other`'s commits, headers, mintings and records.
@@ -84,6 +118,10 @@ impl Certs {
         for (x, hs) in other.sync_cuts {
             self.sync_cuts.entry(x).or_default().extend(hs);
         }
+        for (c, p) in other.walk.commits {
+            self.walk.commits.entry(c).or_default().extend(p);
+        }
+        self.walk.records.extend(other.walk.records);
     }
 }
 
@@ -161,19 +199,25 @@ impl Engine {
         // keysets from `g`'s sync ID; its mint admin among them by its record grant while that
         // stands: a removed holder's keys go nowhere
         let holders: BTreeSet<Tid> = self.core.roster_of(g).into_keys().collect();
+        let mut keys = Certs::default();
         for h in &holders {
-            self.public_key_record_into(ev, h, &mut out);
+            self.public_key_record_into(ev, h, &mut keys);
         }
+        self.close_records(ev, &mut keys);
+        out.extend_from(&keys);
         self.stub_certificates(ev, g, &mut out);
-        self.role_records_into(ev, g, &mut out);
+        let roles = self.role_records_into(ev, g, &mut out);
         self.close_records(ev, &mut out);
+        out.walk.take(&keys);
+        out.walk.take(&roles);
         out
     }
 
     /// The records the evidence of `g`'s role entries names (spec/permissions.md §4 Evidence of a
     /// commit: `g`'s, each signer's, those the evidence closes over, and those up their record
-    /// chains), as `out`'s `role_records` and among its records.
-    fn role_records_into(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
+    /// chains), as `out`'s `role_records` and among its records. The evidence itself, records
+    /// closed.
+    fn role_records_into(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) -> Certs {
         // a read of each role-class aspect's key alone, so a write elsewhere moves nothing here
         let aks = osis_schema::core_types::ROLE_CLASS.into_iter().filter_map(|ak| Ak::new(ak).ok());
         let seeds: BTreeSet<(CommitId, Tid)> = aks.flat_map(|ak| self.core.ix.by_aspect.get(&(*g, ak)).into_iter().flatten().map(|(_, c)| (*c, *g)).collect::<Vec<_>>()).collect();
@@ -183,7 +227,8 @@ impl Engine {
         self.add_closure(ev, &seeds, &mut of);
         self.close_records(ev, &mut of);
         out.records.extend(of.records.iter().copied());
-        out.role_records = of.records;
+        out.role_records = of.records.clone();
+        of
     }
 
     /// The stubs `g`'s unit carries as this node holds their role entries (spec/permissions.md
