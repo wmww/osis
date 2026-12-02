@@ -1,17 +1,19 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (First); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Tern.
+> Summary: For the next coordinator: the state of the current pieces, what to start next, what is open. The route is notes/priorities.md (First); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Tern.
 
-## In flight
-- **Keys through holding**: tern-holding-1 landed and reviewed (7ed993231b to e84d406a7c). tern-holding-2: sims fixed, told-grant tests done (5 bugs filed as issues); issues/inbox-names.md next. tern-holding-3 landed and reviewed (65c3eeaef2: KEM keys on every keyset of a holder). tern-signals-out landed and reviewed: a removal reaches the writers of what its holder reads as the holder's new keyset (sync `grants::a_removal_from_a_reader_reaches_the_writer_*`), so signals are fired by writers only and a stranded node reports by Stranded message alone; left open: issues/left-out-holder-waits-for-a-writer.md.
-- **Sync ID = tid**: model passes (scratchpad, being moved to core/test/tla); tern-syncid-1 landed and reviewed (125512d3e0, ec9e685764: sync ID = tid, no genesis; model in core/test/tla/syncid). tern-syncid-2 landed and reviewed (e0a3498191 to 61fac251ec: stores hold role entries and judge steps). tern-syncid-3 landed (0f2c361b1c: role entries giving nothing held charged to their bringer; 6d8a89b3d5: sync holders open only the thing's own roster and evidence), reviewed. The sync-only cut stays (it is the stub of a thing a unit only syncs). Left: the stamp-at-revert test, then no bare-name answers, the deposit key, the rename (issues/sync-id-is-tid.md).
-- **Cleanup**: status notes, process docs, issue triage, studies, decision layering and large-note slimming landed and reviewed. Terms sweep landed. Keys notes and agent prompts (notes/agents/) landed and reviewed. Next: spec slimming after the design lands.
-- **Readers keep only what is valid on their side**: tern-readers-valid landed and reviewed (what a node keeps is the least set closed under the entry creations its kept removals wait for).
+## State
+Nothing in flight; every session landed and was reviewed and gated.
+- **Keys through holding**: built (notes/key-holding.md); only holders write to a thing, and a removal reaches writers as the holder's new keyset. Open: issues/left-out-holder-waits-for-a-writer.md, issues/inbox-names.md, issues/second-grantee-loses-keys.md, issues/told-sync-grantee-never-reaches.md, issues/told-grantee-storage.md.
+- **Sync ID = tid**: built. Stores judge steps from the role entries they hold (charged to their bringer when they give nothing); sync holders open only the thing's roster, admin history, creation record and the evidence and key records behind them (copies keyed by cut); the deposit key comes from the sync secret; nothing is answered to a bare tid (HeadMoved tells waiting holders). The sync-only cut stays: it is the stub of a thing a unit only syncs. Left: the rename of "sync ID" to tid, and the store-judging tests listed in issues/sync-id-is-tid.md.
+- **Readers keep only what is valid on their side**: built. Open: issues/in-question-role-commit-lost.md, issues/dispute-writes-kept-uncharged.md, issues/order-plain-seed-10-slow.md.
+- **Cleanup**: notes, issues and terms are current; agent prompts live in notes/agents/. Next: spec slimming.
 
-## Waiting on Tess
-- Every question is an issue tagged `tess-call`.
+## Next
+1. The rename of "sync ID" to tid: mechanical, every crate; run it while little else is in flight.
+2. The open issues above, by priority.
+3. Forks (issues/forks.md, a proposal with questions for Tess): not before Tess takes it up.
 
 ## Not to build
-- A role or relation giving one thing standing to find another, and a request/accept exchange for first contact: both dropped.
+- A role or relation giving one thing standing to find another, and a request/accept exchange for first contact.
 - Outsiders verifying a thing's keys or steps without reading it (trust-first-seen lets a stolen admin node capture them; per-admin step credentials are a second fork rule).
-- A list on a holder of what it holds roles on (grants belong to things).
-- No grant list with the holder, no taken or accepted grant, no fire kept as proof; no reachability tied to admin structure; no "person" concept: accounts are not people.
+- A list on a holder of what it holds roles on: grants belong to things. No taken or accepted grant, no fire kept as proof, no reachability tied to admin structure, no "person" concept: accounts are not people.
