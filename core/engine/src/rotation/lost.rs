@@ -217,7 +217,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 /// roles give `a`'s sync secrets, it holds no timeline of `a`, or each epoch covers every
 /// departure of its own things from `a` known here. A claim's sync secret is taken only where it
 /// is kept (`Engine::take_claims`), so the trigger never drops what a claim just gave.
-pub(crate) fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool> {
+fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool> {
     if ks.is_empty() || tx.core.timelines().get(a).is_none() || holds_sync(tx.core, a) {
         return Ok(true);
     }

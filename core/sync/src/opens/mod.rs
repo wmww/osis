@@ -321,9 +321,6 @@ struct Conn {
     reported: Positions,
     /// Members with an `until`: what a reported position may close.
     ending: BTreeSet<SyncId>,
-    /// Ended members at a store source the registrar judged owed no Register since they ended
-    /// (inbox's `take_owed`): only these close at their `until` (spec/sync-opens.md §6).
-    unowed: BTreeSet<SyncId>,
     /// It lost its record to this connection (spec/sync-opens.md §1 One connection per pair):
     /// it closes, and acts on nothing meanwhile.
     lost_to: Option<ConnId>,
@@ -1005,30 +1002,11 @@ impl Opens {
         }
     }
 
-    /// The registrar's word (inbox's `take_owed`): whether a Register is owed at the store source
-    /// at `src` for S. An ended member there owed none closes at its `until` once reached.
-    pub fn on_owed(&mut self, cx: &mut Cx, sessions: &mut Sessions, unread: &Unread, owed: Vec<(Source, SyncId, bool)>, moved: &mut Vec<Moved>) {
-        self.live(cx, sessions, unread, |o, ctx| {
-            for (src, s, owed) in owed {
-                let Some(conn) = o.conn_of(src) else { continue };
-                let Some(c) = o.conns.get_mut(&conn) else { continue };
-                if owed || !c.ending.contains(&s) {
-                    c.unowed.remove(&s);
-                } else if c.unowed.insert(s) {
-                    o.close_if_reached(ctx, conn, s, moved);
-                }
-            }
-        });
-    }
-
-    /// An ended member whose reported position is at or past its `until` closes with a Lost; at
-    /// a store source only once no Register is owed there (spec/sync-opens.md §6).
+    /// An ended member whose reported position is at or past its `until` closes with a Lost
+    /// (spec/sync-opens.md §6).
     fn close_if_reached(&mut self, ctx: &mut Ctx, conn: ConnId, s: SyncId, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s) else { return };
         let Some(until) = m.until else { return };
-        if m.class == SourceClass::Store && !self.conns.get(&conn).is_some_and(|c| c.unowed.contains(&s)) {
-            return;
-        }
         if self.reported_at(conn, &s).is_some_and(|(p, _)| *p >= until) {
             self.close_member(ctx, conn, s, Close::Until, moved);
         }
@@ -1402,7 +1380,6 @@ impl Opens {
             offer: None,
             reported: Positions::default(),
             ending: BTreeSet::new(),
-            unowed: BTreeSet::new(),
             lost_to: None,
             served: BTreeMap::new(),
             asked_head: BTreeMap::new(),
@@ -1645,8 +1622,8 @@ impl Opens {
                     }
                     return;
                 }
-                // taken only as a verified path from a root: the answerer's word on its own head
-                if osis_blob::verify_path(&s, &got).is_ok() {
+                // taken only as a path from a root: the answerer's word on its own head
+                if osis_blob::is_path(&s, &got) {
                     ctx.holds.hear_path(&s, got);
                 }
             }
@@ -2401,7 +2378,6 @@ impl Opens {
             && let Some(k) = self.conns.get_mut(&c)
         {
             k.ending.insert(*s);
-            k.unowed.remove(s);
             moved.push(Moved::Until(c, *s));
         }
         self.member_changed(rid, s);
@@ -2464,7 +2440,6 @@ impl Opens {
         c.reported.forget(&s);
         self.reports.wrote(&conn, true);
         c.ending.remove(&s);
-        c.unowed.remove(&s);
         r.basis.remove(&s);
         match stop {
             Some(j) => r.stopped.insert(s, j),

@@ -235,14 +235,20 @@ impl Engine {
         self.core.pass_wanted.unfollow(s);
         self.core.read_things.unfollow(s);
         self.core.step_write_keys.unfollow_where(|(x, _)| x == s);
-        if !self.core.ix.passes.contains_key(s) && !super::certblobs::any(&self.core, s) {
+        // a node keeping `s` unread holds its certificate blobs as a reader does (it opens its
+        // role entries): they go once `s` is synced no more
+        let certs = super::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
+        if !self.core.ix.passes.contains_key(s) && !certs {
             return Ok(());
         }
         let s = *s;
         self.run(|tx| {
             tx.txn.remove_local(&[PASSES, &s.0].concat(), Shred::No)?;
             tx.core.ix.passes.remove(&s);
-            super::certblobs::forget(tx, &s)
+            if certs {
+                super::certblobs::forget(tx, &s)?;
+            }
+            Ok(())
         })
     }
 

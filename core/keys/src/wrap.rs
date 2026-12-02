@@ -38,25 +38,11 @@ pub fn registered_key(a: &ActorEpochs, l: RoleKey, key: &VerifyingKey) -> Option
     a.role(l.role()).held_newest_first().into_iter().map(|(e, s)| (e, role_key(l, s))).find(|(_, k)| k.verifying_key() == *key)
 }
 
-/// Whether an admin holds an established epoch newer than a head registers, per role key
-/// (spec/sync-ids.md §6): it then issues the next step there. `head` gives the head's epoch per
-/// role key (`RoleKey::ALL`: sync, write, delete) where the admin holds it; a role whose
-/// head epoch it does not hold returns false (it walks first), and so does an unestablished head
-/// admin epoch (the step is signed under its delete key: encrypting under, spec/crypto.md §4;
-/// the admin downloads its rotation commit first).
-pub fn newer_than_head(a: &ActorEpochs, head: [Option<Epoch>; 3]) -> bool {
-    let mut newer = false;
-    for (r, h) in RoleKey::ALL.map(RoleKey::role).into_iter().zip(head) {
-        let Some(h) = h else { return false };
-        if r == Role::Admin && !a.role(r).is_established(&h) {
-            return false;
-        }
-        if let Some(n) = a.role(r).newest()
-            && a.role(r).is_newer(&n, &h)
-        {
-            newer = true;
-        }
-    }
-    newer
+/// Whether a head bears, for some role key, a key of no epoch current at a node holding `a`
+/// (spec/sync-ids.md §6 Steps: a step is then due). `head` gives the head's epoch per role key
+/// (`RoleKey::ALL`: sync, write, delete) where the node holds it. Concurrent epochs are all
+/// current, so a fork makes no step; a key of no held epoch (junk, or one this node never held)
+/// makes one.
+pub fn head_stale(a: &ActorEpochs, head: [Option<Epoch>; 3]) -> bool {
+    RoleKey::ALL.into_iter().zip(head).any(|(r, h)| !h.is_some_and(|e| a.role(r.role()).is_current(&e)))
 }
-

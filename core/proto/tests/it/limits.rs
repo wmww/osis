@@ -76,12 +76,10 @@ fn a_fetchs_ids_are_capped_across_its_groups_spec_wire_12() {
 // the budget allows and no step that verifies is refused for size
 #[test]
 fn the_step_cap_is_a_steps_greatest_encoding_spec_wire_8() {
-    use osis_crypto::{RoleKey, Secret32, role_key};
-    let a = Secret32::from_bytes([1; 32]);
+    let a = osis_crypto::Secret32::from_bytes([1; 32]);
     let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &osis_base::SyncId([1; 15]));
-    let d = role_key(RoleKey::Delete, &a);
-    let root = osis_blob::root(osis_base::SyncId([1; 15]), &d, keys, [1; 32]).unwrap();
-    let child = osis_blob::register(&root, &d, keys, [2; 32]).unwrap();
+    let root = osis_blob::Step::root(osis_base::SyncId([1; 15]), keys, [1; 32]);
+    let child = osis_blob::Step::child(&root, keys, [2; 32]);
     assert_eq!(child.to_bytes().len(), osis_proto::limits::MAX_STEP_BYTES);
     assert_eq!(cbor::encode(&Value::Bytes(child.to_bytes())).len(), osis_proto::limits::MAX_STEP_WIRE);
 }

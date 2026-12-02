@@ -37,9 +37,9 @@ pub struct UnreadCredentials {
     /// key, else none.
     pub step: Option<StepId>,
     /// The sync key and sync proof (spec/sync-ids.md §2) of each sync secret it shows: with the
-    /// head's held, of each distinct sync key on its path held, the head's first; else those of
-    /// every sync secret held whose sync key no step of its path bears (with no head, every one),
-    /// newest first.
+    /// head's held, of each distinct sync key on its path held, the head's first, then every
+    /// other held one; else those of every sync secret held whose sync key no step of its path
+    /// bears (with no head, every one), newest first.
     pub keys: Vec<(SigningSecret, Secret32)>,
     /// The head's deposit key (public: a node keeping S unread signs no deposit).
     pub deposit: Option<VerifyingKey>,
@@ -108,6 +108,10 @@ pub fn judge(j: &Judged) -> Kept {
                 keys.push(k.clone());
             }
         }
+        // and those no step of its path bears: a newer epoch its role entries gave it, which a
+        // source on a newer step opens S by, serving it the write recording that step
+        // (spec/sync-ids.md §3: its head follows its `sync.0`)
+        keys.extend(held.iter().filter(|(k, _)| !j.steps.iter().any(|st| st.keys.sync == k.verifying_key())).cloned());
         return keep(false, Some(UnreadCredentials { step: Some(head.id()), keys, deposit: Some(head.keys.deposit), head: Some(head.keys.sync.to_bytes()), claims: Vec::new() }));
     }
     // its head is past its keys: it shows only the secrets no step of its path bears (a re-grant

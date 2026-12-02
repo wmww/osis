@@ -313,31 +313,6 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &x), None, "X's sync ID not synced");
 }
 
-// spec/permissions.md §4 (Stub: the sync-only cut names the holders on the unit's chains),
-// spec/sync-set.md §2 (Stubs: chain holders at every hop), spec/sync-ids.md §3 (Claims: a sync
-// claim sealed to the holder's sync keyset): U strongs X; X grants H read, H grants U sync. U
-// holds sync on X only through H: node 0, reading X's roster, logs X's cut under U naming H, and
-// H's stub; node 1, reading U, takes H's sync secret by U's sync claim and X's by H's, and keeps X
-// unread (fails with a cut naming no holder, its holders claimed as by none, or a holder's claim
-// sealed to its read keyset alone).
-#[test]
-fn a_sync_only_chain_is_entered_by_the_holders_its_cut_names_spec_permissions_4() {
-    let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
-    let (mut w, u) = redeemed(|w, u| {
-        x = make(w, "x");
-        h = make(w, "h");
-        set_role(w, x, h, Some(Role::Read));
-        set_role(w, h, u, Some(Role::Sync));
-        refer(w, u, Value::Strong(x));
-    });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread");
-    assert_eq!(holding(&mut w, 1, &h), Some(Holding::Stub), "H held as a stub");
-    assert_eq!(reads(&mut w, 1, &x), None);
-    let s = w.engine(0).sync_id_of(&u).unwrap().unwrap();
-    let named: Vec<_> = w.engine(0).sync_cuts_carried(&s).unwrap().values().filter(|(_, c)| c.thing == x).map(|(_, c)| c.holders.clone()).collect();
-    assert_eq!(named, vec![vec![h]], "X's cut under U names H");
-}
-
 // spec/requirements.md (a grant's holder may not know of it), spec/sync-set.md §2 (Stubs: a chain
 // holder only as some reader of the unit holding the target's role entries logs it): node 0 grants
 // node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1 sync,
@@ -361,13 +336,12 @@ fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &t0), None, "nothing of T0");
 }
 
-// spec/sync-set.md §2 (Stubs: a chain holder only as some reader of the unit holding the target's
-// role entries logs it), at read: node 0 tells node 1's account A of read on T1, strongs T1 from
-// T0, then tells A of sync on T0, which node 1 holds, and grants T1 read on T0, untold. A reads T0
-// through T1 by the grants, but no reader of A's things reads T0's roster: node 1 keeps T0 unread
-// by its own grant.
+// spec/permissions.md §4 (Stub: every holder holds the thing's role entries), spec/sync-set.md §2
+// (Own things): node 0 tells node 1's account A of read on T1, strongs T1 from T0, then tells A of
+// sync on T0, which node 1 holds, and grants T1 read on T0, untold. Node 1, keeping T0 by its sync,
+// holds T0's role entries, so T1's grant counts there: it reads T0 through T1.
 #[test]
-fn a_read_chain_no_reader_can_name_reads_nothing_spec_sync_set_2() {
+fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let (t0, t1) = (make(&mut w, "t0"), make(&mut w, "t1"));
@@ -377,8 +351,8 @@ fn a_read_chain_no_reader_can_name_reads_nothing_spec_sync_set_2() {
     set_role(&mut w, t0, t1, Some(Role::Read));
     hold(&mut w, t0);
     w.run();
-    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Unread), "T0 kept unread");
-    assert_eq!(reads(&mut w, 1, &t0), None);
+    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Read), "T0 read");
+    assert_eq!(reads(&mut w, 1, &t0), Some(Value::Str("t0".into())));
 }
 
 // spec/data-model.md §9 (References in core aspects: a creation record's admin, a weak),
@@ -400,33 +374,3 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
 
-// spec/permissions.md §4 (Stub: a sync-only cut of X under each holder its logger judged),
-// spec/sync-set.md §2 (Stubs): U strongs X and H, reads H; H strongs X, which grants H sync, so
-// node 1, reading U and H, holds X's sync-only cuts under H and under U and nothing of X's roster.
-// Once H drops its strong its cut goes and U's stands: node 1 keeps X unread, and its live index
-// of the sync IDs cuts give X matches its store loaded afresh (failed when a cut going dropped
-// X's sync ID unless another cut equal to it whole stood, not one of that sync ID under another
-// holder).
-#[test]
-fn a_cut_going_keeps_the_sync_id_another_holders_cut_gives_spec_permissions_4() {
-    let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
-    let (mut w, _) = redeemed(|w, u| {
-        x = make(w, "x");
-        h = make(w, "h");
-        set_role(w, x, h, Some(Role::Sync));
-        set_role(w, h, u, Some(Role::Read));
-        refer(w, h, Value::Strong(x));
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(u, &Ak::new("x:ref2.0").unwrap(), &Value::Strong(h)).unwrap();
-            e.commit(m).unwrap();
-        });
-        refer(w, u, Value::Strong(x));
-    });
-    assert_eq!(reads(&mut w, 1, &h), Some(Value::Str("h".into())), "premise: node 1 reads H");
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "premise: X kept unread");
-    assert!(!w.engine(1).roster(&x).contains_key(&h), "premise: none of X's roster");
-    refer(&mut w, h, Value::Str("none".into()));
-    w.run();
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread by U's cut");
-}

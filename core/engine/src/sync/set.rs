@@ -237,8 +237,9 @@ impl Engine {
                 holders.insert(c.under);
                 holders.extend(c.cut.holders.iter().copied());
             }
-            // a holder whose claim gave this node a sync secret of it
-            holders.extend(self.core.ix.claim_syncs.get(t).into_iter().flatten().filter(|(_, x)| x == s).map(|(h, _)| *h));
+            // the things whose references bring it into the node closure: a holder its keys
+            // reach it through, whose claim it is found by before it holds the role entries
+            holders.extend(self.core.ix.closure.referrers(t));
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),

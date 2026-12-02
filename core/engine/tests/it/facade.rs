@@ -25,7 +25,7 @@ fn read_credentials_spec_sync_opens_4() {
     assert_eq!(ids.len(), 1);
     assert!(!ids[0].hint);
     let [head] = ids[0].path.steps.as_slice() else { panic!("its root") };
-    head.verify_root().unwrap();
+    assert!(head.prev.is_none(), "a root");
     let head = head.clone();
     let rc = e.read_credentials(&ds).unwrap().expect("a reader of D");
     assert_eq!(rc.head.as_ref().map(|s| s.id()), Some(head.id()));

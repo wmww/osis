@@ -8,7 +8,7 @@ use crate::msg::*;
 use crate::{Proof, Prover, SyncId};
 use osis_base::{BlobId, CreationRecord, Tid, Value, Time, cbor};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
-use osis_blob::{Prefix, StepKeys, register, root, sign_stamp};
+use osis_blob::{Prefix, Step, StepKeys, sign_stamp};
 
 /// The listener's static key and the Hello challenge the examples sign opens and proofs for.
 pub const STATIC_KEY: [u8; 32] = [0x5e; 32];
@@ -37,8 +37,8 @@ impl Fixture {
         let sync_id = SyncId([b; osis_base::format::TID_LEN]);
         let keys = StepKeys::derive(&sync, &write, &admin, &dseed, &sync_id);
         let delete = role_key(RoleKey::Delete, &admin);
-        let root = root(sync_id, &delete, keys, X25519Secret::from_secret(&s32(b + 5)).public()).expect("fixed root");
-        let child = register(&root, &delete, keys, X25519Secret::from_secret(&s32(b + 4)).public()).expect("fixed child");
+        let root = Step::root(sync_id, keys, X25519Secret::from_secret(&s32(b + 5)).public());
+        let child = Step::child(&root, keys, X25519Secret::from_secret(&s32(b + 4)).public());
         Fixture {
             sync_id,
             root,
@@ -109,10 +109,6 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ok", Msg::Ok { id: 2 }),
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
-        ("register", Msg::Register { id: 7, sync_id: l, steps: vec![f.root.clone()], endorsement: None }),
-        ("register a child", Msg::Register { id: 8, sync_id: l, steps: vec![f.child.clone()], endorsement: None }),
-        ("register a branch", Msg::Register { id: 9, sync_id: l, steps: vec![f.root.clone(), f.child.clone()], endorsement: None }),
-        ("register a branch by an endorsement", Msg::Register { id: 10, sync_id: l, steps: vec![f.child.clone()], endorsement: Some(f.child.endorse(&f.delete)) }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NOT_HEAD_KEY] }),
         ("head", Msg::Head { id: 15, sync_id: l, after: Some(f.root.id()) }),
         ("head from the roots", Msg::Head { id: 16, sync_id: l, after: None }),
@@ -223,11 +219,6 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("ok with id 0", "id", with(&m("ok"), 1, Some(int(0)))),
         ("ping with id 0", "id", with(&m("ping"), 1, Some(int(0)))),
         ("pong without wall_ms", "shape", with(&m("pong"), 2, None)),
-        ("register with a sync ID of 16 bytes", "size", with(&m("register"), 2, Some(bytes(16, 1)))),
-        ("register with a step that does not parse", "step", with(&m("register"), 3, Some(list(vec![bytes(200, 0)])))),
-        ("register of no steps", "count", with(&m("register"), 3, Some(list(vec![])))),
-        ("register with an endorsement of 63 bytes", "size", with(&m("register a branch by an endorsement"), 4, Some(list(vec![bytes(63, 0)])))),
-        ("register with a step that is no byte string", "shape", with(&m("register"), 3, Some(list(vec![list(vec![bytes(200, 0)])])))),
         ("status of no codes", "count", with(&m("status"), 2, Some(list(vec![])))),
         ("head with a step ID of 31 bytes", "size", with(&m("head"), 3, Some(list(vec![bytes(31, 1)])))),
         ("head reply with a step that does not parse", "step", with(&m("head reply"), 2, Some(list(vec![bytes(200, 0)])))),

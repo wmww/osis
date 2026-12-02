@@ -684,7 +684,7 @@ fn void_grant_by_leaver_keeps_no_secrets_spec_perm_3() {
 fn forged_role_class_unmerged_spec_perm_1() {
     use osis_schema::{RawKey, core_types as ct};
     let (mut lp, d, _, _) = setup();
-    let sync_ids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3], endorsements: BTreeMap::new() })]);
+    let sync_ids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3] })]);
     let a = ak(ct::SYNC.ak());
     let before = lp.peers[0].engine.get(&d, &a).unwrap();
     let forged = forge_role_commit(&mut lp, 1, d, &a, &sync_ids.to_value(), 1);

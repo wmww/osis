@@ -29,7 +29,7 @@ pub struct Code(pub u64);
 
 impl Code {
     pub const OK: Code = Code(0);
-    /// Refused: a signature or credential that does not stand (Register 1, Delete 1, Auth).
+    /// Refused: a signature or credential that does not stand (Delete 1, Auth).
     pub const REFUSED: Code = Code(1);
     pub const MALFORMED: Code = Code(2);
     /// A relay-only blob above `MAX_RELAY_BLOB`.
@@ -44,8 +44,8 @@ impl Code {
     pub const UNSUPPORTED: Code = Code(11);
     pub const STORAGE_CAP: Code = Code(12);
     pub const UNKNOWN_SYNC_ID: Code = Code(13);
-    /// Refused for no stated reason (an Offer item, a Register of a sync ID the node reads or
-    /// does not sync, a shared-set request with no shared set kept).
+    /// Refused for no stated reason (an Offer item, a shared-set request with no shared set
+    /// kept).
     pub const DECLINED: Code = Code(14);
 }
 
@@ -230,9 +230,6 @@ pub enum Msg {
     Ok { id: Id },
     Ping { id: Id, wall_ms: u64 },
     Pong { id: Id, wall_ms: u64 },
-    /// Steps in order, each child of the one before, and an endorsement of the last by the receiver's head's delete key (spec/sync-ids.md §6
-    /// Register).
-    Register { id: Id, sync_id: SyncId, steps: Vec<Step>, endorsement: Option<Signature> },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
     /// The answerer's path of S after `after` (none: from its root; spec/sync-ids.md §6 Head).
@@ -296,7 +293,7 @@ pub enum Flow {
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
     Some(match kind {
-        2 | 7 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 => Flow::Request,
+        2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 => Flow::Request,
         0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
         29 | 43 | 44 | 45 | 46 => Flow::Push,
         _ => return None,
@@ -309,7 +306,7 @@ pub fn answers(request: u64, reply: u64) -> bool {
     reply == 0
         || match request {
             2 => reply == 3,
-            7 | 28 | 30 => reply == 1,
+            28 | 30 => reply == 1,
             14 => reply == 11,
             19 => reply == 20,
             24 | 25 | 27 => reply == 26,
@@ -392,7 +389,6 @@ impl Msg {
             Ok { .. } => 1,
             Ping { .. } => 2,
             Pong { .. } => 3,
-            Register { .. } => 7,
             Status { .. } => 11,
             Delete { .. } => 14,
             Fetch { .. } => 19,
@@ -430,7 +426,7 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Register { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
             Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } => 0,
@@ -445,7 +441,7 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Register { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
             Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } => {}
@@ -461,13 +457,6 @@ impl Msg {
             M::Error { code, .. } => vec![k, id, Value::uint(code.0)],
             M::Ok { .. } | M::NoRecord { .. } => vec![k, id],
             M::Ping { wall_ms, .. } | M::Pong { wall_ms, .. } => vec![k, id, Value::uint(*wall_ms)],
-            M::Register { sync_id, steps, endorsement, .. } => vec![
-                k,
-                id,
-                s(sync_id),
-                Value::List(steps.iter().map(step_value).collect()),
-                Value::opt(endorsement.map(|e| Value::bytes(&e.0))),
-            ],
             M::Status { codes, .. } => vec![k, id, Value::List(codes.iter().map(|c| Value::uint(c.0)).collect())],
             M::Delete { sync_id, items, .. } => vec![k, id, s(sync_id), Value::List(items.iter().map(DeleteItem::to_value).collect())],
             M::Fetch { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, bs)| Value::List(vec![s(x), Value::List(bs.iter().map(|i| Value::bytes(&i.0)).collect())])).collect())],
@@ -576,12 +565,6 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         1 => Msg::Ok { id },
         2 => Msg::Ping { id, wall_ms: f.uint()? },
         3 => Msg::Pong { id, wall_ms: f.uint()? },
-        7 => {
-            let sync_id = sync_id(&mut f)?;
-            let steps = f.list(1, usize::MAX, "register steps")?.into_iter().map(|v| step(v, n)).collect::<Result<_, _>>()?;
-            let endorsement = f.opt()?.map(|v| dec::fixed(v, "endorsement").map(Signature)).transpose()?;
-            Msg::Register { id, sync_id, steps, endorsement }
-        }
         11 => Msg::Status { id, codes: f.list(1, MAX_DELETE_ITEMS, "status codes")?.into_iter().map(|v| dec::uint(v, "code").map(Code)).collect::<Result<_, _>>()? },
         14 => {
             let sync_id = sync_id(&mut f)?;

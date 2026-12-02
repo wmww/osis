@@ -147,10 +147,10 @@ fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_ids_6() {
     }
 }
 
-// spec/sync-ids.md §6 (Moving it), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync ID S
-// unread and node 2 reads it. Node 0 removes node 1's account while cut off from node 1, so only
-// node 2, learning the removal from node 0, can tell node 1: it registers the removal's step
-// there, and node 1 drops its copy.
+// spec/sync-ids.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
+// ID S unread and node 2 reads it. Node 0 removes node 1's account while cut off from node 1, so
+// only node 2, learning the removal from node 0, can tell node 1: it serves node 1 the removal's
+// role commits, and node 1 drops its copy.
 //
 // spec/sync-status.md §1 (the sources of S: peers with S open on a connection up now): node 2
 // ends S toward node 1 and closes it once node 1 reports reaching its end (a close opens makes on
@@ -174,8 +174,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 }
 
 // spec/sync-opens.md §4 (Admissible: a reader shows the sync proof of each distinct sync key on
-// its path), spec/sync-ids.md §6 (Test: an older step's proof opens S served up to that step's
-// end; Moving it): node 1 keeps t's sync ID S unread, fetched from node 0 alone, and node 2 reads
+// its path), spec/sync-ids.md §6 (Test; A store moves): node 1 keeps t's sync ID S unread, fetched from node 0 alone, and node 2 reads
 // it. Node 0 removes node 1 while cut off from it; node 2, learning the removal, has never shown
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
@@ -199,11 +198,10 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-// spec/sync-ids.md §6 (Test: an older step's proof opens S served up to that step's end; Moving
-// it): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
+// spec/sync-ids.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
 // reader source there; node 1 then keeps S unread at the lowering's step and cannot read the
 // removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S ended at node
-// 0, which registers past node 1's keys, and node 1 drops its copy.
+// 0, which serves it the steps past its keys, and node 1 drops its copy.
 #[test]
 fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
     use crate::harness::Step::*;
@@ -381,33 +379,6 @@ fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_i
     assert_eq!(at1(&w), Some(head), "back: registered");
 }
 
-// spec/sync-ids.md §6 (Steps), spec/sync-opens.md §6 (whether or not a connection holds its
-// record): node 0's Register of a new step at node 1 (keeping S unread) is lost with its
-// connection; the plan, judged again while no connection holds the record, waits, and the step
-// goes once they meet again.
-#[test]
-fn a_register_lost_with_its_connection_goes_again_at_the_reconnect_spec_sync_ids_6() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    w.partition(1, 2);
-    w.run();
-    let a0 = w.node(0).account.unwrap();
-    osis_base::costs::take();
-    w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
-    let registered = || osis_base::costs::take().into_iter().any(|(k, _, n)| k == "inbox: registered" && n > 0);
-    let mut sent = false;
-    while !sent && w.step_or_wake() {
-        sent = registered();
-    }
-    assert!(sent, "node 0 sent a Register");
-    w.cut(0, 1);
-    let head = w.engine(0).sync_ids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().id();
-    let at1 = |w: &World| w.store(1).path(&s).unwrap().and_then(|p| p.steps.last().map(|st| st.id()));
-    assert_ne!(at1(&w), Some(head), "the Register was lost");
-    w.run();
-    assert_eq!(at1(&w), Some(head), "registered once they met again");
-}
-
 // spec/sync-status.md §3, spec/sync-deposits.md §1 (delivery): a wait on all waits until each
 // sealed fire this node sends is delivered. Node 0 makes t, taking signal `x:f@~0`, and P, which t
 // reads; node 1's account reads P (told), so nodes 1 and 2 (siblings) hold t's keys and sync P.
@@ -464,7 +435,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
     use crate::harness::history::{Gives, Holder, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
-    let kept = w.engine(1).kept_sync_secrets(&s).len();
+    let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).iter().map(|(e, _)| *e).collect();
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
     let c = w.write(0, |e| {
         let mut m = Mutation::new();
@@ -475,7 +446,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     assert!(!blobs.is_empty(), "the write is logged");
     assert!(w.store(1).entries(&s).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
-    assert_eq!(w.engine(1).kept_sync_secrets(&s).len(), kept, "nor the removal's sync secret");
+    assert!(w.engine(1).kept_sync_secrets(&s).iter().all(|(e, _)| kept.contains(e)), "nor the removal's sync secret");
 }
 
 // spec/sync-opens.md §4 (One open rule: an older step's sync proof opens S served up to that

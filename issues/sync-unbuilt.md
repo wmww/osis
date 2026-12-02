@@ -34,7 +34,6 @@ The module notes (notes/sync-*.md) point here.
 - **A write inside the loss check**: `Engine::lost_due` forgets the loss's cause place (`Cause::Lost`) and `lost_passed` records it, both inside the value `Life` settles (`lost_now`): a check that should only read writes a local row. Moving them out needs the cause place read as a stamped value the key follows.
 - **Unjudgeable bodies fetched again** (spec/commits.md §4, spec/sync-judgement.md §3 Dropped bodies): needs byte-less entries (`Streams::ask`, notes/sync-read.md); until then an awaiting entry keeps its bytes.
 - `Rank::Never` (a keyset without history) has no facade call; when built, an entry ranked never is neither held nor taken, so `pull::concerns` keeps no presence of it (spec/sync-judgement.md §3 `known` must count it).
-- **Past-cap registers** keep `past_cap` per sync ID in memory, lost at a restart (spec/sync-ids.md §6 Storage caps: at most once per interval).
 
 ## Status and API
 - Covered by a snapshot at a source (spec/sync-status.md §2): needs the engine's covering snapshots of a commit; a body a source dropped under a snapshot before showing it never counts (an under-claim).

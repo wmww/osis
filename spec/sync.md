@@ -11,7 +11,7 @@
 
 ## 2. One kind of node
 - Every node runs the same protocol and the same rules. Whether a node reads data is a property of the pair (node, S), never of the node: per S a node either holds S **read**, holds it **kept unread**, or does not sync it (§3).
-- Every node holding S keeps one store of S's ciphertext (spec/sync-ids.md §5), serves it to every peer S is open with, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items, Registers and Deletes it takes (spec/sync-ids.md §6, spec/sync-deposits.md §2); nothing else writes into another node's store.
+- Every node holding S keeps one store of S's ciphertext (spec/sync-ids.md §5), serves it to every peer S is open with, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items and Deletes it takes (spec/sync-ids.md §6, spec/sync-deposits.md §2); nothing else writes into another node's store.
 - What a node syncs is decided by its node closure alone (spec/sync-set.md §2); which peer it syncs S with is decided by each side alone (the open rule, spec/sync-opens.md §4). No list of peers or of sync IDs to serve exists.
 - Every feature works with no server, relay or internet: on a LAN, on a mesh, through any willing node.
 - **Transport boundary**: sync sees only connections: an ordered, confidential byte stream with an authenticated static key per side, a route rank and a dial by key, and the dial candidates discovery finds (spec/sync-transport.md §1). No rule above that boundary depends on how a peer is reached.
@@ -20,13 +20,13 @@
 ## 3. Holdings
 A node holds S of thing T, at each moment, by the secrets it holds of T:
 - **Read**: it holds a read secret of T. It judges every entry by the full rules (spec/sync-judgement.md §2-§5): what S must hold, may hold and must not hold, and acts on it.
-- **Kept unread**: it holds a sync secret of T and no read secret. Of T it holds only its sync secrets and the sync ID it keeps for T (below): no roster, chain, `keys.0`, commit or other state of what S carries. It keeps ciphertext, relays it, verifies stamps, deposit signatures, claim blocks and delete signatures, and follows only its own claims: the sync secrets they give (Held sync secrets, below) and the steps registered with it (spec/sync-judgement.md §6).
+- **Kept unread**: it holds a sync secret of T and no read secret. It holds T's role entries, opened by its sync secrets and judged as a reader judges them (spec/permissions.md §4 Stub), and its head is the one T's `sync.0` records there; of the rest of S it keeps ciphertext, relays it, verifies stamps, deposit signatures, claim blocks and delete signatures (spec/sync-judgement.md §6).
 - **Stub**: it holds T as a stub (spec/sync-set.md §2 Holding a stub) and a read secret of T, or follows T: it holds S's role entries alone, judged as a reader judges them (it declares the stub class opening S, spec/sync-opens.md §4 Source), and none of T's content.
 - One predicate decides read and kept unread: read exactly while a read secret of T is held (its role entries alone where T is held as a stub). A change of holding never empties the store (spec/sync-judgement.md §6 Read and unread move).
 
 **Kept sync IDs.** Principle: a node keeping T unread trusts only what it holds: only a step on the node's own path bearing the sync key of a held secret keeps S's entries. Nothing the granter, a roster or a chain says is needed or used.
 - **Kept for T**: T's sync ID, its tid (spec/sync-ids.md §2), while a stub, a locator or its own former reading of T while holding a sync secret of it has it follow T (spec/sync-set.md §2 Sync set, spec/sync-judgement.md §6 Read and unread move).
-- **Held sync secrets** of T: those its claims gave it (spec/sync-ids.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), and those it held of T when it stopped reading it. A secret no step of S's path bears keeps nothing and proves nothing there.
+- **Held sync secrets** of T: those its boxes in T's role entries gave it (opened directly, or by a claim, spec/sync-ids.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), and those it held of T when it stopped reading it. A secret no step of S's path bears keeps nothing and proves nothing there.
 - It syncs only the sync IDs it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 
 ## 4. Areas

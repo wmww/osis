@@ -8,6 +8,5 @@ use osis_blob::Step;
 fuzz_target!(|data: &[u8]| {
     if let Ok(s) = Step::parse(data) {
         assert_eq!(s.to_bytes(), data);
-        let _ = s.verify_root();
     }
 });

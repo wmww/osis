@@ -387,11 +387,16 @@ impl Follow {
         }
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
-        for (s, _, now) in &moved {
-            if let Some(ts) = self.read.remove(s) {
-                for t in ts {
-                    self.paths.unwant(&(*s, t));
-                }
+        for (s, was, now) in &moved {
+            // every holder serves the path its `sync.0` records, a node keeping S unread too
+            // (spec/sync-ids.md §3)
+            for t in was.iter().flat_map(|(ts, _)| ts.iter()) {
+                self.paths.unwant(&(*s, *t));
+            }
+            for t in now.iter().flat_map(|(ts, _)| ts.iter()) {
+                self.paths.want((*s, *t));
+            }
+            if self.read.remove(s).is_some() {
                 self.creds.unwant(&Awaits::Sync(*s));
                 self.parked.forget(&mut self.creds, *s);
                 // read no more: its complete passes and record blobs go with it (a pass of it
@@ -402,9 +407,6 @@ impl Follow {
             }
             if let Some((ts, _)) = now.as_ref().filter(|(_, h)| h.opens()) {
                 self.read.insert(*s, ts.clone());
-                for t in ts {
-                    self.paths.want((*s, *t));
-                }
                 self.creds.want(Awaits::Sync(*s));
             }
         }
@@ -425,7 +427,9 @@ impl Follow {
             acted = true;
         }
         for (s, t) in self.paths.due() {
-            let r = self.paths.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.sync_ids(&t)?.iter().find(|o| o.id == s && !o.hint).map(|o| o.path.clone())))?;
+            // a path no step of which counts here any more (its role entries gone with the
+            // thing's secrets) leaves the store's as it stands
+            let r = self.paths.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.sync_ids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.path.steps.is_empty()).map(|o| o.path.clone())))?;
             if let Some((_, Some(p))) = r {
                 store.serve_path(&s, &p)?;
                 charge_unvouched(engine, store, &s)?;

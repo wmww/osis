@@ -91,12 +91,12 @@ impl Engine {
 
     /// The claim blocks of an encryption of blob key `blob_key` and salt `salt` (spec/sync-ids.md
     /// §3 Claim block): per thing of `boxing`, per current sync epoch of it whose secret this node
-    /// holds, each holder's claims: a read claim where it is boxed at a read epoch, a sync claim
-    /// where at sync at that epoch (the public's one), each sealed to the KEM key of the keyset
-    /// its box of that role is to (the newest read box's; one with no KEM key here left out),
-    /// signed by that epoch's sync key; a block of dummies alone where this node holds no step
-    /// secret of the epoch; paged where they are more than a claim page holds (`frame` makes each
-    /// page).
+    /// holds, each holder's one claim, the blob key and the key of the section holding the
+    /// commit's role parts on the thing, sealed to the KEM key of the keyset its newest read box is
+    /// to, else its box at sync at that epoch's (one with no KEM key here left out), signed
+    /// by that epoch's sync key; a block of dummies alone where this node holds no step secret of
+    /// the epoch or no such section key; paged where they are more than a claim page holds
+    /// (`frame` makes each page).
     pub(crate) fn claim_blocks(&mut self, boxing: &[Boxing], blob_key: &Secret32, salt: &[u8; 16], frame: &mut crate::sync_ids::blobs::PageFrame<'_>, rng: &mut dyn CryptoRngCore) -> Result<Vec<ClaimBlock>> {
         let mut out = Vec::new();
         for b in boxing {
@@ -105,19 +105,17 @@ impl Engine {
                 let Some(secret) = epochs.sync.reading_secret(&e) else { continue };
                 let sync_key = role_key(RoleKey::Sync, secret.secret());
                 let mut claims = Vec::new();
-                if let Some(ss) = self.core.step_secret(&b.thing, &e) {
+                if let Some(ss) = self.core.step_secret(&b.thing, &e)
+                    && let Some(section) = &b.section
+                {
+                    let keys = WPayload { blob_key: blob_key.clone(), section_key: section.clone() };
                     for (m, at) in &b.boxes {
-                        // a read claim by its newest read box, a sync claim by its box at `e`; the
-                        // public's one claim, in clear, by its read box where it has one
                         let newest = osis_keys::newest_of(at.iter().filter(|(r, _, _)| *r == Role::Read).map(|(_, x, _)| x));
-                        let read = at.iter().find(|(r, x, _)| *r == Role::Read && Some(*x) == newest).zip(b.section.as_ref());
-                        let sync = at.iter().find(|(r, x, _)| *r == Role::Sync && *x == e).filter(|_| !(m.is_public() && read.is_some()));
-                        let read = read.map(|((_, _, to), s)| (WPayload::Read { blob_key: blob_key.clone(), section_key: s.clone() }, (Role::Read, *to)));
-                        let sync = sync.map(|(_, _, to)| (WPayload::Sync { n: e.n(), secret: secret.secret().clone() }, (Role::Sync, *to)));
-                        for (keys, to) in read.into_iter().chain(sync) {
-                            if let Some(claim) = self.claim_of(m, to, &ss, &b.sync_id, &keys, rng)? {
-                                claims.push(claim);
-                            }
+                        let by = at.iter().find(|(r, x, _)| *r == Role::Read && Some(*x) == newest).or_else(|| at.iter().find(|(r, x, _)| *r == Role::Sync && *x == e));
+                        if let Some((r, _, to)) = by
+                            && let Some(claim) = self.claim_of(m, (*r, *to), &ss, &b.sync_id, &keys, rng)?
+                        {
+                            claims.push(claim);
                         }
                     }
                 }
@@ -157,18 +155,9 @@ impl Engine {
 /// The step key of each sync key on a known path (`Engine::step_keys`).
 type StepKeys = BTreeMap<[u8; 32], [u8; 32]>;
 
-/// What the claims of a blob under S give this node (spec/sync-ids.md §3 Taking a claim): every
-/// claim of a holder it reaches S's thing through is taken, so one holder's claim never hides
-/// another's (an account's sync claim beside the public's read one).
-#[derive(Default)]
-pub(crate) struct Took {
-    /// A read holder's (the public's alike): S's thing, the blob key and the key of the section
-    /// holding the commit's role parts on it.
-    pub(crate) read: Option<(Tid, Secret32, Secret32)>,
-    /// Each sync holder's (none: a link's key) whose sync secret of S's thing's epoch the block is
-    /// bound to was taken, with the thing.
-    pub(crate) sync: Vec<(Tid, Option<Tid>)>,
-}
+/// What a claim of a blob under S gives this node (spec/sync-ids.md §3 Taking a claim): S's
+/// thing, the blob key and the key of the section holding the commit's role parts on it.
+pub(crate) type Took = Option<(Tid, Secret32, Secret32)>;
 
 impl Engine {
     /// Takes a path a Head answer gave for `s` (`Core::heard`; verified from a root by the
@@ -209,24 +198,22 @@ impl Engine {
         Ok((out, head.1))
     }
 
-    /// Every claim of a holder this node reaches `s`'s thing through (`claimants`) in blob `bytes`
-    /// under `s`, opened and taken (spec/sync-ids.md §3 Taking a claim): each found by its claim key at the
-    /// step key of the sync key its block is bound to (a block that does not verify under `s`
-    /// counts for nothing); a sync holder's secret kept only where it derives that sync key; the
-    /// public's, where this node holds `s` without reading it, only in a block bound to its head.
-    /// `path`: a path of `s` known beside this node's own (a store's); `pages`: the bytes of the
-    /// blob's claim pages held (spec/wire.md §5 Claim pages), a claim in a page not given not
-    /// found.
+    /// A claim of a holder this node reaches `s`'s thing through (`claimants`) in blob `bytes`
+    /// under `s`, opened (spec/sync-ids.md §3 Taking a claim): found by its claim key at the step
+    /// key of the sync key its block is bound to (a block that does not verify under `s` counts
+    /// for nothing); the public's, where this node holds `s` without reading it, only in a block
+    /// bound to its head. `path`: a path of `s` known beside this node's own; `pages`: the bytes
+    /// of the blob's claim pages held (spec/wire.md §5 Claim pages), a claim in a page not given
+    /// not found.
     pub(crate) fn take_claims(&mut self, s: &SyncId, bytes: &[u8], path: &[osis_blob::Step], pages: &[Vec<u8>]) -> Result<Took> {
-        let mut took = Took::default();
-        let Ok(Some(prefix)) = osis_blob::clear_prefix(bytes) else { return Ok(took) };
+        let Ok(Some(prefix)) = osis_blob::clear_prefix(bytes) else { return Ok(None) };
         if prefix.blocks().is_empty() || osis_blob::is_claim_page(bytes) {
-            return Ok(took);
+            return Ok(None);
         }
         // the claim pages at hand, by blob ID (spec/wire.md §5 Claim pages)
         let pages: BTreeMap<osis_base::BlobId, (ClaimBlock, [u8; 16])> = pages.iter().filter_map(|p| osis_blob::read_page(p)).map(|(id, b, salt)| (id, (b, salt))).collect();
         let things = self.sync_things_of(s)?;
-        let Some(thing) = things.first().copied() else { return Ok(took) };
+        let Some(thing) = things.first().copied() else { return Ok(None) };
         let (steps, head) = self.step_keys(s, &things, path)?;
         let claimants = self.claimants(s, &things);
         for block in prefix.blocks() {
@@ -240,8 +227,7 @@ impl Engine {
             // same sync key
             let paged = block.pages().iter().filter_map(|id| pages.get(id)).filter(|(b, salt)| b.sync_pk() == block.sync_pk() && b.verifies(s, salt));
             let claims: Vec<&osis_blob::Claim> = block.claims().iter().chain(paged.flat_map(|(b, _)| b.claims())).collect();
-            let mut found: Vec<(Option<Tid>, WPayload)> = Vec::new();
-            for (holder, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
+            for (_, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
                 let Some(key) = crate::sync::claim_key_at(k, s, step_key) else { continue };
                 let key = key.verifying_key().to_bytes();
                 let Some(c) = claims.iter().find(|c| c.key == key) else { continue };
@@ -249,64 +235,11 @@ impl Engine {
                     Some(kem) => osis_crypto::open_w(kem, s, &c.key, &c.w),
                     None => osis_crypto::read_public_w(&c.w),
                 };
-                found.extend(keys.map(|k| (holder, k)));
-            }
-            // a holder's sync claim is for a node holding its sync secrets alone: one that opens
-            // its read claim takes that (spec/sync-ids.md §3 Claims)
-            let read: Vec<Option<Tid>> = found.iter().filter(|(_, k)| matches!(k, WPayload::Read { .. })).map(|(h, _)| *h).collect();
-            for (holder, keys) in found {
-                match keys {
-                    WPayload::Read { blob_key, section_key } => took.read = took.read.or(Some((thing, blob_key, section_key))),
-                    WPayload::Sync { .. } if read.contains(&holder) => {}
-                    WPayload::Sync { n, secret } if derives(&secret, block.sync_pk()) => {
-                        let Ok(epoch) = Epoch::derive(&thing, Role::Sync, n, &secret) else { continue };
-                        // taken only where the lost-access trigger keeps it (`sync_kept`): an
-                        // older grant's claim gives no epoch its holder's removal left behind
-                        const UNKEPT: &str = "a claim's sync secret not kept";
-                        let r = self.run(|tx| {
-                            crate::apply::keys::edit_epochs(tx, thing, |ep| ep.role_mut(Role::Sync).set_secret(epoch, osis_crypto::RoleSecret::new(secret.clone())));
-                            if !crate::rotation::sync_kept(tx, &thing, &[epoch])? {
-                                return Err(crate::error::Error::Misuse(UNKEPT));
-                            }
-                            tx.core.touch();
-                            // what the secret opens, as every input that grows a node's secrets
-                            // (a pending commit's history box keyed to this epoch)
-                            crate::flows::reopen_dependents(tx, thing)
-                        });
-                        match r {
-                            Ok(()) => took.sync.push((thing, holder)),
-                            Err(crate::error::Error::Misuse(UNKEPT)) => {}
-                            Err(e) => return Err(e),
-                        }
-                    }
-                    _ => {}
+                if let Some(k) = keys {
+                    return Ok(Some((thing, k.blob_key, k.section_key)));
                 }
             }
         }
-        Ok(took)
-    }
-}
-
-/// Whether a sync holder's secret from a claim is kept: only where it derives the sync key of
-/// the block the claim is in (spec/sync-ids.md §3 Taking a claim), so a claim names no secret
-/// of another epoch, nor one a block's signer did not hold.
-pub(crate) fn derives(secret: &Secret32, sync_pk: &[u8; 32]) -> bool {
-    role_key(RoleKey::Sync, secret).verifying_key().to_bytes() == *sync_pk
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // spec/sync-ids.md §3 Taking a claim: a sync secret is kept only where it derives the
-    // block's sync key
-    #[test]
-    fn a_sync_secret_is_kept_only_where_it_derives_the_blocks_key_spec_sync_ids_3() {
-        let (a, b) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]));
-        let pk = role_key(RoleKey::Sync, &a).verifying_key().to_bytes();
-        assert!(derives(&a, &pk));
-        assert!(!derives(&b, &pk), "another epoch's secret");
-        // the key of another role from the same secret is no sync key
-        assert!(!derives(&a, &role_key(RoleKey::Write, &a).verifying_key().to_bytes()));
+        Ok(None)
     }
 }

@@ -6,58 +6,35 @@ use osis_base::SyncId;
 use rand_core::CryptoRngCore;
 use zeroize::Zeroizing;
 
-/// A claim's W payload: 65 bytes (spec/wire.md §5).
-pub const W_PAYLOAD_LEN: usize = 65;
+/// A claim's W payload: 64 bytes (spec/wire.md §5).
+pub const W_PAYLOAD_LEN: usize = 64;
 /// A claim's W: a sealed box of the payload, the public's payload padded alike, or a dummy's
 /// random bytes.
 pub const W_LEN: usize = SEALED_OVERHEAD + W_PAYLOAD_LEN;
 /// AD prefix of a W (spec/wire.md §5).
 const CLAIM_AD: &[u8] = b"osis v1 claim";
 
-/// What a claim hands its holder (spec/sync-ids.md §3 Claims).
+/// What a claim hands its holder (spec/sync-ids.md §3 Claims): the blob key and the key of the
+/// section holding the commit's role parts on the claim's thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WPayload {
-    /// A read holder: the blob key and the key of the section holding the commit's role parts on
-    /// the claim's thing.
-    Read { blob_key: Secret32, section_key: Secret32 },
-    /// A sync holder: the sync secret at n of the epoch the block is bound to.
-    Sync { n: u64, secret: Secret32 },
+pub struct WPayload {
+    pub blob_key: Secret32,
+    pub section_key: Secret32,
 }
 
 impl WPayload {
     fn to_bytes(&self) -> Zeroizing<[u8; W_PAYLOAD_LEN]> {
         let mut b = Zeroizing::new([0u8; W_PAYLOAD_LEN]);
-        let (tag, rest) = b.split_at_mut(1);
-        match self {
-            WPayload::Read { blob_key, section_key } => {
-                let (k, s) = rest.split_at_mut(32);
-                k.copy_from_slice(blob_key.expose());
-                s.copy_from_slice(section_key.expose());
-            }
-            WPayload::Sync { n, secret } => {
-                tag.fill(1);
-                let (nb, rest) = rest.split_at_mut(8);
-                nb.copy_from_slice(&n.to_le_bytes());
-                if let Some(s) = rest.get_mut(..32) {
-                    s.copy_from_slice(secret.expose());
-                }
-            }
-        }
+        let (k, s) = b.split_at_mut(32);
+        k.copy_from_slice(self.blob_key.expose());
+        s.copy_from_slice(self.section_key.expose());
         b
     }
 
-    /// Any payload but these two forms opens nothing (spec/wire.md §5).
     fn from_bytes(b: &[u8]) -> Option<WPayload> {
-        let (tag, rest) = b.split_first()?;
-        if rest.len() != W_PAYLOAD_LEN - 1 {
-            return None;
-        }
-        let k32 = |b: &[u8]| -> Option<Secret32> { Some(Secret32::from_bytes(b.try_into().ok()?)) };
-        match tag {
-            0 => Some(WPayload::Read { blob_key: k32(rest.get(..32)?)?, section_key: k32(rest.get(32..)?)? }),
-            1 if rest.get(40..)?.iter().all(|x| *x == 0) => Some(WPayload::Sync { n: u64::from_le_bytes(rest.get(..8)?.try_into().ok()?), secret: k32(rest.get(8..40)?)? }),
-            _ => None,
-        }
+        let (k, s) = (b.get(..32)?, b.get(32..)?);
+        (b.len() == W_PAYLOAD_LEN).then_some(())?;
+        Some(WPayload { blob_key: Secret32::from_bytes(k.try_into().ok()?), section_key: Secret32::from_bytes(s.try_into().ok()?) })
     }
 }
 
@@ -161,30 +138,25 @@ mod tests {
         assert_ne!(public_claim_key(&s, &step_key).verifying_key(), public_claim_key(&SyncId([8; 15]), &step_key).verifying_key());
     }
 
-    // spec/wire.md §5: W opens only for its holder, under its sync ID and claim key, to either payload
+    // spec/wire.md §5: W opens only for its holder, under its sync ID and claim key; the public's
+    // only as its payload followed by zeros
     #[test]
     fn w_opens_only_for_its_holder_spec_wire_5() {
         let mut rng = SeededRng::from_u64(0);
         let m = KemSecret::derive(&Secret32::from_bytes([6; 32]));
         let (s, c) = (SyncId([7; 15]), [3; 32]);
-        for keys in [WPayload::Read { blob_key: Secret32::from_bytes([1; 32]), section_key: Secret32::from_bytes([2; 32]) }, WPayload::Sync { n: 9, secret: Secret32::from_bytes([4; 32]) }] {
-            let w = seal_w(m.public(), &s, &c, &keys, &mut rng).unwrap();
-            assert_eq!(w.len(), W_LEN);
-            assert_eq!(open_w(&m, &s, &c, &w), Some(keys.clone()));
-            assert_eq!(open_w(&KemSecret::derive(&Secret32::from_bytes([5; 32])), &s, &c, &w), None);
-            assert_eq!(open_w(&m, &SyncId([8; 15]), &c, &w), None);
-            assert_eq!(open_w(&m, &s, &[4; 32], &w), None);
-            let p = public_w(&keys);
-            assert_eq!(p.len(), W_LEN);
-            assert_eq!(read_public_w(&p), Some(keys));
-        }
-        // another payload opens nothing
-        let mut bad = public_w(&WPayload::Sync { n: 1, secret: Secret32::from_bytes([4; 32]) });
-        bad[60] = 1;
-        assert_eq!(read_public_w(&bad), None);
-        bad[60] = 0;
-        bad[0] = 2;
-        assert_eq!(read_public_w(&bad), None);
+        let keys = WPayload { blob_key: Secret32::from_bytes([1; 32]), section_key: Secret32::from_bytes([2; 32]) };
+        let w = seal_w(m.public(), &s, &c, &keys, &mut rng).unwrap();
+        assert_eq!(w.len(), W_LEN);
+        assert_eq!(open_w(&m, &s, &c, &w), Some(keys.clone()));
+        assert_eq!(open_w(&KemSecret::derive(&Secret32::from_bytes([5; 32])), &s, &c, &w), None);
+        assert_eq!(open_w(&m, &SyncId([8; 15]), &c, &w), None);
+        assert_eq!(open_w(&m, &s, &[4; 32], &w), None);
+        let mut p = public_w(&keys);
+        assert_eq!(p.len(), W_LEN);
+        assert_eq!(read_public_w(&p), Some(keys));
+        p[W_PAYLOAD_LEN] = 1;
+        assert_eq!(read_public_w(&p), None);
     }
 
     // spec/wire.md §5: a claim block verifies only under its sync ID, salt and sync key

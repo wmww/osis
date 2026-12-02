@@ -53,7 +53,6 @@ fn step(e: u64) -> Step {
         prev: None,
         keys: StepKeys { sync: vk(RoleKey::Sync), write: vk(RoleKey::Write), delete: vk(RoleKey::Delete), deposit: vk(RoleKey::Write) },
         step_key: [e as u8; 32],
-        sig: Signature([0; 64]),
     }
 }
 

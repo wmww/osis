@@ -53,8 +53,8 @@ impl Engine {
         Memo::get_in(self, |e| &e.core.steps_needs, s, |e| e.steps_needs_derived(s))
     }
 
-    /// Per recorded step, the held rotations of the epochs it registers and of those they
-    /// supersede, but those an earlier step waits on. A role's epoch is the one whose key the
+    /// Per recorded step, the held commits recording it and the held rotations of the epochs it
+    /// registers and of those they supersede, but those an earlier step waits on. A role's epoch is the one whose key the
     /// step carries; where no secret held here tells (a reader registering a write or delete
     /// key), the rotations of the role's current epochs here, at the step that brought the role's
     /// newest key on the path alone.
@@ -74,10 +74,25 @@ impl Engine {
                 *b = o.path.steps.iter().rposition(|st| key(st, r) != key(last, r)).map_or(0, |i| i + 1);
             }
         }
+        // the held commits recording each step: a store takes a step by its recording write
+        // (spec/sync-ids.md §3), so a source serves a store behind it that write too
+        let mut recording: BTreeMap<StepId, BTreeSet<CommitId>> = BTreeMap::new();
+        if let Ok(ak) = osis_base::Ak::new("sync.0") {
+            let cs: Vec<CommitId> = self.core.ix.by_aspect.get(&(t, ak.clone())).into_iter().flatten().map(|(_, c)| *c).collect();
+            for c in cs {
+                let Some(ai) = self.header(&c).and_then(|h| h.aspects.iter().position(|a| a.tid == t && a.ak == ak)) else { continue };
+                let Some(f) = self.read(|tx| crate::apply::held_fragment(tx, &c, ai))? else { continue };
+                for id in crate::sync_ids::steps::written_steps(&f).keys() {
+                    recording.entry(StepId(*id)).or_default().insert(c);
+                }
+            }
+        }
         let mut seen = BTreeSet::new();
         let mut parent: Option<&Step> = None;
         for (i, st) in o.path.steps.iter().enumerate() {
-            let needs: Vec<CommitId> = self.needs_of(&t, &ep, st, brought.map(|b| b == i))?.difference(&seen).copied().collect();
+            let mut needs = self.needs_of(&t, &ep, st, brought.map(|b| b == i))?;
+            needs.extend(recording.get(&st.id()).into_iter().flatten().copied());
+            let needs: Vec<CommitId> = needs.difference(&seen).copied().collect();
             seen.extend(needs.iter().copied());
             if let Some(p) = parent {
                 for c in &needs {

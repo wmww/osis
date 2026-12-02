@@ -1,5 +1,4 @@
-//! Deposits, steps and Register (spec/sync-deposits.md, spec/sync-ids.md §6 Steps and Register,
-//! spec/wire.md §10).
+//! Deposits, Delete and Stranded (spec/sync-deposits.md, spec/sync-ids.md §6, spec/wire.md §10).
 //!
 //! Principle: a deposit is the one way a non-writer adds an entry. This module carries what this
 //! node owes others and what others left in its store:
@@ -8,9 +7,7 @@
 //! - `fires`: sealed fires this node owes, offered until a peer takes one.
 //! - `held`: entries in this node's store to act on: deposits promoted by a writer, own deposits
 //!   offered, clearing past the bounds.
-//! - `register`: the recorded steps a source keeping S unread lacks, each once its stream showed
-//!   the role commits it depends on.
-//! - `serve`: Register, Delete and Stranded from peers (a Stranded report taken by the
+//! - `serve`: Delete and Stranded from peers (a Stranded report taken by the
 //!   engine's `take_stranded`).
 //! - `stranded`: this node's own stranded reports (status's `strandings`), by message to a
 //!   connected writer of S's actor.
@@ -22,21 +19,19 @@
 //! It reads the engine through its facade (`osis_engine::sync`) and the store directly; `Net`
 //! is how it reads and sends through sessions, opens and streams (`Links` is the product's).
 //! Each rule's decision is a function of plain values (`held::adds_delta`, `held::to_clear`,
-//! `register::plan`) that tests drive directly; `Offers` reads the
+//! ) that tests drive directly; `Offers` reads the
 //! engine through `offers::Judge`, so it runs over a test's `Net`, `Judge` and store as in a node.
 
 mod fires;
 mod held;
 mod links;
 mod offers;
-mod register;
 mod serve;
 mod stranded;
 
 pub use held::{Judged, Promotion, adds_delta, promotion, to_clear};
 pub use offers::{BACKOFF_MAX_MS, BACKOFF_MIN_MS, Judge, Offers, Target, backoff_ms};
 pub use osis_engine::sync::Signers;
-pub use register::{Plan, Progress, plan};
 
 use crate::opens::{Member, Moved, Opens};
 use crate::session::{Incoming, RequestId, Sessions, To};
@@ -141,7 +136,6 @@ pub struct Inbox {
     offers: offers::Offers,
     fires: fires::Fires,
     held: held::Held,
-    register: register::Register,
     links: links::Redemptions,
     reports: stranded::Reports,
 }
@@ -180,7 +174,6 @@ impl Inbox {
         acted |= self.held.settle(h, &mut self.offers)?;
         acted |= self.fires.settle(h, &mut self.offers)?;
         acted |= self.links.settle(h)?;
-        acted |= self.register.settle(h, net)?;
         acted |= self.reports.settle(h, net)?;
         acted |= self.offers.settle(h.mono, h.store, net, &mut *h.engine)?;
         Ok(acted)
@@ -205,14 +198,14 @@ impl Inbox {
         Ok(true)
     }
 
-    /// Register, Delete and Stranded requests; Deposit, Stranded and Register answers.
+    /// Delete and Stranded requests; Deposit and Stranded answers.
     pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, streams: &Streams, conn: ConnId, m: Incoming) {
         let (h, net) = (&mut Here::of(cx, None), &mut Links { sessions, opens, streams });
         match m {
             Incoming::Request(id, m) => serve::request(h, net, conn, id, m),
             Incoming::Reply(_, id, m) => {
-                if !self.offers.answered(h.mono, conn, id, &m) && !self.reports.answered(conn, id, &m) {
-                    self.register.answered(h.mono, conn, id, &m);
+                if !self.offers.answered(h.mono, conn, id, &m) {
+                    self.reports.answered(conn, id, &m);
                 }
             }
             Incoming::Proved | Incoming::Push(_) => {}
@@ -232,28 +225,14 @@ impl Inbox {
             Moved::Joined(conn, s, _) => {
                 osis_base::costs::count("inbox: members moved", 1);
                 self.offers.joined(conn, &s, net);
-                let (src, m) = (net.source(conn), net.member(conn, &s));
-                // only a store keeping S unread registers steps (spec/sync-ids.md §6 Steps)
-                if m.is_some_and(|m| m.class == SourceClass::Store) {
-                    self.register.joined(src, s);
-                }
             }
-            Moved::Left(_, s, ref at) => {
-                osis_base::costs::count("inbox: members moved", 1);
-                self.register.left(at.src, &s);
-            }
-            Moved::Forgot(conn, s) => self.register.left(net.source(conn), &s),
-            Moved::Gone(rid, s) => self.register.left(Source::Record(rid), &s),
+            Moved::Left(..) | Moved::Forgot(..) | Moved::Gone(..) => {}
             // read from its rows: its members are learned now
-            Moved::Taken(conn, rid, true) => {
+            Moved::Taken(conn, _, true) => {
                 self.offers.record_moved(conn);
-                let src = Source::Record(rid);
-                for (s, class) in net.members(conn) {
+                for (s, _) in net.members(conn) {
                     osis_base::costs::count("inbox: members moved", 1);
                     self.offers.joined(conn, &s, net);
-                    if class == SourceClass::Store {
-                        self.register.joined(src, s);
-                    }
                 }
             }
             Moved::Taken(conn, ..) | Moved::Released(conn, _) => self.offers.record_moved(conn),
@@ -262,15 +241,9 @@ impl Inbox {
         }
     }
 
-    /// Record `id` went (evicted past `RECORD_BUDGET`, or another of its pair taken): what is kept of it goes.
-    pub fn record_gone(&mut self, id: crate::types::RecordId) {
-        self.register.gone(Source::Record(id));
-    }
-
     /// A connection ended.
     pub fn on_closed(&mut self, conn: ConnId) {
         self.offers.closed(conn);
-        self.register.closed(conn);
         self.reports.closed(conn);
     }
 
@@ -309,13 +282,7 @@ impl Inbox {
         self.offers.may_land(conn)
     }
 
-    /// The store sources judged since the last call, each with whether a Register is owed there
-    /// (opens' `owed`: an ended member there stays while one is).
-    pub fn take_owed(&mut self) -> Vec<(Source, SyncId, bool)> {
-        self.register.take_owed()
-    }
-
     pub fn next_wake(&self) -> Option<Mono> {
-        [self.offers.next_wake(), self.register.next_wake()].into_iter().flatten().min()
+        self.offers.next_wake()
     }
 }

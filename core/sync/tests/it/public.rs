@@ -248,63 +248,6 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-/// Node 1's account reads X and holds sync on Y, which it strongs; X holds read on Y. Returns X, Y.
-/// Nothing tells node 1 of X's grant (spec/sync-set.md §2 Own things: a grant to a holder on the
-/// way that the node holds no copy of counts for nothing): it keeps Y unread, as
-/// `stubs::a_read_chain_no_reader_can_name_reads_nothing_spec_sync_set_2` also checks.
-fn y_through_x(w: &mut World) -> (Tid, Tid) {
-    let a = w.node(0).account.unwrap();
-    let x = make(w, 0, a, "x");
-    let y = make(w, 0, a, "y1");
-    w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
-    give(w, x, Role::Read);
-    give(w, y, Role::Sync);
-    for t in [x, y] {
-        hold(w, t);
-    }
-    w.run();
-    assert_eq!(holding(w, &y), Some(osis_engine::sync::Holding::Unread), "control: Y kept unread while untold");
-    assert_eq!(reads(w, 1, &y), None, "control: Y read through an untold grant");
-    (x, y)
-}
-
-// spec/sync-set.md §2 (T's keys open; Own things): `y_through_x`, then X's unit references Y. Node 1,
-// reading X, holds Y through X's unit, X's grant on Y with it, and reads Y.
-#[test]
-fn a_grant_to_a_holder_a_node_is_told_of_by_a_reference_reads_through_it_spec_sync_set_2() {
-    let mut w = crate::harness::contacts();
-    let (x, y) = y_through_x(&mut w);
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        strong(&mut m, x, y);
-        e.commit(m).unwrap();
-    });
-    w.run();
-    set(&mut w, 0, y, "y2");
-    w.run();
-    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
-    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
-}
-
-// spec/sync-set.md §2 (T's keys open; Stubs; Own things): `y_through_x`, then X's unit weaks Y,
-// so carries Y's stub. Node 1, reading X, holds Y's role entries by that cut, X's grant among them,
-// and reads Y.
-#[test]
-fn a_grant_to_a_holder_a_node_is_told_of_by_a_stub_reads_through_it_spec_sync_set_2() {
-    let mut w = crate::harness::contacts();
-    let (x, y) = y_through_x(&mut w);
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.op(x, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(y)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    set(&mut w, 0, y, "y2");
-    w.run();
-    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
-    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
-}
-
 // spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1 (The public): node
 // 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no

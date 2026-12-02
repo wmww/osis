@@ -4,7 +4,7 @@ use crate::{Error, Prefix};
 use osis_base::{BlobId, SyncId};
 use osis_crypto::{CryptoRngCore, Signature, SigningSecret, VerifyingKey, W_LEN, sign_claim_block, verify_claim_block};
 
-/// Bytes of one claim: `claim_key (32) || W (1201)`.
+/// Bytes of one claim: `claim_key (32) || W (1200)`.
 pub const CLAIM_LEN: usize = 32 + W_LEN;
 /// The most claims one block's le16 count names that is a power of two.
 const MAX_CLAIMS: usize = 1 << 15;

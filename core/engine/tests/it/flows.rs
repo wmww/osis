@@ -1364,7 +1364,7 @@ fn registration_step_after_rotation_spec_sync_5() {
     assert!(lp.peers[1].engine.issue_step(&p).unwrap().is_none(), "nothing newer");
     lp.peers[1].engine.lower(&p, &Lowering { holder: d1, new: None, retain: None }).unwrap();
     let step = lp.peers[1].engine.issue_step(&p).unwrap().unwrap();
-    step.verify_child(&parent).unwrap();
+    assert_eq!(step.prev, Some(parent.id()), "a child of the head");
     let now = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap();
     assert_eq!(now.len(), had + 1);
 }
@@ -1403,7 +1403,7 @@ fn refreshed_deposit_seed_issues_step_spec_sync_5() {
     lp.peers[1].engine.refresh_deposit_seed(&p).unwrap();
     let new = lp.peers[1].engine.deposit_seed(&p).unwrap().unwrap();
     let step = lp.peers[1].engine.issue_step(&p).unwrap().unwrap();
-    step.verify_child(&parent).unwrap();
+    assert_eq!(step.prev, Some(parent.id()), "a child of the head");
     assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &sid).verifying_key());
     assert_ne!(step.keys.deposit, parent.keys.deposit);
     assert_eq!((step.keys.sync, step.keys.write, step.keys.delete), (parent.keys.sync, parent.keys.write, parent.keys.delete));

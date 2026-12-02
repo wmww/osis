@@ -1079,15 +1079,18 @@ impl Streams {
         let tomb = ctx.store.tombstone(s, b).ok().flatten().is_some();
         match holding {
             Holding::Unread => {
-                // a node keeping S unread takes stamped entries only
-                let stamp = stamp?;
+                // a node keeping S unread takes stamped entries, and role entries it opens on
+                // their own signature (spec/sync-ids.md §6 Role entries)
+                if stamp.is_none() && !ctx.ground.unread_opens(s, b, wrap) {
+                    return None;
+                }
                 if tomb {
                     self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
                     return None;
                 }
                 if held {
                     if let Some(bytes) = ctx.ground.bytes(ctx.store, b).ok().flatten() {
-                        self.take_body(ctx, conn, *s, *b, *wrap, Some(stamp), &bytes);
+                        self.take_body(ctx, conn, *s, *b, *wrap, stamp, &bytes);
                     }
                     return None;
                 }
@@ -1283,16 +1286,27 @@ impl Streams {
         // the step fails
         match ctx.store.holding(&s) {
             // refused for room, a room mark at each source whose place passes it once settled
-            Some(Holding::Unread) if stamp.is_some() => match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &self.settling_at(s, conn)) {
-                Ok(code) => {
-                    // its entry for this node, if it holds one (a role entry's blocks); a stopped
-                    // S keeps none, but tests one bound to its head (spec/sync-judgement.md §6)
-                    let test = if code == Code::OK { Ok(true) } else { ctx.store.stopped_bound(&s, bytes) };
-                    if let Err(x) = test.and_then(|t| if t { ctx.ground.take_unread(ctx.store, &s, &e, bytes) } else { Ok(()) }) {
-                        return self.failed(Err(x));
+            // a role entry it opens (its wrap under a held sync secret, or a claim of its holder)
+            // is taken on its own signature, as a reader takes it (spec/sync-ids.md §6 Role
+            // entries); anything else on its stamp alone
+            Some(Holding::Unread) => match ctx.ground.take_unread(ctx.store, &s, &e, bytes) {
+                Ok(Opening::Bad) => {
+                    if let Some(p) = self.pull.get_mut(&conn) {
+                        p.failed.insert((s, b));
                     }
-                    self.refused(ctx, conn, s, b, code)
+                    return;
                 }
+                Ok(o @ (Opening::Held { .. } | Opening::Pends)) => {
+                    let from = if o == (Opening::Held { gave: true }) { None } else { src };
+                    if let Err(e) = ctx.store.log(&s, Entry { role: true, ..e }, Some(bytes.to_vec()), from) {
+                        return self.failed(Err(e));
+                    }
+                }
+                Ok(_) if stamp.is_some() => match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &self.settling_at(s, conn)) {
+                    Ok(code) => self.refused(ctx, conn, s, b, code),
+                    Err(e) => return self.failed(Err(e)),
+                },
+                Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
             Some(Holding::Read | Holding::Stub) => match ctx.ground.open(&s, &e, bytes) {

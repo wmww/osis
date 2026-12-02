@@ -28,7 +28,7 @@ impl Sid {
         let g = Secret32::from_bytes([b; 32]);
         let id = SyncId([b; 15]);
         let keys = StepKeys::derive(&g, &g, &g, &g, &id);
-        let root = osis_blob::root(id, &role_key(RoleKey::Delete, &g), keys, step_key(0)).unwrap();
+        let root = Step::root(id, keys, step_key(0));
         Sid { id, sync: g.clone(), write: g.clone(), admin: g.clone(), deposit: g.clone(), steps: vec![root] }
     }
     pub fn keys(&self) -> StepKeys {
@@ -45,12 +45,7 @@ impl Sid {
     }
     /// The next step (a child of the last).
     pub fn issue(&self) -> Step {
-        self.issue_by(&self.delete())
-    }
-    /// The next step, signed by `d` (the parent's delete key).
-    pub fn issue_by(&self, d: &SigningSecret) -> Step {
-        let parent = self.steps.last().unwrap();
-        osis_blob::register(parent, d, self.keys(), step_key(self.steps.len() as u64)).unwrap()
+        Step::child(self.steps.last().unwrap(), self.keys(), step_key(self.steps.len() as u64))
     }
     /// Rotates the write and sync secrets and issues the next step.
     pub fn rotate(&mut self, b: u8) -> Step {
@@ -65,7 +60,7 @@ impl Sid {
     pub fn child(&self, parent: &Step, n: u64, w: u8) -> Step {
         let write = Secret32::from_bytes([w; 32]);
         let keys = StepKeys::derive(&self.sync, &write, &self.admin, &self.deposit, &self.id);
-        osis_blob::register(parent, &self.delete(), keys, step_key(n)).unwrap()
+        Step::child(parent, keys, step_key(n))
     }
     pub fn root(&self) -> &Step {
         &self.steps[0]
@@ -75,13 +70,20 @@ impl Sid {
     }
 }
 
-/// `Store::take_register` of `steps` under `s`'s sync ID, with no endorsement, at monotonic 0.
-pub trait Register {
-    fn reg(&mut self, s: &Sid, steps: &[Step]) -> osis_proto::Code;
+/// `Store::serve_path` of the store's path with `steps` spliced on: from a root, or after the
+/// step its first `prev` names (as the store's path would follow `sync.0` recording them).
+pub trait Serve {
+    fn serve(&mut self, s: &Sid, steps: &[Step]);
 }
 
-impl Register for osis_sync::Store {
-    fn reg(&mut self, s: &Sid, steps: &[Step]) -> osis_proto::Code {
-        self.take_register(&s.id, steps, None, osis_base::Mono(0)).unwrap()
+impl Serve for osis_sync::Store {
+    fn serve(&mut self, s: &Sid, steps: &[Step]) {
+        let mut path = self.path(&s.id).unwrap().map(|p| p.steps.clone()).unwrap_or_default();
+        match steps.first().and_then(|f| f.prev) {
+            None => path.clear(),
+            Some(p) => path.truncate(path.iter().position(|x| x.id() == p).map_or(0, |i| i + 1)),
+        }
+        path.extend(steps.iter().cloned());
+        self.serve_path(&s.id, &osis_engine::sync::Path { steps: path }).unwrap();
     }
 }

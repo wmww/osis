@@ -1186,7 +1186,7 @@ impl Engine {
                 }
                 // else a claim of a holder this node reaches S's thing through (spec/sync-ids.md
                 // §3 Taking a claim)
-                match self.took(s, bytes, &[], pages)? {
+                match self.take_claims(s, bytes, &[], pages)? {
                     Some((thing, key, section)) => (thing, key, Some(section)),
                     None => return Ok(Opened::NotOpen),
                 }
@@ -1195,25 +1195,32 @@ impl Engine {
         self.opened_entry(s, blob, wrap, bytes, room, t, &key, section.as_slice())
     }
 
-    /// Entry `blob` of S kept unread here, its bytes `bytes`: an entry of a holder this node
-    /// reaches S's thing through found in it by its claim at a step of `path` (S's registered
-    /// path) or one known here, in it or its claim pages `pages` (spec/wire.md §5), taken
-    /// (spec/sync-ids.md §3 Taking a claim): a sync holder's
-    /// secret kept, a read holder's commit opened as `open_entry` opens one.
+    /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept unread here: a role
+    /// entry (spec/crypto.md §4 Roles secrets), fetched to be opened (`take_unread_entry`).
+    pub fn unread_wrap_opens(&mut self, s: &SyncId, blob: &BlobId, wrap: &Wrap) -> Result<bool> {
+        Ok(self.sync_things_of(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
+    }
+
+    /// Entry `blob` of S kept unread here, its bytes `bytes`: a role entry, its wrap under a
+    /// held sync roles secret, or carrying a claim of a holder this node reaches S's thing
+    /// through at a step of `path` (S's registered path) or one known here, in it or its claim
+    /// pages `pages` (spec/wire.md §5; spec/sync-ids.md §3 Taking a claim), opened and judged as
+    /// `open_entry` opens one: its role parts on S's thing applied, the boxes to this node's
+    /// holders giving its sync secrets.
     pub fn take_unread_entry(&mut self, s: &SyncId, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>], path: &[osis_blob::Step]) -> Result<Opened> {
-        match self.took(s, bytes, path, pages)? {
+        // opened here before: it gives nothing new
+        if self.core.ix.blob_parts.contains_key(blob) {
+            return Ok(Opened::NotOpen);
+        }
+        // its wrap under a held sync roles secret: a role entry (spec/crypto.md §4 Roles secrets)
+        let things = self.sync_things_of(s)?;
+        if let Some((t, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k))) {
+            return self.opened_entry(s, blob, wrap, bytes, 0, t, &key, &[]);
+        }
+        match self.take_claims(s, bytes, path, pages)? {
             Some((thing, key, section)) => self.opened_entry(s, blob, wrap, bytes, 0, thing, &key, &[section]),
             None => Ok(Opened::NotOpen),
         }
-    }
-
-    /// `take_claims`, each sync holder's secret noted: the read claim's thing and keys, if any.
-    fn took(&mut self, s: &SyncId, bytes: &[u8], path: &[osis_blob::Step], pages: &[Vec<u8>]) -> Result<Option<(Tid, osis_crypto::Secret32, osis_crypto::Secret32)>> {
-        let took = self.take_claims(s, bytes, path, pages)?;
-        for (thing, holder) in took.sync {
-            self.took_sync_claim(s, thing, holder)?;
-        }
-        Ok(took.read)
     }
 
     /// `open_entry` of a blob whose key `key` (and section keys `section`, an entry's) is found,

@@ -214,10 +214,9 @@ codec_struct! {
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
 codec_struct! {
-    /// Step bytes (spec/wire.md §8), and the step's endorsements by delete key (spec/sync-ids.md
-    /// §4).
+    /// Step bytes (spec/wire.md §8).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StepRecord { 0 step: Vec<u8>, 2 endorsements: BTreeMap<[u8; 32], [u8; 64]> }
+    pub struct StepRecord { 0 step: Vec<u8> }
 }
 codec_struct! {
     /// `keys.0`: keysets per role, 32-byte deposit seed,

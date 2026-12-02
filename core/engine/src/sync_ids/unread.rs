@@ -31,12 +31,6 @@ fn row(b: &BlobId) -> Vec<u8> {
     [SYNC_CUTS, &b.0].concat()
 }
 
-/// `se/` + thing (15 bytes) + holder (15 bytes): a holder's claim gave this node a sync secret of
-/// the thing (`Engine::took_sync_claim`); its value the sync ID. Kept until the thing is forgotten:
-/// the secret it tells of is never taken back (spec/permissions.md §3 Lost access: a sync secret
-/// held by no grant held is judged by its steps alone).
-pub(crate) const CLAIM_SYNCS: &[u8] = b"se/";
-
 /// What two blobs of one sync-only cut share: the hash of its canonical plaintext.
 pub type ContentKey = [u8; 32];
 
@@ -74,31 +68,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     for (k, c) in rows {
         index(tx, k, c);
     }
-    let bad = || Error::Corrupt("claim sync row");
-    let rows = tx.scan_rows(CLAIM_SYNCS, |k, v| {
-        let (t, u) = k.split_at_checked(15).ok_or_else(bad)?;
-        let tid = |x: &[u8]| x.try_into().map(Tid::from_bytes).map_err(|_| bad());
-        Ok((tid(t)?, tid(u)?, SyncId(v.try_into().map_err(|_| bad())?)))
-    })?;
-    for (t, u, s) in rows {
-        index_claim(tx, t, u, s);
-    }
-    Ok(())
-}
-
-fn index_claim(tx: &mut Tx<'_>, thing: Tid, under: Tid, s: SyncId) {
-    tx.core.ix.claim_syncs.insert(thing, (under, s));
-    tx.core.ix.sync_cut_ids.insert(thing, s);
-    tx.core.ix.sync_cut_things.insert(s, thing);
-}
-
-/// Notes that `under`'s claim under `s` gave this node a sync secret of `thing`.
-pub(crate) fn note_claim(tx: &mut Tx<'_>, thing: Tid, under: Tid, s: SyncId) -> Result<()> {
-    if tx.core.ix.claim_syncs.get(&thing).is_some_and(|x| x.contains(&(under, s))) {
-        return Ok(());
-    }
-    tx.txn.put_local(&[CLAIM_SYNCS, thing.as_bytes().as_slice(), under.as_bytes()].concat(), &s.0, Shred::No)?;
-    index_claim(tx, thing, under, s);
     Ok(())
 }
 
@@ -129,7 +98,7 @@ pub(crate) fn drop_cut(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
     tx.core.ix.sync_cuts_under.remove(&c.under, b);
     tx.core.ix.sync_cuts_of.remove(&c.cut.thing, b);
     // `sync_cut_ids` is per (thing, sync ID): another cut of that sync ID, under any holder, keeps it
-    let left = tx.core.ix.sync_cuts_of.get(&c.cut.thing).into_iter().flatten().any(|x| tx.core.ix.sync_cuts.get(x).is_some_and(|x| x.cut.sync_id == c.cut.sync_id)) || tx.core.ix.claim_syncs.get(&c.cut.thing).is_some_and(|x| x.iter().any(|(_, s)| *s == c.cut.sync_id));
+    let left = tx.core.ix.sync_cuts_of.get(&c.cut.thing).into_iter().flatten().any(|x| tx.core.ix.sync_cuts.get(x).is_some_and(|x| x.cut.sync_id == c.cut.sync_id));
     if !left {
         tx.core.ix.sync_cut_ids.remove(&c.cut.thing, &c.cut.sync_id);
         tx.core.ix.sync_cut_things.remove(&c.cut.sync_id, &c.cut.thing);
@@ -145,13 +114,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
         tx.core.ix.sync_cuts.remove(&b);
         tx.core.ix.sync_cuts_under.remove(&c.under, &b);
         tx.core.ix.sync_cuts_of.remove(t, &b);
-    }
-    let claims: Vec<(Tid, SyncId)> = tx.core.ix.claim_syncs.get(t).into_iter().flatten().copied().collect();
-    for (u, _) in claims.iter() {
-        tx.txn.remove_local(&[CLAIM_SYNCS, t.as_bytes().as_slice(), u.as_bytes()].concat(), Shred::No)?;
-    }
-    for e in claims {
-        tx.core.ix.claim_syncs.remove(t, &e);
     }
     let ids: Vec<SyncId> = tx.core.ix.sync_cut_ids.get(t).into_iter().flatten().copied().collect();
     for s in ids {
@@ -206,8 +168,7 @@ impl Core {
     /// each holds only sync on `x`, as a reader of it holding `x`'s role entries logged it), each
     /// once or more.
     pub(crate) fn cut_holders(&self, x: &Tid) -> impl Iterator<Item = Tid> + '_ {
-        let cuts = self.logged_cuts(x).map(|c| c.under);
-        cuts.chain(self.ix.claim_syncs.get(x).into_iter().flatten().map(|(h, _)| *h))
+        self.logged_cuts(x).map(|c| c.under)
     }
 
     /// The chain holders the sync-only cuts of `x` taken under `u` name (spec/permissions.md §4
@@ -234,17 +195,6 @@ impl crate::engine::Engine {
         let Some(c) = parse(*under, plain) else { return Ok(false) };
         self.run(|tx| note(tx, *b, c))?;
         Ok(true)
-    }
-
-    /// A sync holder's claim under `s` gave this node a sync secret of `thing` (spec/sync-ids.md
-    /// §3 Taking a claim): holder `under` holds sync on `thing`, as a sync-only cut of `thing`
-    /// under `under` says (spec/sync-set.md §2 Holding a stub: a sync holder's stub is the
-    /// sync-only cut and what its claims give it). The public's claim and a link key's name no
-    /// holder.
-    pub(crate) fn took_sync_claim(&mut self, s: &SyncId, thing: Tid, under: Option<Tid>) -> Result<()> {
-        let Some(under) = under.filter(|u| !u.is_public() && *u != thing) else { return Ok(()) };
-        let s = *s;
-        self.run(|tx| note_claim(tx, thing, under, s))
     }
 
     /// No store entry names blob `b` any more: its sync-only cut row (`SYNC_CUTS`), if any, goes.

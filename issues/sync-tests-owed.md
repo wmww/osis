@@ -44,7 +44,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 ## Paths no test runs
 - Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4`); the harness has no lie sending a junk copy.
 - `rewrap` refusing a per-sync-ID copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
-- By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`inbox/links.rs` `forget`, the ended branches of its settle); Register's retry backoff after a refusal (`inbox/register.rs`); the engine-held memory blob paths of `store/cipher.rs`.
+- By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`inbox/links.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
 
 ## API behaviours the rebuild's deletion left untested
 Names from `git show 28641727e`; each goes through the facade.

@@ -1,5 +1,5 @@
-//! Requests from peers this module answers: Register and Delete (spec/sync-ids.md §6, taken by
-//! the store's rules) and Stranded (taken by the engine).
+//! Requests from peers this module answers: Delete (spec/sync-ids.md §6, taken by the store's
+//! rules) and Stranded (taken by the engine).
 
 use super::{Here, Net};
 use crate::session::RequestId;
@@ -8,11 +8,6 @@ use osis_proto::{Code, Msg};
 
 pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: RequestId, m: Msg) {
     let reply = match m {
-        Msg::Register { sync_id, steps, endorsement, .. } => {
-            // a store failure answers refused: the node reopens from its store
-            let code = h.store.take_register(&sync_id, &steps, endorsement.as_ref(), h.mono).unwrap_or(Code::REFUSED);
-            if code == Code::OK { Msg::Ok { id } } else { Msg::Error { id, code } }
-        }
         Msg::Delete { sync_id, items, .. } => {
             // open by a credential of this node's head: a member not ended (spec/sync-ids.md §6
             // Delete); the store refuses the public's claim key
@@ -32,9 +27,8 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
         }
         // judged by this node alone (`Engine::take_stranded`: only a current holder of an actor
         // it may re-seal, keys only along the holder's chain, one ask per holder and keys);
-        // answered Ok whatever it judges (spec/wire.md §11.2). A store failure answers refused,
-        // as Register's does: the reporter counts this peer told only on Ok and sends again at
-        // its next connection.
+        // answered Ok whatever it judges (spec/wire.md §11.2). A store failure answers refused:
+        // the reporter counts this peer told only on Ok and sends again at its next connection.
         Msg::Stranded { sync_id, holder, keys, .. } => match h.engine.take_stranded(&sync_id, &holder, &keys) {
             Ok(_) => Msg::Ok { id },
             Err(_) => Msg::Error { id, code: Code::REFUSED },

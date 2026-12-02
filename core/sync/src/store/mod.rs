@@ -53,7 +53,7 @@ use entries::Removal;
 use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
-use osis_base::{BlobId, Mono, SyncId, Time};
+use osis_base::{BlobId, SyncId, Time};
 use osis_engine::sync::{Caps, Held, Holding, Path, SyncSet};
 use osis_blob::{Class, DeleteItem, Prefix, Step, StepId};
 use osis_proto::{Code, DepositItem};
@@ -97,9 +97,6 @@ pub struct Policy {
     /// The deposit budget per sync ID, raised to the spec's recommended minimum.
     pub deposit_entries: u64,
     pub deposit_bytes: u64,
-    /// A child step past the caps is taken at most once per sync ID
-    /// per this many ms (spec/sync-ids.md §6 Storage caps; 0: always; infinity: once).
-    pub register_every_ms: u64,
 }
 
 impl Default for Policy {
@@ -114,7 +111,6 @@ impl Default for Policy {
             peer_bytes: 64 * MIB,
             deposit_entries: 0,
             deposit_bytes: 0,
-            register_every_ms: 3_600_000,
         }
     }
 }
@@ -133,7 +129,6 @@ impl Policy {
             peer_bytes: get("peer_bytes", d.peer_bytes),
             deposit_entries: get("deposit_entries", d.deposit_entries),
             deposit_bytes: get("deposit_bytes", d.deposit_bytes),
-            register_every_ms: get("register_every_ms", d.register_every_ms),
         }
     }
 }
@@ -231,20 +226,6 @@ impl Env<'_> {
         self.total = Some(n);
         Ok(n)
     }
-
-    /// Whether S, kept unread, has room for `add_entries` entries of `add_bytes` bytes in all
-    /// under its own caps and the total (no give-way). A sync ID read takes nothing from the room.
-    pub(crate) fn room(&mut self, t: &mut Transaction<'_>, s: &SyncId, add_entries: u64, add_bytes: u64) -> Result<bool> {
-        if self.holding(s) != Some(Holding::Unread) {
-            return Ok(true);
-        }
-        let u = entries::usage(t, s)?;
-        let (ce, cb) = self.caps_of(s);
-        if u.entries.saturating_add(add_entries) > ce || u.bytes.saturating_add(add_bytes) > cb {
-            return Ok(false);
-        }
-        Ok(self.total(t)?.saturating_add(add_bytes) <= self.policy.total_bytes)
-    }
 }
 
 /// The store's state behind its lock.
@@ -267,7 +248,6 @@ pub(crate) struct Inner {
     paths: path::Paths,
     total: Option<Total>,
     /// When each sync ID last took a child step past its caps (spec/sync-ids.md §6).
-    past_cap: BTreeMap<SyncId, Mono>,
     /// The sync IDs kept unread at a head whose sync key this node holds no box for
     /// (spec/sync-judgement.md §6): they take no entry, as with no head (`unread` sets them).
     unheld: BTreeSet<SyncId>,
@@ -513,7 +493,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, past_cap: BTreeMap::new(), unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -827,7 +807,7 @@ impl Store {
     /// A cursor over the sync IDs to fetch anew: those raised to read or owed a pull from the
     /// start at some sources (a head move, a room mark owed) whose pull anew is still owed (`N/`
     /// `ANEW_RAISED`, `ANEW_SOME`, a restart's or a module restart's before it included), then
-    /// each one owed from now on (`set_unheld`, `set_holdings`, `take_register`, `room_grew`,
+    /// each one owed from now on (`set_unheld`, `set_holdings`, `serve_path`, `room_grew`,
     /// `refused_may_be_gone`), with whether the marks were
     /// read (a failure: the caller fails its step). O(the marks) to make.
     pub fn anew_feed(&self) -> (osis_base::memo::Feed<SyncId>, Result<()>) {
@@ -1148,9 +1128,14 @@ impl Store {
         g.write_in(memory, |t, _| Ok(t.put_local(&rows::elsewhere_key(s, b), &[], Shred::No)?))
     }
 
-    /// A read S's served path, as its `sync.0` records it; a head move logs a head event.
+    /// S's served path, as its `sync.0` records it; a head move logs a head event.
     pub fn serve_path(&mut self, s: &SyncId, p: &Path) -> Result<()> {
-        self.lock().write(|t, env| path::serve(t, env, s, p))
+        let mut g = self.lock();
+        // refusals told under the old head are shown again (`anew_feed`)
+        if g.write(|t, env| path::serve(t, env, s, p))? {
+            g.mem.anew.wrote_added(s, true, true);
+        }
+        Ok(())
     }
 
     // Writes a peer brings
@@ -1397,30 +1382,6 @@ impl Store {
         Ok(out)
     }
 
-    /// A Register of `steps` (spec/sync-ids.md §6 Register, spec/wire.md §11.2;
-    /// `path::register`). 14: S not kept unread here (a reader's path comes from `sync.0` alone);
-    /// 2: a step of another sync ID; into an empty path 1 for a root that does not verify, 13
-    /// for a list from a child; 0 for a list ending at the head; 9: not a deeper branch off a step
-    /// bearing the head's delete key nor ending at a step `endorsement` endorses under it (a branch from another root needs one); 12: past
-    /// the caps (into an empty path; else more than once per interval, on the monotonic clock:
-    /// `mono` is its reading now).
-    pub fn take_register(&mut self, s: &SyncId, steps: &[Step], endorsement: Option<&osis_crypto::Signature>, mono: Mono) -> Result<Code> {
-        let mut g = self.lock();
-        let last = g.past_cap.get(s).copied();
-        let policy = g.policy.clone();
-        let due = last.is_none_or(|at| mono >= at.after(policy.register_every_ms));
-        let (code, past, moved) = g.write(|t, env| path::register(t, env, s, steps, endorsement, due))?;
-        // refusals told under the old head are shown again (`anew_feed`), a record's marked durably
-        // (`path::register`)
-        if moved {
-            g.mem.anew.wrote_added(s, true, true);
-        }
-        if past {
-            g.past_cap.insert(*s, mono);
-        }
-        Ok(code)
-    }
-
     // The node log
 
     /// Up to `max` events of `members` after `from` (from the start with none, or one that names
@@ -1560,7 +1521,6 @@ impl Store {
         g.room_gone.remove(s);
         g.mem.forget(s);
         g.mem.shreds.wrote_added(s, true, true);
-        g.past_cap.remove(s);
         g.unheld.remove(s);
         Ok(())
     }

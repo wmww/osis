@@ -347,7 +347,7 @@ fn a_paged_sync_state_derives_whole_spec_dm_6() {
     let t = new_thing(&mut lp, 0);
     let a = ak("sync.0");
     for i in 1..=4u8 {
-        let l = ct::StepRecord { step: vec![i; 2000], endorsements: Default::default() };
+        let l = ct::StepRecord { step: vec![i; 2000] };
         let mut m = Mutation::new();
         m.op(t, &ct::SYNC, PathOp { path: vec![PathSeg::Key(Value::Bytes(vec![i; 32]))], op: Op::Set(osis_schema::Codec::to_value(&l)) }).unwrap();
         lp.peers[0].commit(m).unwrap().unwrap();

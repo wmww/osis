@@ -1,18 +1,17 @@
 //! The steps a thing's `sync.0` state records, as delete keys are listed from them and checked
 //! against them (spec/crypto.md §7 Header list, Checked keys): per independent thing, each step
-//! on a verified path from a root its `sync.0` records, with the stamp from which the whole path
-//! is recorded. An index derived from the state (`Tx::derive`), so from the
-//! thing's held valid `sync.0` writes alone: a function of what is held. Persisted with the
-//! index (`index::STEPS`): a step's signatures are verified where it is placed, and a fast open
-//! takes the placed steps from there; a rebuild derives them again.
+//! on a path from a root its `sync.0` records, with the stamp from which the whole path is
+//! recorded. An index derived from the state (`Tx::derive`), so from the thing's held valid
+//! `sync.0` writes alone: a function of what is held. Persisted with the index (`index::STEPS`);
+//! a rebuild derives it again.
 //!
 //! Invariant (what the check rests on): a level-1 or level-3 key a header lists is taken as right
 //! only where it is a key this index places: the delete key (level 1) or write key (level 3) of a
-//! step of the thing's tid whose every ancestor verifies under its parent's delete key up to a
-//! root signed by its own, each of them recorded by a valid `sync.0` write stamped before the
-//! commit. Only an admin's write is valid on `sync.0` and no secret this node holds is read: every
-//! node holding the same writes places the same keys. A non-admin signer's own key is on no such
-//! path, so a part listing it applies nowhere (unjudgeable, `Core::miskeyed`).
+//! step of the thing's tid on a path from a root, each step of it recorded by a valid `sync.0`
+//! write stamped before the commit. Only an admin's write is valid on `sync.0` and no secret this
+//! node holds is read: every node holding the same writes places the same keys. A non-admin
+//! signer's own key is on no such path, so a part listing it applies nowhere (unjudgeable,
+//! `Core::miskeyed`).
 
 use crate::engine::Core;
 use osis_base::format::{DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER};
@@ -84,14 +83,11 @@ fn earliest_stamp(f: &Fragment, path: &[PathSeg]) -> Option<Ts> {
 }
 
 impl Recorded {
-    /// The steps `f`, thing `t`'s `sync.0` state, places. `before`: the thing's placed steps so
-    /// far, whose signatures are not verified again (a step's ID commits to its bytes and its
-    /// parent's ID).
-    pub(crate) fn of(t: &Tid, f: &Fragment, before: Option<&Recorded>) -> Recorded {
+    /// The steps `f`, thing `t`'s `sync.0` state, places.
+    pub(crate) fn of(t: &Tid, f: &Fragment) -> Recorded {
         let records = f.read().and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
         let steps = osis_blob::sync_steps(&SyncId::from(*t), &records);
-        let known = |id: &StepId| before.is_some_and(|b| b.steps.contains_key(id));
-        let mut depths: Vec<(u32, StepId)> = placed_depths(&steps, known).into_iter().map(|(k, d)| (d, k)).collect();
+        let mut depths: Vec<(u32, StepId)> = placed_depths(&steps).into_iter().map(|(k, d)| (d, k)).collect();
         // parents first, each `since` its own write's stamp or its parent's, the later
         depths.sort();
         let mut out: BTreeMap<StepId, Placed> = BTreeMap::new();
@@ -148,33 +144,23 @@ impl Recorded {
     }
 }
 
-/// The depth of each of `steps`, one thing's, whose path from a root verifies (spec/sync-ids.md
-/// §3: each step signed by its parent's delete key, a root by its own), from the roots down, each
-/// signature checked once; a step `known` to be placed already is taken unchecked (a step's ID
-/// commits to its bytes and its parent's ID).
-pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>, known: impl Fn(&StepId) -> bool) -> BTreeMap<StepId, u32> {
-    let verified = |id: &StepId, check: &dyn Fn() -> bool| {
-        known(id) || {
-            osis_base::costs::count("step signatures verified", 1);
-            check()
-        }
-    };
+/// The depth of each of `steps`, one thing's recorded ones, on a path from a root
+/// (spec/sync-ids.md §3), from the roots down: a step whose `prev` is not recorded counts for
+/// nothing.
+pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>) -> BTreeMap<StepId, u32> {
     let mut children: BTreeMap<StepId, Vec<StepId>> = BTreeMap::new();
     let mut todo: Vec<(StepId, u32)> = Vec::new();
     for (id, s) in steps {
         match s.prev {
             Some(p) => children.entry(p).or_default().push(*id),
-            None if verified(id, &|| s.verify_root().is_ok()) => todo.push((*id, 0)),
-            None => {}
+            None => todo.push((*id, 0)),
         }
     }
     let mut out = BTreeMap::new();
     while let Some((id, d)) = todo.pop() {
         out.insert(id, d);
         for c in children.remove(&id).unwrap_or_default() {
-            if verified(&c, &|| steps.get(&c).zip(steps.get(&id)).is_some_and(|(c, p)| c.verify_child(p).is_ok())) {
-                todo.push((c, d.saturating_add(1)));
-            }
+            todo.push((c, d.saturating_add(1)));
         }
     }
     out
@@ -192,7 +178,7 @@ impl Core {
     /// the keys it lists are checked against them (`key_right`).
     pub(crate) fn steps_recorded(&mut self, t: &Tid, f: Option<&Fragment>) {
         let before = self.ix.steps.get(t).cloned();
-        let after = f.map(|f| Recorded::of(t, f, before.as_deref())).filter(|r| !r.steps.is_empty());
+        let after = f.map(|f| Recorded::of(t, f)).filter(|r| !r.steps.is_empty());
         if before.as_deref() == after.as_ref() {
             return;
         }
@@ -579,42 +565,4 @@ mod tests {
         assert!(!e.pends(&c));
     }
 
-    // spec/crypto.md §7 (Checked keys: each step verifying under its parent's delete key): an
-    // admin's valid `sync.0` write recording a step whose signature fails places nothing, at
-    // the writer and a reader, live, opened again and rebuilt; an open takes the placed steps
-    // from the persisted index and verifies no signature, a rebuild verifies them.
-    #[test]
-    fn a_step_failing_its_signature_is_placed_by_no_load_and_an_open_verifies_none_spec_crypto_7() {
-        let (mut lp, g, _) = world();
-        let head = lp.peers[0].engine.core.listed_step(&g).unwrap();
-        let state = lp.peers[0].engine.get(&g, &osis_base::Ak::new("sync.0").unwrap()).unwrap().unwrap();
-        let ids = ct::SYNC.decode(&state).unwrap();
-        let (id, rec) = ids.iter().find(|(_, r)| osis_blob::Step::parse(&r.step).is_ok_and(|s| s.keys.delete.to_bytes() == head.delete)).unwrap();
-        let parent = osis_blob::Step::parse(&rec.step).unwrap();
-        let mut forged = parent.clone();
-        forged.prev = Some(StepId(*id));
-        forged.sig = osis_crypto::Signature([1; 64]);
-        assert!(forged.verify_child(&parent).is_err());
-        let mut m = Mutation::new();
-        let path = vec![PathSeg::Key(Value::Bytes(forged.id().0.to_vec()))];
-        m.op(g, &ct::SYNC, osis_crdt::PathOp { path, op: osis_crdt::Op::Set(osis_blob::step_record(&forged).to_value()) }).unwrap();
-        lp.peers[0].commit(m).unwrap().unwrap();
-        lp.sync_all().unwrap();
-        let placed = |lp: &LocalPeer, i: usize| lp.peers[i].engine.core.ix.steps.get(&g).unwrap().clone();
-        let verified = || osis_base::costs::take().iter().filter(|(k, _, _)| *k == "step signatures verified").map(|(_, _, n)| *n).sum::<u64>();
-        for i in 0..2 {
-            let state = lp.peers[i].engine.get(&g, &osis_base::Ak::new("sync.0").unwrap()).unwrap().unwrap();
-            assert!(ct::SYNC.decode(&state).unwrap().contains_key(&forged.id().0), "peer {i} records the forged step");
-            let live = placed(&lp, i);
-            assert!(!live.steps.contains_key(&forged.id()), "peer {i} places the forged step");
-            assert_eq!(lp.peers[i].engine.core.listed_step(&g), Some(head.clone()));
-            verified();
-            lp.peers[i].restart(7).unwrap();
-            assert_eq!(verified(), 0, "peer {i}: an open verifies no step");
-            assert_eq!(placed(&lp, i), live, "peer {i} opened again places the same steps");
-            lp.peers[i].engine.rebuild_index().unwrap();
-            assert!(verified() >= live.steps.len() as u64, "peer {i}: a rebuild verifies every step");
-            assert_eq!(placed(&lp, i), live, "peer {i} rebuilt places the same steps");
-        }
-    }
 }

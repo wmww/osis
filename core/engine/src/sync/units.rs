@@ -460,6 +460,12 @@ impl Closure {
         self.left.get(t).is_some_and(|cs| cs.iter().any(|c| !matches!(c, Ctx::Stub(_))))
     }
 
+    /// The things of the vertices `t`'s vertices hang from: the referrers bringing it in.
+    pub(crate) fn referrers(&self, t: &Tid) -> BTreeSet<Tid> {
+        let cs = self.tree.held.get(t).into_iter().flatten();
+        cs.filter_map(|c| self.tree.parent.get(&(*c, *t)).map(|(_, p)| *p)).filter(|p| p != t).collect()
+    }
+
     /// Whether the node holds `t` at all: in the node closure or as a stub.
     pub(crate) fn holds_any(&self, t: &Tid) -> bool {
         self.tree.held.get(t).is_some_and(|cs| !cs.is_empty())

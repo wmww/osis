@@ -231,12 +231,10 @@ aspect secrets.0: struct {
 // An independent thing syncs under its tid: nodes keeping it unread hold encrypted data they
 // cannot read, and its steps tell which keys may fetch and add to it (spec/sync-ids.md §2).
 
-/// One step: tells nodes keeping the thing unread which keys may use it from now on (spec/wire.md §8).
+/// One step: tells every holder of the thing which keys it is synced under from now on
+/// (spec/wire.md §8).
 type step_record = struct {
     step 0: blob,
-    /// Endorsements of this step by other steps' delete keys, by delete key: a node keeping the
-    /// sync ID unread on such a step may move here (spec/sync-ids.md §6 Register).
-    endorsements 2: map<blob, blob>,
 };
 
 /// A thing's steps, by step ID (spec/sync-ids.md §4).

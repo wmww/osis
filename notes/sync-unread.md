@@ -23,10 +23,10 @@ It reads exactly the sync IDs this node syncs kept unread (`set::SyncsFollow`), 
 ## Work follows change
 The sync IDs by the store's feed (O(moved)); each S through one `Effects` key over its secrets and path, so a head move or a box judges only its own S. `set_unheld` runs when the verdict changes, and `set_unheld(false)` for every S that moves to read (also one not followed since a start: a copy dropped before a restart is fetched anew, notes/sync-streams.md Fetched anew).
 
-Tests: core/sync/tests/it/keep.rs (end to end over connections: removal steps registered and a copy dropped, a step issued while a store is away, Registers lost and sent again).
+Tests: core/sync/tests/it/keep.rs (end to end over connections: a removal judged and a copy dropped, a step issued while a store is away).
 
 ## Reasons
-- **No removal message.** The head moving past every key the node holds is what a removal does to it (a removal rotates sync), and a Register is verified on its path. A late box costs a re-fetch, not data a reader holds (Tess: predictable over keeping "in case").
+- **No removal message.** The head moving past every key the node holds is what a removal does to it (a removal rotates sync), and a store judges its removal from the role entries it holds. A late box costs a re-fetch, not data a reader holds (Tess: predictable over keeping "in case").
 - **The path stays at a stop**: it makes the stop stable. Without it the node has no head, shows its old secrets, and every reader's test registers the path and stops it again.
 - **Shows unborne secrets at a stopped head**: a node removed and granted again after a further rotation would otherwise never move past its old head (no one registers at a node that shows nothing).
 - **Takes nothing at a head it holds no key of** (also while a path registered from a root passes steps before its grant): otherwise a node opened by such a secret would take what is stamped for a head past its removal.

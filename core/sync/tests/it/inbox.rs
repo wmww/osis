@@ -1,19 +1,18 @@
-//! Inbox, deposits, steps and Register (osis_sync::inbox): each rule's decision over plain values
-//! (`adds_delta`, `to_clear`, `plan`), and Deposit items out (`Offers`) over a real
-//! store and a `Net` that records what is sent. One test per rule of spec/sync-deposits.md §1-§4 and
-//! spec/sync-ids.md §6 Steps and Register it implements. The module in a node over the engine
+//! Inbox and deposits (osis_sync::inbox): each rule's decision over plain values (`adds_delta`,
+//! `to_clear`), and Deposit items out (`Offers`) over a real store and a `Net` that records what
+//! is sent. One test per rule of spec/sync-deposits.md §1-§4 it implements. The module in a node over the engine
 //! (a sealed fire offered and taken) is tests/it/keep.rs.
 
 use osis_base::format::STRANDED_LIFETIME_MS;
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, SyncId, Tid, Time};
-use osis_crypto::{RoleKey, Secret32, SeededRng, SigningSecret, deposit_key, role_key};
-use osis_engine::sync::{Holding, Path, SyncSet};
-use osis_blob::{Class, Prefix, Step, StepId, StepKeys};
+use osis_crypto::{Secret32, SeededRng, SigningSecret, deposit_key};
+use osis_engine::sync::{Holding, SyncSet};
+use osis_blob::{Class, Prefix, StepId};
 use osis_proto::{Code, Msg, OfferItem, SharedItem};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Result;
-use osis_sync::inbox::{Judge, Net, Offers, Plan, Progress, Judged, Promotion, Target, adds_delta, plan};
+use osis_sync::inbox::{Judge, Net, Offers, Judged, Promotion, Target, adds_delta};
 use osis_sync::opens::Member;
 use osis_sync::session::RequestId;
 use osis_sync::store::Source;
@@ -504,202 +503,6 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_3() {
     assert!(adds_delta(&need, &opened(&[0], &[]), &[]), "the first copy");
 }
 
-/// Steps of one sync ID: a root and children, as an admin issues them.
-struct Steps {
-    steps: Vec<Step>,
-}
-
-impl Steps {
-    fn new(n: usize) -> Steps {
-        let admin = Secret32::from_bytes([0xab; 32]);
-        let id = SyncId([0xab; 15]);
-        let d = role_key(RoleKey::Delete, &admin);
-        let mut steps: Vec<Step> = vec![osis_blob::root(id, &d, StepKeys::derive(&admin, &admin, &admin, &deposit_seed(0), &id), [0; 32]).unwrap()];
-        for i in 1..n {
-            let (sync, write) = (Secret32::from_bytes([i as u8; 32]), Secret32::from_bytes([i as u8 + 0x40; 32]));
-            let keys = StepKeys::derive(&sync, &write, &admin, &deposit_seed(0), &id);
-            let parent = steps.last().unwrap();
-            steps.push(osis_blob::register(parent, &d, keys, [i as u8; 32]).unwrap());
-        }
-        Steps { steps }
-    }
-    fn path(&self) -> Arc<Path> {
-        Arc::new(Path { steps: self.steps.clone() })
-    }
-    fn id(&self, i: usize) -> StepId {
-        self.steps[i].id()
-    }
-    /// A sibling of step `i + 1`: a child of step `i` with the same role keys (another admin
-    /// stepping for the same epochs), or under a new admin secret's delete key (`admin`).
-    fn sibling(&self, i: usize, admin: Option<u8>) -> Step {
-        let a = Secret32::from_bytes([0xab; 32]);
-        let id = SyncId([0xab; 15]);
-        let (sync, write) = (Secret32::from_bytes([i as u8 + 1; 32]), Secret32::from_bytes([i as u8 + 0x41; 32]));
-        let keys = StepKeys::derive(&sync, &write, &admin.map_or(a.clone(), |b| Secret32::from_bytes([b; 32])), &deposit_seed(0), &id);
-        osis_blob::register(&self.steps[i], &role_key(RoleKey::Delete, &a), keys, [0x50 ^ i as u8; 32]).unwrap()
-    }
-    /// Every recorded step: the path's and `more`.
-    fn tree(&self, more: &[&Step]) -> BTreeMap<StepId, Step> {
-        self.steps.iter().chain(more.iter().copied()).map(|s| (s.id(), s.clone())).collect()
-    }
-}
-
-/// The plan at a source standing at step `at`, given what it holds, `sync.0` recording the path.
-fn plan_at(st: &Steps, at: Option<StepId>, p: Progress, held: &[StepId]) -> Plan {
-    plan_in(st, &st.tree(&[]), at, p, held)
-}
-
-/// As `plan_at`, `sync.0` recording `tree`.
-fn plan_in(st: &Steps, tree: &BTreeMap<StepId, Step>, at: Option<StepId>, p: Progress, held: &[StepId]) -> Plan {
-    plan_endorsed(st, tree, &BTreeMap::new(), at, p, held)
-}
-
-/// As `plan_in`, `sync.0` recording endorsements `endorsed` too.
-fn plan_endorsed(st: &Steps, tree: &BTreeMap<StepId, Step>, endorsed: &BTreeMap<StepId, BTreeMap<[u8; 32], osis_crypto::Signature>>, at: Option<StepId>, p: Progress, held: &[StepId]) -> Plan {
-    plan_by(st, tree, endorsed, at, p, None, held)
-}
-
-/// As `plan_endorsed`, S open at the source by sync key `key`.
-fn plan_by(st: &Steps, tree: &BTreeMap<StepId, Step>, endorsed: &BTreeMap<StepId, BTreeMap<[u8; 32], osis_crypto::Signature>>, at: Option<StepId>, p: Progress, key: Option<[u8; 32]>, held: &[StepId]) -> Plan {
-    let o = osis_engine::sync::OwnedSyncId { id: st.steps[0].sync_id, path: st.path(), tree: Arc::new(tree.clone()), endorsed: Arc::new(endorsed.clone()), hint: false };
-    plan(at, &o, &p, key, &mut |x: &StepId| Ok(held.contains(x))).unwrap()
-}
-
-/// The single step a plan sends.
-fn sends(p: &Plan) -> Option<StepId> {
-    match p {
-        Plan::Send(s, _) if s.len() == 1 => s.first().map(Step::id),
-        _ => None,
-    }
-}
-
-/// The steps a plan sends.
-fn sends_all(p: &Plan) -> Vec<StepId> {
-    match p {
-        Plan::Send(s, _) => s.iter().map(Step::id).collect(),
-        _ => vec![],
-    }
-}
-
-// spec/sync-ids.md §6 (steps): a reader registers at a source keeping S unread the recorded steps
-// after the source's step, in order, each once the source's stream showed the role commits it
-// depends on; at the head, nothing.
-#[test]
-fn registers_steps_after_source_step_spec_sync_ids_6() {
-    let st = Steps::new(3);
-    let all = [st.id(0), st.id(1), st.id(2)];
-    assert_eq!(plan_at(&st, Some(st.id(0)), Progress::default(), &[]), Plan::Wait, "the role commits are not there yet");
-    assert_eq!(sends(&plan_at(&st, Some(st.id(0)), Progress::default(), &all)), Some(st.id(1)));
-    let after = Progress { at: Some(st.id(1)), ..Progress::default() };
-    assert_eq!(sends(&plan_at(&st, Some(st.id(0)), after, &all)), Some(st.id(2)), "registered there: the next");
-    assert_eq!(plan_at(&st, Some(st.id(2)), Progress::default(), &all), Plan::Nothing, "at the head");
-    assert_eq!(plan_at(&st, Some(StepId([7; 32])), Progress::default(), &all), Plan::Nothing, "a source on a step not recorded");
-}
-
-// spec/sync-ids.md §6 (walk: moving it, from its root while the source's step is not known): a
-// source whose stream named no head gets the root at once, whatever it holds; refused
-// there, nothing goes until its head event, a Register still owed (spec/sync-opens.md §6: its
-// ended member stays: Stuck, owing none, closed it at its `until` before the head arrived and the
-// source was never moved, keep::a_reader_moves_a_removed_store_it_never_showed_its_step_*); once
-// registered there, the next.
-#[test]
-fn a_source_holding_no_step_gets_its_root_first_spec_sync_ids_6() {
-    let st = Steps::new(3);
-    assert_eq!(sends(&plan_at(&st, None, Progress::default(), &[])), Some(st.id(0)), "root, at once");
-    assert_eq!(plan_at(&st, None, Progress { stuck: Some(None), ..Progress::default() }, &[]), Plan::Wait, "refused: waits for a head event, owed");
-    let all = [st.id(0), st.id(1), st.id(2)];
-    let at = Progress { at: Some(st.id(0)), ..Progress::default() };
-    assert_eq!(sends(&plan_at(&st, None, at, &all)), Some(st.id(1)), "then the next");
-}
-
-// spec/sync-ids.md §6 (Steps), spec/sync-judgement.md §6 (Stops): a source on a step past its
-// keys (S open there by a sync key its step does not bear: a store granted after S's epochs moved
-// on, registered the root) takes nothing, so it can show no role commit: each step goes at
-// once until it stands at a step bearing that key, then each waits on the role commits again.
-// Fails with the wait applied at a step past its keys (the store is never moved).
-#[test]
-fn a_source_past_its_keys_is_moved_at_once_spec_sync_ids_6() {
-    let st = Steps::new(4);
-    let k2 = Some(st.steps[2].keys.sync.to_bytes());
-    let by = |at: usize, p: Progress, key: Option<[u8; 32]>| plan_by(&st, &st.tree(&[]), &BTreeMap::new(), Some(st.id(at)), p, key, &[]);
-    assert_eq!(sends(&by(0, Progress::default(), k2)), Some(st.id(1)), "past its keys: at once");
-    let at1 = Progress { at: Some(st.id(1)), ..Progress::default() };
-    assert_eq!(sends(&by(0, at1, k2)), Some(st.id(2)), "still past them: at once");
-    assert_eq!(by(2, Progress::default(), k2), Plan::Wait, "at the step bearing its key: the role commits first");
-    assert_eq!(by(0, Progress::default(), Some(st.steps[0].keys.sync.to_bytes())), Plan::Wait, "open by its step's key: the role commits first");
-}
-
-// spec/sync-ids.md §6 (register: a branch): at a source on a recorded sibling of the recorded
-// path, one Register carries the recorded steps after the step the two paths share, through the
-// first deeper than the source's step, each once the source holds what it depends on; nothing at
-// an equal-depth sibling (siblings stand), at a sibling under another delete key than the shared
-// step's (no store takes it), or at a step `sync.0` does not record.
-#[test]
-fn registers_a_branch_at_a_sibling_spec_sync_ids_6() {
-    let st = Steps::new(4);
-    let all: Vec<StepId> = (0..4).map(|i| st.id(i)).collect();
-    let a = st.sibling(0, None);
-    let tree = st.tree(&[&a]);
-    assert_eq!(sends_all(&plan_in(&st, &tree, Some(a.id()), Progress::default(), &all)), vec![st.id(1), st.id(2)], "past the sibling");
-    assert_eq!(plan_in(&st, &tree, Some(a.id()), Progress::default(), &all[..2]), Plan::Wait, "the role commits of the last are not there yet");
-    let done = Progress { at: Some(st.id(2)), ..Progress::default() };
-    assert_eq!(sends(&plan_in(&st, &tree, Some(a.id()), done, &all)), Some(st.id(3)), "registered there: the next alone");
-    let stuck = Progress { stuck: Some(Some(a.id())), ..Progress::default() };
-    assert_eq!(plan_in(&st, &tree, Some(a.id()), stuck, &all), Plan::Stuck, "refused: waits for the source to move");
-    // a branch two deep off step 0: the recorded path through its depth plus one
-    let mut b = Steps { steps: st.steps[..1].to_vec() };
-    b.steps.push(a.clone());
-    let a2 = b.sibling(1, None);
-    let tree2 = st.tree(&[&a, &a2]);
-    assert_eq!(sends_all(&plan_in(&st, &tree2, Some(a2.id()), Progress::default(), &all)), vec![st.id(1), st.id(2), st.id(3)]);
-    let short = Steps { steps: st.steps[..3].to_vec() };
-    assert_eq!(plan_in(&short, &short.tree(&[&a, &a2]), Some(a2.id()), Progress::default(), &all), Plan::Nothing, "an equal-depth sibling stands");
-    let rotated = st.sibling(0, Some(0xcd));
-    assert_eq!(plan_in(&st, &st.tree(&[&rotated]), Some(rotated.id()), Progress::default(), &all), Plan::Nothing, "a sibling under another delete key");
-    assert_eq!(plan_in(&st, &st.tree(&[]), Some(a.id()), Progress::default(), &all), Plan::Nothing, "a step sync.0 does not record");
-}
-
-// spec/sync-ids.md §6 (register: a branch by an endorsement): at a source on a sibling under
-// another delete key than the shared step's, one Register carries the recorded steps after the
-// shared step through the first deeper than the source's step that `sync.0` records endorsed by
-// the source's step's delete key, with that endorsement; an endorsement by another key, or of a
-// step no deeper than the source's, sends nothing.
-#[test]
-fn registers_an_endorsed_branch_at_a_rotated_sibling_spec_sync_ids_6() {
-    let st = Steps::new(4);
-    let all: Vec<StepId> = (0..4).map(|i| st.id(i)).collect();
-    let rotated = st.sibling(0, Some(0xcd));
-    let tree = st.tree(&[&rotated]);
-    let by = |k: u8, i: usize| {
-        let key = role_key(RoleKey::Delete, &Secret32::from_bytes([k; 32]));
-        BTreeMap::from([(st.id(i), BTreeMap::from([(key.verifying_key().to_bytes(), st.steps[i].endorse(&key))]))])
-    };
-    let e = by(0xcd, 2);
-    let plan = plan_endorsed(&st, &tree, &e, Some(rotated.id()), Progress::default(), &all);
-    assert_eq!(sends_all(&plan), vec![st.id(1), st.id(2)], "through the endorsed step");
-    let Plan::Send(_, Some(sig)) = &plan else { panic!("with its endorsement: {plan:?}") };
-    assert_eq!(Some(sig), e.get(&st.id(2)).and_then(|m| m.values().next()));
-    assert_eq!(sends_all(&plan_endorsed(&st, &tree, &by(0xcd, 3), Some(rotated.id()), Progress::default(), &all)), vec![st.id(1), st.id(2), st.id(3)], "a deeper endorsed step");
-    assert_eq!(plan_endorsed(&st, &tree, &by(0xce, 2), Some(rotated.id()), Progress::default(), &all), Plan::Nothing, "by another key");
-    assert_eq!(plan_endorsed(&st, &tree, &by(0xcd, 1), Some(rotated.id()), Progress::default(), &all), Plan::Nothing, "a step no deeper than the source's");
-    assert_eq!(plan_endorsed(&st, &tree, &e, Some(rotated.id()), Progress::default(), &all[..2]), Plan::Wait, "the role commits of the last are not there yet");
-}
-
-// spec/sync-ids.md §6 (register; refused for now): one Register out at a time; refused for now (4,
-// 12) it waits for its back-off; any other refusal changes no view: nothing until the source's
-// step moves.
-#[test]
-fn register_refusals_spec_sync_ids_6() {
-    let st = Steps::new(3);
-    let all = [st.id(0), st.id(1), st.id(2)];
-    let at0 = Some(st.id(0));
-    assert_eq!(plan_at(&st, at0, Progress { out: true, ..Progress::default() }, &all), Plan::Wait);
-    assert_eq!(plan_at(&st, at0, Progress { backoff: Some((osis_base::Mono(T0), 0)), ..Progress::default() }, &all), Plan::Wait);
-    let stuck = Progress { stuck: Some(at0), ..Progress::default() };
-    assert_eq!(plan_at(&st, at0, stuck, &all), Plan::Stuck, "refused: waits");
-    assert_eq!(sends(&plan_at(&st, Some(st.id(1)), stuck, &all)), Some(st.id(2)), "the head event moved it");
-}
-
 // spec/sync-deposits.md §3 (promotion), §2 (what a node must log under S and cannot stamp, it
 // deposits), spec/sync-ids.md §6 (a stamped entry of a deposited entry's blob ID replaces it):
 // node 0 (admin) rotates S's write secret leaving node 2 (a writer) out, and goes off; node 2,
@@ -921,25 +724,37 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_2()
     }
 }
 
-// spec/sync-ids.md §6 (register: a branch): two admin nodes of one account (0 and 2), apart,
-// each rotate S's sync secret and step S, so the store of a sync grantee of another account
-// (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path does not
-// take; node 2's later step (C, removing node 1) lists past the other sibling (B) only. A reader
-// registers the branch there, so the grantee follows its grant by the steps registered with it:
-// moved past its keys, it holds nothing of S.
+// spec/sync-ids.md §3 (Steps: a step counts), §6 (A store moves): two admin nodes of one account (0
+// and 2), apart, each rotate S's sync secret and step S, so the store of a sync grantee of another
+// account (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path
+// does not take; node 2's later step (C, removing node 1) lists past the other sibling (B) only.
+// Healed, node 1 judges the removal from the role entries it holds and holds nothing of S.
 #[test]
 fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_ids_6() {
-    losing_sibling(false);
-}
+    use osis_base::Role;
 
-// spec/sync-ids.md §6 (register: a branch by an endorsement; steps: endorsements owed): as
-// `a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_ids_6`, node 0's rotation rotating the
-// admin secret too, so node 1's head bears a delete key the step the branch leaves from does not:
-// node 0, holding that key, endorses the recorded head, and a reader registers the branch with
-// the endorsement.
-#[test]
-fn a_store_on_a_losing_sibling_under_a_new_admin_secret_is_moved_on_spec_sync_ids_6() {
-    losing_sibling(true);
+    let (mut w, (t, s)) = sibling_world();
+    // node 0 rotates sync and steps (A): node 1 is moved to A
+    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+    w.run();
+    let a = w.store(1).head(&s).unwrap().map(|h| h.id());
+    assert_eq!(a, w.store(0).head(&s).unwrap().map(|h| h.id()), "node 1 is moved to node 0's step");
+    // node 2, apart, rotates sync too: it steps a sibling (B)
+    w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+    w.run();
+    let b = w.store(2).head(&s).unwrap().map(|h| h.id());
+    assert!(b.is_some() && b != a, "node 2 stepped a sibling");
+    // node 2 removes node 1 (C, a child of B)
+    let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
+    w.write(2, |e| e.lower(&t, &removal).unwrap());
+    w.run();
+    w.heal();
+    w.run();
+    let head = w.store(0).head(&s).unwrap().map(|h| h.id());
+    assert_eq!(head, w.store(2).head(&s).unwrap().map(|h| h.id()), "the readers record one head");
+    assert_ne!(head, b, "past B");
+    let _ = crate::harness::play(&mut w, &[crate::harness::script::Write(2, 0), crate::harness::script::Run], String::new());
+    assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
 /// The losing-sibling setup: node 2 has made thing t (sync ID S) and node 1's account holds sync
@@ -965,8 +780,8 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::SyncId
 // spec/sync-opens.md §6 (ended: its `until` at a reader), spec/sync-ids.md §6 (Steps: a step
 // waits on the rotations of the epochs it registers): node 0 removes node 1's sync grant and
 // rotates the admin secret before it steps, so one step registers both and the admin rotation is
-// logged past the removal. Node 1, ended there, is still served what that step waits on: it is
-// registered the step, moved past its keys, and holds nothing of S.
+// logged past the removal. Node 1, ended there, is still served what that step waits on: it
+// judges its removal and holds nothing of S.
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
     let (mut w, (t, s)) = sibling_world();
@@ -976,39 +791,5 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
         e.rotate_leaving_out(&t, &[osis_base::Role::Admin], &[]).unwrap().expect("an admin rotation");
     });
     w.run();
-    let head = w.store(0).head(&s).unwrap().map(|h| h.id());
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), head, "node 1 is registered node 0's step");
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
-}
-
-/// The losing-sibling world, node 0's rotation of the admin secret too when `admin`.
-fn losing_sibling(admin: bool) {
-    use osis_base::Role;
-    let (mut w, (t, s)) = sibling_world();
-    // node 0 rotates sync, steps (A) and registers A at node 1
-    let roles: &[Role] = if admin { &[Role::Sync, Role::Admin] } else { &[Role::Sync] };
-    w.write(0, |e| e.rotate_leaving_out(&t, roles, &[]).unwrap().expect("a rotation"));
-    w.run();
-    let a = w.store(1).head(&s).unwrap().map(|h| h.id());
-    assert_eq!(a, w.store(0).head(&s).unwrap().map(|h| h.id()), "node 1 is registered node 0's step");
-    // node 2, apart, rotates sync too: it steps a sibling (B)
-    w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
-    w.run();
-    let b = w.store(2).head(&s).unwrap().map(|h| h.id());
-    assert!(b.is_some() && b != a, "node 2 stepped a sibling");
-    let delete = |w: &mut crate::harness::World, i: usize| w.store(i).head(&s).unwrap().map(|h| h.keys.delete);
-    let fork = w.store(1).path(&s).unwrap().and_then(|p| p.steps.iter().rev().nth(1).map(|st| st.keys.delete));
-    assert_eq!(fork != delete(&mut w, 1), admin, "node 1's head bears a new delete key alone by an admin rotation");
-    // node 2 removes node 1 (C, a child of B)
-    let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
-    w.write(2, |e| e.lower(&t, &removal).unwrap());
-    w.run();
-    w.heal();
-    w.run();
-    let head = w.store(0).head(&s).unwrap().map(|h| h.id());
-    assert_eq!(head, w.store(2).head(&s).unwrap().map(|h| h.id()), "the readers record one head");
-    assert_ne!(head, b, "past B");
-    let _ = crate::harness::play(&mut w, &[crate::harness::script::Write(2, 0), crate::harness::script::Run], String::new());
-    assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), head, "node 1 is moved to the recorded head");
 }

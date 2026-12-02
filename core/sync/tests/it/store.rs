@@ -14,7 +14,7 @@ use osis_sync::types::{ConnId, Credential, Entry};
 use osis_sync::Store;
 use std::collections::BTreeMap;
 use crate::harness::caps;
-use crate::harness::sid::{Register, Sid, THING};
+use crate::harness::sid::{Serve, Sid, THING};
 
 /// One simulated device: the store reopens over it after a crash.
 struct Dev {
@@ -57,7 +57,7 @@ fn one_unread() -> (Dev, Sid, Store) {
 fn unread(dev: &Dev, s: &Sid) -> Store {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(s, Holding::Unread)])).unwrap();
-    assert_eq!(st.reg(s, std::slice::from_ref(&s.steps[0])), Code::OK);
+    st.serve(s, std::slice::from_ref(&s.steps[0]));
     st
 }
 
@@ -91,259 +91,6 @@ fn events_of(st: &Store, s: &SyncId) -> Vec<NodeEvent> {
     st.read_sync(s, None, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
-// spec/sync-ids.md §6 (register), spec/wire.md §11.2 (Register): a root is taken only into an
-// empty path and only if it verifies under its own delete key (else 1; a child into an empty
-// path 13); then only a child of the head (9 else), the head itself answered 0 with nothing
-// changed; a step of another sync ID is 2; a taken step moves the head (a head event in the log).
-#[test]
-fn register_takes_a_root_then_children_of_the_head_spec_sync_ids_6() {
-    let dev = Dev::new();
-    let mut s = Sid::new(10);
-    let mut st = dev.open();
-    st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
-    let c1 = s.rotate(60);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c1)), Code::UNKNOWN_SYNC_ID, "a child into an empty path");
-    let mut forged = s.steps[0].clone();
-    forged.sig = c1.sig;
-    assert_eq!(st.reg(&s, std::slice::from_ref(&forged)), Code::REFUSED, "a root that does not verify");
-    let g = s.steps[0].clone();
-    assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::OK);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::OK, "the head again");
-    let other = Sid::new(40);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&other.steps[0])), Code::MALFORMED, "another sync ID's step");
-    let c2 = s.rotate(70);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::NOT_HEAD_KEY, "a step whose prev is not the head");
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c1)), Code::OK);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::NOT_HEAD_KEY, "a root past the empty path");
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::OK);
-    assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(&c2));
-    assert_eq!(st.path(&s.id).unwrap().unwrap().steps.len(), 3);
-    assert_eq!(events_of(&st, &s.id), [NodeEvent::Head(s.id)], "one head event, the latest");
-}
-
-/// A sibling root of `s`'s: another admin promoting at once, under admin secret `[b; 32]`.
-fn sibling_root(s: &Sid, b: u8) -> (Step, osis_crypto::SigningSecret) {
-    let a = osis_crypto::Secret32::from_bytes([b; 32]);
-    let d = osis_crypto::role_key(osis_crypto::RoleKey::Delete, &a);
-    let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &s.id);
-    (osis_blob::root(s.id, &d, keys, [b; 32]).unwrap(), d)
-}
-
-// spec/sync-ids.md §2, §6 (Register: a branch from another root needs an endorsement), §3 (Head):
-// two admins promoting at once give sibling roots; a store on one takes the other's deeper path
-// only endorsed by its head's delete key, never on depth alone, and an endorsement by another key
-// moves nothing. Fails with a deeper path from another root taken unendorsed (any registrar could
-// move a store to keys of its own).
-#[test]
-fn a_store_moves_to_another_root_only_by_its_heads_endorsement_spec_sync_ids_6() {
-    let (_dev, s, mut st) = one_unread();
-    let (r2, d2) = sibling_root(&s, 0x70);
-    let keys = osis_blob::StepKeys::derive(&osis_crypto::Secret32::from_bytes([0x71; 32]), &s.write, &s.admin, &s.deposit, &s.id);
-    let c2 = osis_blob::register(&r2, &d2, keys, [0x71; 32]).unwrap();
-    let path = [r2.clone(), c2.clone()];
-    assert_eq!(st.reg(&s, std::slice::from_ref(&r2)), Code::NOT_HEAD_KEY, "an equal-depth sibling root");
-    assert_eq!(st.reg(&s, &path), Code::NOT_HEAD_KEY, "a deeper path from another root, unendorsed");
-    assert_eq!(st.take_register(&s.id, &path, Some(&c2.endorse(&d2)), osis_base::Mono(0)).unwrap(), Code::NOT_HEAD_KEY, "endorsed by another key");
-    assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(s.root()));
-    assert_eq!(st.take_register(&s.id, &path, Some(&c2.endorse(&s.delete())), osis_base::Mono(0)).unwrap(), Code::OK, "endorsed by the head's delete key");
-    assert_eq!(st.path(&s.id).unwrap().unwrap().steps, path.to_vec());
-}
-
-// spec/sync-hostile.md §2 (A first registrar): a store holding no step of S takes the first root
-// of S registered, whoever made it, and then refuses S's real root (an equal-depth sibling, 9)
-// and every path from it without an endorsement by the first root's delete key
-// (issues/sync-id-is-tid.md).
-#[test]
-fn the_first_root_registered_holds_an_empty_store_spec_sync_hostile_2() {
-    let dev = Dev::new();
-    let s = Sid::new(10);
-    let mut st = dev.open();
-    st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
-    let (fake, _) = sibling_root(&s, 0x90);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&fake)), Code::OK, "anyone's root into an empty path");
-    assert_eq!(st.reg(&s, std::slice::from_ref(s.root())), Code::NOT_HEAD_KEY, "the real root refused");
-    assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(&fake));
-}
-
-// spec/sync-ids.md §6 (register: a branch): a Register's steps chain from a step on the store's
-// path; it is taken in place of the path after that step when its last step is deeper than the
-// head and that step's delete key is the head's, each step verifying under the one before.
-// Hostile relays: an equal-depth sibling (a flip) and a shallower path (a rollback, an old list
-// replayed) are refused, as is a list with a forged step; a removed admin holding only a delete
-// key older than the head's cannot branch below the head. Leading steps the path holds are
-// skipped; the head again is 0.
-#[test]
-fn register_takes_a_deeper_branch_alone_spec_sync_ids_6() {
-    let (_dev, s, mut st) = one_unread();
-    let g = s.steps[0].clone();
-    // two admins step at once: A at the store, B then C recorded
-    let mut a = s.clone();
-    let sa = a.rotate(60);
-    let mut b = s.clone();
-    let sb = b.rotate(70);
-    let sc = b.rotate(80);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&sa)), Code::OK);
-    let at = |st: &Store| st.head(&s.id).unwrap().map(|h| h.id());
-    assert_eq!(st.reg(&s, std::slice::from_ref(&sb)), Code::NOT_HEAD_KEY, "an equal-depth sibling: no flip");
-    let mut forged = sc.clone();
-    forged.sig = sb.sig;
-    assert_eq!(st.reg(&s, &[sb.clone(), forged.clone()]), Code::NOT_HEAD_KEY, "a forged step in the list");
-    assert_eq!(st.reg(&s, std::slice::from_ref(&sc)), Code::NOT_HEAD_KEY, "a step whose prev is off the path");
-    assert_eq!(at(&st), Some(sa.id()), "refused: nothing moved");
-    assert_eq!(st.reg(&s, &[sb.clone(), sc.clone()]), Code::OK, "the deeper branch");
-    assert_eq!(st.path(&s.id).unwrap().unwrap().steps, vec![g.clone(), sb.clone(), sc.clone()]);
-    // what the path counts toward the caps is what a store registered on B's branch alone counts
-    let dev2 = Dev::new();
-    let mut fresh = unread(&dev2, &s);
-    for x in [&sb, &sc] {
-        assert_eq!(fresh.reg(&s, std::slice::from_ref(x)), Code::OK);
-    }
-    assert_eq!(st.usage(&s.id).unwrap().0, fresh.usage(&s.id).unwrap().0, "the old branch's bytes freed");
-    // a relay replaying what it saw
-    assert_eq!(st.reg(&s, std::slice::from_ref(&sa)), Code::NOT_HEAD_KEY, "back to the sibling: no rollback");
-    assert_eq!(st.reg(&s, &[g.clone(), sb.clone()]), Code::NOT_HEAD_KEY, "a shallower path");
-    assert_eq!(st.reg(&s, &[g.clone(), sb.clone(), sc.clone()]), Code::OK, "a list ending at the head");
-    assert_eq!(at(&st), Some(sc.id()));
-    // a list longer than needed: the leading steps the path holds are skipped
-    let dev3 = Dev::new();
-    let mut on_a = unread(&dev3, &s);
-    assert_eq!(on_a.reg(&s, std::slice::from_ref(&sa)), Code::OK);
-    assert_eq!(on_a.reg(&s, &[g.clone(), sb.clone(), sc.clone()]), Code::OK);
-    assert_eq!(on_a.path(&s.id).unwrap(), st.path(&s.id).unwrap());
-}
-
-// spec/sync-ids.md §6 (register: a branch off a step bearing the head's delete key, or ending at a
-// step endorsed by it), spec/sync-hostile.md §2: which sibling rotated the admin secret decides.
-// A store on a sibling keeping the fork's admin secret is moved onto the deeper branch, whether
-// or not that branch rotated it; a store on a sibling that rotated it (an admin removed there
-// holds only the delete keys before it) is moved only by an endorsement of the branch's last step
-// by its head's delete key, whatever the winner did, however deep the branch.
-#[test]
-fn a_branch_moves_a_store_on_a_rotated_sibling_by_an_endorsement_spec_sync_ids_6() {
-    let s = Sid::new(10);
-    let (mut kept, mut rotated) = (s.clone(), s.clone());
-    let ka = kept.rotate(60);
-    let ra = rotate_admin(&mut rotated, 64);
-    // the winners: one rotating the admin secret, one not, each two deep
-    let (mut win_rot, mut win_kept) = (s.clone(), s.clone());
-    let wb = rotate_admin(&mut win_rot, 70);
-    let wc = win_rot.rotate(74);
-    let kb = win_kept.rotate(80);
-    let kc = win_kept.rotate(84);
-    for (loser, winner, plain) in [(&ka, [&wb, &wc], true), (&ka, [&kb, &kc], true), (&ra, [&wb, &wc], false), (&ra, [&kb, &kc], false)] {
-        let on_loser = || {
-            let dev = Dev::new();
-            let mut st = unread(&dev, &s);
-            assert_eq!(st.reg(&s, std::slice::from_ref(loser)), Code::OK);
-            (dev, st)
-        };
-        let (_d, mut st) = on_loser();
-        let code = st.reg(&s, &[winner[0].clone(), winner[1].clone()]);
-        assert_eq!(code, if plain { Code::OK } else { Code::NOT_HEAD_KEY }, "loser keeps the admin secret: {}", loser.id() == ka.id());
-        assert_eq!(st.head(&s.id).unwrap().map(|h| h.id()), Some(if plain { winner[1] } else { loser }.id()));
-        // endorsed by the loser's delete key: moved either way
-        let (_d, mut st) = on_loser();
-        let e = winner[1].endorse(&if plain { kept.delete() } else { rotated.delete() });
-        assert_eq!(st.take_register(&s.id, &[winner[0].clone(), winner[1].clone()], Some(&e), osis_base::Mono(0)).unwrap(), Code::OK);
-        assert_eq!(st.head(&s.id).unwrap().map(|h| h.id()), Some(winner[1].id()));
-    }
-}
-
-/// The next step of `x` under a new admin secret (and write secret `b`), signed by the old one's
-/// delete key.
-fn rotate_admin(x: &mut Sid, b: u8) -> Step {
-    let old = x.delete();
-    x.write = Secret32::from_bytes([b; 32]);
-    x.admin = Secret32::from_bytes([b + 1; 32]);
-    let st = x.issue_by(&old);
-    x.steps.push(st.clone());
-    st
-}
-
-// spec/sync-ids.md §6 (register: an endorsement), spec/sync-hostile.md §2: an endorsement counts
-// only by the head's delete key, over the branch's last step, and never past the depth rule. On a
-// sibling R under a new admin secret, a store refuses an endorsement by the fork's delete key (the
-// one an admin removed at R holds), one of another step (the branch's first, or another sync ID's
-// step), one shown to a store whose head bears another key, and a branch it endorses that is no
-// deeper than the head.
-#[test]
-fn an_endorsement_counts_only_by_the_heads_key_over_the_last_step_spec_sync_ids_6() {
-    let s = Sid::new(10);
-    let mut rotated = s.clone();
-    let ra = rotate_admin(&mut rotated, 64);
-    let mut win = s.clone();
-    let wb = win.rotate(80);
-    let wc = win.rotate(84);
-    let branch = [wb.clone(), wc.clone()];
-    let on = |head: &[&Step]| {
-        let dev = Dev::new();
-        let mut st = unread(&dev, &s);
-        for h in head {
-            assert_eq!(st.reg(&s, std::slice::from_ref(*h)), Code::OK);
-        }
-        (dev, st)
-    };
-    let (_d, mut st) = on(&[&ra]);
-    let refused = |st: &mut Store, e: &osis_crypto::Signature, why: &str| {
-        assert_eq!(st.take_register(&s.id, &branch, Some(e), osis_base::Mono(0)).unwrap(), Code::NOT_HEAD_KEY, "{why}");
-    };
-    refused(&mut st, &wc.endorse(&s.delete()), "by the fork's key, a removed admin's");
-    refused(&mut st, &wb.endorse(&rotated.delete()), "of the branch's first step");
-    let mut other = Sid::new(11);
-    let oc = other.rotate(84);
-    refused(&mut st, &oc.endorse(&rotated.delete()), "of another sync ID's step under the same key");
-    assert_eq!(st.head(&s.id).unwrap().map(|h| h.id()), Some(ra.id()), "refused: nothing moved");
-    // a store on another rotated sibling: the endorsement is by a key its head does not bear
-    let mut third = s.clone();
-    let ta = rotate_admin(&mut third, 90);
-    let (_d, mut on_third) = on(&[&ta]);
-    refused(&mut on_third, &wc.endorse(&rotated.delete()), "another head's key");
-    // no rollback: the rotated sibling two deep, the endorsed branch no deeper
-    let ra2 = rotated.rotate(66);
-    let (_d, mut deep) = on(&[&ra, &ra2]);
-    refused(&mut deep, &wc.endorse(&rotated.delete()), "an equal-depth branch");
-    assert_eq!(deep.take_register(&s.id, std::slice::from_ref(&wb), Some(&wb.endorse(&rotated.delete())), osis_base::Mono(0)).unwrap(), Code::NOT_HEAD_KEY, "a shallower branch");
-    // the control: the head's key over the last step moves it
-    assert_eq!(st.take_register(&s.id, &branch, Some(&wc.endorse(&rotated.delete())), osis_base::Mono(0)).unwrap(), Code::OK);
-}
-
-// spec/sync-ids.md §6 (register only unread): a node reading S refuses every Register of S, as
-// does a node not syncing S (14).
-#[test]
-fn register_only_where_kept_unread_spec_sync_ids_6() {
-    let dev = Dev::new();
-    let s = Sid::new(10);
-    let mut st = dev.open();
-    assert_eq!(st.reg(&s, std::slice::from_ref(&s.steps[0])), Code::DECLINED, "not synced");
-    st.set_sync_set(&holding(&[(&s, Holding::Read)])).unwrap();
-    assert_eq!(st.reg(&s, std::slice::from_ref(&s.steps[0])), Code::DECLINED, "read");
-    assert!(st.head(&s.id).unwrap().is_none());
-}
-
-// spec/sync-ids.md §6 (register; storage caps): past the caps a root is refused (12), a child
-// at most once per interval.
-#[test]
-fn register_past_the_caps_spec_sync_ids_6() {
-    let dev = Dev::new();
-    let mut s = Sid::new(10);
-    let mut st = dev.open();
-    st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
-    let tiny = |bytes: u64| caps(&[("bytes", bytes), ("register_every_ms", 1000)]);
-    st.set_caps(&tiny(10));
-    assert_eq!(st.reg(&s, std::slice::from_ref(&s.steps[0])), Code::STORAGE_CAP);
-    st.set_caps(&tiny(u64::MAX));
-    assert_eq!(st.reg(&s, std::slice::from_ref(&s.steps[0])), Code::OK);
-    // no room for one more step
-    let step = st.usage(&s.id).unwrap().0.bytes;
-    st.set_caps(&tiny(step));
-    let c2 = s.rotate(70);
-    let c3 = s.rotate(80);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::OK, "past the caps: once");
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c3)), Code::STORAGE_CAP, "twice in an interval");
-    assert_eq!(st.take_register(&s.id, std::slice::from_ref(&c3), None, osis_base::Mono(999)).unwrap(), Code::STORAGE_CAP, "within the interval");
-    assert_eq!(st.take_register(&s.id, std::slice::from_ref(&c3), None, osis_base::Mono(1000)).unwrap(), Code::OK, "the next interval");
-}
-
 // spec/sync-ids.md §6 (stamp refusals): a node keeping S unread refuses a bad stamp (1), a stamp
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one
 // with wrap and stamp (a tombstoned blob ID, 6: `tombstones_end_after_their_lifetime`).
@@ -353,7 +100,7 @@ fn stamped_entries_refused_and_taken_spec_sync_ids_6() {
     let (b, bytes) = blob(100, Class::Durable, None, &[]);
     let old = stamped(&s, b, false);
     let c1 = s.rotate(60);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c1)), Code::OK);
+    st.serve(&s, std::slice::from_ref(&c1));
     assert_eq!(st.take_stamped(&s.id, &old, bytes.clone(), &[]).unwrap(), Code::NOT_HEAD_KEY, "superseded write key");
     let mut bad = stamped(&s, b, false);
     bad.wrap = wrap(9);
@@ -538,7 +285,7 @@ fn a_total_counts_give_way_as_room_spec_sync_streams_4() {
     let (s, o) = (Sid::new(10), Sid::new(11));
     let mut st = unread(&dev, &s);
     st.set_sync_set(&holding(&[(&s, Holding::Unread), (&o, Holding::Unread)])).unwrap();
-        assert_eq!(st.reg(&o, std::slice::from_ref(&o.steps[0])), Code::OK);
+        st.serve(&o, std::slice::from_ref(&o.steps[0]));
     for n in 0..3 {
         let (b, x) = blob(200 + n, Class::Durable, None, &[]);
         assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap(), Code::OK);
@@ -697,7 +444,7 @@ fn deposit_answers_spec_sync_deposits_2() {
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::DECLINED, "not synced");
     st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::RATE_LIMITED, "no head yet");
-        st.reg(&s, std::slice::from_ref(&s.steps[0]));
+        st.serve(&s, std::slice::from_ref(&s.steps[0]));
     let mut forged = deposit(&s, &bytes, false);
     forged.wrap = wrap(7);
     assert_eq!(st.take_deposit(&forged, None).unwrap(), Code::DECLINED, "bad signature");
@@ -953,11 +700,11 @@ fn deletes_by_levels_reach_only_the_signers_right_spec_sync_ids_6() {
     s.write = Secret32::from_bytes([60; 32]);
     let st1 = s.issue();
     s.steps.push(st1.clone());
-    assert_eq!(st.reg(&s, std::slice::from_ref(&st1)), Code::OK);
+    st.serve(&s, std::slice::from_ref(&st1));
     refused(&mut st, by(writers, &old_write, &[(3, &w3)]), Code::NOT_HEAD_KEY, "the lowered writer's level-3 key under its old write key");
     // X removed: write and sync rotate
     let c2 = s.rotate(70);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::OK);
+    st.serve(&s, std::slice::from_ref(&c2));
     refused(&mut st, by(authors, &old_sync, &[(2, &x)]), Code::NOT_HEAD_KEY, "the removed author's level-2 key under its old sync key");
     // under the current head the same keys delete
     assert_eq!(st.take_delete(&s.id, &[by(authors, &s.sync_key(), &[(2, &x)])], OPEN).unwrap(), [Code::OK]);
@@ -1162,7 +909,7 @@ fn caps_govern_unread_and_the_largest_gives_way_spec_sync_ids_6() {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(&s1, Holding::Unread), (&s2, Holding::Unread), (&r, Holding::Read)])).unwrap();
     for s in [&s1, &s2] {
-        st.reg(s, std::slice::from_ref(&s.steps[0]));
+        st.serve(s, std::slice::from_ref(&s.steps[0]));
     }
     st.set_caps(&caps(&[("total_bytes", 12_000), ("memory_bytes", 1500)]));
     let mut first = None;
@@ -1225,8 +972,8 @@ fn log_reads_by_member_and_until_spec_sync_streams_3() {
     let (s1, s2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(&s1, Holding::Unread), (&s2, Holding::Unread)])).unwrap();
-    st.reg(&s1, std::slice::from_ref(&s1.steps[0]));
-    st.reg(&s2, std::slice::from_ref(&s2.steps[0]));
+    st.serve(&s1, std::slice::from_ref(&s1.steps[0]));
+    st.serve(&s2, std::slice::from_ref(&s2.steps[0]));
     let mut bs = Vec::new();
     for i in 0..3 {
         let (b, x) = blob(100 + i, Class::Durable, None, &[]);
@@ -1350,7 +1097,10 @@ fn ops(st: &mut Store, s: &Sid, rec: RecordId, child: &Step, step: usize) {
             st.set_caps(&Caps::default());
             code_of(acted)
         }
-        11 => st.reg(s, std::slice::from_ref(child)),
+        11 => {
+            st.serve(s, std::slice::from_ref(child));
+            Code::OK
+        }
         12 => code_of(st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 2_000)).unwrap()),
         _ => code_of(st.shred(&s.id).is_ok()),
     };
@@ -1453,7 +1203,7 @@ fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
     set.push((&s, Holding::Unread));
     st.set_sync_set(&holding(&set)).unwrap();
     for x in others.iter().chain([&s]) {
-        st.reg(x, std::slice::from_ref(&x.steps[0]));
+        st.serve(x, std::slice::from_ref(&x.steps[0]));
     }
     for (j, o) in others.iter().enumerate() {
         for i in 0..n {
@@ -1538,13 +1288,13 @@ fn store_values_are_due_when_their_rows_move() {
     settle(&mut heads, &mut lists, &st);
     let other = Sid::new(40);
     st.set_sync_set(&holding(&[(&s, Holding::Unread), (&other, Holding::Unread)])).unwrap();
-    st.reg(&other, std::slice::from_ref(&other.steps[0]));
+    st.serve(&other, std::slice::from_ref(&other.steps[0]));
     let (o, ox) = blob(102, Class::Durable, None, &[]);
     st.take_stamped(&other.id, &stamped(&other, o, false), ox, &[]).unwrap();
     assert!(heads.due().is_empty() && lists.due().is_empty(), "writes under another sync ID");
     let c1 = s.rotate(60);
-    st.reg(&s, std::slice::from_ref(&c1));
-    assert_eq!(heads.due(), [s.id], "a Register moved the head");
+    st.serve(&s, std::slice::from_ref(&c1));
+    assert_eq!(heads.due(), [s.id], "a served path moved the head");
 }
 
 // spec: none (internal: notes/sync-store.md). The deposited index and the entry feed

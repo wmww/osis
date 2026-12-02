@@ -30,59 +30,7 @@ pub(crate) fn recorded_path(steps: &BTreeMap<StepId, Step>) -> Option<Path> {
 
 /// The head a node reading S takes from its `sync.0` steps (spec/sync-ids.md §3 Head).
 pub(crate) fn head_of(steps: &BTreeMap<StepId, Step>) -> Option<StepId> {
-    super::steps::head(super::steps::placed_depths(steps, |_| false))
-}
-
-/// The delete keys owing an endorsement of S's recorded head (spec/sync-ids.md §6 Steps): each
-/// key some step off the recorded path bears, that step shallower than the head and its fork (its
-/// deepest ancestor on the recorded path; none for a step under another root) bearing another
-/// key, while no recorded-path step deeper than every such step of that key carries an
-/// endorsement by it. A store on such a step takes no branch of the recorded path but by one
-/// (§6 Register).
-pub(crate) fn endorsements_owed(o: &OwnedSyncId) -> BTreeSet<[u8; 32]> {
-    let at: BTreeMap<StepId, usize> = o.path.steps.iter().enumerate().map(|(i, st)| (st.id(), i)).collect();
-    // per off-path step: its fork's index and its depth, filled down each branch once
-    let mut placed: BTreeMap<StepId, (Option<usize>, usize)> = BTreeMap::new();
-    let mut deepest: BTreeMap<[u8; 32], usize> = BTreeMap::new();
-    for (id, x) in o.tree.iter() {
-        if at.contains_key(id) {
-            continue;
-        }
-        let mut chain = vec![(*id, x)];
-        // the fork's index and its path length (a root off the path: no fork, 0); each step's
-        // depth is its path's length
-        let base = loop {
-            let Some((_, cur)) = chain.last() else { break None };
-            if chain.len() > o.tree.len() {
-                break None;
-            }
-            let Some(prev) = cur.prev else { break Some((None, 0)) };
-            if let Some(j) = at.get(&prev) {
-                break Some((Some(*j), j + 1));
-            }
-            if let Some(p) = placed.get(&prev) {
-                break Some(*p);
-            }
-            let Some(next) = o.tree.get(&prev) else { break None };
-            chain.push((prev, next));
-        };
-        let Some((fork, mut depth)) = base else { continue };
-        for (cid, _) in chain.iter().rev() {
-            depth += 1;
-            placed.insert(*cid, (fork, depth));
-        }
-        let Some(&(fork, depth)) = placed.get(id) else { continue };
-        let fork_key = fork.and_then(|f| o.path.steps.get(f)).map(|f| f.keys.delete);
-        if depth < o.path.steps.len() && fork_key != Some(x.keys.delete) {
-            let d = deepest.entry(x.keys.delete.to_bytes()).or_default();
-            *d = (*d).max(depth);
-        }
-    }
-    deepest
-        .into_iter()
-        .filter(|(d, depth)| !o.path.steps.iter().skip(*depth).any(|st| o.endorsed.get(&st.id()).is_some_and(|e| e.contains_key(d))))
-        .map(|(d, _)| d)
-        .collect()
+    super::steps::head(super::steps::placed_depths(steps))
 }
 
 /// `g`'s sync ID with its recorded path from decoded `sync.0` `m` (none whose path verifies: an
@@ -91,8 +39,7 @@ fn owned(m: &ct::SyncSteps, g: &Tid, hint: bool) -> OwnedSyncId {
     let id = SyncId::from(*g);
     let steps = osis_blob::sync_steps(&id, m);
     let path = recorded_path(&steps).unwrap_or_default();
-    let endorsed = osis_blob::sync_endorsements(m, &steps);
-    OwnedSyncId { id, path: Arc::new(path), tree: Arc::new(steps), endorsed: Arc::new(endorsed), hint }
+    OwnedSyncId { id, path: Arc::new(path), tree: Arc::new(steps), hint }
 }
 
 impl Core {
@@ -370,11 +317,9 @@ pub(crate) fn followable(core: &Core, k: &Tid) -> bool {
 mod tests {
     use super::*;
 
-    fn root(id: SyncId, b: u8) -> (Step, osis_crypto::SigningSecret) {
+    fn root(id: SyncId, b: u8) -> Step {
         let a = osis_crypto::Secret32::from_bytes([b; 32]);
-        let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &id);
-        let d = role_key(RoleKey::Delete, &a);
-        (osis_blob::root(id, &d, keys, [b; 32]).unwrap(), d)
+        Step::root(id, osis_blob::StepKeys::derive(&a, &a, &a, &a, &id), [b; 32])
     }
 
     // spec/sync-ids.md §3 (Head): of two tips at one depth (two admins promoting or stepping at
@@ -383,42 +328,42 @@ mod tests {
     #[test]
     fn equal_depth_tips_take_the_lowest_step_id_spec_sync_ids_3() {
         let id = SyncId([1; 15]);
-        let ((a, da), (b, db)) = (root(id, 1), root(id, 2));
+        let (a, b) = (root(id, 1), root(id, 2));
         let of = |ss: &[&Step]| head_of(&ss.iter().map(|s| (s.id(), (*s).clone())).collect());
         let low = a.id().min(b.id());
         assert_eq!(of(&[&a, &b]), Some(low), "sibling roots");
         assert_eq!(of(&[&b, &a]), Some(low));
-        let (high, d) = if low == a.id() { (&b, &db) } else { (&a, &da) };
-        let c = osis_blob::register(high, d, high.keys, [3; 32]).unwrap();
+        let high = if low == a.id() { &b } else { &a };
+        let c = Step::child(high, high.keys, [3; 32]);
         assert_eq!(of(&[&a, &b, &c]), Some(c.id()), "deeper, under the other root");
         assert_eq!(recorded_path(&[&a, &b, &c].iter().map(|s| (s.id(), (*s).clone())).collect()).unwrap().steps, vec![high.clone(), c.clone()]);
     }
 
     // spec/sync-ids.md §3 (Head), §4: the head and recorded path read only the steps of the
-    // thing's tid whose path from a root verifies. A recorded child failing its signature leaves
-    // its parent the head; a deeper path of another sync ID, and a record that is no step, are
-    // ignored. Fails with the head taken among steps no record names as parent (the forged child
-    // hides the head), or with one bad record emptying the path.
+    // thing's tid on a path from a root. A recorded step whose parent is not recorded counts for
+    // nothing; a deeper path of another sync ID, and a record that is no step, are ignored.
+    // Fails with the head taken among steps no record names as parent (the orphan hides the
+    // head), or with one bad record emptying the path.
     #[test]
-    fn only_verified_steps_of_the_thing_bear_on_its_head_spec_sync_ids_3() {
+    fn only_recorded_paths_of_the_thing_bear_on_its_head_spec_sync_ids_3() {
         let g = Tid::from_bytes([1; 15]);
-        let (s0, d) = root(SyncId::from(g), 1);
-        let a = osis_blob::register(&s0, &d, s0.keys, [1; 32]).unwrap();
-        let mut forged = osis_blob::register(&a, &d, s0.keys, [2; 32]).unwrap();
-        forged.sig = osis_crypto::Signature([1; 64]);
-        let (o0, od) = root(SyncId([2; 15]), 2);
-        let o1 = osis_blob::register(&o0, &od, o0.keys, [1; 32]).unwrap();
-        let o2 = osis_blob::register(&o1, &od, o0.keys, [2; 32]).unwrap();
+        let s0 = root(SyncId::from(g), 1);
+        let a = Step::child(&s0, s0.keys, [1; 32]);
+        let unrecorded = Step::child(&a, s0.keys, [2; 32]);
+        let orphan = Step::child(&unrecorded, s0.keys, [3; 32]);
+        let o0 = root(SyncId([2; 15]), 2);
+        let o1 = Step::child(&o0, o0.keys, [1; 32]);
+        let o2 = Step::child(&o1, o0.keys, [2; 32]);
         let records = |ss: &[&Step], junk: bool| {
             let mut m: ct::SyncSteps = ss.iter().map(|s| (s.id().0, osis_blob::step_record(s))).collect();
             if junk {
-                m.insert([9; 32], ct::StepRecord { step: vec![1, 2, 3], endorsements: BTreeMap::new() });
+                m.insert([9; 32], ct::StepRecord { step: vec![1, 2, 3] });
             }
             m
         };
         let path = |m: &ct::SyncSteps| owned(m, &g, false).path.steps.iter().map(Step::id).collect::<Vec<_>>();
         let want = vec![s0.id(), a.id()];
-        assert_eq!(path(&records(&[&s0, &a, &forged], false)), want, "a forged child");
+        assert_eq!(path(&records(&[&s0, &a, &orphan], false)), want, "an orphan");
         assert_eq!(path(&records(&[&s0, &a, &o0, &o1, &o2], false)), want, "another sync ID's path");
         assert_eq!(path(&records(&[&s0, &a], true)), want, "a record that is no step");
     }

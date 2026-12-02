@@ -118,9 +118,15 @@ pub trait Ground {
     /// An entry of S kept unread here, taken: a claim of a holder this node reaches S's thing
     /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-ids.md §3 Taking a
     /// claim), at a step of S's registered path.
-    fn take_unread(&mut self, store: &crate::store::Store, s: &SyncId, e: &Entry, bytes: &[u8]) -> Result<()> {
+    fn take_unread(&mut self, store: &crate::store::Store, s: &SyncId, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         let _ = (store, s, e, bytes);
-        Ok(())
+        Ok(Opening::NotOpen)
+    }
+    /// Whether an entry of S kept unread here has a wrap a held secret opens: a role entry
+    /// (`Engine::unread_wrap_opens`).
+    fn unread_opens(&mut self, s: &SyncId, b: &BlobId, wrap: &Wrap) -> bool {
+        let _ = (s, b, wrap);
+        false
     }
     /// Whether what blob `b` carries under S is known here with no entry needed: a record or
     /// list blob opened before (spec/permissions.md §4: it counts while held here or shown at a
@@ -596,8 +602,15 @@ fn product(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, reported: &mut V
 /// What opening entry `e` of read S with `bytes` does at this node (the product's `Ground::open`,
 /// over `Engine::open_entry`).
 pub fn opening(engine: &mut Engine, store: &crate::store::Store, s: &SyncId, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-    match crate::store::open_entry(engine, store, s, &e.blob, &e.wrap, bytes) {
-        Ok(o) if crate::store::pends(engine, &e.blob, &o) => Ok(Opening::Pends),
+    let o = crate::store::open_entry(engine, store, s, &e.blob, &e.wrap, bytes);
+    opened(engine, &e.blob, o)
+}
+
+/// What an entry's opening (`Engine::open_entry`, `take_unread_entry`) does, as `Opening`.
+fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Result<Opening> {
+    let e = b;
+    match o {
+        Ok(o) if crate::store::pends(engine, e, &o) => Ok(Opening::Pends),
         Ok(Opened::Commit(c, _)) if engine.holds_memory(&c) => Ok(Opening::Memory(engine.memory_charge(&c)?)),
         Ok(Opened::Commit(_, osis_engine::Ingested::TooLarge(_, need))) => Ok(Opening::NoRoom(need)),
         Ok(Opened::Commit(_, i)) => Ok(Opening::Held { gave: !matches!(i, osis_engine::Ingested::Duplicate(_)) }),
@@ -629,11 +642,15 @@ impl Ground for EngineGround<'_> {
         opening(self.engine, &self.store, s, e, bytes)
     }
 
-    fn take_unread(&mut self, store: &crate::store::Store, s: &SyncId, e: &Entry, bytes: &[u8]) -> Result<()> {
+    fn unread_opens(&mut self, s: &SyncId, b: &BlobId, wrap: &Wrap) -> bool {
+        self.engine.unread_wrap_opens(s, b, wrap).unwrap_or(false)
+    }
+
+    fn take_unread(&mut self, store: &crate::store::Store, s: &SyncId, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         let path = store.path(s)?;
         let pages = crate::store::page_bytes(self.engine, store, bytes)?;
-        self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages, path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default())?;
-        Ok(())
+        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages, path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default()).map_err(Into::into);
+        opened(self.engine, &e.blob, o)
     }
 
     fn own_relays(&mut self) -> Result<Vec<osis_engine::sync::Relay>> {

@@ -188,7 +188,6 @@ impl osis_store::CipherStore for Inner {
             mem: self.mem.clone(),
             paths: self.paths.clone(),
             total: self.total,
-            past_cap: self.past_cap.clone(),
             unheld: self.unheld.clone(),
             room: self.room.clone(),
             room_fx: self.room_fx.clone(),

@@ -9,10 +9,6 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Domain {
     Commit,
-    SyncStep,
-    /// A delete key's endorsement of a step a store on another branch may move to
-    /// (spec/sync-ids.md §6 Register).
-    SyncEndorse,
     SyncOpen,
     Stamp,
     Deposit,
@@ -27,10 +23,8 @@ pub enum Domain {
 }
 
 impl Domain {
-    pub const ALL: [Domain; 10] = [
+    pub const ALL: [Domain; 8] = [
         Domain::Commit,
-        Domain::SyncStep,
-        Domain::SyncEndorse,
         Domain::SyncOpen,
         Domain::Stamp,
         Domain::Deposit,
@@ -42,8 +36,6 @@ impl Domain {
     pub const fn as_str(self) -> &'static str {
         match self {
             Domain::Commit => "osis v1 commit",
-            Domain::SyncStep => "osis v1 sync step",
-            Domain::SyncEndorse => "osis v1 sync endorse",
             Domain::SyncOpen => "osis v1 sync open",
             Domain::Stamp => "osis v1 stamp",
             Domain::Deposit => "osis v1 deposit",
@@ -57,8 +49,6 @@ impl Domain {
     pub const fn verify_cost(self) -> &'static str {
         match self {
             Domain::Commit => "verify: commit",
-            Domain::SyncStep => "verify: sync step",
-            Domain::SyncEndorse => "verify: sync endorse",
             Domain::SyncOpen => "verify: sync open",
             Domain::Stamp => "verify: stamp",
             Domain::Deposit => "verify: deposit",

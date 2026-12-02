@@ -5,7 +5,7 @@ use crate::common::*;
 use osis_base::Role;
 use osis_crypto::{Epoch, RoleKey, Secret32, role_key};
 use osis_keys::{
-    ActorEpochs, newer_than_head,
+    ActorEpochs, head_stale,
     registered_epoch, registration_epochs, roles_up_to, delete_candidates, wrap_epoch,
 };
 use std::collections::BTreeSet;
@@ -32,8 +32,8 @@ fn wrap_epochs() {
 }
 
 // spec/sync-ids.md §2, spec/sync-ids.md §6: role keys come from the sync, write and admin roles' newest epochs; a node finds the held epoch a head registered by its key;
-// an admin holding a newer sync, write or admin epoch than the head re-registers, a newer read
-// epoch alone makes no step.
+// a head bearing a key of no current epoch is stale (a newer sync, write or admin epoch supersedes
+// it, or the epoch is not held), a newer read epoch alone makes none.
 #[test]
 fn sync_id_epochs() {
     let mut a = actor_epochs(0x20);
@@ -45,15 +45,15 @@ fn sync_id_epochs() {
     a.read.set_history(ep(2, 1), BTreeSet::new(), [ep(1, 0x20)], None);
     a.read.set_established(ep(2, 1), osis_keys::Provenance::Fixed);
     a.read.set_secret(ep(2, 1), Secret32::from_bytes([9; 32]));
-    assert!(!newer_than_head(&a, head), "the read epoch registers no key");
+    assert!(!head_stale(&a, head), "the read epoch registers no key");
     a.sync.set_history(ep(2, 1), BTreeSet::new(), [ep(1, 0x20)], None);
     a.sync.set_established(ep(2, 1), osis_keys::Provenance::Fixed);
     a.sync.set_secret(ep(2, 1), Secret32::from_bytes([8; 32]));
     assert_eq!(registered_epoch(&a, RoleKey::Sync, &key), Some(ep(1, 0x20)));
     assert_eq!(registered_epoch(&a, RoleKey::Sync, &role_key(RoleKey::Sync, &Secret32::from_bytes([8; 32])).verifying_key()), Some(ep(2, 1)));
-    assert!(newer_than_head(&a, head));
-    assert!(!newer_than_head(&a, [Some(ep(2, 1)), Some(ep(1, 0x20)), Some(ep(1, 0x20))]));
-    assert!(!newer_than_head(&a, [None, Some(ep(1, 0x20)), Some(ep(1, 0x20))]));
+    assert!(head_stale(&a, head));
+    assert!(!head_stale(&a, [Some(ep(2, 1)), Some(ep(1, 0x20)), Some(ep(1, 0x20))]));
+    assert!(head_stale(&a, [None, Some(ep(1, 0x20)), Some(ep(1, 0x20))]), "a key of no held epoch");
     a.admin.observe(ep(2, 2));
     a.admin.set_history(ep(2, 2), BTreeSet::new(), [ep(1, 0x20)], None);
     a.admin.set_established(ep(2, 2), osis_keys::Provenance::Fixed);
@@ -83,12 +83,12 @@ fn jumped_mint_admin_rotation_steps_a_dependent_thing() {
         let before = ActorEpochs::derived(&pe, &u);
         let [s, _, w, ad] = registration_epochs(&before).unwrap().map(|(e, _)| Some(e));
         let head = [s, w, ad];
-        assert!(!newer_than_head(&before, head));
+        assert!(!head_stale(&before, head));
         // k2 removed: the rotation boxes k1 only
         let r = osis_keys::rotate(&p, &roles_up_to(Role::Admin), &pe, &Default::default(), &[actor_rcpt(tid(3), Role::Admin, &actor_epochs(0x51))], &osis_keys::Names::default(), &mut rng(b.into())).unwrap();
         pe = r.preview(&pe).unwrap();
         let after = ActorEpochs::derived(&pe, &u);
-        assert!(newer_than_head(&after, head), "seed {b}");
+        assert!(head_stale(&after, head), "seed {b}");
         assert_eq!(after.read.newest().unwrap().n(), osis_keys::MAX_FREE_N - 1);
     }
 }

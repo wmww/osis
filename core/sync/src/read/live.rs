@@ -794,8 +794,7 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn step_ready(&mut self, s: &SyncId) -> Result<StepReady> {
-        // an endorsement owed is written at once: it registers no epoch (`Engine::endorse_due`)
-        let Some(due) = self.cx.engine.due_step(s)? else { return Ok(if self.cx.engine.endorsement_due(s)? { StepReady::Now } else { StepReady::No }) };
+        let Some(due) = self.cx.engine.due_step(s)? else { return Ok(StepReady::No) };
         for c in due.needs.iter() {
             let mut logged = false;
             for b in self.cx.engine.commit_blobs(c)?.iter() {
@@ -808,8 +807,7 @@ impl Ground for Live<'_, '_> {
         Ok(if due.deposit_only { StepReady::AfterPass } else { StepReady::Now })
     }
     fn issue_step(&mut self, s: &SyncId) -> Result<bool> {
-        let stepped = self.cx.engine.issue_due_step(s)?.is_some();
-        Ok(self.cx.engine.endorse_due(s)? || stepped)
+        Ok(self.cx.engine.issue_due_step(s)?.is_some())
     }
     fn log_cert_blob(&mut self, s: &SyncId, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
         let sealed = self.cx.engine.seal_records(s, tids, self.cx.rng)?;

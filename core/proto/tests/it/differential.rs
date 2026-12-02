@@ -88,13 +88,12 @@ fn canonical(v: &Value, max: usize) -> Result<Value, &'static str> {
 /// spec/wire.md §8 `Step`, its canonical bytes.
 fn step(v: &Value) -> R {
     let s = canonical(v, MAX_MESSAGE)?;
-    let a = tuple(&s, 8)?;
+    let a = tuple(&s, 7)?;
     b(&a[0], SID)?;
     opt_of(&a[1], |p| b(p, 32))?;
     a[2..7].iter().try_for_each(|k| b(k, 32))?;
     // the four role keys are Ed25519 public keys: bytes that are none are malformed
-    a[2..6].iter().try_for_each(|k| ok(matches!(k, Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "role key"))?;
-    b(&a[7], 64)
+    a[2..6].iter().try_for_each(|k| ok(matches!(k, Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "role key"))
 }
 
 fn val(v: &Value) -> R {
@@ -264,11 +263,6 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         0 => n(1).and_then(|_| u(&a[0])),
         1 | 40 => n(0),
         2 | 3 => n(1).and_then(|_| u(&a[0])),
-        7 => n(3).and_then(|_| b(&a[0], SID)).and_then(|_| {
-            // `[step+]`, as many as fit the message, then `Opt(endorsement)`
-            list(&a[1], 1, usize::MAX, step)?;
-            opt_of(&a[2], |e| b(e, 64))
-        }),
         11 => n(1).and_then(|_| list(&a[0], 1, 1024, u)),
         14 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| list(&a[1], 1, 1024, ditem)),
         19 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
@@ -370,9 +364,9 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(distinct.len() == ids.len(), "a commit ID twice")
             })
         }),
-        // Head: a sync ID and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 291⌋ steps
+        // Head: a sync ID and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 224⌋ steps
         49 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| opt_of(&a[1], |x| b(x, 32))),
-        50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 291) as usize, step)),
+        50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 224) as usize, step)),
         _ => return Err("unknown kind"),
     };
     ok(id_ok, "id")?;
