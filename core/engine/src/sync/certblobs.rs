@@ -250,7 +250,7 @@ impl Engine {
     /// The records `s` carries as certificates (`certificate_records`) by rank (spec/crypto.md §5
     /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
     /// rank), each ranked at the read thing whose certificates carry it (else the first): one no
-    /// commit giving read epochs needs at that thing's newest current read epoch held, a record
+    /// commit giving sync epochs needs at that thing's newest current sync epoch held, a record
     /// of no rank here (no such epoch held) in none.
     pub fn record_ranks(&mut self, s: &SyncId) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
         let carried = self.certificate_records(s)?;
@@ -259,7 +259,7 @@ impl Engine {
         for x in carried.iter() {
             let t = things.iter().find(|t| self.core.cert_records.rows.get(*t).is_some_and(|row| row.contains(x))).or(things.first()).copied();
             let Some(t) = t else { continue };
-            let Some(plain) = self.epochs(&t).and_then(|e| osis_keys::wrap_epoch(&e.read)) else { continue };
+            let Some(plain) = self.epochs(&t).and_then(|e| osis_keys::wrap_epoch(&e.sync)) else { continue };
             let rank = self.cert_rank(&t, Cert::Records(&BTreeSet::from([*x])), plain)?;
             out.entry(rank).or_default().insert(*x);
         }

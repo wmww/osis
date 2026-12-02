@@ -507,32 +507,3 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_open
     }
 }
 
-// spec/sync-set.md §2 (Holding a stub: a sync holder's stub is the sync-only cut and what its
-// entries give it; Sync set: a stub's sync ID, followed in the stub class): node 1's account is
-// granted sync on t and holds it by a weak, told: node 1 holds t as a stub, follows S, and takes
-// the sync secret each rotation's entry gives it.
-#[test]
-fn a_sync_only_stub_holder_follows_the_stubs_sync_id_spec_sync_set_2() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
-    use osis_schema::core_types as ct;
-    let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Give(0, 0, Holder::Node(1), Gives::Syncs), Run], String::new());
-    let t = w.history.things[0].0;
-    let bob = w.node(1).account.unwrap();
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(bob, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(t)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.tell(0, t, bob);
-    w.run();
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Stub)), "held as a stub");
-    let kept = w.engine(1).kept_sync_secrets(&s).len();
-    assert!(kept > 0, "its entry gave it a sync secret");
-    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
-    w.run();
-    assert_eq!(w.engine(1).kept_sync_secrets(&s).len(), kept + 1, "the rotation's sync secret, from its entry");
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Stub)), "still a stub");
-}

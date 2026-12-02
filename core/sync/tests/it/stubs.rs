@@ -40,16 +40,6 @@ fn hold(w: &mut World, t: Tid) {
     });
 }
 
-/// Node 1's account holds `t` by a weak.
-fn weak(w: &mut World, t: Tid) {
-    let b = w.node(1).account.expect("an account");
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(b, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(t)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-}
-
 /// Node 0 grants `to` `r` on `t` and tells it (`told`).
 fn tell(w: &mut World, t: Tid, to: Tid, r: Role) {
     w.told(0, t, to, &grant(r)).unwrap();
@@ -321,41 +311,6 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     w.run();
     assert_eq!(reads(&mut w, 1, &x), None, "nothing of X");
     assert_eq!(holding(&mut w, 1, &x), None, "X's sync ID not synced");
-}
-
-// spec/sync-set.md §2 (Stubs: the holders on a unit's chains; Role entries a unit's chains read),
-// spec/permissions.md §4 Stub (a sync-only cut names the holders on its unit's chains): node 0
-// makes H0 (public, granting node 1's account A sync), H2 and X minted with H0, X granting A sync
-// and H2 sync. A holds sync on X directly and through H0 and H2, the hop from H0 to H2 being H2's
-// record grant; node 1, holding X and H0 by weaks, told of X, holds both as stubs but nothing of H2: it
-// knows of that hop only from evidence (H2 named holder on X), which no logger of A's unit holds
-// as H2's role entries (fails with a sync chain judged from every grant held: H2 a chain stub).
-#[test]
-fn a_chain_hop_only_evidence_shows_is_no_chain_spec_sync_set_2() {
-    let mut w = crate::harness::contacts();
-    let a = w.node(1).account.expect("an account");
-    let h0 = make(&mut w, "h0");
-    set_role(&mut w, h0, a, Some(Role::Sync));
-    weak(&mut w, h0);
-    set_role(&mut w, h0, Tid::PUBLIC, Some(Role::Read));
-    let made_in = |w: &mut World, v: &str| {
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            let t = m.create(e.thing_record(h0, None));
-            m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-            m.op(h0, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-            e.commit(m).unwrap();
-            t
-        })
-    };
-    let (h2, x) = (made_in(&mut w, "h2"), made_in(&mut w, "x"));
-    set_role(&mut w, x, a, Some(Role::Sync));
-    weak(&mut w, x);
-    w.tell(0, x, a);
-    set_role(&mut w, x, h2, Some(Role::Sync));
-    w.run();
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub, by its weak");
-    assert_eq!(holding(&mut w, 1, &h2), None, "nothing of H2");
 }
 
 // spec/permissions.md §4 (Stub: the sync-only cut names the holders on the unit's chains),

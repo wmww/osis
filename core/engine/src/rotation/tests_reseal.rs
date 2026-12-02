@@ -107,7 +107,7 @@ fn reseal_without_the_removal_leaks_nothing_spec_crypto_5() {
     // a new blob, R's section under e_R, which M does not open
     let e = &entry.iter().find(|p| p.id == w).unwrap().entries[0];
     let v = &mut lp.peers[V].engine;
-    let key = e.wraps.iter().find_map(|(a, wr)| osis_blob::unwrap_any(v.read_secrets(a).iter(), &e.id, wr).map(|x| x.1)).unwrap();
+    let key = e.wraps.iter().find_map(|(a, wr)| osis_blob::unwrap_any(v.opening_secrets_of(a).iter(), &e.id, wr).map(|x| x.1)).unwrap();
     let sections = v.open_commit(&e.blob, &key).unwrap().sections;
     let body = v.body(&w).unwrap().unwrap();
     let again = v.seal(&body, osis_blob::Class::Durable, &sections, &mut osis_crypto::SeededRng::from_u64(5)).unwrap().expect("sealed from R's sections");
@@ -325,7 +325,7 @@ fn m_opens(lp: &mut LocalPeer, g: Tid, w: CommitId, sealed: &crate::sync_ids::Se
     let Some(s) = lp.peers[V].engine.wrap_secret(&g, Some((&w, parts))).unwrap() else { return false };
     let wrap = osis_crypto::wrap(&s, &sealed.id, &sealed.key, 1).unwrap();
     let m = &mut lp.peers[M].engine;
-    let Some(key) = osis_blob::unwrap_any(m.read_secrets(&g).iter(), &sealed.id, &wrap).map(|x| x.1) else { return false };
+    let Some(key) = osis_blob::unwrap_any(m.opening_secrets_of(&g).iter(), &sealed.id, &wrap).map(|x| x.1) else { return false };
     m.open_commit(&sealed.blob, &key).is_ok()
 }
 
@@ -338,7 +338,7 @@ fn wrap_of_others_write_withheld_spec_crypto_5() {
     lp.deliver_sealed(V, &entry).unwrap();
     let e = &entry.iter().find(|p| p.id == w).unwrap().entries[0];
     let v = &mut lp.peers[V].engine;
-    let key = e.wraps.iter().find_map(|(a, wr)| osis_blob::unwrap_any(v.read_secrets(a).iter(), &e.id, wr).map(|x| x.1)).unwrap();
+    let key = e.wraps.iter().find_map(|(a, wr)| osis_blob::unwrap_any(v.opening_secrets_of(a).iter(), &e.id, wr).map(|x| x.1)).unwrap();
     let sections = v.open_commit(&e.blob, &key).unwrap().sections;
     let body = v.body(&w).unwrap().unwrap();
     let mut rng = osis_crypto::SeededRng::from_u64(9);
@@ -435,7 +435,7 @@ fn v_takes(lp: &mut LocalPeer, s: &SyncId, w: CommitId, h: &HeldBlob) {
 /// under a read secret M holds (it reads the header), and whether a part of it opens too.
 fn m_opens_entry(lp: &mut LocalPeer, g: Tid, w: CommitId, id: &BlobId, bytes: &[u8], wrap: &crate::sync::Wrap) -> (bool, bool) {
     let m = &mut lp.peers[M].engine;
-    let Some((_, key)) = osis_blob::unwrap_any(m.read_secrets(&g).iter(), id, wrap) else { return (false, false) };
+    let Some((_, key)) = osis_blob::unwrap_any(m.opening_secrets_of(&g).iter(), id, wrap) else { return (false, false) };
     let content = m.open_commit(bytes, &key).is_ok_and(|o| !o.commit.parts.is_empty());
     m.openings_done(&w);
     (true, content)
@@ -715,7 +715,7 @@ fn copy_read_below_a_cut_keeps_its_floor_spec_crypto_5() {
     for given in [vec![copied.clone()], vec![copied, held]] {
         let Some((sealed, wrap)) = lp.peers[p].engine.seal_body(&s, &crate::sync::BodyId::unit(w0), &given, &mut rng).unwrap() else { continue };
         let ne = &mut lp.peers[n].engine;
-        let Some((_, key)) = osis_blob::unwrap_any(ne.read_secrets(&g).iter(), &sealed.id, &wrap) else { continue };
+        let Some((_, key)) = osis_blob::unwrap_any(ne.opening_secrets_of(&g).iter(), &sealed.id, &wrap) else { continue };
         let content = ne.open_commit(&sealed.blob, &key).is_ok_and(|o| !o.commit.parts.is_empty());
         ne.openings_done(&w0);
         panic!("given {}: N opens P's fresh encryption of w0 from before its cut (content {content})", given.len());

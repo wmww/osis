@@ -882,7 +882,7 @@ fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more: {}", w.why_role(0, &t0));
-    assert!(w.engine(0).read_secrets(&t0).is_empty(), "T0's secrets go");
+    assert!(w.engine(0).opening_secrets_of(&t0).is_empty(), "T0's secrets go");
 }
 
 // spec/permissions.md §3 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
@@ -903,7 +903,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
     let why = w.why_role(0, &t0);
     assert!(why.contains("kept copy: yes, of ") && why.contains(&format!("kept marks: {t0} on ")), "{why}");
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).read_secrets(&t0).is_empty(), "T0's secrets go");
+    assert!(w.engine(0).epochs(&t0).is_none_or(|e| !e.read.holds_any() && e.read.held_roles().is_empty()), "T0's read secrets go");
 }
 
 // spec/permissions.md §3 (Retain: an ended way judged over the writes before its removal),
@@ -1002,7 +1002,7 @@ fn an_ended_keyed_grant_keeps_a_copy_spec_permissions_3() {
     w.run();
     assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept: {}", w.why_role(0, &t0));
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).read_secrets(&t0).is_empty(), "T0's secrets go");
+    assert!(w.engine(0).opening_secrets_of(&t0).is_empty(), "T0's secrets go");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
@@ -1287,7 +1287,7 @@ fn a_removed_reader_opens_no_sync_only_cut_logged_after_its_removal_spec_crypto_
     strong(&mut w, 0, None, t0, true);
     w.run();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
-    let held = w.engine(0).read_secrets(&t0);
+    let held = w.engine(0).opening_secrets_of(&t0);
     w.partition(0, 1);
     w.partition(0, 2);
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
@@ -1327,7 +1327,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
         e.commit(m).unwrap();
     });
     w.run();
-    let held = w.engine(0).read_secrets(&t0);
+    let held = w.engine(0).opening_secrets_of(&t0);
     w.partition(0, 1);
     w.partition(0, 2);
     for (i, h) in [(2, alice), (1, k)] {

@@ -993,12 +993,12 @@ impl Engine {
                     sections.entry((a.tid, osis_schema::core_types::under_roles(a.ak.as_str()))).or_default().push(*ai);
                 }
                 let mut sealed = carried;
-                for ((tid, _), parts) in &sections {
+                for ((tid, roles), parts) in &sections {
                     if parts.iter().all(|ai| sealed.contains(ai)) {
                         continue;
                     }
                     let all = of_thing.get(tid).cloned().unwrap_or_default();
-                    if self.section_secret(c, &h, tid, &all, parts).is_some() {
+                    if self.section_secret(c, &h, tid, &all, parts, if *roles { Role::Sync } else { Role::Read }).is_some() {
                         sealed.extend(parts.iter().copied());
                     }
                 }
@@ -1028,7 +1028,7 @@ impl Engine {
                 continue;
             }
             let Ok(things) = self.read_things_of(&h.sync_id) else { continue };
-            let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.read_secrets(t).iter(), &id, &h.wrap)) else { continue };
+            let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &id, &h.wrap)) else { continue };
             let Ok(o) = self.open_commit(&h.bytes, &key) else { continue };
             if o.commit.id() != b.commit {
                 continue;
@@ -1065,7 +1065,7 @@ impl Engine {
             let b = osis_blob::blob_id(&h.bytes);
             let Some(row) = self.core.ix.blob_parts.get(&b).filter(|x| x.commit == *c && !x.copy).cloned() else { continue };
             let Ok(things) = self.read_things_of(&h.sync_id) else { continue };
-            let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.read_secrets(t).iter(), &b, &h.wrap)) else { continue };
+            let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &b, &h.wrap)) else { continue };
             let Ok((_, pt)) = osis_blob::open_commit(&h.bytes, &key) else { continue };
             let Ok(env) = osis_commit::Envelope::decode(&pt) else { continue };
             if env.id() != *c {
@@ -1135,7 +1135,7 @@ impl Engine {
         }
         let Some(tt) = self.body_thing(to, id)? else { return Ok(None) };
         let from_things = self.read_things_of(from)?;
-        let Some((key, order)) = from_things.iter().find_map(|t| self.read_secrets(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
+        let Some((key, order)) = from_things.iter().find_map(|t| self.opening_secrets_of(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
         let parts: Vec<usize> = self.blob_parts(b).map(|p| p.into_iter().collect()).unwrap_or_default();
         let w = match certificate {
             true => self.cert_wrap_secret(&tt, Some((c, &parts)), Cert::Copy(c))?,
@@ -1172,7 +1172,7 @@ impl Engine {
         }
         // judged for each of `s`'s things: the one whose held read secret opens the wrap
         let things = self.opening_things(s)?;
-        let unwrapped = things.iter().find_map(|t| osis_blob::unwrap_any(self.read_secrets(t).iter(), blob, wrap).map(|(_, k)| (*t, k)));
+        let unwrapped = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k)));
         let (t, key, section) = match unwrapped {
             Some((t, key)) => (t, key, None),
             None => {

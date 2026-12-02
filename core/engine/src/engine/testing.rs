@@ -253,7 +253,7 @@ impl Engine {
         ev.sealed.extend(blobs.sealed());
         let tids: std::collections::BTreeSet<Tid> = self.all_aspects()?.into_iter().map(|(t, _)| t).collect();
         for t in tids {
-            ev.secrets.extend(self.read_secrets(&t).iter().map(|s| *s.expose()));
+            ev.secrets.extend(self.opening_secrets_of(&t).iter().map(|s| *s.expose()));
         }
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))
     }
@@ -1099,7 +1099,7 @@ mod tests {
         let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();
         let bk = sealed.key;
         let framed = sealed.blob;
-        let reads: Vec<_> = [one, many].iter().flat_map(|t| e.read_secrets(t)).collect();
+        let reads: Vec<_> = [one, many].iter().flat_map(|t| e.opening_secrets_of(t)).collect();
         let attack = |secrets: Vec<[u8; 32]>| {
             let ev = osis_store::Evidence { secrets, blobs: vec![(sealed.id, Some(framed.clone()))], ..Default::default() };
             osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)).into_iter().map(|r| r.plain).collect::<Vec<_>>()
@@ -1132,7 +1132,7 @@ mod tests {
         m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Str("RESEALED".into())).unwrap();
         let id = e.commit(m).unwrap().unwrap();
         let body = e.body(&id).unwrap().unwrap();
-        let reads = e.read_secrets(&t);
+        let reads = e.opening_secrets_of(&t);
         let mut seal = |seed| {
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(seed)).unwrap().unwrap();
             let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();

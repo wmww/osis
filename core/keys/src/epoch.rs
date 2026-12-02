@@ -794,6 +794,18 @@ impl ActorEpochs {
         ROLES.iter().any(|r| self.role(*r).holds_any())
     }
 
+    /// What opens a wrap or section of the thing (spec/crypto.md §5): the read secrets and their
+    /// roles secrets (`RoleEpochs::opening_newest_first`), then the roles secret of each sync
+    /// epoch held, newest first, which role parts and the wraps of blobs carrying them go under
+    /// (spec/crypto.md §4 Roles secrets).
+    pub fn opening(&self) -> Vec<(Epoch, Secret32)> {
+        let mut v = self.read.opening_newest_first();
+        let mut sync: Vec<(Epoch, Secret32)> = self.sync.map.iter().filter_map(|(e, i)| i.secret.as_ref().map(|s| osis_crypto::roles_secret(s)).or_else(|| i.roles.clone()).map(|r| (*e, r))).collect();
+        sync.sort_by_key(|(e, _)| Reverse(self.sync.by_order(e)));
+        v.extend(sync);
+        v
+    }
+
     /// The authors of every reading-only source, all roles.
     pub fn source_authors(&self) -> BTreeSet<Tid> {
         ROLES.iter().flat_map(|r| self.role(*r).map.values().flat_map(EpochInfo::sources).map(|u| u.author)).collect()

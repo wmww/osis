@@ -1632,7 +1632,7 @@ fn removal_with(bad: &[&str], leave_out: bool) -> Vec<String> {
     for i in [1, 2, 3] {
         assert!(lp.peers[i].engine.pending().is_empty(), "{i}");
         assert!(!lp.peers[i].engine.roster(&g).contains_key(&ids[3]), "{i}: the removal stands");
-        out.push(format!("{i}: {} secrets", lp.peers[i].engine.read_secrets(&g).len()));
+        out.push(format!("{i}: {} secrets", lp.peers[i].engine.opening_secrets_of(&g).len()));
     }
     lp.advance(1000);
     assert!(lp.peers[1].engine.ensure_rotated(&g).unwrap().1.is_empty());
@@ -1683,7 +1683,7 @@ fn keyset_before_box_reads_only_spec_permissions_4() {
     let held = e.epochs(&k).unwrap();
     assert!(held.read.holds_any() && held.read.current().is_empty(), "read epochs, none established");
     assert!(!held.write.holds_any() && !held.admin.holds_any());
-    assert!(e.read_secrets(&k).iter().any(|s| held.read.held().any(|(_, x)| x.expose() == s.expose())));
+    assert!(e.opening_secrets_of(&k).iter().any(|s| held.read.held().any(|(_, x)| x.expose() == s.expose())));
     assert!(e.wrap_secret(&k, None).unwrap().is_none(), "wraps nothing");
     let before = e.core.ix.commits.len();
     assert!(e.ensure_rotated(&k).unwrap().1.is_empty());

@@ -929,7 +929,7 @@ pub struct Core {
     /// rolled back; an open takes the highest place stored.
     pub place: u64,
     /// `Engine::wrap_blocked` per (actor, walk) (`memo::Cutoff`), refreshed by `Engine::follow`.
-    pub(crate) wrap_blocks: memo::Cutoff<(Tid, crate::rotation::Walk), bool>,
+    pub(crate) wrap_blocks: memo::Cutoff<(Tid, crate::rotation::Walk, osis_base::Role), bool>,
     /// `Engine::read_facts` per (sync ID, commit) (`memo::Cutoff`), refreshed by
     /// `Engine::follow`: a body's judgement moves only when its facts do, not with every write on
     /// its aspects.

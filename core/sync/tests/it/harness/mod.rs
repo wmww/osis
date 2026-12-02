@@ -1412,7 +1412,7 @@ impl World {
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
                 let holders: Vec<usize> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
-                let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).read_secrets(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
+                let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
                 for i in holders {
                     let held_at_i = self.store(i).syncs().into_iter().find(|(x, _)| *x == s).map(|(_, (ti, _))| ti).unwrap_or_default();

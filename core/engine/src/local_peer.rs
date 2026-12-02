@@ -490,7 +490,7 @@ impl Engine {
         out
     }
 
-    /// Opens what it can of a sealed package with the read secrets held (`read_secrets`,
+    /// Opens what it can of a sealed package with the read secrets held (`opening_secrets_of`,
     /// `unwrap_any`, `open_commit`, as node-sync opens a sync ID entry) and ingests what opened;
     /// the results, empty when nothing opened (no wrap opened, or no section).
     #[cfg(test)]
@@ -504,7 +504,7 @@ impl Engine {
         let mut out = Vec::new();
         let mut learned = 0;
         for e in &pk.entries {
-            let Some(key) = e.wraps.iter().find_map(|(a, w)| osis_blob::unwrap_any(self.read_secrets(a).iter(), &e.id, w).map(|x| x.1)) else { continue };
+            let Some(key) = e.wraps.iter().find_map(|(a, w)| osis_blob::unwrap_any(self.opening_secrets_of(a).iter(), &e.id, w).map(|x| x.1)) else { continue };
             let o = self.open_commit(&e.blob, &key)?;
             if o.commit.parts.is_empty() {
                 learned += self.learn_records(o.records)?;
