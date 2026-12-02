@@ -251,7 +251,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 43..=46);
+    let push = matches!(kind, 29 | 43..=46 | 51);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
@@ -367,6 +367,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         // Head: a sync ID and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 224⌋ steps
         49 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| opt_of(&a[1], |x| b(x, 32))),
         50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 224) as usize, step)),
+        51 => n(1).and_then(|_| b(&a[0], SID)),
         _ => return Err("unknown kind"),
     };
     ok(id_ok, "id")?;

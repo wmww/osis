@@ -8,6 +8,9 @@ use osis_proto::{Code, Msg};
 
 pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: RequestId, m: Msg) {
     let reply = match m {
+        // S not open here: answered as for an unknown sync ID (spec/sync-opens.md §4 What a
+        // request is answered)
+        Msg::Delete { sync_id, items, .. } if net.member(conn, &sync_id).is_none() => Msg::Status { id, codes: vec![Code::UNKNOWN_SYNC_ID; items.len()] },
         Msg::Delete { sync_id, items, .. } => {
             // open by a credential of this node's head: a member not ended (spec/sync-ids.md §6
             // Delete); the store refuses the public's claim key

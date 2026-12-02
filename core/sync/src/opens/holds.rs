@@ -8,6 +8,7 @@ use crate::types::{Credential, Cursor, Cx, Holding, Position};
 use crate::unread::{Unread, UnreadCredentials};
 use osis_base::SyncId;
 use osis_engine::sync::ReadCredentials;
+pub use osis_engine::sync::Asker;
 use osis_proto::{Code, DepositItem};
 use osis_base::memo::Effects;
 use osis_store::Named;
@@ -82,40 +83,6 @@ impl Creds {
         c
     }
 
-    /// Shows the path marks of `path`, the one it answers Head with (spec/sync-opens.md §4
-    /// Admissible): of each distinct sync key on it other than its head's, and of the empty path
-    /// where it holds a step.
-    pub fn show_marks(&mut self, path: &[osis_blob::Step]) {
-        let Some(head) = path.last().map(|st| st.keys.sync.to_bytes()) else { return };
-        self.shows.push(Shown::Mark(osis_crypto::kdf::path_mark(None)));
-        let mut keys = std::collections::BTreeSet::new();
-        for st in path {
-            let k = st.keys.sync.to_bytes();
-            if k != head && keys.insert(k) {
-                self.shows.push(Shown::Mark(osis_crypto::kdf::path_mark(Some(&k))));
-            }
-        }
-    }
-
-    /// The path marks it tests (spec/sync-opens.md §4 Admissible), where it would ask Head: of the
-    /// sync key of each step it tests claim keys at, else, holding no path, of the empty path.
-    pub fn tested_marks(&self) -> Vec<[u8; 32]> {
-        if self.holding == Some(Holding::Unread) {
-            return Vec::new();
-        }
-        let mut keys: Vec<[u8; 32]> = self.tests.iter().filter_map(|t| match t {
-            Tested::ClaimKey { sync, .. } => Some(*sync),
-            Tested::Proof(..) => None,
-        }).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        match (keys.is_empty(), self.head) {
-            (false, _) => keys.iter().map(|k| osis_crypto::kdf::path_mark(Some(k))).collect(),
-            (true, None) => vec![osis_crypto::kdf::path_mark(None)],
-            (true, Some(_)) => Vec::new(),
-        }
-    }
-
     /// The digest `changed_at` compares (spec/sync-opens.md §3): what is shown and tested, and
     /// the step that answers.
     pub fn digest(&self) -> [u8; 32] {
@@ -161,6 +128,9 @@ pub trait Holds {
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
     /// A verified path of S a Head answer gave (`Engine::hear_path`).
     fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>);
+    /// Who a peer proving `proven` is to S, by the rosters here (spec/sync-opens.md §4 What a
+    /// request is answered; `Engine::asker`).
+    fn asker(&mut self, s: &SyncId, proven: &Proven) -> Asker;
 }
 
 /// The memo effects opens follows (notes/sync-facade.md, Effects): the sync IDs this node syncs,
@@ -210,10 +180,6 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &SyncId) -> Option<Arc<Creds>> {
             None => Creds { holding: Some(holding), ..Creds::default() },
         },
     };
-    let mut c = c;
-    if let Some(path) = cx.store.path(s).ok()? {
-        c.show_marks(&path.steps);
-    }
     Some(Arc::new(c))
 }
 
@@ -304,6 +270,12 @@ impl Holds for NodeHolds<'_, '_> {
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {
         // a store failure refuses for now: the sender offers it again after its back-off
         self.cx.store.take_deposit(item, Some(src)).unwrap_or(Code::RATE_LIMITED)
+    }
+
+    fn asker(&mut self, s: &SyncId, proven: &Proven) -> Asker {
+        // a failed read tells nothing
+        let none = osis_blob::Certificates::default();
+        self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.asker(s, &p)).unwrap_or(Asker::Stranger)
     }
 
     fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>) {

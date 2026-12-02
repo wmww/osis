@@ -167,6 +167,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("digest", Msg::Digest { digest: [0x31; 32] }),
         ("members", Msg::Members { sync_ids: vec![l, other], more: false }),
+        ("head moved", Msg::HeadMoved { sync_id: l }),
     ]
 }
 
@@ -260,5 +261,6 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("applied with a cursor of 257 bytes", "size", with(&m("applied"), 2, Some(bytes(257, 0)))),
         ("digest of 31 bytes", "size", with(&m("digest"), 2, Some(bytes(31, 0)))),
         ("members with a sync ID of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![bytes(16, 0)])))),
+        ("head moved with a sync ID of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
     ]
 }

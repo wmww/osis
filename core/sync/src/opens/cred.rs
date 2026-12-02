@@ -85,26 +85,22 @@ pub enum Shown {
     Proof([u8; 32], [u8; 32]),
     /// A head claim key (its public key).
     ClaimKey([u8; 32]),
-    /// A path mark (spec/sync-opens.md §5 Beacon): a holder waiting at that sync key (or with no
-    /// path) finds this node's path is past it, and asks Head; its Hit opens nothing.
-    Mark([u8; 32]),
 }
 
 impl Shown {
     /// The match value (spec/sync-opens.md §5 Beacon).
     pub fn matched(&self) -> &[u8; 32] {
         match self {
-            Shown::Proof(m, _) | Shown::ClaimKey(m) | Shown::Mark(m) => m,
+            Shown::Proof(m, _) | Shown::ClaimKey(m) => m,
         }
     }
 
-    /// What S opens by on a Hit on it; none for a path mark.
-    pub fn credential(&self) -> Option<Credential> {
-        Some(match self {
+    /// What S opens by on a Hit on it.
+    pub fn credential(&self) -> Credential {
+        match self {
             Shown::Proof(_, k) => Credential::SyncProof(*k),
             Shown::ClaimKey(k) => Credential::ClaimKey(*k),
-            Shown::Mark(_) => return None,
-        })
+        }
     }
 }
 

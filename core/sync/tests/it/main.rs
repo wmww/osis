@@ -31,6 +31,7 @@ mod world;
 mod deletes;
 mod delete_keys;
 mod again;
+mod bare;
 mod destruction;
 mod driver;
 mod duties;

@@ -31,7 +31,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Credential, Cursor, Cx, Position, RecordId, Result, SourceClass};
 use crate::unread::Unread;
 use cred::{Bind, Shown, Tested, beacon_of};
-use holds::{Creds, Holds, NodeHolds};
+use holds::{Asker, Creds, Holds, NodeHolds};
 pub use holds::named;
 use osis_store::Named;
 use osis_base::{Mono, SyncId};
@@ -329,10 +329,13 @@ struct Conn {
     /// opens S again here only for a later one (spec/sync-opens.md §6); a class moved since (a
     /// reader that came to keep S unread) opens it anew.
     served: BTreeMap<(SyncId, SourceClass, SourceClass), Position>,
-    /// Per S, the `changed_at` position at which this side last asked the peer Head, and whether
-    /// a path mark was shown then: asked once per change of S, and once more when a mark shows
-    /// (spec/sync-opens.md §5 Testing).
-    asked_head: BTreeMap<SyncId, (u64, bool)>,
+    /// Per S, the `changed_at` position at which this side last asked the peer Head: asked once
+    /// per change of S, and again after the peer's HeadMoved of S (spec/sync-opens.md §5 Testing).
+    asked_head: BTreeMap<SyncId, u64>,
+    /// The sync IDs this node syncs whose Head the peer asked here since their head last moved:
+    /// each is told the next move by a HeadMoved where its Head is answered then
+    /// (spec/sync-opens.md §5 HeadMoved).
+    asked_here: BTreeSet<SyncId>,
     /// The beacons of this side's tested credentials of each S, by beacon, as last tested here:
     /// what a filter arrival's new entries are looked up in (spec/sync-opens.md §5 Testing).
     /// Built at the first arrival that needs it, then kept by each test of S.
@@ -562,8 +565,6 @@ struct Adm {
     own: SourceClass,
     shows: Vec<Shown>,
     tests: Vec<Tested>,
-    /// The path marks it tests (`Creds::tested_marks`): never a Hit; one shown asks Head.
-    marks: Vec<[u8; 32]>,
     step: Option<osis_crypto::SigningSecret>,
     /// The sync key of this node's head (none: no head here).
     head: Option<[u8; 32]>,
@@ -1320,6 +1321,9 @@ impl Opens {
                 None => Ok((t.changed_at(&s)?.unwrap_or(0), false)),
             });
             let Some((pos, advanced)) = self.ok(r) else { return };
+            if c.head.is_some() && c.head != known.as_ref().and_then(|(_, _, k)| k.head) {
+                self.tell_moved(ctx, s);
+            }
             self.changed.end = self.changed.end.max(pos);
             self.changed.at.insert(s, (pos, digest, c));
             self.changed.order.insert(pos, s);
@@ -1374,6 +1378,7 @@ impl Opens {
             lost_to: None,
             served: BTreeMap::new(),
             asked_head: BTreeMap::new(),
+            asked_here: BTreeSet::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
         };
@@ -1557,7 +1562,7 @@ impl Opens {
             Msg::Beacons { generation, base, f, lo, hi, gcs, more, .. } => self.beacons(ctx, conn, id, generation, base, f, (lo, hi), &gcs, more),
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Lost { items, .. } => self.lost(ctx, conn, id, items, moved),
-            Msg::Head { sync_id, after, .. } => head_answer(ctx, conn, id, &sync_id, after.as_ref()),
+            Msg::Head { sync_id, after, .. } => self.head_answer(ctx, conn, id, &sync_id, after.as_ref()),
             _ => {}
         }
     }
@@ -1622,17 +1627,72 @@ impl Opens {
         }
     }
 
-    /// Asks the peer on `conn` Head of S (spec/sync-ids.md §6 Head), once per change of S there,
-    /// and once more there when a path mark it tests is shown (`marked`: the peer's path is past
-    /// the step it knows).
-    fn ask_head(&mut self, ctx: &mut Ctx, conn: ConnId, s: SyncId, marked: bool) {
+    /// Who the peer on `conn` is to S for a request naming S (spec/sync-opens.md §4 What a request
+    /// is answered): `None` where S is open there (answered as held); else who its proofs make
+    /// it, by the rosters here. The one judge of every answer naming S that needs no open.
+    /// Invariant (security): toward a peer with S not open, a stranger, every answer naming S is
+    /// the one an unknown sync ID gets, so knowing S's tid teaches nothing. What it reads: S, the
+    /// peer's word (it names, never proves); the member, opened only on a credential; the proofs,
+    /// judged by the engine on this node's rosters, which only S's admins write.
+    fn asker(&self, ctx: &mut Ctx, conn: ConnId, s: &SyncId) -> Option<Asker> {
+        if self.member(conn, s).is_some() {
+            return None;
+        }
+        let proven = ctx.wire.bind(conn).map(|(_, p)| p).unwrap_or_default();
+        Some(ctx.holds.asker(s, &proven))
+    }
+
+    /// Answers a Head (spec/sync-ids.md §6 Head): the steps of this node's path of S after `after`
+    /// (none: from its root) through its head, at most `MAX_HEAD_STEPS`, where S is open on
+    /// `conn` or the peer is answered Head there (`asker`: a role on S, or the public's); else, or
+    /// for a step not on its path, 13, as for an S it does not hold. A Head of an S synced here
+    /// is kept for a HeadMoved at its next move (`asked_here`).
+    fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &SyncId, after: Option<&osis_blob::StepId>) {
+        let answered = self.asker(ctx, conn, s).is_none_or(|a| a != Asker::Stranger);
+        if self.changed.at.contains_key(s)
+            && let Some(c) = self.conns.get_mut(&conn)
+        {
+            c.asked_here.insert(*s);
+        }
+        let path = if answered { ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
+        let start = path.as_ref().and_then(|p| match after {
+            None => Some(0),
+            Some(a) => p.steps.iter().position(|st| st.id() == *a).map(|i| i + 1),
+        });
+        let reply = match (path, start) {
+            (Some(p), Some(i)) if !p.steps.is_empty() => Msg::HeadReply { id, steps: p.steps.iter().skip(i).take(osis_proto::limits::MAX_HEAD_STEPS).cloned().collect() },
+            _ => Msg::Error { id, code: Code::UNKNOWN_SYNC_ID },
+        };
+        ctx.wire.answer(conn, id, reply);
+    }
+
+    /// S's head here moved to another step key (its first included): each connection where S
+    /// is not open and the peer is answered Head is told by a HeadMoved, where it proves a role
+    /// on S or asked Head of S there since the last move (spec/sync-opens.md §5 HeadMoved).
+    fn tell_moved(&mut self, ctx: &mut Ctx, s: SyncId) {
+        let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.phase == Phase::Running).map(|(k, _)| *k).collect();
+        for conn in conns {
+            let asked = self.conns.get_mut(&conn).is_some_and(|c| c.asked_here.remove(&s));
+            match self.asker(ctx, conn, &s) {
+                Some(Asker::Role) => {}
+                Some(Asker::Public) if asked => {}
+                _ => continue,
+            }
+            osis_base::costs::count("opens: HeadMoved sent", 1);
+            ctx.wire.push(conn, Msg::HeadMoved { sync_id: s });
+        }
+    }
+
+    /// Asks the peer on `conn` Head of S (spec/sync-ids.md §6 Head), once per change of S here
+    /// and once per HeadMoved of S there.
+    fn ask_head(&mut self, ctx: &mut Ctx, conn: ConnId, s: SyncId) {
         let at = self.changed.at.get(&s).map_or(0, |(p, _, _)| *p);
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        if c.asked_head.get(&s).is_some_and(|(x, m)| *x >= at && (*m || !marked)) {
+        if c.asked_head.get(&s).is_some_and(|x| *x >= at) {
             return;
         }
         osis_base::costs::count("opens: Head asked", 1);
-        c.asked_head.insert(s, (at, marked));
+        c.asked_head.insert(s, at);
         let id = ctx.wire.request(conn, Msg::Head { id: 0, sync_id: s, after: None });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reqs.insert(id, Req::Head { s, got: Vec::new() });
@@ -1661,8 +1721,20 @@ impl Opens {
         match m {
             Msg::Digest { digest } => self.digest(ctx, conn, digest),
             Msg::Members { sync_ids, more } => self.members_page(ctx, conn, sync_ids, more, moved),
+            Msg::HeadMoved { sync_id } => self.head_moved(conn, sync_id),
             _ => {}
         }
+    }
+
+    /// The peer's head of S moved (spec/sync-opens.md §5 HeadMoved): S, synced here and not open
+    /// there, is tested again, asking Head again where it would.
+    fn head_moved(&mut self, conn: ConnId, s: SyncId) {
+        if self.member(conn, &s).is_some() || !self.changed.at.contains_key(&s) {
+            return;
+        }
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        c.asked_head.remove(&s);
+        self.remark(conn, &s);
     }
 
     /// The peer's Digest: compared with the one sent, once a connection.
@@ -1985,8 +2057,8 @@ impl Opens {
             let all: Vec<SyncId> = self.changed.at.keys().copied().collect();
             for s in all {
                 let Some(adm) = self.admissible(&s) else { continue };
-                self.work.beacons += (adm.tests.len() + adm.marks.len()) as u64;
-                ix.set(s, adm.tests.iter().map(|t| beacon_of(&t.matched(), &s, &rr)).chain(adm.marks.iter().map(|m| beacon_of(m, &s, &rr))).collect());
+                self.work.beacons += adm.tests.len() as u64;
+                ix.set(s, adm.tests.iter().map(|t| beacon_of(&t.matched(), &s, &rr)).collect());
             }
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.tested_ix = Some(ix);
@@ -2005,7 +2077,7 @@ impl Opens {
     fn admissible(&self, s: &SyncId) -> Option<Adm> {
         let creds = self.changed.at.get(s).map(|(_, _, c)| c.clone())?;
         let own = crate::types::class_of(creds.holding?);
-        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), marks: creds.tested_marks(), step: creds.step.clone(), head: creds.head })
+        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head })
     }
 
     /// Tests the pending sync IDs against the peer's latest filter and sends one Offer
@@ -2058,28 +2130,18 @@ impl Opens {
                 });
                 sent.push(Sent::Hit { s, cred: Box::new(t.clone()), beacon: b, own: adm.own });
             }
-            // a path mark shown: the peer's path is past the step this side knows
-            let mut marked = false;
-            for m in &adm.marks {
-                let b = beacon_of(m, &s, &rr);
-                self.work.beacons += 1;
-                marked |= pf.values.contains(beacon_value(&b, pf.f));
-                if let Some((_, bs)) = tested.last_mut() {
-                    bs.push(b);
-                }
-            }
             // following S with no path, or by claims the peer's filter does not show: its head
-            // is asked (spec/sync-ids.md §6 Head), again once a path mark shows the peer past it
+            // is asked (spec/sync-ids.md §6 Head)
             if items.len() == before && adm.own != SourceClass::Store && (adm.head.is_none() || adm.tests.iter().any(|t| matches!(t, Tested::ClaimKey { .. }))) {
-                heads.push((s, marked));
+                heads.push(s);
             }
             if items.len() >= MAX_OFFER_ITEMS {
                 cut = true;
                 break;
             }
         }
-        for (s, marked) in heads {
-            self.ask_head(ctx, conn, s, marked);
+        for s in heads {
+            self.ask_head(ctx, conn, s);
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for (s, bs) in tested {
@@ -2167,7 +2229,7 @@ impl Opens {
         refused.retain(|s| !accepted.contains(s));
         refused.dedup();
         for s in refused {
-            self.ask_head(ctx, conn, s, false);
+            self.ask_head(ctx, conn, s);
         }
         self.rise(conn);
         if let Some(c) = self.conns.get_mut(&conn) {
@@ -2194,6 +2256,9 @@ impl Opens {
         for item in items {
             let a = match item {
                 OfferItem::Hit { hit, sig, class } => self.accept_hit(ctx, conn, &hit, sig.as_ref(), class, moved),
+                // taken only for S open here (spec/sync-opens.md §4 What a request is answered);
+                // else 14, as for a sync ID not synced here
+                OfferItem::Deposit(d) if self.member(conn, &d.sync_id).is_none() => SharedItem::code(Code::DECLINED),
                 OfferItem::Deposit(d) => {
                     let src = self.record(conn).map_or(crate::store::Source::Conn(conn), crate::store::Source::Record);
                     SharedItem::code(ctx.holds.deposit(src, &d))
@@ -2231,8 +2296,7 @@ impl Opens {
         if !adm.shows.contains(&shown) {
             return refuse;
         }
-        // A path mark's Hit carries no proof and opens nothing.
-        let Some(by) = shown.credential() else { return refuse };
+        let by = shown.credential();
         // A sync proof's Hit is keyed by the proof; a claim's carries an open signature by it,
         // and its answer one by this side's head's sync key (spec/sync-opens.md §5 Proof).
         let answer_sig = match &shown {
@@ -2241,7 +2305,6 @@ impl Opens {
                 let Some(step) = adm.step.as_ref().filter(|_| sig.is_some_and(|g| bind.peer_signed(k, &s, g))) else { return refuse };
                 Some(bind.sign(step, &s))
             }
-            Shown::Mark(_) => return refuse,
         };
         if self.served_past(ctx, conn, &s, &adm, &by, Some(class)) {
             return refuse;
@@ -2561,22 +2624,6 @@ fn replier_proved(bind: &Bind, s: &SyncId, cred: &Tested, a: &SharedItem) -> boo
         Tested::Proof(..) => true,
         Tested::ClaimKey { sync, .. } => a.sig.as_ref().is_some_and(|sig| bind.peer_signed(sync, s, sig)),
     }
-}
-
-/// Answers a Head (spec/sync-ids.md §6 Head): the steps of this node's path of S after `after`
-/// (none: from its root) through its head, at most `MAX_HEAD_STEPS`, whatever the connection
-/// proved; 13 for an S it does not hold or a step not on its path.
-fn head_answer(ctx: &mut Ctx, conn: ConnId, id: Id, s: &SyncId, after: Option<&osis_blob::StepId>) {
-    let path = ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten());
-    let start = path.as_ref().and_then(|p| match after {
-        None => Some(0),
-        Some(a) => p.steps.iter().position(|st| st.id() == *a).map(|i| i + 1),
-    });
-    let reply = match (path, start) {
-        (Some(p), Some(i)) if !p.steps.is_empty() => Msg::HeadReply { id, steps: p.steps.iter().skip(i).take(osis_proto::limits::MAX_HEAD_STEPS).cloned().collect() },
-        _ => Msg::Error { id, code: Code::UNKNOWN_SYNC_ID },
-    };
-    ctx.wire.answer(conn, id, reply);
 }
 
 /// Answers a filter page breaking the format and closes the connection (spec/wire.md §11.2).

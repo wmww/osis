@@ -277,6 +277,8 @@ pub enum Msg {
     Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
     Digest { digest: [u8; 32] },
     Members { sync_ids: Vec<SyncId>, more: bool },
+    /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
+    HeadMoved { sync_id: SyncId },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -295,7 +297,7 @@ pub fn flow(kind: u64) -> Option<Flow> {
     Some(match kind {
         2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 => Flow::Request,
         0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
-        29 | 43 | 44 | 45 | 46 => Flow::Push,
+        29 | 43 | 44 | 45 | 46 | 51 => Flow::Push,
         _ => return None,
     })
 }
@@ -419,6 +421,7 @@ impl Msg {
             Wanted { .. } => 48,
             Head { .. } => 49,
             HeadReply { .. } => 50,
+            HeadMoved { .. } => 51,
         }
     }
 
@@ -429,7 +432,7 @@ impl Msg {
             Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } => 0,
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } => 0,
         }
     }
 
@@ -444,7 +447,7 @@ impl Msg {
             Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } => {}
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } => {}
         }
     }
 
@@ -491,6 +494,7 @@ impl Msg {
             M::Members { sync_ids, more } => vec![k, id, Value::List(sync_ids.iter().map(s).collect()), Value::Bool(*more)],
             M::Head { sync_id, after, .. } => vec![k, id, s(sync_id), Value::opt(after.map(|x| Value::bytes(&x.0)))],
             M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
+            M::HeadMoved { sync_id } => vec![k, id, s(sync_id)],
         };
         Value::List(items)
     }
@@ -635,6 +639,7 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         }
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
         45 => Msg::Digest { digest: f.fixed()? },
+        51 => Msg::HeadMoved { sync_id: sync_id(&mut f)? },
         46 => Msg::Members { sync_ids: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(|v| dec::fixed(v, "sync id").map(SyncId)).collect::<Result<_, _>>()?, more: f.bool()? },
         49 => {
             let sync_id = sync_id(&mut f)?;

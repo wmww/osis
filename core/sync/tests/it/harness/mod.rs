@@ -1232,6 +1232,12 @@ impl World {
         apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
     }
 
+    /// Steps node `i` with `input` from a scripted peer outside the network (a hostile probe):
+    /// its outputs are returned, none carried out.
+    pub fn probe(&mut self, i: usize, input: Input) -> Vec<Out> {
+        self.node_mut(i).node.handle(input)
+    }
+
     /// Delivers the next input in flight now; whether there was one.
     pub fn step(&mut self) -> bool {
         let Some((i, input)) = self.net.queue.pop_front() else { return false };

@@ -55,6 +55,19 @@ pub struct Proving {
     pub copies: Certificates,
 }
 
+/// Who a peer is to a sync ID S not open on its connection (spec/sync-opens.md §4 What a request
+/// is answered): what it may be told of S there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asker {
+    /// A proven thing holds a role on S's thing: answered Head, told HeadMoved.
+    Role,
+    /// The public holds a role on S's thing (its own grant, or through holders: anyone may act
+    /// for it) and the peer proves none: answered Head.
+    Public,
+    /// Neither: answered as for an unknown sync ID.
+    Stranger,
+}
+
 /// A thing a peer's proof proved, with the role its path gives it here now (`None`: the path
 /// once gave it a role and gives none now; a thing whose path never gave one is not listed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -254,6 +267,24 @@ impl Engine {
         let Some((t, _)) = self.read_sync_id(s)? else { return Ok(None) };
         let a = self.core.reader_of(&t);
         Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Write)).map(|p| p.thing))
+    }
+
+    /// Who a peer whose proofs prove `proven` is to `s` (`Asker`), by the role entries held here
+    /// of S's thing, read or kept unread alike. Who writes each input: the proofs, the peer,
+    /// judged as `proven` says; the roles, S's admins, by the role commits this node holds.
+    pub fn asker(&mut self, s: &SyncId, proven: &[ProvenThing]) -> Result<Asker> {
+        self.follow_read_things()?;
+        if self.synced_things(s)?.is_none() {
+            return Ok(Asker::Stranger);
+        }
+        let a = self.core.reader_of(&s.tid());
+        Ok(if proven.iter().any(|p| self.core.proven_role(p, &a).is_some()) {
+            Asker::Role
+        } else if self.core.role_now(&Tid::PUBLIC, &a).is_some() {
+            Asker::Public
+        } else {
+            Asker::Stranger
+        })
     }
 
     /// Whether a peer whose proofs prove `proven` may hold `s` (spec/sync-set.md §3 To be waited

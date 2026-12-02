@@ -6,6 +6,7 @@
 use crate::harness::scripted::*;
 use osis_base::SyncId;
 use osis_proto::{Code, Msg, OfferItem};
+use osis_sync::opens::holds::Asker;
 use osis_sync::opens::{Leaving, Moved, Peer, Rejoin};
 use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
@@ -405,6 +406,22 @@ fn every_beacon_goes_to_every_peer_spec_sync_opens_5() {
     r.settle();
     let (_adv, sent) = Adv::dials(&mut r, Proven::default(), [2; 32]);
     assert_eq!(filter_values(&sent).0.len(), 1, "the proof");
+}
+
+// spec/sync-opens.md §4 (What a request is answered), spec/sync-deposits.md §1 (Who takes it): a
+// Deposit item for S not open on the connection is answered 14, as for a sync ID not synced,
+// whatever the store would answer it (here: taken, or refused for now while S has no head).
+#[test]
+fn a_deposit_for_s_not_open_is_answered_as_unknown_spec_sync_opens_4() {
+    for store in [Code::OK, Code::RATE_LIMITED] {
+        let mut r = Side::new(1);
+        r.table.set(S, Some(store_no_head(&[&StepKeys::new(1, 0)])));
+        r.table.deposited = store;
+        r.settle();
+        let (mut adv, _) = Adv::dials(&mut r, Proven::default(), [2; 32]);
+        let d = osis_proto::DepositItem { sync_id: S, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) };
+        assert_eq!(adv.offer(&mut r, vec![OfferItem::Deposit(d)])[0].code, Code::DECLINED, "store answering {store:?}");
+    }
 }
 
 // spec/sync-opens.md §5 (filter): additions naming a base the receiver does not hold are
@@ -1900,25 +1917,18 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5()
     assert_eq!(again, 1, "Head asked again on the connection taking the record");
 }
 
-/// `reader` at `head`, its path through `older` then `head`: it shows the path marks of the older
-/// steps' sync keys and of the empty path (`Creds::show_marks`).
-fn reader_past(head: &StepKeys, older: &[StepKeys]) -> osis_sync::opens::holds::Creds {
-    let mut c = reader(head, older);
-    c.shows.push(osis_sync::opens::cred::Shown::Mark(osis_crypto::kdf::path_mark(None)));
-    c.shows.extend(older.iter().map(|st| osis_sync::opens::cred::Shown::Mark(osis_crypto::kdf::path_mark(Some(&st.pk())))));
-    c
-}
-
 /// A claimant waiting at step 0 of S (its claim keys there, none shown) beside `n` sync IDs it
-/// shares with a reader at one step; the reader's head of S then moves past step 0. Returns the
-/// Head asks of S before and after the move, and the sync IDs the claimant tested for the move.
-fn waiting_claimant(n: u8) -> (usize, usize, u64) {
+/// shares with a reader at one step, to which it is `asker`; the reader's head of S then moves
+/// past step 0. Returns the Head asks of S before and after the move, the sync IDs the claimant
+/// tested for the move, and the HeadMoveds the reader sent.
+fn waiting_claimant(n: u8, asker: Asker) -> (usize, usize, u64, usize) {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
     let mut g = Side::new(1);
     let mut k = Side::new(2);
     g.table.set(S, Some(claimant(&s0, &claim)));
-    k.table.set(S, Some(reader_past(&s0, &[])));
+    k.table.set(S, Some(reader(&s0, &[])));
+    k.table.askers.insert(S, asker);
     for i in 0..n {
         let (st, id) = (StepKeys::new(2, i), SyncId([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         g.table.set(id, Some(reader(&st, &[])));
@@ -1929,33 +1939,48 @@ fn waiting_claimant(n: u8) -> (usize, usize, u64) {
     let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { sync_id, .. } if *sync_id == S)).count();
     let before = heads(&p);
     let tested = p.a.opens.work().tested;
-    k_moves(&mut p, &s0, &s1);
-    (before, heads(&p), p.a.opens.work().tested - tested)
-}
-
-fn k_moves(p: &mut Pair, s0: &StepKeys, s1: &StepKeys) {
-    p.b.table.set(S, Some(reader_past(s1, std::slice::from_ref(s0))));
+    p.b.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
     p.settle();
-    p.run();
+    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { sync_id } if *sync_id == S)).count();
+    (before, heads(&p), p.a.opens.work().tested - tested, told)
 }
 
-// spec/sync-opens.md §5 (Testing: a test finding a path mark it tests shown asks Head again): a
-// holder testing claim keys at a step the peer's path has passed hears of the move by the peer's
-// path mark of that step's sync key, so it asks Head again though nothing it holds changed.
+// spec/sync-opens.md §5 (HeadMoved): a holder testing claim keys at a step the peer's head has
+// moved past hears of the move by the peer's HeadMoved, so it asks Head again though nothing it
+// holds changed.
 #[test]
-fn a_waiting_claimant_asks_head_again_once_the_peers_path_passes_it_spec_sync_opens_5() {
-    let (before, after, _) = waiting_claimant(0);
+fn a_waiting_claimant_asks_head_again_once_the_peers_head_moves_spec_sync_opens_5() {
+    let (before, after, _, told) = waiting_claimant(0, Asker::Role);
     assert_eq!(before, 1, "asked Head once while S stands");
-    assert_eq!(after, 2, "asked again once the peer's path passed its step");
+    assert_eq!(told, 1, "told of the move");
+    assert_eq!(after, 2, "asked again once the peer's head moved");
 }
 
-// spec/sync-opens.md §5 (Testing: at a filter arrival, by its new entries): the move is found by
-// the arrival's new entries alone: the claimant tests the one sync ID they name and asks one Head, at n and 10n
-// sync IDs shared.
+// spec/sync-opens.md §5 (HeadMoved), §4 (What a request is answered): a HeadMoved goes to a peer
+// proving a role on S, or to one the public's role answers that asked Head of S since the last
+// move; never to a stranger, whose Head is answered as for an unknown sync ID.
 #[test]
-fn a_path_mark_asks_head_for_what_moved_alone_at_n_and_10n_spec_sync_opens_5() {
-    let small = waiting_claimant(10);
-    let large = waiting_claimant(100);
+fn a_head_moved_goes_only_where_head_is_answered_spec_sync_opens_5() {
+    for (asker, told) in [(Asker::Role, 1), (Asker::Public, 1), (Asker::Stranger, 0)] {
+        let (before, _, _, sent) = waiting_claimant(0, asker);
+        assert_eq!((before, sent), (1, told), "{asker:?}");
+    }
+    // the public's role: told only after asking
+    let mut k = Side::new(2);
+    k.table.set(S, Some(reader(&StepKeys::new(1, 0), &[])));
+    k.table.askers.insert(S, Asker::Public);
+    let (_, _) = Adv::dials(&mut k, Proven::default(), [0x21; 32]);
+    k.table.set(S, Some(reader(&StepKeys::new(1, 1), &[])));
+    k.settle();
+    assert!(of_kind(&k.sent(), 51).is_empty(), "no HeadMoved to a public party that asked nothing");
+}
+
+// spec/sync-opens.md §5 (HeadMoved): the move is found by the HeadMoved alone: the claimant tests
+// the one sync ID it names and asks one Head, at n and 10n sync IDs shared.
+#[test]
+fn a_head_moved_tests_what_moved_alone_at_n_and_10n_spec_sync_opens_5() {
+    let small = waiting_claimant(10, Asker::Role);
+    let large = waiting_claimant(100, Asker::Role);
     assert_eq!((small.1 - small.0, large.1 - large.0), (1, 1), "one Head asked for the move");
     assert_eq!(small.2, large.2, "the sync IDs tested for the move do not grow with those shared");
     assert!(small.2 <= 2, "tested {}", small.2);

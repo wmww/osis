@@ -11,7 +11,7 @@ use osis_crypto::{RoleKey, NodeRng, Secret32, SeededRng, SigningSecret, role_key
 use osis_blob::StepId;
 use osis_proto::{Code, DepositItem, Flow, Id, Msg, SharedItem};
 use osis_sync::opens::cred::{Bind, Shown, Tested};
-use osis_sync::opens::holds::{Creds, Holds};
+use osis_sync::opens::holds::{Asker, Creds, Holds};
 use osis_sync::opens::{Ctx, Moved, Opens, Reported, Wire};
 use osis_sync::session::{Incoming, Proven};
 use osis_store::{MemoryBackend, MemoryRoot};
@@ -80,11 +80,15 @@ pub struct Table {
     pub until: Position,
     /// The paths Head answers gave (`Holds::hear_path`).
     pub heard: BTreeMap<SyncId, Vec<osis_blob::Step>>,
+    /// Who every peer is to each S (`Holds::asker`; none: a stranger).
+    pub askers: BTreeMap<SyncId, Asker>,
+    /// What the store answers a Deposit item it is handed (`Holds::deposit`).
+    pub deposited: Code,
 }
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), askers: BTreeMap::new(), deposited: Code::DECLINED }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -122,10 +126,13 @@ impl Holds for Table {
         Some(pos.to_be_bytes().to_vec())
     }
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
-        Code::DECLINED
+        self.deposited
     }
     fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>) {
         self.heard.insert(*s, steps);
+    }
+    fn asker(&mut self, s: &SyncId, _proven: &Proven) -> Asker {
+        self.askers.get(s).copied().unwrap_or(Asker::Stranger)
     }
 }
 
