@@ -1,5 +1,5 @@
 # Sync: deposits
-> Summary: Deposits and Stranded messages, osis-sync `inbox` module (core/sync/src/inbox/): why the deposit budget, readers' deposits, clearing and promotion are as they are, what a party holding a deposit seed can still do, no placement order; what the module's parts add to their docs, its owed state and bounds, what is durable, seams, and what is not built.
+> Summary: Deposits and Stranded messages, osis-sync `inbox` module (core/sync/src/inbox/): why the deposit budget, readers' deposits, clearing and promotion are as they are, what a deposit-key holder can still do, no placement order; what the module's parts add to their docs, its owed state and bounds, what is durable, seams, and what is not built.
 
 Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10. Parts: the module doc of core/sync/src/inbox/mod.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/key-holding.md. Neighbours: notes/sync.md (index), notes/sync-access.md (re-seal, claims), notes/certificates.md.
 
@@ -24,18 +24,14 @@ Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10.
 - **Bytes-only promotion** is one per commit while it stands: promoting every byte variant would let a depositor move unbounded variants off the deposit budget onto S's caps. A forger holding the slot starves the genuine deposit only until a writer that opens the forged section promotes it by its delta; a junk section opens nowhere (not Bad, just unopened), so no reader deletes a forgery and nothing else frees the slot.
 
 ## What a deposit-key holder can still do (a violation of the strict model: spec/requirements.md, Data a node cannot read)
-Anyone holding a thing's deposit seed (its readers; anyone holding its public key record: issues/deposit-seed-outside.md) can sign Deposit items under its sync ID.
+The deposit key derives from the sync secret (spec/sync-ids.md §2), so the thing's holders, and a removed one until its removal's step counts at a store (spec/sync-deposits.md §1 Removed holder), sign Deposit items under its sync ID. It is not a key of its own beside the roles: a seed in `keys.0` reached every reader of a thing the holder holds a role on, and a refresh needed its own step, waiting on co-admins' `keys.0` writes.
 - Fill the budget while no delete-key holder of the thing is online.
 - Flood without pause: no deposit rate limit is built (spec/sync-ids.md §6 allows one, code 4), so slots go as they free, an honest deposit races the flood, and each junk blob costs the node its bytes until it stops.
 - Past the bound, flood or not, what goes may be real: a reader's deposited linked blob or record blob (a promoter lacking it logs its own), or a commit still pending here. A node holding the head's read epoch holds its history, so readers' valid commits open and never count.
-- A new deposit seed needs a new `keys.0` and step.
 
 ## Delivery
 - **No placement order** (Tess): projections of a node's own commit go at once. A receiver holding any part of a role commit applies it and joins the rest on arrival (spec/commits.md §4), so nobody waits for a body that never reaches K's sync ID; copies waiting for the full commit would need a timeout, and receivers would still wait forever past it. Accepted cost: a K-syncer may see a grant before its boxes (an admin may re-seal needlessly).
 - **A copy is never judged by its author's standing**: that moves after a copy (the granter's grant lowered, his node's key changed), so copies of a settled grant would be deleted for good, and a judge cannot tell evidence that will not come from evidence on its way. Promotion completes the evidence; duplicates logged concurrently by two writers are may-hold.
-
-## Deposit seed
-- **A removed node holds no deposit seed past the next sync rotation**: every rotation of the sync role writes a fresh seed (`rotation::refreshes_deposit`), and a node's removal makes the boxes to its account stale, so what the account holds rotates.
 
 ## The module's parts: beyond their docs
 - `offers`: `Moved::Until` readies S's offers again after a member's end.

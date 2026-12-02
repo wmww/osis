@@ -318,45 +318,6 @@ pub(crate) fn boxes_kept(core: &Core, blob: &osis_commit::CommitBlob, id: &osis_
     crate::apply::keys::pending_secrets_writes(blob, id).into_iter().filter(|(x, w)| w.boxes.keys().any(|k| newer(x, k)) && may_grant(core, &blob.header.signer, x) && authentic(core, blob, id, x, known)).map(|(x, _)| x).collect()
 }
 
-impl Engine {
-    /// Whether a `keys.0` write deciding `g`'s role keys is held but not applied: a pending
-    /// commit (parked ones aside) writing the `keys.0` of the actor `g`'s secrets derive from,
-    /// signed (`authentic`) by an admin of it now, or a held commit whose valid `keys.0` part on
-    /// a thing from `g` up to that actor is missing (its body to be fetched: it may make that
-    /// thing independent). A newer deposit seed, or another actor's, may be on its way
-    /// (node-sync holds back a deposit-only step meanwhile). Anyone can send a pending commit
-    /// naming any aspect, so an unsigned one never counts: it would hold the step back for good.
-    pub fn keys_write_unapplied(&mut self, g: &Tid) -> Result<bool> {
-        let g = *g;
-        self.read(|tx| keys_write_unapplied(tx, &g))
-    }
-}
-
-/// `Engine::keys_write_unapplied` inside a transaction.
-pub(crate) fn keys_write_unapplied(tx: &mut crate::engine::Tx<'_>, g: &Tid) -> Result<bool> {
-    let a = tx.core.secret_actor(g).unwrap_or(*g);
-    let keys = osis_base::Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
-    let core = &*tx.core;
-    let missing = |x: &Tid| {
-        let part = |m: &crate::engine::Meta| m.aspect(x, &keys).is_some_and(|ai| m.valid_at(ai) && matches!(m.missing_as(ai), Some(crate::engine::Missing::Plain | crate::engine::Missing::ToFetch)));
-        core.ix.by_aspect.get(&(*x, keys.clone())).into_iter().flatten().any(|(_, c)| core.ix.commits.get(c).is_some_and(part))
-    };
-    let below: Vec<Tid> = core.record_chain(g).map_while(|s| s.thing()).take_while(|x| *x != a).collect();
-    if below.iter().chain([&a]).any(missing) {
-        return Ok(true);
-    }
-    let ids: Vec<osis_base::CommitId> = core.ix.pending.iter().filter(|(_, r)| **r != crate::Reason::Parked).map(|(c, _)| *c).collect();
-    for id in ids {
-        let Some(p) = tx.txn.get_pending(&id)? else { continue };
-        let Ok(blob) = osis_commit::CommitBlob::decode_stored(&p.bytes) else { continue };
-        let h = &blob.header;
-        if h.aspect_index(&a, "keys.0").is_some() && tx.core.role_now(&h.signer, &a) == Some(Role::Admin) && authentic(tx.core, &blob, &id, &a, crate::apply::kept_verdict(&p)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Whether pending `blob` is signed by its author and its `secrets.0` parts on `x` are the ones its
 /// header lists: a commit waiting on its evidence or a creation record is stored unchecked, so its
 /// `author` and `ts` could be anyone's. `known`: the verdict its stored copy keeps, if any.

@@ -77,7 +77,7 @@ fn a_fetchs_ids_are_capped_across_its_groups_spec_wire_12() {
 #[test]
 fn the_step_cap_is_a_steps_greatest_encoding_spec_wire_8() {
     let a = osis_crypto::Secret32::from_bytes([1; 32]);
-    let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &osis_base::SyncId([1; 15]));
+    let keys = osis_blob::StepKeys::derive(&a, &a, &a);
     let root = osis_blob::Step::root(osis_base::SyncId([1; 15]), keys, [1; 32]);
     let child = osis_blob::Step::child(&root, keys, [2; 32]);
     assert_eq!(child.to_bytes().len(), osis_proto::limits::MAX_STEP_BYTES);

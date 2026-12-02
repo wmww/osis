@@ -257,7 +257,7 @@ mod tests {
         assert!(verify_stamp(&s0.keys.write, &l, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
         let digest = entry_digest(&l, &b, &w);
         assert!(s0.keys.write.verify(Domain::Deposit, &digest, &stamp).is_err());
-        let dep = osis_crypto::deposit_key(&g.deposit, &l);
+        let dep = role_key(RoleKey::Deposit, &g.sync);
         s0.keys.deposit.verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
     }
 

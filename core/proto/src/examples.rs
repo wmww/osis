@@ -30,12 +30,11 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`, deposit seed
-    /// `b+3`; the root's step key from `b+5`, the child's from `b+4`; sync secret `b+8`.
+    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`; the root's step key from `b+5`, the child's from `b+4`; sync secret `b+8`.
     pub fn new(b: u8) -> Fixture {
-        let (write, admin, dseed, sync) = (s32(b + 1), s32(b + 2), s32(b + 3), s32(b + 8));
+        let (write, admin, sync) = (s32(b + 1), s32(b + 2), s32(b + 8));
         let sync_id = SyncId([b; osis_base::format::TID_LEN]);
-        let keys = StepKeys::derive(&sync, &write, &admin, &dseed, &sync_id);
+        let keys = StepKeys::derive(&sync, &write, &admin);
         let delete = role_key(RoleKey::Delete, &admin);
         let root = Step::root(sync_id, keys, X25519Secret::from_secret(&s32(b + 5)).public());
         let child = Step::child(&root, keys, X25519Secret::from_secret(&s32(b + 4)).public());
@@ -46,7 +45,7 @@ impl Fixture {
             sync: role_key(RoleKey::Sync, &sync),
             write: role_key(RoleKey::Write, &write),
             delete,
-            deposit: osis_crypto::deposit_key(&dseed, &sync_id),
+            deposit: role_key(RoleKey::Deposit, &sync),
         }
     }
 

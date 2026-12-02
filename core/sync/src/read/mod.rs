@@ -29,7 +29,7 @@ mod live;
 mod owed;
 mod pieces;
 
-pub use ground::{BlobInfo, CertBlobsMissing, SyncCutsDue, Facts, Ground, PieceAt, Seen, SrcView, StepReady};
+pub use ground::{BlobInfo, CertBlobsMissing, SyncCutsDue, Facts, Ground, PieceAt, Seen, SrcView};
 pub use live::Live;
 
 /// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §3
@@ -103,9 +103,6 @@ pub struct Read {
     /// Per S, whether this node's step of S is due with the rotations it registers logged here
     /// (`Ground::step_ready`): issued then, whatever connections are open.
     steps: Effects<SyncId, bool>,
-    /// Per S whose deposit-only step is due, the pass place it came due at: a complete pass
-    /// begun after it ends before it is issued (`StepReady::AfterPass`).
-    step_since: BTreeMap<SyncId, u64>,
     /// Per freed link (blob, thing), what it calls for under each S carrying its thing, and
     /// whether an entry of it is still known (spec/sync-compaction.md §1 Freed links).
     freed: Effects<(BlobId, Tid), judge::Freed>,
@@ -158,7 +155,6 @@ impl Default for Read {
             cert_records: Effects::new("read: certificate records"),
             sync_cuts: Effects::new("read: sync-only cuts"),
             steps: Effects::new("read: steps"),
-            step_since: BTreeMap::new(),
             freed: Effects::new("read: freed"),
             pieces: pieces::Pieces::default(),
             local: Effects::new("read: local"),
@@ -417,32 +413,14 @@ impl Read {
         for s in self.steps.due() {
             if !g.reads(&s) {
                 self.steps.unwant(&s);
-                self.step_since.remove(&s);
                 continue;
             }
-            let (mut ready, mut since) = (false, None);
-            let at = &mut self.step_since;
+            let mut ready = false;
             self.steps.try_settle(&s, || {
-                ready = match g.step_ready(&s)? {
-                    StepReady::No => {
-                        at.remove(&s);
-                        false
-                    }
-                    StepReady::Now => true,
-                    StepReady::AfterPass => {
-                        let w = *at.entry(s).or_insert(place);
-                        since = Some(w);
-                        g.passed(&s, w)
-                    }
-                };
+                ready = g.step_ready(&s)?;
                 Ok::<bool, crate::types::Error>(ready)
             })?;
-            // status runs the pass a deposit-only step waits for (`passes_wanted`)
-            if let Some(w) = since.filter(|_| !ready) {
-                wait_pass(&mut self.waits, s, w);
-            }
             if ready && g.issue_step(&s)? {
-                self.step_since.remove(&s);
                 acted = true;
             }
         }

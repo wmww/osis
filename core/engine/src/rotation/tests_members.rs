@@ -1644,8 +1644,7 @@ fn reseal_candidates_follow_the_clock_spec_permissions_2() {
 
 // spec/crypto.md §4 (Key access: a keyless grant is a role all the same), spec/permissions.md §3
 // (Who rotates): P writes A directly and is admin of A only through M, whose grant on A is
-// keyless (A held M first), so P's rotations of A box M nothing. P's rotation of read (which also
-// refreshes A's deposit seed, an admin field judged by role) is valid.
+// keyless (A held M first), so P's rotations of A box M nothing. P's rotation of read is valid.
 #[test]
 fn rotation_through_a_keyless_grant_is_valid_spec_crypto_4() {
     let mut lp = synced(2);
@@ -1831,16 +1830,13 @@ fn boxes_at(lp: &mut LocalPeer, i: usize, a: Tid, h: Tid, e: Epoch) -> bool {
 
 // spec/crypto.md §4 (Box records: a rotation's alone), spec/permissions.md §4 (current `keys.0`
 // commits: every commit with a write live in the `keys.0` state): grants on A write nothing in
-// A's `keys.0`, so after a deposit seed refresh and holder grants A's current `keys.0`
-// commits are the refresh and A's rotation, the same at 2 and at 20 holders granted.
+// A's `keys.0`, so A's current `keys.0` commits are the same after 2 and after 20 holders granted.
 #[test]
 fn grants_leave_the_current_keys_as_they_were_spec_permissions_4() {
     let current = |n: usize| {
         let mut lp = synced(1);
         let a = independent_thing(&mut lp, 0);
-        let seed = *lp.peers[0].engine.refresh_deposit_seed(&a).unwrap().commits.last().unwrap();
         let before = lp.peers[0].engine.current_keys(&a).unwrap();
-        assert!(before.contains(&seed), "the deposit seed refresh among A's current keys.0 commits");
         for _ in 0..n {
             let t = independent_thing(&mut lp, 0);
             let done = lp.peers[0].engine.grant(&a, &t, &grant(Role::Read)).unwrap();

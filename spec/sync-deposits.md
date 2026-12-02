@@ -5,6 +5,8 @@
 
 ## 1. Deposits
 - **Deposit** (an Offer Deposit item, spec/wire.md §11.2: `[S, blob, wrap, sig]`, `sig` by S's head's deposit key): add one entry with the given wrap and no stamp, flagged deposited.
+- **Who deposits**: a holder of the head's sync secret, which derives the deposit key (spec/sync-ids.md §2): a holder of sync or above on S's thing, and no other party.
+  - **Removed holder**: a party removed from S's thing signs deposits under S until the step registering the sync epoch that covers its departure counts at a store (spec/sync-ids.md §3 Head; a self-removal's departure stays uncovered until the next rotation, spec/permissions.md §3). Until then that store takes from it what it takes from any holder (the deposit budget, cleared as §2 says); it opens S there by the same old sync key meanwhile (spec/sync-opens.md §4).
 - **Who takes it**: every node holding S, read or kept unread, by one rule: it takes a Deposit item whose signature verifies under its head's deposit key and whose blob is of the durable or ephemeral class, within S's deposit budget and its peer budget (spec/sync-ids.md §5), whatever the connection proved and whoever offers it. Answers: 0 taken (also when the blob is held or was dropped: nothing changes); refused for now (4 rate, 5 budget full, 12 cap); else 14 (a bad signature, an unknown sync ID, a relay-only blob), never the head.
   - A node reading S opens a deposit it takes as any entry it takes (spec/sync-streams.md §4 Fill order), whether or not it writes S: a stamp arriving later for the blob it holds fetches nothing.
   - An ephemeral deposit is held as an ephemeral entry, counting toward S's ephemeral cap and the deposit budget alike.

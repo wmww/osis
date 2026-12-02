@@ -165,9 +165,6 @@ aspect keys.0: struct {
     read 0: option<keyset>,
     write 1: option<keyset>,
     admin 2: option<keyset>,
-    /// 32 bytes. Lets others add data for the actor at nodes keeping it unread without being able to read it
-    /// (spec/sync-ids.md §2).
-    deposit_seed 5: option<blob>,
     sync 7: option<keyset>,
     /// Per box of the actor's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).

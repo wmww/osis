@@ -143,7 +143,7 @@ pub(crate) enum Step {
     /// A bare grant write past the writer's rules (`Engine::commit_hostile`):
     /// `holder`'s grant on `t` set to `role` with the may-grant flag or not, or removed.
     Hostile { by: usize, t: usize, holder: usize, role: Option<Role>, may_grant: bool },
-    /// A `keys.0` write of one field of `t`, unchecked: 1 (`write`) to none, 5 (`deposit_seed`).
+    /// A `keys.0` keyset field of `t` (1 `write`, 2 `admin`) written to none, unchecked.
     HostileKeys { by: usize, t: usize, field: u64 },
     /// A register write on `t`, unchecked.
     HostileWrite { by: usize, t: usize, v: u8 },
@@ -1350,10 +1350,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 Some(by)
             }
             Step::HostileKeys { by, t, field } => {
-                let v = match field {
-                    5 => Some([9u8; 32]).to_value(),
-                    _ => None::<osis_schema::core_types::Keyset>.to_value(),
-                };
+                let v = None::<osis_schema::core_types::Keyset>.to_value();
                 let mut m = Mutation::new();
                 m.op(th(t), &osis_schema::core_types::KEYS, PathOp { path: vec![PathSeg::Field(field)], op: Op::Set(v) }).unwrap();
                 noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap().expect("a keys.0 write writes");

@@ -4,7 +4,7 @@
 
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, SyncId, Tid, Time};
-use osis_crypto::{Secret32, SeededRng, SigningSecret, deposit_key};
+use osis_crypto::{RoleKey, Secret32, SeededRng, SigningSecret, role_key};
 use osis_engine::sync::{Holding, SyncSet};
 use osis_blob::{Class, Prefix, StepId};
 use osis_proto::{Code, Msg, OfferItem, SharedItem};
@@ -31,8 +31,9 @@ fn conn(i: u64) -> ConnId {
     ConnId(i)
 }
 
-fn deposit_seed(n: u8) -> Secret32 {
-    Secret32::from_bytes([0xd0 ^ n; 32])
+/// The deposit key of a sync ID whose sync secret is `n`'s.
+fn deposit_key(n: u8) -> SigningSecret {
+    role_key(RoleKey::Deposit, &Secret32::from_bytes([0xd0 ^ n; 32]))
 }
 
 /// A blob of `n` payload bytes with prefix expiry `expiry` (`tag` makes it distinct).
@@ -123,7 +124,7 @@ struct FakeJudge<'a> {
 
 impl Judge for FakeJudge<'_> {
     fn deposit_key(&mut self, s: &SyncId) -> Result<Option<SigningSecret>> {
-        Ok(self.keys.get(s).map(|n| deposit_key(&deposit_seed(*n), s)))
+        Ok(self.keys.get(s).map(|n| deposit_key(*n)))
     }
     fn step_deposit_key(&mut self, s: &SyncId, _: &osis_blob::StepId) -> Result<Option<SigningSecret>> {
         self.deposit_key(s)
@@ -347,7 +348,7 @@ fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
     assert_eq!(sent.iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)]);
     let Msg::Offer { items, .. } = &t.net.requests[0].2 else { panic!() };
     let [OfferItem::Deposit(d)] = items.as_slice() else { panic!() };
-    let head = deposit_key(&deposit_seed(s.0[0]), &s).verifying_key();
+    let head = deposit_key(s.0[0]).verifying_key();
     assert!(osis_blob::verify_deposit(&head, &d.sync_id, &b, &d.wrap, &d.sig).is_ok());
     t.reply(conn(2), sent[0].1, T::shared(Code::OK));
     assert_eq!(t.deposits_sent().len(), 1, "answered: done there");

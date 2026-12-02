@@ -786,19 +786,17 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
 }
 
 /// Every account becomes every other's contact (notes/key-holding.md): of each pair of accounts,
-/// the first's first node makes a read link to its profile, a node of the second redeems it, so
+/// the later one's first node (by node order) makes a read link to its profile and the earlier
+/// one's redeems it, so
 /// each holds the other's keys (the joiner reads the profile, the sharer administers the link's
 /// thing the joiner holds). Before any history only; nothing is handed by hand.
 pub fn introduce(w: &mut World) {
     assert!(w.history.things.is_empty(), "introduce before any history only");
     let n = w.len();
-    let mut first: BTreeMap<Tid, usize> = BTreeMap::new();
-    for i in 0..n {
-        if let Some(a) = w.node(i).account {
-            first.entry(a).or_insert(i);
-        }
-    }
-    let ones: Vec<usize> = first.values().copied().collect();
+    // by node order, never by account tid (random)
+    let mut seen = BTreeSet::new();
+    let mut ones: Vec<usize> = (0..n).filter(|&i| w.node(i).account.is_some_and(|a| seen.insert(a))).collect();
+    ones.reverse();
     let pairs: Vec<(usize, usize)> = ones.iter().enumerate().flat_map(|(x, &i)| ones.iter().skip(x + 1).map(move |&j| (i, j))).collect();
     let links: Vec<(usize, osis_blob::ShareLink)> = pairs.iter().filter_map(|&(i, j)| Some((j, w.make_link(i, w.node(i).profile?, osis_base::Role::Read)))).collect();
     for (j, l) in &links {

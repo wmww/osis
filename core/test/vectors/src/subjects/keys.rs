@@ -51,12 +51,10 @@ pub fn seed() -> VecFile {
     );
     {
         let mut c = case("role keys", "spec/sync-ids.md §2").with("secret", hex(seed.expose()));
-        for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("delete", RoleKey::Delete)] {
+        for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("delete", RoleKey::Delete), ("deposit", RoleKey::Deposit)] {
             c = c.with(&format!("{n}-public"), hex(&role_key(r, &seed).verifying_key().to_bytes()));
         }
         c = c.with("sync-proof", hex(&osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(RoleKey::Sync, &seed))));
-        let id = osis_base::SyncId([0x2a; osis_base::format::TID_LEN]);
-        c = c.with("sync-id", hex(&id.0)).with("deposit-seed", hex(seed.expose())).with("deposit-public", hex(&deposit_key(&seed, &id).verifying_key().to_bytes()));
         cases.push(c);
     }
 

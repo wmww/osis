@@ -6,7 +6,7 @@ use crate::engine::Engine;
 use crate::error::{Error, Result};
 use osis_commit::{CommitBlob, Envelope, Section};
 use osis_base::{BlobId, CommitId, Role, Tid, Time};
-use osis_crypto::{CryptoRngCore, Epoch, RoleKey, Secret32, SigningSecret, deposit_key};
+use osis_crypto::{CryptoRngCore, Epoch, RoleKey, Secret32, SigningSecret};
 use osis_keys::ActorEpochs;
 use osis_blob::Step;
 use std::collections::{BTreeMap, BTreeSet};
@@ -175,8 +175,9 @@ pub struct HeadKeys {
     pub write: Option<SigningSecret>,
     /// Sync-ID-wide deletes and child steps (an established epoch).
     pub delete: Option<SigningSecret>,
+    /// Deposits (any held secret of the sync key's epoch).
     pub deposit: Option<SigningSecret>,
-    /// The head's epoch per role key (`RoleKey::ALL`: sync, write, delete) where held.
+    /// The head's epoch per role where held: sync, write, admin.
     pub epochs: [Option<Epoch>; 3],
 }
 
@@ -1053,13 +1054,8 @@ impl Engine {
         Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
     }
 
-    /// The deposit seed of `g`'s actor (its `keys.0`; `flows::sync_ids::deposit_seed_of`).
-    pub fn deposit_seed(&mut self, g: &Tid) -> Result<Option<Secret32>> {
-        self.read(|tx| crate::flows::sync_ids::deposit_seed_of(tx, g))
-    }
-
     /// The keys this node holds for `head` of a sync ID of `g` (spec/sync-ids.md §2, spec/sync-ids.md §6): any
-    /// held secret opens; stamps and deletes need an established epoch (spec/crypto.md §4).
+    /// held secret opens and deposits; stamps and deletes need an established epoch (spec/crypto.md §4).
     pub fn head_keys(&mut self, g: &Tid, head: &Step) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
@@ -1070,6 +1066,7 @@ impl Engine {
             let keys = self.core.role_key_epochs(g);
             if let Some((ep, s, _)) = matching(&keys.sync, &e, RoleKey::Sync, &head.keys.sync) {
                 k.sync = Some(s);
+                k.deposit = e.sync.reading_secret(&ep).map(|s| osis_crypto::role_key(RoleKey::Deposit, s));
                 k.sync_established = self.established(g, &e, Role::Sync, &ep);
                 k.epochs[0] = Some(ep);
             }
@@ -1090,20 +1087,16 @@ impl Engine {
             && let Some((ep, s)) = self.core.unread(g).candidates.iter().find(|(_, s)| crate::sync_ids::unread::sync_key(s) == head.keys.sync.to_bytes())
         {
             k.sync = Some(osis_crypto::role_key(RoleKey::Sync, s));
+            k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, s));
             k.sync_established = true;
             k.epochs[0] = Some(*ep);
         }
-        if let Some(seed) = self.deposit_seed(g)? {
-            let d = deposit_key(&seed, &head.sync_id);
-            if d.verifying_key() == head.keys.deposit {
-                k.deposit = Some(d);
-            }
-        }
+        // the deposit key derives from the sync secret whose sync key the head bears (spec/sync-ids.md §2)
+        k.deposit = k.deposit.filter(|d| d.verifying_key() == head.keys.deposit);
         Ok(k)
     }
 
-    /// `head_keys`' write key alone (`Engine::step_write_key`): read by `g`'s epochs, never its
-    /// deposit seed.
+    /// `head_keys`' write key alone (`Engine::step_write_key`).
     pub(crate) fn head_write_key(&self, g: &Tid, head: &Step) -> Option<SigningSecret> {
         let e = self.epochs(g)?;
         self.head_write(g, &e, head)?.1

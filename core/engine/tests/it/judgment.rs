@@ -466,10 +466,10 @@ fn rules() -> Vec<Scenario> {
             orders: None,
         },
         Scenario {
-            name: "keys.0: a writer writes the deposit seed",
+            name: "keys.0: a writer writes the admin keyset field",
             spec: "spec/permissions.md §3",
-            source: "hand-built: 1 (write on G) writes field 5 of G's keys.0: needs admin, invalid",
-            steps: vec![HostileKeys { by: 1, t: 0, field: 5 }],
+            source: "hand-built: 1 (write on G) writes only field 2 of G's keys.0: needs admin, invalid",
+            steps: vec![HostileKeys { by: 1, t: 0, field: 2 }],
             orders: None,
         },
         Scenario {

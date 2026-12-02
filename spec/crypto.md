@@ -46,9 +46,9 @@
 - **`keys.0`**: a struct holding the current keyset only, and its rotation's box records (§4 Box records).
   - Per role a `keyset` (spec/data-model.md §9; `lowerings`, `lowers`: §4, Carried lowerings). A sync keyset also names its **claim epoch** (`claim`): the newest current read epoch its rotator holds, whose roles secret the sync epoch's step secret takes (spec/sync-ids.md §3).
   - `sealed`: per box of the thing to a holder a rotation writes, keyed as the box, the keysets of the holder it names (§4 Box records).
-  - For an independent thing, also its **deposit seed** (32 random bytes): what its sync ID's deposit key derives from (spec/sync-ids.md §2); and its **step keys**, written in every commit recording a step (spec/sync-ids.md §6): the delete and write keys of the step its `sync.0` records in the same commit.
+  - For an independent thing, also its **step keys**, written in every commit recording a step (spec/sync-ids.md §6): the delete and write keys of the step its `sync.0` records in the same commit.
   - A role's entry is written by the node that rotates that role (spec/permissions.md §3).
-  - An admin writes the step keys and deposit seed; it MAY refresh the deposit seed at any time and MUST write a fresh one in each rotation of the sync role it makes.
+  - An admin writes the step keys.
 - **Dedup secret** of a thing = `derive_key("osis v1 dedup", creation nonce)`.
 
 ## 4. `secrets.0` and epochs

@@ -1,44 +1,32 @@
 //! Sync IDs as role writes (spec/sync-ids.md §2-§4, §6 Steps): a thing's steps in `sync.0`, the
 //! root or child recorded when it is made independent, the steps an admin issues after rotations (registered at a node keeping the sync ID
-//! unread once it holds the role commits they register: sync orders that), the deposit seed's
-//! refresh.
+//! unread once it holds the role commits they register: sync orders that).
 
-use super::{Done, ak, sync_id_of};
+use super::{ak, sync_id_of};
 use crate::rotation;
-use crate::engine::{Core, Engine, Tx};
+use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::Mutation;
 use osis_base::{SyncId, Role, Tid, Value};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
-use osis_crypto::{Epoch, RoleKey, Secret32};
+use osis_crypto::{Epoch, RoleKey};
 use osis_keys::{ActorEpochs, registration_epochs};
 use osis_blob::{Step, StepKeys, sync_steps, step_record};
 use osis_schema::core_types as ct;
 use osis_schema::{RawKey, Codec};
-
-/// The deposit seed `t`'s sync IDs derive from (spec/sync-ids.md §2): its secret actor's
-/// `keys.0` state held here. The one derivation (`Engine::deposit_seed`, `step_due`). A valid
-/// `keys.0` part known but not held (a superseded step commit a stub or public key record carries cut to its
-/// `sync.0` part, a rotation taken header-only) holds no read back: only a deposit-only step waits
-/// for it (`step_due`, `rotation::keys_write_unapplied`; spec/permissions.md §3).
-pub(crate) fn deposit_seed_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Secret32>> {
-    let actor = tx.core.reader_of(t);
-    Ok(Core::keys_in(tx, &actor)?.and_then(|k| k.deposit_seed).map(Secret32::from_bytes))
-}
-
 
 /// Issues a step of `t` at the newest established epochs: a child of `parent`, signed by the
 /// parent's delete key from the admin secret given with it; with none, a root, signed by its own.
 /// `claim`: the claim epoch of the sync epoch it registers, where the step's commit writes its
 /// keyset (else read from the keyset held, `Core::keyset`). Its step key is the public half of
 /// that sync epoch's claim key (spec/sync-ids.md §3).
-pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<&Step>, deposit: &Secret32, claim: Option<Epoch>) -> Result<Step> {
+pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<&Step>, claim: Option<Epoch>) -> Result<Step> {
     let [(se, ss), _, (_, ws), (_, adm)] = registration_epochs(epochs).ok_or(Error::Misuse("an admin registers: every role's newest secret is needed"))?;
     let claim = claim.or_else(|| tx.core.keyset(t, Role::Sync, &se).and_then(|k| k.claim)).ok_or(Error::Misuse("the sync epoch's claim epoch is not held"))?;
     let roles = epochs.read.checked_roles(&claim).ok_or(Error::Misuse("the claim epoch's roles secret is not held"))?;
     let step_key = osis_crypto::step_secret(ss, &roles).public();
     let sync_id = SyncId::from(*t);
-    let keys = StepKeys::derive(ss, ws, adm, deposit, &sync_id);
+    let keys = StepKeys::derive(ss, ws, adm);
     Ok(match parent {
         Some(p) => Step::child(p, keys, step_key),
         None => Step::root(sync_id, keys, step_key),
@@ -70,11 +58,11 @@ fn recorded_head(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Step>> {
 /// §2), in `m`: a step at its new epochs `epochs`, a child of the head this node records, else a
 /// root. Concurrent promotions so give sibling roots (or children) under the one sync ID, `t`'s
 /// tid, and the head rule picks one.
-pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epochs: &ActorEpochs, deposit: &Secret32, keysets: &osis_keys::KeysWrite) -> Result<()> {
+pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epochs: &ActorEpochs, keysets: &osis_keys::KeysWrite) -> Result<()> {
     let head = recorded_head(tx, &t)?;
     let parent = head.as_ref();
     let claim = keysets.keysets.get(&Role::Sync).and_then(|k| k.claim.as_ref()).and_then(|e| osis_keys::aspects::from_schema(e).ok());
-    let step = issue(tx, &t, epochs, parent, deposit, claim)?;
+    let step = issue(tx, &t, epochs, parent, claim)?;
     put_step(m, t, &step)
 }
 
@@ -97,22 +85,12 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-/// Whether a step is due at an admin holding `epochs` over recorded head `head`, its actor's
-/// deposit seed `deposit` (spec/sync-ids.md §6 Steps): the head bears a key of no epoch current
-/// here (`osis_keys::head_stale`: a newer epoch, a junk key, or one of an invalidated write's
-/// step this node never held), or the seed derives another deposit key than the head's; never
-/// while it lacks the newest secret of a role (it could not derive the step's keys).
-pub(crate) fn due_at(epochs: &ActorEpochs, head: &Step, deposit: &Secret32) -> bool {
-    if registration_epochs(epochs).is_none() {
-        return false;
-    }
-    let deposit_key = osis_crypto::deposit_key(deposit, &head.sync_id).verifying_key();
-    stale(epochs, head) || head.keys.deposit != deposit_key
-}
-
-/// `osis_keys::head_stale` of `head` at `epochs`.
-fn stale(epochs: &ActorEpochs, head: &Step) -> bool {
-    osis_keys::head_stale(epochs, RoleKey::ALL.map(|r| osis_keys::registered_epoch(epochs, r, head.keys.get(r))))
+/// Whether a step is due at an admin holding `epochs` over recorded head `head` (spec/sync-ids.md
+/// §6 Steps): the head bears a key of no epoch current here (`osis_keys::head_stale`: a newer
+/// epoch, a junk key, or one of an invalidated write's step this node never held); never while it
+/// lacks the newest secret of a role (it could not derive the step's keys).
+pub(crate) fn due_at(epochs: &ActorEpochs, head: &Step) -> bool {
+    registration_epochs(epochs).is_some() && osis_keys::head_stale(epochs, RoleKey::ALL.map(|r| osis_keys::registered_epoch(epochs, r, head.keys.get(r))))
 }
 
 /// `keys.0` field `step` (schema/core.osis).
@@ -121,10 +99,7 @@ const STEP: u64 = 10;
 /// What a due step of `g` is issued from (`step_due`).
 pub(crate) struct Due {
     head: Step,
-    deposit: Secret32,
     pub(crate) epochs: std::sync::Arc<ActorEpochs>,
-    /// Due by a new deposit key alone, no role newer than the head registers.
-    pub(crate) deposit_only: bool,
 }
 
 /// Whether this node issues a step of `g` now (spec/sync-ids.md §6 Steps, spec/permissions.md
@@ -137,43 +112,22 @@ pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
     }
     let Some(head) = recorded_head(tx, g)? else { return Ok(None) };
     let Some(epochs) = tx.core.epochs(g) else { return Ok(None) };
-    let Some(deposit) = deposit_seed_of(tx, g)? else { return Ok(None) };
-    if !due_at(&epochs, &head, &deposit) {
+    if !due_at(&epochs, &head) {
         return Ok(None);
     }
-    // a deposit-only step waits for a newer seed held but not applied (spec/permissions.md §3):
-    // stepping to this one would register a key a departed party may know
-    let deposit_only = !stale(&epochs, &head);
-    if deposit_only && crate::rotation::keys_write_unapplied(tx, g)? {
-        return Ok(None);
-    }
-    Ok(Some(Due { head, deposit, epochs, deposit_only }))
+    Ok(Some(Due { head, epochs }))
 }
 
 /// The step due of `g` (`step_due`), put into `m`: a child of its recorded head at the newest
 /// epochs.
 fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid) -> Result<Option<Step>> {
     let Some(due) = step_due(tx, &g)? else { return Ok(None) };
-    let step = issue(tx, &g, &due.epochs, Some(&due.head), &due.deposit, None)?;
+    let step = issue(tx, &g, &due.epochs, Some(&due.head), None)?;
     put_step(m, g, &step)?;
     Ok(Some(step))
 }
 
 impl Engine {
-    /// Refreshes `actor`'s deposit seed (spec/crypto.md §3, a MAY: a departed holder can then no
-    /// longer deposit under its sync IDs, nor can a holder that has not read the new `keys.0`).
-    pub fn refresh_deposit_seed(&mut self, actor: &Tid) -> Result<Done> {
-        let a = *actor;
-        let mut done = Done::default();
-        let c = self.run(|tx| {
-            let mut m = Mutation::new();
-            rotation::fresh_deposit_seed(tx, &mut m, a)?;
-            Engine::commit_tx(tx, m)
-        })?;
-        done.add(c);
-        Ok(done)
-    }
-
     /// Issues the step of `t` (spec/sync-ids.md §6 Steps): the step due (`step_due`). `None` when
     /// none is due or a role is blocked here (the step comes with the rotation that is made). Sync
     /// calls it once the rotations it registers are logged (`Engine::due_step`).

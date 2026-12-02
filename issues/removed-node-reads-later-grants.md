@@ -8,8 +8,6 @@
 ## The leak
 Role parts of commits giving e (spec/crypto.md §5, Who wraps under what, the exception): wrapped under the epoch e supersedes, whose roles secret X still holds, until S's step for e reaches the peers X uses (admin-only, so after a writer's removal until an admin next writes). Smallest: X removed from S at the rotation minting e; Y grants Z read on S; X opens the grant's role parts (Z's name, the box keys). The wrap exists because a recipient may hold only an older epoch and have no other way to be told.
 
-The fresh deposit seed in a rotation's `keys.0` is no leak of its own: a deposit is signed with the key a thing's deposit seed derives (spec/sync-deposits.md §1), and the seed rides in the thing's current `keys.0` commits, which every holder of its public key record holds by design; a removed party holding it can do what any such party can (spec/sync-hostile.md §2: anyone able to deposit can fill the deposit budget).
-
 ## What closing needs
 A recipient lacking e learns e only from its box, which sits in `secrets.0` inside the role section inside the blob whose key is in the wrap. So the wrap and that section must open with something every such recipient holds before it holds e, and the only thing they hold that X does not is their own KEM key. Candidates:
 - *Plain rule plus sealed delivery* (wrap under e; recipients lacking e take their box by a sealed message): at a rotation every holder lacks e, so every rotation becomes one sealed delivery per holder, and core delivers nothing to a holder outside the thing (notes/key-holding.md).

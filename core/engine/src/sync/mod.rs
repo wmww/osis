@@ -487,7 +487,7 @@ impl std::fmt::Debug for ReadCredentials {
 pub struct Signers {
     /// Its head's write key, established here: stamps.
     pub stamp: Option<SigningSecret>,
-    /// The deposit key its head bears, from a held deposit seed.
+    /// The deposit key its head bears, from a held sync secret.
     pub deposit: Option<SigningSecret>,
     /// Its head's delete key, established here: clearing deposits.
     pub delete: Option<SigningSecret>,
@@ -850,14 +850,14 @@ impl Engine {
     /// The step due of `s` here (spec/sync-ids.md §6 Steps, spec/permissions.md §3): `Some` with
     /// the role commits it would register (the rotations of the newest sync, write and admin
     /// epochs and of those they supersede) when this node is an admin of S's thing holding an
-    /// epoch newer than its recorded head registers, or a refreshed deposit seed. Sync issues it
+    /// epoch newer than its recorded head registers. Sync issues it
     /// (`issue_due_step`) once each of those commits is logged under S here, so they are stamped
     /// under the head a store keeping S unread holds.
     pub fn due_step(&mut self, s: &SyncId) -> Result<Option<DueStep>> {
         let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
-        // the head and deposit seed as `issue_due_step` reads them (one derivation, `step_due`)
+        // the head as `issue_due_step` reads it (one derivation, `step_due`)
         let Some(due) = self.read(|tx| crate::flows::sync_ids::step_due(tx, &t))? else { return Ok(None) };
-        let (epochs, deposit_only) = (due.epochs, due.deposit_only);
+        let epochs = due.epochs;
         let mut out = std::collections::BTreeSet::new();
         for r in [Role::Sync, Role::Write, Role::Admin] {
             let re = epochs.role(r);
@@ -869,7 +869,7 @@ impl Engine {
                 }
             }
         }
-        Ok(Some(DueStep { needs: Arc::new(out.into_iter().collect()), deposit_only }))
+        Ok(Some(DueStep { needs: Arc::new(out.into_iter().collect()) }))
     }
 
     /// Issues the step due of `s` (`due_step`, `issue_step`), recorded in its thing's `sync.0`.
@@ -1003,7 +1003,4 @@ mod tests_clock {
 pub struct DueStep {
     /// The role commits it registers, each to be logged under the sync ID first.
     pub needs: Arc<Vec<CommitId>>,
-    /// Due by a new deposit key alone (spec/permissions.md §3): it waits a complete pass of the
-    /// sync ID begun after it came due, so every entry the node can open there is opened first.
-    pub deposit_only: bool,
 }

@@ -178,8 +178,8 @@ fn a_write_listing_an_old_step_after_sync_is_compacted_requires_the_snapshot_spe
     let sync = Ak::new("sync.0").unwrap();
     let issue = |lp: &mut LocalPeer| -> CommitId {
         lp.advance(1000);
-        // a refreshed deposit seed makes a step due
-        lp.peers[0].engine.refresh_deposit_seed(&g).unwrap();
+        // a sync rotation makes a step due
+        lp.peers[0].engine.rotate_leaving_out(&g, &[osis_base::Role::Sync], &[]).unwrap();
         let before: BTreeSet<CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();
         lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
         let new: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();

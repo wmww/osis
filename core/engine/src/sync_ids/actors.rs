@@ -319,7 +319,7 @@ mod tests {
 
     fn root(id: SyncId, b: u8) -> Step {
         let a = osis_crypto::Secret32::from_bytes([b; 32]);
-        Step::root(id, osis_blob::StepKeys::derive(&a, &a, &a, &a, &id), [b; 32])
+        Step::root(id, osis_blob::StepKeys::derive(&a, &a, &a), [b; 32])
     }
 
     // spec/sync-ids.md §3 (Head): of two tips at one depth (two admins promoting or stepping at

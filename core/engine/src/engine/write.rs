@@ -262,7 +262,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
 
 /// The role a compaction snapshot of `ak` needs (spec/permissions.md §5.2): the strictest any
 /// write it carries could need, so admin for `keys.0` and `secrets.0` (admin keysets, inbox,
-/// deposit seed, admin boxes and tombstones), else the aspect's role.
+/// admin boxes and tombstones), else the aspect's role.
 pub(crate) fn snapshot_role(ak: &str) -> Role {
     match ak {
         "keys.0" | "secrets.0" => Role::Admin,

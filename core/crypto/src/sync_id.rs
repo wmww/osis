@@ -14,15 +14,17 @@ pub enum RoleKey {
     Write,
     /// From the admin secret.
     Delete,
+    /// From the sync secret, as the sync key: every holder of the thing derives it.
+    Deposit,
 }
 
 impl RoleKey {
-    pub const ALL: [RoleKey; 3] = [RoleKey::Sync, RoleKey::Write, RoleKey::Delete];
+    pub const ALL: [RoleKey; 4] = [RoleKey::Sync, RoleKey::Write, RoleKey::Delete, RoleKey::Deposit];
 
     /// The role whose secret derives the key.
     pub fn role(self) -> Role {
         match self {
-            RoleKey::Sync => Role::Sync,
+            RoleKey::Sync | RoleKey::Deposit => Role::Sync,
             RoleKey::Write => Role::Write,
             RoleKey::Delete => Role::Admin,
         }
@@ -41,13 +43,9 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
         RoleKey::Sync => kdf::SYNC_KEY,
         RoleKey::Write => kdf::SYNC_WRITE,
         RoleKey::Delete => kdf::SYNC_DELETE,
+        RoleKey::Deposit => kdf::SYNC_DEPOSIT,
     };
     kdf(purpose, secret.expose(), &[])
-}
-
-/// Deposit key `kdf("sync deposit", deposit seed, sync_id ID)`.
-pub fn deposit_key(deposit_seed: &Secret32, sync_id: &SyncId) -> SigningSecret {
-    SigningSecret::from_seed(&kdf(kdf::SYNC_DEPOSIT, deposit_seed.expose(), &sync_id.0))
 }
 
 /// Digest of an open: BLAKE3(canonical `[side, sync_id, challenge, static_key]`) (spec/wire.md
@@ -84,7 +82,7 @@ pub fn verify_open(key: &VerifyingKey, by_listener: bool, sync_id: &SyncId, chal
 mod tests {
     use super::*;
 
-    // spec/sync-ids.md §2: role keys differ per role and secret; deposit keys per sync ID.
+    // spec/sync-ids.md §2: role keys differ per role and secret.
     #[test]
     fn role_keys() {
         let s = Secret32::from_bytes([9; 32]);
@@ -92,10 +90,9 @@ mod tests {
         assert_ne!(pk(RoleKey::Sync), role_key(RoleKey::Sync, &Secret32::from_bytes([8; 32])).verifying_key());
         assert_ne!(pk(RoleKey::Sync), pk(RoleKey::Write));
         assert_ne!(pk(RoleKey::Delete), pk(RoleKey::Write));
+        assert_ne!(pk(RoleKey::Deposit), pk(RoleKey::Sync));
         let expect = SigningSecret::from_seed(&kdf("sync delete", &[9; 32], &[]));
         assert_eq!(pk(RoleKey::Delete), expect.verifying_key());
-        let seed = Secret32::from_bytes([1; 32]);
-        assert_ne!(deposit_key(&seed, &SyncId([1; 15])).verifying_key(), deposit_key(&seed, &SyncId([2; 15])).verifying_key());
     }
 
     // spec/wire.md §11.2: an open signature binds sync ID, challenge and static key.

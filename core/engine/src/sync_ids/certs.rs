@@ -521,7 +521,7 @@ impl Engine {
     /// `t`'s current `keys.0` commits (spec/permissions.md §4): every held commit whose `keys.0`
     /// body on `t` has a write live in `t`'s state, a compaction snapshot among them. So they rebuild
     /// the state whole: the newest keyset per role (forks included) with its box records, and
-    /// whichever commits last wrote the other fields (`sync_id`, `deposit_seed`, `step`).
+    /// whichever commits last wrote the other fields (`step`).
     pub fn current_keys(&mut self, t: &Tid) -> Result<BTreeSet<CommitId>> {
         let t = *t;
         self.read(|tx| current_keys_in(tx, &t))

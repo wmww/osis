@@ -139,7 +139,7 @@ RULES = [
     ("spec/crypto.md", "4", "encrypt under covering epoch", "MUST NOT **encrypt under**"),
     ("spec/crypto.md", "4", "covers by names", "**covers** a departure of M that concerns r when"),
     ("spec/crypto.md", "5", "passing on", "under an epoch it chooses"),
-    ("spec/crypto.md", "3", "fresh deposit seed", "MUST write a fresh one in each rotation of the sync role"),
+    ("spec/sync-ids.md", "2", "deposit key", "every holder of sync or above derives it, and nobody else"),
     ("spec/data-model.md", "5", "cbor profile", "A decoder MUST reject anything outside it"),
     ("spec/data-model.md", "6", "chunk threshold", "MUST be chunked; one at or below it MUST NOT be"),
     ("spec/data-model.md", "6", "unreadable link", "A read that materializes a link it cannot read"),

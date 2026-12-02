@@ -4,7 +4,7 @@
 
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, SyncId, Time};
-use osis_crypto::{DeleteSecret, RoleKey, Secret32, SeededRng, SigningSecret, WRAP_LEN, deposit_key, role_key};
+use osis_crypto::{DeleteSecret, RoleKey, Secret32, SeededRng, SigningSecret, WRAP_LEN, role_key};
 use osis_engine::sync::{Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Prefix, Step};
 use osis_proto::{Code, DepositItem};
@@ -83,7 +83,7 @@ fn stamped(s: &Sid, b: BlobId, role: bool) -> Entry {
 fn deposit(s: &Sid, bytes: &[u8], role: bool) -> DepositItem {
     let b = osis_blob::blob_id(bytes);
     let w = wrap(2);
-    let sig = osis_blob::sign_deposit(&deposit_key(&s.deposit, &s.id), &s.id, &b, &w, role);
+    let sig = osis_blob::sign_deposit(&s.deposit_key(), &s.id, &b, &w, role);
     DepositItem { sync_id: s.id, blob: bytes.to_vec(), wrap: w, sig }
 }
 

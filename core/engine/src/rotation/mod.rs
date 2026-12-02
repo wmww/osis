@@ -32,7 +32,7 @@ pub(crate) use lost::{forget_timed, load_kept, without_frozen};
 pub(crate) use lost::explain_due;
 pub(crate) use departures::{departures, key_role, own_self_removal};
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
-pub(crate) use lost::{boxes_kept, load_lost, may_take_role, role_here, keys_write_unapplied, touch_held};
+pub(crate) use lost::{boxes_kept, load_lost, may_take_role, role_here, touch_held};
 
 /// How far `blocked_epoch` follows boxes to holders (spec/crypto.md §4, Encrypting under).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -466,24 +466,6 @@ pub(crate) fn recipients(tx: &mut Tx<'_>, who: &Tid, a: &Tid, skip: &[(Tid, Opti
     Ok(out)
 }
 
-/// A fresh deposit seed for `a` in `m` (spec/crypto.md §3; an admin's write).
-pub(crate) fn fresh_deposit_seed(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid) -> Result<osis_crypto::Secret32> {
-    let mut seed = [0u8; 32];
-    tx.rng.fill_bytes(&mut seed);
-    m.op(a, &osis_schema::core_types::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(5)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&Some(seed))) })?;
-    let out = osis_crypto::Secret32::from_bytes(seed);
-    seed.fill(0);
-    Ok(out)
-}
-
-/// Whether a rotation of `roles` of `a` by `who` also refreshes `a`'s deposit seed (spec/crypto.md
-/// §3): it rotates sync (every departure from sync or above does), so the departed party (which
-/// read the seed in `keys.0`, a holder of only sync included) can no longer deposit under `a`'s
-/// sync IDs, and `who` is an admin (the seed is admin-written).
-pub(crate) fn refreshes_deposit(core: &Core, who: &Tid, a: &Tid, roles: &BTreeSet<Role>) -> bool {
-    roles.contains(&Role::Sync) && may_rotate(core, who, a).contains(&Role::Admin)
-}
-
 /// What the commit carrying a rotation of an actor departs from it (`rotation_into`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Departs {
@@ -565,8 +547,7 @@ fn rotate_alone(tx: &mut Tx<'_>, who: Tid, a: Tid, roles: &BTreeSet<Role>, done:
 }
 
 /// Commits `m`, a role commit by `who` on `a`, with the rotation of `roles` (none: no rotation)
-/// boxed to the holders but `skip` (`departs`) and a fresh deposit seed where it refreshes one;
-/// the rotation recorded and delivered (`recorded`). The commit made, if any.
+/// boxed to the holders but `skip` (`departs`); the rotation recorded and delivered (`recorded`). The commit made, if any.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_rotating(tx: &mut Tx<'_>, mut m: Mutation, who: Tid, a: Tid, roles: &BTreeSet<Role>, skip: &[(Tid, Option<Role>)], departs: Departs, done: &mut Done) -> Result<Option<osis_base::CommitId>> {
     if roles.is_empty() {
@@ -577,9 +558,6 @@ pub(crate) fn commit_rotating(tx: &mut Tx<'_>, mut m: Mutation, who: Tid, a: Tid
     let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the actor"))?;
     let holders = recipients(tx, &who, &a, skip)?;
     let rot = rotation_into(tx, &mut m, a, roles, &held, &holders, departs)?;
-    if refreshes_deposit(tx.core, &who, &a, roles) {
-        fresh_deposit_seed(tx, &mut m, a)?;
-    }
     let c = Engine::commit_tx(tx, m)?;
     recorded(tx, a, c, &rot, done)?;
     Ok(c)
@@ -768,7 +746,7 @@ fn finalize_due(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, done:
 /// three roles from its derived epochs (those of the next actor up its record chain: rotated
 /// first where this node can, the history boxes carry them), boxed to its current holders (its
 /// mint admin included; not one whose grant this node may finalize, `ended_holders`), with a
-/// `keys.0` carrying the keysets and a fresh deposit seed (spec/permissions.md §3, Own secrets
+/// `keys.0` carrying the keysets (spec/permissions.md §3, Own secrets
 /// add only). Nothing when it has them already.
 pub(crate) fn own_secrets(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     if let Some((c, rot)) = own_secrets_rot(tx, t, None, None, done)? {
@@ -852,11 +830,10 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
     if key {
         m.minted.insert(t, rot.preview(&held)?);
     }
-    let deposit = fresh_deposit_seed(tx, &mut m, t)?;
     // the rule (spec/sync-ids.md §2): its own role secrets and the step registering them, in
     // this one commit
     let after = rot.preview(&held)?;
-    crate::flows::sync_ids::independent_steps(tx, &mut m, t, &after, &deposit, &rot.keys)?;
+    crate::flows::sync_ids::independent_steps(tx, &mut m, t, &after, &rot.keys)?;
     let c = Engine::commit_tx(tx, m)?;
     Ok(Some((c, rot)))
 }

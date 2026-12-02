@@ -12,7 +12,6 @@ pub struct Sid {
     pub sync: Secret32,
     pub write: Secret32,
     pub admin: Secret32,
-    pub deposit: Secret32,
     pub steps: Vec<Step>,
 }
 
@@ -27,12 +26,12 @@ impl Sid {
     pub fn new(b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
         let id = SyncId([b; 15]);
-        let keys = StepKeys::derive(&g, &g, &g, &g, &id);
+        let keys = StepKeys::derive(&g, &g, &g);
         let root = Step::root(id, keys, step_key(0));
-        Sid { id, sync: g.clone(), write: g.clone(), admin: g.clone(), deposit: g.clone(), steps: vec![root] }
+        Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }
     }
     pub fn keys(&self) -> StepKeys {
-        StepKeys::derive(&self.sync, &self.write, &self.admin, &self.deposit, &self.id)
+        StepKeys::derive(&self.sync, &self.write, &self.admin)
     }
     pub fn delete(&self) -> SigningSecret {
         role_key(RoleKey::Delete, &self.admin)
@@ -42,6 +41,9 @@ impl Sid {
     }
     pub fn sync_key(&self) -> SigningSecret {
         role_key(RoleKey::Sync, &self.sync)
+    }
+    pub fn deposit_key(&self) -> SigningSecret {
+        role_key(RoleKey::Deposit, &self.sync)
     }
     /// The next step (a child of the last).
     pub fn issue(&self) -> Step {
@@ -59,7 +61,7 @@ impl Sid {
     /// they are; nothing issued here changes).
     pub fn child(&self, parent: &Step, n: u64, w: u8) -> Step {
         let write = Secret32::from_bytes([w; 32]);
-        let keys = StepKeys::derive(&self.sync, &write, &self.admin, &self.deposit, &self.id);
+        let keys = StepKeys::derive(&self.sync, &write, &self.admin);
         Step::child(parent, keys, step_key(n))
     }
     pub fn root(&self) -> &Step {

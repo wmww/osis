@@ -457,7 +457,7 @@ impl Engine {
     }
 
     /// Whether held commit `c` introduces a keyset of `t` (its rotation, `Indexes::epoch_intro`):
-    /// not merely a `keys.0` part (a deposit seed or step write is one too). Tests: delivering the
+    /// not merely a `keys.0` part (a step write is one too). Tests: delivering the
     /// keyset commits apart.
     pub fn writes_keyset(&self, t: &Tid, c: &CommitId) -> bool {
         self.core.ix.epoch_intro.iter().any(|(k, v)| k.0 == *t && v.1 == *c)

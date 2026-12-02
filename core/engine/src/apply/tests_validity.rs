@@ -800,9 +800,8 @@ mod keys_tests {
     use osis_schema::core_types as ct;
     use osis_schema::Codec;
 
-    // spec/crypto.md §3: the deposit seed is an admin's to write. A writer's `keys.0` write of it
-    // is invalid: otherwise a writer (kept valid by its lowerer's frontier after removal) chose
-    // the key every deposit to the thing is signed with.
+    // spec/permissions.md §3: a `keys.0` field other than the read, write and sync keysets and box
+    // records is an admin's to write. A writer's write of the admin keyset is invalid.
     #[test]
     fn writer_cannot_write_admin_keys_fields_spec_crypto_3() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
@@ -815,7 +814,7 @@ mod keys_tests {
         assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Write));
         let before = lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap();
         let mut m = Mutation::new();
-        m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(5)], op: Op::Set(Some([9u8; 32]).to_value()) }).unwrap();
+        m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(2)], op: Op::Set(None::<ct::Keyset>.to_value()) }).unwrap();
         assert!(lp.peers[1].commit(m.clone()).is_err(), "refused writer-side");
         lp.peers[1].engine.core.skip_writer_rules = true;
         lp.peers[1].commit(m).unwrap().unwrap();

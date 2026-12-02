@@ -8,7 +8,7 @@ use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::{MAX_MESSAGE, MAX_OBJECT_DEPTH};
 use osis_base::SyncId;
 use osis_base::Value;
-use osis_crypto::{RoleKey, Secret32, VerifyingKey, deposit_key, role_key};
+use osis_crypto::{RoleKey, Secret32, VerifyingKey, role_key};
 
 /// BLAKE3 of a step's canonical bytes.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -35,14 +35,13 @@ pub struct StepKeys {
 }
 
 impl StepKeys {
-    /// Role public keys from the role secrets of the sync ID's thing, deposit key from the actor's
-    /// deposit seed (spec/sync-ids.md §2).
-    pub fn derive(sync: &Secret32, write: &Secret32, admin: &Secret32, deposit_seed: &Secret32, sync_id: &SyncId) -> StepKeys {
+    /// Role public keys from the role secrets of the sync ID's thing (spec/sync-ids.md §2).
+    pub fn derive(sync: &Secret32, write: &Secret32, admin: &Secret32) -> StepKeys {
         StepKeys {
             sync: role_key(RoleKey::Sync, sync).verifying_key(),
             write: role_key(RoleKey::Write, write).verifying_key(),
             delete: role_key(RoleKey::Delete, admin).verifying_key(),
-            deposit: deposit_key(deposit_seed, sync_id).verifying_key(),
+            deposit: role_key(RoleKey::Deposit, sync).verifying_key(),
         }
     }
 
@@ -51,6 +50,7 @@ impl StepKeys {
             RoleKey::Sync => &self.sync,
             RoleKey::Write => &self.write,
             RoleKey::Delete => &self.delete,
+            RoleKey::Deposit => &self.deposit,
         }
     }
 }
@@ -136,7 +136,6 @@ pub(crate) mod tests {
     pub(crate) struct Secrets {
         pub write: Secret32,
         pub admin: Secret32,
-        pub deposit: Secret32,
         pub sync: Secret32,
     }
 
@@ -144,10 +143,10 @@ pub(crate) mod tests {
 
     impl Secrets {
         pub fn new(b: u8) -> Secrets {
-            Secrets { write: Secret32::from_bytes([b + 1; 32]), admin: Secret32::from_bytes([b + 2; 32]), deposit: Secret32::from_bytes([b + 3; 32]), sync: Secret32::from_bytes([b + 4; 32]) }
+            Secrets { write: Secret32::from_bytes([b + 1; 32]), admin: Secret32::from_bytes([b + 2; 32]), sync: Secret32::from_bytes([b + 4; 32]) }
         }
         pub fn keys(&self) -> StepKeys {
-            StepKeys::derive(&self.sync, &self.write, &self.admin, &self.deposit, &ID)
+            StepKeys::derive(&self.sync, &self.write, &self.admin)
         }
         pub fn root(&self) -> Step {
             Step::root(ID, self.keys(), [0; 32])

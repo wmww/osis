@@ -210,13 +210,11 @@ codec_struct! {
     pub struct StepRecord { 0 step: Vec<u8> }
 }
 codec_struct! {
-    /// `keys.0`: keysets per role, 32-byte deposit seed,
-    /// per box to a holder, keyed as that box, the holder's keysets it names (spec/crypto.md
+    /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets it names (spec/crypto.md
     /// §4, Stale), and the keys of the step its `sync.0` records in the same write (§7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
-        5 deposit_seed: Option<[u8; 32]>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
         10 step: Option<StepKeys>,
     }

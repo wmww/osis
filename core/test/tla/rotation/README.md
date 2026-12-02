@@ -16,7 +16,7 @@ Times in the tables are wall clock: Rotation.tla's run.sh instances at 12 worker
 Invariants: `NoLeak` (crypto §4 covers rule: content written while the writer knew of M's departure is never readable by M), `DepartedLocked` (permissions §3: a departed holder never holds an epoch whose rotation did not box it), `NoPlantedKey` (crypto §4: a secret learned only from a pending or invalid commit is never encrypted under: no wrap, box, history box, step or stranded report under it). `NoPlantedKey` holds because `Enc(x)` (what x encrypts under) is `sec[x]`; negative control: with `Enc(x) == sec[x] \cup fsec[x]` (the text before the edit) `MC_plant` fails in 4 states (a grantee reports itself stranded under a planted secret before its grant box arrives; AMBIGUITIES.md R15). Temporal, under weak fairness of honest steps: `CurrentOpens` (every current holder eventually holds every current epoch), `ReadsAll` (... and every epoch content was written under, older ones by history boxes). "A writer never encrypts under a superseded epoch after it holds the rotation" holds by construction (`EncEp` takes the newest held current epoch) and is not a separate check.
 
 ## Instances and results
-Admins a1, a2; a1 may remove m1. Rotations here never refresh the deposit seed.
+Admins a1, a2; a1 may remove m1.
 
 | cfg | instance | result | states | time |
 |---|---|---|---|---|

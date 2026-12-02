@@ -1369,45 +1369,40 @@ fn registration_step_after_rotation_spec_sync_5() {
     assert_eq!(now.len(), had + 1);
 }
 
-// spec/crypto.md §3 (fresh deposit seed), spec/sync-ids.md §6: an admin's removal that rotates read writes a fresh
-// deposit seed in its rotation commit, and the step it issues registers the new deposit key, so
-// the removed account can no longer deposit under the thing's sync IDs.
+// spec/sync-ids.md §2 (deposit key): a party that reads only Y, a thing X holds a role on, holds
+// X's public key record (its `keys.0`, spec/permissions.md §4) and no key that signs a deposit
+// under X's sync ID; X's own reader holds one.
 #[test]
-fn removal_refreshes_deposit_seed_spec_crypto_3() {
-    let (mut lp, p, pa, _) = nodes_and_alice();
-    let pp = lp.peers[1].engine.tid();
-    let t = thing_of(&mut lp, 2, pa);
-    lp.peers[2].engine.grant(&t, &pp, &grant_of(Role::Read)).unwrap();
-    lp.peers[2].engine.make_independent(&t).unwrap();
-    let sid = lp.peers[2].engine.sync_id_of(&t).unwrap().unwrap();
+fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_ids_2() {
+    let (mut lp, ps) = people(3);
+    let x = thing_of(&mut lp, 0, ps[0]);
+    let y = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.grant(&y, &x, &grant_of(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&y, &ps[1], &grant_of(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&x, &ps[2], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
-    assert_ne!(pp, p);
-    let old = lp.peers[2].engine.deposit_seed(&t).unwrap().unwrap();
-    let done = lp.peers[2].engine.lower(&t, &Lowering { holder: pp, new: None, retain: None }).unwrap();
-    let new = lp.peers[2].engine.deposit_seed(&t).unwrap().unwrap();
-    assert!(old != new, "refreshed");
-    let removal = *done.commits.last().unwrap();
-    let h = lp.peers[2].engine.header(&removal).unwrap();
-    assert!(h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0") && h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "keys.0"), "in the removal's rotation commit");
-    let step = lp.peers[2].engine.issue_step(&t).unwrap().unwrap();
-    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &sid).verifying_key());
+    assert!(lp.peers[1].engine.get_typed(&x, &ct::KEYS).unwrap().is_some(), "peer 1 holds X's keys.0");
+    let head = head_step(&mut lp, 0, &x);
+    assert!(lp.peers[2].engine.head_keys(&x, &head).unwrap().deposit.is_some(), "X's reader deposits");
+    assert!(lp.peers[1].engine.head_keys(&x, &head).unwrap().deposit.is_none(), "a reader of Y does not");
 }
 
-// spec/sync-ids.md §6: a refreshed deposit seed alone (no rotation) is registered by the next step
-// an admin issues: a child at the same role keys with the new deposit key; then nothing is due.
+// spec/sync-ids.md §2 (deposit key; removing a sync holder): a removed reader signs deposits under the
+// head of its removal's sync epoch (until the removal's step counts) and holds no deposit key for
+// that step.
 #[test]
-fn refreshed_deposit_seed_issues_step_spec_sync_5() {
-    let (mut lp, p, _pa, sid) = nodes_and_alice();
-    let parent = head_step(&mut lp, 1, &p);
-    assert!(lp.peers[1].engine.issue_step(&p).unwrap().is_none(), "nothing newer");
-    lp.peers[1].engine.refresh_deposit_seed(&p).unwrap();
-    let new = lp.peers[1].engine.deposit_seed(&p).unwrap().unwrap();
-    let step = lp.peers[1].engine.issue_step(&p).unwrap().unwrap();
-    assert_eq!(step.prev, Some(parent.id()), "a child of the head");
-    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &sid).verifying_key());
-    assert_ne!(step.keys.deposit, parent.keys.deposit);
-    assert_eq!((step.keys.sync, step.keys.write, step.keys.delete), (parent.keys.sync, parent.keys.write, parent.keys.delete));
-    assert!(lp.peers[1].engine.issue_step(&p).unwrap().is_none(), "registered: nothing due");
+fn a_removed_reader_deposits_until_its_removals_step_spec_sync_ids_2() {
+    let (mut lp, ps) = people(2);
+    let t = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    let before = head_step(&mut lp, 0, &t);
+    assert!(lp.peers[1].engine.head_keys(&t, &before).unwrap().deposit.is_some(), "a reader deposits");
+    lp.peers[0].engine.lower(&t, &Lowering { holder: ps[1], new: None, retain: None }).unwrap();
+    let step = lp.peers[0].engine.issue_step(&t).unwrap().unwrap();
+    spread(&mut lp);
+    assert_ne!(step.keys.deposit, before.keys.deposit, "the step moves the deposit key");
+    assert!(lp.peers[1].engine.head_keys(&t, &step).unwrap().deposit.is_none(), "removed: none at the removal's step");
 }
 
 // spec/crypto.md §4 (forks): two admins removing different holders concurrently fork the read

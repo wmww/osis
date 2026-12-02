@@ -47,7 +47,7 @@ pub fn messages() -> VecFile {
     let f = Fixture::new(0x10);
     cases.push(
         case("fixture", "spec/wire.md §8, §11.2")
-            .with("about", "the sync ID of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., deposit seed 13.., the child's step key from 14.., the root's from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
+            .with("about", "the sync ID of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., the child's step key from 14.., the root's from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
             .with("sync-id", hex(&f.sync_id.0))
             .with("root", hex(&f.root.to_bytes()))
             .with("child", hex(&f.child.to_bytes()))
