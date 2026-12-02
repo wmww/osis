@@ -96,7 +96,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     // the transaction's keysets of the holder carry KEM keys where this node writes them
     // (spec/permissions.md §2 Granting to a thing)
     if !holder.is_public() {
-        rotation::kem::grant_holder(tx, holder, grant.role);
+        rotation::kem::grant_holder(tx, holder);
     }
     let mut done = Done::default();
     // a thing is made a holder only once independent; a target gets them on its first
@@ -120,9 +120,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let me = tx.core.tid();
     if !holder.is_public() && tx.core.is_independent(&holder) {
         rotation::ensure_rotated(tx, me, holder, &mut done)?;
-        // KEM keys at every role the grant boxes it at, rotated in here where missing and this
-        // node may
-        rotation::kem::grant_keys(tx, holder, grant.role, &mut done)?;
+        // KEM keys at every role, rotated in here where missing and this node may
+        rotation::kem::rotate_due(tx, holder, &mut done)?;
     }
     let mut roles = roles_up_to(grant.role);
     // a renewal of an ended grant is not finalized first: the grant writes it anew

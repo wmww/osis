@@ -367,9 +367,9 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     let mut done = Done::default();
     // K, independent, in one commit with its secrets and its sync ID
     let lid = crate::identity::Identity::link_key(seed.clone(), krec.tid());
-    // K is granted the link's role on the target below, in this transaction: its keysets up to
-    // it carry KEM keys from its minting (spec/crypto.md §3, Published KEM keys)
-    tx.publishing.push((krec.tid(), spec.role));
+    // K is granted the link's role on the target below, in this transaction: its keysets carry
+    // KEM keys from its minting (spec/crypto.md §3, Published KEM keys)
+    tx.publishing.push(krec.tid());
     let k = rotation::own_secrets_new(tx, krec, None, &mut done)?;
     // L: minted with the seed's key, its secrets the seed's, signed by that key as L
     rotation::own_secrets_new(tx, lid.record().clone(), Some(seed), &mut done)?;

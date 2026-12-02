@@ -446,7 +446,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| foreign.is(tx.core, m, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
         // a candidate carries a KEM key or its secret is held here (spec/crypto.md §4 Seal). An
-        // anchor carries one (`kem::grant_keys`) and so does all that descends from it (sticky),
+        // anchor carries one (`kem::rotate_due`) and so does all that descends from it (sticky),
         // so this changes nothing while an anchor is held; with none, Seal passes over a newer
         // KEM-less keyset to an older fork's that carries one. A candidate below a KEM-less one is
         // stale: `m` is left out (blocked by a box), never sealed where a party removed since may be

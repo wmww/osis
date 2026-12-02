@@ -1,18 +1,18 @@
 ------------------------------- MODULE KemKeys -------------------------------
-(* KEM keys published only where something seals to them (spec/crypto.md §3  *)
-(* Published KEM keys), Seal's candidates (§4 Holder actors, Seal) and the    *)
-(* granter's check (spec/permissions.md §2 Granting to a thing). Holder actor *)
-(* M of thing A, read role, M's keysets a line (no forks). m, an admin of M,  *)
-(* rotates M; it learns M's grant on A only from a signal or a stub of A it *)
-(* holds (Learn: fair where Told, else it may never). g, a writer of A that *)
-(* may not rotate M, grants M                                                *)
-(* read on A and seals M at each rotation or re-seal of A, by the newest     *)
-(* keyset of M it holds (from a card or M's readers' reports: Report).       *)
+(* KEM keys published only where something may seal to them (spec/crypto.md *)
+(* §3 Published KEM keys), Seal's candidates (§4 Holder actors, Seal) and   *)
+(* the granter's check (spec/permissions.md §2 Granting to a thing). Holder *)
+(* actor M of thing A, read role, M's keysets a line (no forks). m, an admin *)
+(* of M, rotates M; it learns M's grant on A only from a stub of A it holds *)
+(* (Learn: fair where Told, else it may never). g, a writer of A that may   *)
+(* not rotate M, grants M read on A and seals M at each rotation or re-seal *)
+(* of A, by the newest keyset of M it holds (from a thing M holds a role on *)
+(* that g reads: Report).                                                    *)
 (* x is a party removed from M (RemoveX, a rotation knowing it), or the      *)
 (* public granted read on M and removed: an open box hands every party M's   *)
 (* secret at each keyset made while it holds, so x is every party.           *)
 (* `other`: some other reason M's keyset carries a KEM key when written (a   *)
-(* card of M standing, a role elsewhere, a signal enabled), which may end.   *)
+(* role elsewhere, a signal enabled), which may end.                         *)
 (* Rule:                                                                     *)
 (*   "written"  a keyset's KEM key decided when written, nothing more;      *)
 (*   "due"      also: a node that may rotate M rotates it while M's current *)
@@ -22,17 +22,18 @@
 (*   "fallback" "due", but Seal takes the newest keyset carrying a KEM key  *)
 (*              below a KEM-less newest one (control: a stale box).          *)
 (* Check: g grants only where the newest keyset of M it holds carries a KEM *)
-(* key (it may not rotate M). StaleCard: g starts holding a card one keyset *)
-(* behind, x already removed.                                                *)
+(* key (it may not rotate M). StaleView: g starts holding M's keys one      *)
+(* keyset behind, x already removed (no reader of the thing g learned them  *)
+(* from holds M's newer keys yet: notes/key-holding.md, currency).          *)
 (* Invariants: NoLeak (content g seals once it holds a keyset made knowing  *)
 (* x's removal is never sealed to a keyset x holds); NoLeakAll (no content  *)
-(* x opens after its removal at all; fails where g seals to a stale card's *)
+(* x opens after its removal at all; fails where g seals to a stale        *)
 (* keyset, made without knowing the removal, until M's knowing keyset      *)
 (* reaches g: spec/crypto.md §4 Holder actors). Property Live: once        *)
 (* granted, M is boxed at its newest keyset for good.                       *)
 EXTENDS Naturals, Sequences
 
-CONSTANTS Rule, Check, StaleCard, Other0, MaxM, Told
+CONSTANTS Rule, Check, StaleView, Other0, MaxM, Told
 
 VARIABLES ks, other, mGrant, xRemoved, gk, granted, box, rotsM, leak, leakAll
 vars == <<ks, other, mGrant, xRemoved, gk, granted, box, rotsM, leak, leakAll>>
@@ -58,10 +59,10 @@ Knows == \E i \in 1..gk : ~ks[i].x
 Opens(t) == t # 0 /\ ks[t].x
 
 Init ==
-  /\ IF StaleCard
+  /\ IF StaleView
        THEN ks = <<K(TRUE, TRUE), K(TRUE, FALSE)>> /\ xRemoved = TRUE /\ gk = 1
        ELSE ks = <<K(Other0, TRUE)>> /\ xRemoved = FALSE /\ gk = 1
-  /\ other = (Other0 \/ StaleCard)
+  /\ other = (Other0 \/ StaleView)
   /\ mGrant = FALSE /\ granted = FALSE /\ box = 0 /\ rotsM = 0
   /\ leak = FALSE /\ leakAll = FALSE
 

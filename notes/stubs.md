@@ -55,6 +55,7 @@ Rules: spec/permissions.md §1 (the public), §2 (Granting to the public); boxes
 ## KEM keys
 Rules: spec/crypto.md §3 Published KEM keys, KEM key due. A thing nobody seals to (a shared note, a chat) carries no KEM keys: 4 × 1216 B in its keysets and 1216 B in its step keys' read key saved (notes/thing-cost.md).
 - **A KEM key comes by rotation**, one mechanism (no "add a KEM key to an epoch" write); KEM key due gives liveness: a keyset written before its rotator learned of a grant is otherwise never replaced (KemKeys.tla `KK_written` fails `Live`; `KK_due` passes).
+- **Every role alike, from the first role**: a granter that may not rotate H boxes H at any role. KEM keys only up to the role H holds would leave H out above it wherever no rotator of H is online (`a_holder_holding_only_read_is_boxed_at_write_spec_crypto_3`). Cost: about 1.2 KB per extra role keyset per rotation.
 - **A KEM key stays where the keyset it supersedes had one**: a rotator judging "the thing holds a role somewhere" needs to learn of every grant to it, which nothing guarantees (`KK_untold` fails; `KK_sticky_*` pass).
 - **Seal never falls back** below a KEM-less newest keyset to an older one with a KEM key: that seals at a keyset a removed party (or the public) holds (control `KK_fallback` fails `NoLeak`).
 - Built: engine `rotation::kem` (`publishes`, `bare`, `due` in `rotation_due_now`); tests `rotation::tests_kem`. Not separately tested: Seal skipping KEM-less keysets (the box path's `keyset_kem` leaves such a holder out already).

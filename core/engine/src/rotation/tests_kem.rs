@@ -1,6 +1,6 @@
-//! Published KEM keys (spec/crypto.md §3): only where something seals to a keyset; a grant
-//! needing no keys of its holder (spec/permissions.md §2 Granting to a thing); KEM key due
-//! (KemKeys.tla `KK_written`).
+//! Published KEM keys (spec/crypto.md §3): every keyset of a thing something may seal to, none
+//! of one nothing does; a grant rotating them in where the granter may (spec/permissions.md §2
+//! Granting to a thing); the sticky clause (KemKeys.tla `KK_sticky_untold`).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, rotate_as, synced};
@@ -60,16 +60,16 @@ fn a_thing_nobody_seals_to_publishes_no_kem_key_spec_crypto_3() {
     assert_eq!(kem_roles(&mut lp, 0, me), ROLES.into_iter().collect());
 }
 
-// A grant of read to such a thing rotates its sync and read roles first, in the grant's
-// transaction, with KEM keys (the granter may write it); its write and admin keysets stay bare.
+// A first grant (read) to such a thing, by its admin, rotates every role of it in the grant's
+// transaction: from its first role every keyset carries a KEM key.
 #[test]
-fn a_grant_rotates_the_holders_roles_first_spec_permissions_2() {
+fn a_first_grant_gives_every_keyset_a_kem_key_spec_crypto_3() {
     let mut lp = synced(1);
     let (h, g) = (plain(&mut lp, 0, &[0]), plain(&mut lp, 0, &[0]));
     let before = read_epoch(&mut lp, 0, h);
     lp.peers[0].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
     assert_ne!(read_epoch(&mut lp, 0, h), before, "rotated");
-    assert_eq!(kem_roles(&mut lp, 0, h), BTreeSet::from([Role::Sync, Role::Read]));
+    assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
 }
 
 // A writer of H, not an admin, holding H's keys: a read grant rotates H's sync and read (a
@@ -117,11 +117,12 @@ fn a_keyset_carries_a_kem_key_where_the_one_it_supersedes_did_spec_crypto_3() {
     assert!(named.contains(&k), "A boxes M at its newest keyset: {named:?}, {k:?}");
 }
 
-// A reader of H, not a writer, holds H's current `keys.0` (the newest it
-// holds, carrying KEM keys: H reads X): its grant to H stands, sealed at H's newest read keyset
-// there, and rotates nothing of H (it may not).
+// spec/crypto.md §3 (Published KEM keys: any role): H holds only read on X, so every keyset of
+// H carries a KEM key. Peer 1, a reader of H that may rotate none of it, grants H write on G:
+// H is boxed at write there, nothing of H rotated and nothing left out. Fails with KEM keys only
+// up to the role held: H's write keyset is bare and H is left out of write.
 #[test]
-fn a_reader_holding_the_holders_current_keys_grants_spec_permissions_2() {
+fn a_holder_holding_only_read_is_boxed_at_write_spec_crypto_3() {
     let mut lp = synced(2);
     let p1 = lp.peers[1].engine.tid();
     let h = plain(&mut lp, 0, &[0, 1]);
@@ -131,8 +132,8 @@ fn a_reader_holding_the_holders_current_keys_grants_spec_permissions_2() {
     let g = plain(&mut lp, 1, &[0, 1]);
     lp.sync_all().unwrap();
     let epoch = read_epoch(&mut lp, 1, h);
-    assert_eq!(read_epoch(&mut lp, 0, h), epoch, "peer 1 holds H's current read keyset");
-    assert!(lp.peers[1].engine.core.role_now(&p1, &h) < Some(Role::Write));
-    lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+    assert_eq!(read_epoch(&mut lp, 0, h), epoch, "peer 1 holds H's current keys");
+    lp.peers[1].engine.grant(&g, &h, &grant(Role::Write)).unwrap();
     assert_eq!(read_epoch(&mut lp, 1, h), epoch, "nothing of H rotated");
+    assert_eq!(boxed_roles(&mut lp, 1, g, h), BTreeSet::from([Role::Sync, Role::Read, Role::Write]));
 }

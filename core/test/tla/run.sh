@@ -164,13 +164,13 @@ instances=(
   "firekey rotation FireKey FK_mask.cfg fail:NoLeakAll"      # a writer's keyset stamped after the knowing rotation decides what O seals to (README)
   "kemkeys rotation KemKeys KK_due.cfg pass"            # KEM keys only where sealed to (spec/crypto.md §3 Published KEM keys): a KEM-less current keyset the rule now asks for makes M's rotation due; M boxed again for good, nothing leaks
   "kemkeys rotation KemKeys KK_due_nocheck.cfg pass"    # ... without the granter's check: the due rotation alone brings M in
-  "kemkeys rotation KemKeys KK_stale.cfg pass"          # ... the granter starting from a stale card
+  "kemkeys rotation KemKeys KK_stale.cfg pass"          # ... the granter starting one keyset of M behind
   "kemkeys rotation KemKeys KK_written.cfg fail:temporal" # negative control: KEM keys decided when written only: a keyset written before M's rotator learns the grant leaves M out of A for good
   "kemkeys rotation KemKeys KK_fallback.cfg fail:NoLeak"  # negative control: Seal falls back below a KEM-less newest keyset, the removed party (or the public) opens content
-  "kemkeys rotation KemKeys KK_stale_all.cfg fail:NoLeakAll" # a stale card's keyset, made without knowing the removal, is sealed to until M's newer keyset reaches the granter
-  "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no signal or stub): a KEM-less keyset leaves M out of A for good
+  "kemkeys rotation KemKeys KK_stale_all.cfg fail:NoLeakAll" # a stale keyset of M, made without knowing the removal, is sealed to until M's newer keyset reaches the granter (the currency condition)
+  "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no stub of A): a KEM-less keyset leaves M out of A for good
   "kemkeys rotation KemKeys KK_sticky_untold.cfg pass"    # ... a keyset carrying a KEM key wherever the one it supersedes does: M boxed for good, untold
-  "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale card
+  "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale keyset
   "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder actor by its step path: the store rule plus evidence on a sibling
   "stepkeys rotation StepKeys SK_writer.cfg pass"          # ... a writer's removal, bound once an admin steps
   "stepkeys rotation StepKeys SK_writer_all.cfg fail:NoLeakAll" # cost: an outsider lags a writer's rotation until an admin steps

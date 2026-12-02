@@ -140,14 +140,12 @@ impl Engine {
 /// in its own-secrets rotation, ahead of `muts`, the commits the transaction writes for them.
 /// What the transaction gives each that a keyset written now carries a KEM key for (spec/crypto.md
 /// §3, Published KEM keys): admin on a thing minted after it (its record grant), a setting
-/// enabling a signal (`rotation::kem::by_setting`).
+/// enabling a signal (`rotation::kem::enables_signal`).
 pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, muts: &mut [Mutation], done: &mut Done) -> Result<()> {
     for (i, t) in recs.iter().map(osis_base::CreationRecord::tid).enumerate() {
-        if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) {
-            tx.publishing.push((t, Role::Admin));
-        }
-        if let Some(r) = muts.iter().rev().find_map(|m| m.setting_of(&t)).and_then(|s| rotation::kem::by_setting(&s)) {
-            tx.publishing.push((t, r));
+        let admin_of_later = recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t));
+        if admin_of_later || muts.iter().rev().find_map(|m| m.setting_of(&t)).is_some_and(|s| rotation::kem::enables_signal(&s)) {
+            tx.publishing.push(t);
         }
     }
     for rec in recs {

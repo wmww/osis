@@ -1,13 +1,15 @@
 //! Published KEM keys (spec/crypto.md §3): which keysets carry a KEM key when written (`bare`),
-//! when a thing's rotation is due for one (`due`, KEM key due), and the KEM keys a grant
-//! rotates in for its holder (spec/permissions.md §2 Granting to a thing: `grant_holder`, `grant_keys`).
+//! when a thing's rotation is due for one (`due`, KEM key due), made in a grant's transaction for
+//! its holder where the granter may (spec/permissions.md §2 Granting to a thing: `grant_holder`,
+//! `rotate_due`).
 //!
-//! Invariant: a keyset carries a KEM key wherever something may seal to it: the thing is minted
-//! with a key, holds that role or above on some thing for keys (or is granted it in this
-//! transaction), or, for read, its current setting enables an external signal; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla
-//! `sticky`: a grant the rotator never learned of keeps its holder sealable). Nothing seals to a keyset without one (`members::sealing_at`: no candidate, so a newer
-//! KEM-less keyset leaves the holder out rather than sealing at an older one, which a party
-//! removed since may hold).
+//! Invariant: every keyset of a thing carries a KEM key wherever something may seal to the thing:
+//! it is minted with a key, holds a role on some thing for keys (or is granted one in this
+//! transaction), or its current setting enables an external signal; and wherever the keyset it
+//! supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
+//! learned of keeps its holder sealable). Nothing seals to a keyset without one
+//! (`members::sealing_at`: no candidate, so a newer KEM-less keyset leaves the holder out rather
+//! than sealing at an older one, which a party removed since may hold).
 //! Who writes each input: the grants are their writers' (judged by the timelines, with key
 //! access); the setting is the thing's own; the creation record its minting's. A writer that may
 //! grant H a role makes H's keysets due for KEM keys, nothing more (one rotation by H's rotator).
@@ -22,29 +24,29 @@ use std::collections::BTreeSet;
 
 /// Whether a keyset of role `r` of `t` written now carries its KEM key (spec/crypto.md §3,
 /// Published KEM keys), judged by what this node holds and what the transaction gives things
-/// (`Tx::publishing`): minted with a key, holding `r` or above for keys, for read a setting
-/// enabling an external signal, or its current keyset
-/// of `r` carrying one (sticky: a holder granted beside this node's knowledge stays sealable).
+/// (`Tx::publishing`): minted with a key, holding a role for keys, a setting enabling an external
+/// signal, or its current keyset of `r` carrying one (sticky: a holder granted beside this node's
+/// knowledge stays sealable).
 pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     let core = &*tx.core;
     let cheap = core.created(t).is_some_and(|c| c.key().is_some())
-        || tx.publishing.iter().any(|(h, role)| h == t && *role >= r)
-        || holds_for_keys(core, t, r)
-        || crate::apply::validity::setting_now(core, t).and_then(|s| by_setting(&s)).is_some_and(|x| x >= r);
+        || tx.publishing.contains(t)
+        || holds_for_keys(core, t)
+        || crate::apply::validity::setting_now(core, t).is_some_and(|s| enables_signal(&s));
     Ok(cheap || carries(tx, t, r)?)
 }
 
-/// Whether `t` holds `r` or above on some thing for keys, with key access (a grant or a record
-/// grant, `Core::grant_holders`: every `until` disregarded, as keys read no clock).
-fn holds_for_keys(core: &Core, t: &Tid, r: Role) -> bool {
+/// Whether `t` holds a role on some thing for keys, with key access (a grant or a record grant,
+/// `Core::grant_holders`: every `until` disregarded, as keys read no clock).
+fn holds_for_keys(core: &Core, t: &Tid) -> bool {
     let on: Vec<Tid> = core.ix.held.named_on(t).copied().collect();
-    on.iter().any(|y| core.grant_holders(y).into_iter().any(|(h, role)| h == *t && role >= r && members::keyed(core, y, t)))
+    on.iter().any(|y| core.grant_holders(y).into_iter().any(|(h, _)| h == *t && members::keyed(core, y, t)))
 }
 
-/// The greatest role whose keysets setting `s` of a thing makes carry KEM keys: read where it
-/// enables an external signal (spec/sync-deposits.md §1).
-pub(crate) fn by_setting(s: &ct::RetentionSetting) -> Option<Role> {
-    s.rules.keys().any(|k| s.enables(k)).then_some(Role::Read)
+/// Whether setting `s` of a thing enables an external signal (spec/sync-deposits.md §1): its
+/// keysets then carry KEM keys.
+pub(crate) fn enables_signal(s: &ct::RetentionSetting) -> bool {
+    s.rules.keys().any(|k| s.enables(k))
 }
 
 /// The roles of `roles` a rotation of `a` now writes without a KEM key (`publishes`).
@@ -68,8 +70,11 @@ pub(crate) fn due(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
 }
 
 /// The rotation KEM key due makes (`due`) of the roles of `a` this node may rotate, made now
-/// rather than at the next pass's end (spec/permissions.md §3: it may rotate eagerly).
-fn rotate_due(tx: &mut Tx<'_>, a: Tid, done: &mut crate::flows::Done) -> Result<()> {
+/// rather than at the next pass's end (spec/permissions.md §3: it may rotate eagerly); a grant to
+/// `a` makes it in its transaction, after `grant_holder` (spec/permissions.md §2 Granting to a
+/// thing). Any other role is left as it is: a holder is left out there until KEM key due rotates
+/// it.
+pub(crate) fn rotate_due(tx: &mut Tx<'_>, a: Tid, done: &mut crate::flows::Done) -> Result<()> {
     let me = tx.core.tid();
     let may = may_rotate(tx.core, &me, &a);
     let mut roles = BTreeSet::new();
@@ -127,36 +132,9 @@ fn carries(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
     Ok(keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some()))
 }
 
-/// A grant or change of `role` naming holder `h`, a thing, by this node: from here the
-/// transaction's keysets of `h` up to `role` carry KEM keys (`publishing`), its making
-/// independent among them. Run before anything of the grant is made.
-pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid, role: Role) {
-    tx.publishing.push((h, role));
+/// A grant or change naming holder `h`, a thing, by this node: from here the transaction's
+/// keysets of `h` carry KEM keys (`publishing`), its making independent among them. Run before
+/// anything of the grant is made.
+pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid) {
+    tx.publishing.push(h);
 }
-
-/// After `grant_holder`, `h` independent here and its due rotations made: where `h`'s current
-/// keyset of a role the write boxes it at (and its read keyset, where this node may rotate it)
-/// carries no KEM key, this node rotates those of them it may rotate, in the grant's
-/// transaction (their keysets then carry KEM keys). Any other is left as it is: `h` is left out
-/// there until KEM key due rotates it.
-pub(crate) fn grant_keys(tx: &mut Tx<'_>, h: Tid, role: Role, done: &mut crate::flows::Done) -> Result<()> {
-    let me = tx.core.tid();
-    let may = may_rotate(tx.core, &me, &h);
-    let mut lacking = BTreeSet::new();
-    for r in ROLES.into_iter().filter(|r| *r <= role) {
-        if !carries(tx, &h, r)? {
-            lacking.insert(r);
-        }
-    }
-    // the read keyset too, where this node may rotate it: the grant's claim is sealed to its KEM
-    // key (spec/sync-ids.md §3 Claims; one left out is written by a re-seal)
-    if role == Role::Sync && may.contains(&Role::Read) && !carries(tx, &h, Role::Read)? {
-        lacking.insert(Role::Read);
-    }
-    lacking.retain(|r| may.contains(r));
-    if lacking.is_empty() {
-        return Ok(());
-    }
-    super::rotate_alone(tx, me, h, &lacking, done)
-}
-
