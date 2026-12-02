@@ -93,8 +93,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if history == History::None && tx.core.key_holders(&target).iter().any(|(m, _)| *m == holder) {
         return Err(Error::Misuse("a grant without history is for a holder that holds no role on the target"));
     }
-    // a grant needs no keys of its holder (spec/permissions.md §2 Granting to a thing): the
-    // transaction's keysets of it carry KEM keys where this node writes them
+    // the transaction's keysets of the holder carry KEM keys where this node writes them
+    // (spec/permissions.md §2 Granting to a thing)
     if !holder.is_public() {
         rotation::kem::grant_holder(tx, holder, grant.role);
     }

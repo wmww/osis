@@ -40,7 +40,6 @@ fn hold(w: &mut World, t: Tid) {
     });
 }
 
-/// Node 0 grants `to` `r` on `t` and tells it (`told`).
 /// Node 1's account holds `t` by a weak.
 fn weak(w: &mut World, t: Tid) {
     let b = w.node(1).account.expect("an account");
@@ -51,6 +50,7 @@ fn weak(w: &mut World, t: Tid) {
     });
 }
 
+/// Node 0 grants `to` `r` on `t` and tells it (`told`).
 fn tell(w: &mut World, t: Tid, to: Tid, r: Role) {
     w.told(0, t, to, &grant(r)).unwrap();
 }

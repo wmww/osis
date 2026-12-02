@@ -3,4 +3,4 @@
 > Priority: normal
 > Tags: sync, engine
 
-osis-sync `holding::a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5` (ignored) fails `nothing pends at Alice: [(c8e8.., MissingChain(node 2's tid))]`, also after an hour's run. It passed while grant signals reached her (their evidence carried Bob's account's role entries). Find which evidence the removal's rotation names and why no reader of T0 logs it under T0's sync ID.
+osis-sync `holding::a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5` (ignored) fails `nothing pends at Alice: [(c8e8.., MissingChain(node 2's tid))]`, also after an hour's run. It passed while grant signals reached her (their evidence carried Bob's account's role entries). Probed after the run: Alice holds node 2's record, and Bob's account's roster at her names node 1 alone (at nodes 1 and 2 it names both): the grant on Bob's account to node 2, which the removal's judgement needs, never reaches her. Open: whether the removal's evidence names that grant's commit and no reader logs it under T0's sync ID, or the evidence leaves it out.

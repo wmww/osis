@@ -340,8 +340,7 @@ fn below_held(e: &osis_engine::Engine, t: &Tid, h: &Tid, role: Role) -> bool {
     e.role_on(t) == Some(Role::Admin) && e.key_role(t, h).is_some_and(|r| role < r)
 }
 
-/// `UnknownThing` unless `h` is the public or a thing whose record is known here. A grant needs
-/// none of its keys: it is sealed later where they are not held (spec/permissions.md §2).
+/// `UnknownThing` unless `h` is the public or a thing whose record is known here.
 fn known_holder(e: &osis_engine::Engine, h: Tid) -> Result<()> {
     if h.is_public() || e.knows(&h) {
         return Ok(());

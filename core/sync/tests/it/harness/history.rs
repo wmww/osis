@@ -150,9 +150,9 @@ pub struct Made {
     /// (`make`, `strong`). A logged stub stays while rule 2 carries it: carriage outlives its
     /// carrier.
     logged: BTreeSet<(Tid, Tid)>,
-    /// The locators redeemed since the last quiet run, as (account, target): each followed for
-    /// its account (`entry::Locator`) in the model's first settling (`Model::of`), so what its
-    /// node logged while following it stays logged though the link has since reached its target.
+    /// The locators redeemed, as (account, target), each followed for its account
+    /// (`entry::Locator`) until the model says it reaches its target (`Model::reached`), dropped at
+    /// the quiet run that finds it so.
     told: BTreeSet<(Tid, Tid)>,
     /// Per entry of `logged`, the chain holders its cuts name (`entry::Net::named`): kept from
     /// the model at each quiet run, as a cut stays as logged.
@@ -384,12 +384,12 @@ fn model_now(w: &mut World) -> Option<Model> {
     }
     waiting.retain(|pk| refused.contains(&pk.id));
     let m = Model::of(w, refs);
+    w.history.told.retain(|e| !m.reached.contains(e));
     // a stub logged of a thing still dependent of its unit's is judged once it is independent
     let unjudged: Vec<(Tid, Tid)> = w.history.logged.iter().copied().filter(|e| m.judges(w, e) == Some(false)).collect();
     w.history.logged = m.logged_of(w);
     w.history.named = m.named_of(w);
     w.history.rostered.clear();
-    w.history.told.clear();
     w.history.logged.extend(unjudged);
     w.history.quiet = Some(qr);
     Some(m)
@@ -890,6 +890,9 @@ pub struct Model {
     /// held-model's first entry, settled (`entry::Net::settle`, `Rule::SPEC`): every account's
     /// node, what is logged.
     net: entry::Net,
+    /// The locators of `Made::told` that reach their targets: the node closure holds the target
+    /// with a role (spec/sync-set.md §4), read or kept unread.
+    reached: BTreeSet<(Tid, Tid)>,
 }
 
 /// What an account's node holds by the model (`Model::closure`).
@@ -1057,20 +1060,20 @@ impl Model {
             let names = net.chain_holders(u, x);
             net.named.entry((u, x)).or_default().extend(names);
         }
-        // the locators followed now (spec/sync-set.md §4: until the link reaches its target and
-        // the node closure holds it), each for its node's account; first with those redeemed
-        // since the last quiet run, whose nodes logged what following them gave
-        let locator = |a: &Tid, t: &Tid| Some(entry::Locator { node: accounts.iter().position(|x| x == a)?, holder: accounts.iter().position(|x| x == a)?, target: na + things.iter().position(|x| x == t)? });
-        let mut now = BTreeSet::new();
-        for j in 0..w.len() {
-            let Some(a) = w.node(j).account else { continue };
-            now.extend(things.iter().filter(|t| w.node(j).node.redeeming(t)).filter_map(|t| locator(&a, t)));
-        }
-        net.locators = now.iter().copied().chain(w.history.told.iter().filter_map(|(a, t)| locator(a, t))).collect();
+        // the locators followed (spec/sync-set.md §4: until the link reaches its target), each
+        // for its node's account: settled with every one redeemed, so what their nodes logged
+        // while following them is logged, then without those that reach
+        let locator = |(a, t): &(Tid, Tid)| Some(entry::Locator { node: accounts.iter().position(|x| x == a)?, holder: accounts.iter().position(|x| x == a)?, target: na + things.iter().position(|x| x == t)? });
+        net.locators = w.history.told.iter().filter_map(locator).collect();
         net.settle(entry::Rule::SPEC);
-        net.locators = now;
+        let reaches = |l: entry::Locator| {
+            let h = net.held(entry::Rule::SPEC, l.node);
+            h.whole.contains(&l.target) || h.unread.contains(&l.target)
+        };
+        let reached: BTreeSet<(Tid, Tid)> = w.history.told.iter().copied().filter(|e| locator(e).is_some_and(reaches)).collect();
+        net.locators = w.history.told.iter().filter(|e| !reached.contains(e)).filter_map(locator).collect();
         net.settle(entry::Rule::SPEC);
-        Model { accounts, world, edges, net }
+        Model { accounts, world, edges, net, reached }
     }
 
     /// Whether the model judges logged entry `(u, x)` (`Made::logged`): `x`'s independent thing
