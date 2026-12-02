@@ -115,7 +115,7 @@ pub struct Offers {
 
 impl Default for Offers {
     fn default() -> Self {
-        Offers { items: BTreeMap::new(), agreed: Effects::new("inbox: offer agreed"), keys: Effects::new("inbox: deposit keys"), conns: BTreeMap::new(), active: BTreeSet::new(), wakes: BTreeSet::new(), parked: BTreeSet::new() }
+        Offers { items: BTreeMap::new(), agreed: Effects::new("deposits: offer agreed"), keys: Effects::new("deposits: deposit keys"), conns: BTreeMap::new(), active: BTreeSet::new(), wakes: BTreeSet::new(), parked: BTreeSet::new() }
     }
 }
 
@@ -147,7 +147,7 @@ impl Offers {
             (_, target) => target,
         };
         self.items.insert(k, target);
-        osis_base::costs::count("inbox: offer placed", self.conns.len() as u64);
+        osis_base::costs::count("deposits: offer placed", self.conns.len() as u64);
         // eligibility needs `Net`: placed at the next settle on every connection
         for (c, conn) in &mut self.conns {
             conn.ready.insert(k);
@@ -196,7 +196,7 @@ impl Offers {
         let store = net.member(conn, s).is_some_and(|m| m.class == SourceClass::Store);
         let range = self.items.range((*s, BlobId([0; 32]))..=(*s, BlobId([0xff; 32])));
         let ks: Vec<Key> = range.filter(|_| store).map(|(k, _)| *k).collect();
-        osis_base::costs::count("inbox: offer placed", ks.len() as u64);
+        osis_base::costs::count("deposits: offer placed", ks.len() as u64);
         for k in ks {
             if !backed_off(&self.wakes, conn, c, &k) && !c.parked.contains_key(&k) {
                 c.ready.insert(k);
@@ -324,7 +324,7 @@ impl Offers {
             }
             while let Some(k) = c.ready.pop_first() {
                 let Some(target) = self.items.get(&k) else { continue };
-                osis_base::costs::count("inbox: offer judged", 1);
+                osis_base::costs::count("deposits: offer judged", 1);
                 if signing_key(judge, &k, target, conn)?.is_none() {
                     // an offer on other connections, or for a step whose deposit key is not held
                     // here: it goes on this one no more (`closed` lets it go)
@@ -342,7 +342,7 @@ impl Offers {
                 };
                 let sig = item.sig;
                 let Some(id) = net.request(conn, Msg::Offer { id: 0, items: vec![OfferItem::Deposit(item)] }) else { break };
-                osis_base::costs::count("inbox: deposit item sent", 1);
+                osis_base::costs::count("deposits: deposit item sent", 1);
                 c.out = Some((id, k, sig));
                 acted = true;
                 break;

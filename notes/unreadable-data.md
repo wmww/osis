@@ -3,7 +3,7 @@
 
 ## Learns
 - Of each thing it keeps unread: the tid, its sync ID and sync secrets (spec/sync-ids.md §2 What a sync holder learns).
-- Overlaps between sync IDs (shared commit blobs and certificate copies; inbox, list and record blobs and per-sync-ID copies share nothing). Nesting only as far as overlap shows it.
+- Overlaps between sync IDs (shared commit blobs and certificate copies; list and record blobs and per-sync-ID copies share nothing). Nesting only as far as overlap shows it.
 - Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs), the delete-key commitments per level (which kinds of right may delete), expiry times, arrival times, deletions and pending deletion times.
 - Which sync IDs one connection opens (so: holds a credential of), and client addresses.
 - Which accounts and other things dial it: a dialer proves the things it acts for (its node thing, its account, link keys) to every key it chose to dial (spec/sync-opens.md §2), so the node links them to the sync IDs the connection opens; a node key only between nodes of one account.

@@ -234,7 +234,7 @@ fn removed_stops_at_once_lowered_is_no_leaving_spec_sync_set_3() {
 
 // spec/sync-set.md §3 (on stopping): at a start, a sync ID whose rows the store holds outside the
 // sync set, still held by this node's keys, left while the node was down: it is synced and waits
-// as any leaving one, read or kept unread; another's rows (an inbox this node deposits to: no key
+// as any leaving one, read or kept unread; another's rows (a sync ID this node only deposits to: no key
 // of it held) are left alone.
 #[test]
 fn a_start_finds_what_left_while_down_spec_sync_set_3() {

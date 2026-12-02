@@ -157,7 +157,7 @@ Rk(v) == Sec(v) \cup UNION {y[4] : y \in {z \in EntsIn(held[v]) : z[1] \in Sec(v
 RolesBelow(v, n) == IF Roles THEN {f \in Rk(v) : C[f].n < n} ELSE {}
 RolesListed(v, e) == UNION {y[4] : y \in {z \in EntsIn(held[v]) : z[1] = e}}
 \* every commit here is a role commit (roles.0, keys.0, secrets.0 parts: under the roles secret of
-\* its wrap epoch): readable under a roles secret, or by a box or grant to v (its inbox)
+\* its wrap epoch): readable under a roles secret, or by a box or grant to v
 Readable(v, i) ==
   /\ Valid(v, i)
   /\ \/ C[i].wraps \cap Rk(v) # {}

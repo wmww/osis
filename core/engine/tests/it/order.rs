@@ -740,7 +740,7 @@ fn grant_fresh(lp: &mut LocalPeer, by: usize, g: Tid) -> Vec<CommitId> {
         let pks: Vec<Package> = b.engine.commit_ids().iter().map(|id| b.engine.package(id).unwrap().unwrap()).collect();
         (b.engine.tid(), pks)
     };
-    // twice: the inbox is kept once the account's `keys.0` naming it is held
+    // twice: some of the account is kept only once the first round's commits are held
     for _ in 0..2 {
         for i in 0..lp.peers.len() {
             lp.peers[i].know(&[reader]).unwrap();

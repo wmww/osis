@@ -36,7 +36,7 @@
 //!   no recorded peer and no clock (`heard_since`); nothing durable, as leave's wait is not;
 //! - per read S, whether this node is stranded there (spec/permissions.md §4, `stranding`): the
 //!   engine's word (a current read epoch of S's thing known, none held) once S is heard out, the
-//!   reading of "after a complete pass there"; inbox sends the report.
+//!   reading of "after a complete pass there"; stranded sends the report.
 //!
 //! Only `handle` makes outputs: reading status or a wait changes nothing.
 

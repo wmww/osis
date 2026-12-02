@@ -2,7 +2,7 @@
 //!
 //! `Node::handle` is the whole of sync as a sans-IO step: it routes an input to its module (and
 //! each member opens reports moved to streams), then settles every module (leave, store, unread,
-//! opens, read, inbox, streams, status, life, again while one acted),
+//! opens, read, deposits, redeem, stranded, streams, status, life, again while one acted),
 //! then decides its dials (`dials`), closes what a module closed, and collects sessions' bytes
 //! and the earliest wake. `apply` is the one place outputs are carried out, through a `Links`:
 //! the product's transports (`links`) or a test's network. Sync never knows how a peer is reached.
@@ -20,7 +20,9 @@ pub mod links;
 
 pub use dials::{DISCOVERED_KEEP, MAX_PEERS, REDIAL_MS};
 
-use crate::inbox::Inbox;
+use crate::deposits::Deposits;
+use crate::redeem::Redemptions;
+use crate::stranded::Reports;
 use crate::opens::{Moved, Opens, Reported};
 use crate::read::Read;
 use crate::session::{Incoming, Session, Sessions, To};
@@ -166,7 +168,9 @@ pub struct Node {
     read: Read,
     unread: Unread,
     streams: Streams,
-    inbox: Inbox,
+    deposits: Deposits,
+    redeem: Redemptions,
+    stranded: Reports,
     status: Status,
     leave: Leave,
     life: Life,
@@ -178,14 +182,16 @@ pub struct Node {
 /// What acted in one settle round (`Node::settle`), shown when its loop guard fires.
 #[derive(Clone, Copy)]
 enum Act {
-    InboxStart,
+    Start,
     Follow,
     Leave,
     Store,
     Unread,
     Opens,
     Read,
-    Inbox,
+    Deposits,
+    Redeem,
+    Stranded,
     Streams,
     Status,
     Pull,
@@ -193,7 +199,7 @@ enum Act {
     Admit,
 }
 
-const ACTS: [&str; 13] = ["inbox start", "engine follow", "leave", "store", "unread", "opens", "read", "inbox", "streams", "status", "pull again", "life", "admit"];
+const ACTS: [&str; 15] = ["start", "engine follow", "leave", "store", "unread", "opens", "read", "deposits", "redeem", "stranded", "streams", "status", "pull again", "life", "admit"];
 
 /// The `Act`s of one round, a bit each.
 #[derive(Clone, Copy)]
@@ -228,7 +234,7 @@ impl Node {
         let store_handle = store.clone();
         let mut driver = Driver { engine_loads: engine.loads(), ..Driver::default() };
         driver.dials.set_node(cfg.key.map(|k| k.0), &cfg.policy);
-        Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), unread: Unread::default(), streams: Streams::new(store_handle), inbox: Inbox::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
+        Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), unread: Unread::default(), streams: Streams::new(store_handle), deposits: Deposits::default(), redeem: Redemptions::default(), stranded: Reports::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
     }
 
     /// Debug builds: traces this node from now on (notes/sync-test-harness.md, Trace), each step's
@@ -477,7 +483,7 @@ impl Node {
         // its follow time runs from now (`Policy::follow_link_ms`)
         self.read_clocks();
         let mut out = Vec::new();
-        let w = self.inbox.redeem(&mut cx!(self, &mut out), link, joiner);
+        let w = self.redeem.redeem(&mut cx!(self, &mut out), link, joiner);
         self.driver.pending.extend(out);
         w
     }
@@ -486,7 +492,7 @@ impl Node {
     /// yet or the join not yet held at a source, and not ended or given up
     /// (`Policy::follow_link_ms`).
     pub fn redeeming(&self, k: &osis_base::Tid) -> bool {
-        self.inbox.redeeming(k)
+        self.redeem.redeeming(k)
     }
 
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its sync IDs.
@@ -581,10 +587,10 @@ impl Node {
         let now = self.mono;
         let d = &mut self.driver;
         d.dials.settle_peers(&mut NodePeers { engine: &mut self.engine, store: &self.store, fx: &mut d.fx }, now);
-        let inbox = &self.inbox;
+        let redeem = &self.redeem;
         // the links' peers
         let all = || {
-            inbox.dial_hints().into_iter().filter_map(|h| Some(Address { url: h.urls.first()?.clone(), key: h.dialable })).collect()
+            redeem.dial_hints().into_iter().filter_map(|h| Some(Address { url: h.urls.first()?.clone(), key: h.dialable })).collect()
         };
         if let Some(hints) = d.fx.hints_moved(all) {
             d.dials.hint(&hints, now);
@@ -616,7 +622,7 @@ impl Node {
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.inbox.may_deposit(c) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.deposits.may_deposit(c) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
@@ -668,7 +674,8 @@ impl Node {
                         Some(To::Opens) => self.opens.on_message(&mut cx, sessions, &self.unread, conn, m, &mut moved),
                         Some(To::Streams) => self.streams.on_message(&mut cx, sessions, &self.opens, conn, m, &mut self.driver.reported),
                         Some(To::Read) => self.read.on_message(conn, m),
-                        Some(To::Inbox) => self.inbox.on_message(&mut cx, sessions, &self.opens, &self.streams, conn, m),
+                        Some(To::Deposits) => self.deposits.on_message(&mut cx, sessions, &self.opens, conn, m),
+                        Some(To::Stranded) => self.stranded.on_message(&mut cx, sessions, conn, m),
                         Some(To::Port) => match m {
                             Incoming::Request(id, m) => self.driver.port.push(PortEvent::Request(conn, id, Box::new(m))),
                             Incoming::Reply(_, id, m) => self.driver.port.push(PortEvent::Reply(conn, id, Box::new(m))),
@@ -682,7 +689,8 @@ impl Node {
                         }
                     }
                     if proved {
-                        self.inbox.proved(conn);
+                        self.deposits.proved(conn);
+                        self.stranded.proved(conn);
                     }
                     self.moved(&mut moved, out);
                     if self.driver.sessions.get(conn).is_some_and(|s| s.closing().is_some()) {
@@ -706,13 +714,13 @@ impl Node {
         self.reports(out);
     }
 
-    /// Each member in `moved` to status, read, inbox, dials and streams: the one place a moved
+    /// Each member in `moved` to status, deposits, dials and streams: the one place a moved
     /// member goes, whatever moved it.
     fn hand(&mut self, moved: &mut Vec<Moved>, out: &mut Vec<Out>) {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
             osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
-            osis_base::costs::scoped("inbox", || self.inbox.moved(&m, &crate::inbox::Links { sessions: &mut self.driver.sessions, opens: &self.opens, streams: &self.streams }));
+            osis_base::costs::scoped("deposits", || self.deposits.moved(&m, &crate::deposits::Peers { sessions: &mut self.driver.sessions, opens: &self.opens }));
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, !self.opens.members(c).is_empty());
             }
@@ -759,7 +767,8 @@ impl Node {
         let mut moved = Vec::new();
         self.opens.closed(conn, &mut moved);
         self.moved(&mut moved, out);
-        self.inbox.on_closed(conn);
+        self.deposits.on_closed(conn);
+        self.stranded.closed(conn);
         self.read.closed(conn);
         self.driver.port.push(PortEvent::Closed(conn));
         // a store failure here reopens the node, whose start drops the same entries
@@ -782,7 +791,7 @@ impl Node {
     }
 
     /// Every module settled, again while one acted or the engine's per-entry values moved:
-    /// opens before read and inbox, so they act on this round's shared set. One `Engine::follow`
+    /// opens before read and deposits, so they act on this round's shared set. One `Engine::follow`
     /// per round, before the modules: a module's `due` sees an entry move only once it is
     /// refreshed, and a module that writes the engine acts, so the next round's follow refreshes
     /// what it moved. A round ends the loop only when its follow moved nothing and no module
@@ -797,9 +806,11 @@ impl Node {
             let mut acted = acts.by(Act::Admit, self.admit(out));
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
-            // inbox's start first: what it has the engine follow is part of the sync set, so only
-            // then does the engine let go of what it keeps for sync IDs not read
-            acted |= acts.by(Act::InboxStart, osis_base::costs::scoped("inbox", || self.inbox.start(&mut cx))?);
+            // the starts first: the links redeem has the engine follow are part of the sync set,
+            // so only then does the engine let go of what it keeps for sync IDs not read
+            acted |= acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
+            acted |= acts.by(Act::Start, osis_base::costs::scoped("deposits", || self.deposits.start(&mut cx))?);
+            acted |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
             if acted {
                 cx.engine.forget_unread()?;
             }
@@ -818,7 +829,7 @@ impl Node {
             let (mut fetches, mut gives) = (Vec::new(), Vec::new());
             acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &self.unread, &mut fetches, &mut gives)?);
             for (conn, s, b, head) in gives {
-                self.inbox.offer_on(conn, s, b, head);
+                self.deposits.offer_on(conn, s, b, head);
             }
             for (conn, s, ask) in fetches {
                 let mut cx = cx!(self, out);
@@ -826,7 +837,9 @@ impl Node {
             }
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
-            acted |= acts.by(Act::Inbox, osis_base::costs::scoped("inbox", || self.inbox.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status))?);
+            acted |= acts.by(Act::Deposits, osis_base::costs::scoped("deposits", || self.deposits.settle(&mut cx, sessions, &self.opens))?);
+            acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
+            acted |= acts.by(Act::Stranded, osis_base::costs::scoped("stranded", || self.stranded.settle(&mut cx, sessions, &self.opens, &self.status))?);
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens, &mut self.driver.reported)?);
@@ -909,7 +922,9 @@ impl Node {
         self.read = Read::default();
         self.unread = Unread::default();
         self.streams = Streams::new(self.store.clone());
-        self.inbox = Inbox::default();
+        self.deposits = Deposits::default();
+        self.redeem = Redemptions::default();
+        self.stranded = Reports::default();
         self.status = Status::default();
         self.leave = Leave::default();
         self.life = Life::default();
@@ -963,7 +978,7 @@ impl Node {
         let wall = [self.store.next_wake(), self.read.next_wake(), engine, clock].into_iter().flatten().min();
         let (wall_now, mono) = (self.engine.now(), self.engine.mono());
         let wall = wall.map(|t| mono.after(t.0.saturating_sub(wall_now.0)));
-        [self.driver.sessions.next_wake(), self.driver.dials.next_wake(), self.opens.next_wake(), self.streams.next_wake(), self.inbox.next_wake(), self.status.next_wake(), wall].into_iter().flatten().min()
+        [self.driver.sessions.next_wake(), self.driver.dials.next_wake(), self.opens.next_wake(), self.streams.next_wake(), self.deposits.next_wake(), self.status.next_wake(), wall].into_iter().flatten().min()
     }
 
     /// Reads the clocks into the node's step (`now` and `mono` never go back).
@@ -994,7 +1009,9 @@ impl Node {
                 read: self.read.clone(),
                 unread: self.unread.clone(),
                 streams,
-                inbox: self.inbox.clone(),
+                deposits: self.deposits.clone(),
+                redeem: self.redeem.clone(),
+                stranded: self.stranded.clone(),
                 status: self.status.clone(),
                 leave: self.leave.clone(),
                 life: self.life.clone(),

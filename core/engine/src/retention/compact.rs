@@ -990,7 +990,7 @@ mod tests {
                 p.commit(m).unwrap();
             }
             p.backend.faults().at(n, osis_store::Fault::Fail);
-            // T's compactions (the peer's node thing, holding its inbox, may be due too)
+            // T's compactions (the peer's node thing may be due too)
             let of_t = |cs: Vec<(Tid, Ak, osis_base::CommitId)>| cs.into_iter().filter(|c| c.0 == t).count();
             let r = p.engine.compactions();
             if p.backend.faults().writes() <= n {
@@ -1035,7 +1035,7 @@ mod tests {
         p.engine.core.snapshot_fault = Some((t, x.clone()));
         let rx = p.engine.subscribe();
         osis_base::costs::take();
-        // T's (the peer's node thing, holding its inbox, may be due too)
+        // T's (the peer's node thing may be due too)
         let done = p.engine.compactions().unwrap().into_iter().filter(|c| c.0 == t).map(|c| c.1).collect::<Vec<_>>();
         let failed = osis_base::costs::take().iter().find(|c| c.0 == "compact: snapshots failed").map_or(0, |c| c.2);
         assert_eq!(done, std::slice::from_ref(&y), "y compacted, the step not failed");

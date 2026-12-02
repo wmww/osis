@@ -76,7 +76,7 @@ pub struct Live<'a, 'b> {
     /// Entries to fetch again and bodies to ask for by ID, per connection (`Act::Fetch`,
     /// `Act::Want`): the driver hands them to streams.
     pub fetches: &'a mut Vec<(ConnId, SyncId, Ask)>,
-    /// Entries given a source as deposits (`Act::Deposit`): the driver hands them to inbox.
+    /// Entries given a source as deposits (`Act::Deposit`): the driver hands them to deposits.
     pub gives: &'a mut Vec<super::Give>,
 }
 
@@ -428,13 +428,13 @@ impl Ground for Live<'_, '_> {
     fn holds_body(&mut self, meta: &BodyMeta, b: &BlobId) -> Result<bool> {
         Ok(self.cx.engine.body_held_by(meta, b))
     }
-    fn promotion(&mut self, s: &SyncId, c: &BodyId, b: &BlobId) -> Result<crate::inbox::Promotion> {
+    fn promotion(&mut self, s: &SyncId, c: &BodyId, b: &BlobId) -> Result<crate::deposits::Promotion> {
         // a deposited certificate copy is never stamped in place: a writer holding its parts logs
         // its own (spec/permissions.md §4 Logging certificates)
         if c.on.is_some() {
-            return Ok(crate::inbox::Promotion::No);
+            return Ok(crate::deposits::Promotion::No);
         }
-        crate::inbox::promotion(self.cx.engine, self.cx.store, s, &c.commit, b)
+        crate::deposits::promotion(self.cx.engine, self.cx.store, s, &c.commit, b)
     }
     fn restamp(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
         let Some(e) = self.cx.store.entry(s, b)? else { return Ok(()) };

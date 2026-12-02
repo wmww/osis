@@ -17,8 +17,8 @@ Every value call is a memo or reads stamped rows (`sync/mod.rs`), so a module re
 - **The sync set**: `sync_things`, `thing_sync(t)`, `in_sync_things(t)`, `sync_held(s)` and `sync_held_added` (Sync set rows below; the walk: notes/node-closure.md).
 - **Keys**: `rotations_superseding`, `read_credentials(s)` (a memo per sync ID compared by public halves, as each key is a curve multiplication; claim keys among them), `unread_claim_keys` (what a node keeping S unread tests at a head none of its secrets derives), `head_keys`, `signers`, `step_needs` and `step_parent` (one memo per sync ID, `steps_needs`), `due_step(s)` and the command `issue_due_step(s)`.
 - **Peers**: `proving` (what this node proves: its node thing claiming each thing it holds a grant on, then link keys by tid, with copies of those grants; notes/sync-session.md Proving again), `proven(claims, copies)` (a peer's claims judged, a memo; copies taken in as a trial), `may_hold`, `writer_of`, `others_may_hold`.
-- **Stranded** (`sync/stranded.rs`, whose doc holds the rules; notes/sync-inbox.md `stranded`).
-- **The inbox**: `kept_sync_secrets(s)`, `logged_with(c)`.
+- **Stranded** (`sync/stranded.rs`, whose doc holds the rules; notes/sync-deposits.md `stranded`).
+- **Deposits**: `kept_sync_secrets(s)`, `logged_with(c)`.
 - **Status**: `carrying(t)`, `waiting_removals`/`removal_done(c)` (notes/engine-lost-access.md Self-removal drops), `passes_wanted`, `begin_pass`/`pass_place`, `note_complete_pass`, `forget_read`, `history_complete`.
 - **Duties** (`osis_sync::life`): `role_things`, `named_a_holder(t)`, `joined_link_ended(k)`/`leave_link(k)`.
 - **Dials**: `dial_peers(s)`, `publish_dial`, `publishes_dial` (Dial peers below).

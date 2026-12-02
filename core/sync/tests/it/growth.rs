@@ -788,7 +788,7 @@ type Work = [u64; 3];
 
 /// Round `k`: node 0 mints a thing with its account as admin, writes it, and gives node 1's
 /// account read on it: node 1 holds it (`held`, a strong from its account) or declines (no
-/// strong, the fire left in its inbox); node 0 writes again, removes node 1's account, and both
+/// strong); node 0 writes again, removes node 1's account, and both
 /// let the thing go (each its strong). The first by `redeem_round` with
 /// `redeem`. 1 and 10 rounds (`one_and_ten`), each ended by `settled`, with read's work per round
 /// of the ten. Each round starts and ends with a `costs::take`, which resets every counter: a

@@ -26,7 +26,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **holder actor**, **actor grant** (refused): a **holder** (for keys), its **grant** (spec/crypto.md §4 Holders).
 - **custody**, account **thing lists**: none; an account is an ordinary thing.
 - **card** for a thing's published keys (`:<A>:card.0`), **contact card**, **externally grantable** (refused): a node grants to A by reading a thing A holds a role on, or from keys shown by hand (notes/key-holding.md).
-- **inbox** for an account's inbox thing (the `inbox` field of `keys.0`; "inbox thing" refused): none; sync's deposit inbox keeps its word (notes/sync-inbox.md).
+- **inbox** (refused), for an account's inbox thing (the `inbox` field of `keys.0`) or sync's deposits: none; a non-writer adds an entry by a deposit (spec/sync-deposits.md).
 - **grant signal** (`grant@~0`), a **grant from outside** (refused but as Still in the repo names): a grantee learns of a grant by being told (a locator) or by what it already syncs.
 - **public profile** by default: a profile is an ordinary thing the account admins, public only where an app grants the public on it (notes/stubs.md).
 - **node card** and `reach.0` (refused), `node.0`: a node's entries in `dial.0` (spec/sync-transport.md §3).

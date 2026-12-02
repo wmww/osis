@@ -73,7 +73,7 @@ fn dedup_and_events_spec_commits_4() {
 fn pending_until_created_spec_commits_4() {
     let mut lp = net_apart(2, 0);
     let r = lp.peers[1].engine.tid();
-    // 1 reads t; it holds nothing of 0's; 0 keeps 1, its inbox among it, to signal its grant
+    // 1 reads t; it holds nothing of 0's; 0 keeps 1, to grant it
     for _ in 0..2 {
         lp.peers[0].know(&[r]).unwrap();
         sync(&mut lp, 1, 0);

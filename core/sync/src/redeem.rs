@@ -1,6 +1,6 @@
 //! First contact through a link (spec/permissions.md §7), on the redeemer's side.
 //!
-//! `redeem` keeps the link durably (store rows `I/r/`, shredded: they hold the seed) and follows
+//! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows
 //! it in the engine for this start (`Engine::follow_link`: L held, K's sync ID read in the sync
 //! set), so the node proves L and its boxes open; the
 //! link's peers are dial hints. Once the join can be written
@@ -10,7 +10,7 @@
 //! every start, until the join is held at a source of K's sync ID (status's view, spec/sync-
 //! status.md §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
 //! is unfollowed and L forgotten (spec/permissions.md §7), its peers kept as dial hints (rows
-//! `I/p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
+//! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
 //! link forgotten because a sibling joined), which is while the account reads the target through
 //! K. So a redeem dropped or a restart before
 //! the join reached the sharer's node still completes (`redeem-dropped-before-delivery`).
@@ -37,25 +37,24 @@
 //! the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the node
 //! closure holds the target: the strong brings it into the joiner's sync unit from then on, once
 //! the target's role entries are held here to carry it (spec/sync-set.md §2 Carriers). It is kept
-//! as a share link's is (a row `I/r/` under its target, not shredded: no secret), so a restart
+//! as a share link's is (a row `r/` under its target, not shredded: no secret), so a restart
 //! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
 //! root's `settings^.0` names (pairing) is followed until held: no time ends it.
 //!
 //! Pairing (spec/permissions.md §8) hands over the account's locator: redeemed like any, so a
 //! node paired and restarted before it entered the account still dials the pairer.
 
-use super::Here;
-use crate::types::{Result, Waiting};
+use crate::types::{Cx, Here, Result, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
 use osis_engine::Engine;
 use osis_blob::{DialHint, Link, Locator, ShareLink};
 use osis_store::Shred;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-const ROWS: &[u8] = b"I/r/";
+const ROWS: &[u8] = b"r/";
 /// A joined link's peers, kept once the link is forgotten.
-const PEERS: &[u8] = b"I/p/";
+const PEERS: &[u8] = b"p/";
 
 #[derive(Clone, Debug)]
 struct Pending {
@@ -73,7 +72,7 @@ fn link_hints(link: &ShareLink) -> Vec<DialHint> {
     link.peers.clone()
 }
 
-/// A redeem's durable row (`I/r/`, keyed by K or a locator's target), either kind of link:
+/// A redeem's durable row (`r/`, keyed by K or a locator's target), either kind of link:
 /// `[joined: 0 | 1 commit][since][joiner][link text]`.
 fn encode_row(link: &Link, since: Time, joiner: &Tid, joined: Option<CommitId>) -> Result<Vec<u8>> {
     let text = link.to_text().map_err(|_| crate::types::Error::NotBuilt("link text"))?;
@@ -159,7 +158,8 @@ enum LocatorStage {
 }
 
 #[derive(Clone)]
-pub(super) struct Redemptions {
+pub struct Redemptions {
+    started: bool,
     pending: BTreeMap<Tid, Pending>,
     /// Locators being redeemed, by target.
     locators: BTreeMap<Tid, LocatorPending>,
@@ -169,20 +169,62 @@ pub(super) struct Redemptions {
     ready: Effects<Tid, Stage>,
     held: Effects<Tid, bool>,
     /// Links forgotten while the account holds K by a grant, and offers taken: their peers stay
-    /// dial hints (rows `I/p/`) while a joiner this node acts as holds the thing by a grant
+    /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
     /// (`Engine::joiner_of`, spec/permissions.md §7 First contact).
     kept: Effects<Tid, bool>,
 }
 
 impl Default for Redemptions {
     fn default() -> Self {
-        Redemptions { pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("inbox: locator ready"), hints: Stamped::default(), ready: Effects::new("inbox: link ready"), held: Effects::new("inbox: join held"), kept: Effects::new("inbox: joined link's peers") }
+        Redemptions { started: false, pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("redeem: locator ready"), hints: Stamped::default(), ready: Effects::new("redeem: link ready"), held: Effects::new("redeem: join held"), kept: Effects::new("redeem: joined link's peers") }
     }
 }
 
 impl Redemptions {
-    /// A start: every link being redeemed is held again.
-    pub(super) fn start(&mut self, h: &mut Here<'_>) -> Result<()> {
+    /// A start: the links being redeemed are followed again from the store, before any module
+    /// reads the sync set (`leave` judges what left it by the set as it stands). Whether it
+    /// started now.
+    pub fn start(&mut self, cx: &mut Cx) -> Result<bool> {
+        self.begin(&mut Here::of(cx, None))
+    }
+
+    fn begin(&mut self, h: &mut Here<'_>) -> Result<bool> {
+        if self.started {
+            return Ok(false);
+        }
+        self.load(h)?;
+        self.started = true;
+        Ok(true)
+    }
+
+    /// Whether anything acted.
+    pub fn settle(&mut self, cx: &mut Cx, status: &crate::status::Status) -> Result<bool> {
+        let h = &mut Here::of(cx, Some(status));
+        let started = self.begin(h)?;
+        Ok(self.step(h)? | started)
+    }
+
+    /// First contact through a link (spec/permissions.md §7): a share link durable until the join
+    /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
+    /// to its target is written (`Done` once the node closure holds it, spec/sync-set.md §4).
+    pub fn redeem(&mut self, cx: &mut Cx, link: &Link, joiner: Tid) -> Waiting {
+        let h = &mut Here::of(cx, None);
+        match link {
+            Link::Share(l) => self.redeem_share(h, l, joiner),
+            Link::Locator(l) => self.redeem_locator(h, l, joiner),
+        }
+        .unwrap_or(Waiting::Never("the link could not be kept"))
+    }
+
+    /// Dial hints from links and locators being redeemed, and joined links' peers: dial
+    /// candidates (spec/sync-opens.md §1), for dialing only. Stamped reads: the driver follows
+    /// them in an `Effects` key, read again only as they move.
+    pub fn dial_hints(&self) -> BTreeSet<DialHint> {
+        self.hints.values().flatten().cloned().collect()
+    }
+
+    /// Every link being redeemed is held again.
+    fn load(&mut self, h: &mut Here<'_>) -> Result<()> {
         for (k, v) in h.store.with_tx(|t| t.scan_local(ROWS, b"", usize::MAX))? {
             let Some(k) = k.get(ROWS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
             match decode_row(&v) {
@@ -213,7 +255,7 @@ impl Redemptions {
         Ok(())
     }
 
-    pub(super) fn redeem(&mut self, h: &mut Here<'_>, link: &ShareLink, joiner: Tid) -> Result<Waiting> {
+    fn redeem_share(&mut self, h: &mut Here<'_>, link: &ShareLink, joiner: Tid) -> Result<Waiting> {
         // a redeem before this start's: the kept row, with its start
         if !self.pending.contains_key(&link.k)
             && let Some((Link::Share(l), since, joiner, joined)) = h.store.with_tx(|t| t.get_local(&row_key(&link.k)))?.as_deref().and_then(decode_row)
@@ -238,7 +280,7 @@ impl Redemptions {
     }
 
     /// Redeems a locator (module doc): `Done` once the node closure holds its target.
-    pub(super) fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
+    fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
         if h.engine.closure_holds(&t) {
             return Ok(Waiting::Done);
@@ -261,7 +303,7 @@ impl Redemptions {
         Ok(())
     }
 
-    pub(super) fn settle(&mut self, h: &mut Here<'_>) -> Result<bool> {
+    fn step(&mut self, h: &mut Here<'_>) -> Result<bool> {
         let mut acted = false;
         for t in self.locators_ready.due() {
             let Some(p) = self.locators.get(&t).cloned() else {
@@ -372,14 +414,8 @@ impl Redemptions {
     }
 
     /// Whether link K, or a locator of target `k`, is being redeemed here.
-    pub(super) fn redeeming(&self, k: &Tid) -> bool {
+    pub fn redeeming(&self, k: &Tid) -> bool {
         self.pending.contains_key(k) || self.locators.contains_key(k)
-    }
-
-    /// The peers of the links being redeemed (spec/wire.md §10: first-contact hints) and of
-    /// those forgotten joined (`kept`).
-    pub(super) fn hints(&self) -> impl Iterator<Item = &DialHint> {
-        self.hints.values().flatten()
     }
 }
 

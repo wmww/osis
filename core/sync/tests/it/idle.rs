@@ -52,7 +52,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // spec/sync-judgement.md §3 (what is owed at a source is judged from `known` alone, connected or
 // not), spec/sync-status.md §1 (sources), spec/sync-deposits.md §1 (Sending): the same reconnects
 // read no row per member in streams (the place and what the source showed are the record's),
-// read, status or inbox (what each keeps is the record's, a take moving only its connection): as
+// read, status or deposits (what each keeps is the record's, a take moving only its connection): as
 // many store rows by each at n as at 10n shared sync IDs, but for a settle round more or fewer.
 // Opens reads its peer filter's entries again at the take (dropped while no connection holds the
 // record: notes/sync-opens.md, Durability), under a row per member. The rest are per input the
@@ -60,8 +60,8 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]
 fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4() {
-    const READER: &[&str] = &["opens: members judged", "status: stranded", "inbox: register judged", "opens standing", "perm: roles walked", "read: certificate blobs", "sync set: entered", "status: members moved", "inbox: members moved", "inbox: offer judged"];
-    const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "inbox: register judged", "status: lacking", "status: members moved", "inbox: members moved", "inbox: offer judged"];
+    const READER: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "sync set: entered", "status: members moved", "deposits: members moved", "deposits: offer judged"];
+    const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const MEMBERS: u64 = (10 * N - N) as u64;
     let at = |n| {
         let mut w = shared(n);
@@ -75,7 +75,7 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4(
             let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
             assert!(b <= a, "with {who}: {k} {a} at n, {b} at 10n");
         }
-        for module in ["store rows read <- streams", "store rows read <- read", "store rows read <- status", "store rows read <- inbox"] {
+        for module in ["store rows read <- streams", "store rows read <- read", "store rows read <- status", "store rows read <- deposits", "store rows read <- redeem", "store rows read <- stranded"] {
             let (a, b) = (sum(ca, &[module]), sum(cb, &[module]));
             assert!(b <= a + 8, "with {who}: {module} {a} at n, {b} at 10n");
         }

@@ -569,9 +569,8 @@ fn a_take_up_costs_what_the_opener_opens_spec_sync_set_2() {
 // node holds outside its node closure at quiet does not depend on arrival order. Account Q (peer
 // 1, never met by peer 0) makes T and grants peer 0's account read; peer 0 holds T, takes Q's
 // commits, then releases T. Q's write on its own profile arrives before the release, or after
-// it; Q ends the grant and its fire leaves peer 0's inbox (the held signal keeps T's stub until
-// then, released after): either way, at the pass's end nothing held needs Q's chain or that
-// write, and peer 0 holds the same.
+// it; Q ends the grant (which keeps T's stub until then, released after): either way, at the
+// pass's end nothing held needs Q's chain or that write, and peer 0 holds the same.
 #[test]
 fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();

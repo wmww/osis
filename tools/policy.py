@@ -527,7 +527,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
     "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",
-    "inbox thing": r"(?i)\binbox[ _-]things?\b",
+    "inbox": r"(?i)\binbox(es)?\b",
     "genesis seed": r"(?i)\bgenesis[ _-](seed|step)s?\b",
     "Owner rule": r"(?i)\bowner[ _-]rule\b",
     # minting (notes/terms.md, Mint admin): "under" keeps its sync ID, epoch and lock senses
@@ -635,7 +635,7 @@ def dead_words():
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
 TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "kit", "cli", "chat", "accounts",
         "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
-        "held-model", "inbox", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
+        "held-model", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
 # A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")

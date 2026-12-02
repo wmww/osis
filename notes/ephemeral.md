@@ -99,7 +99,7 @@ Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephem
 - Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). A node keeping S unread learns which entries expire and when (notes/unreadable-data.md). Not provided: minimum retention enforced at a node keeping S unread (legal hold): it deletes whatever a delete key tells it to.
 - **Ephemeral expiry is durable expiry** (spec/crdt.md §4.7): at T every write of an ephemeral delta is gone, the body drops and its commit is forgotten; a node that missed the delta reads the same. Nothing is held per expired commit, element or entry (`scale::expired_list_elements_charge_near_nothing`).
 - **Expiry never waits for a Tick** (durable too): a Tick comes late (a throttled wake, a suspended process), so the osis handle runs `expire_due` before every call and every sync step. Pushed change events still wait for the Tick or the next call. Tests reading through the engine call `expire_due` first.
-- Nothing is kept "until every receiver has seen it": the receiver set is open and nodes die. What must survive every holder forgetting it is durable state: the inbox pattern or a list with expiry.
+- Nothing is kept "until every receiver has seen it": the receiver set is open and nodes die. What must survive every holder forgetting it is durable state: state the receiver owns and clears, or a list with expiry.
 
 ## Values that live while their author is there
 A value that should live only while its author is there (a cursor, an "online" mark) is an ephemeral aspect with a short default expiry whose author rewrites it before it expires; when the author's node goes away the rewrites stop and the value is gone at every holder by its last write's expiry. Nobody needs to notice the departure: no connection tie at peers, no source tracking or un-merge at holders, no lease constant.
@@ -122,4 +122,4 @@ The one rule beyond the durable ones and memory's (spec/sync-compaction.md §2 s
 ## The all-nodes predicate
 "All nodes a thing syncs to" is a state predicate computable at nodes that read the sync ID, never a protocol condition: per sync ID, the nodes with an entry in the thing's `dial.0` written along a valid path (not "every node of every holder", which needs rosters readers never see).
 - No shared data says when another node last synced; a recency predicate needs a new source (a peer's word over a connection).
-- Uses: write a new schema form once every node reads it, clean up an inbox once every own node has acked. "Buffer until all have seen it" = inbox pattern plus this predicate plus expiry as backstop: a core helper later, not sync machinery.
+- Uses: write a new schema form once every node reads it, clean up a receiver's list once every own node has acked. "Buffer until all have seen it" = state the receiver owns plus this predicate plus expiry as backstop: a core helper later, not sync machinery.

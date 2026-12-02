@@ -38,7 +38,7 @@ pub(crate) fn holds_target(kind: RefKind, ak: &Ak) -> bool {
 }
 
 /// Whether a `kind` row on `ak` brings its target's stub as a weak in a current value does
-/// (spec/sync-set.md §2 Stubs): a role-class aspect's weaks (its holders, its inbox) bring none.
+/// (spec/sync-set.md §2 Stubs): a role-class aspect's weaks (its holders) bring none.
 pub(crate) fn holds_stub(kind: RefKind, ak: &Ak) -> bool {
     kind == RefKind::Weak && !ak.signal() && !osis_schema::core_types::is_role_class(ak.as_str())
 }

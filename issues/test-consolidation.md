@@ -1,5 +1,5 @@
 # Test code that can go: duplicates, vacuous tests, copied helpers
-> Summary: Test code under core/ that could go or merge: likely duplicates (keys, rotation, osis-sync inbox promotion), greenfield thing-history tests without an `ev_` twin, and copied helper families to unify.
+> Summary: Test code under core/ that could go or merge: likely duplicates (keys, rotation, osis-sync deposit promotion), greenfield thing-history tests without an `ev_` twin, and copied helper families to unify.
 > Priority: low
 > Tags: tests
 
@@ -9,7 +9,7 @@ Every entry needs both tests read side by side before it goes. `tools/spec_map.p
 - keys `epoch.rs ordering_keys_match_folds` | delete | a differential against the hand-written folds the ordering keys replaced; the rule is in `current_and_newest` | medium
 - keys `props.rs departures_and_current_holders` | maybe delete: a keys-level copy of engine `rotation::tests_property`, its unique part the `snapshot_keyed` / `unvouched` check | low
 - engine `rotation/tests_departs.rs`: its diagnostic baseline test | delete | low
-- osis-sync inbox `genuine_deposit_promoted_beside_stamped_forgery`, `forger_variants_hold_one_slot_until_an_opener_promotes`, `one_stamped_copy_per_delta` | maybe one `adds_delta` table test (the second copy of part 0 asserted twice) | medium
+- osis-sync deposits `genuine_deposit_promoted_beside_stamped_forgery`, `forger_variants_hold_one_slot_until_an_opener_promotes`, `one_stamped_copy_per_delta` | maybe one `adds_delta` table test (the second copy of part 0 asserted twice) | medium
 
 ## Kept until they have twins
 - held-model `spec_thing_history.rs`: `purged_content_never_shows` (+ `_random`), `a_carried_join_makes_older_settings_add_nothing`, `kept_while_live_while_a_replacement_would_be_kept`, `concurrent_admins_lose_no_floor` run on the greenfield functions with no `ev_` twin: they hold the `Rule` negative controls notes/engine-retention-history.md cites, the carried join, and concurrent admins not holding each other's settings. An `ev_` twin of each would let `Eager`, `history` and `Rule` go from `thing_history.rs`.

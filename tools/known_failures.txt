@@ -9,4 +9,4 @@ osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_p
 osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=347698118767 issues/purge-by-id-forgetting.md purges through a name: 0 over \d+ seeds
 osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
 held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/held-model-late-commit-read-lost.md seed \d+: late Commit
-osis-sync/inbox::stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_ids_6 - issues/store-stamp-revert-uncharged.md within node 2.s budget
+osis-sync/deposits::stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_ids_6 - issues/store-stamp-revert-uncharged.md within node 2.s budget

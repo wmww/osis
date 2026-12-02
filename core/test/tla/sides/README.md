@@ -45,4 +45,4 @@ Reading the branching rows: what is lost is a body first logged after the split 
 What the counterexamples are, and what follows from them: notes/disputes.md, Storage under a fork.
 
 ## Not covered
-Several stores, several disputes (the `need` rule over more than two sides), honest concurrent rotations under branching, a removed admin branching from an old step, keep-at-least and `nobody`, live writes surviving a kill, covers resting on deaths that rest on a disputed write, inbox and deposits, the party erasing itself on a switch, stale views, clock skew.
+Several stores, several disputes (the `need` rule over more than two sides), honest concurrent rotations under branching, a removed admin branching from an old step, keep-at-least and `nobody`, live writes surviving a kill, covers resting on deaths that rest on a disputed write, deposits, the party erasing itself on a switch, stale views, clock skew.

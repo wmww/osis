@@ -9,4 +9,4 @@ In the reproducer node 2 ends holding only the epoch of its removal step (store 
 
 Directions, none checked: a reader registers its recorded steps at a peer it knows holds a grant past that peer's head (it reads the roster; the peer shows its head through its record); the grant to a stranded holder carries the claim bound to each epoch from the holder's head on. Whichever it is, the stopped node's rule in §6 Stops says how the secret arrives.
 
-Once fixed, this world is also the test the store key in sync/src/inbox/register.rs `judge` lacks (issues/strip-rule-gaps.md): a store past its keys showing a later secret is registered on at once.
+Once fixed, this world is also the test the store key in the register's `judge` lacks (issues/strip-rule-gaps.md): a store past its keys showing a later secret is registered on at once.

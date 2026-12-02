@@ -46,7 +46,7 @@ pub(crate) struct Memory {
     pub stamps: Stamps,
     /// Every entry added, removed, or whose wrap, stamp or deposited flag changed, durable or in
     /// memory: a `Feed<(SyncId, BlobId)>` over it is a reader's cursor of entries to judge
-    /// (inbox, the store's parked entries).
+    /// (deposits, the store's parked entries).
     pub fed: Stamps,
     /// Every sync ID shredded (`Store::shred`): a `Feed<SyncId>` over it tells the modules that
     /// keep S in memory per record (opens, streams) to drop it.

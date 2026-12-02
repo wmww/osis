@@ -60,7 +60,7 @@ fn take(w: &World, s: &SyncId, item: DeleteItem) -> Code {
 
 /// Node `from` sends node 1 a Delete of `items` under `s` as a peer's frame on a connection up
 /// between them, and the world delivers it: node 1's session and its Delete handler
-/// (`inbox::serve`: the connection's credential for S, then the store) judge it as any peer's.
+/// (`deposits::serve`: the connection's credential for S, then the store) judge it as any peer's.
 /// The reply answers an id `from`'s session never used, which it drops; tests read the store.
 fn over_wire(w: &mut World, from: usize, s: &SyncId, items: Vec<DeleteItem>) {
     let conn = w.links_of(from).into_iter().find(|(_, j)| *j == 1).map(|(c, _)| c).expect("a connection up to node 1");

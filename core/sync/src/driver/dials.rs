@@ -3,8 +3,8 @@
 //!
 //! A **candidate** is a dialable key with the reasons it is one (`Why`), each with the address
 //! it is known by: the dial peers of a sync ID it syncs (`Engine::dial_peers`: the nodes the
-//! `dial.0` lists of S's things name), the inbox's hints (sharer nodes of links and locators
-//! being redeemed: `Inbox::dial_hints`), configured addresses, discovered nodes. Reasons are priorities, never a filter on what opens: they order the dials,
+//! `dial.0` lists of S's things name), redeem's hints (sharer nodes of links and locators
+//! being redeemed: `Redemptions::dial_hints`), configured addresses, discovered nodes. Reasons are priorities, never a filter on what opens: they order the dials,
 //! nothing else.
 //!
 //! A candidate known at several addresses dials the one of its best reason, and after a failed
@@ -55,7 +55,7 @@ pub const DISCOVERED_KEEP: usize = 1024;
 pub enum Why {
     /// A dial peer of a sync ID this node syncs (`Engine::dial_peers`).
     Sync(SyncId),
-    /// A dial hint of the inbox (`Inbox::dial_hints`): a granting or link-sharing node.
+    /// A dial hint of redeem (`Redemptions::dial_hints`): a granting or link-sharing node.
     Hint,
     /// A configured address (`SyncConfig::dial`).
     Configured,
@@ -172,7 +172,7 @@ pub trait Peers {
 pub struct PeersFx {
     set: crate::set::SyncsFollow,
     peers: Effects<SyncId, Arc<Vec<Address>>>,
-    /// The inbox's dial hints (`Inbox::dial_hints`), read again only as they move.
+    /// Redeem's dial hints (`Redemptions::dial_hints`), read again only as they move.
     hints: Effects<(), Arc<Vec<Address>>>,
 }
 
@@ -185,7 +185,7 @@ impl Default for PeersFx {
 }
 
 impl PeersFx {
-    /// The inbox's dial hints when they moved since the last call (`hints` computes them).
+    /// Redeem's dial hints when they moved since the last call (`hints` computes them).
     pub fn hints_moved(&mut self, hints: impl FnOnce() -> Vec<Address>) -> Option<Arc<Vec<Address>>> {
         if self.hints.due().is_empty() {
             return None;
@@ -364,7 +364,7 @@ impl Dials {
         self.readdress(Why::Configured, &old, addrs, now);
     }
 
-    /// The inbox's dial hints are now `addrs`.
+    /// Redeem's dial hints are now `addrs`.
     pub fn hint(&mut self, addrs: &[Address], now: Mono) {
         if self.hinted == addrs {
             return;

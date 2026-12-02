@@ -7,7 +7,7 @@ No arbitrary per-subsystem memory caps: a cap picked per place is no more correc
 
 ## The system wanted
 - Node configuration data (a node-local setting, like `caps^.0`) sets the budgets: how much memory and storage the node may use.
-- One node-wide view: what the system has, what each subsystem holds now (sessions, transport, opens, streams, inbox, engine waits, memos, the store's memory part).
+- One node-wide view: what the system has, what each subsystem holds now (sessions, transport, opens, streams, deposits, engine waits, memos, the store's memory part).
 - A subsystem about to hold more asks the budget; past it, the node sheds by one fair rule (which connection, source or entry goes, how it is told), the same everywhere.
 - Must pass notes/arbitrary-values.md: the defaults derive from the configured total, not picked per place.
 
@@ -19,12 +19,12 @@ Each is bounded per connection, per input or per thing at most; the total grows 
 - **Peer filters** (osis-sync `opens`): per connection the generation arriving (`peer_gen`) and the held entries of its record, up to 2^22 entries and as many additions (about 10 MB coded, more decoded). Records are bounded by `RECORD_BUDGET`; connections without a record are not. Grows with connections.
 - **Messages held while bodies arrive** (osis-sync `streams::pull`, `Pulling::pending`): up to `REPORT_WINDOW` messages per connection, each up to `MAX_MESSAGE`. Grows with connections.
 - **Streams' per-source state** (`streams::known::Known`, `Pulling` sets: `queue`, `failed`, `settled`, `join_listing`, `listing`): presence, heads and refusals per (connection source, S), what a listing under way has listed so far. Grows with connections times shared set, and with what a peer lists.
-- **Inbox and opens per-connection maps** (`inbox::offers` conns and loose, `stranded` out): grow with connections times sync IDs.
+- **Deposits and opens per-connection maps** (`deposits::offers` conns and loose, `stranded` out): grow with connections times sync IDs.
 - **Loose records** (`waits::Loose`): every loose record in RAM, bounded only by the carriers' peer budgets, per connection for record-less peers: issues/sync-unbuilt.md.
 - **Peer budget for record-less peers** (spec/sync-ids.md §5 Peer budget): charged per connection, so the total grows with connections.
 - **Blob waits** (osis-engine `apply/walks.rs`): a waiting commit's walk keeps only its frontier (per lacked blob, notes/decode-bounds.md), but waiting commits are not bounded in total.
 - **Memos and caches** (osis-base `memo::Memo`, perm memos): at most twice what is current plus what was asked since (`SWEEP`), so they grow with the state held; no node-wide budget. The store pager's unit cache is bounded (`unit_cache_bytes`).
-- **Inbox deposits**: one deposit budget per sync ID (spec/sync-deposits.md §1), no node-wide total; ephemeral deposits are held in memory and grow with sync IDs held.
+- **Deposits**: one deposit budget per sync ID (spec/sync-deposits.md §1), no node-wide total; ephemeral deposits are held in memory and grow with sync IDs held.
 - **The store's memory part** and per-entry module memory beyond it (streams' `Known`, follow's parked set, untombed removal events): issues/sync-memory-uncounted.md.
 - **Decode and write paths** that load a whole state: issues/durable-decode-bound.md; ephemeral decode ratio: issues/eph-node-cost-bounds.md.
 

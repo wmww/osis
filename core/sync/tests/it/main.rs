@@ -10,7 +10,7 @@ mod memory;
 mod first;
 mod harness;
 mod holding;
-mod inbox;
+mod deposits;
 mod keep;
 mod leave;
 mod links;

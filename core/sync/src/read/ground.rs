@@ -162,10 +162,10 @@ pub trait Ground {
         Ok(true)
     }
     /// Whether a peer's deposited entry `b` of `c` under S is promoted (spec/sync-deposits.md §2,
-    /// `inbox::promotion`): stamped in place as this node's log of the body.
-    fn promotion(&mut self, s: &SyncId, c: &BodyId, b: &BlobId) -> Result<crate::inbox::Promotion> {
+    /// `deposits::promotion`): stamped in place as this node's log of the body.
+    fn promotion(&mut self, s: &SyncId, c: &BodyId, b: &BlobId) -> Result<crate::deposits::Promotion> {
         let _ = (s, c, b);
-        Ok(crate::inbox::Promotion::Yes)
+        Ok(crate::deposits::Promotion::Yes)
     }
     /// Entry `b` of S stamped in place under S's head write key: the same blob and wrap, a new
     /// stamp, this node's own from then on (off any peer budget).

@@ -23,8 +23,8 @@
 //! One derived value (`out`): the sync IDs out of the sync set that this node syncs or holds rows
 //! of, one `Effects` key each. The first settle wants every one stored (a start, or a restart of
 //! the modules: the store is the truth), later ones each S the sync set loses. S has left only
-//! with an entry (as synced, else as its keys hold it); rows of another thing's inbox it deposits
-//! to never leave. Nothing here is durable.
+//! with an entry (as synced, else as its keys hold it); rows of a sync ID it only deposits to (no
+//! key of it held) never leave. Nothing here is durable.
 
 use crate::set::Held;
 use crate::types::Result;

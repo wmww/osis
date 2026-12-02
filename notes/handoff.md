@@ -3,7 +3,7 @@
 
 ## In flight
 - **Entry rows** (slim-design F): landed (0274d4e958), review `cleat-entry-rows-review` running. Optimization is off the path now (notes/priorities.md); nothing follows it.
-- **Inbox rename** (`cleat-inbox-names`, issues/inbox-names.md): rename only, no review.
+- **Deposits rename** (osis-sync `deposits`, `redeem`, `stranded`; notes/sync-deposits.md): landed, no review.
 - **Sync ID tail** (issues/sync-id-is-tid.md): the "sync ID" → tid rename and the sync-only cut's sync ID field, after the above land (they share files).
 
 ## Waiting on Tess

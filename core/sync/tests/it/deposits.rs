@@ -1,4 +1,4 @@
-//! Inbox and deposits (osis_sync::inbox): each rule's decision over plain values (`adds_delta`,
+//! Deposits (osis_sync::deposits): each rule's decision over plain values (`adds_delta`,
 //! `to_clear`), and Deposit items out (`Offers`) over a real store and a `Net` that records what
 //! is sent. One test per rule of spec/sync-deposits.md it implements.
 
@@ -6,11 +6,11 @@ use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, SyncId, Tid, Time};
 use osis_crypto::{RoleKey, Secret32, SeededRng, SigningSecret, role_key};
 use osis_engine::sync::{Holding, SyncSet};
-use osis_blob::{Class, Prefix, StepId};
+use osis_blob::{Class, Prefix};
 use osis_proto::{Code, Msg, OfferItem, SharedItem};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Result;
-use osis_sync::inbox::{Judge, Net, Offers, Judged, Promotion, Target, adds_delta};
+use osis_sync::deposits::{Judge, Net, Offers, Judged, Promotion, Target, adds_delta};
 use osis_sync::opens::Member;
 use osis_sync::session::RequestId;
 use osis_sync::store::Source;
@@ -44,11 +44,10 @@ fn blob(tag: u64, n: usize, expiry: Option<u64>) -> (BlobId, Vec<u8>) {
     (osis_blob::blob_id(&bytes), bytes)
 }
 
-/// Peers as inbox sees them, and what it sent.
+/// Peers as deposits sees them, and what it sent.
 #[derive(Default)]
 struct FakeNet {
     members: Stamped<(ConnId, SyncId), Member>,
-    present: StampedSet<(ConnId, SyncId, BlobId)>,
     generation: BTreeMap<ConnId, u64>,
     /// The kept record each connection holds (else the connection is its own source).
     rec: BTreeMap<ConnId, osis_sync::types::RecordId>,
@@ -59,38 +58,24 @@ struct FakeNet {
     answers: Vec<(ConnId, RequestId, Msg)>,
 }
 
-impl Net for FakeNet {
-    fn named(&self, _: ConnId) -> osis_store::Named {
-        osis_store::Named::default()
-    }
-    fn member(&self, conn: ConnId, s: &SyncId) -> Option<Member> {
-        self.members.get(&(conn, *s)).cloned()
-    }
-    fn member_at(&self, src: Source, s: &SyncId) -> Option<Member> {
-        let Source::Conn(c) = src else { return None };
-        self.member(c, s)
-    }
+impl FakeNet {
     fn conn_of(&self, src: Source) -> Option<ConnId> {
         match src {
             Source::Conn(c) => Some(c),
             Source::Record(r) => self.rec.iter().find(|(_, x)| **x == r).map(|(c, _)| *c),
         }
     }
+}
+
+impl Net for FakeNet {
+    fn member(&self, conn: ConnId, s: &SyncId) -> Option<Member> {
+        self.members.get(&(conn, *s)).cloned()
+    }
     fn agreed_on(&self, src: Source) -> Option<ConnId> {
         self.conn_of(src).filter(|c| self.agreed.contains(c))
     }
     fn members(&self, _: ConnId) -> Vec<(SyncId, SourceClass)> {
         Vec::new()
-    }
-    fn head(&self, _src: Source, _s: &SyncId) -> Option<StepId> {
-        None
-    }
-    fn present(&self, src: Source, s: &SyncId, b: &BlobId) -> bool {
-        let Source::Conn(c) = src else { return false };
-        self.present.contains(&(c, *s, *b))
-    }
-    fn shown(&self, _s: &SyncId, _b: &BlobId) -> bool {
-        false
     }
     fn filter_generation(&self, conn: ConnId) -> u64 {
         self.generation.get(&conn).copied().unwrap_or(0)
@@ -280,7 +265,7 @@ fn refused_for_now_backs_off_spec_sync_deposits_1() {
     assert!(second != first);
     t.reply(c, id2, T::shared(Code::RATE_LIMITED));
     assert_eq!(t.deposits_sent().len(), 2, "both backed off");
-    t.advance(osis_sync::inbox::backoff_ms(0));
+    t.advance(osis_sync::deposits::backoff_ms(0));
     let again = t.deposits_sent();
     assert_eq!(again.len(), 3, "the first again after its back-off");
     assert_eq!((again[2].2, again[2].3), (s, first));
@@ -372,11 +357,11 @@ fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_1() {
     let sent = t.deposits_sent();
     assert_eq!(sent.iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)], "on its connection alone");
     t.reply(conn(2), sent[0].1, T::shared(Code::DEPOSIT_BUDGET_FULL));
-    t.advance(osis_sync::inbox::BACKOFF_MIN_MS);
+    t.advance(osis_sync::deposits::BACKOFF_MIN_MS);
     let sent = t.deposits_sent();
     assert_eq!(sent.len(), 2, "again past the back-off");
     t.reply(conn(2), sent[1].1, T::shared(Code::OK));
-    t.advance(osis_sync::inbox::BACKOFF_MAX_MS);
+    t.advance(osis_sync::deposits::BACKOFF_MAX_MS);
     assert_eq!(t.deposits_sent().len(), 2, "taken: done there");
     // offered again on a connection that then ends: gone with it
     let b2 = t.deposit(s, 2, Target::On([(conn(1), step)].into()));
@@ -484,13 +469,13 @@ fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     assert!(w.engine(0).holds_commit(&c), "node 0 took it from the deposit");
     assert!(entry(&w, 0).is_some_and(|e| e.stamp.is_some() && !e.deposited), "node 0 promoted it: {:?}", entry(&w, 0));
     assert!(entry(&w, 1).is_some_and(|e| e.stamp.is_some() && !e.deposited), "node 1 holds it stamped: {:?}", entry(&w, 1));
-    // the commit's evidence under S decides (`inbox::promotion`): with node 0's entries of an
+    // the commit's evidence under S decides (`deposits::promotion`): with node 0's entries of an
     // evidence commit S carries gone, the entry waits; logged again, it is promoted
     let b = blobs.iter().copied().find(|b| w.store(0).entry(&s, b).unwrap().is_some()).expect("node 0's entry");
     let mut st = w.store(0).clone();
     let promotion = |w: &mut crate::harness::World| {
         let st = w.store(0).clone();
-        osis_sync::inbox::promotion(w.engine(0), &st, &s, &c, &b).unwrap()
+        osis_sync::deposits::promotion(w.engine(0), &st, &s, &c, &b).unwrap()
     };
     assert_eq!(promotion(&mut w), Promotion::Yes);
     let osis_engine::sync::Promote::Yes { evidence: ev } = w.engine(0).promotable(&s, &c).unwrap() else { panic!("promotable") };
@@ -521,7 +506,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::{Role, Value};
     use osis_engine::Mutation;
-    let (mut w, (t, s)) = crate::harness::fixture_with("inbox away and back", || {
+    let (mut w, (t, s)) = crate::harness::fixture_with("deposits away and back", || {
         let (mut w, t, s) = three(Gives::Writes, 1);
         w.cap = crate::harness::WIDE_CAP;
         w.partition(0, 1);
@@ -559,7 +544,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     w.rejoin(1, 2);
     w.advance(30_000);
     assert!(w.links_of(2).iter().any(|(_, j)| *j == 1), "they met again");
-    osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "inbox: deposit item sent").map(|(.., n)| n).sum()
+    osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "deposits: deposit item sent").map(|(.., n)| n).sum()
 }
 
 // spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
@@ -586,12 +571,12 @@ fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_2() {
     };
     let entry = |i: usize, expires: Option<u64>| Entry { blob: blob_of(i), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: expires.map(Time) };
     let under: Vec<(Entry, u64)> = (0..DEPOSITS_WAITING).map(|i| (entry(i, None), 1)).collect();
-    assert!(osis_sync::inbox::to_clear(under).is_empty(), "under the bounds nothing goes");
+    assert!(osis_sync::deposits::to_clear(under).is_empty(), "under the bounds nothing goes");
     for flood in [DEPOSITS_WAITING + 1, 10 * DEPOSITS_WAITING] {
         // every third has no expiry; one blob alone past the byte bound, the first to expire
         let mut idle: Vec<(Entry, u64)> = (0..flood).map(|i| (entry(i, (i % 3 != 0).then_some(T0 + i as u64)), 1_000)).collect();
         idle.push((entry(flood, Some(T0)), DEPOSITS_WAITING_BYTES as u64 + 1));
-        let gone: BTreeSet<BlobId> = osis_sync::inbox::to_clear(idle.clone()).into_iter().collect();
+        let gone: BTreeSet<BlobId> = osis_sync::deposits::to_clear(idle.clone()).into_iter().collect();
         let kept: Vec<&(Entry, u64)> = idle.iter().filter(|(e, _)| !gone.contains(&e.blob)).collect();
         assert!(kept.len() <= DEPOSITS_WAITING, "{flood}: {} kept", kept.len());
         assert!(kept.iter().map(|(_, n)| *n).sum::<u64>() <= DEPOSITS_WAITING_BYTES as u64, "{flood}: bytes kept");
@@ -706,7 +691,7 @@ fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_ids_6() {
 fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::SyncId)) {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
-    crate::harness::fixture_with("inbox losing sibling", || {
+    crate::harness::fixture_with("deposits losing sibling", || {
         let mut w = world_of(0, 2, 3);
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;

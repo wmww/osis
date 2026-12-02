@@ -492,7 +492,7 @@ impl Waits {
     }
 
     /// Remembered commits stay under `MAX_REMEMBERED`, the headers of commits given directly (a peer,
-    /// an inbox chain) having no entry to go with: past it the smallest ID is forgotten (it waits on no
+    /// a Stranded message's holder keys) having no entry to go with: past it the smallest ID is forgotten (it waits on no
     /// wake; a restart forgets them all alike).
     fn make_room(&mut self, id: &CommitId) {
         while !self.records_of.contains_key(id) && !self.entries_of.contains_key(id) && !self.keyed_of.contains_key(id) && self.records_of.len().max(self.entries_of.len()).max(self.keyed_of.len()) >= MAX_REMEMBERED {

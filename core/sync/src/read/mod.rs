@@ -41,7 +41,7 @@ pub enum Ask {
 }
 
 /// An entry of S read gives the source on a connection as a Deposit item of itself, signed for
-/// the source's head (spec/sync-judgement.md §3 Giving a body), by inbox's offers.
+/// the source's head (spec/sync-judgement.md §3 Giving a body), by deposits' offers.
 pub type Give = (ConnId, SyncId, BlobId, osis_blob::StepId);
 
 use crate::opens::Opens;
@@ -207,7 +207,7 @@ impl Read {
 
     /// The product's step: over the engine, store, opens' members and streams' `known`. Entries
     /// to fetch again (a body counting missing again) go to `fetches`, for streams; entries given
-    /// a source as deposits to `gives`, for inbox.
+    /// a source as deposits to `gives`, for deposits.
     #[allow(clippy::too_many_arguments)]
     pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, streams: &Streams, status: &crate::status::Status, unread: &crate::unread::Unread, fetches: &mut Vec<(ConnId, SyncId, Ask)>, gives: &mut Vec<Give>) -> Result<bool> {
         let mut commits = self.commits.take();
@@ -703,7 +703,7 @@ impl Read {
                 let id = g.delete_freed(conn, s, head, blob, thing)?;
                 sent(id, &mut self.owed)
             }
-            // offered on this connection (inbox's offers), again on the next while owed
+            // offered on this connection (deposits' offers), again on the next while owed
             (Act::Deposit { head, blob, .. }, Some(c)) => match g.deposit(conn, s, c, head, blob)? {
                 true => owed::State::Sent(conn),
                 false => owed::State::Done,
@@ -753,7 +753,7 @@ impl Read {
         self.waits.iter().map(|(s, w)| (*s, *w)).collect()
     }
 
-    /// The verdict of commit `c`'s sync unit body under `s`: for status and inbox (stamped read).
+    /// The verdict of commit `c`'s sync unit body under `s`: for status and deposits (stamped read).
     pub fn verdict(&self, s: &SyncId, c: &CommitId) -> Option<Verdict> {
         self.body_verdict(s, &BodyId::unit(*c))
     }

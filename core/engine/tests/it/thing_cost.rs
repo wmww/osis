@@ -61,7 +61,7 @@ fn a_dependent(e: &mut Engine, admin: Tid) -> Tid {
 }
 
 /// An independent thing minted with admin `admin` (`Engine::mint_independent`, as the account
-/// library mints A's inbox and profile): its own-secrets rotation carrying its record, then the
+/// library mints A's profile): its own-secrets rotation carrying its record, then the
 /// value and the strong in `admin`'s `holds.0`.
 fn an_independent(e: &mut Engine, admin: Tid) -> Tid {
     e.mint_independent(&[MintAdmin::Thing(admin)], |ts| {

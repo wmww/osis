@@ -25,7 +25,7 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 - **At the node holding a stub** every ask whether S is opened by a read secret answers as for a read (`Holding::opens`: credentials, taking and opening, parking, own entries, steps, record blobs, promotion, passes, stranding, status), since its sources show it role entries alone; it takes no relay-only blob. History completeness (`caught_up`) counts read sync IDs alone. Raised (kept unread to read or stub, stub to read or kept unread), S is pulled anew from every source (`store::raised`).
 
 ## Crates
-- **osis-sync** (core/sync): the node's connections, its store per sync ID and the judgement over them, as one sans-IO step. Modules, one per area, each owning its state and changing no other's: `session`, `opens`, `store`, `read`, `unread`, `leave`, `streams`, `inbox`, `status`, `life` (lifecycle duties, notes/sync-driver.md Duties), `driver`; `set` (the engine's sync set followed per key, which `leave` alone follows, and `SyncsFollow`, each module's cursor over the sync IDs this node syncs: the sync set plus leaving ones while they wait, notes/sync-leave.md); `types` (every type two modules share; a type one module owns and others only read lives in that module). A part not built answers `Error::NotBuilt` or does nothing; no path a test reaches panics. The tokio transport glue is behind the default `driver` feature, the crate's one feature set.
+- **osis-sync** (core/sync): the node's connections, its store per sync ID and the judgement over them, as one sans-IO step. Modules, one per area, each owning its state and changing no other's: `session`, `opens`, `store`, `read`, `unread`, `leave`, `streams`, `deposits`, `redeem` (links being redeemed), `stranded` (Stranded reports), `status`, `life` (lifecycle duties, notes/sync-driver.md Duties), `driver`; `set` (the engine's sync set followed per key, which `leave` alone follows, and `SyncsFollow`, each module's cursor over the sync IDs this node syncs: the sync set plus leaving ones while they wait, notes/sync-leave.md); `types` (every type two modules share; a type one module owns and others only read lives in that module). A part not built answers `Error::NotBuilt` or does nothing; no path a test reaches panics. The tokio transport glue is behind the default `driver` feature, the crate's one feature set.
 - **osis-engine**'s `sync` module (core/engine/src/sync): the facade.
 - **osis-proto** (core/proto): codecs below sync (frames, Hello, proofs, messages and their limits, filters, relay gate, the client port's messages); no session or store (notes/sync-protocol.md).
 - **osis-blob** (core/blob): blob prefix and wraps, steps, stamps and deposit signatures, holder keys, links.
@@ -34,7 +34,7 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 - **osis** holds a `Node` per handle and steps it from its driver task (notes/api-implementation.md).
 
 ## The one step
-`Node::handle(input) -> Vec<Out>` is all of sync: route the input to its module, run the compaction trigger, settle every module (leave, store, unread, opens, read, inbox, streams, status, life) until none acted, flush opens' records, decide dials and keep-or-close, then emit sends, dials, closes and one wake. `apply(out, links)` alone carries outputs out. Inputs: a connection up or down, bytes, bytes the transport took, a wake, a discovery, and `Wrote` after the osis handle writes. Details and failure handling: notes/sync-driver.md.
+`Node::handle(input) -> Vec<Out>` is all of sync: route the input to its module, run the compaction trigger, settle every module (leave, store, unread, opens, read, deposits, redeem, stranded, streams, status, life) until none acted, flush opens' records, decide dials and keep-or-close, then emit sends, dials, closes and one wake. `apply(out, links)` alone carries outputs out. Inputs: a connection up or down, bytes, bytes the transport took, a wake, a discovery, and `Wrote` after the osis handle writes. Details and failure handling: notes/sync-driver.md.
 
 ## How a write reaches a peer
 1. The app writes through the osis handle; the engine commits it and calls nothing; the handle calls `handle(Wrote)`.
@@ -50,7 +50,7 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 | spec/sync-ids.md (sync IDs, steps, entries, the store) | engine `sync_ids`; `store` (entries, paths, caps, Delete) |
 | spec/sync-opens.md (dials, proofs, records, the shared set) | `driver/dials.rs`, `session` (proofs), `opens` |
 | spec/sync-judgement.md, spec/sync-compaction.md | `read` (reader), `unread` (kept unread); engine `sync/facts.rs`, `bodies.rs`, retention |
-| spec/sync-deposits.md | `inbox` |
+| spec/sync-deposits.md | `deposits` |
 | spec/sync-streams.md | `streams`, `session` (window, pushes) |
 | spec/sync-status.md | `status`; engine `sync/held.rs` (passes, held elsewhere) |
 | spec/sync-hostile.md | bounds in each module: `session` (per connection), `store` (caps, peer budget, deposits), `opens` (records, filters) |
@@ -58,10 +58,10 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 | spec/wire.md §11 | osis-proto `msg`, `session` |
 
 ## The sync notes
-- notes/sync-session.md, sync-opens.md, sync-store.md, sync-read.md, sync-unread.md, sync-leave.md, sync-streams.md, sync-inbox.md, sync-status.md, sync-driver.md: one per module (what it owns, its implementation choices, bounds, reasons, what is not built).
+- notes/sync-session.md, sync-opens.md, sync-store.md, sync-read.md, sync-unread.md, sync-leave.md, sync-streams.md, sync-deposits.md (deposits, redeem, stranded), sync-status.md, sync-driver.md: one per module (what it owns, its implementation choices, bounds, reasons, what is not built).
 - notes/sync-facade.md: the engine's facade, the memo and `Effects` mechanism, the engine tables kept for sync.
 - notes/sync-test-harness.md: the one harness (worlds of `Node`s, scripted peers, histories, faults).
-- Design reasons: notes/sync-reasons.md (core: blobs, sync IDs, stamps, delete keys, nodes), notes/sync-access.md (steps, claims, re-seal), notes/sync-convergence.md (judgement and deletion), notes/sync-inbox.md (deposits, fires), notes/unreadable-data.md (what a node keeping S unread learns), notes/sync-protocol.md (wire, osis-proto, osis-blob), notes/networking.md (transports, reachability, first contact), notes/growth.md (permanent growth).
+- Design reasons: notes/sync-reasons.md (core: blobs, sync IDs, stamps, delete keys, nodes), notes/sync-access.md (steps, claims, re-seal), notes/sync-convergence.md (judgement and deletion), notes/sync-deposits.md (deposits, Stranded), notes/unreadable-data.md (what a node keeping S unread learns), notes/sync-protocol.md (wire, osis-proto, osis-blob), notes/networking.md (transports, reachability, first contact), notes/growth.md (permanent growth).
 - Open: issues/sync-unbuilt.md (every stub, per module), issues/sync-tests-owed.md (missing tests), issues/sync-tess-calls.md (reversible choices waiting on Tess), and the `sync`-tagged issues.
 
 ## The osis API over sync

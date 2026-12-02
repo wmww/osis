@@ -4,7 +4,7 @@
 
 use super::ground::{BlobInfo, Facts, Ground, PieceAt, Seen, SrcView};
 use super::{Verdict, Why};
-use crate::inbox::Promotion;
+use crate::deposits::Promotion;
 use crate::store::{Source, Stand};
 use crate::types::Result;
 use osis_base::format::MAX_DRIFT_MS;

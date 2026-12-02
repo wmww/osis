@@ -16,7 +16,7 @@ use osis_blob::{Class, Step, StepId, StepKeys};
 use osis_sync::read::{BlobInfo, Facts, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
 use osis_engine::sync::PieceLink;
 use osis_base::Tid;
-use osis_sync::inbox::Promotion;
+use osis_sync::deposits::Promotion;
 use osis_sync::store::{Source, Stand};
 use osis_sync::types::{ConnId, Entry};
 use osis_sync::Result;
@@ -1508,7 +1508,7 @@ fn a_peers_entry_stands_as_the_log_spec_sync_judgement_3() {
         let mut w = W::new();
         w.g.creds.insert(S, creds(0, writer, true));
         w.g.own.insert((S, cid(1)), vec![peer(66, stamped), peer(67, stamped)]);
-        // a deposit duplicating another adds no delta (`inbox::adds_delta`)
+        // a deposit duplicating another adds no delta (`deposits::adds_delta`)
         w.g.promotions.insert(BlobId([67; 32]), Promotion::No);
         let mut f = uncovered();
         f.own = false;

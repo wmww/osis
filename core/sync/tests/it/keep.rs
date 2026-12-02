@@ -1,6 +1,6 @@
 //! Keeping S unread end to end, in a world of product nodes: a grant of sync on a thing with own
 //! keys kept unread, a write logged there, pulled and held, then the removal's step registered and the copy
-//! dropped, through the engine facade and the modules wherever they are built; the inbox
+//! dropped, through the engine facade and the modules wherever they are built; the deposits
 //! module's deliveries in a node (re-sent only at expiry, not at a restart); and the record blobs
 //! readers keep in their own stores.
 

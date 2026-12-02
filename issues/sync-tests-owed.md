@@ -16,7 +16,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - must-carry-liveness: deleter and holder judge a part's liveness differently (a later write only one holds): no delete and log-again loop past the bounded once.
 - chunk-of-forgotten-commit: a source showing a piece again after it was deleted through the freed set (a lost answer) gets it judged and deleted.
 - reader-copy-linked-blobs: a body whose only copies are at readers comes back with its linked chunk, tree-node and page blobs.
-- promote-covered-only-deposit: a deposit whose parts a held snapshot carries is not promoted (inbox's act is tested on fake facts; the engine's `promotable` answer is not).
+- promote-covered-only-deposit: a deposit whose parts a held snapshot carries is not promoted (deposits' act is tested on fake facts; the engine's `promotable` answer is not).
 - host-takes-inline-before-owed: a node keeping S unread logs a removal before content announced after it, even when the content's bytes come inline first (spec/permissions.md §3).
 - refused-memory-entry-holds-sync-id-unsettled: an ephemeral entry refused for the memory cap holds no deletion or repair judgement of S unsettled.
 - relink-queue-lost-at-restart, pass-sources-restart: a restart forgets no chunk repair and drops no source a removal's wait counts.
@@ -43,7 +43,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 ## Paths no test runs
 - Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4`); the harness has no lie sending a junk copy.
 - `rewrap` refusing a per-sync-ID copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
-- By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`inbox/links.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
+- By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`redeem.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
 
 ## API behaviours the rebuild's deletion left untested
 Names from `git show 28641727e`; each goes through the facade.

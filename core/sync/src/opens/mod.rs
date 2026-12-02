@@ -489,7 +489,7 @@ pub struct Opens {
     /// records are evicted or `acks` loads (`wait_for`: leave, status and life follow it).
     peers: osis_base::memo::Stamps,
     /// Stamped per (connection, S) as the connection's member S opens, changes (ended) or goes, the connection taking or letting go its record included (`member`:
-    /// inbox and read judge by it).
+    /// deposits and read judge by it).
     member_stamps: osis_base::memo::Stamps,
     /// Stamped per (source, S) as the record's member S opens, changes or goes (`member_at`:
     /// what is judged of a record's member whatever connection holds it); never by a take or a

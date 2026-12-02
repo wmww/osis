@@ -15,7 +15,7 @@
 //! again for S each time a deposit of S changed: O(S's deposits), which its deposit budget bounds.
 
 use super::offers::{Offers, Target};
-use super::Here;
+use crate::types::Here;
 use crate::store::Store;
 use crate::types::{Entry, Holding, Result};
 use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
@@ -58,7 +58,7 @@ pub(super) struct Held {
 
 impl Default for Held {
     fn default() -> Self {
-        Held { feed: None, judged: Effects::new("inbox: held"), acts: BTreeMap::new(), taken: BTreeSet::new(), clear_due: BTreeSet::new() }
+        Held { feed: None, judged: Effects::new("deposits: held"), acts: BTreeMap::new(), taken: BTreeSet::new(), clear_due: BTreeSet::new() }
     }
 }
 
@@ -76,7 +76,7 @@ impl Held {
         let mut acted = false;
         if let Some(feed) = self.feed.as_mut() {
             for k in feed.added() {
-                osis_base::costs::count("inbox: entry fed", 1);
+                osis_base::costs::count("deposits: entry fed", 1);
                 self.judged.want(k);
             }
         }
@@ -131,7 +131,7 @@ impl Held {
             let Some(size) = h.store.blob_len(&e.blob)?.filter(|n| *n > 0) else { continue };
             idle.push((e, size));
         }
-        osis_base::costs::count("inbox: clearing read", idle.len() as u64);
+        osis_base::costs::count("deposits: clearing read", idle.len() as u64);
         let mut acted = false;
         for b in to_clear(idle) {
             h.store.drop_entry(s, &b, Vec::new())?;
@@ -282,7 +282,7 @@ fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>,
         return Ok(None);
     }
     let Some(bytes) = crate::store::blob_bytes(engine, store, &e.blob)? else { return Ok(None) };
-    osis_base::costs::count("inbox: deposit opened", 1);
+    osis_base::costs::count("deposits: deposit opened", 1);
     Ok(match crate::store::open_entry(engine, store, s, &e.blob, &e.wrap, &bytes)? {
         Opened::Commit(c, _) => {
             taken.insert((*s, e.blob));
@@ -293,7 +293,7 @@ fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>,
 }
 
 fn judge(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, k: &Key) -> Result<Act> {
-    osis_base::costs::count("inbox: held judged", 1);
+    osis_base::costs::count("deposits: held judged", 1);
     let (s, b) = k;
     let Some(e) = store.entry(s, b)? else { return Ok(Act::Gone) };
     if !e.deposited {

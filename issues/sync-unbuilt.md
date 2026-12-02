@@ -6,7 +6,7 @@
 The module notes (notes/sync-*.md) point here.
 
 ## Data loss
-- **A reader's copy under a superseded stamp** (spec/sync-judgement.md §3 Giving a body, notes/sync-inbox.md) is not deposited once the source's head moved: `Live::deposit` ran only while the reader saw the old head (relay under stamp); nothing deposits after the head event. Seen in a World: a writer writes an ephemeral value, rotates write and goes off while the reader is partitioned; the node keeping S unread restarts and loses it.
+- **A reader's copy under a superseded stamp** (spec/sync-judgement.md §3 Giving a body, notes/sync-deposits.md) is not deposited once the source's head moved: `Live::deposit` ran only while the reader saw the old head (relay under stamp); nothing deposits after the head event. Seen in a World: a writer writes an ephemeral value, rotates write and goes off while the reader is partitioned; the node keeping S unread restarts and loses it.
 
 ## Convergence
 - **Acting only after a complete pass** (spec/commits.md §4 Provisional, spec/sync-judgement.md §3 Deletes): a delete at a peer resting on a verdict, and promoting a deposit, are taken without waiting for a complete pass of the sync IDs the verdict's inputs are under.
@@ -19,7 +19,7 @@ The module notes (notes/sync-*.md) point here.
 - **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-ids.md §6 Wraps).
 - **Ephemeral refused for the memory cap** (`Ingested::TooLarge`, spec/sync-compaction.md §2 Caps) comes again only with its next listing, not once S's held bytes drop: streams must keep the refusal per S with the usage then, as `room` does.
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
-- **Inbox**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
+- **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
 - **Role commits given as deposits** (spec/sync-judgement.md §3 Giving a body: a store moved past the step parent a role commit is pinned under) are never promoted (the writer holds the same blob stamped under that parent, spec/sync-deposits.md §2: one stamped copy per delta) and sit in S's deposit budget for good, one per rotation a store skipped. Clearing as specified (§4: every deposit it can do nothing with) would delete them, and the writer, judging them must-hold, gives them again. Before clearing at stores is built: a role entry must leave the budget some other way (a stamp under the store's head beside the pinned one, or role deposits outside the budget yet bounded).
 - **A store on a step whose write and sync secrets no running node holds** (every holder of that step's epochs gone or granted from-now, the roles rotated since) takes no role commit the next step waits on: stamped under a head it cannot verify, and no deposit key of its step to sign a deposit with, so registration there waits forever.
 

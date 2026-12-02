@@ -307,7 +307,7 @@ fn request_ids_spec_wire_11_2() {
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
     let b = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] });
     let c = p.ds.request(To::Opens, Msg::NoRecord { id: 0 });
-    let d = p.ds.request(To::Inbox, Msg::Ping { id: 0, wall_ms: 0 });
+    let d = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
     let w = p.ds.request(To::Streams, Msg::Want { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::CommitId([3; 32])])] });
     assert!(a & TOP_BIT != 0 && b & TOP_BIT != 0 && w & TOP_BIT != 0 && a != b && a != NO_RECORD_ID);
     assert_eq!(c, NO_RECORD_ID);
@@ -375,7 +375,7 @@ fn routing_by_kind() {
     assert_eq!(req(pull(SMALL_REPLY as u64)), Some(To::Streams));
     assert_eq!(req(Msg::Fetch { id: 1, max_reply: SMALL_REPLY as u64, ids: vec![(s, vec![osis_base::BlobId([2; 32])])] }), Some(To::Streams));
     assert_eq!(req(Msg::Want { id: 1, max_reply: SMALL_REPLY as u64, ids: vec![(s, vec![osis_base::CommitId([3; 32])])] }), Some(To::Streams));
-    assert_eq!(req(Msg::Delete { id: 1, sync_id: s, items: Vec::new() }), Some(To::Inbox));
+    assert_eq!(req(Msg::Delete { id: 1, sync_id: s, items: Vec::new() }), Some(To::Deposits));
     assert_eq!(req(Msg::Unsub { id: 1, sub_id: 2 }), Some(To::Port));
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
@@ -444,7 +444,7 @@ fn stall_clock_spec_sync_streams_1() {
     let mut p = quiet_pair();
     let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
-    let b = p.ds.request(To::Inbox, Msg::Ping { id: 0, wall_ms: 0 });
+    let b = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
     assert_eq!(p.ds.deadline(), stall(0), "sent with none other out");
     p.d.now = Time(T0.0 + 10);
     let ins = p.ds.receive(&frame(&Msg::Pong { id: b, wall_ms: 0 }), &mut p.d.cx()).expect("kept");
@@ -577,7 +577,7 @@ fn trickled_and_other_bytes_spec_sync_streams_1() {
     let mut p = quiet_pair();
     let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
-    let b = p.ds.request(To::Inbox, Msg::Ping { id: 0, wall_ms: 0 });
+    let b = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
     p.ds.take_bytes();
     assert_eq!(p.ds.deadline(), stall(0));
     // one byte a millisecond

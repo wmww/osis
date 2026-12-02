@@ -6,7 +6,7 @@ Spec: spec/sync-set.md §3. Overview: notes/sync.md. What leaves is the node clo
 **Principle:** a thing goes when its last reference goes, after the pass in flight with the connected sources; nothing waits for an absent peer, the node's own writes not held elsewhere included; only an own self-removal keeps each sync ID it has a body under synced while it waits (spec/permissions.md §3 Lost access), so it still reaches the peers it waits for.
 
 ## What this node syncs
-One value: the sync set, and each sync ID that left it while it waits to stop. `leave` alone follows the engine's sync set (`Engine::sync_held_added`, then `sync_held` per key) and writes the value into the store (`Store::set_holdings`, stamped per S, fed by `Store::syncs_feed`). Every other module follows the store's value, never the engine's sync set: store, opens and dials by their own `set::SyncsFollow`, unread by its own, status by `Store::syncs` whole, read, streams and inbox by `Store::synced`/`holding`. So a waiting S stays open, served, logged into and judged as before, with no per-module case. `leave` settles first in each round, so no module sees S drop and come back.
+One value: the sync set, and each sync ID that left it while it waits to stop. `leave` alone follows the engine's sync set (`Engine::sync_held_added`, then `sync_held` per key) and writes the value into the store (`Store::set_holdings`, stamped per S, fed by `Store::syncs_feed`). Every other module follows the store's value, never the engine's sync set: store, opens and dials by their own `set::SyncsFollow`, unread by its own, status by `Store::syncs` whole, read, streams and deposits by `Store::synced`/`holding`. So a waiting S stays open, served, logged into and judged as before, with no per-module case. `leave` settles first in each round, so no module sees S drop and come back.
 
 The engine answers for a leaving S by its things' held read secrets, not the sync set (`Engine::opening_things`): `read_credentials`, `claim_key`, `open_entry` and `dial_peers` go by it, `sync_bodies` by `thing_sync`.
 
@@ -32,7 +32,7 @@ One wait, for a sync ID leaving the sync set and a thing leaving the node closur
 
 ## State
 Per sync ID out of the sync set with rows or an entry, one key; per leaving S its entry and place; per thing released its place and sync IDs. Nothing durable: a restart begins each wait afresh.
-- A restart of the modules must not see things leave that did not: the engine keeps its followed links across a reload (`load_fresh`), else the sync IDs of links being redeemed would leave and wait a pass at every reload. A start follows the sync set whole before anything is judged left (`Inbox::start`, then `Engine::forget_unread`, then leave).
+- A restart of the modules must not see things leave that did not: the engine keeps its followed links across a reload (`load_fresh`), else the sync IDs of links being redeemed would leave and wait a pass at every reload. A start follows the sync set whole before anything is judged left (`Redemptions::start`, then `Engine::forget_unread`, then leave).
 
 ## Reasons
 - One value every module follows, written by the module that owns leaving: a per-module "also synced while waiting" would be a carve-out in each.

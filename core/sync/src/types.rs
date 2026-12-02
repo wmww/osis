@@ -155,6 +155,26 @@ pub struct Cx<'a> {
     pub policy: &'a Policy,
 }
 
+/// One step's context for deposits, redeem and stranded: the engine, the store and the time;
+/// status at a settle.
+pub(crate) struct Here<'a> {
+    pub engine: &'a mut Engine,
+    pub status: Option<&'a crate::status::Status>,
+    pub store: &'a mut Store,
+    /// The wall clock (a link's follow time is dated by it: it outlives a restart).
+    pub now: Time,
+    /// The monotonic clock the back-offs run on.
+    pub mono: Mono,
+    pub policy: &'a Policy,
+}
+
+impl<'a> Here<'a> {
+    pub(crate) fn of(cx: &'a mut Cx, status: Option<&'a crate::status::Status>) -> Here<'a> {
+        let Cx { engine, store, now, mono, policy, .. } = cx;
+        Here { engine, status, store, now: *now, mono: *mono, policy }
+    }
+}
+
 /// Sync's errors.
 #[derive(Debug)]
 pub enum Error {
