@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, firekey, kemkeys, stepkeys, entry, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, planted, firekey, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -197,6 +197,19 @@ instances=(
   "entry rotation Entry EN_rem.cfg pass"                  # boxes in steps: a removed holder (signalled, requesting) holds no later epoch
   "entry rotation Entry EN_rem_nojudge.cfg fail:NoGain"   # negative control: entries listed for a removed holder's seed
   "entry rotation Entry EN_copies.cfg fail:NothingKept"   # negative control: the deleted design, copies kept under the holder
+  "syncid syncid SyncId promo.cfg pass"          # steps under the tid (spec/sync-ids.md §2): concurrent promotions, a stale promoter, the clock-free head
+  "syncid syncid SyncId junk.cfg pass"           # ... a junk step healed by one due step
+  "syncid syncid SyncId hostile.cfg pass"        # ... a fellow holder's forged steps move no head
+  "syncid syncid SyncId catchup.cfg pass"        # ... stores move stores with the admin gone
+  "syncid syncid SyncId grantee.cfg pass"        # ... a history-less grantee opens through Head under compaction
+  "syncid syncid SyncId grantee_rm.cfg pass"     # ... with a removed admin
+  "syncid syncid SyncId C_subset.cfg fail:NoCapture"   # negative control: stores judge without a part outside X's admin parts
+  "syncid syncid SyncId C_noroster.cfg fail:NoCapture" # negative control: stores count any recorded step
+  "syncid syncid SyncId C_mono.cfg fail:NoCapture"     # negative control: a store head never moves back
+  "syncid syncid SyncId C_ts.cfg fail:ClockFree"       # negative control: trees ranked by root ts
+  "syncid syncid SyncId C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
+  "syncid syncid SyncId C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
+  "syncid syncid SyncId C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
   "netstream net MCStream S_loss.cfg pass"
   "netstream net MCStream S_restore.cfg pass"
   "netstream net MCStream S_copies.cfg pass"
@@ -316,7 +329,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|syncid|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
