@@ -9,6 +9,7 @@ A worker does one job from its brief and lands it on main. Read CLAUDE.md and no
 - One session that never waits on another job: pieces in order, each landed. Once the session is long, stop at the next landed point and report what is left.
 
 ## The work
+This list stays short: a new rule replaces one here or goes into a tool.
 - **Delete first, build the end state directly**; the result reads as if built that way (notes/agents/coordinator.md, Keep it simple). Remove everything the change makes redundant and say what went.
 - **On a failed design, find which assumption failed**: fix it with a better design or stop and report the cause. No workaround loops.
 - **A fix's test fails with the fix undone** and asserts the fix's own effect, not a quiet end state another rule also reaches (several fixes: `tools/mutate.py`, one revert per fix). Two routes to one behaviour get a test each.

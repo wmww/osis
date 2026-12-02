@@ -18,7 +18,7 @@ Big changes have bogged down in process, intermediate states and rebasing. Thing
 - **When process costs more than the change, cut it.** A check, tool or rule here that is not about the change and is eating a session is skipped or deleted, and the report says so.
 
 ## Job mix (Tess)
-3 or 4 agents at once, kept full; only the coordinator spawns. Model choice: CLAUDE.md.
+3 or 4 agents at once, kept full, two on each kind of work below (Tess); only the coordinator spawns. Model choice: CLAUDE.md.
 - **Forward progress**: the top of notes/priorities.md, plus fixes. A bug is worth fixing when it threatens the design, slows or masks tests, or a cleanup removes it; no bug is urgent before a release. A property failing on main is a job beside the primary work, begun with a hand-written minimal reproducer.
 - **Workflow and cleanup**: the standing jobs (Standing jobs). osis should ship with less code than it has.
 - Complexity-bound first, CPU second: heavy token use is a symptom of complexity.
@@ -45,6 +45,7 @@ A brief names its prompt and adds only the task:
 > Worker session `<name>` (coordinator: `<you>`). Prompt: notes/agents/worker.md.
 
 Then: the goal and why; what is ruled out; where to read; what is out of scope, and which concurrent job touches the same files; what done looks like. A reviewer brief gives the commits, the branch and what the session was meant to do, plus any doubt to check hard. Nothing the prompt files, CLAUDE.md or notes/build.md already say.
+- Start the agent's shell with the plugins' `bin` directories on PATH (`which wt claudewait` in your shell gives them).
 - State facts as measured or as guesses. Replay a failure on current main before briefing it (a seed's result flips across builds); a differential failure goes as its script and failure rate. A cause someone claimed is a lead.
 - Size a job by one probe per failing test, not by a label.
 
