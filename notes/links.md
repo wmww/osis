@@ -10,7 +10,6 @@ Principle: **a link is built from existing concepts**: K, an ordinary independen
 - **May-grant power** (agent's call): L holds role r with the may-grant flag on K and the sharer stays K's only admin. May-grant grants only add grants for things with no current grant, so no may-grant holder can remove or lower anyone; a removed may-grant holder's unseen grants drop by the lowerer's frontier. May-grant holders seal only secrets they hold. Holders read K's roster, like viewers of a shared doc seeing each other. Rejected: L as an admin of K (every holder could remove other joiners and held K's sync ID delete key).
 - Bearer use is read only: all bearers share L's node identity, so their dots would collide.
 - **No link at sync** (`create_link` refuses it): redeeming reads K's sync ID as L, which sync on K does not give. A sync link would need L at read on K beside joiners at sync, a role pair no other grant has; keeping someone's thing unread is a sync grant to their account, which also names who holds it.
-- A direct link's key outlives the link: ending it rotates nothing (notes/networking.md, Reachability is osis data).
 - Self-removal lets a holder always leave or lower its own grant; single-use links use it to drop L's own grant. In a shared space T, after redemption an admin may re-grant the joiner directly on T and remove it from K, so K becomes disposable and the roster flattens (kicking one joiner otherwise kills the link for all).
 
 ## Redeeming
