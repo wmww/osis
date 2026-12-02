@@ -1372,6 +1372,20 @@ impl Core {
         run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
     }
 
+    /// Sets whether held commit `id` gives by its grant writes (`Meta::gives`): the walk applies
+    /// one, or one is the contested write of a dispute told here (`sides`), kept on either side so
+    /// the node can list the dispute and offer the choice (spec/permissions.md §5.1 Sides). Every
+    /// other grant write of the other side gives nothing here.
+    ///
+    /// Invariant: another's role commit giving nothing is held only while a store entry of it
+    /// is, charged to its bringer (sync's `release`), so what anyone brings that no side here
+    /// applies is bounded by its budget. Its inputs: the walk over held signed commits, and the
+    /// sides, local and carried by nothing on the wire.
+    pub(crate) fn judge_applies(&mut self, id: &CommitId) {
+        let applies = self.sides.names(id) || self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| self.timelines.is_applied(&osis_perm::WriteId(*id, i as u32))));
+        self.ix.commits.update(id, |m| m.set_applies(applies));
+    }
+
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
     /// only for those upstream of a changed grant's holder or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
@@ -1381,15 +1395,8 @@ impl Core {
         // may-grant grant's boxes rest on how it applies (`validity::Judge::by_path`)
         crate::flows::addenda::note_changed(self, &c);
         let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        // whether the walk applies a grant write of each or holds one in question (a lowering
-        // dropped it: a side of a dispute may take it), what its giving anything held reads
-        // (`Meta::gives`)
         for id in &commits {
-            let applies = self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| {
-                use osis_perm::paths::Status;
-                matches!(self.timelines.status(&osis_perm::WriteId(*id, i as u32)), Some(Status::Applied | Status::MayGrant | Status::Dropped))
-            }));
-            self.ix.commits.update(id, |m| m.set_applies(applies));
+            self.judge_applies(id);
         }
         self.stale_commits.extend(commits);
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)

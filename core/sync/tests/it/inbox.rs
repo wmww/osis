@@ -889,4 +889,71 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_ids
     // node 3 took them valid on node 2's stamps, which vouch under no head past the removal
     let at3 = size(&w, 3, &theirs);
     assert!(at3 <= BUDGET, "node 3 keeps node 2's role commits, invalid now, within node 2's budget: {at3} bytes");
+    // its own entries of them (a deposit under S, a certificate copy under its account's sync ID)
+    // went with their giving: what it holds of them is what a peer entry under S keeps
+    let kept = written.iter().filter(|c| w.engine(2).commit_blobs(c).unwrap().iter().any(|b| w.store(3).entry(&s, b).unwrap().is_some_and(|e| !e.own))).count();
+    let held = written.iter().filter(|c| w.engine(3).holds_commit(c)).count();
+    assert_eq!(held, kept, "node 3 holds no commit of node 2's that only its own entries kept");
+}
+
+// spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side),
+// spec/sync-ids.md §5 Peer budget: node 1 reads node 0's T; node 2 is T's admin. Split from both,
+// node 0 removes node 2; node 2, unaware, floods T with role commits, which node 1 takes as valid.
+// Node 1 then takes the removal: no side there applies them (no dispute), so they give it nothing
+// and fill node 2's budget there alone, and node 1 holds no commit of an entry it does not keep.
+// Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
+// entries of one that stopped giving anything.
+#[test]
+fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader_spec_permissions_5_1() {
+    use crate::harness::history::world_of;
+    use crate::harness::script::{Grant, New, Reads, Run, Write, Writes};
+    use osis_base::{Role, Value, Weak};
+    use osis_crdt::{Op, PathOp, PathSeg};
+    use osis_schema::Codec;
+    use osis_schema::core_types as ct;
+    const BUDGET: u64 = 4_000;
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let c = w.node(2).account.unwrap();
+    w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
+    let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
+    w.write(1, |e| {
+        let caps = ct::Caps { policy: [("peer_bytes".to_string(), BUDGET)].into(), things: Default::default() };
+        let mut m = osis_engine::Mutation::new();
+        m.op(a, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.run();
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Read), "node 1 reads T");
+    for (x, y) in [(0, 1), (0, 2)] {
+        w.partition(x, y);
+    }
+    w.flush();
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
+    w.run();
+    w.advance(1000);
+    let admin = crate::harness::grant(Role::Admin);
+    let mut flood = Vec::new();
+    for i in 0..12u8 {
+        flood.push(w.write(2, |e| {
+            let mut m = osis_engine::Mutation::new();
+            m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(Tid::from_bytes([i; 15])))], op: Op::Put(admin.to_value()) }).unwrap();
+            e.commit(m).unwrap().expect("a role commit")
+        }));
+    }
+    w.run();
+    let blobs: Vec<Vec<BlobId>> = flood.iter().map(|c| w.engine(2).commit_blobs(c).unwrap().to_vec()).collect();
+    let kept = |w: &crate::harness::World| blobs.iter().filter(|bs| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some())).count();
+    assert!(flood.iter().all(|c| w.engine(1).gives(c)) && kept(&w) == flood.len(), "node 1 holds them valid");
+    w.power_off(2);
+    w.rejoin(0, 1);
+    w.run();
+    assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
+    let (kept, held) = (kept(&w), flood.iter().filter(|c| w.engine(1).holds_commit(c)).count());
+    assert!(flood.iter().all(|c| !w.engine(1).gives(c)), "they give node 1 nothing");
+    assert!(kept < flood.len(), "node 1 keeps them within node 2's budget: {kept} of {}", flood.len());
+    assert_eq!(held, kept, "node 1 holds no commit of an entry it does not keep");
 }

@@ -7,7 +7,7 @@ Built: sync ID = tid; roots; sibling roots under one ID; the clock-free head rul
 
 Left (Tess's direction; detail in the coordinator's plan):
 - Nothing is answered to a bare name: Head, filters, deposits, Lost and the rest need the sync ID open on the connection or a proven role; public things answer Head to anyone (spec/sync-hostile.md §2 lists today's leak).
-- A stamp held at a store under a step that stopped counting (head moved back, spec/sync-ids.md §6 Stamp): stores re-check stamps on every served head move as readers do (`charge_unvouched`), untested for a revert. A hostile peer's forged role commit is judged by the walk as any (osis-sync `inbox::a_removed_admins_step_moves_no_store_holding_the_removal`), and charged to its bringer while it gives nothing held (issues/role-entry-storage.md for what stays).
+- A stamp held at a store under a step that stopped counting (head moved back, spec/sync-ids.md §6 Stamp): stores re-check stamps on every served head move as readers do (`charge_unvouched`), untested for a revert. A hostile peer's forged role commit is judged by the walk as any (osis-sync `inbox::a_removed_admins_step_moves_no_store_holding_the_removal`), and charged to its bringer while it gives nothing held.
 - The term "sync ID" goes (a rename to tid).
 - Link texts, locators and sync-only cuts carry no step; the cut still carries a sync ID field.
 

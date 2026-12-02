@@ -199,6 +199,47 @@ fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
     assert_eq!(reg(&mut f, 2), reg(&mut f, 3));
 }
 
+// spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side): of the
+// other side a node keeps the contested write alone, so it lists the dispute and offers the
+// choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
+// removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
+// apply, and b's grant written after it gives nothing. Peer 2 holds b's removal first and trusts
+// it: a's removal, its seed, gives nothing there. Peer 3 lets b's grant go as no entry keeps it,
+// then takes b's side: its sync IDs are pulled anew, and b's grant, arriving again, applies.
+// Fails where a node keeps the other side's writes beyond the contested one (a dropped seed
+// giving), drops the contested write, or switching fetches nothing.
+#[test]
+fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_rest_spec_permissions_5_1() {
+    let mut f = fight(4);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let k = f.lp.peers[3].engine.tid();
+    let before = ids(&f.lp, 1);
+    f.lp.peers[1].engine.grant(&f.t, &k, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&f.lp, 1, &before);
+    send_carried(&mut f.lp, 1, 2, &w);
+    send_carried(&mut f.lp, 0, 2, &r);
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 1, 3, &g);
+    let d = the_dispute(&f, 3);
+    assert!(f.lp.peers[3].engine.gives(&d.commit), "the contested write gives on the walk's side");
+    assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c)), "b's later grant gives nothing there");
+    let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[2].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();
+    assert!(removal.iter().all(|c| !f.lp.peers[2].engine.gives(c)), "a's removal, a seed of the trusted one, gives nothing at peer 2");
+    for c in &g {
+        assert!(f.lp.peers[3].engine.release_entry(c).unwrap(), "let go as no entry keeps it");
+    }
+    let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
+    assert_eq!(role(&f), Some(Role::Read), "its read alone");
+    f.lp.peers[3].engine.take_wakes();
+    f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
+    assert_eq!(admins(&f, 3), (false, true), "b's side");
+    let s = f.lp.peers[3].engine.sync_id_of(&f.t).unwrap().unwrap();
+    assert!(f.lp.peers[3].engine.take_wakes().pulled_anew.contains(&s), "the other side is fetched anew");
+    send_carried(&mut f.lp, 1, 3, &g);
+    assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
+}
+
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation
 // (spec/permissions.md §2) counts from when it applies. `a` plants a forward-stamped removal of
 // `b` waiting at peer 2 on an entry only `a` holds; `b`'s removal of `a` (stamped earlier)

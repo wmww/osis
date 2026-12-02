@@ -88,6 +88,11 @@ impl Sides {
         self.map.get(&(op, holder)).copied().flatten()
     }
 
+    /// Whether commit `c` holds the R of a dispute told here.
+    pub(crate) fn names(&self, c: &CommitId) -> bool {
+        self.map.range(first_of(c)..).next().is_some_and(|(k, _)| k.0 .0 == *c)
+    }
+
     /// Whether dispute (R, holder) was told.
     fn told(&self, op: WriteId, holder: Holder) -> bool {
         self.map.contains_key(&(op, holder))
@@ -96,6 +101,14 @@ impl Sides {
     fn set(&mut self, op: WriteId, holder: Holder, side: Option<Side>) {
         self.map.insert((op, holder), side);
     }
+}
+
+/// The least key of commit `c`'s disputes.
+fn first_of(c: &CommitId) -> (WriteId, Holder) {
+    (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
+}
+
+impl Sides {
 
     /// The journals' lengths (`Core::rollback_to`).
     pub(crate) fn journaled(&self) -> usize {
@@ -154,6 +167,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         let told = core.sides.told(op, holder);
         if trust || !told {
             core.sides.set(op, holder, trust.then_some(Side { trust, chosen: false }));
+            core.judge_applies(&op.0);
         }
         trusts |= trust;
         if !told {
@@ -198,8 +212,7 @@ fn feed(core: &mut Core) {
 /// Commit `c` is forgotten: the sides recorded in its disputes go with it (a side's owner is its
 /// removal R; a node holding R again judges its side as one that never held it).
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
-    let from = (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])));
-    let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(from..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
+    let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
     let trusted = gone.iter().any(|(_, t)| *t);
     for (k, _) in gone {
         core.sides.map.remove(&k);
@@ -261,8 +274,10 @@ impl crate::engine::Engine {
     }
 
     /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
-    /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten. `UnknownCommit`
-    /// when no held grant write is that.
+    /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
+    /// What the side taken makes valid is fetched like anything newly valid: of the other side
+    /// this node kept only R, so every sync ID it holds is pulled anew (a rare path, brute
+    /// force). `UnknownCommit` when no held grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
         let w = WriteId(commit, op);
         if !self.core.timelines().grant_op(&w).is_some_and(|(_, h, _)| h == holder) {
@@ -270,8 +285,13 @@ impl crate::engine::Engine {
         }
         self.run(|tx| {
             tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
+            tx.core.judge_applies(&commit);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
+            let synced: Vec<Tid> = tx.core.ix.closure.synced_things().copied().collect();
+            for t in synced {
+                crate::flows::sync_ids::pull_anew(tx, &t)?;
+            }
             Ok(())
         })
     }

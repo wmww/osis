@@ -87,8 +87,8 @@ pub struct Meta {
     valid: Vec<bool>,
     /// What this node holds of each part, by part index (`Hold`).
     hold: Vec<Hold>,
-    /// A grant write of it applies in the settled walk (`Core::timelines_changed`): its grant
-    /// parts' validity, which `valid` leaves to the walk.
+    /// A grant write of it applies in the settled walk, or it holds a dispute's R
+    /// (`Core::judge_applies`): its grant parts' validity, which `valid` leaves to the walk.
     applies: bool,
     rec: Rec,
 }
@@ -145,7 +145,8 @@ impl Meta {
     }
     /// Whether it gives anything held (spec/sync-ids.md §5 Peer budget: a commit known only for
     /// parts judged invalid gives nothing): a part valid here, a grant part by a write of it the
-    /// walk applies; or no part to judge.
+    /// walk applies or the contested write of a dispute (`Core::judge_applies`); or no part to
+    /// judge.
     pub fn gives(&self) -> bool {
         self.rec.read(Facet::Parts);
         self.gives_raw()

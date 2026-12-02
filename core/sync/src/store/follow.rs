@@ -245,16 +245,16 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
 /// Commit `c`'s entry carrier goes when no entry in the store names a blob of it (spec/commits.md
 /// §4 Pending storage: kept only while something carries it; `Engine::release_entry`, whose
 /// other carriers, fires and reports, the engine follows itself), and so does a held commit
-/// giving nothing held (spec/permissions.md §6 Invalid deltas).
+/// giving nothing held, at a reader as at a store (spec/permissions.md §5.1 Sides: a node keeps
+/// only what it judges valid on its own side).
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
     let pends = engine.pends(c);
     if !pends && !(engine.holds_commit(c) && !engine.gives(c)) {
         return Ok(());
     }
     let blobs = engine.commit_blobs(c)?;
-    // a held commit no entry ever carried came by no store; one a read sync ID carries is read's
-    // to judge (`read::judge::local`: a reader keeps a role commit)
-    if !pends && (blobs.is_empty() || read_here(engine, store, c)) {
+    // a held commit no entry ever carried came by no store
+    if !pends && blobs.is_empty() {
         return Ok(());
     }
     for b in blobs.iter() {
@@ -264,12 +264,6 @@ pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Resul
     }
     engine.release_entry(c)?;
     Ok(())
-}
-
-/// Whether a thing commit `c` writes is read here (its sync ID held `Read`).
-fn read_here(engine: &mut Engine, store: &Store, c: &CommitId) -> bool {
-    let things: BTreeSet<Tid> = engine.header(c).map(|h| h.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
-    things.iter().any(|t| engine.sync_id_of(t).ok().flatten().is_some_and(|s| store.holding(&s) == Some(Holding::Read)))
 }
 
 impl Carriers {
@@ -333,7 +327,8 @@ impl Carriers {
         // a held commit judged again (a role commit as the timeline moves): one that gives
         // something now takes its entries off their peers' budgets; one that gives nothing any
         // more charges them to the peers that brought them, unless stamped (spec/sync-ids.md §5
-        // Peer budget), and is let go once none is kept (`release`)
+        // Peer budget), its own entries leaving with no tombstone as a body judged invalid does
+        // (spec/sync-judgement.md §3 Own store), and is let go once none is kept (`release`)
         match self.gives.as_mut() {
             Some(f) => {
                 for c in f.added() {
@@ -346,7 +341,11 @@ impl Carriers {
                     }
                     for b in engine.commit_blobs(&c)?.iter() {
                         for s in store.naming(b)? {
-                            store.charge_unvouched(&s, b)?;
+                            if store.entry(&s, b)?.is_some_and(|e| e.own) {
+                                store.unlog_entry(&s, b)?;
+                            } else {
+                                store.charge_unvouched(&s, b)?;
+                            }
                             acted = true;
                         }
                     }

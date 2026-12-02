@@ -1994,11 +1994,10 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`: its walk applies none of its grant writes in any pass) goes as never
-    /// received, fetched again where present once needed, so what one peer brings of it is
-    /// bounded by that peer's budget alone. Sync asks this only where no read sync ID carries it
-    /// (a node keeping its things unread): a reader keeps it, a side it may take in a dispute
-    /// (spec/permissions.md §5.1 Sides). Whether it went.
+    /// (`Meta::gives`: the walk applies none of its grant writes and it holds no dispute's R)
+    /// goes as never received, fetched again where present once needed, so what one peer brings
+    /// of it is bounded by that peer's budget alone, at a reader as at a store
+    /// (spec/permissions.md §5.1 What a node keeps). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
