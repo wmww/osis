@@ -1165,7 +1165,7 @@ impl Engine {
         if osis_blob::blob_id(bytes) != *blob {
             return Ok(Opened::Bad);
         }
-        // a blob a waiting commit lacks (`reach::Walks`: one lookup, never the whole set)
+        // a blob a waiting commit lacks (`walks::Walks`: one lookup, never the whole set)
         if self.wants_blob(blob) {
             self.put_blobs(vec![(*blob, bytes.to_vec())])?;
             return Ok(Opened::Linked);

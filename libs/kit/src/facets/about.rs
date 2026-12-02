@@ -12,14 +12,14 @@ pub static FACET: AboutFacet = AboutFacet;
 
 /// Who can see a thing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Reach {
+pub struct Visibility {
     /// People other than me, by display name.
     pub people: Vec<String>,
-    /// The shared tags it reaches them through.
+    /// The shared tags they see it through.
     pub via: Vec<Tid>,
 }
 
-impl Reach {
+impl Visibility {
     /// "Only you", "You, Mara, Jun".
     pub fn who(&self) -> String {
         if self.people.is_empty() { "Only you".into() } else { format!("You, {}", self.people.join(", ")) }
@@ -30,20 +30,20 @@ fn live(e: &Grant, now: osis::Time) -> bool {
     e.until.is_none_or(|u| u > now)
 }
 
-/// Who can see `t`: its holders (its mint admin among them while that edge stands), through
+/// Who can see `t`: its holders (its mint admin among them while its record grant stands), through
 /// the things holding roles (shared tags, a home, an organization) down to people, the things no
 /// one holds a role on; the account, what it holds roles on, and this node are "you". Grants with
 /// an `until` count until it passes.
-pub fn reach(cx: &Reader, t: Tid) -> Result<Reach> {
-    Ok((*cx.memo(("reach", t), |r, &(_, t)| compute_reach(r, t))?).clone())
+pub fn visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
+    Ok((*cx.memo(("visibility", t), |r, &(_, t)| compute_visibility(r, t))?).clone())
 }
 
-fn compute_reach(cx: &Reader, t: Tid) -> Result<Reach> {
+fn compute_visibility(cx: &Reader, t: Tid) -> Result<Visibility> {
     let db = &cx.db;
     let me = cx.account()?.map_or(db.node(), |a| a.thing());
     let now = cx.now()?;
     let mine: BTreeSet<Tid> = db.grants(me)?.into_keys().chain([me, db.node()]).collect();
-    let mut r = Reach::default();
+    let mut r = Visibility::default();
     let mut seen = BTreeSet::new();
     let mut todo = vec![t];
     while let Some(x) = todo.pop() {
@@ -140,7 +140,7 @@ impl Facet for AboutFacet {
         "about"
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
-        let r = reach(cx, t)?;
+        let r = visibility(cx, t)?;
         let mut who = r.who();
         if !r.via.is_empty() {
             let via: Result<Vec<String>> = r.via.iter().map(|tag| cx.name(*tag)).collect();

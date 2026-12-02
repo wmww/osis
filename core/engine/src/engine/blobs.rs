@@ -336,7 +336,7 @@ impl crate::engine::Engine {
         }
         if !self.run(|tx| tx.store_blobs(blobs))?.is_empty() {
             self.blobs_stored();
-            // what waited for them (`apply::reach::Walks`)
+            // what waited for them (`apply::walks::Walks`)
             self.reexamine()?;
         }
         Ok(())
@@ -386,7 +386,7 @@ impl crate::engine::Tx<'_> {
         for (id, b) in blobs {
             if osis_blob::blob_id(&b) == id && self.blobs.hold(&id, b, memory)? {
                 // the blob waits wanting it, taken on when their commit is next judged, in
-                // this transaction too (`apply::reach::take_on`)
+                // this transaction too (`apply::walks::take_on`)
                 self.core.walks.held(&id);
                 stored.push(id);
             }

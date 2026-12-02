@@ -1560,7 +1560,7 @@ fn late_invalid_part_unmerges_alike_spec_crdt_4_6() {
     assert!(!shown(&seen[0][0]), "elsewhere: {}", seen[0][0]);
 }
 
-// spec/permissions.md §5.2 (copies; a valid snapshot speaks for current state alone; never compared with it; a node attributes a write's signer and time only to a commit it holds), spec/crdt.md §4.1 (copy order): Bob writes "real" (commit C); Carol, a
+// spec/permissions.md §5.2 (copies; a valid snapshot speaks for current state alone; never compared with it; a node attributes a write's author and time only to a commit it holds), spec/crdt.md §4.1 (copy order): Bob writes "real" (commit C); Carol, a
 // writer, sends a snapshot carrying C's dot and `ts` with another value. Nodes holding C (after
 // or before the snapshot) read the greater copy by the copy order; a node holding only the
 // snapshot reads its copy, and once it holds C reads as the others. Only the holders of C

@@ -1,4 +1,4 @@
-# A holder of a signer's key can void that signer's honest writes
+# A holder of an author's key can void that author's honest writes
 > Summary: spec/commits.md §4 voids both commits of one session whose counter ranges on an aspect overlap, counting every held commit, so a holder of a key with no standing (a removed or stolen key) voids that key's honest writes whose session it knows. Counting only otherwise valid commits was tried and fails (held-model `overlap`); the hole stays.
 > Priority: low
 > Tags: engine, perm

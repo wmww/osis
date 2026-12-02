@@ -24,7 +24,7 @@ pub mod undo;
 
 pub use apply::{Creation, Ingested, Reason};
 pub use apply::carriers::Carrier;
-pub use apply::reach::Wants;
+pub use apply::walks::Wants;
 pub use apply::receipt::LoweringScope;
 pub use engine::{Config, Engine, MintAdmin, Mutation};
 /// A lowering's frontier, as `Mutation::frontier` takes it.

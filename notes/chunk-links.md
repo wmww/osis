@@ -25,7 +25,7 @@ A link is the whole authority to read and to delete its blob: whoever holds the 
 - A judged link keeps no key, so a dropped body's pieces are unopenable at once (spec/sync-compaction.md §1 freed links).
 
 ## What replaced each list use
-- **Fetch and memory gate**: by walking what a commit links (`apply/reach.rs`, `Engine::blob_wants`); the gate is staged (commit blob, pages, roots' claimed lengths), lengths are claims enforced as resolved (spec/wire.md §6).
+- **Fetch and memory gate**: by walking what a commit links (`apply/walks.rs`, `Engine::blob_wants`); the gate is staged (commit blob, pages, roots' claimed lengths), lengths are claims enforced as resolved (spec/wire.md §6).
 - **Logging**: a body's walk (`Engine::body_links`).
 - **Trigger** (spec/sync-compaction.md §1): a body weighs the tree its links free (a walk stopping at blobs a live state links); the estimate grows per join by what the unlinked trees hold beyond the linked ones (a level-aligned walk, flat in value size); a snapshot weighs its encoded state alone.
 - **Repair** (spec/sync-ids.md §1): read judges each piece of an own body as the sources' streams show it deleted (notes/sync-read.md); `Engine::relink` asks only the commit's things whether their live states link it (notes/engine-paged.md).

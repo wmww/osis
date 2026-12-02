@@ -17,7 +17,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 5. A reader must see a removal's whole list, not one thing's part of it (E4).
 6. Both sides of a standing dispute stop rotating: an epoch covering a departure the node's walk does not apply is the other side's, read but never current (`Withdraw::SideOnly`).
 9, 56. Re-grant counts from each hop's first write made by right, applied or dropped (C1, C2): counting any first write lets an idle grant by a party without the role move a first point back; counting only applied ones loses the collateral grantee.
-10. No addendum counts for a commit of its own signer: else a removed node vouches for its own backdated writes through another path.
+10. No addendum counts for a commit of its own author: else a removed node vouches for its own backdated writes through another path.
 11. A node paired after a fight starts from its pairer's sides and reads as its pairer.
 14. A self-removal rests on the grant it gives up, so a removal puts it in question: else a removed party's backdated leave undoes its own earlier honest writes.
 16. **Each lowering is judged once** (W1-W8): every non-monotone rule that undoes a void write's effects (rounds, consistent void sets, re-resolving) was circular, let the thief bring back a party removed earlier, or cost a walk per self-voiding write. Cost of the monotone walk: stray drops, shown as disputes where nothing is trusted.
@@ -52,7 +52,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 58. A lowered holder's write can stand where nothing is trusted; the lowering is then shown as a dispute.
 
 ## held-model `evidence`
-core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_reach.rs`, `spec_gaps.rs`, `spec_grants.rs`, `spec_story.rs`; sizes and counts: core/test/held-model/README.md (Evidence per sync ID). Judging is roles-model `paths` under `Rules::fixed`.
+core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_delivery.rs`, `spec_gaps.rs`, `spec_grants.rs`, `spec_story.rs`; sizes and counts: core/test/held-model/README.md (Evidence per sync ID). Judging is roles-model `paths` under `Rules::fixed`.
 - **What it is**: per sync ID, the required set over a node's holdings (E1), logged by every honest node syncing it as a function of current holdings (E2), delivered lazily (D1-D4), with each reader judged against a **reference**: a node holding everything but the grant writes the sync ID lacks that no honest node syncing it holds. Where the reference and the node holding everything differ is the **gap**, counted, never a failure; delivery rules are compared by their gap, which may only shrink.
 - **Properties**: P1 a one-sync-ID reader's verdicts equal its reference's; P4 every honest entry is required and forgetting a body leaves no copy only it needed; P5 locality (a reader missing part of the evidence judges as the reference without it); P8 promotions agree; P11 keysets carry their lowerings.
 - **Worlds**: the family (30,720 shapes of route, unit timeline, thief, re-grant, mint chains), random worlds, `wide` (five things with random roles, second routes, split commits, late path entries, sparse bridges, per-reader trust), and the roles-model story under six unit crossings.

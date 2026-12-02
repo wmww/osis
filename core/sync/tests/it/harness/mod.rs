@@ -1,7 +1,7 @@
 //! The one sync test harness (notes/sync-test-harness.md): a deterministic world of product
 //! nodes (engine, store, `osis_sync::Node`) in one process, one manual clock that jumps to the
 //! next wake (each node reading its wall clock through its own skew), a seeded rng, and a network of real
-//! encoded frames routed by the reachability model (`reach`). Every node output goes through
+//! encoded frames routed by the network map (`netmap`). Every node output goes through
 //! `osis_sync::apply` into the network (`Net`, the test `Links`), and every node input through
 //! `World::deliver`, the one place a node is stepped: a test can reach a node's engine and status
 //! but never its `handle`, so no test can drop an output. Faults are content-blind: the network
@@ -14,7 +14,7 @@
 
 pub mod history;
 pub mod lies;
-pub mod reach;
+pub mod netmap;
 pub mod scripted;
 pub mod sid;
 pub mod trace;
@@ -28,7 +28,7 @@ use osis_proto::FrameDecoder;
 use osis_blob::Address;
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot};
 use osis_sync::{ConnId, Input, Links, Node, NodeKey, Out, Store, SyncConfig, apply};
-use reach::{Reach, Route, Uplink, Who};
+use netmap::{NetMap, Route, Uplink, Who};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -227,7 +227,7 @@ pub type Fetches = BTreeMap<osis_base::BlobId, Vec<Option<osis_engine::sync::Hol
 /// time), the wakes asked.
 #[derive(Clone, Default)]
 pub struct Net {
-    pub reach: Reach,
+    pub map: NetMap,
     /// Each end of each connection up: (node, its conn) -> (peer, the peer's conn).
     links: BTreeMap<(usize, ConnId), (usize, ConnId)>,
     queue: VecDeque<(usize, Input)>,
@@ -369,10 +369,10 @@ impl Net {
 
     fn dial(&mut self, from: usize, conn: ConnId, to: &Address) {
         self.dials.push((from, conn, to.key));
-        if self.reach.node_of(&to.key).is_some_and(|t| self.hang.contains(&t)) {
+        if self.map.node_of(&to.key).is_some_and(|t| self.hang.contains(&t)) {
             return;
         }
-        let route = self.reach.node_of(&to.key).filter(|t| *t != from && self.online.get(*t) == Some(&true)).and_then(|t| Some((t, self.reach.route(from, t, &to.url, |a, b| self.blocked(a, b))?)));
+        let route = self.map.node_of(&to.key).filter(|t| *t != from && self.online.get(*t) == Some(&true)).and_then(|t| Some((t, self.map.route(from, t, &to.url, |a, b| self.blocked(a, b))?)));
         let Some((target, route)) = route else {
             self.queue.push_back((from, Input::Down { conn, error: "unreachable".into() }));
             return;
@@ -631,7 +631,7 @@ impl World {
     /// An empty world, its rng and its faults seeded by `seed` (0 in rule tests).
     pub fn new(seed: u64) -> World {
         let mut net = Net { rng_seed: seed ^ 0x6e65_7421, now: START, ..Net::default() };
-        net.reach = Reach::default();
+        net.map = NetMap::default();
         World {
             clock: Arc::new(ManualClock::new(START)),
             rng: SeededRng::from_u64(seed),
@@ -748,20 +748,20 @@ impl World {
         }
     }
 
-    /// Node `i` publishes its address as it listens (`Engine::publish_reach`: its entry in the
+    /// Node `i` publishes its address as it listens (`Engine::publish_dial`: its entry in the
     /// dial lists of its node thing, its account and the profile), as the product's `listen`
     /// does; then it is stepped.
     pub fn publish(&mut self, i: usize) {
-        let (key, items) = (self.node(i).key.0, self.net.reach.items(i));
+        let (key, items) = (self.node(i).key.0, self.net.map.items(i));
         let also: Vec<Tid> = self.node(i).account.into_iter().chain(self.node(i).profile).collect();
-        self.write(i, |e| e.publish_reach(key, items, &also)).expect("publish reach");
+        self.write(i, |e| e.publish_dial(key, items, &also)).expect("publish dial");
     }
 
     /// Node `i`'s read link to `target` as the product's `make_link` makes it (spec/wire.md §10:
     /// the node's dialable key and where it is reached, as first-contact hints).
     pub fn make_link(&mut self, i: usize, target: Tid, role: osis_base::Role) -> osis_blob::ShareLink {
         let me = self.node(i).account.expect("an account");
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.reach.items(i), &self.node(i).node.config().dial);
+        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
         let spec = osis_engine::flows::LinkSpec { target, role, until: None, peers, single_use: false };
         self.write(i, |e| e.create_link(&me, &spec)).expect("a link").0
     }
@@ -770,7 +770,7 @@ impl World {
     /// makes it: the node's dialable key and where it is reached, as first-contact hints); `None`
     /// while `target`'s independent owns no sync ID at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.reach.items(i), &self.node(i).node.config().dial);
+        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
         self.write(i, |e| e.locator(&target, peers)).expect("a locator").map(osis_blob::Link::Locator)
     }
 
@@ -832,8 +832,8 @@ impl World {
         self.rng.fill_bytes(&mut key);
         let key = NodeKey(key);
         let node = Node::open(engine, store.clone(), SyncConfig { key: Some(key), ..SyncConfig::default() }, Box::new(SeededRng::from_u64(seed ^ 2)));
-        self.net.reach.place(i, &[0], Uplink::Public, &[]);
-        self.net.reach.listen(i, key.0);
+        self.net.map.place(i, &[0], Uplink::Public, &[]);
+        self.net.map.listen(i, key.0);
         self.net.online.push(true);
         self.net.accepted.push(0);
         self.nodes.push(WNode { node, disks, store, clock, key, account: None, profile: None });
@@ -1040,7 +1040,7 @@ impl World {
 
     /// Node `i`'s address: its dialable key and what its `peer://` URL lists.
     pub fn address(&self, i: usize) -> Address {
-        Address { url: osis_transport::peer_url(&self.net.reach.items(i)), key: self.node(i).key.0 }
+        Address { url: osis_transport::peer_url(&self.net.map.items(i)), key: self.node(i).key.0 }
     }
 
     fn tick(&mut self, i: usize) {
@@ -1343,9 +1343,9 @@ impl World {
     fn unlogged_must_holds(&mut self) {
         let mut stuck = Vec::new();
         for i in 0..self.nodes.len() {
-            let reach = self.engine(i).publishes_dial().unwrap();
+            let dials = self.engine(i).publishes_dial().unwrap();
             for (s, id) in self.musts(i, None) {
-                if !reach && self.node(i).node.status_of(&s).is_none_or(|x| x.sources.is_empty()) {
+                if !dials && self.node(i).node.status_of(&s).is_none_or(|x| x.sources.is_empty()) {
                     continue;
                 }
                 if self.engine(i).read_facts(&s, &id).unwrap().missing {

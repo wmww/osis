@@ -131,10 +131,10 @@ fn look_choice() {
     assert_eq!(d.look().unwrap(), (Some("velocity".into()), Mode::Dark));
 }
 
-/// Offers, tagging, untagging, reach of a private thing, undo.
+/// Offers, tagging, untagging, visibility of a private thing, undo.
 #[test]
-fn offers_tags_reach_undo() {
-    use osis_kit::facets::{about::reach, create};
+fn offers_tags_visibility_undo() {
+    use osis_kit::facets::{about::visibility, create};
     let d = data();
     assert_eq!(view_of(&d, create(&d, "event").unwrap()), "event");
     assert_eq!(view_of(&d, create(&d, "person").unwrap()), "person");
@@ -148,8 +148,8 @@ fn offers_tags_reach_undo() {
     assert_eq!(d.tag_contents(tag).unwrap().1, vec![n]);
     let w = WindowState::default();
     let cx = Cx::new(&d, &w, false);
-    assert_eq!(reach(&cx, n).unwrap().who(), "Only you");
-    assert_eq!(reach(&cx, tag).unwrap().people, Vec::<String>::new());
+    assert_eq!(visibility(&cx, n).unwrap().who(), "Only you");
+    assert_eq!(visibility(&cx, tag).unwrap().people, Vec::<String>::new());
     d.remove_tag(n, tag).unwrap();
     assert!(d.tags_of(n).unwrap().is_empty());
     assert!(d.things().unwrap().contains(&n), "still held by home");

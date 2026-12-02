@@ -1,5 +1,5 @@
 # Purge-author indexes along stated paths
-> Summary: spec/permissions.md §4 makes every listed thing of each stated path part of a commit's evidence (its record needed while the commit is held); the engine needs only the commit's purge author (where not its signer), so a node may forget a record a held commit's path names, and a role commit naming any purge author but its signer is refused, which spec/wire.md does not list.
+> Summary: spec/permissions.md §4 makes every listed thing of each stated path part of a commit's evidence (its record needed while the commit is held); the engine needs only the commit's purge author (where not its author), so a node may forget a record a held commit's path names, and a role commit naming any purge author but its author is refused, which spec/wire.md does not list.
 > Priority: normal
 > Tags: engine, perm
 

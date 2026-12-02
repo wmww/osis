@@ -51,10 +51,10 @@ impl Engine {
     /// goes (spec/commits.md §5 What a held thing needs), as at a release. The first call after an
     /// open judges every held record and every record a pending commit awaits, as an open keeps
     /// no list of what arrived. O(what arrived). First this node's dial entry where missing
-    /// (`refresh_reach`).
+    /// (`refresh_dial`).
     pub fn settle_needs(&mut self) -> Result<()> {
         // this node's dial entry goes on the things it names that the pass brought
-        self.refresh_reach()?;
+        self.refresh_dial()?;
         // what waits on a thing it brought counts as never received from now (`Core::brought`)
         self.core.brought.clear();
         let mut due: BTreeSet<Tid> = match self.core.pass_due.replace(BTreeSet::new()) {

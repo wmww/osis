@@ -22,7 +22,7 @@ Each is bounded per connection, per input or per thing at most; the total grows 
 - **Inbox and opens per-connection maps** (`inbox::offers` conns and loose, `stranded` out): grow with connections times sync IDs.
 - **Loose records** (`waits::Loose`): every loose record in RAM, bounded only by the carriers' peer budgets, per connection for record-less peers: issues/sync-unbuilt.md.
 - **Peer budget for record-less peers** (spec/sync-ids.md §5 Peer budget): charged per connection, so the total grows with connections.
-- **Blob waits** (osis-engine `apply/reach.rs`): a waiting commit's walk keeps only its frontier (per lacked blob, notes/decode-bounds.md), but waiting commits are not bounded in total.
+- **Blob waits** (osis-engine `apply/walks.rs`): a waiting commit's walk keeps only its frontier (per lacked blob, notes/decode-bounds.md), but waiting commits are not bounded in total.
 - **Memos and caches** (osis-base `memo::Memo`, perm memos): at most twice what is current plus what was asked since (`SWEEP`), so they grow with the state held; no node-wide budget. The store pager's unit cache is bounded (`unit_cache_bytes`).
 - **Inbox deposits**: one deposit budget per sync ID (spec/sync-deposits.md §2), no node-wide total; ephemeral deposits are held in memory and grow with sync IDs held.
 - **The store's memory part** and per-entry module memory beyond it (streams' `Known`, follow's parked set, untombed removal events): issues/sync-memory-uncounted.md.

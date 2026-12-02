@@ -1,5 +1,5 @@
 ------------------------------ MODULE StepKeys ------------------------------
-(* Holder sealing over step-bound keysets (notes/reachability-design: *)
+(* Holder sealing over step-bound keysets (                            *)
 (* spec/crypto.md §4 Holders, spec/sync-ids.md §3 Steps, §6 Head).    *)
 (* M is a holder of A, read role. g, a writer of A holding no role on *)
 (* M, grants M with no keys held (no check) and seals M by the keysets M's *)

@@ -2,9 +2,9 @@
 //! sets (P1 for readers trusting otherwise than the world), paths of up to four holder things with
 //! churn and junk on every grant and second routes (`wide`), content in the split form across units
 //! (`Wide::split`), path entries opening late (`Wide::late`, `World::opens`). Each under every
-//! delivery rule (`spec_reach::deliveries`), judged against its reference with the gap counted.
+//! delivery rule (`spec_delivery::deliveries`), judged against its reference with the gap counted.
 //! `gaps_explore` (by hand) tallies them; the sampled searches run the spec's rule.
-use crate::spec_reach::{deliveries, fails_under, gaps_under, Job};
+use crate::spec_delivery::{deliveries, fails_under, gaps_under, Job};
 use held_model::evidence::names::*;
 use held_model::evidence::*;
 use roles_model::paths::{self, Set};
@@ -222,13 +222,13 @@ fn search(per: u64) {
 
 #[test]
 #[ignore = "property"]
-fn evidence_reach_and_generator_gaps_plain() {
+fn evidence_delivery_and_generator_gaps_plain() {
     search(2);
 }
 
 #[test]
 #[ignore = "property"]
-fn evidence_reach_and_generator_gaps_large() {
+fn evidence_delivery_and_generator_gaps_large() {
     search(40);
 }
 

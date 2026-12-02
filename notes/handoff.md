@@ -13,7 +13,7 @@
 - Every other question is an issue tagged `tess-call`.
 
 ## Not to build
-- The reach role or relation, and a request/accept exchange for first contact: both dropped.
+- A role or relation giving one thing standing to find another, and a request/accept exchange for first contact: both dropped.
 - Outsiders verifying a thing's keys or steps without reading it (trust-first-seen lets a stolen admin node capture them; per-admin step credentials are a second fork rule).
 - A list on a holder of what it holds roles on (grants belong to things).
 - No grant list with the holder, no taken or accepted grant, no fire kept as proof; no reachability tied to admin structure; no "person" concept: accounts are not people.

@@ -228,7 +228,7 @@ fn a_commit_woken_by_an_arrival_faults_alone_spec_commits_4() {
     let holds = |m: &mut Mutation, from: Tid, to: Tid| {
         m.op(from, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(to)) }).unwrap();
     };
-    // w, minted under t, held from peer 0's node root alone: outside peer 1's node closure
+    // w, minted with admin t, held from peer 0's node root alone: outside peer 1's node closure
     let rec = lp.peers[0].engine.thing_record(t, None);
     let mut m = Mutation::new();
     let w = m.create(rec);

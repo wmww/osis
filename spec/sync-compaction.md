@@ -41,7 +41,7 @@
   - **Tombstones**: an ephemeral entry's tombstone lasts `MAX_DRIFT`, at every node alike (spec/sync-ids.md §5), and an announcement of a blob tombstoned here within that time is not fetched (spec/sync-judgement.md §3 Tombstones).
 - **Holding**: what differs from durable bodies is storage: every node holds the ephemeral commits it makes or receives, their blobs per sync ID and every record about them (entries, presence, tombstones, carriers), in memory only, never in its store, until it restarts or they go (below).
   - **Verification**: a received one is verified as any commit (spec/commits.md §4) before its blob is kept, logged or served anywhere.
-    - One whose signer's record, a part's thing's record or a chain it needs is not held is unjudgeable (spec/commits.md §4 Unjudgeable): it waits in memory as a durable one waits in store, its unjudgeable parts in its pending copy, counted against the node's cap below, and is examined again when what it awaits arrives.
+    - One whose author's record, a part's thing's record or a chain it needs is not held is unjudgeable (spec/commits.md §4 Unjudgeable): it waits in memory as a durable one waits in store, its unjudgeable parts in its pending copy, counted against the node's cap below, and is examined again when what it awaits arrives.
     - Parts are judged (spec/permissions.md §5.2); an invalid part is dropped as a durable one (spec/permissions.md §6) and counts against no cap.
     - A session-form one applies atomically and an invalid part is un-merged (spec/crdt.md §4.6).
     - A part past its `expires` has its writes gone at every node (spec/crdt.md §4.7), one arriving past it included.
@@ -61,15 +61,15 @@
   - **Deleting at a peer that keeps S unread**: a writer deletes the entries of a dropped commit at such a peer (spec/crypto.md §7, level 3) once an entry of a snapshot covering it is held there. One dropped for no coverer (expired, its things freed) goes at once.
     - At a peer full for S a covering snapshot it lacks counts as held there (spec/sync-judgement.md §3 Deletes).
     - A forgotten commit's pages and trees go by its freed links (§1).
-  - **Superseded parts**: a node also drops a held part of a plain ephemeral commit that has `expires` once the part carries no reset (spec/crdt.md §4.2; tombstones included) and is superseded by a valid held part of another plain ephemeral commit of its signer on the same aspect, whatever else either commit holds.
+  - **Superseded parts**: a node also drops a held part of a plain ephemeral commit that has `expires` once the part carries no reset (spec/crdt.md §4.2; tombstones included) and is superseded by a valid held part of another plain ephemeral commit of its author on the same aspect, whatever else either commit holds.
     - The superseding commit and part qualify when all of these hold:
       - its `expires` is not earlier;
       - it carries no reset;
       - each of its writes has a later `ts` than every write of the superseded part and is not into a record it does not create;
       - its delta joined with the superseded part reads (spec/crdt.md §4.4) as it does alone.
     - This is judged when the superseding part is held valid (on arrival, at its build, or when it turns valid) and when the superseded part's writes go at its expiry.
-    - The dropped part's writes then vanish whole, as if never applied, at every node, its signer included.
-    - Once a commit with a part so dropped is forgotten, its signer deletes its entries at a peer that keeps S unread once a superseder or coverer of its parts is held there, a superseder standing for the snapshot in Deleting at a peer that keeps S unread, and no other node deletes them.
+    - The dropped part's writes then vanish whole, as if never applied, at every node, its author included.
+    - Once a commit with a part so dropped is forgotten, its author deletes its entries at a peer that keeps S unread once a superseder or coverer of its parts is held there, a superseder standing for the snapshot in Deleting at a peer that keeps S unread, and no other node deletes them.
     - One whose every part is superseded on arrival is not held.
     - An own write with `expires` superseded by a later own write before it was sent is never sent.
 - **Caps**:
@@ -85,5 +85,5 @@
     - it is at or past its prefix expiry, or that is more than `2 × MAX_DRIFT` ahead of its wall clock;
     - it is a repeat, or at or below the sync ID's floor (spec/sync-ids.md §6 Relay-only, Taken once).
   - **Delivery**: it verifies the rest like an ephemeral commit and tells its valid ephemeral signal parts to listeners once (spec/data-model.md §2). It holds and logs nothing.
-  - **Replay**: it remembers delivered relay-only commit IDs until their expiry (`ts` plus `MAX_DRIFT`, spec/wire.md §5), at most `MAX_DELIVERED` (past that the earliest delivered is forgotten and its `ts` becomes its signer's floor unless lower, at or below which that signer's relay-only commits are dropped), and drops relay-only commits at or past their expiry or whose `ts` is more than `MAX_DRIFT` ahead of its wall clock.
+  - **Replay**: it remembers delivered relay-only commit IDs until their expiry (`ts` plus `MAX_DRIFT`, spec/wire.md §5), at most `MAX_DELIVERED` (past that the earliest delivered is forgotten and its `ts` becomes its author's floor unless lower, at or below which that author's relay-only commits are dropped), and drops relay-only commits at or past their expiry or whose `ts` is more than `MAX_DRIFT` ahead of its wall clock.
   - **Passing on**: a node that reads S passes a verified new one on, stamped as received, and a node that keeps S unread those it takes (spec/sync-ids.md §6 Relay-only), to the peers spec/sync-streams.md §4 (Relay-only entries) names.

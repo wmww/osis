@@ -44,22 +44,22 @@ pub(crate) fn part_bound(p: &osis_commit::Part) -> Result<u64> {
     Ok(part_charge(heap, p.delta.len()))
 }
 
-/// What a walk calls per page reached (`reach::walk_deltas`): its blob, its plaintext.
+/// What a walk calls per page reached (`walks::walk_deltas`): its blob, its plaintext.
 pub(crate) type PageVisit<'a> = dyn FnMut(&[u8], &[u8]) -> Result<()> + 'a;
 
 /// Each page and link page held here that a paged part's `delta` links (spec/crdt.md §8), with
 /// its plaintext: a link from the delta or a page whose held blob is no tree node
-/// (`reach::walk_deltas`); a large value's root is no page, and nothing below it is visited. A delta
+/// (`walks::walk_deltas`); a large value's root is no page, and nothing below it is visited. A delta
 /// that is not one CBOR value is `BadInput`; a page that is not ends that branch.
 pub(crate) fn each_page(tx: &mut Tx<'_>, delta: &[u8], f: &mut PageVisit<'_>) -> Result<()> {
     let limits = osis_base::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, delta.len());
     osis_base::visit_links(delta, &limits, &mut |_| {}).map_err(|_| Error::BadInput("part not one CBOR value"))?;
-    super::reach::walk_deltas(tx, &[delta], false, true, f).map(|_| ())
+    super::walks::walk_deltas(tx, &[delta], false, true, f).map(|_| ())
 }
 
 /// What the parts of `blob` not held or dropped here could cost decoded (`part_bound`), the
 /// pages held they link included (`each_page`, each by its plaintext's heads), and the bytes
-/// their large values may still bring (`reach::unheld_bytes`, from their roots' lengths): what
+/// their large values may still bring (`walks::unheld_bytes`, from their roots' lengths): what
 /// ingesting it may decode and fetch.
 pub(crate) fn new_parts_bound(tx: &mut Tx<'_>, blob: &CommitBlob) -> Result<u64> {
     let known = tx.core.ix.commits.get(&blob.id()).map(|m| m.missing_parts().collect::<BTreeSet<usize>>());
@@ -69,27 +69,27 @@ pub(crate) fn new_parts_bound(tx: &mut Tx<'_>, blob: &CommitBlob) -> Result<u64>
         sum = sum.saturating_add(part_bound(p)?);
     }
     let deltas: Vec<&[u8]> = parts.iter().map(|p| p.delta.as_slice()).collect();
-    let w = super::reach::walk_deltas(tx, &deltas, false, true, &mut |_, pt| {
+    let w = super::walks::walk_deltas(tx, &deltas, false, true, &mut |_, pt| {
         let heap = osis_crdt::decoded_bound(pt).map_err(|_| Error::BadInput("ephemeral page not one CBOR value"))?;
         sum = sum.saturating_add(part_charge(heap, pt.len()));
         Ok(())
     })?;
-    Ok(sum.saturating_add(super::reach::unheld_bytes(tx, &w.roots)?))
+    Ok(sum.saturating_add(super::walks::unheld_bytes(tx, &w.roots)?))
 }
 
 /// What a received memory commit meets before anything of it is decoded (spec/sync-compaction.md §2 caps),
 /// in stages: its header lists resolved, then every page and large value root its parts link
-/// held (its kept walks, `reach::wait_parts`), else it waits for them, nothing decoded (`Some(Pending)`); then its
+/// held (its kept walks, `walks::wait_parts`), else it waits for them, nothing decoded (`Some(Pending)`); then its
 /// `new_parts_bound` (parts, pages, and what its values' roots say the rest of their trees
 /// holds) within the room node-sync gave (`Core::memory_room`), else `TooLarge` and nothing of
 /// it kept, no chunk of it fetched. Admitted, its value trees are fetched at once
-/// (`reach::Walks::trees_of`). Without a room (a re-examination) it is left waiting: node-sync
+/// (`walks::Walks::trees_of`). Without a room (a re-examination) it is left waiting: node-sync
 /// applies waiting memory commits itself, each within the room its sync ID has then
 /// (`Engine::apply_waiting_memory`). `None`: go on. `signed`: its signature's verdict, as
 /// reached before (`signature`) and after.
 pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, signed: &mut Option<osis_commit::Signed>) -> Result<Option<crate::Ingested>> {
     // its blob waits taken on from what arrived for them
-    super::reach::take_on(tx, id)?;
+    super::walks::take_on(tx, id)?;
     let pending = tx.core.ix.pending.get(id).cloned();
     // only a commit its author signed is kept waiting (as `examine` keeps one): an author not
     // held makes it unjudgeable there, nothing kept
@@ -107,7 +107,7 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
     // than the held pages `new_parts_bound` counts; a pending one is walked again only when its
     // kept walks lack nothing (`Engine::apply_waiting_memory`)
     let held = tx.core.ix.commits.contains_key(id);
-    if !held && (tx.core.walks.lacks(id) || super::reach::wait_parts(tx, id, blob)?) {
+    if !held && (tx.core.walks.lacks(id) || super::walks::wait_parts(tx, id, blob)?) {
         return wait(tx, blob, id, *signed).map(Some);
     }
     let Some(room) = tx.core.memory_room else {

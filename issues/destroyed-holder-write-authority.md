@@ -3,4 +3,4 @@
 > Priority: normal
 > Tags: perm, engine
 
-Fix: a write through G stamped after G's destruction point (an expiry's `wall_ms`, a purge request's `ts`) is invalid, as one stamped after a removal; earlier writes stand as their grant writes say. Keys already end there (notes/keys-holders.md, Destroyed holders). Check two cases compose: a destruction that later falls (a destruction is judged as any purge request, so a later removal not listing it cancels it; the cut must go with it, as at a removal that falls), and backdating (a purge's `ts` is its signer's word).
+Fix: a write through G stamped after G's destruction point (an expiry's `wall_ms`, a purge request's `ts`) is invalid, as one stamped after a removal; earlier writes stand as their grant writes say. Keys already end there (notes/keys-holders.md, Destroyed holders). Check two cases compose: a destruction that later falls (a destruction is judged as any purge request, so a later removal not listing it cancels it; the cut must go with it, as at a removal that falls), and backdating (a purge's `ts` is its author's word).

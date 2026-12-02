@@ -6,9 +6,9 @@ use osis_kit::store::Data;
 use crate::common::{clock, node};
 use osis_kit::view::{Cx, WindowState};
 
-fn reach(d: &Data, t: osis::Tid) -> osis::Result<osis_kit::facets::about::Reach> {
+fn visibility(d: &Data, t: osis::Tid) -> osis::Result<osis_kit::facets::about::Visibility> {
     let w = WindowState::default();
-    osis_kit::facets::about::reach(&Cx::new(d, &w, false), t)
+    osis_kit::facets::about::visibility(&Cx::new(d, &w, false), t)
 }
 
 fn sync(a: &Data, b: &Data) {
@@ -44,7 +44,7 @@ fn shared_tag(a: &Data, b: &Data, role: Role) -> osis::Tid {
 }
 
 /// Tagging adds to a tag and shares nothing, even into a shared tag: the thing stays "Only you" and
-/// Bob does not reach it (sharing a tag grants it a role on each note, which the app does not do yet).
+/// Bob cannot see it (sharing a tag grants it a role on each note, which the app does not do yet).
 #[test]
 fn tagging_shares_nothing() {
     let (a, b) = two_people();
@@ -52,18 +52,18 @@ fn tagging_shares_nothing() {
     let n = osis_kit::facets::create(&a, "note").unwrap();
     a.add_tag(n, shared).unwrap();
     assert_eq!(a.tags_of(n).unwrap(), vec![shared]);
-    assert_eq!(reach(&a, n).unwrap().who(), "Only you");
+    assert_eq!(visibility(&a, n).unwrap().who(), "Only you");
     sync(&a, &b);
     assert_eq!(b.db.role_on(n).unwrap(), None);
     a.remove_tag(n, shared).unwrap();
     assert!(a.tags_of(n).unwrap().is_empty());
 }
 
-/// Who can see a thing reached through someone else's tag (here a grant given by hand): Bob's
+/// Who can see a thing shared through someone else's tag (here a grant given by hand): Bob's
 /// note in Alice's tag names Alice (the tag's mint admin); Alice's note shared with Bob and
 /// accepted names her (its mint admin).
 #[test]
-fn reach_through_someone_elses_tag() {
+fn visibility_through_someone_elses_tag() {
     let (a, b) = two_people();
     let tag = shared_tag(&a, &b, Role::Write);
     sync(&a, &b);
@@ -71,24 +71,24 @@ fn reach_through_someone_elses_tag() {
     let nb = osis_kit::facets::create(&b, "note").unwrap();
     b.add_tag(nb, tag).unwrap();
     b.db.grant(nb, tag, Role::Write, GrantOpts::default()).unwrap();
-    let r = reach(&b, nb).unwrap();
+    let r = visibility(&b, nb).unwrap();
     assert_eq!((r.people.len(), r.via.clone()), (1, vec![tag]), "{r:?}");
     assert_ne!(r.who(), "Only you");
     let na = osis_kit::facets::create(&a, "note").unwrap();
     a.db.grant(na, crate::common::account(&b.db).unwrap(), Role::Read, GrantOpts::default()).unwrap();
     sync(&a, &b);
     accept(&b, &a, na);
-    assert_eq!(reach(&b, na).unwrap().people.len(), 1, "Alice, its mint admin");
+    assert_eq!(visibility(&b, na).unwrap().people.len(), 1, "Alice, its mint admin");
 }
 
 /// A grant that ends later still counts now: who can see it must not hide a current reader.
 #[test]
-fn reach_counts_an_grant_until_it_ends() {
+fn visibility_counts_a_grant_until_it_ends() {
     let (a, b) = two_people();
     let tag = osis_kit::facets::create(&a, "tag").unwrap();
     let until = Time(a.db.now().unwrap().0 + 86_400_000);
     a.db.grant(tag, crate::common::account(&b.db).unwrap(), Role::Read, GrantOpts { until: Some(until), retain_copy: None, may_grant: false, reads: osis::Reads::Kept, leave_adminless: false }).unwrap();
-    assert_eq!(reach(&a, tag).unwrap().people.len(), 1);
+    assert_eq!(visibility(&a, tag).unwrap().people.len(), 1);
 }
 
 /// Undo takes back only my own changes: not a thing's creation (that would release it as a

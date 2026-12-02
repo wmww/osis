@@ -1,5 +1,5 @@
 # A delta linking a page twice: what its blob wait lacks depends on order
-> Summary: `apply/reach.rs` checks each page at the place a pass first reaches it and skips it after; a delta linking a page twice (decoders refuse it, "a page linked twice") is checked at whichever place comes first, so whether the walk refuses a tree, and what it lacks, can differ between arrival orders and a reload's fresh derivation.
+> Summary: `apply/walks.rs` checks each page at the place a pass first reaches it and skips it after; a delta linking a page twice (decoders refuse it, "a page linked twice") is checked at whichever place comes first, so whether the walk refuses a tree, and what it lacks, can differ between arrival orders and a reload's fresh derivation.
 > Priority: low
 > Tags: engine, tests
 

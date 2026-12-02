@@ -86,7 +86,7 @@ impl Tx<'_> {
                 self.core.forget_reach_since(m.reached);
                 let walked = m.walked;
                 self.core.rollback_to(m);
-                crate::apply::reach::rolled_back(self.core, walked);
+                crate::apply::walks::rolled_back(self.core, walked);
                 Err(e)
             }
         }

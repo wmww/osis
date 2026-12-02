@@ -15,7 +15,7 @@ A node's settings are its node thing's entries, keyed by it, on the thing its no
 ## To build
 - App per-node settings in core's shape (entries keyed by node thing on A, or one thing per node reached from A): pick one shape for core and app, never both.
 - An account settings thing, a dependent of A made in the account's creation transaction and named from A; `ui:theme.0` and `ui:mode.0` move there from home (libs/kit/src/facets/look.rs).
-- Windows: each its own thing, held by the node root, in no sync unit (libs/kit/src/store.rs `window` mints them under home today).
+- Windows: each its own thing, held by the node root, in no sync unit (libs/kit/src/store.rs `window` mints them with admin home today).
 - Reading: this node's value, else the account's, else the caller's built-in default, with one listener over both levels; writes are ordinary `at(tid, key)` calls (to pass notes/api-design.md).
 - A removed node's settings go with it; a removed node reads built-in defaults.
 

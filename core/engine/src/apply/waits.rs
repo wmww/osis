@@ -45,7 +45,7 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
             Some(h) => vec![Wake::At(super::parked_until(h.ts))],
             None => vec![Wake::Moved],
         },
-        // keyed by the blobs its walks lack (`reach::Walks`)
+        // keyed by the blobs its walks lack (`walks::Walks`)
         Reason::WaitBlobs => Vec::new(),
     };
     // every record a part of it awaits (`parts_await`), whatever its first reason: any arriving
@@ -87,7 +87,7 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
 pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Option<&osis_commit::Header>)>) {
     let wakes = r.as_ref().map(|(r, h)| wakes_of(core, id, r, *h)).unwrap_or_default();
     // pending no more: the blob waits of its pending copy go at the transaction's end, unless
-    // it pends again in it (`reach::settle`)
+    // it pends again in it (`walks::settle`)
     if r.is_none() {
         core.walks.unpended(id);
     }

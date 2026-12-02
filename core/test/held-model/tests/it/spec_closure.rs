@@ -86,7 +86,7 @@ fn p1_units_agree_exhaustive() {
 }
 
 /// P1 needs the walk to read T's keys, not the reader's. By the reader's keys, a reader of T and
-/// U carries U's dependent things under T, a reader of T alone does not, and a shared store under T
+/// U carries its dependents minted with admin T, a reader of T alone does not, and a shared store under T
 /// flips each round for good. By T's keys it settles at once.
 #[test]
 fn p1_by_readers_keys_undoes_forever() {

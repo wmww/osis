@@ -1,4 +1,4 @@
-//! The sims' one reachability model: who can reach whom through a `peer://`
+//! The sims' one network map: who can reach whom through a `peer://`
 //! address. Not a packet machine (that is osis-transport's `nat`, whose `punch_opens` rule this
 //! applies): each node sits on LAN segments and has a public address, a NAT, or no uplink, and
 //! `route` answers from that alone, with the caller's partitions, whether some item of a dialed
@@ -68,7 +68,7 @@ struct RelayPlace {
 
 /// Positions of nodes and relays, and the keys nodes listen with.
 #[derive(Clone, Debug, Default)]
-pub struct Reach {
+pub struct NetMap {
     places: BTreeMap<usize, Place>,
     relays: Vec<RelayPlace>,
     nats: Vec<Nat>,
@@ -78,7 +78,7 @@ pub struct Reach {
     next_ip: u32,
 }
 
-impl Reach {
+impl NetMap {
     /// A NAT behaving as `nat`.
     pub fn add_nat(&mut self, nat: Nat) -> usize {
         self.nats.push(nat);
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn routes_by_item_kind() {
         let open = |_: Who, _: Who| false;
-        let mut m = Reach::default();
+        let mut m = NetMap::default();
         let lanes = [1];
         m.place(0, &lanes, Uplink::Public, &[]);
         m.place(1, &lanes, Uplink::None, &[]);
@@ -301,7 +301,7 @@ mod tests {
     // spec: none (test harness): a restart moves a node's place and keys with it.
     #[test]
     fn renumbering_moves_the_place() {
-        let mut m = Reach::default();
+        let mut m = NetMap::default();
         m.place(1, &[1], Uplink::Public, &[]);
         m.listen(1, [7; 32]);
         m.renumber(1, 5);

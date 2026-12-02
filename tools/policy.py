@@ -523,7 +523,21 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a holder is a holder (notes/terms.md, Actor); "actor" is a part in a commit
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
     "actor grant": r"(?i)\bactor[ _-]grants?\b",
+    # keys through holding (notes/key-holding.md) and sync ID = tid (spec/sync-ids.md §2)
+    "contact card": r"(?i)\bcontact[ _-]?cards?\b",
+    "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
+    "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",
+    "inbox thing": r"(?i)\binbox[ _-]things?\b",
+    "genesis seed": r"(?i)\bgenesis[ _-](seed|step)s?\b",
+    "Owner rule": r"(?i)\bowner[ _-]rule\b",
+    # minting (notes/terms.md, Mint admin): "under" keeps its sync ID, epoch and lock senses
+    "minted under": r"(?i)\b(minted|mints) under\b",
+    # a kept gap is a violation of the strict model (notes/terms.md, Accept)
+    "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
 }.items()}
+# Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
+# repo) names lands.
+DEAD_WORDS_OK = {"grant signal": ("spec/requirements.md", "notes/dogfood.md")}
 
 # a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there, and the
 # revocation lines Tess has not reworded stay (issues/deprecated-terms.md, Still in the repo)
@@ -594,7 +608,7 @@ def prefilter(pat):
 # form; notes/principles.md keeps the phrase until Tess rewords it (issues/deprecated-terms.md).
 STATED_LIMIT = re.compile(r"(?i)stated[ _-]?limit", re.A)  # inside identifiers too
 
-DEAD = [(w, p, prefilter(p), ()) for w, p in DEAD_WORDS.items()] + \
+DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.items()] + \
     [(w, p, prefilter(p), STUB_DEAD_WORDS_OK) for w, p in STUB_DEAD_WORDS.items()] + \
     [("stated limit", STATED_LIMIT, prefilter(STATED_LIMIT), ("notes/principles.md",))] + \
     [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]

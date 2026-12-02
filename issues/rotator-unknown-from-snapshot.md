@@ -1,5 +1,5 @@
 # A node holding only a snapshot of a current epoch cannot see its rotator depart
-> Summary: The rotator departure (spec/crypto.md §4 Departure: the signer of a current epoch's held rotation commit that no longer holds r) needs that rotation commit; a node that keys the epoch from a `secrets.0`/`keys.0` compaction snapshot only, or after `retention::uncover`, knows no rotator, so where the rotator's role ran through a keyless grant it may encrypt under an epoch the departed rotator holds.
+> Summary: The rotator departure (spec/crypto.md §4 Departure: the author of a current epoch's held rotation commit that no longer holds r) needs that rotation commit; a node that keys the epoch from a `secrets.0`/`keys.0` compaction snapshot only, or after `retention::uncover`, knows no rotator, so where the rotator's role ran through a keyless grant it may encrypt under an epoch the departed rotator holds.
 > Priority: low
 > Tags: security, engine, keys
 

@@ -1,5 +1,5 @@
-# Tests still shaped by grant signals
-> Summary: Two tests keep a setup the removed grant signals made (osis-sync `differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1`, osis-chat's relay test), and some passing tests' comments still describe grant fires or signal stubs.
+# Tests shaped by grant fires
+> Summary: Two tests keep a setup that relied on a fire announcing each grant (osis-sync `differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1`, osis-chat's relay test), and some passing tests' comments still describe grant fires or signal stubs.
 > Priority: low
 > Tags: tests, sync, engine
 

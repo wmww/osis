@@ -66,8 +66,8 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries_spec_permissions_8(
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let n1 = lp.peers[1].engine.tid();
-    lp.peers[1].engine.publish_reach([7; 32], vec!["udp:1.2.3.4:5".into()], &[a]).unwrap();
-    lp.peers[0].engine.publish_reach([9; 32], vec!["udp:1.2.3.4:6".into()], &[a]).unwrap();
+    lp.peers[1].engine.publish_dial([7; 32], vec!["udp:1.2.3.4:5".into()], &[a]).unwrap();
+    lp.peers[0].engine.publish_dial([9; 32], vec!["udp:1.2.3.4:6".into()], &[a]).unwrap();
     let mut caps = std::collections::BTreeMap::new();
     caps.insert(osis_base::Weak(n1), ct::Caps::default());
     let mut m = Mutation::new();

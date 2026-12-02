@@ -271,7 +271,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
 fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.reach.items(0), &[]);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
     assert_eq!(w.redeem(1, &link), Waiting::Pending);

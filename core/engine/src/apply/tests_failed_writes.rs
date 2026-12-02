@@ -178,7 +178,7 @@ fn a_failed_transaction_leaves_no_wait_due_for_what_it_brought() {
     let before = e.next_timer().unwrap();
     let c = CommitId([7; 32]);
     let waits = |tx: &mut crate::engine::Tx<'_>| -> crate::Result<()> {
-        crate::apply::reach::wait_part(tx, &c, 0, &[], false)?;
+        crate::apply::walks::wait_part(tx, &c, 0, &[], false)?;
         tx.core.walks.trees_of(c);
         tx.core.fallen.insert((Tid::from_bytes([7; osis_base::format::TID_LEN]), Ak::new(X).unwrap()));
         Err(crate::Error::Misuse("fails"))

@@ -734,7 +734,7 @@ fn a_link_followed_enters_alone_spec_sync_set_2() {
 // spec/permissions.md §4 (Evidence of a sync ID: the `sync.0` writes recording the steps that
 // place a listed delete key; Copies: each entry on a thing outside the sync unit is a certificate
 // copy), spec/crypto.md §7 (Checked keys): G issues a second step (a commit writing G's `sync.0`
-// alone), then D is minted under G and granted, so D's writes list that step's keys. D's sync ID
+// alone), then D is minted with admin G and granted, so D's writes list that step's keys. D's sync ID
 // carries the step's commit as a certificate copy on G, as it does every commit D's certificates
 // name: a reader of D alone (a link's redeemer) places the keys D's writes list.
 #[test]

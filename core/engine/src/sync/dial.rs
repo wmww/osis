@@ -1,6 +1,6 @@
 //! Whom a node dials and where (spec/sync-opens.md §1 Where to dial, Whom to dial): `dial_peers`
 //! per sync ID, from the `dial.0` lists of S's things held here (spec/sync-set.md §1), and this
-//! node's own entries (`publish_reach`). For dialing only, never proof.
+//! node's own entries (`publish_dial`). For dialing only, never proof.
 
 use super::Holding;
 use crate::engine::Engine;
@@ -52,12 +52,12 @@ impl Engine {
     /// (its account and the account's profile); other nodes' entries stay. Its node root's
     /// `dial.0` (local: read by nobody else) keeps its own entry, the record of what it published
     /// last. Only where it changed.
-    pub fn publish_reach(&mut self, dialable: [u8; 32], items: Vec<String>, on: &[Tid]) -> Result<()> {
-        self.write_reach(ct::Dial { key: dialable.to_vec(), urls: vec![peer_url(&items)] }, on)
+    pub fn publish_dial(&mut self, dialable: [u8; 32], items: Vec<String>, on: &[Tid]) -> Result<()> {
+        self.write_dial(ct::Dial { key: dialable.to_vec(), urls: vec![peer_url(&items)] }, on)
     }
 
     /// Keeps this node's dial entry on `things` (its node root's `dial_on^.0`, in place of the
-    /// things named before), written now on each it may write (`publish_reach_on`): the osis
+    /// things named before), written now on each it may write (`republish_dial`): the osis
     /// library's `publish_dial_on`.
     pub fn publish_dial_on(&mut self, things: &[Tid]) -> Result<()> {
         let root = self.core.node_root.ok_or(crate::error::Error::Misuse("no node root"))?;
@@ -67,32 +67,32 @@ impl Engine {
             m.set(root, &ct::DIAL_ON, &set)?;
             self.commit(m)?;
         }
-        self.publish_reach_on(things)
+        self.republish_dial(things)
     }
 
-    /// `publish_reach` again with what this node published last (its node root's entry), on
+    /// `publish_dial` again with what this node published last (its node root's entry), on
     /// `on`: where the things it keeps its entry on changed. Nothing before its first listen.
-    pub fn publish_reach_on(&mut self, on: &[Tid]) -> Result<()> {
+    pub fn republish_dial(&mut self, on: &[Tid]) -> Result<()> {
         let root = self.core.node_root.ok_or(crate::error::Error::Misuse("no node root"))?;
         let me = Weak(self.core.tid());
         let Some(last) = self.get_typed(&root, &ct::DIAL)?.unwrap_or_default().remove(&me) else { return Ok(()) };
-        self.write_reach(last, on)
+        self.write_dial(last, on)
     }
 
-    /// `publish_reach_on` the things its node root's `dial_on^.0` names: each such thing
+    /// `republish_dial` the things its node root's `dial_on^.0` names: each such thing
     /// writable here since (an account's, arriving after its pairing) gets the entry it lacks.
     /// O(the things named).
-    pub fn refresh_reach(&mut self) -> Result<()> {
+    pub fn refresh_dial(&mut self) -> Result<()> {
         let Some(root) = self.core.node_root else { return Ok(()) };
         let on: Vec<Tid> = self.get_typed(&root, &ct::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
         if on.is_empty() {
             return Ok(());
         }
-        self.publish_reach_on(&on)
+        self.republish_dial(&on)
     }
 
-    /// `publish_reach`'s writes: this node's entry `d`.
-    fn write_reach(&mut self, d: ct::Dial, on: &[Tid]) -> Result<()> {
+    /// `publish_dial`'s writes: this node's entry `d`.
+    fn write_dial(&mut self, d: ct::Dial, on: &[Tid]) -> Result<()> {
         let root = self.core.node_root.ok_or(crate::error::Error::Misuse("no node root"))?;
         let me = Weak(self.core.tid());
         let mut m = Mutation::new();

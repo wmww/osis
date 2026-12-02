@@ -215,7 +215,7 @@ impl crate::Osis {
                 net.bind(*index, self.downgrade());
                 if !cfg.app.internals.no_listen {
                     net.listen(*index, secret.public_key());
-                    self.publish_reach(secret.public_key(), &[], &[]);
+                    self.publish_dial(secret.public_key(), &[], &[]);
                 }
             }
             Net::Driver { .. } => {
@@ -275,7 +275,7 @@ impl crate::Osis {
         let a = self.inner.net.listen(Listening::Urls, Some(urls.iter().map(ToString::to_string).collect()), secret)?;
         // the driver publishes what it listens at itself, with the routes out it found
         if let Net::Manual { .. } = &self.inner.net {
-            self.publish_reach(key, &a, &[]);
+            self.publish_dial(key, &a, &[]);
         }
         Ok(a.into_iter().map(crate::Address).collect())
     }
@@ -303,7 +303,7 @@ impl crate::Osis {
             // every listener set moves to the new key (`Ctl::Listen`)
             Net::Manual { .. } => {
                 self.inner.net.listen(Listening::Dialable, None, secret)?;
-                self.publish_reach(key, &[], &[]);
+                self.publish_dial(key, &[], &[]);
                 Ok(())
             }
             net => net.listen(Listening::Dialable, None, secret).map(drop),
@@ -326,12 +326,12 @@ impl crate::Osis {
     /// listener's global addresses (an unspecified one standing for `routes`) and relays, in the
     /// dial lists of the things its node root's `dial_on^.0` names. A failed write is
     /// published again at the next listen.
-    pub(crate) fn publish_reach(&self, key: [u8; 32], addrs: &[osis_blob::Address], routes: &[std::net::IpAddr]) {
+    pub(crate) fn publish_dial(&self, key: [u8; 32], addrs: &[osis_blob::Address], routes: &[std::net::IpAddr]) {
         let items: Vec<String> = addrs.iter().flat_map(|a| osis_transport::p2p::peer_url_items(&a.url, routes)).collect();
         let root = self.inner.node_root;
         let _ = self.engine(|e| {
             let on: Vec<Tid> = e.get_typed(&root, &osis_schema::core_types::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
-            e.publish_reach(key, items, &on)
+            e.publish_dial(key, items, &on)
         });
     }
 }
@@ -343,11 +343,11 @@ async fn routes() -> Vec<std::net::IpAddr> {
     v4.into_iter().chain(v6).collect()
 }
 
-/// The driver's half of `Osis::publish_reach`: after a listen that succeeded.
+/// The driver's half of `Osis::publish_dial`: after a listen that succeeded.
 async fn published(db: &WeakOsis, key: [u8; 32], addrs: &[osis_blob::Address]) {
     let routes = routes().await;
     if let Some(db) = db.hold() {
-        blocking(|| db.publish_reach(key, addrs, &routes));
+        blocking(|| db.publish_dial(key, addrs, &routes));
     }
 }
 
@@ -446,7 +446,7 @@ impl Sets {
     }
 
     /// Publishes where the node is dialed: its dialable listener's and the app's `peer://`
-    /// listeners' addresses (`Osis::publish_reach`).
+    /// listeners' addresses (`Osis::publish_dial`).
     async fn publish(&self, db: &WeakOsis) {
         let Some(key) = self.key else { return };
         let addrs: Vec<osis_blob::Address> = [Listening::Dialable, Listening::Urls].iter().flat_map(|s| self.at.get(s)).flatten().cloned().collect();

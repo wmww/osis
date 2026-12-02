@@ -830,7 +830,7 @@ pub(crate) struct CoreMark {
     records: u64,
     /// `reach_log`'s length.
     reached: usize,
-    /// `walks`' log length (`reach::rolled_back`).
+    /// `walks`' log length (`walks::rolled_back`).
     walked: usize,
 }
 
@@ -1294,8 +1294,8 @@ pub struct Core {
     /// Pending commits known to be memory commits, which `reexamine` leaves to node-sync (a
     /// cache of what their stored copies say; pruned to the pending set at each reexamine).
     pub memory_waits: BTreeSet<CommitId>,
-    /// The blob waits: kept walks of what waiting commits lack, indexed by blob (`reach::Walks`).
-    pub(crate) walks: crate::apply::reach::Walks,
+    /// The blob waits: kept walks of what waiting commits lack, indexed by blob (`walks::Walks`).
+    pub(crate) walks: crate::apply::walks::Walks,
     /// `Engine::owned_sync_ids` per thing (`memo`).
     pub(crate) sync_ids: memo::Memo<Tid, Arc<Vec<crate::sync::OwnedSyncId>>>,
     /// The sync set per sync ID (`sync::rows`), followed per thing.
@@ -1840,7 +1840,7 @@ impl Core {
             dirty: _,
             // a call's parameter (`memory_room`) and caches true of the store whatever a
             // rollback undoes (`memory_waits`: a pending row's class never changes); `walks`
-            // drops what a failed step or transaction touched (`reach::rolled_back`)
+            // drops what a failed step or transaction touched (`walks::rolled_back`)
             memory_room: _,
             memory_waits: _,
             walks: _,
@@ -2952,8 +2952,8 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::apply::carriers::settle(tx));
     }
     tx.core.carriers_due.clear();
-    // the blob waits of what pends no more go (`apply::reach::settle`)
-    crate::apply::reach::settle(tx.core);
+    // the blob waits of what pends no more go (`apply::walks::settle`)
+    crate::apply::walks::settle(tx.core);
     // the history rows follow every change of what is held above
     r = then(r, || crate::retention::leaving::date_due(tx));
     tx.core.to_date.clear();
@@ -3438,7 +3438,7 @@ impl Engine {
                 self.core.commit_journal();
                 #[cfg(debug_assertions)]
                 assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a transaction changed what is set outside transactions (`Core::rollback_classes`)");
-                // the blob waits wanting what it held are due (`apply::reach::Walks`)
+                // the blob waits wanting what it held are due (`apply::walks::Walks`)
                 for b in &newly_held {
                     self.core.walks.held(b);
                 }
@@ -3478,7 +3478,7 @@ impl Engine {
                 self.core.forget_reach_since(start.reached);
                 let walked = start.walked;
                 self.core.rollback_to(start);
-                crate::apply::reach::rolled_back(&mut self.core, walked);
+                crate::apply::walks::rolled_back(&mut self.core, walked);
                 undoable.end(!committing);
                 #[cfg(debug_assertions)]
                 {

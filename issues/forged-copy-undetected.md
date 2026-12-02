@@ -12,4 +12,4 @@ Not wider than other snapshot powers: a writer's snapshot may carry a write no o
 
 Owed whatever the option: what a snapshot carries is its writer's word, so the API attributes a value to an author only where the author's own commit is held, else to nobody (`Osis::changed` names the author today).
 
-Options: (1) as now, never compared; (2) a node holding both judges the snapshot invalid, or flags its signer, the read keeping the original's payload; (3) copies differing in value never join (the original wins wherever held). (2) and (3) make reads depend on whether the original is held; a fabricated write (no original anywhere) stays undetectable under any option.
+Options: (1) as now, never compared; (2) a node holding both judges the snapshot invalid, or flags its author, the read keeping the original's payload; (3) copies differing in value never join (the original wins wherever held). (2) and (3) make reads depend on whether the original is held; a fabricated write (no original anywhere) stays undetectable under any option.

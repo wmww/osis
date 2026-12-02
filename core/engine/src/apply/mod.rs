@@ -8,7 +8,7 @@ pub mod carriers;
 pub(crate) mod copies;
 pub(crate) mod unindex;
 pub(crate) mod memory;
-pub(crate) mod reach;
+pub(crate) mod walks;
 mod waits;
 pub mod keys;
 pub(crate) mod receipt;
@@ -512,10 +512,10 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 }
 
 /// A round of `Engine::reexamine`: the blob waits `arrived` and `lost` reach taken on
-/// (`reach::round`), then the pending commits they and `woken` name examined, role commits first.
+/// (`walks::round`), then the pending commits they and `woken` name examined, role commits first.
 /// Whether one applied.
-fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &reach::Arrived, lost: &BTreeSet<CommitId>) -> Result<bool> {
-    let mut ids = reach::round(tx, arrived, lost)?;
+fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, lost: &BTreeSet<CommitId>) -> Result<bool> {
+    let mut ids = walks::round(tx, arrived, lost)?;
     ids.extend(woken);
     if ids.is_empty() {
         return Ok(false);
@@ -575,7 +575,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
 }
 
 /// Whether pending commit `b` still waits for what can make it wait without anything else
-/// arriving: a blob its kept walks lack (`reach::Walks::lacks`: header lists, pages, value roots), its
+/// arriving: a blob its kept walks lack (`walks::Walks::lacks`: header lists, pages, value roots), its
 /// `ts`. `false` when it may apply (or be refused) now.
 fn still_waits(tx: &mut Tx<'_>, b: &CommitBlob) -> bool {
     let id = b.id();
@@ -603,15 +603,15 @@ pub(crate) fn parked_until(ts: osis_base::Ts) -> u64 {
 
 /// Resolves the header lists of `blob` from held blobs: `false` when they wait for a blob, their
 /// walk lacking one (notes/sync-facade.md, Blob waits), or a page found missing (noted,
-/// `reach::wait_header`).
+/// `walks::wait_header`).
 pub(crate) fn resolve_lists(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, dedup: &osis_crypto::Secret32) -> Result<bool> {
-    if tx.core.walks.waits(id, reach::Slot::Header) {
+    if tx.core.walks.waits(id, walks::Slot::Header) {
         return Ok(false);
     }
     match blob.header.resolve(&mut TxBlobs::new(&mut tx.blobs, tx.txn.is_memory()), dedup) {
         Ok(()) => Ok(true),
         Err(e) if is_missing_page(&e) => {
-            reach::wait_header(tx, id, blob)?;
+            walks::wait_header(tx, id, blob)?;
             Ok(false)
         }
         Err(e) => Err(e.into()),
@@ -657,7 +657,7 @@ pub(crate) fn resolve_held(tx: &mut Tx<'_>, h: &mut Header) -> bool {
 /// applies is one result for every order (`tests/it` `order::held_set_decides` plays them).
 pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, skip: &BTreeSet<usize>, origin: Origin, known: &mut Option<osis_commit::Signed>) -> Result<Exam> {
     // its blob waits taken on from what arrived for them (this transaction's holds among them)
-    reach::take_on(tx, id)?;
+    walks::take_on(tx, id)?;
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list. An author's record carried
         // by this commit waits for the lists: only the aspects say which part holds it
@@ -802,7 +802,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // its pages' walk lacks a blob: it waits, not decoded again (notes/sync-facade.md, Blob
         // waits). Invariant: a part is decoded while waiting for pages only when its walk lacks
         // nothing, so filling it costs O(its pages) whatever the batching a server picks
-        if tx.core.walks.waits(id, reach::Slot::Part(p.ai)) {
+        if tx.core.walks.waits(id, walks::Slot::Part(p.ai)) {
             aside.add(Reason::WaitBlobs, [p.ai]);
             continue;
         }
@@ -810,8 +810,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // one step: a part set aside or bad leaves nothing of its judging
         let judged = tx.step(Step::Part, |tx| judge_part(tx, &h, id, p, a, &dedup, rules, &mut interner));
         match &judged {
-            Ok(Judged::Blobs) => reach::judged_waiting(tx, id, p.ai, &p.delta, h.ephemeral.is_some())?,
-            _ => tx.core.walks.drop_slot(*id, reach::Slot::Part(p.ai)),
+            Ok(Judged::Blobs) => walks::judged_waiting(tx, id, p.ai, &p.delta, h.ephemeral.is_some())?,
+            _ => tx.core.walks.drop_slot(*id, walks::Slot::Part(p.ai)),
         }
         let wait = match judged {
             Ok(Judged::Whole(part)) => {
@@ -1974,7 +1974,7 @@ impl Engine {
     /// Receives a memory commit (session form, spec/commits.md §2-§3) through the commit path,
     /// every row it derives in memory. `room`: what holding it may cost, as `memory_charge`
     /// counts it (the node cap, spec/sync-compaction.md §2 caps): it waits undecoded until its header lists,
-    /// pages and value roots are held (`reach::wait_parts`), and when its parts not held here could
+    /// pages and value roots are held (`walks::wait_parts`), and when its parts not held here could
     /// cost more (`memory::new_parts_bound`, from their bytes, their pages' and their values'
     /// roots) it is `TooLarge`, nothing
     /// of it decoded, held or kept waiting (`memory::memory_gate`). One that waits is applied
@@ -2067,7 +2067,7 @@ impl Engine {
             Ok(_) if learned > 0 => self.reexamine()?,
             Ok(Ingested::Applied(_)) => self.reexamine()?,
             // it awaits a record kept loose: learned now (`promote_loose`); blobs it brought end
-            // other commits' waits (`reach::Walks`)
+            // other commits' waits (`walks::Walks`)
             _ if self.core.waits.loose.has_due() || self.core.walks.due() || !self.core.waits.entered_due.is_empty() => self.reexamine()?,
             _ => {}
         }
@@ -2112,7 +2112,7 @@ impl Engine {
 
     /// Re-examines the pending commits parked under what arrived since (`Wake`: a record, the
     /// role inputs moving, the clock, an open; a blob a slot of theirs lacked last, once it
-    /// lacks nothing: `reach::round`) until none applies; nothing else is read.
+    /// lacks nothing: `walks::round`) until none applies; nothing else is read.
     /// Loose records something now awaits are learned first (`promote_loose`). Role commits are
     /// tried first.
     pub fn reexamine(&mut self) -> Result<()> {
@@ -2127,7 +2127,7 @@ impl Engine {
             if !reread.is_empty() {
                 self.run(|tx| keys::read_refused(tx, &reread))?;
             }
-            // the blob waits the arrivals since reached, taken on in the round (`reach::round`)
+            // the blob waits the arrivals since reached, taken on in the round (`walks::round`)
             let (arrived, lost) = self.core.walks.take_due();
             if ids.is_empty() && arrived.is_empty() && lost.is_empty() {
                 // what was read again may have taken less than the room: the caps looked at again

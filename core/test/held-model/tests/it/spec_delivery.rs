@@ -1,8 +1,8 @@
-//! How removals reach a sync ID (notes/write-path.md §2, D1 to D3: lazy delivery). Each
+//! How removals are delivered to a sync ID (notes/write-path.md §2, D1 to D3: lazy delivery). Each
 //! delivery rule (`deliveries`): the spec's (`Rule::fixed`: chain stubs) and bodies' evidence
 //! alone (`Rule::bodies_only`). Each is judged against its reference
 //! (`World::reference`) and its gap counted (`World::gap`). Hand worlds per finding;
-//! `reach_explore` (by hand) tallies every delivery rule over the family, random and story worlds.
+//! `delivery_explore` (by hand) tallies every delivery rule over the family, random and story worlds.
 use crate::spec_evidence::fails_at;
 use held_model::evidence::names::*;
 use held_model::evidence::*;
@@ -49,7 +49,7 @@ fn by_delivery(w: &World, f: impl Fn(Rule) -> Rule) -> BTreeMap<&'static str, Ve
 /// holds against its reference; every rule has the gap at D (its reader shows
 /// K's writes valid, the node holding everything invalid).
 #[test]
-fn reach_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
+fn delivery_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
     let w = family(Shape { via_org: true, units: 0, listed: false, thief: true, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 });
     for (name, p) in by_delivery(&w, |r| r) {
         assert_eq!(p, Vec::<&str>::new(), "{name}");
@@ -67,7 +67,7 @@ fn reach_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
 /// holds R: every rule has the gap at R (its reader shows the thief's write) and holds against
 /// its reference.
 #[test]
-fn reach_a_removed_writers_other_route_is_the_gap_at_r() {
+fn delivery_a_removed_writers_other_route_is_the_gap_at_r() {
     let pw = paths::World::new(&[(X, A), (Y, D), (Y, R)]);
     let mut w = World::new(pw, &[A, D, R]);
     let (x, y, k) = (w.node(true, &[A, D]), w.node(true, &[D, R]), w.node(false, &[]));
@@ -121,7 +121,7 @@ fn finding_19(record: bool, wider: bool) -> (World, paths::Id) {
 /// rule. With a unit reading through them (`wider`), the chain stubs carry the removal under A
 /// and N takes it to R; carrying bodies' evidence alone leaves the gap.
 #[test]
-fn reach_a_chain_stub_carries_a_removal_to_the_units_reading_through_it() {
+fn delivery_a_chain_stub_carries_a_removal_to_the_units_reading_through_it() {
     for record in [false, true] {
         for wider in [false, true] {
             let (w, late) = finding_19(record, wider);
@@ -203,14 +203,14 @@ pub fn tally(jobs: &[Job], f: impl Fn(Rule) -> Rule + Sync) -> String {
     s
 }
 
-/// Every delivery rule over every `OSIS_REACH_STEP`th family world (97), `OSIS_REACH_RANDOM` random
+/// Every delivery rule over every `OSIS_DELIVERY_STEP`th family world (97), `OSIS_DELIVERY_RANDOM` random
 /// worlds (100) and `OSIS_STORY_N` story seeds under every unit crossing (12), by hand.
-/// `OSIS_REACH_CONTROL`: `grants` reads every rule over grants only (`Rule::records` off).
+/// `OSIS_DELIVERY_CONTROL`: `grants` reads every rule over grants only (`Rule::records` off).
 #[test]
 #[ignore = "by hand"]
-fn reach_explore() {
+fn delivery_explore() {
     use crate::util::env;
-    let (step, n, story) = (env("OSIS_REACH_STEP", 97), env("OSIS_REACH_RANDOM", 100), env("OSIS_STORY_N", 12));
+    let (step, n, story) = (env("OSIS_DELIVERY_STEP", 97), env("OSIS_DELIVERY_RANDOM", 100), env("OSIS_STORY_N", 12));
     let mut jobs: Vec<Job> = vec![];
     for i in (0..FAMILY).step_by(step) {
         jobs.push(Box::new(move || (format!("{:?}", Shape::nth(i)), family(Shape::nth(i)), None)));
@@ -228,6 +228,6 @@ fn reach_explore() {
             }));
         }
     }
-    let control = std::env::var("OSIS_REACH_CONTROL").unwrap_or_default();
+    let control = std::env::var("OSIS_DELIVERY_CONTROL").unwrap_or_default();
     eprintln!("{}", tally(&jobs, |r| if control == "grants" { Rule { records: false, ..r } } else { r }));
 }

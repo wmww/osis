@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: engine, sync
 
-Test showing it: held-model `spec_independent::an_admins_plant_splits_no_reader_*`. Accepted limit until a rule lets a sync-only node judge independence like a reader.
+Test showing it: held-model `spec_independent::an_admins_plant_splits_no_reader_*`. A violation of the strict model, kept until a rule lets a sync-only node judge independence like a reader.
