@@ -208,8 +208,8 @@ fn two_nodes_remote_watch() {
     // b reads t
     deliver(&b, &a);
     crate::common::grant_shown(&a, t, b.author(), Role::Read, Default::default()).unwrap();
-    crate::common::told(&a, &b, t);
     { let mut w = b.write(); w.hold(b.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+    crate::common::told(&a, &b, t);
     deliver(&a, &b);
     let (tx, rx) = channel();
     let _s = b.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
@@ -248,8 +248,8 @@ fn an_until_passing_tells_a_roster_watcher_spec_permissions_2() {
     crate::common::grant_shown(&alice, h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &carol);
     for t in [g, h, k] {
-        crate::common::told(&alice, &carol, t);
         { let mut w = carol.write(); w.hold(carol.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+        crate::common::told(&alice, &carol, t);
     }
     deliver(&alice, &carol);
     let (tx, rx) = channel();
@@ -828,8 +828,8 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     // §3): alice may grant it
     bob.grant(thing(&bob), actor, Role::Read, Default::default()).unwrap();
     deliver(&bob, &alice);
-    crate::common::told(&bob, &alice, actor);
     { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), actor).unwrap(); w.commit().unwrap(); }
+    crate::common::told(&bob, &alice, actor);
     let (grp, t) = (thing(&alice), thing(&alice));
     crate::common::grant_shown(&alice, grp, actor, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
     // bob reads both itself: the node's view stays
@@ -839,8 +839,8 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [grp, t] {
-        crate::common::told(&alice, &bob, x);
         { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), x).unwrap(); w.commit().unwrap(); }
+        crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);
     let a = bob.acting_as(actor);

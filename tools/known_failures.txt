@@ -12,3 +12,10 @@ held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:O
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=881276323559,OSIS_SYNC_SEEDS=1 issues/differential-classes.md panicked: node \d+ keeps thing \d+ unread at step .* its readers' head is \d+ deep
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=684376802703,OSIS_SYNC_SEEDS=1 issues/differential-classes.md panicked: must-hold bodies a caught-up reader lacks at quiet
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=229264942808,OSIS_SYNC_SEEDS=1 issues/differential-classes.md panicked: node \d+ reads thing \d+ unlike the reference
+osis-sync/sims::a_peer_refusing_role_entries_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
+osis-sync/sims::store_failures_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
+osis-sync/sims::lost_and_repeated_messages_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
+osis-sync/sims::crashes_and_restarts_in_place_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
+sim-sweep:crash_restart 440346376010 issues/holding-sims-fail.md at quiescence node \d+ lacks node \d+'s write .*, which it reads by the history
+sim-sweep:crash_restart 440346376010 issues/holding-sims-fail.md rebuilt from the commit records \(want: this node's live index, got: its store loaded afresh\), the index Commit
+sim-sweep:remove_while_writing rate:440346376017 issues/holding-sims-fail.md at quiescence node \d+ lacks what node \d+ sends it of .* \(parts

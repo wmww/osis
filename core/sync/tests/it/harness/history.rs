@@ -461,13 +461,13 @@ pub fn step(w: &mut World, s: &Step) -> String {
         }
         Step::Grant(_, k, j, g) => {
             // a rule test's shorthand: the role given, node j told of it (node i's locator,
-            // followed), then node j holds the thing from its account
+            // redeemed), then node j holds the thing from its account
             let r = give(w, i, *k, Holder::Node(*j), *g);
             if r.is_ok() && w.online(*j) {
                 if let Some(t) = thing(w, *k)
-                    && let Some(osis_blob::Link::Locator(l)) = w.locator(i, t)
+                    && let Some(l) = w.locator(i, t)
                 {
-                    w.write(*j, |e| e.follow_locator(&l)).unwrap();
+                    w.redeem_any(*j, &l);
                 }
                 let _ = strong(w, *j, None, *k, true);
             }
