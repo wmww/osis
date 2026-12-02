@@ -21,6 +21,7 @@ The module notes (notes/sync-*.md) point here.
 
 - **Redelivery is a take-queue**: `Engine::take_redeliver` hands sync a set it drains (`store::follow`), against notes/sync-facade.md (no queue sync must drain; derived work follows stamps); a store failure after the take loses the reopen. Shape: a stamped set sync follows with a `Feed`, each commit leaving once `redelivered`.
 - **Wakes drained before the transaction**: `waits::wake` takes its queues before the reexamine's transaction runs, so a transaction that fails loses them unless a reload (`Wake::Open`) follows.
+- **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Provisional asks for one of each sync ID the verdict's inputs are under (a role commit or purge request under another unit). spec/sync-judgement.md §3 says S alone: settle which, then build or respec.
 
 ## Cost
 - **Coarse wake**: `Wake::Moved` (actor secrets, epoch, a path's grants) is woken by any change of the held role inputs, so k such pending commits (a peer's, within its budget) cost k examinations per role commit applied (spec/commits.md §4 Hostile input). Keying by the grant targets on a path needs the walk to say which things it read.
