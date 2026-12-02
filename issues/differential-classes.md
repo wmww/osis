@@ -28,7 +28,7 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 
 A1's unit holds thing 2 and thing 1 (spec/sync-set.md §2 Sync unit), and Dependent entry would enter thing 0 read. But a node reading A1 holds a dependent of its unit only once a bridge logged it under A1's sync ID (Carriers), and a strong to a thing whose record the node does not hold makes nothing held. The only node reading A1 is node 1, which released thing 1; nodes 0 and 2 hold thing 1 but do not read A1. So node 1 never gets thing 1's record. held-model and the reference take thing 1's kind from the whole history and have node 1 reading things 0 and 1. The node follows the spec; the model is the wrong side. Options:
 1. **Model**: held-model follows a strong in T's unit to a dependent only where a node reading T holds it; needs per-unit history-dependent state the model has avoided.
-2. **Spec**: where a unit references a dependent D of X, the stub of X it carries also carries D's record, so a reader learns D's independent and enters X by Dependent entry. Keeps the property a user sees ("a strong to something I can read brings it"); costs a record per referenced dependent. Belongs with the dependent/independent design pass.
+2. **Spec**: where a unit references a dependent D of X, the stub of X it carries also carries D's record, so a reader learns D's independent and enters X by Dependent entry. Keeps the property a user sees ("a strong to something I can read brings it"); costs a record per referenced dependent. One face of issues/dependent-carriage.md.
 3. **Requirements**: a strong to another thing's dependent reaches its readers only through a node holding it; model that.
 
 ## Writes gone alike under a cover that turned invalid
