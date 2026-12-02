@@ -154,8 +154,8 @@ impl Departure {
 /// raise it back (a void name is met only where its write applies nothing). A write that does
 /// not count (its author held less than write at its point) is not pinned, so a reader's writes
 /// force no rotation, and a party lowered to reader whose void re-grant boxed the holder keeps
-/// that epoch until something else rotates the role (notes/keys-coverage.md, A lowered admin's
-/// void re-grant).
+/// that epoch until something else rotates the role (issues/keys-strict-model-leaks.md, A lowered
+/// admin's void re-grant).
 pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
     let Some(grant) = &d.grant else { return false };
     let (tail, held_r) = grant.tail(r);

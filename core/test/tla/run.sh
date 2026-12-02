@@ -60,7 +60,7 @@ instances=(
   "jointrule rotation JointRule JR_every.cfg pass"    # a joint box blocked by departures only when every keyset misses one
   "jointrule rotation JointRule JR_party.cfg fail"    # negative control: per departed party leaks
   "jointrule rotation JointRule JR_any.cfg fail"      # negative control: blocked by any keyset leaves M out needlessly
-  "depth0 rotation Depth0MC D0_nc.cfg pass"      # rule 4, no key cycles (notes/key-access.md)
+  "depth0 rotation Depth0MC D0_nc.cfg pass"      # rule 4, no key cycles (notes/keys-holders.md, Key access)
   "depth0 rotation Depth0MC D0_nc3.cfg pass"
   "depth0 rotation Depth0MC D0_fa_flip.cfg pass" # mint admin removed: a keyless grant turns keyed
   "depth0 rotation Depth0MC D0_fa_dmerge.cfg pass" # liveness: a derived write is merged
@@ -96,7 +96,7 @@ instances=(
   "cut rotation Cut X_two_strict.cfg fail"       # accepted: two history-less adds at once each read content beside the other's
   "finalize rotation Finalize F_named_bogus.cfg pass" # notes/timed-ends.md
   "finalize rotation Finalize F_old_seed3.cfg fail"   # negative control: a name met by its commit alone
-  "cover rotation Cover C_drop.cfg pass"         # notes/keys-coverage.md (The pin)
+  "cover rotation Cover C_drop.cfg pass"         # notes/keys-establishment.md (Coverage)
   "cover rotation Cover C_dup.cfg pass"          # concurrent removals each pin
   "tail rotation Tail T_raise2.cfg pass"         # the pin over every small grant history (raises; T_raise, T_raise4 by hand)
   "tail rotation Tail T_fin2.cfg pass"           # ... (finalizes; T_fin by hand)

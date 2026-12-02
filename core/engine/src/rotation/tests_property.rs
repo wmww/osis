@@ -1316,8 +1316,8 @@ fn a_grant_concurrent_with_a_rotation_entitles_its_grantee_spec_crypto_4() {
 // M; A, unaware, grants X (peer 2) read of M after it, boxing M's read epoch. The grant applies
 // nothing and does not count, and A still reads M: nothing rotates M's read, so X reads M and,
 // through G's box to M, G's read epoch peer 0 encrypts under, until something else rotates M's
-// read: a lowered admin's void grant forces no rotation (notes/keys-coverage.md, A lowered
-// admin's void re-grant), so the oracle allows it (`left_reading`).
+// read: a lowered admin's void grant forces no rotation (issues/keys-strict-model-leaks.md, A
+// lowered admin's void re-grant), so the oracle allows it (`left_reading`).
 #[test]
 fn a_grant_by_a_lowered_admin_leaves_its_grantee_reading_spec_crypto_4() {
     let (mut run, g, m, x) = lowered_granter(false);

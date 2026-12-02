@@ -878,7 +878,7 @@ fn knowing_rekey_after_hidden_grant_spec_crypto_4() {
 // Y's epoch for X's member D. That epoch is one peer 2 holds as a reader and could hand on
 // anyway: peer 0 counts no departure from the box, nor from the raise of a reader author, and
 // rotates nothing for it, so X's member reads Y until something else rotates Y's read
-// (notes/keys-coverage.md, A lowered admin's void re-grant).
+// (issues/keys-strict-model-leaks.md, A lowered admin's void re-grant).
 #[test]
 fn invalid_grant_box_judges_nothing_spec_crypto_4() {
     let mut lp = synced(3);
@@ -1909,7 +1909,7 @@ fn the_driver_rotates_past_a_stale_box_below_spec_crypto_4() {
     }
 }
 
-// spec/crypto.md §4 (Stale; Encrypting under), notes/keys-holders.md (Stale): the
+// spec/crypto.md §4 (Stale; Encrypting under), notes/keys-holders.md (Stale and blocked): the
 // remover is A's only admin. Its removal of R from M rotates M, whose box from A at M's old
 // keyset is then stale; the removal's own rotation is not followed upward, and nothing arrives
 // from elsewhere, so the derived duty on A rotates it, else A's epoch would stay blocked at its
