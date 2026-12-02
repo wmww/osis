@@ -100,7 +100,7 @@ impl Engine {
     }
 
     /// The holders each `roles.0` or `secrets.0` part of applied role commit `c` is about
-    /// (spec/sync-inbox.md §5), by part index: those whose grant a `roles.0` delta writes, those a
+    /// (spec/permissions.md §2), by part index: those whose grant a `roles.0` delta writes, those a
     /// `secrets.0` piece's box records are keyed with (one per piece, none for the rest). Empty
     /// for any other commit kind.
     pub fn holders_named(&mut self, c: &CommitId) -> Arc<BTreeMap<usize, BTreeSet<Tid>>> {
@@ -481,7 +481,7 @@ impl Engine {
         self.read(|tx| current_keys_in(tx, &t))
     }
 
-    /// `t`'s public key record (spec/sync-inbox.md §1): its record and current `keys.0` commits
+    /// `t`'s public key record (spec/permissions.md §4): its record and current `keys.0` commits
     /// projected to `keys.0`, each a certificate copy with its evidence (the steps placing the
     /// keys it lists among them: a reader judges it) and the lowerings its keysets carry
     /// (spec/permissions.md §4), added to `out`.

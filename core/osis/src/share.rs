@@ -1,4 +1,4 @@
-//! Sharing, links, cards, nodes, peers and sync (notes/api.md Sharing and roles, Sync
+//! Sharing, links, nodes, peers and sync (notes/api.md Sharing and roles, Sync
 //! configuration and status) over role flows: each sharing call is one role commit made locally
 //! (spec/permissions.md §2); calls that wait for another node are `async` (runtime-agnostic
 //! futures).
@@ -28,8 +28,6 @@ pub struct GrantOpts {
     /// The grant may leave `target` with no admin: an `until` on its last admin whose grant has
     /// none (`Error::LeavesNoAdmin` without it).
     pub leave_adminless: bool,
-    /// The holder is not told: its nodes reach `target` only by a reference they already sync.
-    pub quiet: bool,
 }
 
 /// What a grant's holder reads of what was written on the thing before its first grant
@@ -217,9 +215,9 @@ fn unpacked(s: &str, prefix: &str, what: &str) -> Result<Value> {
     osis_base::cbor::decode(&b, &osis_base::cbor::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, b.len())).map_err(|_| bad())
 }
 
-/// A thing's public keys (`Osis::keys`), shown by hand to a node that has no card of it to read:
-/// once it takes them (`Osis::take_keys`) it can grant the thing roles. No secret. Text form
-/// `osis://keys/...`.
+/// A thing's public keys (`Osis::keys`), shown by hand to a node that reads nothing the thing
+/// holds a role on: it grants the thing a role by them (`Osis::grant_keys`). No secret. Text
+/// form `osis://keys/...`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keys {
     thing: Tid,
@@ -428,13 +426,9 @@ impl Osis {
     /// A thing's first grant to anyone but its mint admin also gives it its keys, so every
     /// holder of a role on it can read it.
     ///
-    /// The grant is `target`'s: the holder's nodes learn of it only by being told or by a
-    /// reference to `target` they already sync. Unless `GrantOpts::quiet`, the holder is told:
-    /// a signal to its inbox (`Write::set_inbox`; a holder naming none is not told) names `target`
-    /// and this node, and its nodes reach `target` while their inbox keeps it (its setting
-    /// enabling inbox signals, `core::RetentionSetting::enable_inbox_signals`) once they accept it
-    /// by holding it (`Write::hold`), dialing the nodes it names only then; a holder telling
-    /// nothing reaches nothing, and the grant stands all the same.
+    /// The grant is `target`'s: the holder's nodes learn of it only by being told (`locator`,
+    /// handed over by any means) or by a reference to `target` they already sync. Nothing tells
+    /// them here; the grant stands all the same.
     ///
     /// `Tid::PUBLIC` as holder makes `target` public: everyone may read it, from any node holding
     /// it (`locator`); a thing it holds by a strong is read with it. Read at most, no
@@ -443,8 +437,9 @@ impl Osis {
     ///
     /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet;
     /// a grant that ended above `role` counts as one until an admin takes it away), else `Permission`,
-    /// and the holder known here (`UnknownThing`). None of the holder's keys are needed: where none
-    /// are held here, the holder reads once its keys reach a writer of the target.
+    /// and the holder known here (`UnknownThing`) with its current keys: the public, a thing this
+    /// node reads, or one holding a role on a thing it reads (whose keys travel with that thing),
+    /// else `UnknownKeys` (keys shown by hand: `grant_keys`).
     /// Each grant costs about 2.6 KB of keys: to share with many, grant one thing they all hold a role on. `Unsupported` on
     /// a client with a thing of its own. An `until` on the last admin whose grant has none is
     /// `LeavesNoAdmin` unless `GrantOpts::leave_adminless` says it is meant (`set_role`).
@@ -452,6 +447,11 @@ impl Osis {
         if let Some(at) = self.process_at("grant")? {
             return self.forward(&at, crate::port::method::GRANT, (target, holder, role, opts));
         }
+        self.grant_checked(target, holder, role, opts, true)
+    }
+
+    /// `grant`, checking `holder`'s keys are current here unless `keys` is false (shown by hand).
+    fn grant_checked(&self, target: Tid, holder: Tid, role: Role, opts: GrantOpts, keys: bool) -> Result<()> {
         self.local_at(target, "grant")?;
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
@@ -459,6 +459,9 @@ impl Osis {
         self.locked(|l| {
             let e = l.engine();
             known_holder(e, holder)?;
+            if keys && !e.keys_current(&holder) {
+                return Err(Error::UnknownKeys { tid: holder });
+            }
             let cur = e.roster(&target).get(&holder).copied();
             if cur.is_some_and(|x| role < x.role) || below_held(e, &target, &holder, role) {
                 return Err(Error::Invalid("a lower role takes set_role".into()));
@@ -472,10 +475,6 @@ impl Osis {
                 (Reads::Kept | Reads::All, _) => e.grant(&target, &holder, &new).map_err(Error::from),
             })
         })?;
-        if !opts.quiet {
-            let peers = self.link_peers();
-            self.engine(|e| e.signal_grant(&target, &holder, &peers))?;
-        }
         Ok(())
     }
 
@@ -543,7 +542,7 @@ impl Osis {
                     let cur = self.grants(target)?.get(&holder).copied().ok_or(Error::Invalid(format!("{holder} is no holder of {target}")))?;
                     match role {
                         Some(r) if r == cur.role => return Ok(()),
-                        Some(r) if r > cur.role => return self.grant(target, holder, r, GrantOpts { until: cur.until, retain_copy: cur.until.map(|_| cur.retain_copy), may_grant: cur.may_grant, reads: Reads::Kept, leave_adminless: false, quiet: true }),
+                        Some(r) if r > cur.role => return self.grant(target, holder, r, GrantOpts { until: cur.until, retain_copy: cur.until.map(|_| cur.retain_copy), may_grant: cur.may_grant, reads: Reads::Kept, leave_adminless: false }),
                         _ => self.lower(target, holder, role, o)?,
                     }
                 }
@@ -710,7 +709,7 @@ impl Osis {
     }
 
     /// `t`'s public keys as held here, to show by hand (`Keys`). `UnknownKeys` when none are
-    /// held: `t` has no keys yet (`Write::create_with_keys` makes it with them; a `grant` to it or `put_card` of it gives it some).
+    /// held: `t` has no keys yet (`Write::create_with_keys` makes it with them; a `grant` to it gives it some).
     /// `Unsupported` on a client with a thing of its own.
     pub fn keys(&self, t: Tid) -> Result<Keys> {
         if let Some(at) = self.process_at("keys")? {
@@ -723,49 +722,21 @@ impl Osis {
         Ok(Keys { thing: t, certs })
     }
 
-    /// Takes keys shown by hand (`keys`): their thing can then be granted roles here. `Invalid`
-    /// when they hold no keys of it that this node judges valid. `Unsupported` on a client with
-    /// a thing of its own.
-    pub fn take_keys(&self, k: &Keys) -> Result<Tid> {
-        if let Some(at) = self.process_at("take_keys")? {
-            return self.forward(&at, crate::port::method::TAKE_KEYS, (k.clone(),));
+    /// Grants the thing whose keys were shown by hand (`keys`) `role` on `target`, as `grant`
+    /// does, sealing to the keys shown: pairing a node, or a thing that publishes its keys. Its
+    /// tid. `Invalid` when they hold no keys of it that this node judges valid. `Unsupported` on a
+    /// client with a thing of its own.
+    pub fn grant_keys(&self, target: Tid, keys: &Keys, role: Role, opts: GrantOpts) -> Result<Tid> {
+        if let Some(at) = self.process_at("grant_keys")? {
+            return self.forward(&at, crate::port::method::GRANT_KEYS, (target, keys.clone(), role, opts));
         }
-        let t = k.thing;
-        let taken = self.engine(|e| e.take_holder_keys(&t, &k.certs, None).and_then(|_| e.current_keys(&t)).map(|k| !k.is_empty()))?;
+        let t = keys.thing;
+        let taken = self.engine(|e| e.take_holder_keys(&t, &keys.certs, None).and_then(|_| e.current_keys(&t)).map(|k| !k.is_empty()))?;
         if !taken {
             return Err(Error::Invalid(format!("the keys shown are no keys of {t}")));
         }
+        self.grant_checked(target, t, role, opts, false)?;
         Ok(t)
-    }
-
-    /// Puts `of`'s card on `on`: whoever reads `on` may then grant `of` roles and reach its inbox
-    /// (`grant`, `Write::set_inbox`). `of`'s keys and its inbox's go with it, and this node keeps them
-    /// current. Needs write on `on` through `of` (`Write::act_as`) and `of`'s keys here, else
-    /// `Permission` or `UnknownKeys`. `Unsupported` on a client with a thing of its own.
-    pub fn put_card(&self, on: Tid, of: Tid) -> Result<()> {
-        if let Some(at) = self.process_at("put_card")? {
-            return self.forward(&at, crate::port::method::PUT_CARD, (on, of));
-        }
-        self.local_at(on, "put_card")?;
-        if !self.has_record(on) {
-            return Err(Error::UnknownThing { tid: on });
-        }
-        if !self.engine(|e| e.write_card(on, of))? {
-            return Err(Error::UnknownKeys { tid: of });
-        }
-        Ok(())
-    }
-
-    /// Removes this node's entry in `of`'s card on `on` (`put_card`): the card goes with its last
-    /// entry; another node of `of` keeps its own, and this node writes its entry again while one
-    /// stands carrying less than it holds. Needs write on `on` through `of`, else `Permission`.
-    /// `Unsupported` on a client with a thing of its own.
-    pub fn remove_card(&self, on: Tid, of: Tid) -> Result<()> {
-        if let Some(at) = self.process_at("remove_card")? {
-            return self.forward(&at, crate::port::method::REMOVE_CARD, (on, of));
-        }
-        self.local_at(on, "remove_card")?;
-        Ok(self.engine(|e| e.remove_card(on, of))?)
     }
 
     /// Redeems a link for `joiner`: reaches what it names and joins it, returning the thing.

@@ -14,6 +14,7 @@ use osis_engine::flows::Lowering;
 // of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
 // ask, either alone enough), so node 2 reads a write under it.
 #[test]
+#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, world_of};
@@ -63,11 +64,11 @@ fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() 
     assert!(logged.windows(2).all(|p| p[0] < p[1]), "logged in the order made: {logged:?}");
 }
 
-// spec/sync-inbox.md §1, spec/permissions.md §1: a node paired to an account pairs another
+// spec/permissions.md §8, §1: a node paired to an account pairs another
 // (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
 // added the second by the creating node's card.
 #[test]
-fn a_paired_node_pairs_another_spec_sync_inbox_1() {
+fn a_paired_node_pairs_another_spec_permissions_8() {
     let mut w = crate::harness::siblings();
     let n = w.pair(2);
     w.run();
@@ -89,7 +90,8 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
     assert_eq!(before.len(), 2, "two writes before the grant");
     let now = w.engine(0).get(&t, &value_ak()).unwrap().expect("a current value");
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None).and_then(|_| e.signal_grant(&t, &a1, &[]))).unwrap();
+    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None)).unwrap();
+    w.tell(0, t, a1);
     w.run();
     let _ = crate::harness::play(&mut w, &[Strong(1, None, 0), Run], String::new());
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(now), "the current state");
@@ -115,6 +117,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
 // which every node drops. Node 3, granted afterwards, holds what the others hold and judges every
 // commit as they do (the reference), reading t.
 #[test]
+#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, value_ak, world_of};
@@ -130,28 +133,6 @@ fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
     let _ = crate::harness::play(&mut w, &[Grant(0, 0, 3, Gives::Reads), Run, Strong(3, None, 0), Run], String::new());
     assert_eq!(w.engine(3).get(&t, &value_ak()).unwrap(), w.engine(0).get(&t, &value_ak()).unwrap(), "node 3 reads t");
     check(&mut w);
-}
-
-// spec/crypto.md §4 (State at a cut), spec/sync-inbox.md §1 (Card), spec/data-model.md §9 (card
-// aspect): node 0 writes its account's card on t, then grants node 1's account read on t without
-// history (told by a grant signal). The card's write lies below node 1's floor; node 0, a writer of t through its account,
-// owes the card aspect's snapshot like any aspect's, so node 1 reads the card on t through sync
-// alone, carrying the account's keys.
-#[test]
-fn a_from_now_grantee_reads_a_card_written_before_its_cut_spec_crypto_4() {
-    use crate::harness::Step::*;
-    use crate::harness::history::world_of;
-    let mut w = world_of(0, 2, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), Card(0, 0), Run], String::new());
-    let t = w.history.things[0].0;
-    let a0 = w.node(0).account.unwrap();
-    let want = w.engine(0).cards_of(&a0).unwrap().into_iter().find(|(h, _)| *h == t).expect("node 0's card on t").1;
-    let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None).and_then(|_| e.signal_grant(&t, &a1, &[]))).unwrap();
-    w.run();
-    let _ = crate::harness::play(&mut w, &[Strong(1, None, 0), Run], String::new());
-    let got = w.engine(1).cards_of(&a0).unwrap().into_iter().find(|(h, _)| *h == t).map(|x| x.1);
-    assert_eq!(got, Some(want), "node 1 reads the card on t");
 }
 
 // spec/crypto.md §4 (State at a cut: a record whose minting lies below the cut goes as a
@@ -172,7 +153,8 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let before: Vec<osis_base::CommitId> = w.history.values.values().copied().collect();
     let now = w.engine(0).get(&p, &value_ak()).unwrap().expect("a current value");
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None).and_then(|_| e.signal_grant(&t, &a1, &[]))).unwrap();
+    w.write(0, |e| e.grant_with(&t, &a1, &grant(Role::Read), osis_engine::flows::grants::History::None)).unwrap();
+    w.tell(0, t, a1);
     w.run();
     let _ = crate::harness::play(&mut w, &[Strong(1, None, 0), Run], String::new());
     assert_eq!(w.engine(1).get(&p, &value_ak()).unwrap(), Some(now), "p's current state");

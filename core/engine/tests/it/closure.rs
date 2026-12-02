@@ -34,7 +34,7 @@ fn make(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
 }
 
 // spec/sync-set.md §1, §2: a new account's node holds its node root, its node thing (by the node
-// root's strong), the account, the profile and the inbox. A dependent thing minted with the
+// root's strong), the account and the profile. A dependent thing minted with the
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
 // notes it as left with the sync unit it was in.
 #[test]
@@ -42,8 +42,7 @@ fn the_node_closure_follows_strongs_spec_sync_set_2() {
     let (mut lp, ps) = crate::flows::accounts(1);
     let e = &mut lp.peers[0].engine;
     let (root, d) = (e.node_root().unwrap(), ps[0]);
-    let inbox = e.inbox_of(&d).unwrap().unwrap();
-    for t in [root, d, inbox] {
+    for t in [root, d] {
         assert!(e.closure_holds(&t), "{t:?}");
     }
     assert!(e.closure_holds(&e.tid()), "the node root holds the node thing");
@@ -611,7 +610,7 @@ fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
         // the grant ends and its last fire leaves the inbox: nothing of T's grant is held
         let removal = lp.peers[1].engine.lower(&t, &osis_engine::flows::Lowering { holder: p0, new: None, retain: Some(false) }).unwrap().commits;
         crate::flows::send_carried(&mut lp, 1, 0, &removal);
-        lp.advance(osis_base::format::INBOX_LIFETIME_MS + 3_600_000);
+        lp.advance(osis_base::format::STRANDED_LIFETIME_MS + 3_600_000);
         lp.peers[0].tick().unwrap();
         let e0 = &mut lp.peers[0].engine;
         // T's stub, which the grant's signal held, went with the fire: released now
@@ -1088,6 +1087,7 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
         e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
         let d1 = lp.peers[1].engine.node_root().unwrap();
         strong(&mut lp.peers[1].engine, d1, x, true);
+        crate::common::told(&mut lp, 0, 1, x);
         let all = lp.peers[0].engine.commit_ids();
         crate::flows::send_carried(&mut lp, 0, 1, &all);
         crate::flows::send_carried(&mut lp, 0, 1, &all);
@@ -1715,7 +1715,7 @@ fn a_signal_then_a_reference_outlives_the_signal_spec_sync_set_2() {
     lp.hold_at(1, t);
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.closure_holds(&t), "the signal and the reference: T");
-    lp.advance(osis_base::format::INBOX_LIFETIME_MS + 3_600_000);
+    lp.advance(osis_base::format::STRANDED_LIFETIME_MS + 3_600_000);
     lp.peers[1].tick().unwrap();
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.closure_holds(&t), "the signal gone: T held, logged");

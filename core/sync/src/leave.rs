@@ -81,8 +81,8 @@ struct Left {
 /// A sync ID out of the sync set: its judgement.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Wait {
-    /// Nothing left: S is not this node's to leave (rows of another account's inbox it deposits
-    /// to, no entry and no holder), or this node has joined no account yet (pairing: its
+    /// Nothing left: S is not this node's to leave (rows of another thing it deposits to, no entry
+    /// and no holder), or this node has joined no account yet (pairing: its
     /// sync set is empty for want of one, not because anything left).
     #[default]
     Not,

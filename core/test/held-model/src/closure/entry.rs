@@ -1,6 +1,7 @@
 //! First entry under stubs (notes/stubs.md; spec/sync-set.md §2), a greenfield model: what a
 //! node holds when a grant is its target's data, a node finds what it cares about by references,
-//! and nothing from outside reaches a node but a held signal (signal → reference → sync → permissions).
+//! and nothing from outside reaches a node but a locator it follows (locator → reference → sync →
+//! permissions).
 //! Properties and hand worlds in tests/it/spec_entry.rs.
 //!
 //! A unit is a thing's unit or a node's local part (its node root's references, in its own store;
@@ -21,12 +22,12 @@
 //!   carried. A logged entry stays while the rule carries it (`settle`), being followed.
 //!
 //! A node reads its node thing, its local part, and every thing a unit it reads carries whole
-//! (and that thing's own unit); it holds every stub those units carry. A held signal (rule 4, a
-//! value: its target, sync ID, holder, peer hints) gives its target's stub where the node
-//! reaches it (held directly, as pairing hands one over, or in a thing it reads whole), whatever
-//! the node holds of its holder; where the node reads the holder (a thing it reads, or one its
-//! units' keys open), the holder's entry in the commit granting it opens X's sync ID and gives
-//! the secrets to read X's role entries.
+//! (and that thing's own unit); it holds every stub those units carry. A locator it follows
+//! (spec/sync-set.md §4: its target, sync ID and peer hints, followed for a holder; handed over
+//! as pairing does) gives its target's stub while followed, whatever the node holds of its
+//! holder; where the node reads the holder (a thing it reads, or one its units' keys open), the
+//! holder's entry in the commit granting it opens X's sync ID and gives the secrets to read X's
+//! role entries.
 //!
 //! The model checks the rule's step at a fixpoint: `settle` logs what every node holding role
 //! entries may log, drops what the rule no longer carries, and repeats until nothing moves
@@ -52,19 +53,10 @@ pub struct Node {
     pub root: T,
 }
 
-/// Where a signal is held.
+/// A locator a node follows: the target X, and the holder it is followed for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum At {
-    /// In a thing's held history (an inbox): every node reading it holds the value.
-    Thing(T),
-    /// At one node, handed over directly (pairing).
-    Node(usize),
-}
-
-/// A grant signal's value: the target X and its holder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Signal {
-    pub at: At,
+pub struct Locator {
+    pub node: usize,
     pub holder: T,
     pub target: T,
 }
@@ -76,8 +68,8 @@ pub struct Net {
     pub strongs: BTreeSet<(T, T)>,
     pub weaks: BTreeSet<(T, T)>,
     pub nodes: Vec<Node>,
-    /// The signals held now.
-    pub signals: BTreeSet<Signal>,
+    /// The locators followed now.
+    pub locators: BTreeSet<Locator>,
     /// `(u, x)`: X's stub logged under unit `u` (a thing, or a node root for its local part).
     /// History: `settle` keeps what the rule still carries and adds what nodes log.
     pub logged: BTreeSet<(T, T)>,
@@ -86,9 +78,9 @@ pub struct Net {
     /// Stub: a cut stays as logged; `chain_holders`). An entry only nodes holding X by entries
     /// alone logged names none: `u`'s readers learn of X's grants only `u`'s owner's own (its entry).
     pub named: BTreeMap<(T, T), Set>,
-    /// `Rule::keep_fetched` (control): `(node, x)` stubs a node fetched by a signal and keeps.
+    /// `Rule::keep_fetched` (control): `(node, x)` stubs a node fetched by a locator and keeps.
     pub kept: BTreeSet<(usize, T)>,
-    /// The nodes a signal was ever handed to directly (`At::Node`) since `told` was last cleared:
+    /// The nodes a locator was ever handed to since `told` was last cleared:
     /// what one told them may stay logged in their local part once it is gone (`siblings`).
     pub told: BTreeSet<usize>,
 }
@@ -121,7 +113,7 @@ pub struct Rule {
     pub log_units: bool,
     /// Control: a node reading H holds the stub of every thing H holds a role on (entry driven by grants).
     pub by_grants: bool,
-    /// Control: a stub fetched by a signal stays with the node once the signal is gone.
+    /// Control: a stub fetched by a locator stays with the node once the locator is gone.
     pub keep_fetched: bool,
 }
 
@@ -199,8 +191,8 @@ pub struct Held {
     pub opened: Set,
     /// The units it reads: its root, its node thing, every independent thing it reads.
     pub units: Set,
-    /// The signals it holds that gave a stub.
-    pub fetched: BTreeSet<Signal>,
+    /// The locators it follows that gave a stub.
+    pub fetched: BTreeSet<Locator>,
 }
 
 impl Held {
@@ -212,11 +204,11 @@ impl Held {
 
 impl Net {
     /// The things whose role entries node `h` reads: what it holds whole, a stub its units' keys
-    /// open, and a signal's target its holder reads (its entry gives the secrets to read the
+    /// open, and a locator's target its holder reads (its entry gives the secrets to read the
     /// target's role entries).
     pub fn rosters(&self, h: &Held) -> Set {
-        let signalled = h.fetched.iter().filter(|s| self.w.grants.get(&(s.holder, s.target)).is_some_and(|&r| r >= Role::Read)).map(|s| s.target);
-        h.whole.iter().copied().chain(h.stubs.intersection(&h.opened).copied()).chain(signalled).collect()
+        let located = h.fetched.iter().filter(|s| self.w.grants.get(&(s.holder, s.target)).is_some_and(|&r| r >= Role::Read)).map(|s| s.target);
+        h.whole.iter().copied().chain(h.stubs.intersection(&h.opened).copied()).chain(located).collect()
     }
 }
 
@@ -400,14 +392,14 @@ impl Net {
         loop {
             let before = (h.clone(), know.clone());
             let view = h.entries();
-            // the node's own role over the grants its units teach it and its held signals' entries
+            // the node's own role over the grants its units teach it and its locators' entries
             let mut k = know.clone();
             k.full.extend(self.rosters(&h));
             k.full.insert(n.thing);
             k.ids.extend(view.iter().copied());
             let own = self.roles(n.thing, &k);
             know = Know::default();
-            // a signal's holder's grant, learned where the node reads the holder (its claim opens X)
+            // a locator's holder's grant, learned where the node reads the holder (its claim opens X)
             know.edges.extend(h.fetched.iter().filter(|s| h.whole.contains(&s.holder) || h.opened.contains(&s.holder)).map(|s| (s.holder, s.target)));
             for u in h.units.clone() {
                 let c = self.carry(rule, u, &view);
@@ -433,15 +425,9 @@ impl Net {
                 h.stubs.extend(c.stubs);
                 h.opened.extend(c.opened);
             }
-            for s in &self.signals {
-                let reached = match s.at {
-                    At::Node(j) => j == i,
-                    At::Thing(t) => h.members.contains(&t),
-                };
-                if reached {
-                    h.stubs.insert(s.target);
-                    h.fetched.insert(*s);
-                }
+            for s in self.locators.iter().filter(|s| s.node == i) {
+                h.stubs.insert(s.target);
+                h.fetched.insert(*s);
             }
             h.stubs.extend(self.kept.iter().filter(|&&(j, _)| j == i).map(|&(_, x)| x));
             if rule.by_grants {
@@ -540,7 +526,7 @@ impl Net {
     // ---- Oracles: independent of logging and of the rule's walk ----
 
     /// The independent things node `i` could find at all: what references reach from its root and
-    /// node thing, and what held signals name and their references reach, whatever the keys; with
+    /// node thing, and what its locators name and their references reach, whatever the keys; with
     /// the holders on a path of grants between two of them.
     pub fn findable(&self, i: usize) -> Set {
         let n = &self.nodes[i];
@@ -550,14 +536,7 @@ impl Net {
             for m in seen.clone() {
                 seen.extend(self.refs(m).into_iter().flat_map(|(y, _)| [y, self.indep(y)]));
             }
-            for s in &self.signals {
-                if match s.at {
-                    At::Node(j) => j == i,
-                    At::Thing(t) => seen.contains(&t),
-                } {
-                    seen.insert(s.target);
-                }
-            }
+            seen.extend(self.locators.iter().filter(|s| s.node == i).map(|s| s.target));
             let all: Set = (0..self.w.kinds.len()).collect();
             let found: Set = seen.iter().map(|&x| self.indep(x)).collect();
             seen.extend(self.reach(&found, &Know::all(&all), false, Role::Sync).intersection(&self.reach(&found, &Know::all(&all), true, Role::Sync)));
@@ -607,12 +586,12 @@ pub struct Fail {
 /// - `no grant-driven entry`: a node holds nothing of a thing it could not find (`findable`),
 ///   whatever roles it holds.
 /// - `siblings`: two nodes reading one account through their roots alone (their node things
-///   referencing nothing), holding the same signals and neither handed one since pairing, hold
+///   referencing nothing), following the same locators and neither handed one since pairing, hold
 ///   the same.
 /// - `chains`: with every allowed stub logged, each unit's chain holders are the holders on its
 ///   simple paths (`on_paths`: of read grants to what it opens, of sync or above to the stubs it
 ///   holds only sync on) not otherwise carried.
-/// - `signal lifetime`: a node holds a stub only where a unit it reads carries it or a signal it
+/// - `locator lifetime`: a node holds a stub only where a unit it reads carries it or a locator it
 ///   holds gives it.
 /// `founded` is a property of a world, not a state: `founded`.
 pub fn check(net: &Net, rule: Rule) -> Vec<Fail> {
@@ -632,7 +611,7 @@ pub fn check(net: &Net, rule: Rule) -> Vec<Fail> {
         }
         let carried: Set = h.units.iter().flat_map(|&u| net.carry(rule, u, &h.entries()).stubs).chain(h.fetched.iter().map(|s| s.target)).collect();
         for &x in h.stubs.iter().filter(|x| !carried.contains(x)) {
-            out.push(Fail { prop: "signal lifetime", node: i, thing: x });
+            out.push(Fail { prop: "locator lifetime", node: i, thing: x });
         }
     }
     for i in 0..net.nodes.len() {
@@ -672,11 +651,11 @@ pub fn check(net: &Net, rule: Rule) -> Vec<Fail> {
     out
 }
 
-/// Founded: with no signal and nothing logged before, settling leaves every node holding its own
+/// Founded: with no locator and nothing logged before, settling leaves every node holding its own
 /// node thing alone (`Fix::Greatest` lets entries support themselves).
 pub fn founded(net: &Net, rule: Rule) -> Vec<Fail> {
     let mut bare = net.clone();
-    bare.signals.clear();
+    bare.locators.clear();
     bare.logged.clear();
     bare.kept.clear();
     bare.settle(rule);
@@ -717,13 +696,13 @@ pub enum Step {
     Unref(T, T),
     Grant(T, T, Role),
     Remove(T, T),
-    Signal(Signal),
-    Expire(Signal),
+    Locator(Locator),
+    Expire(Locator),
 }
 
 /// A random world from `seed`: an account A (thing 0) with `nodes` nodes (node things granted
 /// write on A, roots strongly referencing A), shared things (some dependent), a thing granted to
-/// holders and referenced by nothing, the public's grants; nothing logged, no signal.
+/// holders and referenced by nothing, the public's grants; nothing logged, no locator.
 pub fn world(seed: u64, nodes: usize, things: usize) -> Net {
     let mut r = Rng::new(seed);
     let mut kinds = vec![Kind::Independent];
@@ -737,7 +716,7 @@ pub fn world(seed: u64, nodes: usize, things: usize) -> Net {
         let ind: Vec<T> = (0..kinds.len()).filter(|&y| kinds[y] == Kind::Independent && !net.nodes.iter().any(|n| n.thing == y)).collect();
         kinds.push(if r.below(4) == 0 { Kind::Dependent(r.pick(&ind)) } else { Kind::Independent });
     }
-    // the lonely thing: granted to holders, referenced and signalled by nothing
+    // the lonely thing: granted to holders, referenced and located by nothing
     kinds.push(Kind::Independent);
     net.w.kinds = kinds;
     let n = net.w.kinds.len();
@@ -781,7 +760,7 @@ pub fn world(seed: u64, nodes: usize, things: usize) -> Net {
     net
 }
 
-/// A random step on `net` (`lonely`, the last thing, stays unreferenced and unsignalled).
+/// A random step on `net` (`lonely`, the last thing, stays unreferenced and unlocated).
 pub fn step(net: &Net, r: &mut Rng) -> Step {
     let n = net.w.kinds.len();
     let lonely = n - 1;
@@ -804,11 +783,11 @@ pub fn step(net: &Net, r: &mut Rng) -> Step {
                 _ => continue,
             },
             6 | 7 => {
-                let at = if r.below(2) == 0 { At::Node(r.below(net.nodes.len() as u64) as usize) } else { At::Thing(r.pick(&tos)) };
+                let node = r.below(net.nodes.len() as u64) as usize;
                 let holder = r.pick(&ind);
-                Step::Signal(Signal { at, holder, target: r.pick(&tos_ind) })
+                Step::Locator(Locator { node, holder, target: r.pick(&tos_ind) })
             }
-            _ => match net.signals.iter().nth(r.below(net.signals.len() as u64 + 1) as usize) {
+            _ => match net.locators.iter().nth(r.below(net.locators.len() as u64 + 1) as usize) {
                 Some(&s) => Step::Expire(s),
                 None => continue,
             },
@@ -855,14 +834,12 @@ impl Net {
                 self.w.grants.remove(&(h, x));
                 self.w.keyless.remove(&(h, x));
             }
-            Step::Signal(s) => {
-                if let At::Node(i) = s.at {
-                    self.told.insert(i);
-                }
-                self.signals.insert(s);
+            Step::Locator(s) => {
+                self.told.insert(s.node);
+                self.locators.insert(s);
             }
             Step::Expire(s) => {
-                self.signals.remove(&s);
+                self.locators.remove(&s);
             }
         }
     }
@@ -875,9 +852,9 @@ pub fn history(seed: u64, len: usize, rule: Rule) -> Vec<(usize, Fail)> {
     let mut r = Rng::new(seed ^ 0x5157);
     let mut out: Vec<(usize, Fail)> = founded(&net, rule).into_iter().map(|f| (0, f)).collect();
     // pairing: each node is handed A's values, takes A in, and the value is gone
-    let pair: Vec<Signal> = (0..net.nodes.len()).map(|i| Signal { at: At::Node(i), holder: net.nodes[i].thing, target: 0 }).collect();
+    let pair: Vec<Locator> = (0..net.nodes.len()).map(|i| Locator { node: i, holder: net.nodes[i].thing, target: 0 }).collect();
     for s in &pair {
-        net.apply(Step::Signal(*s));
+        net.apply(Step::Locator(*s));
     }
     net.settle(rule);
     for s in &pair {

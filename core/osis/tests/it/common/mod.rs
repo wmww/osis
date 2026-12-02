@@ -273,6 +273,13 @@ pub fn deliver(from: &Osis, to: &Osis) {
     fires(from, to);
 }
 
+/// `db` grants `holder` `role` on `t` by the keys of it `db` holds, as keys shown by hand
+/// (`Osis::grant_keys`): a harness delivering commits by hand stands in for the holder showing
+/// them, where `db` reads nothing the holder holds a role on.
+pub fn grant_shown(db: &Osis, t: osis::Tid, holder: osis::Tid, role: osis::Role, opts: osis::GrantOpts) -> osis::Result<()> {
+    db.grant_keys(t, &db.keys(holder)?, role, opts).map(drop)
+}
+
 /// `osis::internals::pass_fires`: whether `to` refused any.
 pub fn fires(from: &Osis, to: &Osis) -> bool {
     osis::internals::pass_fires(from, to)
@@ -293,7 +300,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     let b = osis::internals::create(cfg(2, sb, &c)).unwrap();
     deliver(&b, &a);
     let g = a.commit_with(|w| w.create_held_with_admin(a.node())).unwrap();
-    a.grant(g, b.node(), osis::Role::Admin, Default::default()).unwrap();
+    grant_shown(&a, g, b.node(), osis::Role::Admin, Default::default()).unwrap();
     let settle_on = |d: &Osis| {
         let root = d.engine(|e| e.node_root().unwrap());
         d.engine(|e| {

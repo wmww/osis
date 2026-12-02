@@ -46,10 +46,9 @@ pub fn is_addenda(ak: &str) -> bool {
 }
 
 /// Whether `ak` is written by the engine's flows alone, never by an app's op: a role-class aspect,
-/// the addenda, the creation record or a card aspect (`put_card`), each decoded whole and judged by
-/// its own rule.
+/// the addenda or the creation record, each decoded whole and judged by its own rule.
 pub fn engine_written(ak: &str) -> bool {
-    is_role_class(ak) || is_addenda(ak) || ak == "created.0" || card_of(ak).is_some()
+    is_role_class(ak) || is_addenda(ak) || ak == "created.0"
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
@@ -67,21 +66,6 @@ pub fn counts_as_content(ak: &str) -> bool {
 /// Whether `ak` is a core schema key by its form (`Ak::core`).
 pub fn is_core_key(ak: &str) -> bool {
     osis_base::Ak::new(ak).is_ok_and(|a| a.core())
-}
-
-/// The name of a card aspect (spec/data-model.md §9), after its tid segment.
-const CARD_NAME: &str = "card.0";
-
-/// `a`'s card aspect, `:<a>:card.0` (spec/data-model.md §9): its card, on any thing.
-pub fn card_ak(a: &osis_base::Tid) -> Ak {
-    // a tid's text form and `card.0` always parse
-    Ak::new(format!(":{a}:{CARD_NAME}")).unwrap_or(Ak::MIN)
-}
-
-/// The thing whose card aspect `ak` is (`card_ak`), if it is one.
-pub fn card_of(ak: &str) -> Option<osis_base::Tid> {
-    let t = ak.strip_prefix(':')?.strip_suffix(CARD_NAME)?.strip_suffix(':')?;
-    osis_base::Tid::parse(t).ok()
 }
 
 /// One-case agility enum over a blob with an optional fixed length.
@@ -249,7 +233,7 @@ codec_struct! {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         5 deposit_seed: Option<[u8; 32]>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>, 9 sync_id: Option<SyncId>,
-        10 step: Option<StepKeys>, 11 inbox: Option<Weak>,
+        10 step: Option<StepKeys>,
     }
 }
 codec_struct! {
@@ -354,22 +338,10 @@ impl RetentionSetting {
         ak.external() && self.rules.contains_key(ak)
     }
 
-    /// Enables the external signals an inbox takes (`INBOX_SIGNALS`, spec/sync-inbox.md §1) as
-    /// an account's creation sets its inbox's: each kept `INBOX_LIFETIME_MS` after it is fired (a
-    /// grant's fire is a grant signal, spec/sync-inbox.md §5), its history holding its targets (a held
-    /// grant signal's weak holds its thing's stub); an entry this setting has already stays as it
-    /// is.
-    pub fn take_inbox_signals(&mut self) {
-        self.history_holds_targets = true;
-        for k in INBOX_SIGNALS {
-            self.take_signal(k);
-        }
-    }
-
-    /// Enables external signal `ak` (one of `INBOX_SIGNALS`) as an inbox has it, kept
-    /// `INBOX_LIFETIME_MS` after it is fired; an entry this setting has already stays as it is.
+    /// Enables external signal `ak` (`STRANDED_SIGNAL`), kept `STRANDED_LIFETIME_MS` after it is
+    /// fired; an entry this setting has already stays as it is.
     pub fn take_signal(&mut self, ak: &str) {
-        let history = crate::History::Keep { until: None, after: Some(osis_base::format::INBOX_LIFETIME_MS) };
+        let history = crate::History::Keep { until: None, after: Some(osis_base::format::STRANDED_LIFETIME_MS) };
         // a valid AK, checked at build time
         if let Ok(k) = Ak::new(ak) {
             self.rules.entry(k).or_insert(RetentionEntry { history: Some(history), ..RetentionEntry::default() });
@@ -377,9 +349,8 @@ impl RetentionSetting {
     }
 }
 
-/// The external signals an inbox takes (spec/sync-inbox.md §1): grants from outside and stranded
-/// notices.
-pub const INBOX_SIGNALS: [&str; 2] = [Ak::check("grant@~0", true), Ak::check("stranded@~0", true)];
+/// The stranded notice signal (spec/sync-deposits.md §4): a holder's call for the keys it cannot read.
+pub const STRANDED_SIGNAL: &str = Ak::check("stranded@~0", true);
 
 impl From<BTreeMap<Ak, RetentionEntry>> for RetentionSetting {
     fn from(rules: BTreeMap<Ak, RetentionEntry>) -> RetentionSetting {
@@ -432,16 +403,6 @@ codec_struct! {
 /// `dial.0` on any thing: each node's dial entry, by its node thing (spec/sync-set.md §1).
 pub type DialList = BTreeMap<Weak, Dial>;
 pub const DIAL: Aspect<DialList> = Aspect::new("dial.0", &CORE);
-codec_struct! {
-    /// A node's entry in a thing's card (`Card`): the thing's and its inbox's holder keys as that
-    /// node holds them (`keys` `CommitBlobPlaintext` bytes, `records` `creation` bytes,
-    /// spec/wire.md §9).
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct CardEntry { 0 keys: Vec<Vec<u8>>, 1 records: Vec<Vec<u8>> }
-}
-/// A thing's card (its card aspect `:<tid>:card.0`, spec/sync-inbox.md §1 Card): each node's
-/// entry, by its node thing.
-pub type Card = BTreeMap<Weak, CardEntry>;
 /// `settings^.0` on a node root: the thing holding the node's settings (spec/sync-set.md §1).
 pub const SETTINGS: Aspect<Weak> = Aspect::new("settings^.0", &CORE);
 /// `dial_on^.0` on a node root: the things the node keeps its dial entry on (spec/sync-set.md §1).

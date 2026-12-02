@@ -393,7 +393,7 @@ fn model_now(w: &mut World) -> Option<Model> {
 
 /// Hands the reference every commit node `i` holds that it has not been handed: none of a node
 /// acting for no account (removed), whose twin is none and whose erasing takes what it alone held
-/// (a fire only it took among them, spec/sync-inbox.md §2: a delivery ends at its first taker).
+/// (a fire only it took among them, spec/sync-deposits.md §1: a delivery ends at its first taker).
 pub fn harvest(w: &mut World, i: usize) {
     if !w.history.harvest || !w.online(i) || w.node(i).account.is_none() {
         return;
@@ -424,7 +424,7 @@ fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_engine::Res
 /// The node a history write is made by.
 fn writer(s: &Step) -> Option<usize> {
     match s {
-        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) | Step::Redeem(i, _) | Step::Card(i, _) | Step::Inbox(i, _) => Some(*i),
+        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) | Step::Redeem(i, _) => Some(*i),
         _ => None,
     }
 }
@@ -460,10 +460,15 @@ pub fn step(w: &mut World, s: &Step) -> String {
             }
         }
         Step::Grant(_, k, j, g) => {
-            // a rule test's shorthand: the role given, then node j holds the thing from its
-            // account
+            // a rule test's shorthand: the role given, node j told of it (node i's locator,
+            // followed), then node j holds the thing from its account
             let r = give(w, i, *k, Holder::Node(*j), *g);
             if r.is_ok() && w.online(*j) {
+                if let Some(t) = thing(w, *k)
+                    && let Some(osis_blob::Link::Locator(l)) = w.locator(i, t)
+                {
+                    w.write(*j, |e| e.follow_locator(&l));
+                }
                 let _ = strong(w, *j, None, *k, true);
             }
             r
@@ -491,8 +496,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
         }
         Step::Unpair(_, j) => unpair(w, i, *j),
         Step::Redeem(_, k) => redeem(w, i, *k),
-        Step::Card(_, k) => card(w, i, *k),
-        Step::Inbox(_, k) => inbox(w, i, *k),
         _ => return String::new(),
     };
     if r.is_ok() && matches!(s, Step::Unstrong(..) | Step::Lower(..) | Step::Remove(..)) {
@@ -541,27 +544,6 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
     r
 }
 
-/// The (holder, target) of each valid grant fire a twin holds in `inbox`'s held history, where
-/// its setting holds its targets (spec/data-model.md §8 Held history).
-fn held_signals(refs: &mut Refs, inbox: &Tid) -> BTreeSet<(Tid, Tid)> {
-    let Ok(ak) = osis_base::Ak::new(ct::INBOX_SIGNALS[0]) else { return BTreeSet::new() };
-    let mut out = BTreeSet::new();
-    for r in refs.all() {
-        if !r.engine.get_typed(inbox, &ct::RETENTION).ok().flatten().is_some_and(|s| s.history_holds_targets) {
-            continue;
-        }
-        for b in r.engine.body_page(inbox, &ak, true, 0, usize::MAX).unwrap_or_default().into_iter().filter(|b| b.valid) {
-            let Some(Value::Map(m)) = b.value else { continue };
-            if let (Some(Value::Weak(x)), Some(Value::Bytes(h))) = (m.get(&Value::Int(0)), m.get(&Value::Int(3)))
-                && let Ok(h) = <[u8; 15]>::try_from(h.as_slice())
-            {
-                out.insert((Tid::from_bytes(h), *x));
-            }
-        }
-    }
-    out
-}
-
 fn thing(w: &World, k: usize) -> Option<Tid> {
     w.history.things.get(k).map(|x| x.0)
 }
@@ -590,55 +572,6 @@ fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
         w.history.logged.insert((a, t));
     }
     Ok(format!("{done:?}"))
-}
-
-/// Node `i` writes its account's card on thing `k` (spec/sync-inbox.md §1 Card: valid only where
-/// node `i` writes `k` along a path through the account, refused otherwise).
-fn card(w: &mut World, i: usize, k: usize) -> Result<String, String> {
-    let Some(t) = thing(w, k) else { return Ok("skipped: no such thing".into()) };
-    let a = w.node(i).account.ok_or("no account")?;
-    w.write(i, |e| e.write_card(t, a))
-    .map(|wrote| if wrote { String::new() } else { "nothing to carry".into() })
-    .map_err(|e| e.to_string())
-}
-
-/// Node `i` moves its account's inbox to thing `k` (made independent first where it is not, as a
-/// fire goes under the inbox's own sync ID sealed to its keys, spec/sync-inbox.md §2; then its
-/// setting taking both inbox signals) or back to the one the account was minted with (`None`): the
-/// account's `keys.0` names it, an admin's write (spec/sync-inbox.md §1), refused at a node that
-/// is no admin of the account.
-fn inbox(w: &mut World, i: usize, k: Option<usize>) -> Result<String, String> {
-    let a = w.node(i).account.ok_or("no account")?;
-    let to = match k {
-        Some(k) => match thing(w, k) {
-            Some(t) => Some(t),
-            None => return Ok("skipped: no such thing".into()),
-        },
-        None => None,
-    };
-    let made = w.node(i).inbox.ok_or("no inbox")?;
-    if let (Some(k), Some(t)) = (k, to)
-        && !w.history.independent[k]
-    {
-        let done = w.write(i, |e| e.make_independent(&t)).map_err(|e| e.to_string())?;
-        w.history.independent[k] = true;
-        w.history.event(k, None, true, done, i);
-    }
-    let r = w.write(i, |e| -> osis_engine::Result<()> {
-        let to = match to {
-            Some(t) => {
-                let mut setting: ct::RetentionSetting = e.get_typed(&t, &ct::RETENTION)?.unwrap_or_default();
-                setting.take_inbox_signals();
-                let mut m = Mutation::new();
-                m.set(t, &ct::RETENTION, &setting)?;
-                e.commit(m)?;
-                t
-            }
-            None => made,
-        };
-        e.set_inbox(a, to)
-    });
-    r.map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` mints a thing with its account (`None`) or thing `k` as admin, held there by a
@@ -678,14 +611,12 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     }
 }
 
-/// Node `i` gives holder `h` role `g` on thing `k`; a grant to another account is signalled
-/// (`Engine::signal_grant`, as `Osis::grant` does by default), one to a thing or the public is not.
+/// Node `i` gives holder `h` role `g` on thing `k`, telling nobody: the holder's nodes enter `k`
+/// only by references they already follow.
 fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String, String> {
     let (Some(t), Some(holder)) = (thing(w, k), holder_tid(w, h)) else { return Ok("skipped: no such thing or holder".into()) };
     let grant = Grant { role: g.role(), until: None, may_grant: false, retain: false, floor: None };
-    let own = w.node(i).account == Some(holder);
-    let tell = matches!(h, Holder::Node(_)) && !own;
-    let r = w.write(i, |e| e.grant(&t, &holder, &grant).and_then(|d| if tell { e.signal_grant(&t, &holder, &[]).map(|_| d) } else { Ok(d) }));
+    let r = w.write(i, |e| e.grant(&t, &holder, &grant));
     let unknown = r.as_ref().is_err_and(osis_engine::Error::is_store);
     let r = r.map_err(|e| e.to_string());
     if r.is_ok() || (unknown && stands(w, i, &t, &holder, Some(g.role()))) {
@@ -795,7 +726,7 @@ pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::SyncId) {
 /// `three(Gives::Reads, 1)` with `n` things, each kept unread by node 1 and read by node 2, quiet,
 /// each pair reconnected once since (those past the first made on the world of one, after its
 /// reconnects); built once per process per `n` (`fixture`). The first reconnect after first contact
-/// proves other actors than the record names (the cards' link keys), so it tests every credential
+/// proves other actors than the record names (the contact links' keys), so it tests every credential
 /// again (spec/sync-opens.md §3): an idle reconnect comes after it.
 pub fn shared(n: usize) -> World {
     super::fixture(&format!("shared {n}"), || {
@@ -847,10 +778,10 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
     )
 }
 
-/// Every account becomes every other's contact by contact cards (spec/sync-inbox.md §5): each
-/// account's first node makes a locator of its profile (public from its minting), a node of
-/// every other account redeems it, holding the profile from that account (a redeem writes the
-/// strong, spec/sync-set.md §4). Before any history only; nothing is handed by hand.
+/// Every account becomes every other's contact (notes/key-holding.md): of each pair of accounts,
+/// the first's first node makes a read link to its profile, a node of the second redeems it, so
+/// each holds the other's keys (the joiner reads the profile, the sharer administers the link's
+/// thing the joiner holds). Before any history only; nothing is handed by hand.
 pub fn introduce(w: &mut World) {
     assert!(w.history.things.is_empty(), "introduce before any history only");
     let n = w.len();
@@ -861,18 +792,14 @@ pub fn introduce(w: &mut World) {
         }
     }
     let ones: Vec<usize> = first.values().copied().collect();
-    let cards: BTreeMap<usize, osis_blob::Link> = ones.iter().filter_map(|&i| w.locator(i, w.node(i).profile?).map(|l| (i, l))).collect();
-    let pairs: Vec<(usize, usize)> = ones.iter().flat_map(|&j| ones.iter().map(move |&i| (j, i))).filter(|(j, i)| j != i).collect();
-    for &(j, i) in &pairs {
-        if let Some(c) = cards.get(&i) {
-            w.redeem_any(j, c);
-        }
+    let pairs: Vec<(usize, usize)> = ones.iter().enumerate().flat_map(|(x, &i)| ones.iter().skip(x + 1).map(move |&j| (i, j))).collect();
+    let links: Vec<(usize, osis_blob::ShareLink)> = pairs.iter().filter_map(|&(i, j)| Some((j, w.make_link(i, w.node(i).profile?, osis_base::Role::Read)))).collect();
+    for (j, l) in &links {
+        w.redeem(*j, l);
     }
     w.run();
-    for &(j, i) in &pairs {
-        if let Some(c) = cards.get(&i) {
-            assert_eq!(w.redeem_any(j, c), osis_sync::types::Waiting::Done, "{j} redeems {i}'s card");
-        }
+    for (j, l) in &links {
+        assert_eq!(w.redeem(*j, l), osis_sync::types::Waiting::Done, "{j} redeems a contact link");
     }
 }
 
@@ -953,7 +880,7 @@ pub struct Model {
     world: hc::World,
     edges: hc::Edges,
     /// held-model's first entry, settled (`entry::Net::settle`, `Rule::SPEC`): every account's
-    /// node, the signals held, what is logged.
+    /// node, what is logged.
     net: entry::Net,
 }
 
@@ -969,7 +896,7 @@ pub struct View {
     /// The independent things it holds as a stub alone (their role entries).
     stubs: hc::Set,
     /// The stubs it follows (its sync set's stubs, spec/sync-set.md §2 Sync set): those a unit's
-    /// keys open, a held signal names, or a unit's reference or chain names (a sync-only stub
+    /// keys open, a followed locator names, or a unit's reference or chain names (a sync-only stub
     /// brought by a reference to a dependent alone names nothing its readers can tie to it).
     followed: hc::Set,
 }
@@ -1009,7 +936,6 @@ impl Model {
             }
         }
         let na = accounts.len();
-        let minted: BTreeMap<Tid, Tid> = (0..w.len()).filter_map(|i| Some((w.node(i).inbox?, w.node(i).account?))).collect();
         let h = &w.history;
         let things: Vec<Tid> = h.things.iter().map(|x| x.0).collect();
         let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).or_else(|| things.iter().position(|x| x == t).map(|k| na + k)) };
@@ -1063,7 +989,7 @@ impl Model {
             }
         }
         // a reference in held history counts as one in a current value (spec/data-model.md §8
-        // Held history: an inbox's setting holds its targets, so a fire's weak brings its stub)
+        // Held history)
         let mut history_weaks: hc::Edges = BTreeSet::new();
         for s in accounts.iter().chain(&things) {
             let from = index(s).expect("a source");
@@ -1108,16 +1034,6 @@ impl Model {
             net.nodes.push(entry::Node { thing, root });
             // pairing gave the node the account's role entries, logged in its local part
             net.logged.insert((root, b));
-        }
-        // the grant signals held (spec/sync-inbox.md §5): each valid grant fire a twin holds in the
-        // held history of an inbox holding its targets, read by the inbox's readers: an account's
-        // minted inbox by its nodes, a history thing by its unit's
-        for (inbox, at) in minted.iter().filter_map(|(i, a)| Some((*i, entry::At::Node(index(a)?)))).chain(things.iter().enumerate().map(|(k, t)| (*t, entry::At::Thing(na + k)))) {
-            for (holder, target) in held_signals(refs, &inbox) {
-                if let (Some(holder), Some(target)) = (index(&holder), index(&target)) {
-                    net.signals.insert(entry::Signal { at, holder, target });
-                }
-            }
         }
         let logged: Vec<(usize, usize)> = h.logged.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).collect();
         net.logged.extend(logged.into_iter().filter(|(u, x)| u != x));
@@ -1339,7 +1255,6 @@ pub fn check(w: &mut World) {
         // the values of the lost mintings (`lost_writes`): gone, the reference's as none
         let gone: BTreeSet<String> = w.history.values.iter().filter(|(_, c)| unminted.contains(*c)).map(|(v, _)| v.clone()).collect();
         closure_clauses(w, &mut r, &m, &gone, &lost);
-        card_clauses(w, &mut r, &m);
         body_clauses(w, &mut r, &m, &gone);
         invalid_clauses(w);
     }));
@@ -1370,7 +1285,7 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
             out.push_str(&format!("; node {i} {} (model: {said})", brief(&reads(w.engine(i), t))));
         }
     }
-    out.push_str(&format!("\n  grants {:?}\n  strongs {:?}\n  public {:?}\n  signals {:?}\n  logged {:?}", m.world.grants, m.edges, m.world.public, m.net.signals, m.net.logged));
+    out.push_str(&format!("\n  grants {:?}\n  strongs {:?}\n  public {:?}\n  logged {:?}", m.world.grants, m.edges, m.world.public, m.net.logged));
     let handed = w.history.handed_ids.clone();
     for &i in &on {
         let held: BTreeSet<CommitId> = w.engine(i).commit_ids().into_iter().collect();
@@ -1445,7 +1360,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 // a node keeping a thing unread cannot read its removal: it stops at the step its
                 // secrets no longer derive, its entries dropped and its path kept
                 // (spec/sync-judgement.md §6 Stops), which the store clause below checks; so too
-                // where a grant signal still held names a thing its account holds no role on
+                // where it holds no role
                 let roleless = !m.world.roles_from(a).contains_key(&x);
                 let stopped = held == Some(Holding::Unread) && (want.is_none() || want == Some(Holding::Stub) && roleless);
                 if !excused && !stopped && held != want {
@@ -1493,21 +1408,6 @@ fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::SyncId) -> Option<(usiz
         }
     }
     None
-}
-
-/// `check`'s card clause (spec/sync-inbox.md §1 Card): each online node of an account takes every
-/// account's inbox as its account's reference does (handed every commit: the accounts' `keys.0`
-/// and the cards alike), so an inbox move spreads to every card read and no keys refresh undoes it.
-fn card_clauses(w: &mut World, refs: &mut Refs, m: &Model) {
-    let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
-    for i in on {
-        let Some(acct) = w.node(i).account else { continue };
-        for b in &m.accounts {
-            let got = w.engine(i).inbox_of(b).expect("inbox");
-            let want = refs.of(&acct).engine.inbox_of(b).expect("reference inbox");
-            assert_eq!(got, want, "node {i} takes account {b}'s inbox unlike the reference");
-        }
-    }
 }
 
 /// Debug builds: node `i`'s role on `t` and its secrets (`World::why_role`) and every node's open
@@ -1594,8 +1494,6 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
     /// A sketch of a thing: its mint admin's account, whether it is independent, the roles given.
     struct Sketch {
         account: usize,
-        /// Minted with that account as mint admin (`New`), held from it for good.
-        root: bool,
         independent: bool,
         given: BTreeMap<Holder, Gives>,
     }
@@ -1625,10 +1523,10 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                 let ws = if things.is_empty() { Vec::new() } else { writers(&things, k) };
                 if !ws.is_empty() && pick(3) == 0 {
                     let i = ws[pick(ws.len())];
-                    things.push(Sketch { account: acct[i], root: false, independent: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[i], independent: false, given: BTreeMap::new() });
                     Step::NewIn(i, k)
                 } else {
-                    things.push(Sketch { account: acct[node], root: true, independent: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[node], independent: false, given: BTreeMap::new() });
                     Step::New(node)
                 }
             }
@@ -1636,8 +1534,7 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                 let ws = writers(&things, k);
                 // now and then a node that may not write
                 let i = if pick(10) == 0 || ws.is_empty() { node } else { ws[pick(ws.len())] };
-                // now and then its account's card on the thing in place of a value
-                if pick(8) == 0 { Step::Card(i, k) } else { Step::Write(i, k) }
+                Step::Write(i, k)
             }
             25..=42 => {
                 let ad = admins(&things, k);
@@ -1733,9 +1630,6 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                         doomed = None;
                         Step::Unpair(by[pick(by.len())], j)
                     }
-                    // an account's inbox moved to a thing its node made from it, or back
-                    _ if things[k].root && things[k].account == acct[node] && pick(2) == 0 => Step::Inbox(node, Some(k)),
-                    _ if pick(3) == 0 => Step::Inbox(node, None),
                     _ => Step::Run,
                 }
             }

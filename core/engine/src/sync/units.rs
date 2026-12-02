@@ -972,19 +972,13 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
 /// secrets derive from), unless an owner is X: a weak's, or a strong's to a dependent of an X
 /// the unit's keys do not open, where the unit's keys open X or it holds sync or above there (the
 /// public's sync by its grant counting as every party's; any
-/// other strong brings X whole or enters it, never a stub), or where a held grant signal's fire
-/// on `x` names X, its weak counting whatever else of `x` references X (X named by the signal's
-/// sync ID, record or none); and the stub of each holder on the chains by which an owner holds its role on X: of read grants
+/// other strong brings X whole or enters it, never a stub); and the stub of each holder on the chains by which an owner holds its role on X: of read grants
 /// where its keys open X, else of sync or above, with the holders its sync-only cuts of X name.
-fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, out: &mut BTreeSet<Vx>) {
-    // a held grant signal's fire on `x`: its values name `y` independent by its sync ID, record
-    // or none, and its weak, where `x`'s held history holds its targets, brings `y`'s stub
-    // whatever else of `x` references `y` (spec/sync-inbox.md §5)
-    let fired = core.fire_names(&y, &x) && crate::engine::refs::kept::holds_history(core, &x);
+fn stubs_by(core: &Core, (c, _): Vx, y: Tid, independent: bool, strong: bool, out: &mut BTreeSet<Vx>) {
     // a sync-only cut of `y` under the unit's thing names `y` as independent (by its sync ID),
     // record or none (spec/permissions.md §4 Stub)
     let cut = owners(core, c, &[y]).iter().any(|o| cut_counts(core, c, o, &y));
-    let Some(a) = (if independent || fired || cut { Some(y) } else { core.secret_actor(&y) }) else { return };
+    let Some(a) = (if independent || cut { Some(y) } else { core.secret_actor(&y) }) else { return };
     // the unit's own thing, or the node's: no stub (read before the link keys, which the local
     // part's other owners are)
     if matches!(c, Ctx::Read(t) if t == a) || matches!(c, Ctx::Local if a == core.tid()) {
@@ -1005,7 +999,7 @@ fn stubs_by(core: &Core, (c, x): Vx, y: Tid, independent: bool, strong: bool, ou
     // X's record naming an owner or a thing of the unit its mint admin: the record grant is X's
     // grant the unit's readers hold by that record, so they hold X's stub whatever became of it
     let record = !carried && own.iter().any(|o| record_admin(core, c, o, &a).is_some());
-    if !enters && carried || fired || record {
+    if !enters && carried || record {
         out.extend(stub(a));
     }
     for o in &own {
@@ -1481,7 +1475,7 @@ pub(crate) enum Written {
     Held(Tid),
     /// Made with its role entries alone: in the node closure, or a holder with a role now on a
     /// thing in it, held as any holder of what the node syncs (its record and public key record
-    /// go under that thing's sync ID, spec/sync-inbox.md §1).
+    /// go under that thing's sync ID, spec/permissions.md §4).
     Holder(Tid),
 }
 

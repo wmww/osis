@@ -13,7 +13,8 @@ use osis_schema::{Path, PathError};
 pub enum Error {
     /// A write or call names a thing not known here.
     UnknownThing { tid: Tid },
-    /// A thing whose keys are not known here (grants to it need them: a contact card, a shared thing).
+    /// A thing whose current keys are not held here (a grant to it needs them: read something it
+    /// holds a role on, or take its keys by hand).
     UnknownKeys { tid: Tid },
     /// The thing acting lacks `needs` on `tid`, or this node cannot write `tid` yet (`role_on`
     /// reads `Read` meanwhile). Checked locally before signing.
@@ -37,7 +38,7 @@ pub enum Error {
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
-    /// What was asked cannot be done as asked: a malformed argument (value, link, card, path, op,
+    /// What was asked cannot be done as asked: a malformed argument (value, link, keys, path, op,
     /// purge-by), or writes that cannot share a commit. The text says which.
     Invalid(String),
     /// Local storage failed (or a local record is corrupt).

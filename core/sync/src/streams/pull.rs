@@ -1138,7 +1138,7 @@ impl Streams {
 
     /// A stamp new to entry `b` of S held here under the same wrap, applied in stream order (the
     /// step's commit a writer logged before stamping under it is held by then): the store logs it
-    /// on an entry held unstamped (stamped in place at a writer, spec/sync-inbox.md §2), judged as
+    /// on an entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §1), judged as
     /// any peer's stamp, and replaces a held one not under the head S's `sync.0` records here
     /// (`Ground::head_write`; the served path may still be the old one) by one that is (stamped in
     /// place on a head move, spec/sync-judgement.md §3 Own store; spec/sync-ids.md §5 Peer budget:

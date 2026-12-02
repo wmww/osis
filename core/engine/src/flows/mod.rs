@@ -1,5 +1,5 @@
 //! Role flows (spec/permissions.md; notes/engine-roles.md, Role flows): accounts, pairing,
-//! grants and their signals, changes and removals with their rotation,
+//! grants, changes and removals with their rotation,
 //! lowerings with their frontier, may-grant grants and self-removal,
 //! re-seal, registration steps, links, lost-access cleanup. Rotations, the
 //! cascade and departures live in `crate::rotation`.
@@ -10,7 +10,6 @@
 //! sync IDs) it reads what sync noted (`Engine::note_complete_pass`).
 
 pub(crate) mod addenda;
-pub mod cards;
 pub mod grants;
 pub(crate) mod sync_ids;
 pub(crate) mod links;
@@ -355,7 +354,7 @@ impl Engine {
         Ok(t)
     }
 
-    /// Follows a link being redeemed (spec/sync-set.md §2, spec/sync-inbox.md §6): holds its key
+    /// Follows a link being redeemed (spec/sync-set.md §2, spec/permissions.md §7): holds its key
     /// L while a followed link names it and keeps K's sync ID from the link text in the sync set,
     /// read, until `unfollow_link`. Returns L.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
@@ -426,5 +425,3 @@ impl Engine {
     }
 }
 
-#[cfg(test)]
-mod tests_signals;

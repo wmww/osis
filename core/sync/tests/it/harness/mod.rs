@@ -142,8 +142,6 @@ pub struct WNode {
     pub account: Option<Tid>,
     /// Its account's profile thing.
     pub profile: Option<Tid>,
-    /// The inbox its account was minted with.
-    pub inbox: Option<Tid>,
 }
 
 /// One delivery, as `World::trace` records it.
@@ -696,7 +694,6 @@ impl World {
         if let Some(n) = self.nodes.get_mut(i) {
             n.account = Some(acc.thing);
             n.profile = Some(acc.profile);
-            n.inbox = Some(acc.inbox);
         }
         self.publish(i);
         i
@@ -708,7 +705,7 @@ impl World {
     /// redeems for its node root; then it publishes where it is dialed.
     pub fn pair(&mut self, i: usize) -> usize {
         let j = self.add_bare_node();
-        let (acc, profile, inbox) = (self.node(i).account.expect("an account"), self.node(i).profile, self.node(i).inbox);
+        let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
         let (node, keys) = self.write(j, |e| (e.tid(), e.node_keys().expect("node keys")));
         let pair = |e: &mut Engine| e.pair(&acc, &node, &keys, osis_base::Role::Admin);
         match self.write(i, pair) {
@@ -726,7 +723,6 @@ impl World {
         if let Some(n) = self.nodes.get_mut(j) {
             n.account = Some(acc);
             n.profile = profile;
-            n.inbox = inbox;
         }
         self.publish(j);
         self.pairing.insert(j, i);
@@ -778,6 +774,27 @@ impl World {
         self.write(i, |e| e.locator(&target, peers)).expect("a locator").map(osis_blob::Link::Locator)
     }
 
+    /// Node `i` grants `holder` `grant` on `t`, then tells it (`tell`), as a grantee handed a
+    /// locator is told (core tells no grantee, spec/permissions.md §2).
+    pub fn told(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        let done = self.write(i, |e| e.grant(&t, &holder, grant))?;
+        self.tell(i, t, holder);
+        Ok(done)
+    }
+
+    /// Node `i` tells `holder` of its role on `t`: each node acting for `holder` (or whose node
+    /// thing it is) redeems node `i`'s locator of `t`.
+    pub fn tell(&mut self, i: usize, t: Tid, holder: Tid) {
+        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account == Some(holder) || self.nodes[j].node.engine().tid() == holder)).collect();
+        if !to.is_empty()
+            && let Some(link) = self.locator(i, t)
+        {
+            for j in to {
+                self.redeem_any(j, &link);
+            }
+        }
+    }
+
     /// Where node `i`'s wait on `scope` stands (`Node::wait`).
     pub fn wait(&mut self, i: usize, scope: osis_sync::types::Scope) -> osis_sync::types::Waiting {
         self.node_mut(i).node.wait(scope)
@@ -819,7 +836,7 @@ impl World {
         self.net.reach.listen(i, key.0);
         self.net.online.push(true);
         self.net.accepted.push(0);
-        self.nodes.push(WNode { node, disks, store, clock, key, account: None, profile: None, inbox: None });
+        self.nodes.push(WNode { node, disks, store, clock, key, account: None, profile: None });
         self.tick(i);
         i
     }
@@ -1630,7 +1647,7 @@ impl World {
                     let dc: Arc<dyn Clock> = c.clone();
                     let node = n.node.test_copy(dc.clone()).expect("node copy");
                     let store = n.store.test_copy(dc).expect("store copy");
-                    WNode { node, disks: n.disks.test_copy(), store, clock: c, key: n.key, account: n.account, profile: n.profile, inbox: n.inbox }
+                    WNode { node, disks: n.disks.test_copy(), store, clock: c, key: n.key, account: n.account, profile: n.profile }
                 })
                 .collect()
         });
@@ -1694,13 +1711,6 @@ pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
     osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None }
 }
 
-/// A grant of `grant` on `t` to `holder`, told (`Engine::signal_grant`, as `Osis::grant` does by
-/// default): the holder's nodes learn of it.
-pub fn told(e: &mut Engine, t: &Tid, holder: &Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-    let done = e.grant(t, holder, grant)?;
-    e.signal_grant(t, holder, &[])?;
-    Ok(done)
-}
 
 /// Two nodes, each with an account of its own, quiet.
 pub fn two_nodes() -> World {
@@ -1801,12 +1811,6 @@ pub enum Step {
     /// Node i redeems a locator of thing k for its account (`Node::redeem`), the link made at
     /// an online node where the public reads it, preferably the node that minted the thing.
     Redeem(usize, usize),
-    /// Node i writes its account's card on thing k (spec/sync-inbox.md §1 Card).
-    Card(usize, usize),
-    /// Node i moves its account's inbox (spec/sync-inbox.md §1): to thing k, its setting first
-    /// taking both inbox signals, or back to the inbox the account was minted with (`None`): the
-    /// account's `keys.0` names it (an admin's write, refused at any other node).
-    Inbox(usize, Option<usize>),
 }
 
 /// Every name a printed script uses.
@@ -1896,7 +1900,7 @@ fn step_of(w: &mut World, s: &Step) -> String {
         Step::Disk(i, n, f) => w.disk_fault(*i, *n, *f),
         Step::Lies(i, l) => w.lie(*i, Some(*l)),
         Step::Truth(i) => w.lie(*i, None),
-        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) | Step::Redeem(..) | Step::Card(..) | Step::Inbox(..) => return history::step(w, s),
+        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) | Step::Redeem(..) => return history::step(w, s),
     }
     String::new()
 }

@@ -1,13 +1,11 @@
 //! What the node holds of a thing outside its node closure (spec/commits.md §5 What a held thing
 //! needs, spec/permissions.md §4; `Holding`, the one rule a pass end and a release both judge
 //! by): its certificates alone (its record, its role-class parts, its secrets; all of a key
-//! actor, its card) while something held needs it, never its content, whether or not it was
-//! ever in the node closure; nothing once nothing does. So another account's chain (its record,
-//! its `keys.0` commits, its inbox's) and a released thing's record and role-class state stay
-//! only while needed. Its certificates stay while a thing that needs it is kept: one in the node closure whose
+//! actor) while something held needs it, never its content, whether or not it was ever in the
+//! node closure; nothing once nothing does. So another account's chain (its record, its `keys.0`
+//! commits) and a released thing's record and role-class state stay only while needed. Its certificates stay while a thing that needs it is kept: one in the node closure whose
 //! current values hold a strong to it (`refs::to`, ephemeral aspects included) or whose held
-//! history does (`refs::kept`, held fires included; a weak only points and needs nothing), one in the node closure holding a card of it or naming it
-//! its inbox, one whose record names it mint admin, one
+//! history does (`refs::kept`, held fires included; a weak only points and needs nothing), one whose record names it mint admin, one
 //! whose held grant write names it holder (`Held::named_on`), one a held commit acting as it writes on
 //! (`Indexes::by_actor`), one a pending commit it authored or acted
 //! in, or first awaiting its record, writes on (`Indexes::pend_by`),
@@ -29,7 +27,7 @@
 //! (`apply::set_pending`), or outside the node closure a content part on which is newly held
 //! (`Core::put_meta`) is noted in `Core::pass_due` until then, so a parent's record arriving
 //! before what needs it stays. A lost need waits for nothing but a pass in flight: a thing that
-//! lost one (a strong row, a `keys.0` row naming it an inbox or a card gone, durable or ephemeral, `refs::note`; a signer's commit
+//! lost one (a strong row gone, durable or ephemeral, `refs::note`; a signer's commit
 //! leaving pending; the last held commit acting as it gone, `apply::unindex`; a
 //! commit's part no longer missing, `Core::note_on`; a holder unnamed, `Held::take_unnamed`; the
 //! last held vertex no longer following its strong) is noted in `Core::lost_due`, judged at a pass's end or, with
@@ -52,12 +50,10 @@ impl Engine {
     /// arrived outside the node closure or lost a need since the last call and nothing held needs
     /// goes (spec/commits.md §5 What a held thing needs), as at a release. The first call after an
     /// open judges every held record and every record a pending commit awaits, as an open keeps
-    /// no list of what arrived. O(what arrived). First the stale cards the pass moved are written
-    /// again (`refresh_cards`), and this node's dial entry where missing (`refresh_reach`).
+    /// no list of what arrived. O(what arrived). First this node's dial entry where missing
+    /// (`refresh_reach`).
     pub fn settle_needs(&mut self) -> Result<()> {
-        // the cards the pass moved are rewritten where stale, from what it brought; this node's
-        // dial entry goes on the things it names that the pass brought
-        self.refresh_cards()?;
+        // this node's dial entry goes on the things it names that the pass brought
         self.refresh_reach()?;
         // what waits on a thing it brought counts as never received from now (`Core::brought`)
         self.core.brought.clear();
@@ -86,15 +82,12 @@ impl Engine {
     /// in flight, what arrived before it came by a pass the open ended: every held record is
     /// judged as at the first pass end (`settle_needs`), else what was leaving at a crash (no
     /// open keeps that) would wait for a pass an idle node never ends. What a sealed fire
-    /// brought came whole with it, by no pass, and is judged here (`Core::note_pass_due`). First
-    /// the stale cards are written again (`refresh_cards`), as at a pass end: an own write moving
-    /// `keys.0` (a rotation, a removal) ends no pass. O(what lost a need and the cards due), and
-    /// O(held) once after an open.
+    /// brought came whole with it, by no pass, and is judged here (`Core::note_pass_due`).
+    /// O(what lost a need), and O(held) once after an open.
     pub fn settle_lost(&mut self) -> Result<()> {
         if self.core.pass_due.is_none() {
             return self.settle_needs();
         }
-        self.refresh_cards()?;
         let Some(arrived) = &self.core.pass_due else { return Ok(()) };
         let due: BTreeSet<Tid> = self.core.lost_due.difference(arrived).copied().collect();
         if due.is_empty() {
@@ -253,9 +246,6 @@ pub(crate) enum Need {
     Missing(osis_base::CommitId),
     /// `x` is in the node closure and its aspect holds a strong to `t`.
     Strong(osis_base::Ak),
-    /// `x` is in the node closure and a card on it is of `t` or names `t` its inbox
-    /// (spec/sync-inbox.md §1 Card): their keys, which a granter seals to.
-    Card,
 }
 
 /// Why `t` is kept for itself (the module doc), if it is.
@@ -276,7 +266,7 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
 
 /// The things that need `t` held (the module doc), but `t`, each with why (one thing may come
 /// more than once): those naming it, those in the node closure whose state holds a strong to it
-/// (`refs::to`), those holding a card of it or of a thing naming it its inbox, those a
+/// (`refs::to`), those a
 /// pending commit it signed or whose first awaited record it is (`Indexes::pend_by`) writes on
 /// (a record only another part awaits is due once the commit pends on it), and, in the node
 /// closure, those a held commit on it has a part missing on and those a grant write on it names
@@ -307,17 +297,6 @@ pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
         if crate::engine::refs::holds_target(r.kind, &r.ak) && core.ix.closure.holds(&r.source) {
             out.push((r.source, Need::Strong(r.ak)));
         }
-    }
-    // its own cards on things the node closure holds
-    for (h, _) in crate::flows::cards::cards_of(tx, t)? {
-        if tx.core.ix.closure.holds(&h) {
-            out.push((h, Need::Card));
-        }
-    }
-    // the card aspects there of the things naming it their inbox (a card carries its inbox's keys)
-    for a in crate::flows::cards::naming_inbox(tx, t)? {
-        let hosts = tx.core.ix.aspect_things.get(&osis_schema::core_types::card_ak(&a)).into_iter().flatten().filter(|h| tx.core.ix.closure.holds(h));
-        out.extend(hosts.map(|h| (*h, Need::Card)));
     }
     out.retain(|(x, _)| x != t);
     Ok(out)

@@ -1,5 +1,5 @@
 //! Pairing and removing a node of an account (spec/permissions.md §8): the ordinary grant handed
-//! over a channel as an offer, the ordinary removal with A's rotation; notes/account-membership-design.md
+//! over a channel as an offer, the ordinary removal with A's rotation; notes/accounts.md
 //! §2's stolen node.
 
 use crate::common::{s, REG, T0};
@@ -16,7 +16,7 @@ fn write(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_base::CommitId {
 }
 
 // spec/permissions.md §8 Pairing, spec/sync-set.md §2 First entry: the new node strongs A from its root
-// and names it in `settings^.0`; it enters A, its inbox and profile by sync, reads A at the role
+// and names it in `settings^.0`; it enters A and its profile by sync, reads A at the role
 // granted, and the two nodes see each other's writes on A.
 #[test]
 fn a_paired_node_holds_and_writes_the_account_spec_permissions_8() {
@@ -27,8 +27,6 @@ fn a_paired_node_holds_and_writes_the_account_spec_permissions_8() {
     assert_eq!(e1.settings_thing().unwrap(), Some(a));
     assert_eq!(e1.role_on(&a), Some(Role::Admin));
     assert!(e1.closure_holds(&a));
-    let inbox = e1.inbox_of(&a).unwrap().unwrap();
-    assert!(e1.closure_holds(&inbox), "A's inbox comes with A's sync unit");
     assert_eq!(lp.peers[0].engine.roster(&a).get(&n1).map(|x| x.role), Some(Role::Admin));
     write(&mut lp, 1, a, "from 1");
     lp.sync_all().unwrap();
@@ -101,7 +99,7 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries_spec_permissions_8(
     assert!(!e1.closure_holds(&a), "the removed node drops A");
 }
 
-// notes/account-membership-design.md §2 Stolen node, steps 1, 2 and 6: H removes stolen X. X's
+// notes/accounts.md Stolen node, steps 1, 2 and 6: H removes stolen X. X's
 // writes after, on A and on a thing A writes, and its rotation of A boxing itself, are invalid
 // wherever the removal is held; X opens no epoch of A made after it.
 #[test]

@@ -595,17 +595,10 @@ indexes! {
     /// Things whose record chain became known: the keys every commit on them lists are judged
     /// at the next re-judge (`validity::rejudge_once`), with the walk whole.
     pub keys_due: JSet<Tid>,
-    /// Commits holding a valid `grant@~0` fire or stranded notice (`inbox::carries`), applied or
+    /// Commits holding a valid stranded notice (`inbox::carries`), applied or
     /// turned valid here, whose carried commit or report is not yet taken
     /// (`Engine::take_carried`). Empty between follows.
     pub fires_due: JSet<CommitId>,
-    /// Things whose cards, or cards naming them their inbox, are due a look: a card written there,
-    /// or their `keys.0` moved (`Engine::take_cards`). Empty between follows; every card held
-    /// after an open.
-    pub cards_due: JSet<Tid>,
-    /// Things whose cards were taken since the last pass end: due a refresh then
-    /// (`Engine::refresh_cards`). Every card held after an open.
-    pub cards_stale: JSet<Tid>,
     /// Freed links judged freed, by (blob, thing) (`retention::freed`): what sync deletes.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
@@ -614,11 +607,11 @@ indexes! {
     pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
     /// The sync-only cuts taken here by what they came by (`sync_ids::unread`, rows `su/`, `sg/`):
     /// a blob's row goes with its last entry, a fire's once the fire is held valid no more.
-    pub sync_cuts: JMap<crate::sync_ids::unread::CutFrom, crate::sync_ids::unread::HeldCut>,
+    pub sync_cuts: JMap<BlobId, crate::sync_ids::unread::HeldCut>,
     /// `sync_cuts`' keys per thing they came under: what a sync ID of it logs.
-    pub sync_cuts_under: JSetMap<Tid, crate::sync_ids::unread::CutFrom>,
+    pub sync_cuts_under: JSetMap<Tid, BlobId>,
     /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under (`cut_holders`).
-    pub sync_cuts_of: JSetMap<Tid, crate::sync_ids::unread::CutFrom>,
+    pub sync_cuts_of: JSetMap<Tid, BlobId>,
     /// Per thing, the sync IDs `sync_cuts` give it: sync IDs it is followed by.
     pub sync_cut_ids: JSetMap<Tid, SyncId>,
     /// `sync_cut_ids` the other way: per sync ID, the things cuts give it.
@@ -713,8 +706,7 @@ indexes! {
     pub retention: JMap<Tid, Vec<(Point, Arc<osis_schema::core_types::RetentionSetting>)>>,
     /// Parts writing beyond what their commit alone allows them, judged from the part and its
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
-    /// may-grant grant may carry only those, spec/permissions.md §2), and card aspect parts writing
-    /// a card off their stated path (invalid, spec/permissions.md §5.2).
+    /// may-grant grant may carry only those, spec/permissions.md §2).
     pub overreach: JSet<(CommitId, usize)>,
     /// Keyed boxes per holder: holder -> (actor, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
@@ -779,7 +771,7 @@ indexes! {
     /// The independent things the local part carries, as this node logged them there
     /// (`sync::local_log`, rows `ll/`): an event, not derived from the commits held.
     pub local_log: JSet<Tid>,
-    /// Sealed fires this node owes until a peer takes one (`flows::inbox`, spec/sync-inbox.md §2),
+    /// Sealed fires this node owes until a peer takes one (`flows::inbox`, spec/sync-deposits.md §1),
     /// by fire ID: durable (`flows::inbox::FIRES`).
     pub fires: JMap<crate::flows::inbox::FireId, Arc<crate::flows::inbox::OwedFire>>,
     /// The fires of `fires` by the thing each fires on (its inbox): what goes as that thing is
@@ -1014,9 +1006,6 @@ pub struct Core {
     pub written: Vec<(Tid, Ak)>,
     /// Tests: let local commits break the writer-side role rules (to test receivers).
     pub skip_writer_rules: bool,
-    /// Test harnesses: each grant by the flow also signals its holder (`Engine::signal_grant`),
-    /// as the `osis` library's grant does unless quiet (`Engine::set_signal_grants`).
-    pub signal_grants: bool,
     /// The grant writes signed meanwhile may leave a thing adminless, marked (`Engine::leaving_adminless`).
     pub(crate) leave_adminless: bool,
     /// Someone may listen to commit changes (`Engine::watch_commits`).
@@ -1995,7 +1984,6 @@ impl Core {
             key_salt,
             addenda_on,
             skip_writer_rules,
-            signal_grants,
             leave_adminless,
             commits_watched,
             refs_watched,
@@ -2046,7 +2034,7 @@ impl Core {
         format!(
             "{:?}",
             (
-                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, signal_grants, leave_adminless),
+                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere),
                 (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
             )
@@ -2210,7 +2198,6 @@ impl Core {
             events: Events::default(),
             written: Vec::new(),
             skip_writer_rules: false,
-            signal_grants: false,
             leave_adminless: false,
             commits_watched: false,
             refs_watched: false,
@@ -3145,7 +3132,6 @@ impl Engine {
         self.settle_blobs()?;
         self.reload()?;
         self.run(crate::flows::reopen_all)?;
-        self.run(crate::flows::cards::load)?;
         self.reexamine()?;
         self.forget_gone_causes()?;
         self.rejudge_setting_waits()?;
@@ -3573,7 +3559,6 @@ impl Engine {
         fresh.refs_watched = self.core.refs_watched;
         fresh.commit_listeners = self.core.commit_listeners.clone();
         fresh.skip_writer_rules = self.core.skip_writer_rules;
-        fresh.signal_grants = self.core.signal_grants;
         #[cfg(test)]
         {
             fresh.check_ingest = self.core.check_ingest;

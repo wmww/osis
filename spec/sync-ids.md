@@ -7,7 +7,7 @@
 - A **blob** is one of:
   - an encrypted commit (header plus unpurged deltas; spec/commits.md);
   - an encrypted chunk, tree node or page (spec/data-model.md §6, spec/crdt.md §8, a header list spec/commits.md §1);
-  - a sealed fire (spec/sync-inbox.md §2);
+  - a sealed fire (spec/sync-deposits.md §1);
   - a claim page of a commit blob (spec/wire.md §5 Claim pages).
 - A node keeping S unread cannot tell them apart except as §5 states.
 - **Layout**: **clear prefix** || ciphertext. The prefix holds a salt, an optional expiry `T`, the blob's **class** and the delete-key commitments, one per level (spec/crypto.md §7). Ciphertext: spec/crypto.md §5. Bytes, padding, **Blob ID** and the `MAX_BLOB` bound: spec/wire.md §5.
@@ -118,7 +118,7 @@ Each operation names a sync ID S. Writes are signed with the role keys of the re
 - **Role entries**: an entry deletes are judged by (spec/sync-judgement.md §2: a role commit, a commit carrying a request, or a blob such a commit links), and a record blob, is stamped, or signed as a deposit, under `"osis v1 role entry"` in place of the domain above; a node keeping S unread checks either domain alike, and takes a role entry outside S's and its store's caps (it counts toward neither): a stamped one with no bound of its own, a deposited one within the deposit budget.
   - A node holding S's thing as a stub (spec/sync-set.md §2 Holding a stub) is shown only S's role entries (it declares its class opening S, spec/sync-opens.md §4 Source; spec/sync-streams.md §4), and fetches each whole (spec/wire.md §4 Pieces: a holder's piece travels without the other holders' only in a copy).
 - **Taking a stamped entry**: a node keeping S unread takes the stamped entries it pulls (spec/sync-streams.md §4) by these rules, each with wrap and stamp.
-  - Anyone holding a stamped entry may relay it. A stamp under a superseded write key is refused (code 9): such an entry goes as a deposit (spec/sync-inbox.md §3).
+  - Anyone holding a stamped entry may relay it. A stamp under a superseded write key is refused (code 9): such an entry goes as a deposit (spec/sync-deposits.md §2).
   - Refused: a bad stamp; a blob whose prefix expiry has passed; a blob ID with a tombstone; a blob above `MAX_BLOB` (code 3); an ephemeral blob past S's ephemeral cap (code 12).
   - A stamped entry of a deposited entry's blob ID replaces its wrap and stamp and clears its deposited flag.
   - A stamped entry's wrap and stamp never change while it lives: taking its blob ID again changes nothing and logs no event, as does a deposit of a held blob ID.

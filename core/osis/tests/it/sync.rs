@@ -1,4 +1,4 @@
-//! The osis API over the new sync: status, waits, listening, links and cards,
+//! The osis API over the new sync: status, waits, listening, links and grants' keys,
 //! `keep_alive`, and the client port's node side; nodes on one in-process test network
 //! (`internals::ManualNet`) with one manual clock, or with no network at all.
 
@@ -304,11 +304,11 @@ fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
     panic!("did not resolve");
 }
 
-// spec/sync-inbox.md §6 (First contact: a node may stop following a link after a time of its
+// spec/permissions.md §7 (First contact: a node may stop following a link after a time of its
 // choosing), notes/api-design.md (a wait sure never to finish fails): with the sharer away the
 // whole follow time, `redeem` fails `Network` at it, and nothing is held.
 #[test]
-fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time_spec_sync_inbox_6() {
+fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time_spec_permissions_7() {
     use osis::internals::FOLLOW_LINK_MS;
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -390,48 +390,43 @@ fn the_publics_grant_round_trip_spec_permissions_1() {
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
-// spec/sync-inbox.md §1 (Card): putting a thing's card needs its keys here and write on the host
-// through it; a stranger reading the host then holds its keys and grants it a role. Removing a
-// card needs write on the host; naming a thing's inbox, admin on it, as the node itself.
+// spec/permissions.md §2, §4, §7: a holder's keys travel under the sync ID of each thing it holds
+// a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
+// which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
+// role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand
+// (`grant_keys`) grant it.
 #[test]
-fn put_card_needs_keys_and_a_path_through_the_thing_spec_sync_inbox_1() {
-    use osis::{GrantOpts, Tid};
+fn a_grant_needs_the_holders_current_keys_spec_permissions_2() {
+    use osis::{GrantOpts, SetRoleOpts};
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
-    let mut w = a.write();
-    let g = w.create_held().unwrap();
-    let p = w.create(g, None).unwrap();
-    w.hold(g, p).unwrap();
-    let elsewhere = w.create_held().unwrap();
-    w.commit().unwrap();
-    // g with its keys: by a grant (here write, to a client's thing)
-    let (client, _) = a.add_client(a.node(), None).unwrap();
-    a.grant(g, client, Role::Write, GrantOpts::default()).unwrap();
-    let unknown = Tid::from_bytes([7; 15]);
-    assert!(matches!(a.put_card(p, unknown), Err(Error::UnknownKeys { .. })), "no keys of it here");
-    assert!(matches!(a.put_card(elsewhere, g), Err(Error::Permission { .. })), "g does not write it");
-    // naming g's inbox: admin on g, and g with keys of its own
-    let as_client = osis::internals::Internals::acting_as(&a, client);
-    let mut w = as_client.write();
-    w.set_inbox(g, p).unwrap();
-    assert!(matches!(w.commit(), Err(Error::Invalid(_))), "a role commit acts for its signer: no acting client names an inbox");
-    let mut w = a.write();
-    w.set_inbox(elsewhere, g).unwrap();
-    assert!(matches!(w.commit(), Err(Error::Invalid(_))), "elsewhere has no keys of its own");
-    let mut w = a.write();
-    w.set_inbox(g, p).unwrap();
-    w.commit().unwrap();
-    a.put_card(p, g).unwrap();
-    a.grant(p, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     let b = on(&net, 51, &c);
-    assert_eq!(drive(&net, b.redeem(&a.locator(p).unwrap(), b.node())).unwrap(), p);
-    let mut w = b.write();
-    let t = w.create_held().unwrap();
-    w.commit().unwrap();
-    b.grant(t, g, Role::Read, GrantOpts::default()).unwrap();
-    a.remove_card(p, g).unwrap();
+    let held = |db: &Osis| {
+        let mut w = db.write();
+        let t = w.create_held().unwrap();
+        w.commit().unwrap();
+        t
+    };
+    let (p, t, u) = (held(&a), held(&a), held(&a));
+    let bn = b.node();
+    assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. } | Error::UnknownKeys { .. })), "a stranger");
+    let link = a.make_link(p, Role::Read, a.node(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
+    net.run();
+    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
+    let k = a.links().unwrap().into_iter().find(|l| l.target == p).expect("the link").id.thing();
+    for x in [k, p] {
+        b.leave(bn, x, SetRoleOpts::default()).unwrap();
+    }
+    b.set_role(t, bn, None, SetRoleOpts::default()).ok();
+    net.run();
+    a.set_role(t, bn, None, SetRoleOpts::default()).unwrap();
+    net.run();
+    assert!(matches!(a.grant(u, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })), "no current source of B's keys");
+    let keys = b.keys(bn).unwrap();
+    assert_eq!(a.grant_keys(u, &keys, Role::Read, GrantOpts::default()).unwrap(), bn, "keys shown by hand");
 }
 
 // ---- leaving (spec/sync-set.md §3) ----

@@ -100,8 +100,7 @@ pub struct Node {
     pub peer: Peer,
     /// The account it acts for (spec/permissions.md §8), made at its start.
     pub account: Tid,
-    /// Its account's profile, holding the account's card (its keys, its inbox among them,
-    /// spec/sync-inbox.md §1).
+    /// Its account's profile: its readers hold the account's keys (spec/permissions.md §4).
     pub profile: Tid,
     pub faults: Faults,
     pub clock: ClockSpec,
@@ -240,27 +239,26 @@ impl Sim {
             let made = osis_engine::local_peer::make_account(&mut peer.engine).map_err(|e| s.fail(format!("node {i} account: {e}")))?;
             s.nodes.push(Node { peer, account: made.thing, profile: made.profile, faults, clock, up: true });
         }
-        // each account is every other's contact (spec/sync-inbox.md §5): its profile is public and
-        // its contact card a locator of it, which each other node follows until the profile
-        // is here, then redeems (a strong from its account, spec/sync-set.md §4); the profile
-        // carries the account's card, so a fire reaches the inbox its keys name
-        let mut links = Vec::new();
+        // each pair of accounts is a contact pair (notes/key-holding.md): the first makes a
+        // single-use read link to its profile, a node of the second follows it until the link's
+        // thing is here, then redeems it for its account (a join, spec/permissions.md §7): each
+        // then holds the other's keys
+        let mut pairs = Vec::new();
         for i in 0..s.nodes.len() {
-            let profile = s.node(i)?.profile;
-            let l = s.engine(i)?.locator(&profile, Vec::new());
-            links.push(l.map_err(|e| s.fail(format!("node {i} contact card: {e}")))?.ok_or_else(|| s.fail(format!("node {i}'s profile is not public")))?);
-        }
-        let pairs: Vec<(usize, usize, osis_blob::Locator)> = (0..links.len()).flat_map(|j| links.iter().enumerate().filter(move |(i, _)| *i != j).map(move |(i, l)| (j, i, l.clone()))).collect();
-        for (j, _, l) in &pairs {
-            s.engine(*j)?.follow_locator(l);
+            for j in i + 1..s.nodes.len() {
+                let (a, profile) = (s.account(i)?, s.node(i)?.profile);
+                let spec = osis_engine::flows::LinkSpec { target: profile, role: Role::Read, until: None, peers: Vec::new(), single_use: true };
+                let l = s.engine(i)?.create_link(&a, &spec).map_err(|e| s.fail(format!("node {i} contact link: {e}")))?.0;
+                s.engine(j)?.follow_link(&l).map_err(|e| s.fail(format!("node {j} follows node {i}'s contact link: {e}")))?;
+                pairs.push((j, i, l));
+            }
         }
         s.sync_all()?;
         for (j, i, l) in &pairs {
             let a = s.account(*j)?;
-            let e = s.engine(*j)?;
-            let r = e.redeem_locator(l, &a).and_then(|_| e.take_carried());
-            r.map_err(|e| s.fail(format!("node {j} imports node {i}'s contact card: {e}")))?;
-            s.engine(*j)?.unfollow_link(&l.target);
+            let r = s.engine(*j)?.redeem(l, &a, true);
+            r.map_err(|e| s.fail(format!("node {j} redeems node {i}'s contact link: {e}")))?;
+            s.engine(*j)?.unfollow_link(&l.k);
             s.drain(*j)?;
         }
         s.sync_all()?;
@@ -382,17 +380,20 @@ impl Sim {
         Ok(t)
     }
 
-    /// Node `i` writes the grant of node `j`'s account on `thing` (spec/permissions.md §2), signalling
-    /// it; node `j` holds `thing` from its node root, as a node keeps and writes only what it holds
+    /// Node `i` writes the grant of node `j`'s account on `thing` (spec/permissions.md §2), telling
+    /// node `j` (a locator); node `j` holds `thing` from its node root, as a node keeps and writes only what it holds
     /// (spec/sync-set.md §2).
     pub fn grant(&mut self, i: usize, thing: Tid, j: usize, role: Role) -> Res<CommitId> {
         let holder = self.account(j)?;
         let grant = ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-        // the grant and its signal to the holder, as the `osis` library's grant (spec/sync-set.md
-        // §2 First entry: a grant reaches its holder by a signal or a reference)
+        // the grant, then the holder told of it by node `i`'s locator, which node `j` follows
+        // (spec/sync-set.md §2 First entry: a grant reaches its holder by being told or a reference)
         let e = self.engine(i)?;
-        let r = e.grant(&thing, &holder, &grant).and_then(|d| e.signal_grant(&thing, &holder, &[]).map(|()| d));
-        let done = r.map_err(|e| self.fail(format!("node {i} grant: {e}")))?;
+        let r = e.grant(&thing, &holder, &grant).and_then(|d| Ok((d, e.locator(&thing, Vec::new())?)));
+        let (done, told) = r.map_err(|e| self.fail(format!("node {i} grant: {e}")))?;
+        if let Some(l) = told {
+            self.engine(j)?.follow_locator(&l);
+        }
         self.drain(i)?;
         self.history.roles.insert((thing, j), Some(role));
         if !self.engine(j)?.closure_holds(&thing) {
@@ -465,10 +466,9 @@ impl Sim {
         Ok(out)
     }
 
-    /// Node `from` offers node `to` each sealed fire it owes that account (spec/sync-inbox.md §3
+    /// Node `from` offers node `to` each sealed fire it owes that account (spec/sync-deposits.md §2
     /// Sending, as a sync's fire step does, apart from its commits), and owes one no more once
-    /// taken. A fire refused fails the run: every fire offered here is on an
-    /// account's inbox.
+    /// taken. A fire refused fails the run.
     pub fn fires(&mut self, from: usize, to: usize) -> Res<()> {
         if !self.node(from)?.up || !self.node(to)?.up {
             return Ok(());

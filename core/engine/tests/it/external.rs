@@ -59,7 +59,7 @@ fn three() -> (LocalPeer, Tid) {
     (lp, g)
 }
 
-// spec/permissions.md §5.2 External fires, spec/sync-inbox.md §4 Promotion: a reader may not fire
+// spec/permissions.md §5.2 External fires, spec/sync-deposits.md §3 Promotion: a reader may not fire
 // a signal `g` does not enable (refused before signing, naming the setting); a writer's fire
 // stands whatever the setting (a writer fires only what the setting keeps). Enabled, the reader's fire is valid, listed and promoted at the
 // writer; disabled after it, before anything acted on it, it is invalid there (unlisted, never
@@ -186,12 +186,12 @@ fn a_fire_follows_its_settings_validity_spec_commits_5() {
     assert!(!valid(&lp, 3, &f, g), "alike at peer 3");
 }
 
-// spec/commits.md §5 Signals (a fire is history), spec/sync-inbox.md §2: a reader's first-party
+// spec/commits.md §5 Signals (a fire is history), spec/sync-deposits.md §1: a reader's first-party
 // fire (`flows::inbox::fire`) is never skipped silently: not enabled, it is refused `NotEnabled`;
 // enabled with no history, which keeps no fire, refused naming the setting; enabled and kept,
 // written. Nothing is owed sealed for a refused one.
 #[test]
-fn a_readers_fire_its_setting_does_not_take_is_refused_spec_sync_inbox_2() {
+fn a_readers_fire_its_setting_does_not_take_is_refused_spec_sync_deposits_1() {
     let (mut lp, g) = three();
     let try_fire = |lp: &mut LocalPeer| lp.peers[1].engine.fire_open(&g, PING, s("ping"));
     assert!(matches!(try_fire(&mut lp), Err(osis_engine::Error::NotEnabled { tid, .. }) if tid == g), "not enabled");

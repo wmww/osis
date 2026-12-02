@@ -1,6 +1,6 @@
-//! External signals (spec/sync-inbox.md §1, §2, §5): fires of any external signal on any thing
-//! that enables it (a stranded notice taken for what it carries), fired sealed by anyone holding the thing's keys (a card of a thing
-//! whose inbox it is, or as a fellow holder), promoted by a writer.
+//! External signals (spec/sync-deposits.md §1, §4): fires of any external signal on any thing that
+//! enables it (a stranded notice taken for what it carries), fired sealed by a fellow holder of the
+//! thing's keys, promoted by a writer.
 
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
@@ -8,25 +8,20 @@ use crate::Mutation;
 use osis_crdt::{Op, PathOp};
 use osis_store::Shred;
 use std::sync::Arc;
-use osis_base::format::INBOX_LIFETIME_MS;
+use osis_base::format::STRANDED_LIFETIME_MS;
 use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
-use crate::sync_ids::unread::CutFrom;
 
-/// Grant signals.
-pub const GRANT_FIRE: &str = ct::INBOX_SIGNALS[0];
 /// Stranded notices.
-pub const STRANDED_FIRE: &str = ct::INBOX_SIGNALS[1];
+pub const STRANDED_FIRE: &str = ct::STRANDED_SIGNAL;
 
 impl Engine {
-    /// Takes what each due fire carries (`Indexes::fires_due`, `take_fire`) and what each card
-    /// due a look does (`take_cards`): whether any was due.
+    /// Takes what each due fire carries (`Indexes::fires_due`, `take_fire`): whether any was due.
     pub fn take_carried(&mut self) -> Result<bool> {
-        let cards = self.take_cards()? | self.judge_fire_cuts()?;
         let due: Vec<CommitId> = self.core.ix.fires_due.iter().copied().collect();
         if due.is_empty() {
-            return Ok(cards);
+            return Ok(false);
         }
         self.bringing(|e| e.take_due(&due))
     }
@@ -52,22 +47,10 @@ impl Engine {
         Ok(true)
     }
 
-    /// Takes what fire `fire` carries while it is held valid here (spec/sync-inbox.md §5): a
-    /// stranded notice's report; a grant signal's values, kept beside the sync-only cuts as one of
-    /// the thing it names under the thing its fire is on, naming its holder (`CutFrom::Fire`,
-    /// `judge_fire_cuts`: kept while the fire is held valid). They give no role (`cut_holders`
-    /// skips them): the fire's weak in held history brings the named thing's stub
-    /// (`units::stubs_by`), followed under their sync ID and opened by the holder's claim keys.
+    /// Takes what fire `fire` carries while it is held valid here (spec/sync-deposits.md §4): a
+    /// stranded notice's report.
     pub(crate) fn take_fire(&mut self, fire: &CommitId) -> Result<()> {
         let id = *fire;
-        if self.read(|tx| Ok(held_valid(tx.core, &id, GRANT_FIRE)))?
-            && let Some(v) = self.read(|tx| fire_value(tx, &id, GRANT_FIRE))?
-            && let Some((cut, _)) = signal_of(&v)
-            && let Some(on) = fire_on(&self.core, &id)
-            && let Some(c) = crate::sync_ids::unread::parse(on, &cut.encode())
-        {
-            self.run(|tx| crate::sync_ids::unread::note(tx, CutFrom::Fire(id), c))?;
-        }
         // a stranded notice that applied after it was opened (one ahead of the clock): acted on
         // as one taken at its opening is
         if self.read(|tx| Ok(held_valid(tx.core, &id, STRANDED_FIRE)))?
@@ -79,57 +62,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Tells `holder` of its role on `target` (spec/sync-inbox.md §5 Grant signal): owes a
-    /// `grant@~0` fire on the holder's inbox (as its `keys.0` names it here) whose value names
-    /// `target`, its independent's sync ID and `peers`. Nothing where `target`'s independent owns
-    /// no sync ID here, the holder has no inbox here, or is the public or an own thing.
-    pub fn signal_grant(&mut self, target: &Tid, holder: &Tid, peers: &[osis_blob::DialHint]) -> Result<()> {
-        if holder.is_public() || self.core.is_own(holder) {
-            return Ok(());
-        }
-        let Some(a) = self.core.secret_actor(target) else { return Ok(()) };
-        let Some(s) = self.sync_id_of(&a)? else { return Ok(()) };
-        let Some(inbox) = self.inbox_of(holder)? else { return Ok(()) };
-        let dials = Value::List(peers.iter().map(|p| osis_schema::Codec::to_value(&ct::Dial { key: p.dialable.to_vec(), urls: p.urls.clone() })).collect());
-        let v = osis_schema::codec::rt::struct_value(vec![(0, Value::Weak(a)), (1, Value::Bytes(s.0.to_vec())), (2, dials), (3, Value::Bytes(holder.as_bytes().to_vec()))]);
-        let ak = super::ak(GRANT_FIRE)?;
-        let to = BTreeSet::from([*holder]);
-        self.run(|tx| save(tx, OwedFire { thing: inbox, ak, what: Fire::Value(v), to, commit: None, pages: Default::default() }))
-    }
-
-    /// Each grant signal's cut goes once its fire is held valid here no more (the setting of the
-    /// thing it is on keeps it no longer, or it went invalid). Whether any went.
-    fn judge_fire_cuts(&mut self) -> Result<bool> {
-        let gone: Vec<CutFrom> = self.core.ix.sync_cuts.keys().filter(|k| matches!(k, CutFrom::Fire(c) if !held_valid(&self.core, c, GRANT_FIRE))).copied().collect();
-        if gone.is_empty() {
-            return Ok(false);
-        }
-        self.run(|tx| gone.iter().try_for_each(|k| crate::sync_ids::unread::drop_cut(tx, k)))?;
-        Ok(true)
-    }
-
-    /// The peers the held grant signals name, as dial hints (spec/sync-inbox.md §5 Grant
-    /// signal), of those whose thing the app accepted: a held strong reaches it. Read so a memo
-    /// over them moves as fires' cuts come or go and as such strongs come or go.
-    ///
-    /// Invariant: a signal's values are its sender's (anyone holding the holder's card), so its
-    /// peers are dialed only once this node's own references chose its thing; a held signal
-    /// alone makes the node dial nothing.
-    pub fn signal_hints(&mut self) -> Result<Vec<osis_blob::DialHint>> {
-        let (closure, cuts) = (&self.core.ix.closure, &self.core.ix.sync_cuts);
-        let cs: Vec<CommitId> = cuts.keys_held().filter_map(|k| if let CutFrom::Fire(c) = k { Some(*c) } else { None }).filter(|c| cuts.get(&CutFrom::Fire(*c)).is_some_and(|x| closure.targeted(&x.cut.thing))).collect();
-        let mut out = Vec::new();
-        for c in cs {
-            if let Some(v) = self.read(|tx| fire_value(tx, &c, GRANT_FIRE))?
-                && let Some((_, peers)) = signal_of(&v)
-            {
-                out.extend(peers);
-            }
-        }
-        Ok(out)
-    }
-
-    /// Fires a stranded notice on the thing of sync ID `s` (spec/sync-inbox.md §5), naming
+    /// Fires a stranded notice on the thing of sync ID `s` (spec/sync-deposits.md §4), naming
     /// `holder` for its writers to re-seal.
     pub fn fire_stranded(&mut self, s: &osis_base::SyncId, holder: &Tid) -> Result<()> {
         let Some((t, _)) = self.read_sync_id(s)? else { return Ok(()) };
@@ -137,35 +70,16 @@ impl Engine {
         let blobs = |v: &[Value]| Value::List(v.iter().map(|x| Value::Bytes(osis_base::encode(x))).collect());
         let records = Value::List(keys.records.iter().map(|r| Value::Bytes(osis_base::encode(&r.to_value()))).collect());
         let v = osis_schema::codec::rt::struct_value(vec![(0, Value::Bytes(s.0.to_vec())), (1, Value::Weak(*holder)), (2, blobs(&keys.commits)), (3, records)]);
-        let expires = self.now().0.saturating_add(INBOX_LIFETIME_MS);
+        let expires = self.now().0.saturating_add(STRANDED_LIFETIME_MS);
         let ak = super::ak(STRANDED_FIRE)?;
         self.run(|tx| save(tx, OwedFire { thing: t, ak, what: Fire::Expiring(v, expires), to: BTreeSet::new(), commit: None, pages: Default::default() }))
     }
 }
 
 /// Whether a valid fire of signal `ak` is taken for what it carries (`Engine::take_fire`): a
-/// stranded notice, a grant signal.
+/// stranded notice.
 pub(crate) fn carries(ak: &str) -> bool {
-    ak == STRANDED_FIRE || ak == GRANT_FIRE
-}
-
-/// What grant signal value `v` names (`Engine::signal_grant`): the thing, its sync ID and the
-/// holder told, as a sync-only cut; and the peers to dial.
-fn signal_of(v: &Value) -> Option<(osis_commit::SyncOnlyCut, Vec<osis_blob::DialHint>)> {
-    let Value::Map(m) = v else { return None };
-    let (Some(Value::Weak(x)), Some(Value::Bytes(s)), Some(Value::Bytes(h))) = (m.get(&Value::Int(0)), m.get(&Value::Int(1)), m.get(&Value::Int(3))) else { return None };
-    let peers = match m.get(&Value::Int(2)) {
-        Some(Value::List(l)) => l.iter().filter_map(|d| <ct::Dial as osis_schema::Codec>::from_value(d).ok()).filter_map(|d| Some(osis_blob::DialHint { dialable: d.key.as_slice().try_into().ok()?, urls: d.urls })).collect(),
-        _ => Vec::new(),
-    };
-    let holder = Tid::from_bytes(h.as_slice().try_into().ok()?);
-    let cut = osis_commit::SyncOnlyCut { thing: *x, sync_id: osis_base::SyncId(s.as_slice().try_into().ok()?), holders: (holder != *x).then_some(holder).into_iter().collect() };
-    Some((cut, peers))
-}
-
-/// The thing fire commit `c`'s grant signal is on.
-fn fire_on(core: &crate::engine::Core, c: &CommitId) -> Option<Tid> {
-    core.ix.commits.get(c).and_then(|m| m.view.aspects.iter().find(|a| a.ak.as_str() == GRANT_FIRE).map(|a| a.tid))
+    ak == STRANDED_FIRE
 }
 
 /// A sealed fire's ID: BLAKE3 of `[thing, ak, value]`, so the same fire is owed once.
@@ -174,7 +88,7 @@ pub type FireId = [u8; 32];
 /// `node/fires/` + fire ID: a sealed fire owed (`OwedFire`).
 pub(crate) const FIRES: &[u8] = b"node/fires/";
 
-/// A fire of external signal `ak` on `thing` this node owes until a peer takes it (spec/sync-inbox.md §2): offered to peers
+/// A fire of external signal `ak` on `thing` this node owes until a peer takes it (spec/sync-deposits.md §1): offered to peers
 /// where `to` (an account holding a role on the thing) is proven; a fire's commit built once
 /// (`commit`, a `CommitBlob`'s bytes), sealed again whenever the thing's read keyset moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,7 +179,7 @@ fn drop_fire(tx: &mut Tx<'_>, id: &FireId) -> Result<()> {
 }
 
 /// Thing `t` is forgotten whole here (spec/commits.md §5 What a held thing needs): the fires owed
-/// on it go, no keyset of it being left to seal them to (spec/sync-inbox.md §2).
+/// on it go, no keyset of it being left to seal them to (spec/sync-deposits.md §1).
 pub(crate) fn drop_fires_on(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     let ids: Vec<FireId> = tx.core.ix.fires_on.get(t).into_iter().flatten().copied().collect();
     for id in ids {
@@ -282,7 +196,7 @@ pub(crate) fn save(tx: &mut Tx<'_>, o: OwedFire) -> Result<()> {
     Ok(())
 }
 
-/// Whether this node reads `t` as a fire goes (spec/sync-inbox.md §2): it holds a read secret of
+/// Whether this node reads `t` as a fire goes (spec/sync-deposits.md §1): it holds a read secret of
 /// `t`, of a current read epoch where one is established. A stranded node does not (spec/permissions.md
 /// §4): its fires go sealed, to the keyset it cannot read.
 fn reads_now(core: &crate::engine::Core, t: &Tid) -> bool {
@@ -293,7 +207,7 @@ fn reads_now(core: &crate::engine::Core, t: &Tid) -> bool {
     })
 }
 
-/// Fires external signal `ak` on `thing` with `value` (spec/sync-inbox.md §2): a node holding and
+/// Fires external signal `ak` on `thing` with `value` (spec/sync-deposits.md §1): a node holding and
 /// reading the thing fires as it writes (a non-writer's commit is deposited as any); any other
 /// owes a sealed fire, offered to peers where `to` is proven, kept until one takes it. A fire this
 /// node would write that the thing's setting does not take is refused before anything is written,
@@ -360,12 +274,12 @@ pub struct SealedFireOut {
 }
 
 impl Engine {
-    /// The sealed fires owed (spec/sync-inbox.md §2), whole; `fires_feed` follows additions.
+    /// The sealed fires owed (spec/sync-deposits.md §1), whole; `fires_feed` follows additions.
     pub fn fires_owed(&self) -> Vec<FireId> {
         self.core.ix.fires.keys().copied().collect()
     }
 
-    /// Whether a sealed fire's delivery is pending here (spec/sync-inbox.md §2): one owed, but a
+    /// Whether a sealed fire's delivery is pending here (spec/sync-deposits.md §1): one owed, but a
     /// stranded notice past its expiry (owed no more: no receiver would keep it). A wait on all
     /// waits for these (spec/sync-status.md §3). O(fires owed).
     pub fn delivering(&self) -> bool {
@@ -394,7 +308,7 @@ impl Engine {
         Ok(self.fire_keys(&o.thing)?.map(|(e, _, _)| e))
     }
 
-    /// What a fire on `t` from outside is sealed to and goes under (spec/sync-inbox.md §2): `t`'s
+    /// What a fire on `t` from outside is sealed to and goes under (spec/sync-deposits.md §1): `t`'s
     /// read key in force (`sync_ids::read_key_in_force`, never a writer's keyset) and its sync
     /// ID, from the `keys.0` held here.
     pub(crate) fn fire_keys(&mut self, t: &Tid) -> Result<Option<(osis_crypto::Epoch, osis_crypto::KemPublicKey, osis_base::SyncId)>> {
@@ -406,7 +320,7 @@ impl Engine {
         Ok(Some((e, kem, s)))
     }
 
-    /// Fire `id` sealed now (spec/sync-inbox.md §2, spec/wire.md §9): its commit (built once, by
+    /// Fire `id` sealed now (spec/sync-deposits.md §1, spec/wire.md §9): its commit (built once, by
     /// this node's account, one delta: the fire) with its evidence (its signer's record and, an
     /// account's, its rotations to the epoch it signs at: spec/permissions.md §4), behind the
     /// commit's prefix, sealed to its thing's read key in force held (`fire_keys`). `None`: not
@@ -477,7 +391,7 @@ impl Engine {
                 m.expires(o.thing, &ak, t)?;
             }
             // a node holding and reading the thing now fires as it writes where the setting
-            // keeps the fire (spec/sync-inbox.md §2); else the fire it owes already goes sealed,
+            // keeps the fire (spec/sync-deposits.md §1); else the fire it owes already goes sealed,
             // its receivers judging it
             if tx.core.ix.closure.holds(&o.thing) && reads_now(tx.core, &o.thing) && keeps_fire(tx.core, &o.thing, &ak) {
                 Engine::commit_tx(tx, m)?;
@@ -492,7 +406,7 @@ impl Engine {
         })
     }
 
-    /// Whether `t`'s current setting here enables external signal `ak` (spec/sync-inbox.md §1:
+    /// Whether `t`'s current setting here enables external signal `ak` (spec/sync-deposits.md §1:
     /// the default never; a node thing enables none), for tests: a fire of it from a party
     /// holding no write on `t` is invalid otherwise.
     #[doc(hidden)]
@@ -500,7 +414,7 @@ impl Engine {
         osis_base::Ak::new(ak).is_ok_and(|a| crate::apply::validity::setting_now(&self.core, t).is_some_and(|s| s.enables(&a)))
     }
 
-    /// Takes sealed fire `f` as a peer offers it (spec/sync-inbox.md §3 Sending): what a caller
+    /// Takes sealed fire `f` as a peer offers it (spec/sync-deposits.md §2 Sending): what a caller
     /// with no sync (a harness carrying fires by hand) does with one.
     pub fn offer_fire(&mut self, f: &SealedFireOut) -> Result<crate::sync::Opened> {
         self.open_entry(&f.sync_id, &osis_blob::blob_id(&f.blob), &[0; 57], &f.blob, &[], u64::MAX)
@@ -519,13 +433,13 @@ impl Engine {
         Ok(())
     }
 
-    /// A peer took fire `id` (answer 0, spec/sync-inbox.md §3): its delivery ends.
+    /// A peer took fire `id` (answer 0, spec/sync-deposits.md §2): its delivery ends.
     pub fn fire_taken(&mut self, id: &FireId) -> Result<()> {
         let id = *id;
         self.run(|tx| drop_fire(tx, &id))
     }
 
-    /// A fire's own evidence (spec/sync-inbox.md §4 A sealed fire): its signer's record, as
+    /// A fire's own evidence (spec/sync-deposits.md §3 A sealed fire): its signer's record, as
     /// commit values and creation records.
     fn signer_evidence(&mut self, signer: &Tid) -> Result<(Vec<Value>, Vec<osis_base::CreationRecord>)> {
         let mut certs = crate::sync_ids::Certs::default();
@@ -551,7 +465,7 @@ pub(crate) fn held_pages(tx: &mut Tx<'_>, commits: &[&[u8]]) -> Result<Vec<Vec<u
 }
 
 impl Engine {
-    /// Opens entry `b` (`bytes`) of thing `t`'s sync ID as a sealed fire (spec/sync-inbox.md §4
+    /// Opens entry `b` (`bytes`) of thing `t`'s sync ID as a sealed fire (spec/sync-deposits.md §3
     /// A sealed fire): with the read secret of each keyset of `t` held, newest first; takes the
     /// commit, which holds one delta: a fire of an external signal of `t` whose hash and prefix agree
     /// with its header, with the author's records and its chain's commits it carries as
@@ -607,7 +521,7 @@ impl Engine {
         let id = commit.id();
         let parts: Vec<usize> = commit.parts.iter().map(|p| p.ai).collect();
         // a stranded notice: a writer of `t` acts on it as it takes it, whatever `t`'s history
-        // setting (spec/sync-inbox.md §5 Stranded notice)
+        // setting (spec/sync-deposits.md §4)
         let stranded = self.stranded_notice(t, &commit);
         // a fire's delta came under the keyset it is sealed to: an opening under that epoch, as a
         // section's (spec/crypto.md §5 Passing on)
@@ -622,8 +536,6 @@ impl Engine {
         let applied = !matches!(ingested, crate::Ingested::Pending(..));
         match stranded {
             Some((s, holder, keys)) if applied => drop(self.take_stranded_from(&s, &holder, &keys, crate::apply::carriers::Carrier::Fire(id))?),
-            // a grant signal: its values taken while held
-            None if applied => self.take_fire(&id)?,
             _ => {}
         }
         if applied {
@@ -664,7 +576,7 @@ fn notice_of(v: &Value) -> Option<(osis_base::SyncId, Tid, osis_blob::Certificat
 
 /// Whether fire `c` holds its part on signal `ak` held and valid here: only such a fire is taken
 /// (its carried commit, `take_fire`), whatever it carries (spec/permissions.md §5.2 External
-/// fires, spec/sync-inbox.md §5). What was taken while it was valid stands.
+/// fires, spec/sync-deposits.md §4). What was taken while it was valid stands.
 fn held_valid(core: &crate::engine::Core, c: &CommitId, ak: &str) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.header.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() == ak && m.holds(ai) && m.valid_at(ai)))
 }

@@ -122,7 +122,7 @@ fn reseal_without_the_removal_leaks_nothing_spec_crypto_5() {
 }
 
 // spec/crypto.md §5 (Passing on: a sealed fire's delta came under the keyset it is sealed to),
-// spec/sync-inbox.md §2, §4: S holds g's public key record (R's keyset e_R, registered by R's
+// spec/sync-deposits.md §1, §4: S holds g's public key record (R's keyset e_R, registered by R's
 // step) and no secret of g, so it fires `x:f@~0` on g sealed to e_R; V, lacking W, opens it under e_R. V encrypts the
 // fire under no epoch of its choosing (M's) until W arrives; then it does, and M opens nothing.
 #[test]

@@ -971,8 +971,7 @@ fn a_main_session_makes_the_nodes_calls_spec_wire_11() {
     assert_ne!(cl.rotate_client_secret(x).unwrap(), secret);
     let keys = cl.keys(x).unwrap();
     assert_eq!(keys, a.keys(x).unwrap());
-    assert_eq!(cl.take_keys(&keys).unwrap(), x);
-    cl.grant(t, x, Role::Read, osis::GrantOpts::default()).unwrap();
+    assert_eq!(cl.grant_keys(t, &keys, Role::Read, osis::GrantOpts::default()).unwrap(), x);
     assert_eq!(a.grants(t).unwrap()[&x].role, Role::Read);
     cl.set_role(t, x, None, osis::SetRoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&x));

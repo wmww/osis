@@ -151,7 +151,7 @@ instances=(
   "planted rotation Planted P_all.cfg fail"         # negative control: carrying everything bases a planted epoch
   "planted rotation Planted P_drop.cfg fail"        # negative control: covering what was left out loses a genuine grant's box
   "planted rotation Planted P_keyset.cfg fail"      # negative control: keyset-vouched basis loses older epochs once keys.0 compacts
-  "firekey rotation FireKey FK_safety.cfg pass"        # an outsider seals to the step's read key, an admin's vouch for keys.0's read keyset's epoch, while that keyset is of it, else pends (spec/crypto.md §3, spec/sync-inbox.md §2): W2 any keyset, copy and clock
+  "firekey rotation FireKey FK_safety.cfg pass"        # an outsider seals to the step's read key, an admin's vouch for keys.0's read keyset's epoch, while that keyset is of it, else pends (spec/crypto.md §3, spec/sync-deposits.md §1): W2 any keyset, copy and clock
   "firekey rotation FireKey FK_honest2.cfg pass"       # ... the removal beside an honest rotation not knowing it, keys.0 deltas held before their boxes
   "firekey rotation FireKey FK_live.cfg pass"          # ... every fire taken, sealed to a key an honest node opens, and none R holds once the knowing rotation is held
   "firekey rotation FireKey FK_parts.cfg pass"         # ... the same, honest only, two read-only rotations
@@ -171,7 +171,7 @@ instances=(
   "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no signal or stub): a KEM-less keyset leaves M out of A for good
   "kemkeys rotation KemKeys KK_sticky_untold.cfg pass"    # ... a keyset carrying a KEM key wherever the one it supersedes does: M boxed for good, untold
   "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale card
-  "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder actor by its step path: the store rule plus evidence on a sibling (notes/reachability-design.md)
+  "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder actor by its step path: the store rule plus evidence on a sibling
   "stepkeys rotation StepKeys SK_writer.cfg pass"          # ... a writer's removal, bound once an admin steps
   "stepkeys rotation StepKeys SK_writer_all.cfg fail:NoLeakAll" # cost: an outsider lags a writer's rotation until an admin steps
   "stepkeys rotation StepKeys SK_store.cfg fail:temporal"  # negative control: the store rule alone: bootstrapped by a removed admin's branch, stuck there

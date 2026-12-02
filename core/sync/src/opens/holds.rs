@@ -160,7 +160,7 @@ pub trait Holds {
     fn until(&mut self, s: &SyncId, by: &Credential) -> Position;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
-    /// Takes a Deposit item (spec/sync-inbox.md §3) a peer offered; `src` is where its peer
+    /// Takes a Deposit item (spec/sync-deposits.md §2) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
     /// A verified path of S a Head answer gave (`Engine::hear_path`).

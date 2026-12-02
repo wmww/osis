@@ -82,11 +82,11 @@ fn removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2(
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
 }
 
-// spec/sync-inbox.md §6 (First contact): node 1
+// spec/permissions.md §7 (First contact): node 1
 // redeems a locator of P while node 0 is unreachable and restarts: the redeem goes on from its
 // kept row (as a share link's), and once node 0 is back node 1 reads P.
 #[test]
-fn a_public_redeem_goes_on_across_a_restart_spec_sync_inbox_6() {
+fn a_public_redeem_goes_on_across_a_restart_spec_permissions_7() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
@@ -201,10 +201,10 @@ fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10
     assert!(!held.contains(&osis_base::Ref::Strong(osis_base::Strong(d))), "a strong to D written");
 }
 
-/// Node 0 grants node 1's account `role` on `t`, telling it (`Engine::signal_grant`).
+/// Node 0 grants node 1's account `role` on `t`, telling it (`World::told`).
 fn give(w: &mut World, t: Tid, role: Role) {
     let b = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t, &b, &grant(role)).and_then(|_| e.signal_grant(&t, &b, &[]))).unwrap();
+    w.told(0, t, b, &grant(role)).unwrap();
 }
 
 /// Node 0 removes `holder` from `t`.
@@ -298,33 +298,6 @@ fn a_grant_to_a_holder_a_node_is_told_of_by_a_stub_reads_through_it_spec_sync_se
         m.op(x, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(y)) }).unwrap();
         e.commit(m).unwrap();
     });
-    w.run();
-    set(&mut w, 0, y, "y2");
-    w.run();
-    assert_eq!(holding(&mut w, &y), Some(osis_engine::sync::Holding::Read), "Y read through X");
-    assert_eq!(reads(&mut w, 1, &y), Some(Value::Str("y2".into())));
-}
-
-// spec/sync-set.md §2 (Own things; First entry), spec/sync-inbox.md §5 (Grant signal: its fire's
-// weak brings Y's stub to the inbox's unit): `y_through_x`, then node 0 tells X of its grant by a
-// signal to X's inbox, which X's unit carries. Node 1, reading X, holds Y's role entries by that
-// stub and reads Y.
-#[test]
-fn a_grant_to_a_holder_a_node_is_told_of_by_a_signal_reads_through_it_spec_sync_set_2() {
-    let mut w = crate::harness::contacts();
-    let (x, y) = y_through_x(&mut w);
-    let i = make(&mut w, 0, x, "i");
-    w.write(0, |e| -> osis_engine::Result<()> {
-        let mut setting: ct::RetentionSetting = e.get_typed(&i, &ct::RETENTION)?.unwrap_or_default();
-        setting.take_inbox_signals();
-        let mut m = Mutation::new();
-        m.set(i, &ct::RETENTION, &setting)?;
-        e.commit(m)?;
-        e.set_inbox(x, i)
-    })
-    .unwrap();
-    w.run();
-    w.write(0, |e| e.signal_grant(&y, &x, &[])).unwrap();
     w.run();
     set(&mut w, 0, y, "y2");
     w.run();

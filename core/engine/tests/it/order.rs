@@ -615,6 +615,9 @@ pub(crate) struct Played {
     /// wall time it is stamped: a node under test takes those on its account's inbox before each
     /// ingest once its clock reaches them (`take_fires`).
     pub(crate) fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>,
+    /// The locators a node under test follows (G and the things outside it), as told by their
+    /// granters: in memory, so followed again on each fork (`fresh_early`).
+    pub(crate) told: Vec<osis_blob::Locator>,
     /// What enters the node closure of a node under test, from the history (`held::Walk`).
     pub(crate) walk: std::sync::Arc<crate::held::Walk>,
     /// A written history (`play_in`): what `reader` and the setup's commits are a function of
@@ -702,7 +705,11 @@ pub(crate) fn fresh(played: &Played) -> Peer {
 /// takes each fire as its clock reaches it (`ingest`, `move_clock`).
 fn fresh_early(played: &Played) -> Peer {
     let p = played.reader.lock().unwrap_or_else(|e| e.into_inner()).fork(FRESH).unwrap();
-    under_test(p, played.now)
+    let mut p = under_test(p, played.now);
+    for l in &played.told {
+        p.engine.follow_locator(l);
+    }
+    p
 }
 
 /// `fresh`, copied rather than opened.
@@ -716,10 +723,16 @@ fn made(played: &Played) -> Peer {
 /// A fresh node of its own for a history played by hand: it answers removals with no addenda
 /// (`fresh`), holds `g` and reads it once given the grant `grant_fresh` wrote. Its account is
 /// forked from one made once per process (making one costs about a tenth of `held_set_decides`).
-fn fresh_holding(now: Time, g: Tid) -> Peer {
+fn fresh_holding(now: Time, g: Tid, told: &osis_blob::Locator) -> Peer {
     let mut p = under_test(fresh_base().fork(FRESH).unwrap(), now);
     p.engine.hold(osis_base::Strong(g)).unwrap();
+    p.engine.follow_locator(told);
     p
+}
+
+/// Peer 0's locator of `g`: what a grantee of `g` is told (`fresh_holding`).
+fn told_of(lp: &mut LocalPeer, g: Tid) -> osis_blob::Locator {
+    lp.peers[0].engine.locator(&g, Vec::new()).unwrap().expect("a locator")
 }
 
 /// The account every node under test is (`fresh_base`), forked at `now`, holding nothing yet:
@@ -730,12 +743,11 @@ pub(crate) fn judge_at(now: Time) -> Peer {
 
 /// `p` is offered each of `fires` (`Played::fires`) it does not hold, again only once what its
 /// last offer read moved, as node-sync offers a deposit (`Peer::offer_fires`), and takes those it
-/// opens (one stamped ahead of its clock waits there as any commit does). A grant fire on a
-/// thing whose setting enables no `grant@~0` (a node thing's) is refused as invalid
-/// (spec/sync-inbox.md §1).
+/// opens (one stamped ahead of its clock waits there as any commit does). A fire on a thing
+/// whose setting enables no stranded notice is refused as invalid.
 pub(crate) fn take_fires(p: &mut Peer, fires: &[(CommitId, Time, osis_engine::sync::SealedFireOut)]) {
     for (f, opened) in p.offer_fires(fires.iter().map(|(c, _, f)| (c, f))).unwrap() {
-        let enabled = p.engine.enables(&f.thing, osis_schema::core_types::INBOX_SIGNALS[0]);
+        let enabled = p.engine.enables(&f.thing, osis_schema::core_types::STRANDED_SIGNAL);
         assert!(!enabled || !matches!(opened, osis_engine::sync::Opened::Bad), "a fire refused");
     }
 }
@@ -820,6 +832,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
     // record, which the history brings)
     let mut reader = under_test(fresh_base().fork(FRESH).unwrap(), ACCOUNT_AT);
     reader.engine.hold(osis_base::Strong(g)).unwrap();
+    reader.engine.follow_locator(&lp.peers[0].engine.locator(&g, Vec::new()).unwrap().expect("G's locator"));
     for id in &grant {
         let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
         reader.receive(&pk.bytes, pk.blobs.clone()).unwrap();
@@ -1627,9 +1640,18 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
         }
     }
     // the nodes under test hold the things outside G and take their access first (`share_top`),
-    // then the fires that tell them of it: they enter those things by the signals
+    // told of each (its granter's locator, followed): they enter those things by them
+    let mut told: Vec<osis_blob::Locator> = Vec::new();
+    for t in std::iter::once(&g).chain(&tops) {
+        if let Some(l) = (0..3).find_map(|i| lp.peers[i].engine.locator(t, Vec::new()).ok().flatten()) {
+            told.push(l);
+        }
+    }
     for t in &tops {
         reader.engine.hold(osis_base::Strong(*t)).unwrap();
+    }
+    for l in &told {
+        reader.engine.follow_locator(l);
     }
     access.fire((0..3).flat_map(|i| owed_fires(&mut lp.peers[i].engine)).collect());
     let Access { grants: access, fires } = access;
@@ -1689,7 +1711,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     settled_last.retain(|k| !apart.iter().any(|t| format!("{t:?}") == k.0));
     let walk = std::sync::Arc::new(crate::held::Walk { roots, minted });
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { walk, access, fires, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), writers: std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut lp.peers))), setup }
+    Played { walk, access, fires, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), writers: std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut lp.peers))), setup }
 }
 
 /// The node `build` makes, built once per process under `key` (`osis_base::copying::cached`):
@@ -4153,7 +4175,8 @@ fn register_death_skips_a_purged_killer_spec_crdt_4_8() {
     let w1 = put("1", None);
     let w2 = put("2", None);
     let w3 = put("3", Some(w2));
-    let mut p = fresh_holding(lp.peers[0].engine.now(), t);
+    let told = told_of(&mut lp, t);
+    let mut p = fresh_holding(lp.peers[0].engine.now(), t, &told);
     p.engine.keep_bodies(true);
     take_fires(&mut p, &owed_fires(&mut lp.peers[0].engine));
     for pk in &packs {
@@ -4270,7 +4293,10 @@ fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
     // the setup as made, so the fresh nodes are granted G before they take what it holds
     let mut packs: Vec<Package> = {
         let at = lp.peers[0].engine.now();
-        lp.packages_to_peer(0, &mut fresh_holding(at, g)).unwrap()
+        {
+            let told = told_of(&mut lp, g);
+            lp.packages_to_peer(0, &mut fresh_holding(at, g, &told)).unwrap()
+        }
     };
     let mut seen: BTreeSet<CommitId> = packs.iter().map(|p| p.id).collect();
     let mut take = |lp: &mut LocalPeer, i: usize| -> CommitId {
@@ -4321,7 +4347,7 @@ fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
     let by = |id: CommitId| packs.iter().find(|p| p.id == id).unwrap();
     let mut got = Vec::new();
     for order in [[c0, c, snap, w, purge, lower], [lower, c0, c, snap, w, purge]] {
-        let mut p = fresh_holding(now, g);
+        let mut p = fresh_holding(now, g, &told_of(&mut lp, g));
         take_fires(&mut p, &fires);
         for pk in &base {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
@@ -4386,10 +4412,11 @@ fn purged_covered_write_stays_gone_when_its_cover_falls_spec_perm_5_2() {
     let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
     // the history from peer 1, which holds the write whole (peer 0 purged it), then the
     // snapshot, then peer 0's purge and lowering
-    // a fresh node told of its grant by the grant's signal
+    // a fresh node told of its grant (peer 0's locator)
     let fires = owed_fires(&mut lp.peers[0].engine);
+    let link = told_of(&mut lp, g);
     let told = || {
-        let mut p = fresh_holding(now, g);
+        let mut p = fresh_holding(now, g, &link);
         take_fires(&mut p, &fires);
         p
     };
@@ -4450,7 +4477,7 @@ fn expired_late_part_reads_alike_spec_crdt_4_7() {
     let mut got = Vec::new();
     let fires = owed_fires(&mut lp.peers[0].engine);
     for split in [false, true] {
-        let mut p = fresh_holding(now, g);
+        let mut p = fresh_holding(now, g, &told_of(&mut lp, g));
         take_fires(&mut p, &fires);
         for pk in packs.iter().filter(|pk| pk.id != c) {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();

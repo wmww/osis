@@ -16,15 +16,15 @@ admin aspect realm:realm^.0: struct {
     color 0: option<string>,
 };
 
-/// On a realm: its profile, what everyone may read about it (`name.0`, `contact:*`). Held by the
-/// realm, public, naming the realm in `realm:of.0` and carrying the realm's card, which names
-/// where grants to the realm from outside arrive: whoever holds the profile may grant the realm
-/// roles. Every account has one.
+/// On a realm: its profile, what its contacts read about it (`name.0`, `contact:*`): a thing the
+/// realm is mint admin of, held by the realm and naming it in `realm:of.0`. Whoever reads it holds
+/// the realm's keys and may grant the realm roles. Not public unless an app grants the public
+/// read on it. Every account has one.
 aspect realm:profile.0: weak;
 
 /// On a profile: the realm it is the profile of.
 aspect realm:of.0: weak;
 
-/// On a realm: the profiles of other realms it imported by their contact cards (each held by
-/// the realm), by realm.
+/// On a realm: the profiles of its contacts (each held by the realm, entered by redeeming a
+/// contact link), by realm: each profile's mint admin.
 aspect realm:contacts.0: map<weak, weak>;

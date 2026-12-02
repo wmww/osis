@@ -188,7 +188,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until_spec_crypto_4() {
     assert_eq!(fx.settle(&(), || { let held = e.commit_blobs(&c).unwrap(); e.may_log(&s, &crate::sync::BodyId::unit(c), &held).unwrap() }), Some((Some(true), false)), "the finalize is owed first");
 }
 
-// spec/sync-inbox.md §5 (Stranded notice: a writer of the thing acts on it when its node takes
+// spec/sync-deposits.md §4 (Stranded notice: a writer of the thing acts on it when its node takes
 // it), spec/permissions.md §4 (Stranded): peer 0 rotates g's read leaving out reader m (peer 1),
 // who takes the rotation and the step after it and cannot read the new epoch; with no writer
 // connected it fires a stranded notice, sealed to the new epoch the step registers. Peer 0, taking the fire, asks m's re-seal, and the
@@ -196,7 +196,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until_spec_crypto_4() {
 // spec/permissions.md §5.2 External fires: m stays stranded, its status saying so). Fails if a stranded node fires as a reader (it holds
 // the old epoch's secret) or a writer ignores the notice.
 #[test]
-fn a_writer_taking_a_stranded_notice_reseals_its_holder_spec_sync_inbox_5() {
+fn a_writer_taking_a_stranded_notice_reseals_its_holder_spec_sync_deposits_4() {
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     let m = tids[1];
     // g a holder (read on h), so its read keysets carry KEM keys whatever its setting (spec/crypto.md §3)
@@ -219,7 +219,7 @@ fn a_writer_taking_a_stranded_notice_reseals_its_holder_spec_sync_inbox_5() {
     assert!(matches!(opened, crate::sync::Opened::Bad), "g does not enable stranded notices: refused, {opened:?}");
     assert_eq!(asks(&mut lp, g), vec![], "nothing asked");
     assert!(lp.peers[1].engine.stranded(&s).unwrap().is_some(), "not enabled: m stays stranded, and says so");
-    // g takes stranded notices from its readers once its admin enables them (spec/sync-inbox.md
+    // g takes stranded notices from its readers once its admin enables them (spec/sync-deposits.md
     // §1), here with no history: a sealed fire is taken all the same
     let mut x = crate::Mutation::new();
     let stranded = osis_base::Ak::new(crate::flows::inbox::STRANDED_FIRE).unwrap();
@@ -234,7 +234,7 @@ fn a_writer_taking_a_stranded_notice_reseals_its_holder_spec_sync_inbox_5() {
     assert!(lp.peers[1].engine.epochs(&g).unwrap().read.secret(&e).is_some(), "m holds the new epoch");
 }
 
-// spec/crypto.md §7 (Header list; Checked keys), spec/sync-inbox.md §2, spec/sync-ids.md §6
+// spec/crypto.md §7 (Header list; Checked keys), spec/sync-deposits.md §1, spec/sync-ids.md §6
 // Steps: a fire from outside lists the step keys g's `keys.0` publishes, written in the commit
 // recording that step. Peer 0, g's admin, rotates g's admin role; peer 1, holding g's public key
 // record and no secret of g, takes the rotation's keysets before the step registering them is
@@ -377,7 +377,7 @@ fn sealed_to(lp: &mut LocalPeer, out: &crate::sync::SealedFireOut, e: osis_crypt
     }
 }
 
-// spec/crypto.md §3 (Read key in force), spec/sync-inbox.md §2: peer 1, a writer of g, writes g's
+// spec/crypto.md §3 (Read key in force), spec/sync-deposits.md §1: peer 1, a writer of g, writes g's
 // read keyset with an epoch of its own making whose KEM key no secret boxed to anyone derives
 // (only a holder of a secret could tell it from a rotation). Peer 2, holding g's public key record
 // and no secret of it, fires on g: its fire waits, and no step is due (the admin cannot vouch for
@@ -489,13 +489,13 @@ fn an_outside_fire_waits_for_the_step_after_a_writers_rotation_spec_crypto_3() {
     assert!(matches!(opened_by(&mut lp, 0, &out), crate::sync::Opened::Commit(..)), "the admin opens it");
 }
 
-// spec/sync-inbox.md §4 (A sealed fire: one holding any delta but one fire of an external signal of
+// spec/sync-deposits.md §3 (A sealed fire: one holding any delta but one fire of an external signal of
 // S's thing is not promoted): peer 1, holding g's public record and no secret of it, seals fires
 // to g's keyset; peer 0, a writer of g, takes the one holding one fire of an external signal of g and
 // refuses as bad one with a second fire beside it, one with a fire on another thing beside it,
 // one holding a fire of another thing alone, and one holding a write of g's that is no signal.
 #[test]
-fn a_sealed_fire_is_one_fire_of_its_thing_spec_sync_inbox_4() {
+fn a_sealed_fire_is_one_fire_of_its_thing_spec_sync_deposits_3() {
     use crate::flows::inbox::{Fire, OwedFire, save};
     use osis_base::{Ak, Value};
     use osis_crdt::{Op, PathOp};
@@ -619,7 +619,7 @@ fn keeps_fires_an_hour(lp: &mut LocalPeer, fire: &osis_base::Ak) -> (Tid, Tid) {
 }
 
 // spec/commits.md §4 Pending storage (a fire carries a chain commit it carries while its commit is
-// held), spec/sync-inbox.md §4 A sealed fire: peer 2 seals Bob (peer 1) a fire whose chain carries,
+// held), spec/sync-deposits.md §3 A sealed fire: peer 2 seals Bob (peer 1) a fire whose chain carries,
 // beside its own, a write on W, a thing it mints and never sends. Bob takes the fire whole: the
 // write pends for W's record, carried by the fire alone, rooting W; once the fire leaves Bob's
 // inbox history and is forgotten, nothing of the write or W is left.
@@ -628,7 +628,7 @@ fn a_sealed_fire_carries_its_chain_until_it_goes_spec_commits_4() {
     use crate::apply::carriers::Carrier;
     use osis_base::Value;
     let (mut lp, _, _) = granted(3, &[]);
-    let grant = osis_base::Ak::new(osis_schema::core_types::INBOX_SIGNALS[0]).unwrap();
+    let grant = osis_base::Ak::new("x:note@~0").unwrap();
     let (inbox, w) = keeps_fires_an_hour(&mut lp, &grant);
     let e2 = &mut lp.peers[2].engine;
     let mut m = crate::Mutation::new();

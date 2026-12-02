@@ -20,7 +20,7 @@ fn make(db: &Osis, a: &Account, name: &str) -> Tid {
 }
 
 // spec/permissions.md §8 Minting: the account is a thing of its own, the node its admin, keeping
-// its settings and dial entry on it; its profile names it, carries the entry too and is public; a
+// its settings and dial entry on it; its profile names it and carries the entry too, not public; a
 // node makes one account at most, and a node that made none acts for none.
 #[test]
 fn minting_an_account_spec_permissions_8() {
@@ -33,7 +33,7 @@ fn minting_an_account_spec_permissions_8() {
     assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
     let p = a.realm().profile(&db).unwrap().expect("a profile");
     assert_eq!(db.at(p, OF).get().unwrap(), Some(Weak(a.thing())));
-    assert_eq!(db.grants(p).unwrap().get(&Tid::PUBLIC).map(|g| g.role), Some(Role::Read), "the profile is public");
+    assert!(!db.grants(p).unwrap().contains_key(&Tid::PUBLIC), "the profile is not public");
     let key = dials(&db, a.thing());
     assert_eq!(key.len(), 1, "its entry on the account");
     assert_eq!(dials(&db, p), key, "and on the profile");
@@ -88,11 +88,12 @@ fn pairing_and_removing_a_node_spec_permissions_8() {
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
 
-// spec/sync-inbox.md §5 (contact card), spec/sync-set.md §4: a contact card is a locator of the
-// profile; a stranger importing it reads the profile, gets its account, whose keys are then here
-// (a grant to it goes through), and records the profile.
+// notes/key-holding.md, spec/permissions.md §2, §7: Bob redeems Alice's contact link: he reads
+// her profile and records it, and its realm is her account. One redemption gives keys both ways:
+// each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
+// single use: it is listed no more.
 #[test]
-fn a_stranger_importing_a_card_grants_its_account_spec_sync_inbox_5() {
+fn a_contact_link_lets_both_grant_each_other_spec_permissions_2() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (alice, aa, _) = person(&net, 1, &c);
@@ -101,45 +102,40 @@ fn a_stranger_importing_a_card_grants_its_account_spec_sync_inbox_5() {
     let mut w = alice.write();
     w.at(p, osis::core::NAME).set(&"Alice".to_string()).unwrap();
     w.commit().unwrap();
-    let card = aa.realm().contact_card(&alice).unwrap();
-    let who = drive(&net, ba.realm().import_contact(&bob, &card)).unwrap();
+    let link = aa.realm().contact_link(&alice, None).unwrap();
+    assert_eq!(aa.realm().contact_links(&alice).unwrap().len(), 1, "listed until redeemed");
+    let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     assert_eq!(who, aa.thing());
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), Some(p));
     assert_eq!(bob.at(p, osis::core::NAME).get().unwrap().as_deref(), Some("Alice"), "the profile read");
-    let t = make(&bob, &ba, "for alice");
-    bob.grant(t, who, Role::Read, GrantOpts::default()).unwrap();
-    assert!(bob.grants(t).unwrap().contains_key(&who));
+    net.run();
+    for (from, fa, to, ta, name) in [(&bob, &ba, &alice, &aa, "for alice"), (&alice, &aa, &bob, &ba, "for bob")] {
+        let t = make(from, fa, name);
+        from.grant(t, ta.thing(), Role::Read, GrantOpts::default()).unwrap();
+        drive(&net, to.redeem(&from.locator(t).unwrap(), ta.thing())).unwrap();
+        net.run();
+        assert_eq!(to.at(t, osis::core::NAME).get().unwrap().as_deref(), Some(name), "told, the grantee reads");
+    }
+    assert!(aa.realm().contact_links(&alice).unwrap().is_empty(), "single use");
 }
 
-// spec/sync-inbox.md §1, §5 (Grant signal), spec/sync-set.md §2 Holding a stub: an account's inbox
-// holds its grant signals' things as stubs. Told of a grant, a stranger holds its role before
-// holding the thing, reads it once it holds it, keeps the role when it lets it go, and reads it
-// again when it holds it again.
+// notes/key-holding.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
+// link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
+// fails `UnknownKeys` though he still holds keys of hers.
 #[test]
-fn a_told_grant_holds_its_stub_across_unhold_and_hold_spec_sync_inbox_5() {
+fn a_removed_contact_is_granted_nothing_spec_permissions_2() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (alice, aa, _) = person(&net, 1, &c);
     let (bob, ba, _) = person(&net, 2, &c);
-    let who = drive(&net, ba.realm().import_contact(&bob, &aa.realm().contact_card(&alice).unwrap())).unwrap();
-    let t = make(&bob, &ba, "for alice");
-    bob.grant(t, who, Role::Read, GrantOpts::default()).unwrap();
+    let link = aa.realm().contact_link(&alice, None).unwrap();
+    let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     net.run();
-    assert_eq!(alice.role_on(t).unwrap(), Some(Role::Read), "told: the stub's role");
-    let hold = |on: bool| {
-        let mut w = alice.write();
-        let root = alice.node_root().unwrap();
-        if on { w.hold(root, t).unwrap() } else { w.unhold(root, t).unwrap() }
-        w.commit().unwrap();
-        net.run();
-    };
-    for again in [false, true] {
-        hold(true);
-        assert_eq!(alice.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("for alice"), "held (again {again})");
-        hold(false);
-        assert_eq!(alice.at(t, osis::core::NAME).get().unwrap(), None, "let go: no content");
-        assert_eq!(alice.role_on(t).unwrap(), Some(Role::Read), "let go: the stub's role");
-    }
+    ba.realm().remove_contact(&bob, who).unwrap();
+    net.run();
+    assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), None, "no longer recorded");
+    let t = make(&bob, &ba, "for alice");
+    assert!(matches!(bob.grant(t, who, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })));
 }
 
 // spec/permissions.md §7, §8 Minting: a link made with the account as admin is the account's:
@@ -319,12 +315,12 @@ fn a_node_acts_for_the_account_while_it_may_write_spec_permissions_8() {
 }
 
 /// The durable commits `e` holds beyond `before`, in order: each one's kind, signer and (thing,
-/// aspect) entries, the node thing and its root named so, the other things by first appearance, a
-/// card's aspect by its kind (its name carries its writer's id). Left out: the realm's own aspects
+/// aspect) entries, the node thing and its root named so, the other things by first appearance.
+/// Left out: the realm's own aspects
 /// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,
 /// which a node writes once it listens (a harness node never does). Then the value each written
 /// aspect ends with, its things named so, but those carrying keys, times or a writer's id (keys,
-/// secrets, sync, created, card).
+/// secrets, sync, created).
 fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::RawCommitId]) -> Vec<String> {
     let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string()), (e.node_root().unwrap(), "root".to_string())].into();
     let mut valued = std::collections::BTreeSet::new();
@@ -339,11 +335,10 @@ fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::Ra
         if v.aspects.iter().all(|a| a.ak.as_str() == "dial.0") {
             continue;
         }
-        let ak = |a: &str| if a.ends_with(":card.0") { "card.0".to_string() } else { a.to_string() };
-        let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), ak(a.ak.as_str()))).collect();
+        let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), a.ak.as_str())).collect();
         out.push(format!("{:?} by {signer}: {}", v.kind, entries.join(", ")));
         let keyed = ["keys.0", "secrets.0", "sync.0", "created.0", "dial.0"];
-        valued.extend(v.aspects.iter().filter(|a| !keyed.contains(&a.ak.as_str()) && !a.ak.as_str().ends_with(":card.0") && !a.ak.as_str().starts_with("realm:")).map(|a| (name(a.tid), a.tid, a.ak.clone())));
+        valued.extend(v.aspects.iter().filter(|a| !keyed.contains(&a.ak.as_str()) && !a.ak.as_str().starts_with("realm:")).map(|a| (name(a.tid), a.tid, a.ak.clone())));
     }
     for (n, t, ak) in valued {
         out.push(format!("{n} {} = {}", ak.as_str(), e.get(&t, &ak).unwrap().map_or("none".to_string(), |v| shown(&v, &names))));

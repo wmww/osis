@@ -1,5 +1,5 @@
 //! Properties of the external-fire rule (spec/permissions.md §5.2 External fires, spec/commits.md §5
-//! The setting, spec/sync-inbox.md §4) over `held_model::external` worlds (the random ones and the
+//! The setting, spec/sync-deposits.md §3) over `held_model::external` worlds (the random ones and the
 //! admins' dispute, the seed after them): every subset of a world's events is a held set, so every
 //! arrival order of them is covered.
 use held_model::edits::listed_of;
@@ -137,7 +137,7 @@ fn external_fires_are_judged_alike_in_every_order_spec_perm_5_2() {
     alike_in_every_order(ExternalFires::Enabled, SEEDS).unwrap();
 }
 
-// spec/permissions.md §5.2 (External fires), spec/sync-inbox.md §4 (Promotion), spec/commits.md
+// spec/permissions.md §5.2 (External fires), spec/sync-deposits.md §3 (Promotion), spec/commits.md
 // §7 (Listed parts): an unnamed fire by a party holding no write reaches no listener and is never
 // promoted; an enabled one is valid; a writer's fire does not read the setting. The worlds reach
 // each case the rule turns on.

@@ -1,17 +1,15 @@
 //! Minting an account (spec/permissions.md §8): A minted with the node thing as mint admin and
-//! independent at once, its inbox and profile minted with admin A, the node entering all three.
+//! independent at once, its profile minted with admin A, the node entering both.
 
 use crate::common::T0;
 use osis_base::Role;
 use osis_engine::local_peer::Peer;
 use osis_schema::core_types as ct;
 
-// spec/permissions.md §8 Minting, spec/sync-inbox.md §1: A is minted with the node thing as mint
-// admin, independent; its inbox and profile are minted with admin A, independent, held by strongs
-// from A; A's `keys.0` names the inbox, whose setting takes both inbox signals, and A's card is on
-// the profile; the node holds A
-// (a strong from its root) and reads all three, the inbox and profile in A's sync unit, with
-// admin on each by A's record grant.
+// spec/permissions.md §8 Minting: A is minted with the node thing as mint admin, independent; its
+// profile is minted with admin A, independent, held by a strong from A; the node holds A (a strong
+// from its root) and reads both, the profile in A's sync unit, with admin on it by A's record
+// grant.
 #[test]
 fn minting_an_account_spec_permissions_8() {
     let mut p = Peer::new(1, T0).unwrap();
@@ -19,21 +17,14 @@ fn minting_an_account_spec_permissions_8() {
     let e = &mut p.engine;
     let me = e.tid();
     assert_eq!(e.mint_admin(&acc.thing), Some(me));
-    for t in [acc.inbox, acc.profile] {
-        assert_eq!(e.mint_admin(&t), Some(acc.thing));
-        assert!(e.closure_holds(&t) && e.sync_unit(&acc.thing).contains(&t), "in A's sync unit");
-        assert_eq!(e.role_on(&t), Some(Role::Admin));
-    }
-    for t in [acc.thing, acc.inbox, acc.profile] {
+    assert_eq!(e.mint_admin(&acc.profile), Some(acc.thing));
+    assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).contains(&acc.profile), "in A's sync unit");
+    assert_eq!(e.role_on(&acc.profile), Some(Role::Admin));
+    for t in [acc.thing, acc.profile] {
         assert!(e.sync_id_of(&t).unwrap().is_some(), "independent: a sync ID of its own");
     }
     assert!(e.closure_holds(&acc.thing));
     assert_eq!(e.role_on(&acc.thing), Some(Role::Admin));
-    assert_eq!(e.inbox_of(&acc.thing).unwrap(), Some(acc.inbox));
-    let x = e.get_typed(&acc.inbox, &ct::RETENTION).unwrap().unwrap();
-    for s in ct::INBOX_SIGNALS {
-        assert!(x.rules.contains_key(&osis_base::Ak::new(s).unwrap()), "{s} enabled");
-    }
     e.check_closure();
 }
 

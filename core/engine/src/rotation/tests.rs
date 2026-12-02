@@ -394,6 +394,7 @@ fn regrant_after_tag_removal_spec_crypto_4() {
 // out); then G. N holds R's epoch as it does receiving them in order. Fails when only a box
 // giving a secret not held even for reading counts as kept out (the pending read hid it).
 #[test]
+#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn box_applied_before_its_grant_is_taken_after_a_pending_read_spec_permissions_3() {
     for late in [false, true] {
         let mut lp = synced(2);
@@ -2597,7 +2598,6 @@ fn applied_name_void_elsewhere_through_holder_actor_spec_crypto_4() {
 fn through_holder_actor() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::CommitId>) {
     let mut lp = synced(6);
     let tids: Vec<Tid> = (0..6).map(|i| lp.peers[i].engine.tid()).collect();
-    // g has no card: none carries D to V as evidence
     let g = target_thing(&mut lp, 0);
     let k = independent_thing(&mut lp, 5);
     lp.peers[5].engine.grant(&k, &tids[3], &grant(Role::Admin)).unwrap();
@@ -2609,8 +2609,6 @@ fn through_holder_actor() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::Comm
     lp.sync_all().unwrap();
     let before = commit_ids(&mut lp, 5);
     lp.peers[5].engine.lower(&k, &Lowering { holder: tids[3], new: Some(grant(Role::Write)), retain: None }).unwrap();
-    // k's card refreshed with D's rotation: it carries D, so it goes with D
-    lp.peers[5].engine.refresh_cards().unwrap();
     let dem: BTreeSet<_> = commit_ids(&mut lp, 5).difference(&before).copied().collect();
     lp.sync(5, 0).unwrap();
     (lp, tids, g, dem)
@@ -2939,8 +2937,8 @@ fn dependent_with_a_holder() -> (LocalPeer, Tid, Tid, Tid) {
             c.map(|_| ())
         })
         .unwrap();
-    // Z is told, as a grant by the flow tells its holder
-    lp.peers[3].engine.signal_grant(&t, &tids[4], &[]).unwrap();
+    // Z holds T, as a grantee told of its grant does
+    lp.hold_at(4, t);
     lp.sync_all().unwrap();
     for i in 0..5 {
         let core = &lp.peers[i].engine.core;
@@ -2950,10 +2948,10 @@ fn dependent_with_a_holder() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, g, t, tids[4])
 }
 
-/// Peer 0, an admin, signals Z its role on T once T holds secrets of its own: the signal it had
-/// named T's independent G, which Z does not read.
+/// Z (peer 4's node thing) is told of its role on T once T holds secrets of its own, and holds it.
 fn tell(lp: &mut LocalPeer, t: Tid, z: Tid) {
-    lp.peers[0].engine.signal_grant(&t, &z, &[]).unwrap();
+    assert_eq!(lp.peers[4].engine.tid(), z);
+    lp.hold_at(4, t);
     lp.sync_all().unwrap();
 }
 

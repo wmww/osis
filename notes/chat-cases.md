@@ -68,8 +68,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can strangers join by link with no admin online? | yes | yes |
 | Does a link joiner keep access when the sharer is kicked? | yes | opt⁷ |
 | Can an admin kick one link joiner without killing the link? | yes | opt⁷ |
-| Does a stranger's grant signal show a verified sender before you hold the thing? | yes | core e |
-| Does a stranger's grant signal fetch anything before you hold the thing? | no | no |
+| Can someone add you to a chat without reading anything you hold a role on? | no | no |
 
 ## Nodes
 
@@ -122,8 +121,6 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can you block someone without deleting anything on either side? | yes | opt |
 | Is your evidence kept after blocking? | yes | opt |
 | Can a blocked contact you share a group with add you to a chat? | no | opt¹² |
-| Can a stranger holding your contact card fill your inbox with grant signals? | no | yes¹³! |
-| Do message requests show a verified sender? | yes | core e |
 
 ## Admins
 
@@ -217,7 +214,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 | Removal under 10 MB sent at 100,000 members (nested rosters) and 100 channels? | yes | yes⁴² |
 | Does a member's lost node or leave cost the next poster the top realm's whole rotation? | no | yes! |
 | Is lowering a mod as cheap as a kick? | yes | no!⁴³ |
-| Does each member's node download every other member's evidence and cards under the top realm's sync ID? | no | yes⁴⁴! core r |
+| Does each member's node download every other member's evidence and keys under the top realm's sync ID? | no | yes⁴⁴! core r |
 | Kick pre-sync across 100 channels under a minute? | yes | ? |
 | Can a mod mute one member in one channel while they hold the top realm? | yes | opt*⁴⁵ |
 | Can a mod ban one member from one channel while they hold the top realm? | yes | no! |
@@ -247,7 +244,6 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 
 ## Core changes
 
-- **e** Sender card in grant signals from strangers (Tess: yes).
 - **h** Wake relay for background notifications (Tess: does not block).
 - **j** Per-sender key chains (Signal sender keys): per-message erasure, at the cost of a per-sender state per node and either a per-sender marker the nodes keeping the chat unread can link or trial decryption.
 - **m** Erasable per-node KEM keys with per-node boxes (MLS-sized): what real member forward secrecy would need; against spec/crypto.md §3 and spec/requirements.md, Cost.
@@ -261,7 +257,6 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 7. Only if the sharer's node granted the joiner directly on join (links are admin-only).
 11. Its header, until forgotten; none of its writes stays (spec/crdt.md §4.7).
 12. The grant is the chat's own data and applies whoever wrote it; the app leaves automatically.
-13. Needs your contact card's keys; the remedy is a new card.
 14. Needs two nodes keeping the chat unread listed, or direct member-to-member contact, for the replacement to be learned.
 20. From held headers: an expired delta carries `expires`, a purged one is named by a purge request; after header forgetting both are residue.
 26. admins may always purge (spec/commits.md §5 Who and how long): a modified sender's message goes like any.
@@ -276,7 +271,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's step (in its re-key) registered at each node keeping it unread, which any reader holding the path does (spec/sync-ids.md §6); until then the removed member reads ciphertext and can log entries.
 42. At 1000: 2.7 MB plus about 11 KB per channel, spread over members' passes. At 100,000 with tiers of 1000: the tier (2.7 MB), the top realm (100 boxes), then channels; estimated.
 43. All three roles rotate on every realm and chat the mod administered, admins only; the ex-mod keeps delete keys until each sync ID is stepped.
-44. Every syncing node logs its path's evidence (11.5 KB per account) and card (1.5 KB) under each sync ID it reads: about 13 MB once at 1000; about 1.4 GB at 100,000.
+44. Every syncing node logs its path's evidence (11.5 KB per account) and keys (1.5 KB) under each sync ID it reads: about 13 MB once at 1000; about 1.4 GB at 100,000.
 45. By roles, no: a role is the maximum over paths and `until` only ends a grant. Mods write a muted set with a time; honest clients hide and mods purge; a modified client posts on.
 46. Messages on a thing minted with admin the chat, with an admin grant for the delete role (spec/permissions.md §1): purge without roster or lock; one more rotation per kick.
 47. Admin passes only through admin, and admins of a realm manage its roster; direct per-channel admin grants avoid it at one grant per channel.

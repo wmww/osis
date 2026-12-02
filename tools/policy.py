@@ -490,8 +490,7 @@ def spec_anchors():
 
 
 # issues/deprecated-terms.md (Gone): a fully removed concept whose word has no other sense, so no
-# text may use it again. The registry itself, history logs and the kept audit of the removed
-# account system (notes/account-membership-design.md §1) are exempt. ASCII patterns (`re.A`), so
+# text may use it again. The registry itself and history logs are exempt. ASCII patterns (`re.A`), so
 # `prefilter` can lower the text.
 DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "key actor": r"(?i)\bkey[ _-]?actors?\b",
@@ -600,7 +599,7 @@ DEAD = [(w, p, prefilter(p), ()) for w, p in DEAD_WORDS.items()] + \
 
 def dead_words():
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py", "notes/account-membership-design.md")
+    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py")
     for rel in tracked:
         if not rel or rel.startswith(skip) or not os.path.exists(os.path.join(ROOT, rel)):
             continue
@@ -625,7 +624,7 @@ DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s deci
 DECISION_HEADINGS_OK = {"notes/history-less-grant.md"}
 # A brief, plan or state record lives in the scratchpad or an issue, never as a note.
 NOTE_NAME = re.compile(r"-(brief|plan|state)\.md$")
-NOTE_NAMES_OK = {"notes/accounts-switch-brief.md", "notes/public-and-cards-brief.md"}
+NOTE_NAMES_OK: set[str] = set()
 
 
 def bookkeeping():

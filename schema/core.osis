@@ -188,9 +188,6 @@ aspect keys.0: struct {
     /// `sync.0` of the actor lists, a fire from outside among them (spec/crypto.md §7 Header
     /// list). Written by an admin, with the step.
     step 10: option<step_keys>,
-    /// Where grants to it from outside go, where another thing (spec/sync-inbox.md §1). Written by
-    /// an admin.
-    inbox 11: option<weak>,
 };
 
 type box_key = struct {
@@ -262,16 +259,6 @@ type dial = struct {
 /// The thing's dial list: each node's dial entry, by its node thing (spec/sync-set.md §1), each
 /// node keeping its own. Its readers dial them, for dialing only.
 aspect dial.0: map<weak, dial>;
-
-/// A node's entry in a thing's card (spec/sync-inbox.md §1 Card): the card aspect `:<tid>:card.0`
-/// on any thing (spec/data-model.md §9; a family no schema declares) is a `map<weak, card_entry>`,
-/// each node's entry keyed by its node thing, holding the thing's and its inbox's holder keys as
-/// that node holds them (spec/wire.md §9). It counts only written along a path through that thing,
-/// each entry by the node it names (spec/permissions.md §5.2).
-type card_entry = struct {
-    keys 0: list<blob>,
-    records 1: list<blob>,
-};
 
 // ---- Nodes ----
 // A node's settings (spec/sync-set.md §1): its entries, keyed by its node thing, on the thing its

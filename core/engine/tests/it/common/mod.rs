@@ -304,6 +304,13 @@ pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gr
     e.commit(m).unwrap().unwrap()
 }
 
+/// Peer `to` is told of `t` by peer `from`: it follows `from`'s locator of `t`, as a grantee
+/// handed one does (spec/sync-set.md §4).
+pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
+    let link = lp.peers[from].engine.locator(&t, Vec::new()).unwrap().expect("a locator");
+    lp.peers[to].engine.follow_locator(&link);
+}
+
 /// A fresh observer of `t`: a node of its own account (`Peer::new` at peer `admin`'s time) holding
 /// `t`, granted read on it by peer `admin` through the flow, holding what peer `admin` holds then
 /// (made before the history a test judges: what it holds of `t` is its base), so it opens and keeps
@@ -319,9 +326,9 @@ pub fn reader(lp: &mut LocalPeer, admin: usize, t: Tid, seed: u64) -> osis_engin
     p.engine.hold(osis_base::Strong(t)).unwrap();
     let me = p.engine.tid();
     lp.peers[admin].engine.grant(&t, &me, &grant(Role::Read)).unwrap();
-    // what `admin` sends it: the grant's fire, certificates (the grant among them), then what
-    // the sync IDs it then syncs carry
-    lp.pass_fires_to(admin, &mut p).unwrap();
+    // told of the grant (`admin`'s locator), then what `admin` sends it: certificates (the grant
+    // among them), then what the sync IDs it then syncs carry
+    lp.tell(admin, &mut p, t);
     for _ in 0..2 {
         let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
         for pk in lp.packages_under(admin, &synced).unwrap() {

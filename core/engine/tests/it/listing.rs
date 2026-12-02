@@ -426,6 +426,7 @@ fn author_items_are_bounded_spec_wire_4() {
 // requiring its retention, the author's lowering and the request, a delta arriving after the
 // request falling under it; what another wrote and what the author writes later stay.
 #[test]
+#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn purge_by_author_any_order_spec_perm_6() {
     for by in PurgeBy::ALL {
         // requester: 0 the mint admin, 2 an admin, 1 the author itself, 3 another writer

@@ -85,7 +85,7 @@ pub enum Shown {
     Proof([u8; 32], [u8; 32]),
     /// A head claim key (its public key).
     ClaimKey([u8; 32]),
-    /// Shown so a sealed fire's sender finds a peer that may hold S (spec/sync-inbox.md §3); its
+    /// Shown so a sealed fire's sender finds a peer that may hold S (spec/sync-deposits.md §2); its
     /// Hit opens nothing (spec/sync-opens.md §5 Proof).
     Deposit([u8; 32]),
     /// A path mark (spec/sync-opens.md §5 Beacon): a holder waiting at that sync key (or with no

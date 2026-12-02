@@ -14,10 +14,10 @@ fn account(things: usize) -> Net {
         net.w.grants.insert((n.thing, A), Role::Write);
         net.strongs.insert((n.root, A));
     }
-    let pair: Vec<Signal> = (0..2).map(|i| Signal { at: At::Node(i), holder: net.nodes[i].thing, target: A }).collect();
-    net.signals.extend(pair.iter().copied());
+    let pair: Vec<Locator> = (0..2).map(|i| Locator { node: i, holder: net.nodes[i].thing, target: A }).collect();
+    net.locators.extend(pair.iter().copied());
     net.settle(Rule::SPEC);
-    net.signals.clear();
+    net.locators.clear();
     net
 }
 
@@ -32,7 +32,7 @@ fn holds(net: &Net, rule: Rule, i: usize) -> (bool, bool) {
 
 /// A record grant is the thing's own data: R is X's mint admin, A holds sync on X and read on R,
 /// each told, and A strongly references X. Node 0 holds X kept unread (by A's grant) and R as the
-/// signal's stub (A reads its role entries): X's record names R, so node 0 reads X through R.
+/// locator's stub (A reads its role entries): X's record names R, so node 0 reads X through R.
 /// Without the record grants known (X's roster is no read of A's), it keeps X unread.
 #[test]
 fn entry_a_record_grant_is_known_where_its_thing_is_held() {
@@ -42,7 +42,7 @@ fn entry_a_record_grant_is_known_where_its_thing_is_held() {
         if records {
             net.w.records.insert((R, X));
         }
-        net.signals.extend([Signal { at: At::Node(0), holder: A, target: X }, Signal { at: At::Node(0), holder: A, target: R }]);
+        net.locators.extend([Locator { node: 0, holder: A, target: X }, Locator { node: 0, holder: A, target: R }]);
         net.strongs.insert((A, X));
         net.settle(Rule::SPEC);
         let h = net.held(Rule::SPEC, 0);
@@ -61,10 +61,10 @@ fn entry_pairing_takes_the_account_in() {
     assert!(check(&net, Rule::SPEC).is_empty());
 }
 
-/// A grant nobody is told of holds nothing: A holds read on X, nothing references X, no signal.
+/// A grant nobody is told of holds nothing: A holds read on X, nothing references X, no locator.
 /// The control (entry by grants: a reader of A holds everything A holds a role on) enters X.
 #[test]
-fn entry_an_unsignalled_grant_holds_nothing() {
+fn entry_an_untold_grant_holds_nothing() {
     let mut net = account(1);
     net.w.grants.insert((A, X), Role::Read);
     net.settle(Rule::SPEC);
@@ -74,66 +74,67 @@ fn entry_an_unsignalled_grant_holds_nothing() {
     assert!(check(&net, ctl).iter().any(|f| f.prop == "no grant-driven entry"));
 }
 
-/// Signal → reference → sync: node 0 holds a signal for X (granted to A), A strongly references
-/// X, the signal goes. Both nodes read X (siblings): node 0 logged X's stub under A while it held
-/// the signal. Logged only in node 0's local part instead (`Rule::PRIVATE`: its root's walk
+/// Locator → reference → sync: node 0 follows a locator to X (granted to A), A strongly
+/// references X, the locator goes. Both nodes read X (siblings): node 0 logged X's stub under A
+/// while it followed the locator. Logged only in node 0's local part instead (`Rule::PRIVATE`: its root's walk
 /// goes through A to X), node 1 holds nothing.
 #[test]
-fn entry_a_signal_then_a_reference_outlives_the_signal() {
+fn entry_a_locator_then_a_reference_outlives_the_locator() {
     for (rule, expect) in [(Rule::SPEC, [(true, false), (true, false)]), (Rule::PRIVATE, [(true, false), (false, false)])] {
         let mut net = account(1);
         net.w.grants.insert((A, X), Role::Read);
-        let s = Signal { at: At::Node(0), holder: A, target: X };
-        net.signals.insert(s);
+        let s = Locator { node: 0, holder: A, target: X };
+        net.locators.insert(s);
         net.settle(rule);
-        assert_eq!(holds(&net, rule, 0), (false, true), "{rule:?}: the signal alone gives the stub");
+        assert_eq!(holds(&net, rule, 0), (false, true), "{rule:?}: the locator alone gives the stub");
         net.strongs.insert((A, X));
         net.settle(rule);
-        net.signals.remove(&s);
+        net.locators.remove(&s);
         net.settle(rule);
         assert_eq!([holds(&net, rule, 0), holds(&net, rule, 1)], expect, "{rule:?}");
     }
     let mut net = account(1);
     net.w.grants.insert((A, X), Role::Read);
-    net.signals.insert(Signal { at: At::Node(0), holder: A, target: X });
+    net.locators.insert(Locator { node: 0, holder: A, target: X });
     net.settle(Rule::PRIVATE);
     net.strongs.insert((A, X));
     net.settle(Rule::PRIVATE);
-    net.signals.clear();
+    net.locators.clear();
     net.settle(Rule::PRIVATE);
     let props: Vec<&str> = check(&net, Rule::PRIVATE).iter().map(|f| f.prop).collect();
     assert_eq!(props, ["siblings"]);
 }
 
-/// Without a reference, a signal's stub lasts as long as the signal.
+/// Without a reference, a locator's stub lasts while it is followed, at its node alone.
 #[test]
-fn entry_a_signal_alone_lasts_while_held() {
+fn entry_a_locator_alone_lasts_while_followed() {
     let mut net = account(1);
     net.w.grants.insert((A, X), Role::Read);
-    let s = Signal { at: At::Thing(A), holder: A, target: X };
-    net.signals.insert(s);
+    let s = Locator { node: 0, holder: A, target: X };
+    net.locators.insert(s);
     net.settle(Rule::SPEC);
-    assert_eq!([holds(&net, Rule::SPEC, 0), holds(&net, Rule::SPEC, 1)], [(false, true); 2], "an inbox's signal reaches every reader");
-    net.signals.remove(&s);
+    assert_eq!([holds(&net, Rule::SPEC, 0), holds(&net, Rule::SPEC, 1)], [(false, true), (false, false)]);
+    net.locators.remove(&s);
     net.settle(Rule::SPEC);
     assert_eq!(holds(&net, Rule::SPEC, 0), (false, false));
 }
 
-/// A signal's stub is held whatever the node holds of the holder it names (spec/sync-inbox.md §5):
-/// told of X with holder R, a thing node 0 holds nothing of, node 0 holds X's stub while the
-/// signal is held. Fails with a signal followed only where the node reads its holder.
+/// A locator's stub is held whatever the node holds of the holder it is followed for
+/// (spec/sync-set.md §4): told of X with holder R, a thing node 0 holds nothing of, node 0 holds
+/// X's stub while it follows the locator. Fails with a locator followed only where the node reads
+/// its holder.
 #[test]
-fn entry_a_signals_stub_is_held_though_its_holder_is_not_read() {
+fn entry_a_locators_stub_is_held_though_its_holder_is_not_read() {
     let mut net = account(2);
     net.w.grants.insert((R, X), Role::Read);
-    let s = Signal { at: At::Node(0), holder: R, target: X };
-    net.signals.insert(s);
+    let s = Locator { node: 0, holder: R, target: X };
+    net.locators.insert(s);
     net.settle(Rule::SPEC);
     assert!(!net.held(Rule::SPEC, 0).whole.contains(&R), "R not read");
     assert_eq!(holds(&net, Rule::SPEC, 0), (false, true), "X's stub");
-    net.signals.remove(&s);
+    net.locators.remove(&s);
     net.settle(Rule::SPEC);
-    assert_eq!(holds(&net, Rule::SPEC, 0), (false, false), "gone with the signal");
+    assert_eq!(holds(&net, Rule::SPEC, 0), (false, false), "gone with the locator");
 }
 
 /// A weak brings the stub, followed, and never the content.
@@ -141,10 +142,10 @@ fn entry_a_signals_stub_is_held_though_its_holder_is_not_read() {
 fn entry_a_weak_keeps_the_stub() {
     let mut net = account(1);
     net.w.grants.insert((A, X), Role::Read);
-    net.signals.insert(Signal { at: At::Node(0), holder: A, target: X });
+    net.locators.insert(Locator { node: 0, holder: A, target: X });
     net.weaks.insert((A, X));
     net.settle(Rule::SPEC);
-    net.signals.clear();
+    net.locators.clear();
     net.settle(Rule::SPEC);
     assert_eq!([holds(&net, Rule::SPEC, 0), holds(&net, Rule::SPEC, 1)], [(false, true); 2]);
 }
@@ -157,13 +158,13 @@ fn entry_a_two_hop_chain_brings_the_holder_stub() {
     let mut net = account(2);
     net.w.grants.insert((A, R), Role::Read);
     net.w.grants.insert((R, X), Role::Read);
-    net.signals.insert(Signal { at: At::Node(0), holder: A, target: R });
+    net.locators.insert(Locator { node: 0, holder: A, target: R });
     net.strongs.insert((2, R));
     net.settle(Rule::SPEC);
-    net.signals.insert(Signal { at: At::Thing(R), holder: R, target: X });
+    net.locators.insert(Locator { node: 0, holder: R, target: X });
     net.strongs.insert((A, X));
     net.settle(Rule::SPEC);
-    net.signals.clear();
+    net.locators.clear();
     net.settle(Rule::SPEC);
     let h1 = net.held(Rule::SPEC, 1);
     assert!(h1.whole.contains(&X) && h1.stubs.contains(&R) && !h1.whole.contains(&R), "{h1:?}");
@@ -181,10 +182,10 @@ fn entry_a_two_hop_chain_brings_the_holder_stub() {
 fn entry_a_public_thing_referenced_is_read() {
     let mut net = account(1);
     net.w.public.insert(X);
-    net.signals.insert(Signal { at: At::Node(0), holder: 1, target: X });
+    net.locators.insert(Locator { node: 0, holder: 1, target: X });
     net.strongs.insert((A, X));
     net.settle(Rule::SPEC);
-    net.signals.clear();
+    net.locators.clear();
     net.settle(Rule::SPEC);
     assert_eq!(holds(&net, Rule::SPEC, 1), (true, false));
 }
@@ -195,10 +196,10 @@ fn entry_a_public_thing_referenced_is_read() {
 fn entry_a_strong_at_sync_keeps_the_thing_unread() {
     let mut net = account(1);
     net.w.grants.insert((A, X), Role::Sync);
-    net.signals.insert(Signal { at: At::Node(0), holder: A, target: X });
+    net.locators.insert(Locator { node: 0, holder: A, target: X });
     net.strongs.insert((A, X));
     net.settle(Rule::SPEC);
-    net.signals.clear();
+    net.locators.clear();
     net.settle(Rule::SPEC);
     let h = net.held(Rule::SPEC, 1);
     assert!(h.unread.contains(&X) && !h.whole.contains(&X), "{h:?}");
@@ -227,7 +228,9 @@ fn entry_a_sync_chain_is_learned_from_a_roster_readers_cut() {
 const SEEDS: u64 = 120;
 const LEN: usize = 14;
 
-/// The properties over random histories; each control fails its property on some seed.
+/// The properties over random histories; each control fails its property on some seed, but
+/// `Rule::PRIVATE`, whose `siblings` failure needs a node handed a locator, which the property
+/// leaves out of random histories (`Net::told`): `entry_a_locator_then_a_reference_outlives_the_locator`.
 #[test]
 fn entry_properties_hold_and_each_control_fails() {
     for seed in 0..SEEDS {
@@ -238,9 +241,8 @@ fn entry_properties_hold_and_each_control_fails() {
         ("founded", Rule { fix: Fix::Greatest, ..Rule::SPEC }),
         ("readers agree", Rule { reader_view: true, ..Rule::SPEC }),
         ("no grant-driven entry", Rule { by_grants: true, ..Rule::SPEC }),
-        ("siblings", Rule::PRIVATE),
         ("chains", Rule { chains: Chains::Up, ..Rule::SPEC }),
-        ("signal lifetime", Rule { keep_fetched: true, ..Rule::SPEC }),
+        ("locator lifetime", Rule { keep_fetched: true, ..Rule::SPEC }),
     ];
     for (prop, rule) in controls {
         assert!((0..SEEDS).any(|s| history(s, LEN, rule).iter().any(|(_, f)| f.prop == prop)), "control of {prop}");

@@ -10,7 +10,7 @@ Tests: the hand worlds are default tests; every sampled search (random worlds, f
 
 | Mode | Size | Checks |
 |---|---|---|
-| `proofs` | 20,000; `proofs-exh` 1 (the whole family, 225,792 worlds, about 370 CPU-s); controls `proofs-draft`, `-no-guard`, `-no-receipt`, `-no-j` | `src/paths/proofs.rs` module doc; findings notes/accounts-switch-brief.md, Models |
+| `proofs` | 20,000; `proofs-exh` 1 (the whole family, 225,792 worlds, about 370 CPU-s); controls `proofs-draft`, `-no-guard`, `-no-receipt`, `-no-j` | `src/paths/proofs.rs` module doc; findings notes/accounts.md, Models |
 | `leave` | 20,000; `leave-exh` 1 (the whole family, 9,547,776 worlds, 2,088,576 with a valid leave; a few CPU-s); controls `leave-draft`, `-rotating`, `-any-source` | `src/leave.rs` module doc; same findings |
 | `told` | `told-exh` 1 (the whole family, 37,701,790 worlds; about 4,100 CPU-s and 600 s wall on ostrich: a hold at the `heavy` wall limit); every 101st by `told_family_holds_plain`; controls `told-fire`, `-newest`, `-untold`, `-no-record` fail `told`; `-full`, `-rotation-until` fail `notice` (`-rotation-until` in few family worlds: its hand world); `-taking`, `-blocked` fail `lowered`; `-all-records` (a notice carrying every record the logger's record blob carries) fails `notice` (1 world of every 101st; hand world `a_notice_carries_the_removers_record_alone`) | `src/told.rs` module doc |
 | `paths-purge` | 100,000 (about 400 CPU-s); variants 8,000 | notes/purge-model.md |

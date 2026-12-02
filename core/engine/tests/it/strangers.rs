@@ -1,5 +1,5 @@
 //! What a stranger's external fires leave on the node they reach (spec/commits.md §5 The setting,
-//! spec/sync-inbox.md §2, §4): only a setting entry naming an external signal enables it and keeps
+//! spec/sync-deposits.md §1, §4): only a setting entry naming an external signal enables it and keeps
 //! its fires (a stranger's fire of another is refused), and a sealed fire's records and chain go
 //! at the pass end, its fires staying.
 
@@ -14,20 +14,21 @@ const JUNK: &str = "x:junk@~0";
 const HOUR_MS: u64 = 3_600_000;
 
 /// Peer 0's account and `n` strangers, each its own account holding peer 0's public records
-/// (all peer 0 made, one way) by a strong to its account: peer 0 knows none of them. Peer 0's inbox keeps `NOTE` an hour
-/// beside its three signals, and every other aspect for good by default. Its inbox.
+/// (all peer 0 made, one way) by a strong to its account: peer 0 knows none of them. Peer 0's
+/// account keeps `NOTE` an hour, and every other aspect for good by default. The account, the
+/// thing the strangers fire on.
 fn strangers(n: usize) -> (LocalPeer, Tid) {
     let mut lp = LocalPeer::new_apart(n + 1, 0, crate::common::T0).unwrap();
     let accounts: Vec<Tid> = lp.peers.iter_mut().map(|p| osis_engine::local_peer::make_account(&mut p.engine).unwrap().thing).collect();
     let p0 = accounts[0];
-    let inbox = lp.peers[0].engine.inbox_of(&p0).unwrap().unwrap();
-    let mut x = lp.peers[0].engine.get_typed(&inbox, &ct::RETENTION).unwrap().unwrap();
+    let inbox = p0;
+    let mut x = lp.peers[0].engine.get_typed(&inbox, &ct::RETENTION).unwrap().unwrap_or_default();
     x.rules.insert(ak(NOTE), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() });
     x.default = Some(ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() });
     set_setting(&mut lp, 0, inbox, &x);
     let ids = lp.peers[0].engine.commit_ids();
     for i in 1..=n {
-        // the stranger keeps peer 0's account (and so its inbox), on which it means to fire
+        // the stranger keeps peer 0's account, on which it means to fire
         lp.peers[i].know(&[p0]).unwrap();
         send_carried(&mut lp, 0, i, &ids);
         send_carried(&mut lp, 0, i, &ids);
@@ -61,7 +62,7 @@ fn open(lp: &mut LocalPeer, i: usize, inbox: Tid, ak: &str, v: osis_base::Value)
 }
 
 /// Stranger `i` fires `ak`, which `inbox`'s setting does not enable: peer 0 refuses it whole
-/// (spec/permissions.md §5.2 External fires, spec/sync-inbox.md §4: none of a fire that does not
+/// (spec/permissions.md §5.2 External fires, spec/sync-deposits.md §3: none of a fire that does not
 /// apply valid).
 fn refused(lp: &mut LocalPeer, i: usize, inbox: Tid, ak: &str) {
     let o = open(lp, i, inbox, ak, s("junk"));
@@ -113,13 +114,13 @@ type Rows = (usize, usize);
 
 type Census = std::collections::BTreeMap<String, Rows>;
 
-// spec/sync-inbox.md §4 A sealed fire, spec/commits.md §5 Forgetting, What a held thing needs: a
+// spec/sync-deposits.md §3 A sealed fire, spec/commits.md §5 Forgetting, What a held thing needs: a
 // stranger's fires go whole once out of history, and its chain (its records, its and its
 // inbox's `keys.0` commits) with the pass end, which nothing held needs (a weak a fire carries
 // to its account needs nothing): N strangers each firing on a named and an unnamed external signal
 // leave peer 0's rows exactly as before.
 #[test]
-fn strangers_fires_leave_no_row_spec_sync_inbox_4() {
+fn strangers_fires_leave_no_row_spec_sync_deposits_3() {
     for n in [1, 3] {
         let (mut lp, inbox) = strangers(n);
         lp.peers[0].tick().unwrap();
@@ -143,12 +144,12 @@ fn strangers_fires_leave_no_row_spec_sync_inbox_4() {
     }
 }
 
-// spec/sync-inbox.md §1, spec/commits.md §5 The setting, Forgetting: one stranger flooding the
-// inbox, past `DEPOSITS_WAITING` fires on its named signal and as many on external signals it names
+// spec/commits.md §5 The setting, Forgetting: one stranger flooding the
+// account, past `DEPOSITS_WAITING` fires on its named signal and as many on external signals it names
 // nothing for, each on its own AK: the unnamed are refused whole, the
 // named stay for their entry, then go; every row of the flood goes with its fires.
 #[test]
-fn a_fire_flood_leaves_no_row_past_its_setting_spec_sync_inbox_1() {
+fn a_fire_flood_leaves_no_row_past_its_setting_spec_commits_5() {
     let k = 2 * osis_base::format::DEPOSITS_WAITING;
     let (mut lp, inbox) = strangers(1);
     // the stranger's chain, learned with a first fire that has since gone
@@ -173,7 +174,7 @@ fn a_fire_flood_leaves_no_row_past_its_setting_spec_sync_inbox_1() {
 // spec/commits.md §5 What a held thing needs (another account's chain goes with the last held
 // thing holding a strong to it or that it holds a role on): a stranger's fire kept in history
 // keeps nothing of the stranger, whose chain goes at the pass end; the fire stays listed, across
-// a restart, its blob carrying the chain any other reader verifies it by (spec/sync-inbox.md §2).
+// a restart, its blob carrying the chain any other reader verifies it by (spec/sync-deposits.md §1).
 #[test]
 fn a_kept_fire_keeps_nothing_of_its_sender_spec_commits_5() {
     let (mut lp, inbox) = strangers(1);

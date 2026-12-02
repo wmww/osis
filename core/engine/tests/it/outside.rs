@@ -40,6 +40,7 @@ fn base_n(n: usize) -> ((LocalPeer, Tid), Vec<Tid>) {
     let x = e0.new_thing(&mut m, ps[0]);
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
+    crate::common::told(&mut lp, 0, 1, x);
     let d1 = lp.peers[1].engine.node_root().unwrap();
     let mut m = Mutation::new();
     strong_m(&mut m, d1, x);

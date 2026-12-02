@@ -25,7 +25,7 @@ fn with(w: &World, trust: &[Id], f: impl Fn(&mut Rules)) -> Reading {
 
 // ---- Safety and liveness: what holds ----
 
-/// Stolen device, steps 1-3 and 8 (notes/account-membership-design.md §2).
+/// Stolen device, steps 1-3 and 8 (notes/accounts.md).
 #[test]
 fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     let (mut w, ..) = paired();
@@ -438,7 +438,7 @@ fn a_switch_ends_the_rotations() {
     }
 }
 
-// ---- The list (notes/account-membership-design.md §4) ----
+// ---- The list (notes/accounts.md) ----
 
 fn fixed(w: &World, trust: &[Id]) -> Reading {
     judge(w, &Rules::fixed(), &View::all(w).trusting(trust))
@@ -2082,9 +2082,9 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
     assert!(fixed(&w, &[r]).purged.contains(&h));
 }
 
-// ---- Covers (spec/commits.md §5 Covered; notes/account-membership-design.md §1, Cutoff and Carrying) ----
+// ---- Covers (spec/commits.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
 
-/// The accepted window (spec/permissions.md §5.2 Copies, §5.3; notes/account-membership-design.md
+/// The accepted window (spec/permissions.md §5.2 Copies, §5.3; notes/accounts.md
 /// §1 Cutoff and Carrying, §2 step 2): the thief X, removed by H, withholds H's removal from K
 /// (serving K alone; the story's move 41, set by hand: the model's evidence closure is complete)
 /// and writes T1 after it; K, an honest writer of T1 that does not yet hold the removal, compacts

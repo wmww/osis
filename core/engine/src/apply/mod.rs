@@ -1704,7 +1704,7 @@ impl Engine {
         self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !crate::sync_ids::judged_valid(core, id, ais)))
     }
 
-    /// A sealed fire's bundle taken whole or not at all (spec/sync-inbox.md §4 A sealed fire):
+    /// A sealed fire's bundle taken whole or not at all (spec/sync-deposits.md §3 A sealed fire):
     /// `records` and `evidence` (spec/permissions.md §4) then `fire`, each with the pages of
     /// `pages` its deltas link (`split_pages`; one linked by none refuses it all), in one transaction
     /// kept only when the fire applies valid, or waits for the clock to reach its stamp
@@ -2474,7 +2474,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
             }
-            if blob.header.kind.is_role() || blob.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::RETENTION || osis_schema::core_types::card_of(a.ak.as_str()).is_some() || osis_schema::core_types::is_addenda(a.ak.as_str())) {
+            if blob.header.kind.is_role() || blob.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::RETENTION || osis_schema::core_types::is_addenda(a.ak.as_str())) {
                 bodies.push(blob);
             }
         }
@@ -2524,9 +2524,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             }
             let read = PartsRead::of(&b.header, &parts);
             validity::note_required(tx.core, &b.header, &id, &read);
-            if let Some(view) = tx.core.ix.commits.get(&id).map(|m| m.view.clone()) {
-                validity::note_cards(tx.core, &b.header, &view, &id, &parts);
-            }
             validity::note_settings(tx.core, &b.header, &id, &parts);
             validity::note_addenda(tx.core, &b.header, &id, &parts);
             if !b.header.kind.is_role() {

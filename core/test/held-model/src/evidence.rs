@@ -146,7 +146,7 @@ pub struct Seen {
     pub v: View,
 }
 
-/// When a reader promotes (spec/sync-inbox.md §4).
+/// When a reader promotes (spec/sync-deposits.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromoteWhen {
     /// Only on the sync ID's whole entries: after a complete pass.

@@ -82,7 +82,7 @@ pub struct Mutation {
     pub(crate) ts: Option<Ts>,
     /// The header's blind, when taken before the commit (a rotation's departs mark names it).
     pub(crate) blind: Option<[u8; 16]>,
-    /// A sealed fire's commit (spec/sync-inbox.md §2): built, never applied here.
+    /// A sealed fire's commit (spec/sync-deposits.md §1): built, never applied here.
     pub(crate) sealed: bool,
 }
 
@@ -1161,7 +1161,7 @@ pub(crate) fn commit_in(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>
 }
 
 /// The commit of sealed fire mutation `m` (one fire of an external signal on a thing this node need
-/// not hold, spec/sync-inbox.md §2), built and signed, never applied here: the sender holds no
+/// not hold, spec/sync-deposits.md §1), built and signed, never applied here: the sender holds no
 /// setting of the thing and is bound by none (spec/commits.md §5 The setting).
 pub(crate) fn sealed_commit(tx: &mut Tx<'_>, mut m: Mutation) -> Result<osis_commit::CommitBlob> {
     m.sealed = true;
@@ -1272,7 +1272,7 @@ pub(crate) fn commit_or_build(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             return Err(Error::UnknownThing(tid));
         }
         // a sealed fire's sender holds no setting of the thing and is bound by none: its
-        // readers judge it (spec/sync-inbox.md §2)
+        // readers judge it (spec/sync-deposits.md §1)
         if !m.unchecked && !sealed {
             check_authority(tx.core, node, &|t| base.creates.get(t), &tid, ak.as_str(), ts)?;
         }

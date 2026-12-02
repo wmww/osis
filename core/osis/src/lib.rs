@@ -303,10 +303,10 @@
 //!
 //! # Sharing
 //! A role says who may; sync says where the data goes. `grant` gives a thing a role on another and
-//! needs the holder's keys (a card of it, a shared thing). `set_role` changes or removes a role.
-//! A link needs no keys. A grant to `Tid::PUBLIC` lets everyone read the thing, and
-//! `locator` hands out where to find it; `put_card` puts a thing's card on another, so whoever
-//! reads that one can grant to it, and `Write::set_inbox` says where those grants go.
+//! needs the holder's current keys, which come with reading anything the holder holds a role on
+//! (or by hand: `keys`, `grant_keys`). `set_role` changes or removes a role. A link needs no keys:
+//! redeeming one gives keys both ways. A grant to `Tid::PUBLIC` lets everyone read the thing.
+//! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
 //! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;

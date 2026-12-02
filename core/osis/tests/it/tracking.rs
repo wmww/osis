@@ -214,7 +214,7 @@ fn an_until_passing_tells_tracked_role_reads_spec_permissions_2() {
     deliver(&bob, &alice);
     let g = thing(&alice);
     let until = osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() };
-    alice.grant(g, bob.author(), osis::Role::Read, until).unwrap();
+    crate::common::grant_shown(&alice, g, bob.author(), osis::Role::Read, until).unwrap();
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
     { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
@@ -382,7 +382,7 @@ fn tracked_role_reads_follow_their_thing_at_n_and_10n() {
         }
         a.settle();
         costs::take();
-        a.grant(x, other.author(), osis::Role::Read, Default::default()).unwrap();
+        crate::common::grant_shown(&a, x, other.author(), osis::Role::Read, Default::default()).unwrap();
         a.settle();
         let cs = costs::take();
         assert_eq!(fired_n.swap(0, Ordering::SeqCst), 0, "their answers stand");

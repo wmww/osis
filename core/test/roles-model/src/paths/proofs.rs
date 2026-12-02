@@ -2,7 +2,7 @@
 //! a peer proves its node thing P and claims the path [P, A] to its account A, carrying
 //! certificate copies of grant writes it picks; a verifier V judges the claim on what it holds
 //! with the copies as received evidence, kept with the connection alone (no side recorded, nothing
-//! stored), and the proven role reads the proven things' roles on S's thing. Findings: notes/accounts-switch-brief.md,
+//! stored), and the proven role reads the proven things' roles on S's thing. Findings: notes/accounts.md,
 //! Models.
 //!
 //! The world: A minted with N1 (its record grant), N1 granting N2 admin and N3 a role, then a few

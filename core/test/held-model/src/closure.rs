@@ -11,13 +11,12 @@
 //! with a role is an entry of `t`'s role record naming the actor `g`, last commit wins.
 //!
 //! Left out: validity (every commit is valid and its writer allowed), admin disputes, key
-//! rotation, the wire, sealing, `@` signals and the inbox, purge and expiry, storage rows. Sync is
+//! rotation, the wire, sealing, `@` signals, purge and expiry, storage rows. Sync is
 //! reduced to its outcome: a pass hands over every commit on a thing both sides hold or one side
 //! wants (`Net`), or, per sync ID, every commit the sender carries there (`Sync`).
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub mod entry;
-pub mod cards;
 
 pub type T = usize;
 /// A commit's index in its world's list.

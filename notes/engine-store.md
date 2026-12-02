@@ -31,7 +31,7 @@ Layouts in `engine/records.rs` (and the module named); all are `*_local` store r
 | `i/v` | the persisted index's rules tag |
 | `hr/`+aspect+replaced-at+commit, `hf/`+aspect | history rows and cursors (`retention/leaving.rs`, notes/engine-retention-dating.md Rows) |
 | `pi/`+commit+part index | a paged part's page index (`apply::held_part_at`), written when the part is applied, gone with it |
-| `pc/`, `sg/`, `node/fires/`, `su/`, `se/` | a pending commit's carriers (`apply/carriers.rs`); held grant signals and sealed fires owed (`flows/inbox.rs`); sync-only cuts and claim-given sync secrets (`sync_ids/unread.rs`) |
+| `pc/`, `sg/`, `node/fires/`, `su/`, `se/` | a pending commit's carriers (`apply/carriers.rs`); sealed fires owed (`flows/inbox.rs`); sync-only cuts and claim-given sync secrets (`sync_ids/unread.rs`) |
 | `cp/`, `ra/`, `jc/`, `hw/`, `fm/`, `sw/`, `ll/`, `rs/`, `cb/`, `bp/` | the tables the engine keeps for sync (notes/sync-facade.md); `bp/` per held blob of a commit also its seal (length, blob key, each section keyed or verbatim: notes/slim-design.md B) while the commit as held makes the blob again, the sync store then keeping no bytes of it; removed shredded |
 
 Other store kinds (osis-store's catalog):

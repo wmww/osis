@@ -207,7 +207,7 @@ fn two_nodes_remote_watch() {
     let t = thing(&a);
     // b reads t
     deliver(&b, &a);
-    a.grant(t, b.author(), Role::Read, Default::default()).unwrap();
+    crate::common::grant_shown(&a, t, b.author(), Role::Read, Default::default()).unwrap();
     crate::common::told(&a, &b, t);
     { let mut w = b.write(); w.hold(b.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
     deliver(&a, &b);
@@ -240,12 +240,12 @@ fn an_until_passing_tells_a_roster_watcher_spec_permissions_2() {
     deliver(&carol, &alice);
     let (g, h, k) = (thing(&alice), thing(&alice), thing(&alice));
     let until = |ms| osis::GrantOpts { until: Some(osis::Time(T0 + ms)), ..Default::default() };
-    alice.grant(g, bob.author(), osis::Role::Read, until(60_000)).unwrap();
-    alice.grant(k, bob.author(), osis::Role::Read, until(120_000)).unwrap();
+    crate::common::grant_shown(&alice, g, bob.author(), osis::Role::Read, until(60_000)).unwrap();
+    crate::common::grant_shown(&alice, k, bob.author(), osis::Role::Read, until(120_000)).unwrap();
     for t in [g, h, k] {
-        alice.grant(t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
+        crate::common::grant_shown(&alice, t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     }
-    alice.grant(h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
+    crate::common::grant_shown(&alice, h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &carol);
     for t in [g, h, k] {
         crate::common::told(&alice, &carol, t);
@@ -831,10 +831,10 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     crate::common::told(&bob, &alice, actor);
     { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), actor).unwrap(); w.commit().unwrap(); }
     let (grp, t) = (thing(&alice), thing(&alice));
-    alice.grant(grp, actor, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
+    crate::common::grant_shown(&alice, grp, actor, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
-        alice.grant(x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
+        crate::common::grant_shown(&alice, x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
     }
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);

@@ -227,7 +227,7 @@ pub struct Commit {
 pub enum Regrant {
     /// spec/permissions.md §5.2: the first point the settled walk gave the role.
     FirstApplied,
-    /// notes/account-membership-design.md §1 (the collateral grantee): the first grant of each
+    /// notes/accounts.md (the collateral grantee): the first grant of each
     /// grant giving the role whose grantor held the right at its key in the reading, dropped or not
     /// (notes/write-path.md §1, Judging content, C2: `first_by_right`).
     FirstByRight,

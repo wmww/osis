@@ -1,6 +1,6 @@
 ------------------------------- MODULE FireKey --------------------------------
 (* What an outsider seals a fire to (spec/crypto.md §3 Read key in force,   *)
-(* spec/sync-inbox.md §2). One thing T, read role only. Actors: admin A     *)
+(* spec/sync-deposits.md §1). One thing T, read role only. Actors: admin A     *)
 (* (honest, the only stepper), honest writer W1, malicious writer W2,       *)
 (* reader R (removed at most once, by A or W1, with the rotation the        *)
 (* removal carries), outsider O holding only `keys.0`. Crypto as access: an *)
@@ -224,7 +224,7 @@ RHolds(k) == k.gen /\ "R" \in cm[k.ep].boxed
 HonestOpens(k) == k.gen /\ (cm[k.ep].boxed \cap Honest # {} \/ ("R" \in cm[k.ep].boxed /\ ~Removed))
 
 \* NoSwallow (spec/crypto.md §3 Read key in force: "admin-written and derived by a holder
-\* of its secret, so a writer's keyset never chooses it"; spec/sync-inbox.md §2 "so no
+\* of its secret, so a writer's keyset never chooses it"; spec/sync-deposits.md §1 "so no
 \* writer of T chooses the key outsiders seal to"): a fire taken now is sealed to a
 \* genuine key of an epoch an honest node holds.
 NoSwallow == OKey # None => HonestOpens(OKey)
@@ -251,7 +251,7 @@ NoLeakStrict == OKey # None /\ ~Masked => ~(RHolds(OKey) /\ KnowingAtO # {})
 \* ... masking included
 NoLeakAll == OKey # None => ~(RHolds(OKey) /\ KnowingAtO # {})
 
-\* Delivery (spec/sync-inbox.md §2: delivery pending only while no read key is in force;
+\* Delivery (spec/sync-deposits.md §1: delivery pending only while no read key is in force;
 \* spec/permissions.md §3: a step is due while none is): O comes to hold, for good, a key
 \* in force that an honest node opens, so every pending fire is taken.
 Delivered == <>[](OKey # None /\ HonestOpens(OKey))

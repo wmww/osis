@@ -211,7 +211,7 @@ fn store_dir_init_lock_plan_cli_2() {
 // notes/cli.md Design (daemon), notes/client-port.md §0 (a main session is the node), notes/dogfood.md
 // Through the daemon: beside a node serving the store's socket, every command the dogfood runs
 // works there as on the store itself (none refused, as `Unsupported` would be): reads, writes,
-// holds, chat read and watch (listings and a commit listener), contact show, profile and import
+// holds, chat read and watch (listings and a commit listener), contact link, profile and add
 // (a row that waits), sync, diag, sharing (grant, set-role, chat add, kick, link, relay (a wait
 // timing out) and join, link ls), clients, pairing and nodes.
 #[test]
@@ -252,12 +252,12 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert!(watched.contains(": two"), "{watched}");
     // a one-node account's chat: nothing of it is held by another node (spec/sync-status.md §3)
     ok(&["sync", "--thing", &c, "--timeout", "60s"]);
-    // a card names this node as where to find the profile: it waits for no other node
-    let card = ok(&["contact", "show"]).trim().to_string();
+    // a contact link names this node as where to find the profile: it waits for no other node
+    let link = ok(&["contact", "link"]).trim().to_string();
     let acc = osis_account::Account::of(&held).unwrap().unwrap().realm();
-    assert_eq!(card, acc.contact_card(&held).unwrap().to_string());
+    assert!(link.starts_with("osis://link/"), "{link}");
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
-    assert_eq!(ok(&["contact", "import", &card, "--timeout", "60s"]).trim(), acc.thing().to_uri());
+    assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.thing().to_uri());
     ok(&["diag"]);
     // sharing, to a holder no other node holds, so a grant waits for nothing: this node's thing
     let x = s.node();
@@ -455,8 +455,8 @@ fn commits_undo_redo_plan_cli_4() {
 }
 
 // CLI Sharing and roles, Sync, Identity and nodes: the local half of the
-// sharing commands on one store (nobody to dial): links, cards, nodes, grants by error
-// category, status. A link or card names this node and waits for no other (notes/cli.md
+// sharing commands on one store (nobody to dial): links, contact links, nodes, grants by error
+// category, status. A link names this node and waits for no other (notes/cli.md
 // Delivering commands); a grant whose thing any node may hold runs to `--timeout` on a node alone,
 // saying no such node is connected.
 #[test]
@@ -469,7 +469,7 @@ fn sharing_commands_local_plan_cli_4() {
     assert_eq!(account, s.me(), "me: the account");
     assert_ne!(account, s.node(), "the account is not the node");
     assert_eq!(s.ok(&["node", "ls"]).line(), format!("{} admin", s.node()), "this node alone, an admin node");
-    // spec/sync-inbox.md §6: `make_link` works on every node; the link names this node
+    // spec/permissions.md §7: `make_link` works on every node; the link names this node
     let l = s.thing();
     let o = s.call(&["--timeout", "10ms", "link", "make", &l, "write", "--single-use"], "");
     assert_eq!(o.code, 0, "{}", o.err);
@@ -478,7 +478,7 @@ fn sharing_commands_local_plan_cli_4() {
     let o = s.call(&["--timeout", "10ms", "link", "make", &l, "read", "--until", "1900000000000"], "");
     assert_eq!(o.code, 0, "{}", o.err);
     assert!(s.ok(&["--raw", "link", "ls", &l]).out.lines().any(|x| x.contains(" read 1900000000000 - ")), "a link's expiry is listed");
-    let o = s.call(&["--timeout", "10ms", "contact", "show"], "");
+    let o = s.call(&["--timeout", "10ms", "contact", "link"], "");
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
     // the public, granted, may hold L at any node: none is connected, and the grant says so
     let o = s.call(&["--timeout", "10ms", "grant", &l, "public", "read"], "");
@@ -486,10 +486,10 @@ fn sharing_commands_local_plan_cli_4() {
     let o = s.call(&["--timeout", "10ms", "link", "locator", &l], "");
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
     let stranger = S::mem().me();
-    assert_eq!(s.code(&["grant", &g, &stranger, "read"]), 3, "keys unknown: import a card first");
+    assert_eq!(s.code(&["grant", &g, &stranger, "read"]), 3, "keys unknown: add a contact first");
     // `chat relay` (notes/dogfood.md) grants as `grant` does
     let c = s.ok(&["chat", "create"]).line().to_string();
-    assert_eq!(s.code(&["chat", "relay", &c, &stranger]), 3, "keys unknown: import a card first");
+    assert_eq!(s.code(&["chat", "relay", &c, &stranger]), 3, "keys unknown: add a contact first");
     assert_eq!(s.code(&["node", "rm", &stranger]), 0, "no node of this account: nothing to do");
     assert_eq!(s.code(&["grant", &g, "me", "superuser"]), 2);
     // `--reads` (`osis::Reads`): from-now or all; all, or none given, keeps the grant reading everything

@@ -1,4 +1,4 @@
-//! First contact through a link (spec/sync-inbox.md §6), on the redeemer's side.
+//! First contact through a link (spec/permissions.md §7), on the redeemer's side.
 //!
 //! `redeem` keeps the link durably (store rows `I/r/`, shredded: they hold the seed) and follows
 //! it in the engine for this start (`Engine::follow_link`: L held, K's sync ID read in the sync
@@ -22,7 +22,7 @@
 //! the same way, and redeeming it again answers `Never`. So is a link not joined within the node's
 //! follow time (`Policy::follow_link_ms`, from the redeem's start kept in its row, judged on the
 //! engine's clock, whose wake comes through `Engine::clock_next`): a sharer that never answers is
-//! followed no longer (spec/sync-inbox.md §6); the user may redeem it again. A joined link has no
+//! followed no longer (spec/permissions.md §7); the user may redeem it again. A joined link has no
 //! follow time: its join is an own write waiting for a source like any other, and the seed is its
 //! only way there (spec/permissions.md §7). Limit: a node stopping between the join's write and
 //! its row's forgets the link at its next start (the join is the account's), so that join waits

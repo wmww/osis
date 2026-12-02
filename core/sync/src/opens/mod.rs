@@ -884,7 +884,7 @@ impl Opens {
     }
 
     /// How many of the peer's filter generations have arrived through `conn`'s record: moves at
-    /// each arrival (spec/sync-inbox.md §3: a refused Deposit item waits for the next).
+    /// each arrival (spec/sync-deposits.md §2: a refused Deposit item waits for the next).
     pub fn filter_arrivals(&self, conn: ConnId) -> u64 {
         self.record_on(conn).and_then(|r| r.peer.as_ref()).map_or(0, |p| p.arrived)
     }

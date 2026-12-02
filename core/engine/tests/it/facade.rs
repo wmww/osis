@@ -94,7 +94,7 @@ fn a_step_is_due_after_a_rotation_spec_sync_ids_6() {
 
 /// Peers 0 and 1 nodes of one account (paired), peer 2 of another, which makes a thing and
 /// grants the first account write on it: brought back by making an account and pairing
-/// (notes/accounts-switch-brief.md).
+/// (notes/accounts.md).
 fn siblings_granted() -> (LocalPeer, Tid, Tid) {
     let (lp, (a, t)) = LocalPeer::cached("facade::siblings_granted", || {
         let (mut lp, acc) = LocalPeer::one_account(2, 0, crate::common::T0).unwrap();

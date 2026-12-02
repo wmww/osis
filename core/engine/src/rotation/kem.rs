@@ -4,14 +4,12 @@
 //!
 //! Invariant: a keyset carries a KEM key wherever something may seal to it: the thing is minted
 //! with a key, holds that role or above on some thing for keys (or is granted it in this
-//! transaction), a card of it stands, or, for read, its current setting enables an external
-//! signal; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla
+//! transaction), or, for read, its current setting enables an external signal; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla
 //! `sticky`: a grant the rotator never learned of keeps its holder sealable). Nothing seals to a keyset without one (`members::sealing_at`: no candidate, so a newer
 //! KEM-less keyset leaves the holder out rather than sealing at an older one, which a party
 //! removed since may hold).
 //! Who writes each input: the grants are their writers' (judged by the timelines, with key
-//! access); the setting is the thing's own; the creation record its minting's; a card a writer's
-//! of its host along a path through the thing (`flows::cards`). A writer that may
+//! access); the setting is the thing's own; the creation record its minting's. A writer that may
 //! grant H a role makes H's keysets due for KEM keys, nothing more (one rotation by H's rotator).
 
 use super::{members, may_rotate};
@@ -24,8 +22,8 @@ use std::collections::BTreeSet;
 
 /// Whether a keyset of role `r` of `t` written now carries its KEM key (spec/crypto.md §3,
 /// Published KEM keys), judged by what this node holds and what the transaction gives things
-/// (`Tx::publishing`): minted with a key, holding `r` or above for keys, a card of it standing
-/// here (`flows::cards`), for read a setting enabling an external signal, or its current keyset
+/// (`Tx::publishing`): minted with a key, holding `r` or above for keys, for read a setting
+/// enabling an external signal, or its current keyset
 /// of `r` carrying one (sticky: a holder granted beside this node's knowledge stays sealable).
 pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     let core = &*tx.core;
@@ -33,7 +31,7 @@ pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
         || tx.publishing.iter().any(|(h, role)| h == t && *role >= r)
         || holds_for_keys(core, t, r)
         || crate::apply::validity::setting_now(core, t).and_then(|s| by_setting(&s)).is_some_and(|x| x >= r);
-    Ok(cheap || crate::flows::cards::stands(tx, t)? || carries(tx, t, r)?)
+    Ok(cheap || carries(tx, t, r)?)
 }
 
 /// Whether `t` holds `r` or above on some thing for keys, with key access (a grant or a record
@@ -44,7 +42,7 @@ fn holds_for_keys(core: &Core, t: &Tid, r: Role) -> bool {
 }
 
 /// The greatest role whose keysets setting `s` of a thing makes carry KEM keys: read where it
-/// enables an external signal (spec/sync-inbox.md §1).
+/// enables an external signal (spec/sync-deposits.md §1).
 pub(crate) fn by_setting(s: &ct::RetentionSetting) -> Option<Role> {
     s.rules.keys().any(|k| s.enables(k)).then_some(Role::Read)
 }
@@ -91,7 +89,7 @@ impl crate::engine::Engine {
     /// key the rule gives (`due`; spec/crypto.md §3 KEM key due): noted as a cause a complete pass
     /// waits after (`Cause::Kem`), so one is wanted (`pass_wanted`) and its end makes the rotation
     /// (`pass_end`), whatever else wants a pass: what makes it due (a setting enabling a signal, a
-    /// card, a role for keys) may be an own write, which wants none otherwise. A value of the
+    /// role for keys) may be an own write, which wants none otherwise. A value of the
     /// state, followed per held actor by sync's `Life`; the place is forgotten once not due.
     pub fn kem_due(&mut self, a: &Tid) -> Result<bool> {
         let a = *a;

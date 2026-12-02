@@ -1,4 +1,4 @@
-//! Entries in this node's store to act on (spec/sync-inbox.md §3 Sending, §4 Promotion and
+//! Entries in this node's store to act on (spec/sync-deposits.md §2 Sending, §4 Promotion and
 //! Clearing).
 //!
 //! Every entry added or changed reaches this module through the store's entry feed, and each is
@@ -116,7 +116,7 @@ impl Held {
         self.acts.insert(*k, now.clone());
     }
 
-    /// Clears S's deposits past the bounds (spec/sync-inbox.md §4 Clearing deposits) when this
+    /// Clears S's deposits past the bounds (spec/sync-deposits.md §3 Clearing deposits) when this
     /// node holds S's delete key.
     fn clear(&mut self, h: &mut Here<'_>, s: &SyncId) -> Result<bool> {
         if h.engine.signers(s, None)?.delete.is_none() {
@@ -141,7 +141,7 @@ impl Held {
     }
 }
 
-/// spec/sync-inbox.md §4 Clearing deposits: of the deposits a holder of S's delete key can do
+/// spec/sync-deposits.md §3 Clearing deposits: of the deposits a holder of S's delete key can do
 /// nothing with (each with its size), the ones it drops to keep at most `DEPOSITS_WAITING` and
 /// `DEPOSITS_WAITING_BYTES`: those with no prefix expiry first, then earliest to expire.
 pub fn to_clear(mut idle: Vec<(Entry, u64)>) -> Vec<BlobId> {
@@ -167,7 +167,7 @@ pub struct Judged {
     pub sealed: SealedSet,
 }
 
-/// spec/sync-inbox.md §4 Promotion: whether a deposit `mine` of a commit S must hold parts `need`
+/// spec/sync-deposits.md §3 Promotion: whether a deposit `mine` of a commit S must hold parts `need`
 /// of adds to the entries of S holding that commit stamped (`stamped`):
 /// - by a delta: a part of `need` it holds is in none of them (one stamped copy per delta);
 /// - by its bytes alone: some section it did not open or check is byte-identical to none in any
@@ -189,7 +189,7 @@ pub fn adds_delta(need: &PartSet, mine: &Judged, stamped: &[Judged]) -> bool {
     !mine.sealed.is_empty() && !stamped.iter().any(covered) && !stamped.iter().enumerate().any(bytes_only)
 }
 
-/// Whether read promotes deposit `b` of commit `c` under `s` (spec/sync-inbox.md §4).
+/// Whether read promotes deposit `b` of commit `c` under `s` (spec/sync-deposits.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Promotion {
     /// Stamped in place now.
@@ -201,7 +201,7 @@ pub enum Promotion {
     No,
 }
 
-/// spec/sync-inbox.md §4 Promotion: whether this node, a writer of S, promotes deposited entry
+/// spec/sync-deposits.md §3 Promotion: whether this node, a writer of S, promotes deposited entry
 /// `b` of commit `c`: the engine's word (`Engine::promotable`: applied, a body S must hold, its
 /// author held write at its `ts`), the deposit adds a delta (`adds_delta`), and the commit's
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
@@ -232,7 +232,7 @@ pub fn promotion(engine: &mut Engine, store: &Store, s: &SyncId, c: &CommitId, b
     Ok(if evidence_under(engine, store, s, &ev)? { Promotion::Yes } else { Promotion::Wait })
 }
 
-/// Whether a commit's evidence `ev` is under S as S carries it (spec/sync-inbox.md §4: a
+/// Whether a commit's evidence `ev` is under S as S carries it (spec/sync-deposits.md §3: a
 /// promoter completes the evidence it holds, logging what S lacks of it as its own certificate
 /// copies): of each evidence commit S must hold a body of, the parts of that body the evidence
 /// names are held by entries of S stamped or this node's own (never a deposit), and a header-only
@@ -305,7 +305,7 @@ fn judge(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, k: &Key)
         return Ok(Act::Offer);
     }
     // a peer's deposit (an own one here holds no S) under a read S: opened as any entry a reader
-    // takes, whether or not this node writes S (spec/sync-inbox.md §3 Who takes it: a stamp
+    // takes, whether or not this node writes S (spec/sync-deposits.md §2 Who takes it: a stamp
     // arriving later for its bytes fetches nothing); where it writes S, whether read promotes it
     if holding.is_some_and(Holding::opens)
         && let Some(c) = deposit_commit(engine, store, taken, s, &e)?

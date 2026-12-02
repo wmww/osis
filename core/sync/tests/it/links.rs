@@ -1,4 +1,4 @@
-//! A link's first contact over real connections (spec/sync-inbox.md §6, spec/permissions.md §7):
+//! A link's first contact over real connections (spec/permissions.md §7, spec/permissions.md §7):
 //! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
 
 use crate::harness::{World, grant, fixture, two_nodes};
@@ -188,12 +188,12 @@ fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec
     assert!(!w.engine(2).closure_holds(&n1), "node 1's node thing is not held at node 2");
 }
 
-// spec/sync-inbox.md §6 (First contact: a node may stop following a link after a time of its
+// spec/permissions.md §7 (First contact: a node may stop following a link after a time of its
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
 // the redeem and its start; at the follow time the redeem is given up: not redeemed, K's sync ID
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
 #[test]
-fn a_link_whose_sharer_never_answers_is_given_up_spec_sync_inbox_6() {
+fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);
     // the restart off the redial pace's grid (`REDIAL_MS` from each dial), so only the follow
@@ -226,10 +226,10 @@ fn a_link_whose_sharer_never_answers_is_given_up_spec_sync_inbox_6() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-// spec/sync-inbox.md §6 (First contact): a sharer that answers within the follow time is joined
+// spec/permissions.md §7 (First contact): a sharer that answers within the follow time is joined
 // as ever: node 0 back just before it, node 1 joins.
 #[test]
-fn a_sharer_answering_before_the_follow_time_is_joined_spec_sync_inbox_6() {
+fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);
     w.advance(FOLLOW_LINK_MS - 60_000);
@@ -241,7 +241,7 @@ fn a_sharer_answering_before_the_follow_time_is_joined_spec_sync_inbox_6() {
 }
 
 // spec/permissions.md §7 (Redeem: a redeemer keeps the seed until its grant is at a source),
-// spec/sync-inbox.md §6 (A redeemer not joined: only it stops at its node's follow time): a join
+// spec/permissions.md §7 (A redeemer not joined: only it stops at its node's follow time): a join
 // written just before the follow time, its sharer gone before taking it, keeps the link followed
 // past it (given up, the join could never reach a source, and redeeming again joins nothing);
 // with node 0 back, the join is held there and the link forgotten.
@@ -326,7 +326,7 @@ fn a_joined_links_peers_stay_dial_hints_while_it_holds_k_spec_permissions_7() {
 // restarts before it has met node 0: it still dials node 0 by the peers pairing handed over and
 // syncs the account; across a later restart it dials node 0 as a dial peer of the account.
 #[test]
-fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_sync_inbox_5() {
+fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_permissions_8() {
     use osis_sync::driver::dials::Why;
     let mut w = World::new(0);
     w.add_node();
@@ -352,13 +352,13 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_sync
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 
-// spec/sync-inbox.md §6 (A redeemer not joined within a time of its node's choosing: a locator to
+// spec/permissions.md §7 (A redeemer not joined within a time of its node's choosing: a locator to
 // the thing its node root's settings name is followed until held),
 // spec/permissions.md §8 (Pairing): node 1, paired to node 0's account, is off for longer than a
 // redeem's follow time before it meets node 0; back on, it still enters its account. Failed with
 // the follow time ending the pairing's locator: the node gave it up at its start and never entered.
 #[test]
-fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_sync_inbox_6() {
+fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_permissions_7() {
     let mut w = World::new(0);
     w.add_node();
     w.run();
@@ -398,19 +398,25 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_str
     assert!(w.engine(1).roster(&links[1].k).contains_key(&a0), "node 0's join held at node 1");
 }
 
-// spec/sync-inbox.md §5 (Contact card: the profile's sync ID carries the account's public record,
-// the `keys.0` commits as certificate copies): node 1 imports node 0's card and holds node 0's
-// account keys, though the commit making the account also makes its profile, whose body under
-// the profile's sync ID the certificates join as one per-sync-ID copy.
+// spec/permissions.md §4 (Public key record: a holder's keys go under the sync ID of each thing
+// it holds a role on, its mint admin's by the record grant), §7: node 1 redeems node 0's link to
+// its account's profile (which is not public); one redemption gives each the other's current
+// keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
+// account 1 now holds.
 #[test]
-fn a_card_importer_holds_the_accounts_keys_spec_sync_inbox_5() {
+fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
     let mut w = two_nodes();
-    let (p0, a0) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap());
-    let card = w.make_link(0, p0, Role::Read);
-    w.redeem(1, &card);
+    let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    assert!(w.engine(1).current_keys(&a0).unwrap().is_empty(), "no keys of account 0 at node 1 before");
+    let link = w.make_link(0, p0, Role::Read);
+    w.redeem(1, &link);
     w.run();
-    assert_eq!(w.redeem(1, &card), Waiting::Done);
-    let _ = a0;
+    assert_eq!(w.redeem(1, &link), Waiting::Done);
+    for (a, at, of) in [(a0, 1, 0), (a1, 0, 1)] {
+        let k = w.engine(of).current_keys(&a).unwrap();
+        assert!(!k.is_empty());
+        assert_eq!(w.engine(at).current_keys(&a).unwrap(), k, "node {at} holds account {of}'s current keys");
+    }
 }
 
 // spec/permissions.md §7 (Redeem: at any node holding K's sync ID), spec/sync-set.md §2 (the node's
@@ -430,7 +436,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
     let t = w.history.things[0].0;
     let link = w.make_link(0, t, Role::Read);
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| crate::harness::told(e, &link.k, &a1, &grant(Role::Sync))).unwrap();
+    w.told(0, link.k, a1, &grant(Role::Sync)).unwrap();
     let root1 = w.engine(1).node_root().unwrap();
     w.write(1, |e| {
         let mut m = Mutation::new();

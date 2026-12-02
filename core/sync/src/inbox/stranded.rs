@@ -296,13 +296,13 @@ mod tests {
         assert!(told(&r) && r.unsaved.contains(&s), "Ok: told, written at the next settle");
     }
 
-    // spec/sync-inbox.md §5 (Stranded notice: fired by a stranded node with no writer of it
+    // spec/sync-deposits.md §4 (Stranded notice: fired by a stranded node with no writer of it
     // connected), spec/permissions.md §4 (Stranded: once per sync key of the newest step): peer 0
     // rotates g's read leaving out reader m (peer 1), who takes it and is stranded. With nobody
     // connected m fires a stranded notice, once: a second settle and a start over the same store
     // fire none. (The writer's side: osis-engine `a_writer_taking_a_stranded_notice_reseals_its_holder`.)
     #[test]
-    fn a_stranded_node_with_no_writer_connected_fires_once_spec_sync_inbox_5() {
+    fn a_stranded_node_with_no_writer_connected_fires_once_spec_sync_deposits_4() {
         use osis_engine::local_peer::LocalPeer;
         let mut lp = LocalPeer::new(2, 0, Time(1_000_000)).unwrap();
         lp.sync_all().unwrap();

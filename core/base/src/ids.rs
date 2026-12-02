@@ -439,8 +439,8 @@ impl Ak {
         }
         self.0.get(1..=TID_TEXT_LEN).and_then(|t| Tid::parse(t).ok())
     }
-    /// A core schema key by its form: one name segment (spec/data-model.md §2; with a tid segment
-    /// only a card aspect), declared there or not.
+    /// A core schema key by its form: one name segment (spec/data-model.md §2), declared there or
+    /// not.
     pub fn core(&self) -> bool {
         self.segments().count() == 1
     }
@@ -457,7 +457,7 @@ impl Ak {
         self.parsed().markers.signal
     }
     /// The `@` marker (before `~`): an external signal, which anyone holding the thing's public key
-    /// record may fire (spec/data-model.md §2, spec/sync-inbox.md §2).
+    /// record may fire (spec/data-model.md §2, spec/sync-deposits.md §1).
     pub fn external(&self) -> bool {
         self.parsed().markers.external
     }

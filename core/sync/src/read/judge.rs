@@ -492,7 +492,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
     // an entry stands as its log only stamped under that head (`Ground::stands`): each own entry
     // that does not is stamped in place, and with none of its own and none standing, the lowest
     // peer's stamped entry is (a head move restamps each body once; peers' duplicates are never
-    // stamped). A peer's deposit is stamped in place only as promoted (spec/sync-inbox.md §4,
+    // stamped). A peer's deposit is stamped in place only as promoted (spec/sync-deposits.md §3,
     // `Ground::promotion`), standing or not, and one promoted later holds the body back from a
     // log of its own meanwhile. Whether a reader can pull S (`pullable`) is read last, only
     // where there is something to log: a body standing reads no source flip.

@@ -101,6 +101,15 @@ impl Engine {
         out
     }
 
+    /// Whether this node holds `holder`'s current keys to seal a grant to it (spec/permissions.md
+    /// §2 Granting to a thing, §4: a holder's keys travel under the sync ID of each thing it holds
+    /// a role on): `holder` is the public, a thing this node reads, or a current holder of one.
+    /// Keys held otherwise (of a thing this node read once) may be stale, so they do not count.
+    pub fn keys_current(&self, holder: &Tid) -> bool {
+        let reads = |t: &Tid| self.role_on(t) >= Some(osis_base::Role::Read);
+        holder.is_public() || reads(holder) || self.grants_of(holder).iter().any(reads)
+    }
+
     /// Mints independent things (spec/permissions.md §3), each with its mint admin (a thing, or one
     /// minted before it here), then commits what `also` builds for them, in order, all in one
     /// transaction: a crash or a failure leaves all or none (`flows::links` shares the shape). Their
@@ -131,9 +140,7 @@ impl Engine {
 /// in its own-secrets rotation, ahead of `muts`, the commits the transaction writes for them.
 /// What the transaction gives each that a keyset written now carries a KEM key for (spec/crypto.md
 /// §3, Published KEM keys): admin on a thing minted after it (its record grant), a setting
-/// enabling a signal (`rotation::kem::by_setting`). What `muts` write in
-/// one's `keys.0` (its inbox, `flows::cards::put_inbox`) moves into its minting rotation: one
-/// commit, not a second role commit beside it.
+/// enabling a signal (`rotation::kem::by_setting`).
 pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, muts: &mut [Mutation], done: &mut Done) -> Result<()> {
     for (i, t) in recs.iter().map(osis_base::CreationRecord::tid).enumerate() {
         if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) {
@@ -143,11 +150,8 @@ pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::Creation
             tx.publishing.push((t, r));
         }
     }
-    let keys = Ak::new("keys.0").map_err(|_| Error::Misuse("ak"))?;
     for rec in recs {
-        let t = rec.tid();
-        let ops = muts.iter_mut().filter_map(|m| m.aspects.remove(&(t, keys.clone()))).flat_map(|a| a.ops).collect();
-        rotation::own_secrets_new(tx, rec, None, ops, done)?;
+        rotation::own_secrets_new(tx, rec, None, done)?;
     }
     Ok(())
 }

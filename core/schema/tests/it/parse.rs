@@ -186,7 +186,7 @@ fn validation_rules_spec_data_model_3() {
     // a tid-prefixed app key, its successor version, a marker run (spec/data-model.md §2)
     let s = app("aspect :AAAAAAAAAAAAAAAAAAAA:x:a.0: int; ephemeral admin aspect :AAAAAAAAAAAAAAAAAAAA:x:a+^.1: text succeeds (x:b.0, y:c.0);").unwrap();
     assert_eq!(s.aspects[":AAAAAAAAAAAAAAAAAAAA:x:a+^.1"].succeeds.len(), 2);
-    // one name segment after a tid is a core key form (`:<tid>:card.0`), never an app's
+    // one name segment after a tid is a core key form, never an app's
     assert!(app("aspect x:b.0: int; aspect :AAAAAAAAAAAAAAAAAAAA:a.0: int;").is_err());
     // ephemeral and signal are the key's markers (spec/data-model.md §2), no flag; the form round-trips
     let s = app("expires(5s) ephemeral aspect x:e+.0: int; ephemeral signal x:s+~0: string; aspect x:d.0: int; signal x:l~0: string; expires(1d) signal x:f~0: int;").unwrap();

@@ -118,4 +118,4 @@ No eager delivery: nothing logs a removal for its own sake.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
 - What still acts as one actor: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
 
-Public things, cards and grants from outside are separate designs: spec/permissions.md §1 (the public), notes/public-and-cards-brief.md, notes/stubs.md.
+The public and whose keys a granter holds are separate designs: spec/permissions.md §1 (the public), notes/stubs.md (The public), notes/key-holding.md.

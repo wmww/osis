@@ -1,4 +1,4 @@
-//! The store per sync ID (spec/sync-ids.md §5-§6, spec/sync-streams.md §3, spec/sync-inbox.md
+//! The store per sync ID (spec/sync-ids.md §5-§6, spec/sync-streams.md §3, spec/sync-deposits.md
 //! §3, spec/sync-judgement.md §4 stand state).
 //!
 //! One store of ciphertext per node for every sync ID it holds, read and kept unread alike:
@@ -490,7 +490,7 @@ fn expired(at: Option<Time>, now: Time) -> bool {
     at.is_some_and(|t| t.0 <= now.0)
 }
 
-/// The deposit budget of S (spec/sync-inbox.md §3 Budget): entries and bytes, the policy's
+/// The deposit budget of S (spec/sync-deposits.md §2 Budget): entries and bytes, the policy's
 /// raised to the recommended minimum for `claims` head claim keys.
 fn deposit_budget(policy: &Policy, claims: usize) -> (u64, u64) {
     let (e, b) = osis_proto::limits::deposit_budget(claims);
@@ -1262,7 +1262,7 @@ impl Store {
         self.lock().wait_room(&r.s, Cap::Memory, r.need, r.expires, from)
     }
 
-    /// A Deposit item (spec/sync-inbox.md §3), taken by one rule at every node holding its sync
+    /// A Deposit item (spec/sync-deposits.md §2), taken by one rule at every node holding its sync
     /// ID, whoever offers it (`from`: where its charge lives). Answers: 0 taken, or held or
     /// dropped already (nothing changes); 4 for a sync ID in the sync set whose head this node
     /// does not hold yet; 5 past the deposit budget or the peer's; 12 past S's caps; 14 a bad

@@ -1,4 +1,4 @@
-//! Deposit items out (spec/sync-inbox.md §3 Sending).
+//! Deposit items out (spec/sync-deposits.md §2 Sending).
 //!
 //! An offer is an own deposited entry (S, blob) and who may take it: a source of S keeping S
 //! unread (`Target::Stores`: readers pull deposited entries); an entry of the store offered on
@@ -7,9 +7,9 @@
 //! offers it again on the next connection while it is owed); or a sealed fire on a thing this
 //! node does not sync, held outside the store (`add_fire`), for a peer that may hold it
 //! (`Target::Fire`): one where S is open, one where an account holding a role on the thing is
-//! proven (an inbox's account: its own nodes read it), or one whose filter shows S's deposit key (a node keeping S
+//! proven, or one whose filter shows S's deposit key (a node keeping S
 //! unread shows it to every connection, spec/sync-opens.md §5 Filter). Never another peer: a
-//! deposit tells its taker that this connection's node sends to that inbox.
+//! deposit tells its taker that this connection's node sends to that thing.
 //!
 //! An offer goes on a connection only once the digests of its record agreed there
 //! (spec/sync-opens.md §3 Agreement), and on each such connection until moot: answered 0 is done
@@ -379,7 +379,7 @@ impl Offers {
                 self.active.insert(conn);
             }
         }
-        // a peer's new filter may show an inbox's deposit key
+        // a peer's new filter may show a sync ID's deposit key
         for (id, c) in &mut self.conns {
             let arrived = net.filter_generation(*id);
             if arrived == c.filter {
@@ -557,7 +557,7 @@ fn drop_item(items: &mut BTreeMap<Key, Target>, to: &mut BTreeMap<Tid, BTreeSet<
     true
 }
 
-/// Whether the peer on `conn` may take a deposit of S signed by `key` (spec/sync-inbox.md §3
+/// Whether the peer on `conn` may take a deposit of S signed by `key` (spec/sync-deposits.md §2
 /// Sending).
 fn may_take(net: &impl Net, conn: ConnId, actors: &[Tid], s: &SyncId, target: &Target, key: &[u8; 32]) -> bool {
     // an ended member is served nothing past its `until` (spec/sync-opens.md §6), and an offer

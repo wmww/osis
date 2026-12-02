@@ -1,6 +1,6 @@
 //! Connection proofs judged (spec/sync-opens.md §2; spec/permissions.md §4 Stranded): a
 //! claim's path judged with the proof's copies taken in as a trial, the guard, and the proven role.
-//! The model: roles-model `paths::proofs` (notes/accounts-switch-brief.md, Models).
+//! The model: roles-model `paths::proofs` (notes/accounts.md, Models).
 
 use crate::disputes::{admins, fight};
 use crate::flows::{grant_of, people, send_carried, thing_of};

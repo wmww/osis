@@ -31,7 +31,7 @@ pub fn read_counts(set: &crate::ReadSet) -> Vec<(String, u32)> {
 }
 
 /// Hands `to` each sealed fire `from` owes on a thing `to` holds a read secret of, as sync's fire
-/// step does between connected nodes (spec/sync-inbox.md §3): a harness carrying commits by hand
+/// step does between connected nodes (spec/sync-deposits.md §2): a harness carrying commits by hand
 /// carries fires so. Whether `to` refused any (the thing's setting, as `to`
 /// holds it, keeps no such signal).
 pub fn pass_fires(from: &Osis, to: &Osis) -> bool {

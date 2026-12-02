@@ -21,7 +21,7 @@ Four kinds, three types:
 ## Contact (schema/contact.osis)
 The schema says what each aspect holds; the reasons:
 - Many small aspects, so a thing with only emails is a contact.
-- A **profile** is the same aspects on the account's profile thing (osis-account's `Realm::profile`, schema/realm.osis: a public thing, the contact card's target), so everyone holding the card reads it and keeps receiving changes (the import is a redeem, spec/sync-set.md §4). `Realm::profile_of(account)` gives the profile a card import brought, recorded on the importing account (`realm:contacts.0`). The override is field by field.
+- A **profile** is the same aspects on the account's profile thing (osis-account's `Realm::profile`, schema/realm.osis: the target of a contact link), so every contact that redeemed a link to it reads it and keeps receiving changes (spec/sync-set.md §4). Contacts are recorded on the account that added them (`realm:contacts.0`). The override is field by field.
 - Entries are keyed maps, not lists: concurrent additions merge and one entry's label is editable alone.
 - Left out of vCard on purpose: photo (a file type later), gender, language, timezone, geo, keys, sound, logo, categories (tags), and UID and revision bookkeeping, which belongs to the importing app.
 
@@ -34,7 +34,7 @@ The schema says what each aspect holds; the reasons:
 
 ## Tests (core/osis's `it` binary in `cargo test`; by hand `--ignored`)
 - core/osis/tests/it/event.rs: the civil-date conversion.
-- Not built: multi-node scenarios over the schemas (notes merging and shared through a notebook, notes/tags.md end to end, a profile read through its card and overridden by a linked contact, a shared calendar's series). Nodes on one `internals::ManualNet`, as core/osis/tests/it/sync.rs builds them, can carry them (Open).
+- Not built: multi-node scenarios over the schemas (notes merging and shared through a notebook, notes/tags.md end to end, a profile read through a contact link and overridden, a shared calendar's series). Nodes on one `internals::ManualNet`, as core/osis/tests/it/sync.rs builds them, can carry them (Open).
 
 ## Open
 - The multi-node schema scenarios (Tests).

@@ -771,7 +771,7 @@ fn finalize_due(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, done:
 /// `keys.0` carrying the keysets and a fresh deposit seed (spec/permissions.md §3, Own secrets
 /// add only). Nothing when it has them already.
 pub(crate) fn own_secrets(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    if let Some((c, rot)) = own_secrets_rot(tx, t, None, None, Vec::new(), done)? {
+    if let Some((c, rot)) = own_secrets_rot(tx, t, None, None, done)? {
         recorded(tx, t, c, &rot, done)?;
     }
     Ok(())
@@ -782,7 +782,7 @@ pub(crate) fn own_secrets(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()
 /// as for a held dependent thing. A thing minted with a key is minted so, its rotation from none
 /// signed by that key as it, its secrets random or, for a link key, `seed`'s (spec/crypto.md §3).
 /// `keys`: more of its `keys.0` its minting writes (its inbox). Its tid.
-pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: Option<&osis_crypto::Secret32>, keys: Vec<osis_crdt::PathOp>, done: &mut Done) -> Result<Tid> {
+pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<Tid> {
     let t = rec.tid();
     if tx.core.created(&t).is_some() {
         return Err(Error::Misuse("thing already exists"));
@@ -792,7 +792,7 @@ pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, s
     let creates = BTreeMap::from([(t, rec.clone())]);
     let signer = if rec.key().is_some() { t } else { tx.core.tid() };
     crate::engine::write::check_authority(tx.core, signer, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
-    let Some((c, rot)) = own_secrets_rot(tx, t, Some(rec), seed, keys, done)? else { return Err(Error::Misuse("a new thing is made independent")) };
+    let Some((c, rot)) = own_secrets_rot(tx, t, Some(rec), seed, done)? else { return Err(Error::Misuse("a new thing is made independent")) };
     recorded(tx, t, c, &rot, done)?;
     Ok(t)
 }
@@ -800,9 +800,8 @@ pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, s
 /// `own_secrets` up to its commit, not yet recorded: the commit and the rotation.
 type OwnRot = (Option<osis_base::CommitId>, Rotation);
 /// `rec`: the record of a new `t`, held from here and carried by the rotation commit
-/// (`own_secrets_new`); `seed`: a new link key's; `keys`: more `keys.0` ops of `t` the commit
-/// carries.
-fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, keys: Vec<osis_crdt::PathOp>, done: &mut Done) -> Result<Option<OwnRot>> {
+/// (`own_secrets_new`); `seed`: a new link key's.
+fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<Option<OwnRot>> {
     if let Some(r) = &rec {
         crate::apply::atomic::learn_record(tx, r.clone())?;
     }
@@ -859,9 +858,6 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
     let after = rot.preview(&held)?;
     let g = rot.genesis.clone().ok_or(Error::Misuse("the genesis seed it derives from is not held"))?;
     crate::flows::sync_ids::independent_steps(tx, &mut m, t, &g, &after, &deposit, &rot.keys)?;
-    for op in keys {
-        m.op(t, &osis_schema::core_types::KEYS, op)?;
-    }
     let c = Engine::commit_tx(tx, m)?;
     Ok(Some((c, rot)))
 }

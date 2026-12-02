@@ -84,12 +84,8 @@ pub mod method {
     pub const LEAVE: u64 = 32;
     /// `[tid] -> keys text` (`keys`)
     pub const KEYS: u64 = 33;
-    /// `[keys text] -> tid` (`take_keys`)
-    pub const TAKE_KEYS: u64 = 34;
-    /// `[on, of] -> []` (`put_card`)
-    pub const PUT_CARD: u64 = 35;
-    /// `[on, of] -> []` (`remove_card`)
-    pub const REMOVE_CARD: u64 = 36;
+    /// `[target, keys text, role, opts] -> tid` (`grant_keys`)
+    pub const GRANT_KEYS: u64 = 34;
     /// `[] -> [link info*]` (`links`)
     pub const LINKS: u64 = 37;
     /// `[link id] -> []` (`end_link`)

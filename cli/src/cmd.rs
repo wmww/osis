@@ -179,9 +179,9 @@ fn needs_net(c: &Cmd) -> bool {
             | Cmd::Grant { .. }
             | Cmd::Link(LinkCmd::Make { .. })
             | Cmd::Link(LinkCmd::Locator { .. })
-            | Cmd::Contact(ContactCmd::Show)
+            | Cmd::Contact(ContactCmd::Link { .. })
             | Cmd::Link(LinkCmd::Redeem { .. } | LinkCmd::End { .. })
-            | Cmd::Contact(ContactCmd::Import { .. })
+            | Cmd::Contact(ContactCmd::Add { .. })
             | Cmd::Chat(_)
             | Cmd::Status { .. }
             | Cmd::Sync { .. }
@@ -483,7 +483,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 Some(r) => parse_role(&r)?,
                 None => db.grants(t)?.get(&m).map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
             };
-            db.grant(t, m, role, GrantOpts { until: opt_ts(&until)?, retain_copy: None, may_grant, reads: parse_reads(reads.as_deref())?, leave_adminless, quiet: false })?;
+            db.grant(t, m, role, GrantOpts { until: opt_ts(&until)?, retain_copy: None, may_grant, reads: parse_reads(reads.as_deref())?, leave_adminless })?;
             delivered(ctx, &[t])
         }
         Cmd::SetRole { t, holder, role, d, leave_adminless } => {
@@ -523,19 +523,14 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let id: osis::LinkId = id.parse()?;
             Ok(db.end_link(id)?)
         }
-        Cmd::Card(CardCmd::Put { on, of }) => Ok(db.put_card(ctx.tid(&on)?, ctx.tid(&of)?)?),
-        Cmd::Card(CardCmd::Rm { on, of }) => Ok(db.remove_card(ctx.tid(&on)?, ctx.tid(&of)?)?),
-        Cmd::Card(CardCmd::Inbox { of, inbox }) => {
-            let mut w = db.write();
-            w.set_inbox(ctx.tid(&of)?, ctx.tid(&inbox)?)?;
-            w.commit()?;
-            Ok(())
-        }
-        Cmd::Contact(ContactCmd::Show) => {
-            // a contact card is a locator of the profile
+        Cmd::Contact(ContactCmd::Link { until }) => {
             let a = ctx.account()?.realm();
-            let c = a.contact_card(&db)?;
-            ctx.one("card", c)
+            let l = a.contact_link(&db, opt_ts(&until)?)?;
+            ctx.one("link", l)
+        }
+        Cmd::Contact(ContactCmd::Rm { account }) => {
+            let a = ctx.account()?.realm();
+            Ok(a.remove_contact(&db, ctx.tid(&account)?)?)
         }
         Cmd::Contact(ContactCmd::Profile { account }) => {
             let a = ctx.account()?.realm();
@@ -548,10 +543,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 None => Err(exit(3, "no profile known for that account")),
             }
         }
-        Cmd::Contact(ContactCmd::Import { card }) => {
-            let c: osis::Link = ctx.arg_text(&card)?.parse()?;
+        Cmd::Contact(ContactCmd::Add { link }) => {
+            let c: osis::Link = ctx.arg_text(&link)?.parse()?;
             let account = ctx.account()?;
-            let a = confirm(ctx, account.realm().import_contact(&db, &c))?;
+            let a = confirm(ctx, account.realm().add_contact(&db, &c))?;
             ctx.one("thing", a.to_uri())
         }
         Cmd::Disputes(DisputeCmd::Ls) => {
@@ -1346,7 +1341,7 @@ mod tests {
             (&["osis", "link", "make", "t", "read"], Sync),
             (&["osis", "grant", "t", "h", "read"], Sync),
             (&["osis", "set-role", "t", "h", "none"], Sync),
-            (&["osis", "contact", "show"], Sync),
+            (&["osis", "contact", "link"], Sync),
             (&["osis", "chat", "relay", "c", "a"], Sync),
             (&["osis", "leave", "t"], None),
             (&["osis", "sync"], Sync),

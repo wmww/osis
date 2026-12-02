@@ -1,4 +1,4 @@
-//! Deposits, steps and Register (spec/sync-inbox.md, spec/sync-ids.md §6 Steps and Register,
+//! Deposits, steps and Register (spec/sync-deposits.md, spec/sync-ids.md §6 Steps and Register,
 //! spec/wire.md §10).
 //!
 //! Principle: a deposit is the one way a non-writer adds an entry. This module carries what this
@@ -70,7 +70,7 @@ pub trait Net {
     fn present(&self, src: Source, s: &SyncId, b: &BlobId) -> bool;
     /// Whether some source's stream showed `b` present under S (stamped).
     fn shown(&self, s: &SyncId, b: &BlobId) -> bool;
-    /// Moves at each arrival of the peer's filter (spec/sync-inbox.md §3: a refused Deposit item
+    /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §2: a refused Deposit item
     /// waits for the next; a new one may show a deposit key).
     fn filter_generation(&self, conn: ConnId) -> u64;
     /// Whether the peer's filter shows `key` as S's deposit key: it may keep S unread.
@@ -274,7 +274,7 @@ impl Inbox {
         self.reports.closed(conn);
     }
 
-    /// First contact through a link (spec/sync-inbox.md §6): a share link durable until the join
+    /// First contact through a link (spec/permissions.md §7): a share link durable until the join
     /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
     /// to its target is written (`Done` once the node closure holds it, spec/sync-set.md §4).
     pub fn redeem(&mut self, cx: &mut Cx, link: &osis_blob::Link, joiner: Tid) -> Waiting {

@@ -1,6 +1,6 @@
 //! What carries a pending commit (spec/commits.md §4 Pending storage): a commit pends, and a thing
 //! it awaits is held for itself (spec/commits.md §5 What a held thing needs), only while an entry,
-//! a fire or a report carries it. Fires here: peer 0's sealed `NOTE` fires on peer 1's inbox, kept
+//! a fire or a report carries it. Fires here: peer 0's sealed `NOTE` fires on peer 1's account, kept
 //! an hour; what a fire carries is taken as `Engine::take_fire` takes a carried commit
 //! (`ingest_valid` from the fire). Reports: rotation::tests_stranded.
 
@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 const NOTE: &str = "x:note@~0";
 const HOUR_MS: u64 = 3_600_000;
 
-/// Peer 0 makes X and grants peer 1 read; peer 1 holds X and keeps `NOTE` fires on its inbox an
-/// hour. (lp, X, peer 1's inbox)
+/// Peer 0 makes X and grants peer 1 read; peer 1 holds X and keeps `NOTE` fires on its account an
+/// hour. (lp, X, peer 1's account)
 fn base() -> (LocalPeer, Tid, Tid) {
     let (mut lp, ps) = crate::flows::accounts(2);
     let e0 = &mut lp.peers[0].engine;
@@ -24,6 +24,7 @@ fn base() -> (LocalPeer, Tid, Tid) {
     let x = e0.new_thing(&mut m, ps[0]);
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
+    crate::common::told(&mut lp, 0, 1, x);
     let d1 = lp.peers[1].engine.node_root().unwrap();
     let mut m = Mutation::new();
     m.op(d1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
@@ -31,8 +32,8 @@ fn base() -> (LocalPeer, Tid, Tid) {
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
-    let inbox = lp.peers[1].engine.inbox_of(&ps[1]).unwrap().unwrap();
-    let mut s = lp.peers[1].engine.get_typed(&inbox, &ct::RETENTION).unwrap().unwrap();
+    let inbox = ps[1];
+    let mut s = lp.peers[1].engine.get_typed(&inbox, &ct::RETENTION).unwrap().unwrap_or_default();
     s.rules.insert(ak(NOTE), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() });
     set_setting(&mut lp, 1, inbox, &s);
     pass_end(&mut lp.peers[1].engine);
@@ -166,7 +167,7 @@ fn a_fire_carried_commit_applies_once_its_ground_comes_spec_commits_4() {
     assert_eq!(e1.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("d".into())), "D applied once, kept");
 }
 
-// spec/commits.md §4 Pending storage, spec/sync-inbox.md §2: a sender's flood of fires, each
+// spec/commits.md §4 Pending storage, spec/sync-deposits.md §1: a sender's flood of fires, each
 // carrying a commit on a thing peer 1 holds that awaits a record never sent: what pends and the
 // carrier rows are one per fire held (bounded by what bounds the fires), and nothing is left once
 // the fires go.

@@ -62,8 +62,7 @@ fn titles(db: &Osis, t: osis::Tid) -> Vec<String> {
 fn ops_never_write_engine_aspects_spec_data_model_9() {
     let db = common::db(0);
     let t = db.commit_with(|w| w.create_held()).unwrap();
-    let card = format!(":{}:card.0", db.author());
-    for ak in ["roles.0", "keys.0", "addenda.0", "created.0", "aspects.0", card.as_str()] {
+    for ak in ["roles.0", "keys.0", "addenda.0", "created.0", "aspects.0"] {
         let mut w = db.write();
         let r = w.at(t, osis::DynamicAspectKey::untyped(osis::Ak::new(ak).unwrap())).set(&Value::Int(1));
         assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains("written only by the engine")), "{ak}: {r:?}");
@@ -396,7 +395,7 @@ fn tree_in_one_commit_spec_permissions_1() {
     // b reads x, and so y and z in its unit, and holds it: content of a thing outside the node
     // closure waits (spec/commits.md §4 Outside the node closure)
     deliver(&b, &a);
-    a.grant(x, b.author(), Role::Read, Default::default()).unwrap();
+    crate::common::grant_shown(&a, x, b.author(), Role::Read, Default::default()).unwrap();
     commit_with(&b, |w| w.hold(crate::common::home(&b), x));
     deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {

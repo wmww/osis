@@ -50,7 +50,7 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 | spec/sync-ids.md (sync IDs, steps, entries, the store, Register) | engine `sync_ids`; `store` (entries, paths, caps, Register, Delete); `inbox/register.rs` |
 | spec/sync-opens.md (dials, proofs, records, the shared set) | `driver/dials.rs`, `session` (proofs), `opens` |
 | spec/sync-judgement.md, spec/sync-compaction.md | `read` (reader), `unread` (kept unread); engine `sync/facts.rs`, `bodies.rs`, retention |
-| spec/sync-inbox.md | `inbox`; engine `flows/inbox.rs` |
+| spec/sync-deposits.md | `inbox`; engine `flows/inbox.rs` |
 | spec/sync-streams.md | `streams`, `session` (window, pushes) |
 | spec/sync-status.md | `status`; engine `sync/held.rs` (passes, held elsewhere) |
 | spec/sync-hostile.md | bounds in each module: `session` (per connection), `store` (caps, peer budget, deposits), `opens` (records, filters) |
@@ -65,4 +65,4 @@ A thing held as a stub (spec/sync-set.md §2 Holding a stub) has its sync IDs in
 - Open: issues/sync-unbuilt.md (every stub, per module), issues/sync-tests-owed.md (missing tests), issues/sync-tess-calls.md (reversible choices waiting on Tess), and the `sync`-tagged issues.
 
 ## The osis API over sync
-The handle holds the `Node`. `status`, `on_status_change` (status reads are stamped, so a memo over `Node::status` moves with it), `wait_synced` (`Node::wait`; a `Waiting::Stranded` fails `Error::Stranded`, a `Never` is a part not built and fails `NotBuilt`), links and redeem (`Node::redeem`), contact cards and profiles, `listen`, `rotate_peer_address`, `Config::dial`, the client port (`PortEvent`), and `internals::ManualNet` (the API tests' in-memory fabric, one `Links` per node through `apply`) all run on it (notes/api.md Sync configuration and status). No peer list exists and sync IDs are internal: a thing syncs by being in the node closure (spec/sync-set.md §2).
+The handle holds the `Node`. `status`, `on_status_change` (status reads are stamped, so a memo over `Node::status` moves with it), `wait_synced` (`Node::wait`; a `Waiting::Stranded` fails `Error::Stranded`, a `Never` is a part not built and fails `NotBuilt`), links and redeem (`Node::redeem`), keys shown by hand (`keys`, `grant_keys`), `listen`, `rotate_peer_address`, `Config::dial`, the client port (`PortEvent`), and `internals::ManualNet` (the API tests' in-memory fabric, one `Links` per node through `apply`) all run on it (notes/api.md Sync configuration and status). No peer list exists and sync IDs are internal: a thing syncs by being in the node closure (spec/sync-set.md §2).

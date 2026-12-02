@@ -2,7 +2,7 @@
 //! delivered by hand (the engine-level path of core's tests).
 use osis::internals::Internals as _;
 use osis::internals::ManualClock;
-use osis::{MemStore, Osis, Store};
+use osis::{GrantOpts, MemStore, Osis, Role, Store};
 use std::sync::Arc;
 
 /// A new node in `o` with an account of its own (osis-account), as the app makes one.
@@ -53,23 +53,24 @@ pub fn sync(a: &Osis, b: &Osis) {
 }
 
 /// Every commit `from` holds that `to` takes (another account's private commits it cannot use
-/// are refused; one account's own all apply). Of another account, `to`'s account holds `from`'s
-/// account and its profile first (strongs from its `holds.0`, as importing its contact card
-/// would): what judges `from`'s writes stays at `to` (spec/commits.md §5 What a held thing
-/// needs), and the profile's card gives the account's keys and inbox, so a grant to it boxes it
-/// and fires at that inbox.
+/// are refused; one account's own all apply). Of another account, `to`'s account is first made
+/// `from`'s contact (`from` grants it read on its profile by the keys `to` shows, as redeeming a
+/// contact link would, and `to` holds the profile): each then holds the other's current keys, so
+/// a grant either way seals to them, and what judges `from`'s writes stays at `to`
+/// (spec/commits.md §5 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let account = |d: &Osis| osis_account::Account::of(d).unwrap().unwrap();
     let (root, who) = (account(to), account(from));
     let other = who != root;
     if other {
         let profile = who.realm().profile(from).unwrap().unwrap();
-        for t in [who.thing(), profile] {
-            if !to.holds(root.thing(), t).unwrap() {
-                let mut w = to.write();
-                w.hold(root.thing(), t).unwrap();
-                w.commit().unwrap();
-            }
+        if !from.grants(profile).unwrap().contains_key(&root.thing()) {
+            from.grant_keys(profile, &to.keys(root.thing()).unwrap(), Role::Read, GrantOpts::default()).unwrap();
+        }
+        if !to.holds(root.thing(), profile).unwrap() {
+            let mut w = to.write();
+            w.hold(root.thing(), profile).unwrap();
+            w.commit().unwrap();
         }
     }
     let pks = from.engine(|e| e.commit_ids().iter().filter_map(|id| e.package(id).unwrap()).collect::<Vec<_>>());

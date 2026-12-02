@@ -359,13 +359,9 @@ pub enum Cmd {
     /// Share links
     #[command(subcommand)]
     Link(LinkCmd),
-    /// Contact cards: a locator of an account's profile, which gives its keys
+    /// Contacts: accounts that read each other's profile by a link, so each may grant the other
     #[command(subcommand)]
     Contact(ContactCmd),
-    /// Cards: a thing's keys put on another thing, so whoever reads that one can grant it roles;
-    /// and a thing's inbox, where those grants go
-    #[command(subcommand)]
-    Card(CardCmd),
     /// Group chat
     #[command(subcommand)]
     Chat(ChatCmd),
@@ -567,7 +563,7 @@ pub enum ChatCmd {
         #[arg(long)]
         no_retain_copy: bool,
     },
-    /// Adds an account (a tid from `contact import`); waits as `grant` does
+    /// Adds an account (a tid from `contact add`); waits as `grant` does
     Add {
         chat: String,
         account: String,
@@ -653,25 +649,19 @@ pub enum ChatCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum ContactCmd {
-    /// This account's contact card (a locator of its profile): prints it, waiting for no other
-    /// node as `link make`
-    Show,
-    /// Imports a contact card: prints its account, which can then be granted roles
-    Import { card: String },
-    /// This account's profile thing, or the profile a contact import brought for ACCOUNT
+    /// A single-use link making its redeemer a contact (read on this account's profile): prints
+    /// it, waiting for no other node as `link make`. Hand it over as a secret
+    Link {
+        #[arg(long, value_name = "TIME")]
+        until: Option<String>,
+    },
+    /// Redeems a contact link: prints its account, which can then be granted roles (and which can
+    /// grant this one)
+    Add { link: String },
+    /// Removes a contact: leaves what its link joined and lets its profile go
+    Rm { account: String },
+    /// This account's profile thing, or the profile of contact ACCOUNT
     Profile { account: Option<String> },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum CardCmd {
-    /// Puts OF's card on ON; needs write on ON through OF
-    Put { on: String, of: String },
-    /// Removes this node's entry in OF's card on ON (the card goes with its last entry); needs
-    /// write on ON through OF
-    Rm { on: String, of: String },
-    /// Makes INBOX (a thing other than OF, taking its inbox signals) where grants to OF from
-    /// outside go, on every card of OF; needs admin on OF
-    Inbox { of: String, inbox: String },
 }
 
 #[derive(Subcommand, Debug)]

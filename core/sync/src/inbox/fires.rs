@@ -1,4 +1,4 @@
-//! Sealed fires out (spec/sync-inbox.md §2 Delivery, §3 Sending).
+//! Sealed fires out (spec/sync-deposits.md §1 Delivery, §3 Sending).
 //!
 //! The engine owes each sealed fire durably until a peer takes it (`Engine::fires_owed`, then
 //! `fires_feed` for each added). Per fire one `Effects` key follows the read epoch it seals to

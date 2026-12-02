@@ -24,9 +24,7 @@ Each is bounded per connection, per input or per thing at most; the total grows 
 - **Peer budget for record-less peers** (spec/sync-ids.md §5 Peer budget): charged per connection, so the total grows with connections.
 - **Blob waits** (osis-engine `apply/reach.rs`): a waiting commit's walk keeps only its frontier (per lacked blob, notes/decode-bounds.md), but waiting commits are not bounded in total.
 - **Memos and caches** (osis-base `memo::Memo`, perm memos): at most twice what is current plus what was asked since (`SWEEP`), so they grow with the state held; no node-wide budget. The store pager's unit cache is bounded (`unit_cache_bytes`).
-- **Inbox deposits**: one deposit budget per sync ID (spec/sync-inbox.md §3), no node-wide total; ephemeral deposits are held in memory and grow with sync IDs held.
+- **Inbox deposits**: one deposit budget per sync ID (spec/sync-deposits.md §2), no node-wide total; ephemeral deposits are held in memory and grow with sync IDs held.
 - **The store's memory part** and per-entry module memory beyond it (streams' `Known`, follow's parked set, untombed removal events): issues/sync-memory-uncounted.md.
 - **Decode and write paths** that load a whole state: issues/durable-decode-bound.md; ephemeral decode ratio: issues/eph-node-cost-bounds.md.
 
-## Grant signals
-Nothing bounds how many grant signals a card holder fires beyond the inbox's lifetime and the deposit rate; each followed one adds a sync ID the node follows and tests its holder's claims of at every peer it meets.

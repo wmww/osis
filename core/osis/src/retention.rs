@@ -104,15 +104,12 @@ pub struct RetentionSetting {
 }
 
 impl RetentionSetting {
-    /// Enables the external signals an inbox (`Write::set_inbox`) takes, as an account's inbox has
-    /// them: word of a grant from outside to the thing naming it, and its own reader's call for
-    /// the keys it cannot read, each from parties that cannot write it, kept as long as an
-    /// account's inbox keeps them. A grant stands on the thing granted whatever becomes of its
-    /// signal. Its history holds its targets, so a held grant signal holds its thing's stub
-    /// (spec/sync-inbox.md §1, §5). An entry already here stays as it is.
-    pub fn enable_inbox_signals(&mut self) {
+    /// Enables stranded notices: a reader of this thing that cannot read its current keys calls
+    /// for them from a party that cannot write it, each call kept `STRANDED_LIFETIME` (spec/wire.md
+    /// §2; spec/sync-deposits.md §4). An entry already here stays as it is.
+    pub fn enable_stranded_notices(&mut self) {
         let mut x = self.core();
-        x.take_inbox_signals();
+        x.take_signal(osis_schema::core_types::STRANDED_SIGNAL);
         *self = RetentionSetting::of_core(&x);
     }
 

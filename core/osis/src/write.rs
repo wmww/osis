@@ -71,8 +71,6 @@ pub(crate) enum WriteOp {
     PurgeAuthor { tid: Tid, key: u32, author: Tid },
     /// Destroys the thing for everyone: purges its creation.
     PurgeThing(Tid),
-    /// Names `inbox` the inbox of `of` (`Write::set_inbox`).
-    Inbox { of: Tid, inbox: Tid },
 }
 
 /// Writes that become one commit (two: below), all or nothing. Reads meanwhile do not see them. What cannot share
@@ -188,7 +186,7 @@ impl<'d> Write<'d> {
             .flat_map(|o| match o {
                 WriteOp::Create(r) | WriteOp::CreateWithKeys(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
                 WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } | WriteOp::PurgeAuthor { tid, .. } => vec![*tid],
-                WriteOp::PurgeThing(t) | WriteOp::Inbox { of: t, .. } => vec![*t],
+                WriteOp::PurgeThing(t) => vec![*t],
             })
             .filter(|t| !self.created.contains(t))
             .collect();
@@ -305,8 +303,8 @@ impl<'d> Write<'d> {
     /// As `create` (with no expiry), the thing minted with its keys: whoever learns of its role or
     /// of the roles granted it (a grant to it or on it) learns its keys with them,
     /// before it syncs the thing, and `Osis::keys` shows them at once. Make so a thing that is to
-    /// hold roles or be granted from outside at once (an account, its inbox); a thing minted with
-    /// `create` gets its keys at its first grant or card. Its minting is a commit of its
+    /// hold roles at once (an account, a realm); a thing minted with `create` gets its keys at
+    /// its first grant. Its minting is a commit of its
     /// own ahead of this write's, in the same transaction.
     pub fn create_with_keys(&mut self, admin: Tid) -> Result<Tid> {
         let admin = self.known(admin)?;
@@ -317,17 +315,6 @@ impl<'d> Write<'d> {
         Ok(t)
     }
 
-    /// Makes `inbox` the thing grants to `of` from outside go to (`Osis::grant`), carried by every
-    /// card of `of` (`Osis::put_card`): a thing of its own (`of` itself is `Invalid`) whose setting
-    /// enables its inbox signals. Needs admin on `of` (`Permission` at commit) and `of` made with its keys,
-    /// here or before (`create_with_keys`, a grant to it, a card of it), else `Invalid`. Written
-    /// with `of`'s making, it goes in that thing's minting; otherwise in a commit of its own in
-    /// the same transaction. It does not expire (`Invalid` in a write that does).
-    pub fn set_inbox(&mut self, of: Tid, inbox: Tid) -> Result<()> {
-        let of = self.known(of)?;
-        self.ops.push(WriteOp::Inbox { of, inbox });
-        Ok(())
-    }
 
     /// `holder` holds `t`: a strong to `t` in `holder`'s `holds.0`, so `t` syncs with `holder`
     /// wherever `holder` is held (spec/sync-set.md §2) and stays while some held thing holds it.
@@ -467,11 +454,6 @@ impl<'d> Write<'d> {
                 }
                 WriteOp::CreateWithKeys(rec) => {
                     m.create_independent(rec);
-                }
-                WriteOp::Inbox { .. } if expires.is_some() => return Err(Error::Invalid("a thing's inbox does not expire: this write has an expiry, so name it in a write of its own".into())),
-                WriteOp::Inbox { of, inbox } if of == inbox => return Err(Error::Invalid(format!("{of} cannot be its own inbox: name a thing of its own"))),
-                WriteOp::Inbox { of, inbox } => {
-                    osis_engine::flows::cards::put_inbox(&mut m, of, inbox)?;
                 }
                 WriteOp::PurgeThing(_) if expires.is_some() => return Err(Error::Invalid("a purge of a thing does not expire: this write has an expiry, so write it as a commit of its own".into())),
                 // a dynamic key's kind is known only now: a write of the other kind never

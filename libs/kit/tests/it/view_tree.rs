@@ -52,24 +52,6 @@ fn kit_alone_opens_things() {
     assert_eq!(view_type(&d, u), "raw");
 }
 
-/// A card on a thing (`put_card`, spec/data-model.md §9) is a core aspect, the system's as core
-/// counts it (`Ak::core`): the thing lists its name, not the card.
-#[test]
-fn a_card_is_not_content() {
-    let d = data();
-    let home = d.home().unwrap();
-    let mut w = d.db.write();
-    let of = w.create_with_keys(home).unwrap();
-    let on = w.create(of, None).unwrap();
-    w.hold(home, on).unwrap();
-    w.hold(home, of).unwrap();
-    w.at(on, NAME).set(&"T".to_string()).unwrap();
-    w.commit().unwrap();
-    d.db.put_card(on, of).unwrap();
-    assert!(d.db.aspects(on).unwrap().iter().any(|a| a.tid() == Some(of)), "the card is there");
-    assert_eq!(*d.aspects(on).unwrap(), vec![NAME.name().as_str().to_string()]);
-}
-
 /// The opener's chrome is a node of its own, separate from the content.
 #[test]
 fn chrome_is_not_content() {

@@ -419,8 +419,7 @@ impl Engine {
 
     /// Grants `holder` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2),
     /// as an admin of the target or by a may-grant. Gives the target (and a dependent holder) secrets of
-    /// their own first where needed. Sends the holder a grant signal where `signal_grants` says so
-    /// (spec/sync-inbox.md §5).
+    /// their own first where needed.
     pub fn grant(&mut self, target: &Tid, holder: &Tid, grant: &Grant) -> Result<Done> {
         self.grant_with(target, holder, grant, History::All)
     }
@@ -429,18 +428,7 @@ impl Engine {
     /// grant without it is a cut, so `holder` reads only what is written under its epoch and
     /// those after it. An admin's grant to a holder holding no role on the target.
     pub fn grant_with(&mut self, target: &Tid, holder: &Tid, grant: &Grant, history: History) -> Result<Done> {
-        let done = self.grant_signed_then(None, *target, *holder, grant, false, history, |_| Ok(()))?;
-        if self.core.signal_grants {
-            self.signal_grant(target, holder, &[])?;
-        }
-        Ok(done)
-    }
-
-    /// Test harnesses: whether each grant by the flow (`grant`, `grant_with`) also signals its
-    /// holder, as the `osis` library's grant does unless quiet (`Core::signal_grants`).
-    #[doc(hidden)]
-    pub fn set_signal_grants(&mut self, on: bool) {
-        self.core.signal_grants = on;
+        self.grant_signed_then(None, *target, *holder, grant, false, history, |_| Ok(()))
     }
 
     /// Writes `key`'s grant on `target` (spec/permissions.md §1 Key grant, §2 Key grants): `grant`

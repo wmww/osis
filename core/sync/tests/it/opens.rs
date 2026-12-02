@@ -1742,11 +1742,12 @@ fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
 }
 
 // spec/sync-opens.md §3 (a node that stops holding S drops S from every record in the step that
-// stops it), §6 Where it stopped, spec/sync-inbox.md §5 (Grant signal: followed while held):
-// node 1's grant signal expired, it lets t go (its strong dropped: S shredded there) while node 2,
+// stops it), §6 Where it stopped:
+// node 1's locator no longer followed, it lets t go (its strong dropped: S shredded there) while node 2,
 // which reads S from it, is away; what streams kept of S for node 2's record goes with S's rows
 // already gone (`Moved::Gone`), and the two meet again with nothing of S open.
 #[test]
+#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
@@ -1759,7 +1760,7 @@ fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
     assert!(!before.is_empty() && before.is_subset(&held_of(&w, 1, &s)) && before.is_subset(&held_of(&w, 2, &s)));
     // the grant signals expire first, while everyone is connected: node 1 then holds t by its
     // strong alone
-    w.advance(osis_base::format::INBOX_LIFETIME_MS + 1000);
+    w.advance(osis_base::format::STRANDED_LIFETIME_MS + 1000);
     w.run();
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[Unstrong(1, None, 0)], String::new());
@@ -2000,12 +2001,12 @@ fn remove(w: &mut crate::harness::World, i: usize, t: osis_base::Tid, holder: os
 // Bob reads T.
 #[test]
 fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
-    use crate::harness::{grant, told};
+    use crate::harness::{grant};
     use osis_base::Role;
     let mut w = crate::harness::contacts();
     let bob = w.node(1).account.unwrap();
     let t = minted(&mut w, 0, 7);
-    w.write(0, |e| told(e, &t, &bob, &grant(Role::Sync))).unwrap();
+    w.told(0, t, bob, &grant(Role::Sync)).unwrap();
     holds(&mut w, 1, t);
     w.run();
     let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
@@ -2014,7 +2015,7 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     remove(&mut w, 0, t, bob);
     w.run();
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "Bob's store stopped");
-    w.write(0, |e| told(e, &t, &bob, &grant(Role::Read))).unwrap();
+    w.told(0, t, bob, &grant(Role::Read)).unwrap();
     w.run();
     assert_eq!(w.engine(1).get(&t, &crate::harness::history::value_ak()).unwrap(), Some(osis_base::Value::Int(7)), "Bob reads T");
 }

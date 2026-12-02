@@ -436,7 +436,7 @@ fn enabled(h: &Held, held: &[(Key, Setting)], c: &Commit, a: Aspect) -> bool {
     }
 }
 
-/// spec/sync-inbox.md §4 Promotion: a writer promotes a part only valid as it judges it (its
+/// spec/sync-deposits.md §3 Promotion: a writer promotes a part only valid as it judges it (its
 /// author held write, or it is a fire valid as an external fire): never an invalid one.
 pub fn promotes(o: &Outcome, c: &Commit, i: usize) -> bool {
     o.applied.contains(&c.id) && o.valid.get(&(c.id, i)) == Some(&true)

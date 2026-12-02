@@ -331,7 +331,7 @@ pub struct ReadFacts {
     pub missing: bool,
 }
 
-/// Whether a writer may promote a deposited commit (spec/sync-inbox.md §4).
+/// Whether a writer may promote a deposited commit (spec/sync-deposits.md §3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Promote {
     /// Yes, with its evidence to log beside it.
@@ -487,7 +487,7 @@ impl std::fmt::Debug for ReadCredentials {
     }
 }
 
-/// The keys this node signs entries of a sync ID with (spec/sync-inbox.md §2-§4).
+/// The keys this node signs entries of a sync ID with (spec/sync-deposits.md §1-§4).
 #[derive(Clone, Default)]
 pub struct Signers {
     /// Its head's write key, established here: stamps.
@@ -980,10 +980,10 @@ mod tests_clock {
     use crate::local_peer::LocalPeer;
     use osis_base::Time;
 
-    // `reached` (sync's deadlines, e.g. a link's follow time, spec/sync-inbox.md §6): read before
+    // `reached` (sync's deadlines, e.g. a link's follow time, spec/permissions.md §7): read before
     // `t`, it sets a wake at `t`, and holds once the clock is there.
     #[test]
-    fn reached_wakes_at_its_time_spec_sync_inbox_6() {
+    fn reached_wakes_at_its_time_spec_permissions_7() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
         let now = e.now();

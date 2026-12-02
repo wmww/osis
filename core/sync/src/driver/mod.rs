@@ -469,7 +469,7 @@ impl Node {
         }
     }
 
-    /// Redeems a link (spec/sync-inbox.md §6) for `joiner` (an own thing or a thing its own
+    /// Redeems a link (spec/permissions.md §7) for `joiner` (an own thing or a thing its own
     /// things administer, such as the node's account, spec/permissions.md §7): a share link's
     /// first contact, kept until the join is held elsewhere, `Done` once the join is written; a
     /// locator's, `Done` once the node closure holds its target (spec/sync-set.md §4).
@@ -587,12 +587,10 @@ impl Node {
         let now = self.mono;
         let d = &mut self.driver;
         d.dials.settle_peers(&mut NodePeers { engine: &mut self.engine, store: &self.store, fx: &mut d.fx }, now);
-        let (inbox, engine) = (&self.inbox, &mut self.engine);
-        // the links' peers and the held grant signals' (spec/sync-inbox.md §5 Grant signal)
+        let inbox = &self.inbox;
+        // the links' peers
         let all = || {
-            let mut hs = inbox.dial_hints();
-            hs.extend(engine.signal_hints().unwrap_or_default());
-            hs.into_iter().filter_map(|h| Some(Address { url: h.urls.first()?.clone(), key: h.dialable })).collect()
+            inbox.dial_hints().into_iter().filter_map(|h| Some(Address { url: h.urls.first()?.clone(), key: h.dialable })).collect()
         };
         if let Some(hints) = d.fx.hints_moved(all) {
             d.dials.hint(&hints, now);

@@ -517,7 +517,7 @@ fn covers_cover(purge_on_replace: bool) {
     });
     set_value(&mut w, 1, t, "v1");
     w.run();
-    w.write(2, |e| e.grant(&t, &a0, &grant(Role::Read)).and_then(|_| e.signal_grant(&t, &a0, &[]))).unwrap();
+    w.told(2, t, a0, &grant(Role::Read)).unwrap();
     set_value(&mut w, 2, t, "v2");
     set_value(&mut w, 1, t, "v3");
     let d = w.node(0).account.unwrap();
@@ -559,7 +559,7 @@ fn every_held_blob_is_made_again_from_its_seal() {
     for (i, ts) in [(1, vec![a, c]), (2, vec![c])] {
         let to = w.node(i).account.unwrap();
         for t in ts {
-            w.write(0, |e| e.grant(&t, &to, &grant(Role::Write)).and_then(|_| e.signal_grant(&t, &to, &[]))).unwrap();
+            w.told(0, t, to, &grant(Role::Write)).unwrap();
             let d = w.node(i).account.unwrap();
             w.write(i, |e| {
                 let mut m = Mutation::new();
@@ -651,7 +651,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
     for (i, ts) in [(1, vec![a, c]), (2, vec![b, c]), (3, vec![c])] {
         let to = w.node(i).account.unwrap();
         for t in ts {
-            w.write(0, |e| e.grant(&t, &to, &grant(Role::Write)).and_then(|_| e.signal_grant(&t, &to, &[]))).unwrap();
+            w.told(0, t, to, &grant(Role::Write)).unwrap();
             let d = w.node(i).account.unwrap();
             w.write(i, |e| {
                 let mut m = Mutation::new();

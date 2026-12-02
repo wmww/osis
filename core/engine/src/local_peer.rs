@@ -253,18 +253,11 @@ impl Peer {
 
     /// This node keeps the nodes `who` (a contact, a peer it will grant): a strong to each in its
     /// node root's `holds.0`, so their records stay once received (spec/commits.md §5 What a held
-    /// thing needs; a strong to a thing it holds no role on enters nothing), and to each one's
-    /// inbox its `keys.0` names here (its keys seal a grant's signal to it). One commit; none
+    /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
         let root = self.engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;
         let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&root)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
-        // each one's inbox too, once its `keys.0` naming it is held: its keys, to seal a grant's
-        // signal to it (`node_inbox`)
-        let mut who: Vec<osis_base::Tid> = who.to_vec();
-        for t in who.clone() {
-            who.extend(self.engine.inbox_of(&t)?);
-        }
         let mut m = Mutation::new();
         for t in who.iter().filter(|t| **t != self.engine.tid() && !kept.contains(*t)) {
             m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*t)) })?;
@@ -276,17 +269,6 @@ impl Peer {
         Ok(wrote)
     }
 
-    /// This node's account imports a contact card (spec/sync-inbox.md §5), `link` to a public
-    /// profile whose commits it has received: the strong from its account (its node thing where
-    /// it acts for none) that redeeming writes (`Engine::redeem_locator`), then what the profile
-    /// carries taken (its cards).
-    pub fn import_contact(&mut self, link: &osis_blob::Locator) -> Result<()> {
-        let joiner = self.engine.settings_thing()?.unwrap_or_else(|| self.engine.tid());
-        self.engine.redeem_locator(link, &joiner)?;
-        self.engine.take_carried()?;
-        Ok(())
-    }
-
     /// A fresh node at wall time `t`.
     pub fn new(seed: u64, t: Time) -> Result<Peer> {
         let clock = Arc::new(ManualClock::new(t));
@@ -294,7 +276,6 @@ impl Peer {
         let blob_disk = (MemoryBackend::new(), MemoryRoot::new());
         let c: Arc<dyn Clock> = clock.clone();
         let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
-        harness_node(&mut engine)?;
         engine.take_wakes();
         let events = engine.subscribe();
         Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), offers: FireOffers::default(), entries: BTreeMap::new() })
@@ -311,7 +292,6 @@ impl Peer {
         self.restarts += 1;
         let seed = seed.wrapping_add(self.restarts.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = Engine::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), blob_area(&self.blob_disk, seed)?, cfg, c, Box::new(SeededRng::from_u64(seed)))?;
-        engine.set_signal_grants(true);
         self.events = engine.subscribe();
         engine.take_wakes();
         self.engine = engine;
@@ -328,7 +308,6 @@ impl Peer {
         let c: Arc<dyn Clock> = clock.clone();
         let seed = seed.wrapping_add((self.restarts + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
-        engine.set_signal_grants(true);
         let events = engine.subscribe();
         engine.take_wakes();
         let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), offers: FireOffers::default(), entries: self.entries.clone() };
@@ -714,58 +693,17 @@ pub(crate) fn holding(pk: &Package, b: &CommitBlob, parts: &BTreeSet<usize>) -> 
 pub struct Account {
     /// A: minted with the node thing as mint admin, independent at its minting.
     pub thing: Tid,
-    /// A's inbox (spec/sync-inbox.md §1): minted with admin A, independent, named by A's card on
-    /// the profile.
-    pub inbox: Tid,
-    /// A's profile (spec/sync-inbox.md §5 Contact card): minted with admin A, independent.
+    /// A's profile: minted with admin A, independent; read by A's contacts.
     pub profile: Tid,
-}
-
-/// Makes an account on `e` as the account library does (spec/permissions.md §8 Minting), with the
-/// same engine calls, in one transaction: A minted with the node thing as mint admin, its inbox and
-/// profile minted with admin A, each independent, held by strongs from A's `holds.0`; the inbox's
-/// setting enabling both inbox signals; A's `keys.0` naming the inbox in the commit holding them; A's card on the profile; the node root's strong to A
-/// and its `settings^.0` naming A. Then the public's read on the profile, in its own transaction.
-/// Makes freshly created `e` a test peer: its node thing takes grant signals (`node_inbox`) and
-/// its grants by the flow signal their holders (`Engine::set_signal_grants`), as the `osis`
-/// library's do. An engine opened again needs `set_signal_grants` alone.
-pub fn harness_node(e: &mut Engine) -> Result<()> {
-    node_inbox(e)?;
-    e.set_signal_grants(true);
-    Ok(())
-}
-
-/// Gives a fresh node's node thing an inbox taking grant signals (spec/sync-inbox.md §1, §5),
-/// held by the node thing: a test peer granted a role by the flow is told by a signal (the
-/// harness's grants signal, `Engine::set_signal_grants`), as an account is, and enters only so
-/// or by a reference (spec/sync-set.md §2 First entry).
-fn node_inbox(e: &mut Engine) -> Result<()> {
-    use osis_crdt::{Op, PathOp};
-    use osis_schema::core_types as ct;
-    let n = e.tid();
-    e.mint_independent(&[crate::MintAdmin::Thing(n)], |ts| {
-        let [inbox] = ts else { return Err(crate::Error::Misuse("one minted")) };
-        let mut held = Mutation::new();
-        held.op(n, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(*inbox)) })?;
-        let mut named = Mutation::new();
-        crate::flows::cards::put_inbox(&mut named, n, *inbox)?;
-        let mut signals = Mutation::new();
-        let mut setting = ct::RetentionSetting::default();
-        setting.take_inbox_signals();
-        signals.set(*inbox, &ct::RETENTION, &setting)?;
-        Ok(vec![held, named, signals])
-    })?;
-    Ok(())
 }
 
 /// Makes an account on `e`, a node acting for none, as `osis-account`'s `Account::make` does, call
 /// for call on the engine (an `osis::Write` commits as one `Engine::write`): one write minting A
-/// (its mint admin the node), its inbox and profile (theirs A), each with its keys, A held by the
-/// node root and named its settings thing, the inbox and profile held by A, the inbox's setting
-/// taking inbox signals and named A's inbox; then A's card on the profile, the dial entries on A
-/// and the profile (`Engine::publish_dial_on`), and the profile made public. The realm's own
-/// aspects (schema/realm.osis), which no core rule reads, are left out. libs/account's
-/// `harness_account_is_laid_out_as_the_librarys` holds the two to one commit layout.
+/// (its mint admin the node) and its profile (its mint admin A), each with its keys, A held by the
+/// node root and named its settings thing, the profile held by A; then the dial entries on A and
+/// the profile (`Engine::publish_dial_on`). The realm's own aspects (schema/realm.osis), which no
+/// core rule reads, are left out. libs/account's `harness_account_is_laid_out_as_the_librarys`
+/// holds the two to one commit layout.
 pub fn make_account(e: &mut Engine) -> Result<Account> {
     use osis_crdt::{Op, PathOp};
     use osis_schema::core_types as ct;
@@ -773,26 +711,15 @@ pub fn make_account(e: &mut Engine) -> Result<Account> {
     let node = e.tid();
     let mut m = Mutation::new();
     let thing = m.create_independent(e.thing_record(node, None));
-    let inbox = m.create_independent(e.thing_record(thing, None));
     let profile = m.create_independent(e.thing_record(thing, None));
-    for (holder, t) in [(root, thing), (thing, inbox), (thing, profile)] {
+    for (holder, t) in [(root, thing), (thing, profile)] {
         m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(t)) })?;
     }
     m.set(root, &ct::SETTINGS, &osis_base::Weak(thing))?;
-    let mut setting = ct::RetentionSetting::default();
-    setting.take_inbox_signals();
-    m.set(inbox, &ct::RETENTION, &setting)?;
-    crate::flows::cards::put_inbox(&mut m, thing, inbox)?;
     m.act_as(node);
     e.write(m)?;
-    if !e.write_card(profile, thing)? {
-        return Err(crate::Error::Misuse("no keys of the account for its card"));
-    }
     e.publish_dial_on(&[thing, profile])?;
-    // public (spec/permissions.md §8), as `osis::Osis::grant` grants it with default options
-    let read = ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
-    e.grant(&profile, &Tid::PUBLIC, &read)?;
-    Ok(Account { thing, inbox, profile })
+    Ok(Account { thing, profile })
 }
 
 impl LocalPeer {
@@ -804,9 +731,8 @@ impl LocalPeer {
     }
 
     /// `new` whose nodes each act for an account of their own (`make_account`), each a contact
-    /// of every other: each account holds the others' profiles by their contact cards
-    /// (`Peer::import_contact`, holding the accounts' cards), as a contact's node does: the peers
-    /// and the accounts.
+    /// of every other: each account is granted read on the others' profiles and holds them, as a
+    /// contact's redeemed link gives it: the peers and the accounts.
     #[allow(clippy::indexing_slicing)] // i, j < n
     pub fn accounts(n: usize, seed: u64, t: Time) -> Result<(LocalPeer, Vec<osis_base::Tid>)> {
         let mut lp = LocalPeer::new(n, seed, t)?;
@@ -815,15 +741,22 @@ impl LocalPeer {
             accs.push(make_account(&mut p.engine)?);
         }
         let ps: Vec<osis_base::Tid> = accs.iter().map(|a| a.thing).collect();
-        for (i, a) in accs.iter().enumerate() {
+        for i in 0..n {
             for j in (0..n).filter(|j| *j != i) {
                 for id in lp.peers[i].engine.commit_ids() {
                     if let Some(pk) = lp.peers[i].engine.package(&id)? {
                         lp.deliver(j, &pk)?;
                     }
                 }
-                let link = lp.peers[i].engine.locator(&a.profile, Vec::new())?.ok_or(crate::Error::Misuse("the profile is not public"))?;
-                lp.peers[j].import_contact(&link)?;
+            }
+        }
+        let read = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        for (i, a) in accs.iter().enumerate() {
+            for (j, b) in accs.iter().enumerate().filter(|(j, _)| *j != i) {
+                lp.peers[i].engine.grant(&a.profile, &b.thing, &read)?;
+                let mut m = Mutation::new();
+                m.op(b.thing, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(a.profile)) })?;
+                lp.peers[j].commit(m)?;
             }
         }
         lp.sync_all()?;
@@ -894,13 +827,66 @@ impl LocalPeer {
         Ok(LocalPeer::apart(peers, seed))
     }
 
-    /// Every peer keeps every other peer (`Peer::know`).
-    /// Whether any peer came to keep another (or its inbox).
+    /// Every peer keeps every other peer (`Peer::know`) and is told of what it is granted
+    /// (`tell_grants`): whether any peer wrote.
     pub fn know_all(&mut self) -> Result<bool> {
         let all: Vec<osis_base::Tid> = self.peers.iter().map(|p| p.engine.tid()).collect();
         let mut wrote = false;
         for p in self.peers.iter_mut() {
             wrote |= p.know(&all)?;
+        }
+        Ok(self.tell_grants()? || wrote)
+    }
+
+    /// Node `p` is told of `t` by peer `by` (a grantee handed `by`'s locator of `t`): it follows
+    /// the locator, so the sync IDs it syncs carry `t` (spec/sync-set.md §4).
+    #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a peer index past the net panics
+    pub fn tell(&mut self, by: usize, p: &mut Peer, t: Tid) {
+        let link = self.peers[by].engine.locator(&t, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("no locator of {t:?} at peer {by}"));
+        p.engine.follow_locator(&link);
+    }
+
+    /// Each peer is told of the grants made to it (`tell_peer`). Whether any peer wrote.
+    pub fn tell_grants(&mut self) -> Result<bool> {
+        let mut wrote = false;
+        for j in 0..self.peers.len() {
+            wrote |= self.tell_peer(j)?;
+        }
+        Ok(wrote)
+    }
+
+    /// Peer `j` is told of each grant another peer holds to its node thing or account on a thing
+    /// its node closure does not hold, as a grantee is handed a locator (spec/permissions.md §2:
+    /// core tells no grantee; the harness stands in for the telling): it follows the granter's
+    /// locator of the thing and refers to it by a weak from its node root, holding its stub until
+    /// it holds the thing (a strong). Whether it wrote.
+    #[allow(clippy::indexing_slicing)] // indices of the net
+    pub fn tell_peer(&mut self, j: usize) -> Result<bool> {
+        let me = self.peers[j].engine.tid();
+        let holders: Vec<Tid> = std::iter::once(me).chain(self.peers[j].engine.settings_thing()?).collect();
+        let root = self.peers[j].engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;
+        let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
+        let mut m = Mutation::new();
+        for i in (0..self.peers.len()).filter(|i| *i != j) {
+            let due: BTreeSet<Tid> = holders.iter().flat_map(|h| self.peers[i].engine.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public()).collect();
+            for t in due {
+                if self.peers[j].engine.closure_holds(&t) {
+                    continue;
+                }
+                if let Some(link) = self.peers[i].engine.locator(&t, Vec::new())? {
+                    // a link already followed for it (one being redeemed) stays as it is
+                    if self.peers[j].engine.core.followed_links.get(&link.followed()).is_none() {
+                        self.peers[j].engine.follow_locator(&link);
+                    }
+                    if !referred.contains(&t) {
+                        m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Weak(t)) })?;
+                    }
+                }
+            }
+        }
+        let wrote = !m.is_empty();
+        if wrote {
+            self.peers[j].commit(m)?;
         }
         Ok(wrote)
     }
@@ -949,8 +935,8 @@ impl LocalPeer {
     }
 
     /// Every other peer holding no role on `t` is granted read on it through the flow by peer
-    /// `admin`, an admin of it, which signals each (`Engine::set_signal_grants`), and holds it
-    /// (`hold`): each enters `t` by its signal's stub and its strong, at its next sync.
+    /// `admin`, an admin of it, and holds it (`hold`): each enters `t` by its strong, at its next
+    /// sync.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a grant that fails fails the test (and a peer index past the net)
     pub fn share(&mut self, admin: usize, t: Tid) {
         for j in (0..self.peers.len()).filter(|j| *j != admin) {
@@ -965,10 +951,9 @@ impl LocalPeer {
 
     /// A fresh node with an account of its own (`Peer::new` at peer `admin`'s time, seeded
     /// `seed`, `make_account`) whose account holds `t` and is granted read on it by peer
-    /// `admin` through the flow, given the grant's signal alone (a fire on the account's inbox):
-    /// it keeps what it is then given of `t` in any order, as content waits until `t` enters its
-    /// node closure (spec/commits.md §4 Outside the node closure). Peer `admin` has imported the
-    /// account's contact card (`Peer::import_contact`): it holds the account's card.
+    /// `admin` through the flow, given the grant's commits alone: it keeps what it is then given
+    /// of `t` in any order, as content waits until `t` enters its node closure (spec/commits.md §4
+    /// Outside the node closure). Peer `admin` holds the account's keys, given its commits.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test (and a peer index past the net)
     pub fn fresh_reader(&mut self, admin: usize, t: Tid, seed: u64) -> Peer {
         let mut p = Peer::new(seed, self.peers[admin].engine.now()).unwrap_or_else(|e| panic!("fresh node: {e}"));
@@ -978,15 +963,12 @@ impl LocalPeer {
                 self.deliver(admin, &pk).unwrap_or_else(|e| panic!("deliver: {e}"));
             }
         }
-        let link = p.engine.locator(&acc.profile, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("the profile is not public"));
-        self.peers[admin].import_contact(&link).unwrap_or_else(|e| panic!("the account's contact card: {e}"));
         let mut m = Mutation::new();
         m.op(acc.thing, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap_or_else(|e| panic!("hold {t:?}: {e}"));
         p.commit(m).unwrap_or_else(|e| panic!("hold {t:?}: {e}"));
         let who = acc.thing;
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
         let done = self.peers[admin].engine.grant(&t, &who, &grant).unwrap_or_else(|e| panic!("grant {t:?}: {e}"));
-        self.pass_fires_to(admin, &mut p).unwrap_or_else(|e| panic!("grant fire to the reader: {e}"));
         for c in &done.commits {
             if let Some(pk) = self.peers[admin].engine.package(c).unwrap_or_else(|e| panic!("package: {e}")) {
                 p.receive(&pk.bytes, pk.blobs.clone()).unwrap_or_else(|e| panic!("grant to the reader: {e}"));
@@ -995,8 +977,7 @@ impl LocalPeer {
         p
     }
 
-    /// Peer `i` keeps node `f` (`Peer::know`), given `f`'s commits: its node thing, then the inbox
-    /// its `keys.0` names, so `i` can seal a grant's signal to it.
+    /// Peer `i` keeps node `f` (`Peer::know`), given `f`'s commits.
     pub fn meet(&mut self, i: usize, f: &mut Peer) -> Result<()> {
         let pks: Vec<Package> = f.engine.commit_ids().iter().filter_map(|id| f.engine.package(id).transpose()).collect::<Result<_>>()?;
         for _ in 0..2 {
@@ -1124,7 +1105,7 @@ impl LocalPeer {
     /// parts (`Engine::certificate_parts`); a commit with neither is not sent. So a node is never
     /// given content of a thing no sync ID it syncs carries, which would wait there
     /// (spec/commits.md §4 Outside the node closure). Certificates go to every node: they stand
-    /// for the routes the harness does not play (contact cards, links, pairing), and a node keeps of them only what it needs
+    /// for the routes the harness does not play (links, pairing), and a node keeps of them only what it needs
     /// (spec/commits.md §5 What a held thing needs).
     pub fn packages_under(&mut self, from: usize, synced: &BTreeSet<osis_base::SyncId>) -> Result<Vec<Package>> {
         Ok(self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect())
@@ -1166,14 +1147,18 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Offers peer `to` each sealed fire another peer owes (spec/sync-inbox.md §3 Sending) on a
-    /// thing `to` holds a read secret of, until `to` takes it. A fire `to` refuses fails the test unless the thing's setting, as `to` holds it,
+    /// Tells peer `to` of its grants (`tell_peer`), then offers it each sealed fire another peer
+    /// owes (spec/sync-deposits.md §2 Sending) on a thing `to` holds a read secret of, until `to`
+    /// takes it. A fire `to` refuses fails the test unless the thing's setting, as `to` holds it,
     /// does not enable the signal (the one refusal the rules give); it is
     /// offered again once that setting enables it.
     #[allow(clippy::indexing_slicing, clippy::panic)] // test harness: indexes below the peer count; a refused fire fails the test
     pub fn pass_fires(&mut self, to: usize) -> Result<()> {
         if self.memo.fires_held {
             return Ok(());
+        }
+        if to < self.peers.len() {
+            self.tell_peer(to)?;
         }
         let n = self.peers.len();
         for p in &mut self.peers {
@@ -1236,8 +1221,7 @@ impl LocalPeer {
     }
 
     /// Peer `i`, an admin of thing `t`, writes `t`'s setting enabling stranded notices (its
-    /// non-writers' reach its writers) and `t`'s card on `t` itself (spec/sync-inbox.md §1), its
-    /// keysets carrying KEM keys. `t` names no inbox, so takes no grant signal.
+    /// non-writers' calls reach its writers), its keysets carrying KEM keys.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn takes_signals(&mut self, i: usize, t: Tid) {
         let mut setting = osis_schema::core_types::RetentionSetting::default();
@@ -1245,22 +1229,29 @@ impl LocalPeer {
         let mut m = Mutation::new();
         m.set(t, &osis_schema::core_types::RETENTION, &setting).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
         self.peers[i].commit(m).unwrap_or_else(|e| panic!("setting of {t:?}: {e}"));
-        // its card (`t` made independent first where dependent)
-        if !self.peers[i].engine.write_card(t, t).unwrap_or_else(|e| panic!("card of {t:?}: {e}")) {
-            panic!("card of {t:?}: no keys of it");
-        }
-        // keysets written before the card carry no KEM key it gives (spec/crypto.md §3): KEM key
-        // due rotates them, here at once rather than at a pass's end
+        // keysets written before the setting carry no KEM key it gives (spec/crypto.md §3): KEM
+        // key due rotates them, here at once rather than at a pass's end
         if self.peers[i].engine.core.is_independent(&t) {
             self.peers[i].engine.kem_key_due(&t).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
         }
     }
 
-    /// `pass_fires` from peer `from` to `p`, a peer outside the net, every fire each call on a
-    /// thing `p` holds a read secret of. A fire `p` refuses
+    /// `pass_fires` from peer `from` to `p`, a peer outside the net: `p` told of what `from`
+    /// granted it (following `from`'s locators), then every fire each call on a thing `p` holds a
+    /// read secret of. A fire `p` refuses
     /// though the thing's setting, as `p` holds it, enables its signal fails the test.
     #[allow(clippy::indexing_slicing, clippy::panic)] // test harness: an index below the peer count; a refused fire fails the test
     pub fn pass_fires_to(&mut self, from: usize, p: &mut Peer) -> Result<()> {
+        // told of what `from` granted it: `from`'s locators, followed
+        let holders: Vec<Tid> = std::iter::once(p.engine.tid()).chain(p.engine.settings_thing()?).collect();
+        let due: BTreeSet<Tid> = holders.iter().flat_map(|h| self.peers[from].engine.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public()).collect();
+        for t in due {
+            if let Some(link) = self.peers[from].engine.locator(&t, Vec::new())?
+                && p.engine.core.followed_links.get(&link.followed()).is_none()
+            {
+                p.engine.follow_locator(&link);
+            }
+        }
         for id in self.peers[from].engine.fires_owed() {
             let Some(o) = self.peers[from].engine.core.ix.fires.get(&id).cloned() else { continue };
             if !p.engine.epochs(&o.thing).is_some_and(|e| e.read.holds_any()) {
@@ -1418,7 +1409,7 @@ impl LocalPeer {
             let reading = q.engine.read_things_of(s)?;
             for (k, (t, cut)) in carried.iter() {
                 let b = osis_base::BlobId(*k);
-                if !reading.contains(t) || q.engine.core.ix.sync_cuts.contains_key(&crate::sync_ids::unread::CutFrom::Blob(b)) {
+                if !reading.contains(t) || q.engine.core.ix.sync_cuts.contains_key(&b) {
                     continue;
                 }
                 changed |= q.engine.take_sync_cut(t, &b, &cut.encode())?;
@@ -1504,7 +1495,6 @@ impl LocalPeer {
     /// the next would deliver the same packages to the same states.
     pub fn sync_all(&mut self) -> Result<()> {
         let n = self.peers.len();
-        // known each round: a node thing's inbox is known once its `keys.0` arrived
         for _ in 0..n.max(1) + 1 {
             let mut changed = self.know_all()?;
             for a in 0..n {

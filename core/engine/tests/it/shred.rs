@@ -33,7 +33,6 @@ fn peer_bare(seed: u64) -> Peer {
     let blob_disk = (MemoryBackend::new(), MemoryRoot::new());
     blob_disk.0.record_history();
     let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), osis_engine::local_peer::blob_area(&blob_disk, seed).unwrap(), cfg, c, Box::new(SeededRng::from_u64(seed))).unwrap();
-    osis_engine::local_peer::harness_node(&mut engine).unwrap();
     engine.take_wakes();
     let events = engine.subscribe();
     Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: Default::default(), given: Default::default(), offers: Default::default(), entries: Default::default() }
@@ -45,7 +44,6 @@ fn reopened(p: Peer, seed: u64) -> Peer {
     let cfg = Config { store: StoreConfig { arity: 4, page_max: 512, ..StoreConfig::default() } };
     let c: Arc<dyn Clock> = clock.clone();
     let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), osis_engine::local_peer::blob_area(&blob_disk, seed).unwrap(), cfg, c, Box::new(SeededRng::from_u64(seed))).unwrap();
-    engine.set_signal_grants(true);
     let events = engine.subscribe();
     let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded, discards: 0, redelivered: 0, pulled_anew: Default::default(), given: Default::default(), offers: Default::default(), entries: Default::default() };
     p.fetch_discarded().unwrap();
@@ -56,7 +54,7 @@ fn reopened(p: Peer, seed: u64) -> Peer {
 const FRESH: u64 = 2;
 
 /// A `FRESH` node of peer `by`'s account: brought back by pairing
-/// (notes/accounts-switch-brief.md).
+/// (notes/accounts.md).
 fn node_of(lp: &mut LocalPeer, by: usize) -> Peer {
     let mut p = peer_bare(FRESH);
     lp.pair_into(by, &mut p).unwrap();
@@ -72,7 +70,7 @@ fn holding(mut p: Peer, setup: &[osis_engine::local_peer::Package]) -> Peer {
 }
 
 /// `net2` with peer 1 a node of 0's account, so it holds what it is given of 0's things: brought
-/// back by pairing (notes/accounts-switch-brief.md).
+/// back by pairing (notes/accounts.md).
 fn net2_one() -> LocalPeer {
     LocalPeer::cached("shred::net2_one", || {
         let mut lp = LocalPeer::apart(vec![peer(0)], 0);

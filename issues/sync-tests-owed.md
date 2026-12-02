@@ -6,9 +6,9 @@
 Test conventions: notes/sync-test-harness.md (one harness, one fast test per spec rule cited per tools/spec_map.py, the differential, simulations, scale by counting work at n and 10n; long runs are release checks).
 
 ## Reference graph properties with no sync world test
-Each needs a sync world (three nodes, contacts or siblings, inbox delivery) unless it says otherwise.
+Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.
 - Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one sync ID or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
-- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit to the inbox is refused (the deposit seed is fresh: engine `flows::removal_refreshes_deposit_seed_*`).
+- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's sync ID is refused (the deposit seed is fresh: engine `flows::removal_refreshes_deposit_seed_*`).
 
 ## Scenarios from the old sync's issues
 Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by sync ID).
@@ -49,7 +49,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 ## API behaviours the rebuild's deletion left untested
 Names from `git show 28641727e`; each goes through the facade.
 - libs/chat across synced nodes (libs/chat/tests/it has create, edits, purge sets, cursors on hand-carried commits, a chat minted, joined by link and relayed over sync): deletes and tombstones reaching a new node; a participant kicked while offline: its late post rejected and told, then revived by its re-adding (design E, notes/chat.md Left out).
-- Redeem grants (spec/permissions.md §7, spec/sync-inbox.md §6): after a joiner left, a node removal, an expired delivery, a mismatched target, a stalled pull, one refusing peer (old sharing.rs `redeem_*`).
+- Redeem grants (spec/permissions.md §7): after a joiner left, a node removal, an expired delivery, a mismatched target, a stalled pull, one refusing peer (old sharing.rs `redeem_*`).
 - Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention-dating.md), destruction (notes/expiry-creation-design.md), paged scale checks (notes/engine-paged.md).
 
 ## Simulations still missing

@@ -1240,9 +1240,6 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 /// (`replace::settle_none`).
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
     let node = tx.core.tid();
-    if snapshot_actor(tx, tid, ak)?.is_none() && !tx.core.skip_writer_rules {
-        return Ok(MayWrite::No);
-    }
     if is_content(ak.as_str()) && !carried_passes_on(tx, tid, ak)? {
         return Ok(MayWrite::Later);
     }
@@ -1253,18 +1250,6 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
         (false, _) => Some(crate::engine::write::snapshot_role(ak.as_str())),
     };
     crate::engine::write::may_write(tx, node, tid, ak.as_str(), need, ts)
-}
-
-/// The thing a snapshot of `(tid, ak)` by this node acts as (spec/permissions.md §5.2): this node,
-/// but on A's card aspect (`card_of`) A where this node may write `tid` along a path through A.
-/// `None`: this node may write no snapshot of it (A's card aspect, off a path through A).
-pub(crate) fn snapshot_actor(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Tid>> {
-    let node = tx.core.tid();
-    let Some(a) = osis_schema::core_types::card_of(ak.as_str()) else { return Ok(Some(node)) };
-    if a == *tid || crate::flows::cards::may_write_through(tx.core, node, &a, tid) {
-        return Ok(Some(if a == *tid { node } else { a }));
-    }
-    Ok(None)
 }
 
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this
@@ -1411,8 +1396,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let actor = snapshot_actor(tx, &tid, &ak)?.unwrap_or(node);
-    let plan = CommitPlan { kind, ts, actor, form: Form::Commit, creates: Default::default(), minted: Default::default(), purge: Vec::new(), undoes: None, frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false };
+    let plan = CommitPlan { kind, ts, actor: node, form: Form::Commit, creates: Default::default(), minted: Default::default(), purge: Vec::new(), undoes: None, frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

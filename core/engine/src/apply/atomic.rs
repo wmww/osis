@@ -591,7 +591,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     }
     index_commit(tx.core, &id, &view);
     validity::note_addenda(tx.core, &h, &id, &parts.whole);
-    validity::note_cards(tx.core, &h, &view, &id, &parts.whole);
     // an explicit lowering: this node judges what addenda it owes (`flows::addenda`)
     if h.kind.is_role() && view.frontier.is_some() {
         crate::flows::addenda::note_due(tx.core, &id);
@@ -807,16 +806,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     // role another part needs (`validity::add_role_commit`)
     let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);
-    // a card part is judged by its body and its stated path: a late body, or every held one where
-    // a path was learned (`validity::note_cards`)
-    validity::note_cards(tx.core, &h, &meta.view, id, &parts.whole);
-    if learned {
-        let cards: Vec<usize> = h.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::card_of(a.ak.as_str()).is_some() && !late.contains(ai)).map(|(ai, _)| ai).collect();
-        for ai in cards {
-            let held: Vec<(usize, osis_commit::Decoded)> = super::held_part(tx, id, ai)?.into_iter().map(|d| (ai, d)).collect();
-            validity::note_cards(tx.core, &h, &meta.view, id, &held);
-        }
-    }
     if grants && meta.view.frontier.is_some() {
         crate::flows::addenda::note_due(tx.core, id);
     }
@@ -1021,17 +1010,9 @@ fn observe_secrets_keys(tx: &mut Tx<'_>, actor: &Tid, boxes: &[Value], history: 
     Ok(())
 }
 
-/// Keeps the indexes derived from states current: secrets opened from `secrets.0`; the cards
-/// due a look (`flows::cards`) as a card aspect's or a `keys.0` state moves.
+/// Keeps the indexes derived from states current: secrets opened from `secrets.0`.
 pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    if let Some(a) = osis_schema::core_types::card_of(ak.as_str()) {
-        return crate::flows::cards::state_moved(tx, tid, &a);
-    }
     match ak.as_str() {
-        "keys.0" => {
-            crate::flows::cards::note_due(tx.core, *tid);
-            Ok(())
-        }
         // no state (every delta stripped) holds no live entry
         "secrets.0" => crate::flows::observe_secrets(tx, tid).map(drop),
         _ => Ok(()),

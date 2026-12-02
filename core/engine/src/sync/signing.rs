@@ -1,4 +1,4 @@
-//! What sync signs entries with and what a step waits on (spec/sync-inbox.md §2-§4,
+//! What sync signs entries with and what a step waits on (spec/sync-deposits.md §1-§4,
 //! spec/sync-ids.md §6 Steps): the role keys of a sync ID's head held here, the sync IDs a
 //! delivery names, and the role commits a step waits on.
 

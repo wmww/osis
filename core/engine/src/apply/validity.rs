@@ -782,50 +782,6 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
     }
 }
 
-/// Notes the card aspect parts among `parts` (each a part index and its delta or snapshot, read
-/// with view `view`) invalid by spec/permissions.md §5.2 (`Indexes::overreach`): any off a path
-/// through A (A neither the thing it is on nor among the members its commit states for it), a
-/// compaction snapshot's whatever it carries (its resets and removals join as any write, so one
-/// reading as no card would take every entry); a delta that is no compaction snapshot writing or
-/// removing anything but its signer's own entry (`own_entry`). A part whose path is not known
-/// here is judged invalid until it is (`Judge::part`), then noted again.
-/// Invariant (security): who writes each input. A card of A counts only written along a path
-/// through A, so only A's writers put A's keys in it (A's inbox is A's `keys.0`, an admin's), and
-/// each entry only by its own node, so no write resets the card or removes another's entry;
-/// judged from the part and its header alone, so every node judges it alike whatever it holds.
-pub(crate) fn note_cards(core: &mut Core, h: &Header, view: &View, id: &CommitId, parts: &[(usize, Decoded)]) {
-    for (ai, d) in parts {
-        let Some((a, of)) = h.aspects.get(*ai).and_then(|a| Some((a, ct::card_of(a.ak.as_str())?))) else { continue };
-        let Some(members) = chain(h, view, &a.tid) else { continue };
-        let f = d.fragment();
-        let off_path = of != a.tid && !members.contains(&of);
-        let off = off_path || !h.kind.is_compaction() && !own_entry(f, &h.signer);
-        let was = core.ix.overreach.contains(&(*id, *ai));
-        if off != was {
-            match off {
-                true => core.ix.overreach.insert((*id, *ai)),
-                false => core.ix.overreach.remove(&(*id, *ai)),
-            };
-            core.stale_commits.insert(*id);
-        }
-    }
-}
-
-/// Whether card delta `f` writes or removes the entry keyed by `signer` alone
-/// (spec/permissions.md §5.2): a map alone (no register or other encoding written over it), no
-/// reset of the value (a replace or removal of the whole card, which would leave only the
-/// entries of its choosing), each keyed record it writes keyed by `signer`, and each removal (a
-/// record with its key erased, spec/crdt.md §5.6) of a record `signer` wrote: its dot one of
-/// `signer`'s sessions.
-fn own_entry(f: &Fragment, signer: &Tid) -> bool {
-    let Some(m) = f.map_alone() else { return false };
-    let own = |d: &osis_crdt::Dot| d.src.author().as_session().is_some_and(|s| s.node == *signer);
-    !f.has_reset() && m.entries().all(|(d, _, k, frag)| match k {
-        Some(k) => *k == Value::Weak(*signer),
-        None => frag.is_none() && own(d),
-    })
-}
-
 /// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `actor`, at
 /// or below each one's role, and history boxes at or below the highest granted role, as puts
 /// only: entries this delta creates (`own` dots), no reset of the value, a field, a map or any
@@ -1145,10 +1101,6 @@ impl<'a> Judge<'a> {
         // signal. Invariant: the setting is admin-only (its own validity reads no fire), and the
         // current one is a function of the held valid settings alone; every move of it re-judges
         // the thing's external fires (`setting_moved`).
-        // a card written off its stated path (`note_cards`)
-        if ct::card_of(ak).is_some() && core.ix.overreach.contains(&(*id, ai)) {
-            return false;
-        }
         if a.ak.external() {
             return self.by_path(h, view, id, ai, a) || self.settings.entry(a.tid).or_insert_with(|| setting_now(core, &a.tid)).as_ref().is_some_and(|s| s.enables(&a.ak));
         }

@@ -39,8 +39,7 @@ fn part(played: &Played, i: usize, t: Option<Tid>) -> Vec<u8> {
 /// the history's base, the others by their keys and its own grant, `Played::access`) and takes no
 /// grant to another peer outside the history: a role commit the history holds back is away.
 fn deliver(played: &Played, order: &[Tok]) -> Peer {
-    // the account the history's peers know (made before the history: the fires it is offered
-    // list its inbox's step keys, recorded before them, spec/crypto.md §7)
+    // the account the history's peers know (made before the history), told of what it is granted
     let mut p = crate::order::judge_at(played.now);
     for t in &played.things {
         p.engine.hold(osis_base::Strong(*t)).unwrap();
@@ -50,6 +49,9 @@ fn deliver(played: &Played, order: &[Tok]) -> Peer {
     let mine: Vec<_> = played.access.iter().filter(|(h, pk)| *h == me || !grants(pk)).collect();
     assert_eq!(mine.iter().filter(|(_, pk)| grants(pk)).count(), played.things.len() - 1, "a grant to the node under test per thing outside G");
     crate::order::take_fires(&mut p, &played.fires);
+    for l in &played.told {
+        p.engine.follow_locator(l);
+    }
     for (_, pk) in mine {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
@@ -354,13 +356,13 @@ fn bad_part_beside_good_ones_holds_nothing_back_spec_commits_4() {
     };
     let (p_one, p_two, p_bad) = (on("t:one.0"), on("t:two.0"), on("t:bad.0"));
     // peer 1 holds g: content of a thing outside its node closure waits (spec/commits.md §4)
+    // told of its grant on g (peer 0's locator), it enters g as the grant arrives
     let mut receiver = net(2, 0);
+    lp.pass_fires_to(0, &mut receiver.peers[1]).unwrap();
     receiver.hold_at(1, g);
     for pk in &setup {
         receiver.deliver(1, pk).unwrap();
     }
-    // it takes its grant on g by the fire peer 0 owes it
-    lp.pass_fires_to(0, &mut receiver.peers[1]).unwrap();
     let mut read = |deliveries: &[&[u8]]| {
         let mut lp2 = receiver.copy().unwrap();
         let e = &mut lp2.peers[1].engine;
@@ -386,7 +388,8 @@ fn bad_part_beside_good_ones_holds_nothing_back_spec_commits_4() {
     // the bad part alone, and a junk copy of its slot: refused, nothing kept
     let mut lp2 = receiver.copy().unwrap();
     let e = &mut lp2.peers[1].engine;
-    assert!(e.ingest(&p_bad, Vec::new()).is_err());
+    let r = e.ingest(&p_bad, Vec::new());
+    assert!(r.is_err(), "{r:?}");
     let mut junk = CommitBlob::decode(&p_bad).unwrap();
     junk.parts[0].delta = osis_base::encode(&Value::List(vec![Value::Int(2)]));
     assert!(e.ingest(&junk.encode(), Vec::new()).is_err());
