@@ -103,7 +103,7 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
 - **Signatures [M]**: a small commit is 2 signs (commit at the minting node, its stamp), 1 commit verify at the second node and 1 stamp verification (the second node's of the minting node's entry); no KEM. A new dependent thing adds none: its unit is not pulled anew.
 - **Rows read** (pre-rewrite build, to count again): engine 12 at the minting node and 7 at the second node for a 1-byte change, 31 and 32 for a minting; the sync side read some 40 times what the engine does per small commit.
 - **Decodes**: each part decoded once per node in the engine (`part decode` equals the parts).
-- **Hashes [C]** (not counted by `costs`): at the minting node, a delta hash per part, the commit ID, the blob ID, the stamp's entry digest; at a receiver, the blob ID, the entry digest and the verdict hash per stamp check, the commit ID, a delta hash per part.
+- **Hashes [C]** (not counted by `costs`): at the minting node, a delta hash per part, the commit ID, the blob ID, the stamp's entry digest; at a receiver, the blob ID, the entry digest per stamp check, the commit ID, a delta hash per part.
 - **Memory [M]** (`tools/memprof`, sync `memory::memory_per_commit_probe`): live heap grows 60.2 KB per small commit over both nodes, 20 times their disks; about 19.3 KB of it the followers of every held commit for its life, 18.5 KB caches bounded at 16 MB each, 12 KB engine per-commit structures (perm's delta facts in memory 4.1 KB, evidence, the `Meta`'s header; its `View` 200 B). By owner and the changes: notes/slim-design.md H.
 
 ### What each cost is

@@ -312,20 +312,28 @@ pub(crate) struct EntryRow {
 }
 
 /// A stamp verdict kept with its entry (notes/engine.md, Signature verdicts): the entry's stamp,
-/// over its wrap, verified under the write key of step `.0` of S's served path. A check is a
-/// function of those bytes and that key alone, so it runs once where the entry enters and its
-/// verdict answers every later check under that key (`answers`); another key is checked anew. It
-/// is kept only with the wrap and stamp it was made on, and leaves every entry of S when its
-/// step leaves S's path (`path::serve`). Made only by a check, read back only from this node's
-/// rows.
+/// over its wrap, verified under the write key of step `.0` of S's served path, the earliest step
+/// bearing that key (`vouch_of`). A check is a function of those bytes and that key alone, so it
+/// runs once where the entry enters and its verdict answers every later check under that key
+/// (`answers`); another key is checked anew. It is kept only with the wrap and stamp it was made
+/// on, and leaves every entry of S when its step leaves S's path (`path::serve`): as no earlier
+/// step bears the key, it is kept exactly while a step of the path bears it. Made only by a
+/// check, read back only from this node's rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Vouch(pub u32);
 
-/// The verdict that a stamp verifying under `key` keeps: the latest step of `path` with that
+/// The verdict that a stamp verifying under `key` keeps: the earliest step of `path` with that
 /// write key, none where no step has it (`key` not on the served path yet).
 pub(crate) fn vouch_of(path: Option<&osis_engine::sync::Path>, key: &osis_crypto::VerifyingKey) -> Option<Vouch> {
-    let i = path?.steps.iter().rposition(|st| st.keys.write == *key)?;
+    let i = path?.steps.iter().position(|st| st.keys.write == *key)?;
     Some(Vouch(u32::try_from(i).ok()?))
+}
+
+/// Checks `stamp` on entry `b` of S under `wrap` against `key`, in either domain: the store's one
+/// stamp check, counted (`store: stamps verified`).
+pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
+    osis_base::costs::count("store: stamps verified", 1);
+    osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()
 }
 
 /// Whether `kept` says a stamp verifies under `key`: its step of `path` has that write key.

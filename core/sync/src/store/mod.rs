@@ -694,7 +694,7 @@ impl Store {
                 return Ok(true);
             }
         }
-        Ok(keys.iter().any(|k| osis_blob::verify_stamp(k, s, b, &row.wrap, &stamp).is_ok()))
+        Ok(keys.iter().any(|k| rows::verify_stamp(k, s, b, &row.wrap, &stamp).is_some()))
     }
 
     /// Every entry of S, durable then ephemeral (stamped reads: memo-safe). O(entries of S).
@@ -737,13 +737,13 @@ impl Store {
     }
 
     /// The length of blob `b` where it is held here, its bytes kept or made by the engine on
-    /// demand (`rows::MADE`), if it is.
+    /// demand (`rows::BlobRow`), if it is.
     pub fn blob_len(&self, b: &BlobId) -> Result<Option<u64>> {
         let [d, m] = self.lock().each(|t, _| entries::stored_len(t, b))?;
         Ok(d.or(m))
     }
 
-    /// Whether the engine makes blob `b` on demand here (`rows::MADE`): no bytes of it are kept.
+    /// Whether the engine makes blob `b` on demand here (`rows::BlobRow`): no bytes of it are kept.
     pub fn made(&self, b: &BlobId) -> Result<bool> {
         let [d, m] = self.lock().each(|t, _| entries::made_len(t, b))?;
         Ok(d.or(m).is_some())
@@ -829,7 +829,7 @@ impl Store {
     }
 
     /// Blob `b`'s bytes kept here, whoever holds them: never one the engine makes on demand
-    /// (`rows::MADE`), so read through `blob_bytes`.
+    /// (`rows::BlobRow`), so read through `blob_bytes`.
     pub fn kept_bytes(&self, b: &BlobId) -> Result<Option<Vec<u8>>> {
         let [d, m] = self.lock().each(|t, _| Ok(t.get_blob(b)?))?;
         Ok(d.or(m))
@@ -984,7 +984,7 @@ impl Store {
         let at_head = match head {
             Some(k) if e.stamp.is_some() && self.stamp_under(s, b, &[k])? => return Ok(()),
             // its verdict where `head` is on the served path already
-            Some(k) if osis_blob::verify_stamp(&k, s, b, wrap, stamp).is_ok() => Some(self.lock().read(|t, env| Ok(rows::vouch_of(path::read(t, env, s)?.as_deref(), &k)))?),
+            Some(k) if rows::verify_stamp(&k, s, b, wrap, stamp).is_some() => Some(self.lock().read(|t, env| Ok(rows::vouch_of(path::read(t, env, s)?.as_deref(), &k)))?),
             _ => None,
         };
         let e = Entry { stamp: Some(*stamp), deposited: false, ..e };
@@ -1198,18 +1198,19 @@ impl Store {
                 return Ok(Err(Code::TOMBSTONED));
             }
             let Some(stamp) = e.stamp else { return Ok(Err(Code::REFUSED)) };
-            let Some((i, head)) = path::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
-            match osis_blob::verify_stamp(&head.keys.write, s, &b, &e.wrap, &stamp) {
-                Ok(signed) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Vouch(i)))),
-                Err(_) if path::earlier(t, env, s, |st| osis_blob::verify_stamp(&st.keys.write, s, &b, &e.wrap, &stamp).is_ok())? => Ok(Err(Code::NOT_HEAD_KEY)),
-                Err(_) => Ok(Err(Code::REFUSED)),
+            let Some(k) = path::kept(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
+            let Some((_, head)) = k.head() else { return Ok(Err(Code::REFUSED)) };
+            match rows::verify_stamp(&head.keys.write, s, &b, &e.wrap, &stamp) {
+                Some(signed) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, rows::vouch_of(Some(&k.path), &head.keys.write)))),
+                None if path::earlier(t, env, s, |st| rows::verify_stamp(&st.keys.write, s, &b, &e.wrap, &stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
+                None => Ok(Err(Code::REFUSED)),
             }
         })?;
         let (role, vouch) = match verdict {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, elsewhere: false, class, expires, size: 0, charged: None, brought: None, vouch: Some(vouch) };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, elsewhere: false, class, expires, size: 0, charged: None, brought: None, vouch };
         let short = g.write_in(class == Class::Ephemeral, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
                 return Ok(Ok(Code::TOMBSTONED));
@@ -1338,7 +1339,7 @@ impl Store {
     /// the prefix is gone), so no peer adds a row for a blob this node does not hold. One
     /// verifying under an earlier step's keys only is 9, any other 1. 13: S not held; 14: S read.
     /// One transaction for the durable items; each reads only its blob's prefix: a blob the
-    /// engine makes on demand (`rows::MADE`) has its prefix in `made` (`take_delete_made`).
+    /// engine makes on demand (`rows::BlobRow`) has its prefix in `made` (`take_delete_made`).
     pub fn take_delete(&mut self, s: &SyncId, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
         self.take_delete_made(s, items, by, &BTreeMap::new())
     }
@@ -1935,11 +1936,11 @@ fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> 
 /// when it does not verify.
 fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &osis_crypto::Signature, kept: Option<Vouch>) -> Result<Option<Vouch>> {
     let Some(k) = path::kept(t, env, s)? else { return Ok(None) };
-    let Some((i, head)) = k.head() else { return Ok(None) };
+    let Some((_, head)) = k.head() else { return Ok(None) };
     if rows::answers(Some(&k.path), kept, &head.keys.write) {
         return Ok(kept);
     }
-    Ok(osis_blob::verify_stamp(&head.keys.write, s, b, wrap, stamp).is_ok().then_some(Vouch(i)))
+    Ok(rows::verify_stamp(&head.keys.write, s, b, wrap, stamp).and_then(|_| rows::vouch_of(Some(&k.path), &head.keys.write)))
 }
 
 /// Removes every entry of S in `t`'s part, as expired (no event). O(S's entries).

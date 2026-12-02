@@ -842,6 +842,72 @@ fn a_stamp_verdict_stays_with_its_wrap() {
     assert!(!st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap(), "its verdict over the old wrap answers for the new one");
 }
 
+// notes/sync-store.md (Stamp verdicts): a verdict names the earliest step bearing its key, so a
+// cut that leaves a step bearing that key keeps it: the stamp still counts, unchecked again.
+#[test]
+fn a_stamp_verdict_stays_while_a_step_bears_its_key() {
+    let (_dev, s, mut st) = one_unread();
+    let a = s.child(s.root(), 1, 60);
+    let b2 = s.child(&a, 2, 60);
+    st.serve(&s, &[a.clone(), b2]);
+    let under = Sid { write: Secret32::from_bytes([60; 32]), ..s.clone() };
+    let (b, x) = blob(100, Class::Durable, None, &[]);
+    assert_eq!(st.take_stamped(&s.id, &stamped(&under, b, false), x, &[]).unwrap(), Code::OK);
+    st.serve(&s, std::slice::from_ref(&a));
+    osis_base::costs::take();
+    assert!(st.stamp_under(&s.id, &b, &[a.keys.write]).unwrap());
+    let checked: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store: stamps verified").map(|(.., n)| n).sum();
+    assert_eq!(checked, 0, "the verdict answers under the step left bearing its key");
+}
+
+// notes/sync-store.md (Stamp verdicts): whatever the served path does (cut back, forward, onto
+// siblings, write keys repeating), a kept verdict answers as a fresh check would, durable and in
+// memory. Write key seeds: 10 (the root's), 60, 61.
+#[test]
+fn a_stamp_verdict_answers_as_a_check_across_path_moves() {
+    let (_dev, s, mut st) = one_unread();
+    let seeds = [10u8, 60, 61];
+    let key = |w: u8| Sid { write: Secret32::from_bytes([w; 32]), ..s.clone() };
+    let pub_key = |w: u8| s.child(s.root(), 0, w).keys.write;
+    let mut path = vec![(s.root().clone(), 10u8)];
+    let mut held: Vec<(BlobId, u8)> = Vec::new();
+    let (mut r, mut n) = (0x9e37_79b9_7f4a_7c15u64, 1u64);
+    let mut next = |m: u64| {
+        r ^= r << 13;
+        r ^= r >> 7;
+        r ^= r << 17;
+        r % m
+    };
+    for round in 0..40 {
+        if next(2) == 0 {
+            // cut to a random length (at least the root), then 0 to 2 steps on
+            path.truncate(1 + next(path.len() as u64) as usize);
+            for _ in 0..next(3) {
+                let w = seeds[next(3) as usize];
+                n += 1;
+                let st_ = s.child(&path.last().unwrap().0, n, w);
+                path.push((st_, w));
+            }
+            let steps: Vec<Step> = path.iter().map(|(x, _)| x.clone()).collect();
+            st.serve_path(&s.id, &osis_engine::sync::Path { steps }).unwrap();
+        } else {
+            let w = path.last().unwrap().1;
+            let id = 200 + round;
+            let class = if next(2) == 0 { Class::Durable } else { Class::Ephemeral };
+            let expiry = (class == Class::Ephemeral).then_some(10 * MAX_DRIFT_MS);
+            let (b, x) = blob(id, class, expiry, &[]);
+            let e = Entry { class, expires: expiry.map(Time), ..stamped(&key(w), b, false) };
+            assert_eq!(st.take_stamped(&s.id, &e, x, &[]).unwrap(), Code::OK);
+            held.push((b, w));
+        }
+        for (b, w) in &held {
+            for k in seeds {
+                assert_eq!(st.stamp_under(&s.id, b, &[pub_key(k)]).unwrap(), k == *w, "round {round}: entry stamped by {w}, asked under {k}");
+            }
+        }
+    }
+}
+
 // spec/sync-ids.md §5 (Across sync IDs): ephemeral entries and their tombstones are held in memory
 // only and lost at a restart; relay-only blobs are never held. Ephemeral tombstones last
 // `MAX_DRIFT`.

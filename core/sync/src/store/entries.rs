@@ -317,7 +317,8 @@ fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &SyncId, 
 }
 
 /// Drops the stamp verdicts of S's entries in `t`'s part naming step `from` or later
-/// (`rows::Vouch`): those steps left S's path. O(S's entries); paths diverge rarely.
+/// (`rows::Vouch`): those steps left S's path. O(S's entries), once per cut: a step's recording
+/// write losing validity, or a sibling step winning the head.
 pub(crate) fn unvouch_from(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, from: u32) -> Result<()> {
     for (k, _) in t.scan_local(&[rows::ENTRY, &s.0].concat(), b"", usize::MAX)? {
         let (_, b) = rows::tail_ids(&k)?;
