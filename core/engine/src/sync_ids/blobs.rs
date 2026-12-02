@@ -799,8 +799,10 @@ impl Engine {
     /// Per certificate of `g`'s sync IDs that the evidence of a held commit giving sync epochs of
     /// `g`'s secret actor holds (spec/permissions.md §4 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its rank
     /// (spec/crypto.md §5 Who wraps under what). Kept while nothing it read moved (`memo`): each
-    /// such commit's evidence is walked once per change, never per blob sealed.
+    /// such commit's evidence is walked once per change, never per blob sealed. The kept evidence
+    /// is followed first: the memo's reads are its rows, which move only as it follows.
     pub(crate) fn cert_ranks(&mut self, g: &Tid) -> Result<Arc<CertRanks>> {
+        self.kept_evidence()?;
         Memo::get_in(self, |e| &e.core.cert_ranks, g, |e| e.cert_ranks_read(g).map(Arc::new))
     }
 

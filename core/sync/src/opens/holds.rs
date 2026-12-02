@@ -223,7 +223,8 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &SyncId) -> Option<Arc<Creds>> {
 
 /// An ended member's `until` (spec/sync-opens.md §6): kept unread, the position of S's head
 /// event; read and opened by an older step's sync proof, the highest position at which an entry
-/// in S of a rotation superseding that step's sync epoch, or of a role commit the recorded step
+/// in S of a rotation superseding that step's sync epoch, of a certificate ranked at that epoch or
+/// one it supersedes (`Engine::certificate_blobs_ranked`), or of a role commit the recorded step
 /// past that sync key waits on, was first logged (a store takes that step only holding those);
 /// else (or none such) the log's end.
 pub(crate) fn member_until(cx: &mut Cx, s: &SyncId, by: &Credential) -> crate::types::Result<Position> {
@@ -233,16 +234,18 @@ pub(crate) fn member_until(cx: &mut Cx, s: &SyncId, by: &Credential) -> crate::t
         (Some((_, Holding::Read | Holding::Stub)), Credential::SyncProof(k)) => {
             let rc = cx.engine.read_credentials(s)?;
             let e = rc.as_ref().and_then(|rc| rc.keys.values().find(|h| h.sync.as_ref().is_some_and(|x| x.verifying_key().to_bytes() == *k)).and_then(|h| h.epochs[0]));
-            let mut commits = match e {
-                Some(e) => cx.engine.rotations_superseding(s, &e)?,
-                None => Vec::new(),
+            let (mut commits, certs) = match e {
+                Some(e) => (cx.engine.rotations_superseding(s, &e)?, cx.engine.certificate_blobs_ranked(s, &e)?),
+                None => (Vec::new(), Vec::new()),
             };
             commits.extend(step_past_needs(cx, s, k)?);
-            let mut at = None;
+            let mut blobs = certs;
             for c in commits {
-                for b in cx.engine.commit_blobs(&c)?.iter() {
-                    at = at.max(cx.store.first_logged(s, b)?);
-                }
+                blobs.extend(cx.engine.commit_blobs(&c)?.iter().copied());
+            }
+            let mut at = None;
+            for b in &blobs {
+                at = at.max(cx.store.first_logged(s, b)?);
             }
             Ok(at.unwrap_or(end))
         }

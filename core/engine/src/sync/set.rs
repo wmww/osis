@@ -340,6 +340,35 @@ impl Engine {
         Ok(out)
     }
 
+    /// The blobs of the certificates under read sync ID `s` ranked at sync epoch `e` or one it
+    /// supersedes (spec/crypto.md §5 Who wraps under what; spec/sync-opens.md §6: an ended
+    /// member's `until`): the entries of the evidence that the rotations superseding `e` need, each
+    /// opening under a roles secret a holder of `e` holds. Certificate copies and header-only
+    /// copies by their commit's blobs, record blobs by those noted under `s` at such a rank.
+    pub fn certificate_blobs_ranked(&mut self, s: &SyncId, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+        let mut out = Vec::new();
+        for t in self.opening_things(s)? {
+            let Some(ep) = self.core.epochs(&t) else { continue };
+            // `e` and what it supersedes, transitively
+            let sync = ep.role(Role::Sync);
+            let mut held = BTreeSet::from([*e]);
+            let mut stack = vec![*e];
+            while let Some(x) = stack.pop() {
+                for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
+                    if held.insert(y) {
+                        stack.push(y);
+                    }
+                }
+            }
+            let ranks = self.cert_ranks(&t)?;
+            for (c, _) in ranks.commits.iter().filter(|(_, r)| held.contains(*r)) {
+                out.extend(self.commit_blobs(c)?.iter().copied());
+            }
+            out.extend(self.cert_blobs(s).iter().filter(|(_, b)| b.under.is_some_and(|u| held.contains(&u))).map(|(id, _)| *id));
+        }
+        Ok(out)
+    }
+
     /// The thing whose recorded path `s` is (an entry of its `sync.0`, no hint), read here or by
     /// the read secrets of it still held (`opening_things`: a sync ID sync still syncs after it
     /// left the sync set), with that record. A rule reading S's steps or its actor's keys acts on
