@@ -39,4 +39,4 @@ Related, not a split: Dependent entry brings I's whole unit for one strong, wher
 Not cases (alike for D and D', or fixable locally): a grant on D (promotes it first), a unit kept unread, destroying I or D, an adminless D.
 
 ## What decides
-Case 1. It arises from ordinary writes by non-admins and from releases, no node can see it, and often no one may promote. That rules out (b) as a general answer and leaves (a), (c) at near-zero cost (method unknown), or (d). Cases 2 to 5 follow from whichever is chosen. Root: D has no address of its own (notes/sync-unit-scope.md, One root). A study of giving every thing an address apart from keys: notes/thing-sync-study.md.
+Case 1. It arises from ordinary writes by non-admins and from releases, no node can see it, and often no one may promote. That rules out (b) as a general answer and leaves (a), (c) at near-zero cost (method unknown), or (d). Cases 2 to 5 follow from whichever is chosen. Root: D has no address of its own (notes/sync-unit-scope.md, One root). A study of giving every thing an address apart from keys: notes/thing-addresses.md.

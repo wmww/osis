@@ -25,5 +25,5 @@ D has no address: no unit and no keyset of its own. Whatever must find, carry, s
 - Promotion as an internal event, where nothing a user sees changes with it.
 
 ## What deciding needs
-- Where D's address comes from, within the near-zero cost. notes/thing-sync-study.md studies separating "has an address" from "has secrets of its own" and leaves two questions for Tess: what a node keeping data unread may learn, and sealing to a dependent holder.
+- Where D's address comes from, within the near-zero cost. notes/thing-addresses.md studies separating "has an address" from "has secrets of its own" and leaves two questions for Tess: what a node keeping data unread may learn, and sealing to a dependent holder.
 - Each face rechecked against that choice; the locally fixable ones wait on it only where it changes them.
