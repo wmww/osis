@@ -10,7 +10,7 @@
 - The roster bucket of each boxing commit's claim blocks (padded to a power of two with dummies, spec/sync-ids.md §3) and of a rotation commit, by its padded size; which claim keys open S toward it, and when.
 - Which entries were deposited and when (a grant or a non-writer's write).
 - Header-only lasting blobs: one more small stamped entry with no commitments close to a deletion it already sees (notes/sync-convergence.md).
-- Whether a node keeps S is visible to anyone holding S's public values (its filter goes to every connection, and it answers Head to anyone), and a depositor holding a thing's `keys.0` but not its roster learns whether a node holds the thing's sync ID (spec/sync-hostile.md §2).
+- Whether a node keeps S, its path and its head moves, to a peer proving a role on S's thing, a removed one the node has not heard removed included (Head, HeadMoved; spec/sync-hostile.md §2). A peer knowing only S learns nothing of it (spec/sync-opens.md §4 What a request is answered).
 
 ## Does not learn
 AKs, tids other than the things its dialers proved and the things it keeps unread, thing or aspect counts, authors, role grants, rosters, another account's node identities, retention bounds. What it deleted (a delete, an expiry, a replaced entry) it forgets: its store shreds every removal, so a later compromise of that node, even one that also holds the read secret, recovers no deleted wrap (notes/sync-reasons.md, Nodes; notes/local-store.md).
