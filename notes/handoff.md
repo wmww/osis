@@ -7,7 +7,7 @@
 - **Cleanup**: status notes, process docs, issue triage, studies, decision layering and large-note slimming landed and reviewed. Next: a terms sweep (after the holding review), keys notes, spec slimming after the design lands.
 
 ## Waiting on Tess
-- spec/requirements.md wording for keys through holding and for sync ID = tid (the plans list the lines).
+- spec/requirements.md wording for keys through holding and sync ID = tid: issues/requirements-wording.md.
 - Deleting external signals entirely (she favours it): stranded notices are the last user, and go once removals are shown to carry new keys.
 - Two proposed CLAUDE.md Notes lines: a note states the design and git records who decided it; state, owed and open lists live in issues.
 - Every other question is an issue tagged `tess-call`.
