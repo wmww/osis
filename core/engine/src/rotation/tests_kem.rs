@@ -89,6 +89,25 @@ fn a_granter_that_may_not_rotate_the_holder_leaves_it_out_spec_permissions_2() {
     assert_eq!(boxed_roles(&mut lp, 1, g, h), below, "boxed up to write, left out of admin");
 }
 
+// spec/crypto.md §3 (KEM key due: a first role, any role): a writer of H grants H read on G,
+// rotating H's roles up to write in; H's admin keyset stays bare. Peer 0, H's admin, learns of
+// the grant and runs KEM key due: H's admin keyset comes to carry one too, though H holds only
+// read. Fails with KEM keys only up to the role held.
+#[test]
+fn kem_key_due_gives_a_holder_of_read_an_admin_kem_key_spec_crypto_3() {
+    let mut lp = synced(2);
+    let p1 = lp.peers[1].engine.tid();
+    let h = plain(&mut lp, 0, &[0, 1]);
+    lp.peers[0].engine.grant(&h, &p1, &grant(Role::Write)).unwrap();
+    let g = plain(&mut lp, 1, &[0, 1]);
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+    assert_eq!(kem_roles(&mut lp, 1, h), BTreeSet::from([Role::Sync, Role::Read, Role::Write]));
+    lp.sync_all().unwrap();
+    lp.peers[0].engine.kem_key_due(&h).unwrap();
+    assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
+}
+
 // spec/crypto.md §3 (Published KEM keys: sticky), KemKeys.tla `KK_sticky_untold`: peer 1 grants
 // M read on A, sealing at M's keyset k1 (with KEM keys: M read X). M leaves X, and peer 0, M's
 // admin, rotates M (k2) before the grant reaches it: knowing of no role of M's, it still writes
