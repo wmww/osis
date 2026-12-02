@@ -608,10 +608,6 @@ indexes! {
     pub sync_cuts_under: JSetMap<Tid, BlobId>,
     /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under (`cut_holders`).
     pub sync_cuts_of: JSetMap<Tid, BlobId>,
-    /// Per thing, the sync IDs `sync_cuts` give it: sync IDs it is followed by.
-    pub sync_cut_ids: JSetMap<Tid, SyncId>,
-    /// `sync_cut_ids` the other way: per sync ID, the things cuts give it.
-    pub sync_cut_things: JSetMap<SyncId, Tid>,
     /// The certificate blobs sealed here per sync ID, each with what it carries
     /// (`sync::certblobs`).
     pub cert_blobs: JMap<SyncId, Arc<crate::sync::CertBlobs>>,

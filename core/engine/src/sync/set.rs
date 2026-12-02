@@ -129,10 +129,9 @@ impl Engine {
         }
         // held as a stub by a sync-only cut: the sync ID it names is followed (spec/sync.md §3
         // Kept for T), its holders' claim keys open it (spec/permissions.md §4 Stub)
-        let cut = self.core.cut_sync_ids(t);
-        if !cut.is_empty() && self.core.ix.closure.stub_only(t) {
+        if self.core.cut_taken(t) && self.core.ix.closure.stub_only(t) {
             let owned = self.owned_sync_ids(t)?;
-            let ids: Vec<SyncId> = cut.into_iter().filter(|s| owned.iter().any(|o| o.id == *s)).collect();
+            let ids: Vec<SyncId> = owned.iter().map(|o| o.id).filter(|s| *s == SyncId::from(*t)).collect();
             if !ids.is_empty() {
                 return Ok(ThingSync::Read(ids));
             }
@@ -232,8 +231,9 @@ impl Engine {
                 }
             }
             // a held stub's carrying unit's thing, and the chain holders it names: the thing a
-            // sync-only cut naming `s` came under, and its holders
-            for c in self.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter_map(|b| self.core.ix.sync_cuts.get(b)).filter(|c| c.cut.sync_id == *s) {
+            // sync-only cut of `s`'s thing came under, and its holders
+            let cuts = self.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter(|_| SyncId::from(*t) == *s);
+            for c in cuts.filter_map(|b| self.core.ix.sync_cuts.get(b)) {
                 holders.insert(c.under);
                 holders.extend(c.cut.holders.iter().copied());
             }

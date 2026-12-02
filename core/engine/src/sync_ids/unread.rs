@@ -1,13 +1,11 @@
 //! What a node keeping a thing unread holds of it (spec/sync.md §3 Kept unread, Kept for T): its
-//! sync secrets and the sync ID it keeps for it, and nothing else (no roster, chain, `keys.0` or
-//! commit). The sync ID a stub's sync-only cut gives (spec/wire.md §4 `SyncOnlyCut`,
-//! spec/permissions.md §4 Stub) is one the thing is followed by; a cut is read for that sync ID
-//! alone, nothing of it applies.
+//! sync secrets and whether it follows it, and nothing else (no roster, chain, `keys.0` or
+//! commit). A stub's sync-only cut (spec/wire.md §4 `SyncOnlyCut`, spec/permissions.md §4 Stub)
+//! has its thing followed; a cut is read for that and its holders alone, nothing of it applies.
 //!
 //! Invariant (security; spec/sync.md §3 "only a step on the node's own path bearing the sync key
 //! of a held secret keeps S's entries"): a sync-only cut is anyone's word who may log under a
-//! sync ID (a writer, or a depositor); it names a sync ID to follow and gives no secret, step or
-//! role. A cut naming another sync ID than its thing's tid gives nothing (`actors::followed`).
+//! unit (a writer, or a depositor); it names a thing to follow and gives no secret, step or role.
 
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};
@@ -74,8 +72,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 fn index(tx: &mut Tx<'_>, b: BlobId, c: HeldCut) {
     tx.core.ix.sync_cuts_under.insert(c.under, b);
     tx.core.ix.sync_cuts_of.insert(c.cut.thing, b);
-    tx.core.ix.sync_cut_ids.insert(c.cut.thing, c.cut.sync_id);
-    tx.core.ix.sync_cut_things.insert(c.cut.sync_id, c.cut.thing);
     tx.core.ix.sync_cuts.insert(b, c);
 }
 
@@ -97,12 +93,6 @@ pub(crate) fn drop_cut(tx: &mut Tx<'_>, b: &BlobId) -> Result<()> {
     tx.core.ix.sync_cuts.remove(b);
     tx.core.ix.sync_cuts_under.remove(&c.under, b);
     tx.core.ix.sync_cuts_of.remove(&c.cut.thing, b);
-    // `sync_cut_ids` is per (thing, sync ID): another cut of that sync ID, under any holder, keeps it
-    let left = tx.core.ix.sync_cuts_of.get(&c.cut.thing).into_iter().flatten().any(|x| tx.core.ix.sync_cuts.get(x).is_some_and(|x| x.cut.sync_id == c.cut.sync_id));
-    if !left {
-        tx.core.ix.sync_cut_ids.remove(&c.cut.thing, &c.cut.sync_id);
-        tx.core.ix.sync_cut_things.remove(&c.cut.sync_id, &c.cut.thing);
-    }
     Ok(())
 }
 
@@ -114,11 +104,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
         tx.core.ix.sync_cuts.remove(&b);
         tx.core.ix.sync_cuts_under.remove(&c.under, &b);
         tx.core.ix.sync_cuts_of.remove(t, &b);
-    }
-    let ids: Vec<SyncId> = tx.core.ix.sync_cut_ids.get(t).into_iter().flatten().copied().collect();
-    for s in ids {
-        tx.core.ix.sync_cut_ids.remove(t, &s);
-        tx.core.ix.sync_cut_things.remove(&s, t);
     }
     Ok(())
 }
@@ -182,9 +167,9 @@ impl Core {
         self.ix.sync_cuts_of.get(x).into_iter().flatten().filter_map(|k| self.ix.sync_cuts.get(k))
     }
 
-    /// The sync IDs the sync-only cuts taken here give `t` (`SYNC_CUTS`).
-    pub(crate) fn cut_sync_ids(&self, t: &Tid) -> BTreeSet<SyncId> {
-        self.ix.sync_cut_ids.get(t).into_iter().flatten().copied().collect()
+    /// Whether a sync-only cut of `t` is taken here (`SYNC_CUTS`): `t` is followed by it.
+    pub(crate) fn cut_taken(&self, t: &Tid) -> bool {
+        self.logged_cuts(t).next().is_some()
     }
 }
 
@@ -213,9 +198,9 @@ impl crate::engine::Engine {
     /// The sync-only cuts read sync ID `s` carries (spec/permissions.md §4 Stub, Logging
     /// certificates), by content, each with the thing reading `s` it is under: per stub its
     /// read things' certificates carry as sync-only (`Certs::sync_cuts`), the stub's thing, the
-    /// sync ID this node holds for it and the chain holders those certificates name, and each cut
-    /// taken under one of them whose stub they carry so, of a sync ID they name none for (a cut
-    /// of the same sync ID naming other holders is an older word, dropped).
+    /// chain holders those certificates name, where this node holds a sync ID for it, and each cut
+    /// taken under one of them whose stub they carry so, of a thing they name none for (a cut of
+    /// the same thing naming other holders is an older word, dropped).
     pub fn sync_cuts_carried(&mut self, s: &SyncId) -> Result<Arc<Carried>> {
         self.follow_certificates()?;
         let mut out = BTreeMap::new();
@@ -223,16 +208,16 @@ impl crate::engine::Engine {
             let stubs: Vec<(Tid, BTreeSet<Tid>)> = self.core.certified.sync_cuts.get(&t).into_iter().flat_map(|x| x.iter().map(|(x, hs)| (*x, hs.clone())).collect::<Vec<_>>()).collect();
             let mut named = BTreeSet::new();
             for (x, hs) in &stubs {
-                for o in self.sync_ids(x)?.iter().filter(|o| !o.hint) {
-                    let cut = SyncOnlyCut { thing: *x, sync_id: o.id, holders: hs.iter().copied().collect() };
-                    named.insert((*x, o.id));
+                if self.sync_ids(x)?.iter().any(|o| !o.hint) {
+                    let cut = SyncOnlyCut { thing: *x, holders: hs.iter().copied().collect() };
+                    named.insert(*x);
                     out.insert(content_key(&cut), (t, cut));
                 }
             }
             let blobs: Vec<BlobId> = self.core.ix.sync_cuts_under.get(&t).into_iter().flatten().copied().collect();
             for b in blobs {
                 let Some(c) = self.core.ix.sync_cuts.get(&b).cloned() else { continue };
-                if stubs.iter().any(|(x, _)| *x == c.cut.thing) && !named.contains(&(c.cut.thing, c.cut.sync_id)) {
+                if stubs.iter().any(|(x, _)| *x == c.cut.thing) && !named.contains(&c.cut.thing) {
                     out.entry(content_key(&c.cut)).or_insert((t, c.cut));
                 }
             }
