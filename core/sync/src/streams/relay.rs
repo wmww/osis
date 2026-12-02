@@ -79,7 +79,7 @@ impl Streams {
                 continue;
             }
             let ev = Event::Added { blob_id: b, blob: Some(bytes.clone()), wrap, stamp };
-            ctx.wire.push(c, Msg::Stream(Box::new(Stream { events: vec![(s, ev)], cursor: None, report: false, seq: 0 })));
+            ctx.wire.push(c, Msg::Stream(Box::new(Stream { events: vec![(crate::types::unit_id(&s), ev)], cursor: None, report: false, seq: 0 })));
         }
     }
 }

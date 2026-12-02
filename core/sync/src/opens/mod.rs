@@ -36,10 +36,10 @@ pub use holds::named;
 use osis_store::Named;
 use osis_base::{Mono, Tid};
 use osis_crypto::NodeRng;
-use osis_crypto::kdf::{members_digest, pair_key, resume_tag, resumed_tag};
+use osis_crypto::kdf::{pair_key, resume_tag, resumed_tag, xor_digest};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
 use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_MEMBERS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
-use osis_proto::{Code, Id, Msg, OfferItem, SharedItem};
+use osis_proto::{Code, Id, Level, Msg, OfferItem, SharedItem, UnitItem};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -339,6 +339,26 @@ struct Conn {
     /// Units a filter arrival's new entries name: tested at the next test, whatever their
     /// `changed_at`.
     retest: BTreeSet<Tid>,
+    /// Opens of S made here whose unit the peer has not named yet (`opened`).
+    awaiting: BTreeMap<Tid, Awaiting>,
+    /// Units the peer named, with its class, within an open this side's outstanding Offer may
+    /// still make here.
+    named_early: BTreeMap<Tid, SourceClass>,
+}
+
+/// An open of S made on a connection, its unit not named by the peer yet.
+#[derive(Clone, Debug)]
+struct Awaiting {
+    own: SourceClass,
+    by: Credential,
+    beacon: [u8; 32],
+}
+
+/// The record's Digest (spec/sync-opens.md §3 Agreement) over its opens, and each open's digest
+/// of its shared units: every open is at sync and covers its thing's unit alone.
+fn record_digest<'a>(r: &[u8; 32], opens: impl Iterator<Item = &'a Tid> + Clone) -> ([u8; 32], Vec<(Tid, Level, [u8; 32])>) {
+    let d = xor_digest(r, opens.clone().map(|t| [&t.as_bytes()[..], &[0]].concat()));
+    (d, opens.map(|t| (*t, Level::Sync, xor_digest(r, [crate::types::unit_id(t).0]))).collect())
 }
 
 /// `Conn::tested_ix`: beacon -> S, and per S its beacons.
@@ -1376,6 +1396,8 @@ impl Opens {
             asked_head: BTreeMap::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
+            awaiting: BTreeMap::new(),
+            named_early: BTreeMap::new(),
         };
         if bind.dialer {
             if !c.named.is_empty() {
@@ -1504,9 +1526,9 @@ impl Opens {
         c.test_due = true;
         if digest {
             // spec/sync-opens.md §3 Agreement: Digest first, from the record before anything else.
-            let d = members_digest(&r.r, r.members.keys().map(|s| s.as_bytes()));
+            let (d, opens) = record_digest(&r.r, r.members.keys());
             c.agree = Agree::Sent(d);
-            ctx.wire.push(conn, Msg::Digest { digest: d });
+            ctx.wire.push(conn, Msg::Digest { digest: d, opens });
         } else {
             c.agree = Agree::Done;
             c.peer_digest = true;
@@ -1557,7 +1579,7 @@ impl Opens {
             Msg::Beacons { generation, base, f, lo, hi, gcs, more, .. } => self.beacons(ctx, conn, id, generation, base, f, (lo, hi), &gcs, more),
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Lost { items, .. } => self.lost(ctx, conn, id, items, moved),
-            Msg::Head { unit_tid, after, .. } => self.head_answer(ctx, conn, id, &unit_tid, after.as_ref()),
+            Msg::Head { tid, after, .. } => self.head_answer(ctx, conn, id, &tid, after.as_ref()),
             _ => {}
         }
     }
@@ -1607,7 +1629,7 @@ impl Opens {
                 got.extend(steps);
                 // a full page: asked again from its last step
                 if full && let Some(last) = got.last().map(osis_blob::Step::id) {
-                    let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s, after: Some(last) });
+                    let id = ctx.wire.request(conn, Msg::Head { id: 0, tid: s, after: Some(last) });
                     if let Some(c) = self.conns.get_mut(&conn) {
                         c.reqs.insert(id, Req::Head { s, got });
                     }
@@ -1664,7 +1686,7 @@ impl Opens {
                 continue;
             }
             osis_base::costs::count("opens: HeadMoved sent", 1);
-            ctx.wire.push(conn, Msg::HeadMoved { unit_tid: s });
+            ctx.wire.push(conn, Msg::HeadMoved { tid: s });
         }
     }
 
@@ -1678,7 +1700,7 @@ impl Opens {
         }
         osis_base::costs::count("opens: Head asked", 1);
         c.asked_head.insert(s, at);
-        let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s, after: None });
+        let id = ctx.wire.request(conn, Msg::Head { id: 0, tid: s, after: None });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reqs.insert(id, Req::Head { s, got: Vec::new() });
         }
@@ -1704,9 +1726,11 @@ impl Opens {
 
     fn push(&mut self, ctx: &mut Ctx, conn: ConnId, m: Msg, moved: &mut Vec<Moved>) {
         match m {
-            Msg::Digest { digest } => self.digest(ctx, conn, digest),
-            Msg::Members { unit_tids, more } => self.members_page(ctx, conn, unit_tids, more, moved),
-            Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
+            // the opens' own digests serve finding units, not built (notes/thing-addresses.md, Build plan 4)
+            Msg::Digest { digest, .. } => self.digest(ctx, conn, digest),
+            Msg::Members { opens, more } => self.members_page(ctx, conn, opens.into_iter().map(|(t, _)| t).collect(), more, moved),
+            Msg::Units { tid, units, .. } => self.units(ctx, conn, tid, units, moved),
+            Msg::HeadMoved { tid } => self.head_moved(conn, tid),
             _ => {}
         }
     }
@@ -1745,7 +1769,7 @@ impl Opens {
         }
         let n = chunks.len();
         for (i, page) in chunks.into_iter().enumerate() {
-            ctx.wire.push(conn, Msg::Members { unit_tids: page, more: i + 1 < n });
+            ctx.wire.push(conn, Msg::Members { opens: page.into_iter().map(|t| (t, Level::Sync)).collect(), more: i + 1 < n });
         }
     }
 
@@ -2108,10 +2132,9 @@ impl Opens {
                     continue;
                 }
                 let h = bind.hit(&m, &s, &b);
-                let class = adm.own;
                 items.push(match t {
-                    Tested::ClaimKey { key, .. } => OfferItem::Hit { hit: h, sig: Some(bind.sign(key, &s)), class },
-                    Tested::Proof(..) => OfferItem::Hit { hit: h, sig: None, class },
+                    Tested::ClaimKey { key, .. } => OfferItem::Hit { hit: h, sig: Some(bind.sign(key, &s)), level: Level::Sync },
+                    Tested::Proof(..) => OfferItem::Hit { hit: h, sig: None, level: Level::Sync },
                 });
                 sent.push(Sent::Hit { s, cred: Box::new(t.clone()), beacon: b, own: adm.own });
             }
@@ -2158,7 +2181,6 @@ impl Opens {
         let Some(sent) = c.offer.take() else { return };
         let bind = c.bind;
         let mut accepted = BTreeSet::new();
-        let mut crossed = Vec::new();
         let mut refused = Vec::new();
         for (i, x) in sent.into_iter().enumerate() {
             let a = items.get(i).cloned().unwrap_or(SharedItem::code(Code::DECLINED));
@@ -2180,8 +2202,7 @@ impl Opens {
                 continue;
             }
             accepted.insert(s);
-            if self.member(conn, &s).is_some() {
-                crossed.extend(self.crossed(conn, s, own, a.class));
+            if self.member(conn, &s).is_some() || self.awaits(conn, &s) {
                 continue;
             }
             let Some(adm) = self.admissible(&s) else { continue };
@@ -2193,21 +2214,16 @@ impl Opens {
                 continue;
             }
             let by = cred.credential();
-            if self.served_past(ctx, conn, &s, &adm, &by, Some(a.class)) {
+            if self.served_past(ctx, conn, &s, &adm, &by, None) {
                 continue;
             }
-            if self.open(conn, s, Member { class: a.class, own, by, until: None }, beacon, moved) {
-                self.rejudge(ctx, conn, s, moved);
-            }
+            self.opened(ctx, conn, s, Awaiting { own, by, beacon }, moved);
         }
         // Once all answers are read: Lost each S the peer accepted and this side did not open.
-        let lost: Vec<Tid> = accepted.iter().copied().filter(|s| self.member(conn, s).is_none()).collect();
+        let lost: Vec<Tid> = accepted.iter().copied().filter(|s| self.member(conn, s).is_none() && !self.awaits(conn, s)).collect();
         if !lost.is_empty() {
             let items = lost.iter().map(|s| (*s, self.reported_at(conn, s).map(|(_, c)| c.clone()))).collect();
             self.send_lost(ctx, conn, items);
-        }
-        for s in crossed {
-            self.close_member(ctx, conn, s, Close::Class, moved);
         }
         // a refusal beside a Hit of the same Offer the peer accepted (a holder's two claims, read
         // and sync) says nothing of its head
@@ -2222,12 +2238,60 @@ impl Opens {
         }
     }
 
-    /// S, open on `conn` already by a crossing exchange, when the classes this exchange declared
-    /// (`own`, the peer's `peer`) are not the member's: the peer may have opened S by this one, so
-    /// the two sides disagree on a class, and S closes as for a class move (spec/sync-opens.md §4
-    /// Source). One being ended closes at its `until` as it is.
-    fn crossed(&self, conn: ConnId, s: Tid, own: SourceClass, peer: SourceClass) -> Option<Tid> {
-        self.member(conn, &s).filter(|m| m.until.is_none() && (m.own, m.class) != (own, peer)).map(|_| s)
+    /// Whether S opened on `conn` and its unit awaits the peer's naming it.
+    fn awaits(&self, conn: ConnId, s: &Tid) -> bool {
+        self.conns.get(&conn).is_some_and(|c| c.awaiting.contains_key(s))
+    }
+
+    /// S opened on `conn` (spec/sync-opens.md §5 Opening): this side names S's unit within the
+    /// open with its class (spec/sync-opens.md §4 Finding units: each side names it at its
+    /// opening, so no answer is owed), and the unit is shared once the peer named it too, with
+    /// the peer's class (`units`). An open of S covers S's unit alone: every unit built so far is
+    /// an independent thing's (`types::unit_id`).
+    fn opened(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, a: Awaiting, moved: &mut Vec<Moved>) {
+        let own = a.own;
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let early = c.named_early.remove(&s);
+        c.awaiting.insert(s, a);
+        ctx.wire.push(conn, Msg::Units { tid: s, units: vec![UnitItem { unit: crate::types::unit_id(&s), class: Some(own), list: true, wanted: false }], more: false });
+        if let Some(class) = early {
+            self.found(ctx, conn, s, class, moved);
+        }
+    }
+
+    /// The peer named units within its open of `tid` (spec/sync-opens.md §4 Finding units). A
+    /// unit this side's open covers is shared with the peer's class; one named before this side
+    /// opened `tid` (the peer opened first, by this side's own Hit) is kept until it does; a
+    /// class other than the member's closes it as a class move (§4 Source).
+    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, tid: Tid, units: Vec<UnitItem>, moved: &mut Vec<Moved>) {
+        for u in units {
+            if ctx.store.unit_of(&u.unit) != Some(tid) {
+                continue;
+            }
+            let Some(class) = u.class else { continue };
+            if let Some(m) = self.member(conn, &tid) {
+                if m.until.is_none() && m.class != class {
+                    self.close_member(ctx, conn, tid, Close::Class, moved);
+                }
+                continue;
+            }
+            if self.awaits(conn, &tid) {
+                self.found(ctx, conn, tid, class, moved);
+                continue;
+            }
+            let Some(c) = self.conns.get_mut(&conn) else { return };
+            if c.offer.as_ref().is_some_and(|o| o.iter().any(|Sent::Hit { s, .. }| *s == tid)) {
+                c.named_early.insert(tid, class);
+            }
+        }
+    }
+
+    /// S's unit, awaited on `conn`, named by the peer with `class`: it becomes a member.
+    fn found(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, class: SourceClass, moved: &mut Vec<Moved>) {
+        let Some(a) = self.conns.get_mut(&conn).and_then(|c| c.awaiting.remove(&s)) else { return };
+        if self.open(conn, s, Member { class, own: a.own, by: a.by, until: None }, a.beacon, moved) {
+            self.rejudge(ctx, conn, s, moved);
+        }
     }
 
     /// The peer's Offer (spec/sync-opens.md §5 Opening): this side opens S on a Hit that is one
@@ -2240,10 +2304,12 @@ impl Opens {
         let mut answers = Vec::with_capacity(items.len());
         for item in items {
             let a = match item {
-                OfferItem::Hit { hit, sig, class } => self.accept_hit(ctx, conn, &hit, sig.as_ref(), class, moved),
+                OfferItem::Hit { hit, sig, level: Level::Sync } => self.accept_hit(ctx, conn, &hit, sig.as_ref(), moved),
+                // an open at read is not built (notes/thing-addresses.md, Build plan 4)
+                OfferItem::Hit { .. } => SharedItem::code(Code::DECLINED),
                 // taken only for S open here (spec/sync-opens.md §4 What a request is answered);
                 // else 14, as for a unit not synced here
-                OfferItem::Deposit(d) if self.member(conn, &d.unit_tid).is_none() => SharedItem::code(Code::DECLINED),
+                OfferItem::Deposit(d) if ctx.store.unit_of(&d.unit).is_none_or(|s| self.member(conn, &s).is_none()) => SharedItem::code(Code::DECLINED),
                 OfferItem::Deposit(d) => {
                     let src = self.record(conn).map_or(crate::store::Source::Conn(conn), crate::store::Source::Record);
                     SharedItem::code(ctx.holds.deposit(src, &d))
@@ -2266,8 +2332,8 @@ impl Opens {
         reached.is_some_and(|u| u >= ctx.holds.until(s, by))
     }
 
-    /// A Hit (spec/sync-opens.md §5 Opening); `class`: the class the peer declared in it.
-    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, class: SourceClass, moved: &mut Vec<Moved>) -> SharedItem {
+    /// A Hit at sync (spec/sync-opens.md §5 Opening).
+    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, moved: &mut Vec<Moved>) -> SharedItem {
         let refuse = SharedItem::code(Code::DECLINED);
         let Some(c) = self.conns.get(&conn) else { return refuse };
         // a filter's false positive (spec/sync-opens.md §5 Testing): a Hit on nothing shown
@@ -2291,14 +2357,14 @@ impl Opens {
                 Some(bind.sign(step, &s))
             }
         };
-        if self.served_past(ctx, conn, &s, &adm, &by, Some(class)) {
+        if self.served_past(ctx, conn, &s, &adm, &by, None) {
             return refuse;
         }
-        let m = Member { class, own: adm.own, by, until: None };
-        if self.open(conn, s, m, beacon, moved) {
-            self.rejudge(ctx, conn, s, moved);
+        let tag = bind.tag(shown.matched(), &s, &beacon);
+        if self.member(conn, &s).is_none() && !self.awaits(conn, &s) {
+            self.opened(ctx, conn, s, Awaiting { own: adm.own, by, beacon }, moved);
         }
-        SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &s, &beacon)), sig: answer_sig, class: adm.own }
+        SharedItem { code: Code::OK, tag: Some(tag), sig: answer_sig, level: Level::Sync }
     }
 
     // ---- members, ending and Lost (§6) ----
@@ -2493,7 +2559,7 @@ impl Opens {
     fn send_lost(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<(Tid, Option<Cursor>)>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for chunk in items.chunks(MAX_OFFER_ITEMS) {
-            let items = chunk.iter().map(|(s, cur)| (*s, cur.clone().and_then(|b| osis_proto::Cursor::new(b).ok()))).collect();
+            let items = chunk.iter().map(|(s, cur)| (crate::types::unit_id(s), cur.clone().and_then(|b| osis_proto::Cursor::new(b).ok()))).collect();
             let id = ctx.wire.request(conn, Msg::Lost { id: 0, items });
             c.reqs.insert(id, Req::Lost);
         }
@@ -2506,7 +2572,11 @@ impl Opens {
     fn lost(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<osis_proto::Join>, moved: &mut Vec<Moved>) {
         let n = items.len();
         let mut answer = Vec::new();
-        for (s, cur) in items {
+        for (u, cur) in items {
+            let Some(s) = self.named_unit(ctx, conn, &u) else { continue };
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.awaiting.remove(&s);
+            }
             let stop = cur.map(|c| Rejoin::From(Some(c.into_bytes())));
             if let Some(m) = self.member(conn, &s).cloned() {
                 // where it stopped for the peer, read before the member goes
@@ -2529,6 +2599,15 @@ impl Opens {
         if !answer.is_empty() {
             self.send_lost(ctx, conn, answer);
         }
+    }
+
+    /// The unit a peer names by `id` on `conn`: one this node syncs, or one closed there whose
+    /// stop it keeps.
+    fn named_unit(&self, ctx: &Ctx, conn: ConnId, id: &osis_blob::UnitId) -> Option<Tid> {
+        ctx.store.unit_of(id).or_else(|| {
+            let r = self.records.get(&self.conns.get(&conn)?.rec?)?;
+            r.stopped.keys().find(|s| crate::types::unit_id(s) == *id).copied()
+        })
     }
 
     /// Re-marks S for `conn`'s record (spec/sync-opens.md §5 Testing): its `acked_pos` and the

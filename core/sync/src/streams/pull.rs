@@ -437,7 +437,7 @@ impl Pulling {
 }
 
 /// A Fetch's groups of `pairs`: each run of one unit's blobs, in order.
-fn grouped(pairs: &[(Tid, BlobId)]) -> Vec<(Tid, Vec<BlobId>)> {
+fn grouped(pairs: &[(Tid, BlobId)]) -> Vec<(osis_blob::UnitId, Vec<BlobId>)> {
     let mut out: Vec<(Tid, Vec<BlobId>)> = Vec::new();
     for (s, b) in pairs {
         match out.last_mut() {
@@ -445,7 +445,13 @@ fn grouped(pairs: &[(Tid, BlobId)]) -> Vec<(Tid, Vec<BlobId>)> {
             _ => out.push((*s, vec![*b])),
         }
     }
-    out
+    out.into_iter().map(|(s, bs)| (crate::types::unit_id(&s), bs)).collect()
+}
+
+/// A peer's events with each unit ID read as the unit synced here; an event of a unit not
+/// synced here is nothing this side keeps.
+fn named(store: &crate::store::Store, events: Vec<(osis_blob::UnitId, Event)>) -> Vec<(Tid, Event)> {
+    events.into_iter().filter_map(|(u, e)| Some((store.unit_of(&u)?, e))).collect()
 }
 
 /// A body's fill-order class (spec/sync-streams.md §4 Fill order, §5): order 0, deposited
@@ -763,7 +769,7 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return false };
         if !p.tell.is_empty() {
-            let st = Stream { events: p.tell.clone(), cursor: None, report: false, seq: 0 };
+            let st = Stream { events: p.tell.iter().map(|(s, e)| (crate::types::unit_id(s), e.clone())).collect(), cursor: None, report: false, seq: 0 };
             if ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
                 p.tell.clear();
             }
@@ -836,7 +842,7 @@ impl Streams {
         if p.first_sent && !p.more && !p.gap && !p.eph_next && p.joins.is_empty() && !inline_moved && !p.again {
             return;
         }
-        let joins: Vec<(Tid, Option<osis_proto::Cursor>)> = p.joins.iter().map(|(s, j)| (*s, j.cursor.clone().and_then(|c| osis_proto::Cursor::new(c).ok()))).collect();
+        let joins: Vec<(osis_blob::UnitId, Option<osis_proto::Cursor>)> = p.joins.iter().map(|(s, j)| (crate::types::unit_id(s), j.cursor.clone().and_then(|c| osis_proto::Cursor::new(c).ok()))).collect();
         let asked = p.joins.iter().map(|(s, j)| (*s, j.generation)).collect();
         // the anchor held, until a reply on the connection checked it
         let anchor = if p.checked { None } else { self.places.get(&p.src).and_then(|pl| pl.anchor.clone()).and_then(|c| osis_proto::Cursor::new(c).ok()) };
@@ -933,7 +939,7 @@ impl Streams {
         if r.cursor.is_some() || r.whole {
             p.recv = r.cursor.clone().map(osis_proto::Cursor::into_bytes);
         }
-        let joins: BTreeMap<Tid, Option<Cursor>> = r.joins.iter().map(|(s, c)| (*s, c.clone().map(osis_proto::Cursor::into_bytes))).collect();
+        let joins: BTreeMap<Tid, Option<Cursor>> = r.joins.iter().filter_map(|(u, c)| Some((ctx.store.unit_of(u)?, c.clone().map(osis_proto::Cursor::into_bytes)))).collect();
         for (s, generation) in &asked {
             let Some(j) = p.joins.get_mut(s).filter(|j| j.generation == *generation) else { continue };
             match joins.get(s) {
@@ -949,7 +955,7 @@ impl Streams {
             }
         }
         let info = ReplyInfo { whole: r.whole, covered, more: r.more, joins, asked };
-        let batch = Batch { events: r.events, cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
+        let batch = Batch { events: named(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
         self.stage(ctx, conn, batch);
     }
 
@@ -964,7 +970,7 @@ impl Streams {
             // nothing this side keeps
             let members = ctx.shared.members(conn);
             let mut ops = Vec::new();
-            for (s, e) in st.events {
+            for (s, e) in named(ctx.store, st.events) {
                 if !members.contains_key(&s) {
                     continue;
                 }
@@ -1026,7 +1032,7 @@ impl Streams {
         // a Stream that came after the Pull out went (the server sent it before that Pull came)
         // reports nothing: the reply reads it again (`Serve::pulled_at`)
         let report = st.report && p.out.is_none();
-        let batch = Batch { events: st.events, cursor: Some(cursor.into_bytes()), report, reply: None, owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
+        let batch = Batch { events: named(ctx.store, st.events), cursor: Some(cursor.into_bytes()), report, reply: None, owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
         self.stage(ctx, conn, batch);
     }
 
@@ -1191,7 +1197,7 @@ impl Streams {
             }
         }
         osis_base::costs::count("streams: bodies wanted", asked.len() as u64);
-        let Some(id) = ctx.wire.request(conn, Msg::Want { id: 0, max_reply: REPLY_BUDGET as u64, ids }) else { return };
+        let Some(id) = ctx.wire.request(conn, Msg::Want { id: 0, max_reply: REPLY_BUDGET as u64, ids: ids.into_iter().map(|(s, cs)| (crate::types::unit_id(&s), cs)).collect() }) else { return };
         if let Some(p) = self.pull.get_mut(&conn) {
             p.wants.insert(id, asked);
         }

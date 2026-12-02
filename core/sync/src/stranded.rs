@@ -148,7 +148,7 @@ impl Reports {
     /// Stranded requests from peers; answers to this node's.
     pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, conn: ConnId, m: Incoming) {
         match m {
-            Incoming::Request(id, Msg::Stranded { unit_tid, holder, keys, .. }) => {
+            Incoming::Request(id, Msg::Stranded { tid: unit_tid, holder, keys, .. }) => {
                 // judged by this node alone (`Engine::take_stranded`: only a current holder of an
                 // actor it may re-seal, keys only along the holder's chain, one ask per holder and
                 // keys); answered Ok whatever it judges (spec/wire.md §11.2). A store failure
@@ -236,7 +236,7 @@ impl Reports {
                 Some(k) => k,
                 None => keys.insert(h.engine.holder_keys(&st.holder)?),
             };
-            if let Some(id) = sessions.get_mut(conn).map(|x| x.request(To::Stranded, Msg::Stranded { id: 0, unit_tid: s, holder: st.holder, keys: k.clone() })) {
+            if let Some(id) = sessions.get_mut(conn).map(|x| x.request(To::Stranded, Msg::Stranded { id: 0, tid: s, holder: st.holder, keys: k.clone() })) {
                 osis_base::costs::count("stranded: sent", 1);
                 self.out.insert((conn, id), (s, key, acct));
             }

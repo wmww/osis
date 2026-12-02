@@ -330,8 +330,17 @@ impl Streams {
             Some(c) => Some(ctx.store.position(c.as_bytes())?),
             None => None,
         };
-        let mut joins = Vec::with_capacity(p.joins.len());
-        for (s, c) in &p.joins {
+        // a join naming a unit not synced here is one not shared here: answered with none
+        let mut unknown = Vec::new();
+        let mut asked = Vec::with_capacity(p.joins.len());
+        for (u, c) in &p.joins {
+            match ctx.store.unit_of(u) {
+                Some(s) => asked.push((s, c.clone())),
+                None => unknown.push((*u, None)),
+            }
+        }
+        let mut joins = Vec::with_capacity(asked.len());
+        for (s, c) in &asked {
             let pos = match c {
                 Some(c) => Some(ctx.store.position(c.as_bytes())?),
                 None => None,
@@ -450,7 +459,7 @@ impl Streams {
             let serve = self.serve.entry(conn).or_default();
             merged.extend(serve.own.iter().copied());
             serve.unjoined.clear();
-            for (s, ..) in &p.joins {
+            for (s, ..) in &asked {
                 if !members.contains_key(s) {
                     reply_joins.push((*s, None));
                 }
@@ -486,9 +495,10 @@ impl Streams {
         let n = if report { serve.sent } else { serve.sent + 1 };
         serve.merging.extend(merged.into_iter().map(|s| (s, n)));
         let cursor = wire_cursor(&cursor);
-        let from_start: Vec<Tid> = if whole { members.keys().copied().collect() } else { p.joins.iter().filter(|(s, c)| c.is_none() && members.contains_key(s)).map(|(s, _)| *s).collect() };
+        let from_start: Vec<Tid> = if whole { members.keys().copied().collect() } else { asked.iter().filter(|(s, c)| c.is_none() && members.contains_key(s)).map(|(s, _)| *s).collect() };
         self.offered(ctx, conn, &page.events, &from_start);
-        Ok(PullReply { id, events: page.events, cursor, whole, trimmed, more: read.more, report, joins: reply_joins })
+        let joins = reply_joins.into_iter().map(|(s, c)| (crate::types::unit_id(&s), c)).chain(unknown).collect();
+        Ok(PullReply { id, events: wire_events(page.events), cursor, whole, trimmed, more: read.more, report, joins })
     }
 
     /// Reads `members`' events after `from` (none: the start) into `page`; `one`: a join's read
@@ -675,7 +685,7 @@ impl Streams {
                 let Some(at) = read.cursor.clone() else { return Ok(acted) };
                 let at = fresh(ctx, at)?;
                 let events = page.events.clone();
-                let st = Stream { events: page.events, cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
+                let st = Stream { events: wire_events(page.events), cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
                 if !ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
                     return Ok(false);
                 }
@@ -860,18 +870,19 @@ impl Streams {
     /// A Fetch (spec/wire.md §11.2 Fetch; 14 before a shared set): each ID's entry of its unit with its bytes, in
     /// request order, a prefix of them within `max_reply`; none for one not held, of a unit not
     /// shared here, or (an ended member) first logged past its `until`.
-    pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(Tid, Vec<BlobId>)>) {
+    pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(osis_blob::UnitId, Vec<BlobId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
         }
         let mut left = (max_reply as usize).min(REPLY_BUDGET).saturating_sub(OVERHEAD);
         let mut items = Vec::new();
-        for (s, b) in ids.into_iter().flat_map(|(s, bs)| bs.into_iter().map(move |b| (s, b))) {
-            let until = ctx.shared.members(conn).get(&s).map(|m| m.until);
+        for (u, b) in ids.into_iter().flat_map(|(u, bs)| bs.into_iter().map(move |b| (u, b))) {
+            let s = ctx.store.unit_of(&u);
+            let until = s.and_then(|s| ctx.shared.members(conn).get(&s).map(|m| (s, m.until)));
             let entry = match until {
                 None => None,
-                Some(u) => self.fetchable(ctx, conn, &s, &b, u).ok().flatten(),
+                Some((s, u)) => self.fetchable(ctx, conn, &s, &b, u).ok().flatten(),
             };
             let n = entry.as_ref().map_or(40, |(v, ..)| v.len() + 200);
             if n > left && !items.is_empty() {
@@ -887,16 +898,16 @@ impl Streams {
     /// request order, an entry of its body under its unit this node holds or makes, a prefix of
     /// them within `max_reply`; none under a unit not shared here, not read here, or open to a
     /// peer holding it as a stub.
-    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(Tid, Vec<osis_base::CommitId>)>) {
+    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(osis_blob::UnitId, Vec<osis_base::CommitId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
         }
         let mut left = (max_reply as usize).min(REPLY_BUDGET).saturating_sub(OVERHEAD);
         let mut items = Vec::new();
-        for (s, c) in ids.into_iter().flat_map(|(s, cs)| cs.into_iter().map(move |c| (s, c))) {
-            let open = ctx.shared.members(conn).contains_key(&s) && ctx.store.holding(&s) == Some(Holding::Read) && !as_stub(ctx, conn, &s);
-            let entry = if open { ctx.ground.want(ctx.store, &s, &c).ok().flatten() } else { None };
+        for (u, c) in ids.into_iter().flat_map(|(u, cs)| cs.into_iter().map(move |c| (u, c))) {
+            let open = ctx.store.unit_of(&u).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s));
+            let entry = open.and_then(|s| ctx.ground.want(ctx.store, &s, &c).ok().flatten());
             let n = entry.as_ref().map_or(40, |(v, ..)| v.len() + 200);
             if n > left && !items.is_empty() {
                 break;
@@ -920,4 +931,9 @@ impl Streams {
         }
         Ok(ctx.ground.bytes(ctx.store, b)?.map(|v| (v, e.wrap, e.stamp)))
     }
+}
+
+/// Events as the wire names their units.
+fn wire_events(events: Vec<(Tid, osis_proto::Event)>) -> Vec<(osis_blob::UnitId, osis_proto::Event)> {
+    events.into_iter().map(|(s, e)| (crate::types::unit_id(&s), e)).collect()
 }

@@ -186,6 +186,7 @@ impl osis_store::CipherStore for Inner {
             open: self.open.as_ref().map(osis_store::Suspended::test_copy),
             now: self.now,
             holdings: self.holdings.clone(),
+            ids: self.ids.clone(),
             caps: self.caps.clone(),
             policy: self.policy.clone(),
             ram: self.ram.test_copy()?,

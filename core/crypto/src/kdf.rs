@@ -221,12 +221,13 @@ pub fn connection_order(r: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) ->
     *h.finalize().as_bytes()
 }
 
-/// The digest of a record's shared set (spec/sync-opens.md §3, agreement): the xor over its members of
-/// `BLAKE3(key = r, unit_tid)`. Equal sets give equal digests, whatever their size.
-pub fn members_digest<'a>(r: &[u8; 32], members: impl IntoIterator<Item = &'a [u8; osis_base::format::TID_LEN]>) -> [u8; 32] {
+/// A record's digest of a set (spec/sync-opens.md §3 Agreement): the xor over its items of
+/// `BLAKE3(key = r, item)` (an open's `tid || level`, a unit's ID). Equal sets give equal
+/// digests, whatever their size.
+pub fn xor_digest<T: AsRef<[u8]>>(r: &[u8; 32], items: impl IntoIterator<Item = T>) -> [u8; 32] {
     let mut d = [0u8; 32];
-    for l in members {
-        for (x, y) in d.iter_mut().zip(blake3::keyed_hash(r, l).as_bytes()) {
+    for l in items {
+        for (x, y) in d.iter_mut().zip(blake3::keyed_hash(r, l.as_ref()).as_bytes()) {
             *x ^= y;
         }
     }

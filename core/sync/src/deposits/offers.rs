@@ -457,6 +457,6 @@ fn item(store: &Store, judge: &mut dyn Judge, k: &Key, target: &Target, conn: Co
         Target::On(_) => judge.role_entry(s, b),
         Target::Stores => e.role,
     };
-    let sig = osis_blob::sign_deposit(&key, s, b, &e.wrap, role);
-    Ok(Some(DepositItem { unit_tid: *s, blob, wrap: e.wrap, sig }))
+    let sig = osis_blob::sign_deposit(&key, &crate::types::unit_id(s), b, &e.wrap, role);
+    Ok(Some(DepositItem { unit: crate::types::unit_id(s), blob, wrap: e.wrap, sig }))
 }

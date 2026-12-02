@@ -333,7 +333,7 @@ pub(crate) fn vouch_of(path: Option<&osis_engine::sync::Path>, key: &osis_crypto
 /// stamp check, counted (`store: stamps verified`).
 pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &Tid, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
     osis_base::costs::count("store: stamps verified", 1);
-    osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()
+    osis_blob::verify_stamp(key, &crate::types::unit_id(s), b, wrap, stamp).ok()
 }
 
 /// Whether `kept` says a stamp verifies under `key`: its step of `path` has that write key.

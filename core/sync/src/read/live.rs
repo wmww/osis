@@ -94,7 +94,7 @@ fn stamp_key(cx: &mut Cx, s: &Tid) -> Result<Option<SigningSecret>> {
 /// deposited; `role`: as a role entry (spec/sync-store.md §6 Role entries; `Engine::role_commit`
 /// of its commit, a record or list blob always).
 fn own_entry(cx: &mut Cx, s: &Tid, blob: BlobId, wrap: crate::types::Wrap, class: Class, role: bool) -> Result<Entry> {
-    let stamp = stamp_key(cx, s)?.map(|w| osis_blob::sign_stamp(&w, s, &blob, &wrap, role));
+    let stamp = stamp_key(cx, s)?.map(|w| osis_blob::sign_stamp(&w, &crate::types::unit_id(s), &blob, &wrap, role));
     Ok(Entry { blob, wrap, stamp, deposited: stamp.is_none(), own: true, role, class, expires: None })
 }
 
@@ -456,7 +456,7 @@ impl Ground for Live<'_, '_> {
         }
         all.push((*b, e));
         for (x, e) in all {
-            let stamp = osis_blob::sign_stamp(&w, s, &x, &e.wrap, role);
+            let stamp = osis_blob::sign_stamp(&w, &crate::types::unit_id(s), &x, &e.wrap, role);
             let own = e.own;
             self.cx.store.log(s, Entry { stamp: Some(stamp), deposited: false, own: true, role, ..e }, None, None)?;
             if !own {
@@ -635,7 +635,7 @@ impl Ground for Live<'_, '_> {
     }
     fn delete(&mut self, conn: ConnId, s: &Tid, head: &StepId, b: &BlobId) -> Result<Option<RequestId>> {
         let Some(item) = self.delete_item(s, head, b)? else { return Ok(None) };
-        Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit_tid: *s, items: vec![item] })))
+        Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit: crate::types::unit_id(s), items: vec![item] })))
     }
     fn deposit(&mut self, conn: ConnId, s: &Tid, _c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
         let Some(e) = self.cx.store.entry(s, b)? else { return Ok(false) };
@@ -903,7 +903,7 @@ impl Ground for Live<'_, '_> {
         let Some(f) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
         let Some(keys) = self.cx.engine.read_credentials(s)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
         let Some(item) = delete_item(&keys, s, f.link.blob, f.borne, self.cx.engine.freed_delete_basis(&f).as_ref()) else { return Ok(None) };
-        Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit_tid: *s, items: vec![item] })))
+        Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit: crate::types::unit_id(s), items: vec![item] })))
     }
     fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
         Ok(self.cx.engine.freed_done(&[(*t, *b)])?)

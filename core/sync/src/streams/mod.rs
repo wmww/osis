@@ -666,7 +666,7 @@ impl Ground for EngineGround<'_> {
 
     fn stamp(&mut self, s: &Tid, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
         let w = self.engine.signers(s).ok()?.stamp?;
-        Some(osis_blob::sign_stamp(&w, s, b, wrap, false))
+        Some(osis_blob::sign_stamp(&w, &crate::types::unit_id(s), b, wrap, false))
     }
 
     fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {

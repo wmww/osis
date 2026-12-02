@@ -9,8 +9,9 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
     let reply = match m {
         // S not open here: answered as for an unknown unit (spec/sync-opens.md §4 What a
         // request is answered)
-        Msg::Delete { unit_tid, items, .. } if net.member(conn, &unit_tid).is_none() => Msg::Status { id, codes: vec![Code::UNKNOWN_UNIT; items.len()] },
-        Msg::Delete { unit_tid, items, .. } => {
+        Msg::Delete { unit, items, .. } if h.store.unit_of(&unit).is_none_or(|s| net.member(conn, &s).is_none()) => Msg::Status { id, codes: vec![Code::UNKNOWN_UNIT; items.len()] },
+        Msg::Delete { unit, items, .. } => {
+            let Some(unit_tid) = h.store.unit_of(&unit) else { return };
             // open by a credential of this node's head: a member not ended (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
             let by = net.member(conn, &unit_tid).filter(|m| m.until.is_none()).map(|m| m.by);

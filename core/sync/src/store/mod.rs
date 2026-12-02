@@ -242,6 +242,8 @@ pub(crate) struct Inner {
     open: Option<Suspended>,
     now: Time,
     holdings: BTreeMap<Tid, Held>,
+    /// The ID of each unit in `holdings` (spec/wire.md §8 Unit ID): what a peer names.
+    ids: BTreeMap<osis_blob::UnitId, Tid>,
     caps: Caps,
     policy: Policy,
     mem: Memory,
@@ -493,7 +495,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), ids: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -620,8 +622,14 @@ impl Store {
                 g.mem.anew.wrote_added(s, true, true);
             }
             match now {
-                Some(h) => g.holdings.insert(*s, h.clone()),
-                None => g.holdings.remove(s),
+                Some(h) => {
+                    g.ids.insert(crate::types::unit_id(s), *s);
+                    g.holdings.insert(*s, h.clone())
+                }
+                None => {
+                    g.ids.remove(&crate::types::unit_id(s));
+                    g.holdings.remove(s)
+                }
             };
         }
         if !recount.is_empty() {
@@ -660,6 +668,12 @@ impl Store {
         let g = self.lock();
         g.mem.syncs.read(s);
         g.holdings.get(s).cloned()
+    }
+
+    /// The unit this node syncs under ID `id`, if any: a peer names units by ID alone, and one
+    /// naming a unit not synced here is answered as for a unit not held.
+    pub fn unit_of(&self, id: &osis_blob::UnitId) -> Option<Tid> {
+        self.lock().ids.get(id).copied()
     }
 
     /// The units this node syncs, whole (a stamped read of all of them).
@@ -1283,7 +1297,7 @@ impl Store {
     /// signature, a relay-only, oversized, malformed or expired blob, a unit not synced.
     pub fn take_deposit(&mut self, d: &DepositItem, from: Option<Source>) -> Result<Code> {
         let mut g = self.lock();
-        let s = d.unit_tid;
+        let Some(s) = g.ids.get(&d.unit).copied() else { return Ok(Code::DECLINED) };
         let Some(holding) = g.holding(&s) else { return Ok(Code::DECLINED) };
         let b = osis_blob::blob_id(&d.blob);
         let Ok((class, expires)) = check_blob(&d.blob, &b).and_then(|x| kept(x, g.now)) else { return Ok(Code::DECLINED) };
@@ -1299,7 +1313,7 @@ impl Store {
             if held {
                 return Ok(Err(Code::OK));
             }
-            let Ok(signed) = osis_blob::verify_deposit(&head.keys.deposit, &s, &b, &d.wrap, &d.sig) else { return Ok(Err(Code::DECLINED)) };
+            let Ok(signed) = osis_blob::verify_deposit(&head.keys.deposit, &d.unit, &b, &d.wrap, &d.sig) else { return Ok(Err(Code::DECLINED)) };
             let role = signed == osis_blob::Signed::RoleEntry;
             let claims = claims::bound_to(t, &s, &head.keys.sync.to_bytes())?.len();
             let (be, bb) = deposit_budget(&policy, claims);

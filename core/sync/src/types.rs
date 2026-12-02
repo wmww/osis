@@ -47,6 +47,13 @@ pub type Cursor = Vec<u8>;
 
 pub use osis_proto::SourceClass;
 
+/// The wire ID of unit S (spec/wire.md §8 Unit ID). Every unit built so far is the unit of an
+/// independent thing carrying its readable closure: a kept unit by spec/sync-set.md §2. Thing
+/// units are not built yet (notes/thing-addresses.md, Build plan 2-3).
+pub fn unit_id(s: &Tid) -> osis_blob::UnitId {
+    osis_blob::Unit::kept(*s).id()
+}
+
 /// The class a node holding S as `h` declares (spec/sync-opens.md §4 Source).
 pub fn class_of(h: Holding) -> SourceClass {
     match h {
