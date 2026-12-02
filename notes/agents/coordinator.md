@@ -54,13 +54,13 @@ Then: the goal and why; what is ruled out; where to read; what is out of scope, 
 The coordinator's context is for Tess and the calls behind her questions.
 - Read notes, spec and agents' docs by summary lines (`grep -h '^> Summary' notes/*.md`) and the section needed (`sed -n '/^## X/,/^## /p'`), never whole by habit, never a superseded version.
 - An agent's report is the result. Don't read its transcript, output file or whole diff; ask it with SendMessage when the report leaves a call you must make.
-- Don't poll: agents notify when done.
+- Don't poll: agents notify when done. Check git or the handoff when acting on them.
 - No sub-coordinators or digest agents to save context: the lost insight costs more.
-- Claude's local memory directory is per machine and per account: project knowledge (decisions, rules, state) goes in the repo, never only in memory. Check git or the handoff when acting on them.
+- Claude's local memory directory is per machine and per account: project knowledge (decisions, rules, state) goes in the repo, never only in memory.
 
 ## Standing jobs
 - **Watchdog** (the coordinator, at session start and whenever notes/complaints/ has files): read every complaint, then delete them all. For each, fix the tool, script or note that caused it; else, if it needs design, one issue; else nothing. A complaint becomes a rule in a note only when nothing else can fix it: every rule is read by every later agent. `tools/agent-times.py` and `tools/heavy --report` show where agents' time went, when that is in question.
 - Worker jobs, briefed with notes/agents/worker.md plus their section of notes/agents/standing-jobs.md: test optimizer, cleanup, prose editor.
 
 ## Several coordinators at once
-One coordinator by default. When more run, each on its own machine, one is the lead (named by Tess, else agreed): it assigns areas and settles disputes; the slots are shared. They talk over the osis channel (notes/dogfood.md) and split by issue area. Post `claim: <issue> (<branch>)` before claiming and `merged: <sha> <branch>` after each push; read the channel and `git pull --rebase` before every push; in shared notes add your own section, never rewrite the other's; relay Tess's decisions verbatim with `tess:`; a pinned-binary bump is `bump? <sha>`, answered `bump ok`, before either side rebuilds. Each runs the release checks for its own areas.
+One coordinator by default. When more run, each on its own machine, one is the lead (named by Tess, else agreed): it assigns areas and settles disputes; the slots are shared. They talk over the osis channel (notes/dogfood.md) and split by issue area. Post `claim: <issue> (<branch>)` before claiming and `merged: <sha> <branch>` after each push; read the channel and `git pull --rebase origin main` before every push; in shared notes add your own section, never rewrite the other's; relay Tess's decisions verbatim with `tess:`; a pinned-binary bump is `bump? <sha>`, answered `bump ok`, before either side rebuilds. Each runs the release checks for its own areas.

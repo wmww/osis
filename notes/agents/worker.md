@@ -26,7 +26,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with the brief's Co-Authored-By line.
-- Code: `tools/land` (policy, then push to main). Notes only: `python3 tools/policy.py >/dev/null && git commit ... && git pull --rebase && python3 tools/policy.py >/dev/null && git push`, each exit checked; never pipe policy.
+- Code, notes or both: `tools/land` (policy, then push HEAD to main); a bare `git push` from a claimed branch fails, its name not being main's.
 - Onto a moved main: `git rebase origin/main`, never `git reset --soft` onto a remote ref. Before a push, `git diff --stat origin/main...HEAD` lists only your files.
 - Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
 
