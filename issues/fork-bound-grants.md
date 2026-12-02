@@ -13,3 +13,5 @@ What was tried:
 Decide together with storage under a fork (notes/disputes.md).
 
 To propose with this: take box records out of `keys.0`, so a holder's public key record carries only its keys. Readers and sync holders of things it holds a role on then see that its keys changed, not which or how many of its holders were boxed (an account's node count). The Foreign rule (spec/crypto.md §4) reads box records written with their keyset by one commit, so it is restated with it.
+
+Also with this (Tess): a commit's signed header lists every thing and aspect it writes and every copy carries it whole, so a sync holder of T sees what else a role commit on T wrote. A header revealing only the copy's own thing (salted hashes of the others) changes how every commit is signed and checked.
