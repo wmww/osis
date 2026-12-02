@@ -738,17 +738,20 @@ mod tests {
     // and a run_jobs summary carries it (spec: none, test infrastructure)
     #[test]
     fn cpu_counts_helper_threads() {
-        let Some(clock) = thread_clock() else { return };
+        if thread_clock().is_none() {
+            return;
+        }
         // each call spins 10 ms of its own thread's CPU
         let spin = |_| {
             let c = thread_clock().unwrap();
             let end = cpu_ns(&c).unwrap() + 10_000_000;
             while cpu_ns(&c).unwrap() < end {}
         };
-        let own = cpu_ns(&clock).unwrap();
-        let cpu = Cpu::now();
+        // the helpers' share alone: this thread's clock lags up to a tick (schedstat), so
+        // subtracting its own time read apart from `Cpu` can come out short
+        let child = CHILD_NS.get();
         par_map(&[0, 1, 2, 3], 2, spin);
-        let helpers = cpu.ns_since() - (cpu_ns(&clock).unwrap() - own);
+        let helpers = CHILD_NS.get() - child;
         assert!(helpers >= 40_000_000, "{helpers} ns");
         let cpu = Cpu::now();
         run_jobs("cpu", &[0u64, 1], 2, false, |j| j.to_string(), |_| par_map(&[0, 1], 2, spin));
