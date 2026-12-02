@@ -1,27 +1,23 @@
 //! The steps a thing's `sync.0` state records, as delete keys are listed from them and checked
 //! against them (spec/crypto.md §7 Header list, Checked keys): per independent thing, each step
-//! on a verified path from the genesis step of a sync ID its `sync.0` records, with the stamp from
-//! which the whole path is recorded. An index derived from the state (`Tx::derive`), so from the
+//! on a verified path from a root its `sync.0` records, with the stamp from which the whole path
+//! is recorded. An index derived from the state (`Tx::derive`), so from the
 //! thing's held valid `sync.0` writes alone: a function of what is held. Persisted with the
 //! index (`index::STEPS`): a step's signatures are verified where it is placed, and a fast open
 //! takes the placed steps from there; a rebuild derives them again.
 //!
 //! Invariant (what the check rests on): a level-1 or level-3 key a header lists is taken as right
 //! only where it is a key this index places: the delete key (level 1) or write key (level 3) of a
-//! step whose every ancestor verifies under its parent's delete key down to a genesis step whose
-//! delete key hashes to its sync ID, each of them recorded by a valid `sync.0` write stamped
-//! before the commit. Only an admin's write is valid on `sync.0`, a step verifies only under a
-//! key an admin secret derives, and no secret this node holds is read: every node holding the
-//! same writes places the same keys. A non-admin signer's own key is on no such path, so a part
-//! listing it applies nowhere (unjudgeable, `Core::miskeyed`).
-//!
-//! Every sync ID entry counts, owned or not (ownership turns on the secrets a node holds,
-//! spec/sync-ids.md §4, which a verdict must not): an admin recording a sync ID of its own making
-//! places only keys of secrets it holds, as any step of the thing's own path it issued does.
+//! step of the thing's tid whose every ancestor verifies under its parent's delete key up to a
+//! root signed by its own, each of them recorded by a valid `sync.0` write stamped before the
+//! commit. Only an admin's write is valid on `sync.0` and no secret this node holds is read: every
+//! node holding the same writes places the same keys. A non-admin signer's own key is on no such
+//! path, so a part listing it applies nowhere (unjudgeable, `Core::miskeyed`).
 
 use crate::engine::Core;
 use osis_base::format::{DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER};
 use osis_base::{CommitId, SyncId, Tid, Ts, Value};
+use osis_blob::SyncSteps;
 use osis_commit::Header;
 use osis_blob::{Step, StepId};
 use osis_crdt::{Fragment, PathSeg};
@@ -30,36 +26,30 @@ use osis_schema::{Codec, RawKey};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The step records a `sync.0` delta `f` writes, per sync ID: each step entry it writes whole
-/// (its step bytes in it), in any sync ID's entry, created there or not. A step joins the entry
-/// its sync ID's genesis made, so a read of the delta alone shows none of it (spec/crdt.md §5.6):
-/// a commit is read for its steps by this, never by `read`.
-pub(crate) fn written_steps(f: &Fragment) -> ct::SyncIds {
-    use crate::apply::keys::{field, map};
-    let mut out = ct::SyncIds::new();
-    // map<sync ID, {0 steps: map<step ID, {0 step, ..}>}>, each map's entries live or not
-    for (_, _, k, e) in map(Some(f)).into_iter().flat_map(|m| m.entries()) {
-        let (Some(Ok(sync_id)), Some(e)) = (k.map(SyncId::from_value), e) else { continue };
-        for (_, _, sk, r) in map(field(e, 0)).into_iter().flat_map(|m| m.entries()) {
-            let (Some(Ok(id)), Some(Ok(rec))) = (sk.map(<[u8; 32]>::from_value), r.and_then(Fragment::read).map(|v| ct::StepRecord::from_value(&v))) else { continue };
-            if rec.step.is_empty() {
-                continue;
-            }
-            out.entry(sync_id).or_insert_with(|| ct::SyncEntry { steps: BTreeMap::new() }).steps.insert(id, rec);
+/// The step records a `sync.0` delta `f` writes: each step entry it writes whole (its step bytes
+/// in it), live or not (spec/crdt.md §5.6): a commit is read for its steps by this, never by
+/// `read`.
+pub(crate) fn written_steps(f: &Fragment) -> SyncSteps {
+    use crate::apply::keys::map;
+    let mut out = SyncSteps::new();
+    // map<step ID, {0 step, ..}>, entries live or not
+    for (_, _, sk, r) in map(Some(f)).into_iter().flat_map(|m| m.entries()) {
+        let (Some(Ok(id)), Some(Ok(rec))) = (sk.map(<[u8; 32]>::from_value), r.and_then(Fragment::read).map(|v| ct::StepRecord::from_value(&v))) else { continue };
+        if !rec.step.is_empty() {
+            out.insert(id, rec);
         }
     }
     out
 }
 
-/// A step on a verified path from its sync ID's genesis step.
+/// A step on a verified path from a root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {
-    pub sync_id: SyncId,
     pub prev: Option<StepId>,
     pub sync: [u8; 32],
     pub write: [u8; 32],
     pub delete: [u8; 32],
-    /// Steps from the genesis step, itself 0.
+    /// Steps from its root, itself 0.
     pub depth: u32,
     /// The latest stamp among the writes recording it and its ancestors: from then on its path
     /// is recorded.
@@ -75,9 +65,8 @@ pub struct Recorded {
 }
 
 /// The earliest write stamp at `path` in `f`, over every live record of each map key on the way:
-/// when a write first put it. A step one promotion records and another records again
-/// concurrently (the genesis step, spec/sync-ids.md §2) reads as the join of both writes, which
-/// keeps the later stamp; it is recorded from the earlier (spec/crypto.md §7 Checked keys).
+/// when a write first put it. A step two writes record concurrently reads as the join of both,
+/// which keeps the later stamp; it is recorded from the earlier (spec/crypto.md §7 Checked keys).
 fn earliest_stamp(f: &Fragment, path: &[PathSeg]) -> Option<Ts> {
     use osis_crdt::{Encoding, SlotRef};
     let Some((seg, rest)) = path.split_first() else { return f.write_stamp().map(|s| s.ts) };
@@ -95,28 +84,27 @@ fn earliest_stamp(f: &Fragment, path: &[PathSeg]) -> Option<Ts> {
 }
 
 impl Recorded {
-    /// The steps `f`, a `sync.0` state, places. `before`: the thing's placed steps so far, whose
-    /// signatures are not verified again (a step's ID commits to its bytes and its parent's ID).
-    pub(crate) fn of(f: &Fragment, before: Option<&Recorded>) -> Recorded {
-        let ids = f.read().and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
+    /// The steps `f`, thing `t`'s `sync.0` state, places. `before`: the thing's placed steps so
+    /// far, whose signatures are not verified again (a step's ID commits to its bytes and its
+    /// parent's ID).
+    pub(crate) fn of(t: &Tid, f: &Fragment, before: Option<&Recorded>) -> Recorded {
+        let records = f.read().and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
+        let steps = osis_blob::sync_steps(&SyncId::from(*t), &records);
+        let known = |id: &StepId| before.is_some_and(|b| b.steps.contains_key(id));
+        let mut depths: Vec<(u32, StepId)> = placed_depths(&steps, known).into_iter().map(|(k, d)| (d, k)).collect();
+        // parents first, each `since` its own write's stamp or its parent's, the later
+        depths.sort();
         let mut out: BTreeMap<StepId, Placed> = BTreeMap::new();
-        for (sync_id, entry) in &ids {
-            let steps = osis_blob::sync_steps(sync_id, entry);
-            let known = |id: &StepId| before.is_some_and(|b| b.steps.get(id).is_some_and(|x| x.sync_id == *sync_id));
-            let mut depths: Vec<(u32, StepId)> = placed_depths(&steps, known).into_iter().map(|(k, d)| (d, k)).collect();
-            // parents first, each `since` its own write's stamp or its parent's, the later
-            depths.sort();
-            for (depth, id) in depths {
-                let Some(s) = steps.get(&id) else { continue };
-                let path = [PathSeg::Key(sync_id.to_value()), PathSeg::Field(0), PathSeg::Key(Value::Bytes(id.0.to_vec())), PathSeg::Field(0)];
-                let Some(ts) = earliest_stamp(f, &path) else { continue };
-                let since = match s.prev.map(|p| out.get(&p)) {
-                    None => ts,
-                    Some(Some(at)) => ts.max(at.since),
-                    Some(None) => continue,
-                };
-                out.insert(id, Placed { sync_id: *sync_id, prev: s.prev, sync: s.keys.sync.to_bytes(), write: s.keys.write.to_bytes(), delete: s.keys.delete.to_bytes(), depth, since });
-            }
+        for (depth, id) in depths {
+            let Some(s) = steps.get(&id) else { continue };
+            let path = [PathSeg::Key(Value::Bytes(id.0.to_vec())), PathSeg::Field(0)];
+            let Some(ts) = earliest_stamp(f, &path) else { continue };
+            let since = match s.prev.map(|p| out.get(&p)) {
+                None => ts,
+                Some(Some(at)) => ts.max(at.since),
+                Some(None) => continue,
+            };
+            out.insert(id, Placed { prev: s.prev, sync: s.keys.sync.to_bytes(), write: s.keys.write.to_bytes(), delete: s.keys.delete.to_bytes(), depth, since });
         }
         Recorded::placed(out)
     }
@@ -154,17 +142,16 @@ impl Recorded {
         self.keys.contains_key(&(level, *key))
     }
 
-    /// The head of sync ID `id` among the placed steps (`head`).
-    fn head(&self, id: &SyncId) -> Option<&Placed> {
-        self.steps.get(&head(self.steps.iter().filter(|(_, s)| s.sync_id == *id).map(|(k, s)| (*k, s.depth)))?)
+    /// The head among the placed steps (`head`).
+    fn head(&self) -> Option<&Placed> {
+        self.steps.get(&head(self.steps.iter().map(|(k, s)| (*k, s.depth)))?)
     }
 }
 
-/// The depth of each of `steps`, one sync ID's, whose path from the genesis step verifies
-/// (spec/sync-ids.md §4 Owner: each step signed by its parent's delete key, the genesis by its
-/// own, whose delete key hashes to the sync ID), from the genesis down, each signature checked
-/// once; a step `known` to be placed already is taken unchecked (a step's ID commits to its
-/// bytes and its parent's ID).
+/// The depth of each of `steps`, one thing's, whose path from a root verifies (spec/sync-ids.md
+/// §3: each step signed by its parent's delete key, a root by its own), from the roots down, each
+/// signature checked once; a step `known` to be placed already is taken unchecked (a step's ID
+/// commits to its bytes and its parent's ID).
 pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>, known: impl Fn(&StepId) -> bool) -> BTreeMap<StepId, u32> {
     let verified = |id: &StepId, check: &dyn Fn() -> bool| {
         known(id) || {
@@ -177,7 +164,7 @@ pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>, known: impl Fn(&Step
     for (id, s) in steps {
         match s.prev {
             Some(p) => children.entry(p).or_default().push(*id),
-            None if verified(id, &|| s.verify_genesis().is_ok()) => todo.push((*id, 0)),
+            None if verified(id, &|| s.verify_root().is_ok()) => todo.push((*id, 0)),
             None => {}
         }
     }
@@ -193,8 +180,8 @@ pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>, known: impl Fn(&Step
     out
 }
 
-/// The head of a sync ID among its placed steps, each with its depth (spec/sync-ids.md §3): the
-/// deepest, equal depths (two admins stepping at once) by lowest step ID.
+/// The head among a thing's placed steps, each with its depth (spec/sync-ids.md §3): the deepest,
+/// equal depths (two admins stepping or promoting at once) by lowest step ID.
 pub(crate) fn head(placed: impl IntoIterator<Item = (StepId, u32)>) -> Option<StepId> {
     placed.into_iter().min_by_key(|(k, d)| (std::cmp::Reverse(*d), *k)).map(|(k, _)| k)
 }
@@ -205,7 +192,7 @@ impl Core {
     /// the keys it lists are checked against them (`key_right`).
     pub(crate) fn steps_recorded(&mut self, t: &Tid, f: Option<&Fragment>) {
         let before = self.ix.steps.get(t).cloned();
-        let after = f.map(|f| Recorded::of(f, before.as_deref())).filter(|r| !r.steps.is_empty());
+        let after = f.map(|f| Recorded::of(t, f, before.as_deref())).filter(|r| !r.steps.is_empty());
         if before.as_deref() == after.as_ref() {
             return;
         }
@@ -263,8 +250,8 @@ impl Core {
     /// Whether `h` records `t`'s first steps (spec/crypto.md §7 Checked keys, First steps): no
     /// step on `t`'s record chain is recorded before it, and it is `t`'s minting by its record's
     /// key (it carries `t`'s `created.0`, `t`'s record holds a key, and it is signed by that key
-    /// as `t`). It lists the keys of the first step (the genesis step's child) its own `sync.0`
-    /// delta records, which nothing before it places.
+    /// as `t`). It lists the keys of the root its own `sync.0` delta records, which nothing before
+    /// it places.
     ///
     /// Invariant: a key so taken is one `t`'s admin from the start listed. Only the record's key
     /// signs as `t` in the first form, and before any step is recorded nothing ordered before the
@@ -324,11 +311,9 @@ impl Core {
     }
 
     /// The step whose keys a write lists for delete base `b` (spec/crypto.md §7 Header list): the
-    /// newest step of `b`'s sync ID (spec/sync-ids.md §4 Owner, `Core::named_sync_id`) its
-    /// `sync.0` records here. `None`: none recorded, and this node cannot write under `b`.
+    /// head its `sync.0` records here. `None`: none recorded, and this node cannot write under `b`.
     pub(crate) fn listed_step(&self, b: &Tid) -> Option<Placed> {
-        let (id, _) = self.named_sync_id(b).flatten()?;
-        self.ix.steps.get(b)?.head(&id).cloned()
+        self.ix.steps.get(b)?.head().cloned()
     }
 
     /// The admin and write delete keys of `listed_step(b)`, parsed (`memo`: every write on a
@@ -401,8 +386,8 @@ mod tests {
         let (lp, g, t) = world();
         for p in &lp.peers {
             let core = &p.engine.core;
-            let s = core.listed_step(&g).expect("g's sync.0 records its genesis step and the first");
-            assert_eq!(s.depth, 1);
+            let s = core.listed_step(&g).expect("g's sync.0 records its root");
+            assert_eq!(s.depth, 0);
             let r = core.ix.steps.get(&g).unwrap();
             for (level, key) in [(DELETE_ADMIN, s.delete), (DELETE_WRITER, s.write)] {
                 assert!(core.key_right(&t, level, &key, Ts::MAX), "a thing under g lists g's step");
@@ -522,11 +507,10 @@ mod tests {
     fn a_write_applies_once_the_step_it_lists_arrives_after_it_spec_crypto_7() {
         let (mut lp, g, _) = world();
         let x = osis_base::Ak::new("x:v.0").unwrap();
-        let sync_id = lp.peers[0].engine.core.listed_step(&g).unwrap().sync_id;
         let rot = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin], &[]).unwrap().expect("rotated");
         lp.advance(1_000);
         let before = lp.commit_ids(0);
-        lp.peers[0].engine.issue_step(&g, &sync_id).unwrap().expect("the step is due");
+        lp.peers[0].engine.issue_step(&g).unwrap().expect("the step is due");
         let step = *lp.commit_ids(0).difference(&before).next().expect("the step's commit");
         lp.advance(1_000);
         let mut m = Mutation::new();
@@ -565,11 +549,10 @@ mod tests {
         lp.peers[0].engine.grant(&h, &bob, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         lp.sync_all().unwrap();
         let x = osis_base::Ak::new("x:v.0").unwrap();
-        let sync_id = lp.peers[0].engine.core.listed_step(&g).unwrap().sync_id;
         let rot = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin], &[]).unwrap().expect("rotated");
         lp.advance(1_000);
         let before = lp.commit_ids(0);
-        lp.peers[0].engine.issue_step(&g, &sync_id).unwrap().expect("the step is due");
+        lp.peers[0].engine.issue_step(&g).unwrap().expect("the step is due");
         let step = *lp.commit_ids(0).difference(&before).next().expect("the step's commit");
         lp.advance(1_000);
         let mut m = Mutation::new();
@@ -606,14 +589,14 @@ mod tests {
         let head = lp.peers[0].engine.core.listed_step(&g).unwrap();
         let state = lp.peers[0].engine.get(&g, &osis_base::Ak::new("sync.0").unwrap()).unwrap().unwrap();
         let ids = ct::SYNC.decode(&state).unwrap();
-        let (id, rec) = ids[&head.sync_id].steps.iter().find(|(_, r)| osis_blob::Step::parse(&r.step).is_ok_and(|s| s.keys.delete.to_bytes() == head.delete)).unwrap();
+        let (id, rec) = ids.iter().find(|(_, r)| osis_blob::Step::parse(&r.step).is_ok_and(|s| s.keys.delete.to_bytes() == head.delete)).unwrap();
         let parent = osis_blob::Step::parse(&rec.step).unwrap();
         let mut forged = parent.clone();
         forged.prev = Some(StepId(*id));
         forged.sig = osis_crypto::Signature([1; 64]);
         assert!(forged.verify_child(&parent).is_err());
         let mut m = Mutation::new();
-        let path = vec![PathSeg::Key(head.sync_id.to_value()), PathSeg::Field(0), PathSeg::Key(Value::Bytes(forged.id().0.to_vec()))];
+        let path = vec![PathSeg::Key(Value::Bytes(forged.id().0.to_vec()))];
         m.op(g, &ct::SYNC, osis_crdt::PathOp { path, op: osis_crdt::Op::Set(osis_blob::step_record(&forged).to_value()) }).unwrap();
         lp.peers[0].commit(m).unwrap().unwrap();
         lp.sync_all().unwrap();
@@ -621,7 +604,7 @@ mod tests {
         let verified = || osis_base::costs::take().iter().filter(|(k, _, _)| *k == "step signatures verified").map(|(_, _, n)| *n).sum::<u64>();
         for i in 0..2 {
             let state = lp.peers[i].engine.get(&g, &osis_base::Ak::new("sync.0").unwrap()).unwrap().unwrap();
-            assert!(ct::SYNC.decode(&state).unwrap()[&head.sync_id].steps.contains_key(&forged.id().0), "peer {i} records the forged step");
+            assert!(ct::SYNC.decode(&state).unwrap().contains_key(&forged.id().0), "peer {i} records the forged step");
             let live = placed(&lp, i);
             assert!(!live.steps.contains_key(&forged.id()), "peer {i} places the forged step");
             assert_eq!(lp.peers[i].engine.core.listed_step(&g), Some(head.clone()));

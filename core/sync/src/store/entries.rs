@@ -92,6 +92,9 @@ fn mem_row(key: usize, value: usize) -> u64 {
     (1 + key + value) as u64 + osis_store::MEM_ROW_COST
 }
 
+/// The length of a row key of a two-byte prefix, a sync ID and a blob ID.
+const ID_KEY: usize = 2 + osis_base::format::TID_LEN + 32;
+
 /// What entry row `r` holds beside its blob's bytes, in the memory part (`memory`) or durably:
 /// in memory exactly what it holds there (`Store::memory_held`): its rows (`insert`'s, and a
 /// held-elsewhere row whether or not it is written), its blob's place, its memory log event;
@@ -101,9 +104,9 @@ pub(crate) fn overhead(memory: bool, r: &EntryRow) -> u64 {
         return ENTRY_OVERHEAD;
     }
     let id = |key: usize| mem_row(key, 0);
-    let source = |x: Option<Source>| x.map_or(0, |x| mem_row(2 + rows::source_bytes(x).len() + 48, 8));
-    let optional = r.expires.map_or(0, |_| id(58)) + if r.deposited { id(50) } else { 0 } + source(r.charged) + source(r.brought);
-    mem_row(50, r.encode().len()) + 2 * id(50) + osis_store::MEM_ROW_COST + optional + super::memory::EVENT
+    let source = |x: Option<Source>| x.map_or(0, |x| mem_row(rows::source_bytes(x).len() + ID_KEY, 8));
+    let optional = r.expires.map_or(0, |_| id(ID_KEY + 8)) + if r.deposited { id(ID_KEY) } else { 0 } + source(r.charged) + source(r.brought);
+    mem_row(ID_KEY, r.encode().len()) + 2 * id(ID_KEY) + osis_store::MEM_ROW_COST + optional + super::memory::EVENT
 }
 
 /// What tombstone `tomb` holds, in the memory part (`memory`, as `overhead`: its rows and its
@@ -112,7 +115,7 @@ fn tomb_overhead(memory: bool, tomb: &Tombstone) -> u64 {
     if !memory {
         return TOMB_OVERHEAD;
     }
-    mem_row(50, tomb.encode().len()) + mem_row(58, 0) + mem_row(50, 0) + super::memory::REMOVAL
+    mem_row(ID_KEY, tomb.encode().len()) + mem_row(ID_KEY + 8, 0) + mem_row(ID_KEY, 0) + super::memory::REMOVAL
 }
 
 /// What entry row `r` of blob `b` adds to its sync ID's usage in the memory part (`memory`) or
@@ -186,7 +189,7 @@ pub(crate) fn tombed(t: &mut Transaction<'_>, b: &BlobId) -> Result<Vec<SyncId>>
 /// The sync IDs a per-blob index (keys `index b s`) lists for `b`.
 fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<SyncId>> {
     let rows = t.scan_local(&[index, &b.0].concat(), b"", usize::MAX)?;
-    Ok(rows.into_iter().map(|(k, _)| SyncId(k.get(k.len().saturating_sub(16)..).and_then(|x| x.try_into().ok()).unwrap_or_default())).collect())
+    Ok(rows.into_iter().map(|(k, _)| SyncId(k.get(k.len().saturating_sub(osis_base::format::TID_LEN)..).and_then(|x| x.try_into().ok()).unwrap_or_default())).collect())
 }
 
 /// Sets what blob `b` costs held past its bytes (`Memory::estimate`) for every entry naming it;

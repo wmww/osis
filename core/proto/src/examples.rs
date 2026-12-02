@@ -8,7 +8,7 @@ use crate::msg::*;
 use crate::{Proof, Prover, SyncId};
 use osis_base::{BlobId, CreationRecord, Tid, Value, Time, cbor};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
-use osis_blob::{Prefix, StepKeys, genesis, genesis_sync_id, register, sign_stamp};
+use osis_blob::{Prefix, StepKeys, register, root, sign_stamp};
 
 /// The listener's static key and the Hello challenge the examples sign opens and proofs for.
 pub const STATIC_KEY: [u8; 32] = [0x5e; 32];
@@ -18,10 +18,10 @@ fn s32(b: u8) -> Secret32 {
     Secret32::from_bytes([b; 32])
 }
 
-/// One thing's sync ID: its genesis step (the admin secret its genesis seed) and a child of it.
+/// One thing's sync ID: a root and a child of it, both registering the same role keys.
 pub struct Fixture {
     pub sync_id: SyncId,
-    pub genesis: Step,
+    pub root: Step,
     pub child: Step,
     pub sync: SigningSecret,
     pub write: SigningSecret,
@@ -30,18 +30,18 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// The thing's role secrets from bytes `b+1`, `b+2`, deposit seed `b+3`; the child's step key
-    /// from `b+4`; sync secret `b+8`.
+    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`, deposit seed
+    /// `b+3`; the root's step key from `b+5`, the child's from `b+4`; sync secret `b+8`.
     pub fn new(b: u8) -> Fixture {
         let (write, admin, dseed, sync) = (s32(b + 1), s32(b + 2), s32(b + 3), s32(b + 8));
-        let sync_id = genesis_sync_id(&admin);
+        let sync_id = SyncId([b; osis_base::format::TID_LEN]);
         let keys = StepKeys::derive(&sync, &write, &admin, &dseed, &sync_id);
         let delete = role_key(RoleKey::Delete, &admin);
-        let genesis = genesis(&admin);
-        let child = register(&genesis, &delete, keys, X25519Secret::from_secret(&s32(b + 4)).public()).expect("fixed child");
+        let root = root(sync_id, &delete, keys, X25519Secret::from_secret(&s32(b + 5)).public()).expect("fixed root");
+        let child = register(&root, &delete, keys, X25519Secret::from_secret(&s32(b + 4)).public()).expect("fixed child");
         Fixture {
             sync_id,
-            genesis,
+            root,
             child,
             sync: role_key(RoleKey::Sync, &sync),
             write: role_key(RoleKey::Write, &write),
@@ -92,7 +92,7 @@ pub fn proof(b: u8) -> Proof {
 pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let l = f.sync_id;
-    let other = SyncId([0x0b; 16]);
+    let other = SyncId([0x0b; 15]);
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));
@@ -109,13 +109,13 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ok", Msg::Ok { id: 2 }),
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
-        ("register", Msg::Register { id: 7, sync_id: l, steps: vec![f.genesis.clone()], endorsement: None }),
+        ("register", Msg::Register { id: 7, sync_id: l, steps: vec![f.root.clone()], endorsement: None }),
         ("register a child", Msg::Register { id: 8, sync_id: l, steps: vec![f.child.clone()], endorsement: None }),
-        ("register a branch", Msg::Register { id: 9, sync_id: l, steps: vec![f.genesis.clone(), f.child.clone()], endorsement: None }),
+        ("register a branch", Msg::Register { id: 9, sync_id: l, steps: vec![f.root.clone(), f.child.clone()], endorsement: None }),
         ("register a branch by an endorsement", Msg::Register { id: 10, sync_id: l, steps: vec![f.child.clone()], endorsement: Some(f.child.endorse(&f.delete)) }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NOT_HEAD_KEY] }),
-        ("head", Msg::Head { id: 15, sync_id: l, after: Some(f.genesis.id()) }),
-        ("head from genesis", Msg::Head { id: 16, sync_id: l, after: None }),
+        ("head", Msg::Head { id: 15, sync_id: l, after: Some(f.root.id()) }),
+        ("head from the roots", Msg::Head { id: 16, sync_id: l, after: None }),
         ("head reply", Msg::HeadReply { id: 15, steps: vec![f.child.clone()] }),
         ("head reply at the head", Msg::HeadReply { id: 16, steps: vec![] }),
         ("delete", Msg::Delete { id: 14, sync_id: l, items: vec![DeleteItem::sign(&f.delete, &l, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &l, id(0xd2)).expect("fixed delete")] }),
@@ -210,7 +210,7 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let event_in = |name: &str, pos: usize, e: Value| {
         let Value::List(mut items) = m(name).to_value() else { return vec![] };
         if let Some(slot) = items.get_mut(pos) {
-            *slot = list(vec![list(vec![bytes(16, 0x0a), e])]);
+            *slot = list(vec![list(vec![bytes(15, 0x0a), e])]);
         }
         cbor::encode(&list(items))
     };
@@ -223,7 +223,7 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("ok with id 0", "id", with(&m("ok"), 1, Some(int(0)))),
         ("ping with id 0", "id", with(&m("ping"), 1, Some(int(0)))),
         ("pong without wall_ms", "shape", with(&m("pong"), 2, None)),
-        ("register with a sync ID of 15 bytes", "size", with(&m("register"), 2, Some(bytes(15, 1)))),
+        ("register with a sync ID of 16 bytes", "size", with(&m("register"), 2, Some(bytes(16, 1)))),
         ("register with a step that does not parse", "step", with(&m("register"), 3, Some(list(vec![bytes(200, 0)])))),
         ("register of no steps", "count", with(&m("register"), 3, Some(list(vec![])))),
         ("register with an endorsement of 63 bytes", "size", with(&m("register a branch by an endorsement"), 4, Some(list(vec![bytes(63, 0)])))),
@@ -235,10 +235,10 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("delete with levels descending", "order", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), list(vec![list(vec![int(2), bytes(64, 2)]), list(vec![int(1), bytes(64, 2)])]), bytes(64, 3)])])))),
         ("fetch with max_reply below SMALL_REPLY", "range", with(&m("fetch"), 2, Some(int(16_383)))),
         ("fetch of no groups", "count", with(&m("fetch"), 3, Some(list(vec![])))),
-        ("fetch of a group of no ids", "count", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(16, 0x0a), list(vec![])])])))),
-        ("fetch naming a blob twice", "shape", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(16, 0x0a), list(vec![bytes(32, 0xb2)])]), list(vec![bytes(16, 0x0b), list(vec![bytes(32, 0xb2)])])])))),
+        ("fetch of a group of no ids", "count", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![])])])))),
+        ("fetch naming a blob twice", "shape", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![bytes(32, 0xb2)])]), list(vec![bytes(15, 0x0b), list(vec![bytes(32, 0xb2)])])])))),
         ("fetch reply with a stamp of 63 bytes", "size", with(&m("fetch reply"), 2, Some(list(vec![list(vec![bytes(32, 1), list(vec![list(vec![bytes(10, 0), bytes(57, 0), list(vec![bytes(63, 0)])])])])])))),
-        ("want naming a commit twice under one sync ID", "shape", with(&m("want"), 3, Some(list(vec![list(vec![bytes(16, 0x0a), list(vec![bytes(32, 0xc1), bytes(32, 0xc1)])])])))),
+        ("want naming a commit twice under one sync ID", "shape", with(&m("want"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![bytes(32, 0xc1), bytes(32, 0xc1)])])])))),
         ("wanted with a commit ID of 31 bytes", "size", with(&m("wanted"), 2, Some(list(vec![list(vec![bytes(31, 1), list(vec![])])])))),
         ("auth with a secret of 31 bytes", "size", with(&m("auth of a client's thing"), 2, Some(list(vec![bytes(31, 1)])))),
         ("call with a value 70 deep", "depth", with(&m("call"), 4, Some(list(vec![deep.clone()])))),
@@ -256,9 +256,9 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("beacons with a value past hi", "range", with(&m("beacons"), 6, Some(int(300)))),
         ("beacons with a zero byte of padding", "shape", with(&m("beacons additions"), 7, Some(bytes(1, 0)))),
         ("offer of no items", "count", with(&m("offer"), 2, Some(list(vec![])))),
-        ("offer deposit with a wrap of 48 bytes", "size", with(&m("offer"), 2, Some(list(vec![list(vec![int(2), bytes(16, 1), bytes(1, 1), bytes(48, 0), bytes(64, 0)])])))),
+        ("offer deposit with a wrap of 48 bytes", "size", with(&m("offer"), 2, Some(list(vec![list(vec![int(2), bytes(15, 1), bytes(1, 1), bytes(48, 0), bytes(64, 0)])])))),
         ("offer of an unknown item", "shape", with(&m("offer"), 2, Some(list(vec![list(vec![int(5), bytes(32, 1)])])))),
-        ("lost with a cursor of 257 bytes", "size", with(&m("lost"), 2, Some(list(vec![list(vec![bytes(16, 1), list(vec![bytes(257, 0)])])])))),
+        ("lost with a cursor of 257 bytes", "size", with(&m("lost"), 2, Some(list(vec![list(vec![bytes(15, 1), list(vec![bytes(257, 0)])])])))),
         ("shared refusal carrying a tag", "shape", with(&m("shared"), 2, Some(list(vec![list(vec![int(14), list(vec![bytes(32, 0)]), list(vec![]), int(0)])])))),
         ("shared with a sig and no tag", "shape", with(&m("shared"), 2, Some(list(vec![list(vec![int(0), list(vec![]), list(vec![bytes(64, 0)]), int(0)])])))),
         ("no record with another id", "id", with(&m("no record"), 1, Some(int(u64::from(crate::limits::TOP_BIT | 1))))),
@@ -269,6 +269,6 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("stream refusing for room", "shape", event_in("stream with no cursor", 2, list(vec![int(4), bytes(32, 1), int(12)]))),
         ("applied with a cursor of 257 bytes", "size", with(&m("applied"), 2, Some(bytes(257, 0)))),
         ("digest of 31 bytes", "size", with(&m("digest"), 2, Some(bytes(31, 0)))),
-        ("members with a sync ID of 17 bytes", "size", with(&m("members"), 2, Some(list(vec![bytes(17, 0)])))),
+        ("members with a sync ID of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![bytes(16, 0)])))),
     ]
 }

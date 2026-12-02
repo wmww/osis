@@ -235,7 +235,7 @@ pub enum Msg {
     Register { id: Id, sync_id: SyncId, steps: Vec<Step>, endorsement: Option<Signature> },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
-    /// The answerer's path of S after `after` (none: from genesis; spec/sync-ids.md §6 Head).
+    /// The answerer's path of S after `after` (none: from its root; spec/sync-ids.md §6 Head).
     Head { id: Id, sync_id: SyncId, after: Option<StepId> },
     /// Steps of the answerer's path, in order, at most `MAX_HEAD_STEPS`.
     HeadReply { id: Id, steps: Vec<Step> },
@@ -852,7 +852,7 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Head(s) => 1 + 1 + bstr(s.to_bytes().len()),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
     };
-    1 + bstr(16) + event
+    1 + bstr(osis_base::format::TID_LEN) + event
 }
 
 fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(SyncId, Event)>, Error> {

@@ -6,8 +6,8 @@
 //! every role commit the step waits on (`Engine::step_needs`, a blob of each present by
 //! `Net::present`), but at once at a source that takes nothing: one on a step past its keys (S
 //! open there by the proof of a sync key its step does not bear: a store granted after S's epochs
-//! moved on stands at genesis holding a later key) until it stands at a step bearing that key. At a source whose step is not known (its stream named no head yet) the
-//! genesis step goes first, at once: a source holding no step takes it before anything it pulls
+//! moved on stands at an old root holding a later key) until it stands at a step bearing that key. At a source whose step is not known (its stream named no head yet) the
+//! recorded root goes first, at once: a source holding no step takes it before anything it pulls
 //! (it can take no entry of S without a head), one holding a step refuses it (9) and waits for
 //! its head event, which comes with its first Pull reply. Ok moves on to the
 //! next; refused for now (4, 12) backs off (`offers::backoff_ms`) and registers again; any other
@@ -120,7 +120,7 @@ impl Register {
 
     /// The record at `src` went (evicted, dropped, or kept nowhere and its connection ended).
     pub(super) fn gone(&mut self, src: Source) {
-        let keys: Vec<Key> = self.followed.range((src, SyncId([0; 16]))..=(src, SyncId([0xff; 16]))).copied().collect();
+        let keys: Vec<Key> = self.followed.range((src, SyncId([0; 15]))..=(src, SyncId([0xff; 15]))).copied().collect();
         for (src, s) in keys {
             self.left(src, &s);
         }
@@ -246,11 +246,11 @@ fn judge(engine: &mut Engine, net: &impl Net, progress: &Stamped<Key, Progress>,
 /// recorded path, the next recorded step; on a branch off it, the recorded steps after the
 /// deepest step the two share through the first deeper than the source's step when the shared
 /// step's delete key is the source's step's, else through the first deeper recorded step
-/// endorsed by that key, with the endorsement; at a source whose step is not known, its genesis
-/// step, at once. Nothing goes when the steps do not fit `MAX_MESSAGE`.
+/// endorsed by that key, with the endorsement; at a source whose step is not known, its recorded
+/// root, at once. Nothing goes when the steps do not fit `MAX_MESSAGE`.
 pub fn plan(source: Option<StepId>, o: &OwnedSyncId, p: &Progress, key: Option<[u8; 32]>, held: &mut dyn FnMut(&StepId) -> Result<bool>) -> Result<Plan> {
     let (path, tree): (&Path, &BTreeMap<StepId, Step>) = (&o.path, &o.tree);
-    // refused before the source's step was known (the genesis sent at once): its head is waited
+    // refused before the source's step was known (the root sent at once): its head is waited
     // for, a Register still owed (spec/sync-opens.md §6: its ended member stays)
     if p.stuck == Some(None) && source.is_none() {
         return Ok(Plan::Wait);
@@ -282,7 +282,7 @@ pub fn plan(source: Option<StepId>, o: &OwnedSyncId, p: &Progress, key: Option<[
     }
     let Some(at) = source else {
         return Ok(match path.steps.first() {
-            Some(genesis) if p.at.is_none() => fit(vec![genesis.clone()], None),
+            Some(root) if p.at.is_none() => fit(vec![root.clone()], None),
             _ => Plan::Nothing,
         });
     };
@@ -315,7 +315,7 @@ pub fn plan(source: Option<StepId>, o: &OwnedSyncId, p: &Progress, key: Option<[
 
 /// A Register of `steps` while its body fits `MAX_MESSAGE`; nothing when it does not.
 fn fit(steps: Vec<Step>, endorsement: Option<Signature>) -> Plan {
-    if (Msg::Register { id: u32::MAX, sync_id: SyncId([0; 16]), steps: steps.clone(), endorsement }).encode().len() > osis_base::format::MAX_MESSAGE {
+    if (Msg::Register { id: u32::MAX, sync_id: SyncId([0; 15]), steps: steps.clone(), endorsement }).encode().len() > osis_base::format::MAX_MESSAGE {
         return Plan::Nothing;
     }
     Plan::Send(steps, endorsement)

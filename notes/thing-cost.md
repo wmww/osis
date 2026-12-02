@@ -10,7 +10,7 @@ Engine, the minting node (the node minting A) and its account's second node (`ac
 
 | | dependent (mint admin A) | independent (`mint_independent` with admin A, held by A's `holds.0`) |
 |---|---|---|
-| commits | 1 (content: record, value, A's `holds.0`) | 2 (rotation: `created.0`, `keys.0`, `secrets.0`, `sync.0` with the genesis step and the first; content: value, A's `holds.0`) |
+| commits | 1 (content: record, value, A's `holds.0`) | 2 (rotation: `created.0`, `keys.0`, `secrets.0`, `sync.0` with its root; content: value, A's `holds.0`) |
 | commit as stored, opened (`Engine::package`) | 531 B (header 289 B) | 4597 B (4170 + 427) |
 | stored, minting node | 1183 B | 10.1 KB |
 | stored, second node | 1207 B (128 B of it the epochs its parts opened under, `ou/`, what passing them on needs) | 10.2 KB |

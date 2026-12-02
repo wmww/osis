@@ -1,5 +1,5 @@
-//! Sync IDs as role writes (spec/sync-ids.md §2-§4, §6 Steps): a thing's genesis step and `sync.0`
-//! record, the steps an admin issues after rotations (registered at a node keeping the sync ID
+//! Sync IDs as role writes (spec/sync-ids.md §2-§4, §6 Steps): a thing's steps in `sync.0`, the
+//! root or child recorded when it is made independent, the steps an admin issues after rotations (registered at a node keeping the sync ID
 //! unread once it holds the role commits they register: sync orders that), the deposit seed's
 //! refresh.
 
@@ -12,7 +12,7 @@ use osis_base::{SyncId, Role, Tid, Value};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::{Epoch, RoleKey, Secret32, role_key};
 use osis_keys::{ActorEpochs, registration_epochs};
-use osis_blob::{Step, StepKeys, sync_steps, register, step_record};
+use osis_blob::{Step, StepKeys, sync_steps, register, root, step_record};
 use osis_schema::core_types::{self as ct, KemKey};
 use osis_schema::{RawKey, Codec};
 
@@ -34,9 +34,8 @@ pub(crate) struct Issued {
     pub(crate) read: Option<ct::ReadKey>,
 }
 
-/// Issues a step of `t` at the newest established epochs: a child of the parent step, signed by
-/// the parent's delete key from the secret given with it (the admin secret of the epoch it
-/// registers; the genesis step's: the genesis seed).
+/// Issues a step of `t` at the newest established epochs: a child of `parent`, signed by the
+/// parent's delete key from the admin secret given with it; with none, a root, signed by its own.
 ///
 /// Invariant: the read key is the epoch of the read keyset `t`'s `keys.0` holds here, written only
 /// where this node vouches for it (`vouched`), with the KEM key derived here from its secret,
@@ -49,30 +48,33 @@ pub(crate) struct Issued {
 /// commit writes, where it writes one); `claim`: the claim epoch of the sync epoch it registers,
 /// where that commit writes its keyset (else read from the keyset held, `Core::keyset`). Its step
 /// key is the public half of that sync epoch's claim key (spec/sync-ids.md §3).
-pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: (&Step, &Secret32), deposit: &Secret32, keyset: Option<&ct::Keyset>, claim: Option<Epoch>) -> Result<Issued> {
+pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<(&Step, &Secret32)>, deposit: &Secret32, keyset: Option<&ct::Keyset>, claim: Option<Epoch>) -> Result<Issued> {
     let [(se, ss), _, (_, ws), (_, adm)] = registration_epochs(epochs).ok_or(Error::Misuse("an admin registers: every role's newest secret is needed"))?;
     let claim = claim.or_else(|| tx.core.keyset(t, Role::Sync, &se).and_then(|k| k.claim)).ok_or(Error::Misuse("the sync epoch's claim epoch is not held"))?;
     let roles = epochs.read.checked_roles(&claim).ok_or(Error::Misuse("the claim epoch's roles secret is not held"))?;
     let step_key = osis_crypto::step_secret(ss, &roles).public();
-    let keys = StepKeys::derive(ss, ws, adm, deposit, &parent.0.sync_id);
-    let del = role_key(RoleKey::Delete, parent.1);
+    let sync_id = SyncId::from(*t);
+    let keys = StepKeys::derive(ss, ws, adm, deposit, &sync_id);
     // its KEM key only beside a read keyset carrying one (spec/crypto.md §3, Published KEM keys)
     let kem = keyset.is_some_and(|k| k.kem_key.is_some());
     let read = vouched(epochs, keyset).map(|(e, s)| ct::ReadKey { epoch: osis_keys::aspects::to_schema(&e), kem_key: kem.then(|| KemKey::X25519MlKem768(s.kem().public().as_bytes().to_vec())) });
-    let step = register(parent.0, &del, keys, step_key)?;
+    let step = match parent {
+        Some((p, admin)) => register(p, &role_key(RoleKey::Delete, admin), keys, step_key)?,
+        None => root(sync_id, &role_key(RoleKey::Delete, adm), keys, step_key)?,
+    };
     Ok(Issued { step, read })
 }
 
-/// `sync.0` write: a step of `t`'s sync ID `sync_id` recorded; and the step's keys published in
-/// `t`'s `keys.0` in the same commit (spec/crypto.md §3, §7 Header list).
+/// `sync.0` write: a step of `t` recorded; and the step's keys published in `t`'s `keys.0` in the
+/// same commit (spec/crypto.md §3, §7 Header list).
 ///
 /// Invariant: the keys `keys.0` publishes are those of a step recorded by the same commit, so at
 /// the same stamp: a writer listing them (one holding no `sync.0` of `t`, a fire from outside)
 /// lists keys a step recorded before its commit places, never a rotation's before its step; and
 /// its read key, naming the read keyset this node holds, is in force again (`read_key_in_force`).
-pub(crate) fn put_step(m: &mut Mutation, t: Tid, sync_id: SyncId, issued: &Issued) -> Result<()> {
+pub(crate) fn put_step(m: &mut Mutation, t: Tid, issued: &Issued) -> Result<()> {
     publish_keys(m, t, issued)?;
-    let path = vec![PathSeg::Key(sync_id.to_value()), PathSeg::Field(0), PathSeg::Key(Value::Bytes(issued.step.id().0.to_vec()))];
+    let path = vec![PathSeg::Key(Value::Bytes(issued.step.id().0.to_vec()))];
     m.op(t, &ct::SYNC, PathOp { path, op: Op::Set(step_record(&issued.step).to_value()) })?;
     Ok(())
 }
@@ -85,28 +87,24 @@ fn publish_keys(m: &mut Mutation, t: Tid, issued: &Issued) -> Result<()> {
     Ok(())
 }
 
-/// `sync.0` write: `steps` of `t`'s sync ID `sync_id`, as a new entry of its key whatever is live
-/// there (a put, spec/crdt.md §5.6 `put_new`): it reads as the join with what other writes
-/// record, so concurrent writes of steps of one sync ID all stand.
-pub(crate) fn put_steps(m: &mut Mutation, t: Tid, sync_id: SyncId, steps: &[&Step]) -> Result<()> {
-    let l = ct::SyncEntry { steps: steps.iter().map(|s| (s.id().0, step_record(s))).collect() };
-    m.op(t, &ct::SYNC, PathOp { path: vec![PathSeg::Key(sync_id.to_value())], op: Op::Put(l.to_value()) })?;
-    Ok(())
+/// `t`'s recorded head here (spec/sync-ids.md §3 Head), from its `sync.0` state.
+fn recorded_head(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Step>> {
+    let records = tx.state(t, &ak("sync.0")?)?.and_then(Fragment::read).and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
+    let steps = sync_steps(&SyncId::from(*t), &records);
+    Ok(crate::sync_ids::actors::head_of(&steps).and_then(|h| steps.get(&h).cloned()))
 }
 
-/// What making `t` independent writes in `sync.0` (spec/sync-ids.md §2), in `m`: the genesis
-/// step of its sync ID, from its genesis seed `g` (the same bytes at every node making it
-/// independent), and a child of it at its new epochs `epochs`. Returns the sync ID.
-pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, g: &Secret32, epochs: &ActorEpochs, deposit: &Secret32, keysets: &osis_keys::KeysWrite) -> Result<SyncId> {
-    let genesis = osis_blob::genesis(g);
-    let sync_id = genesis.sync_id;
+/// What making `t` independent (or minting it with a key) writes in `sync.0` (spec/sync-ids.md
+/// §2), in `m`: a step at its new epochs `epochs`, a child of the head this node records where it
+/// holds the head's admin secret, else a root. Concurrent promotions so give sibling roots (or
+/// children) under the one sync ID, `t`'s tid, and the head rule picks one.
+pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epochs: &ActorEpochs, deposit: &Secret32, keysets: &osis_keys::KeysWrite) -> Result<()> {
+    let head = recorded_head(tx, &t)?;
+    let admin = head.as_ref().and_then(|h| osis_keys::registered_epoch(epochs, RoleKey::Delete, &h.keys.delete)).and_then(|e| epochs.role(Role::Admin).secret(&e)).map(|s| s.secret().clone());
+    let parent = head.as_ref().zip(admin.as_ref());
     let claim = keysets.keysets.get(&Role::Sync).and_then(|k| k.claim.as_ref()).and_then(|e| osis_keys::aspects::from_schema(e).ok());
-    let issued = issue(tx, &t, epochs, (&genesis, g), deposit, keysets.keysets.get(&Role::Read), claim)?;
-    publish_keys(m, t, &issued)?;
-    put_steps(m, t, sync_id, &[&genesis, &issued.step])?;
-    // named in its `keys.0` too: the public key record a sender fires by (spec/crypto.md §3)
-    m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(9)], op: Op::Set(Some(sync_id).to_value()) })?;
-    Ok(sync_id)
+    let issued = issue(tx, &t, epochs, parent, deposit, keysets.keysets.get(&Role::Read), claim)?;
+    put_step(m, t, &issued)
 }
 
 /// The sync IDs this node holds for `t` (`sync_ids::actors::held_sync_ids`).
@@ -174,7 +172,7 @@ fn vouched<'a>(epochs: &'a ActorEpochs, keyset: Option<&ct::Keyset>) -> Option<(
 /// `keys.0` field `step` (schema/core.osis).
 const STEP: u64 = 10;
 
-/// What a due step of `g`'s sync ID `l` is issued from (`step_due`).
+/// What a due step of `g` is issued from (`step_due`).
 pub(crate) struct Due {
     head: Step,
     admin: Secret32,
@@ -184,20 +182,18 @@ pub(crate) struct Due {
     pub(crate) deposit_only: bool,
 }
 
-/// Whether this node issues a step of `g`'s sync ID `l` now (spec/sync-ids.md §6 Steps,
+/// Whether this node issues a step of `g` now (spec/sync-ids.md §6 Steps,
 /// spec/permissions.md §3 next-step triggers): it is an admin of `g` holding its recorded head's
 /// epochs, the head's admin epoch established, and it holds a sync, write or admin epoch newer
 /// than the head registers, `g`'s `keys.0` has no read key in force, or its actor's deposit seed
 /// derives another deposit key than the head's. The step is a child of the recorded head, never
 /// of a step it has not recorded.
-pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid, l: &SyncId) -> Result<Option<Due>> {
+pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
     let me = tx.core.tid();
-    if tx.core.role_now(&me, g) != Some(Role::Admin) || sync_id_of(tx, g)? != Some(*l) {
+    if tx.core.role_now(&me, g) != Some(Role::Admin) {
         return Ok(None);
     }
-    let Some(rec) = tx.state(g, &ak("sync.0")?)?.and_then(Fragment::read).and_then(|v| ct::SYNC.decode(&v).ok()).and_then(|m| m.get(l).cloned()) else { return Ok(None) };
-    let steps = sync_steps(l, &rec);
-    let Some(head) = crate::sync_ids::actors::head_of(&steps).and_then(|h| steps.get(&h).cloned()) else { return Ok(None) };
+    let Some(head) = recorded_head(tx, g)? else { return Ok(None) };
     let Some(epochs) = tx.core.epochs(g) else { return Ok(None) };
     let Some(deposit) = deposit_seed_of(tx, g)? else { return Ok(None) };
     // no read key in force for a read keyset this admin vouches for: outside fires wait for this
@@ -216,13 +212,13 @@ pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid, l: &SyncId) -> Result<Option<Du
     Ok(Some(Due { head, admin, deposit, epochs, deposit_only }))
 }
 
-/// The step due of `g`'s sync ID `l` (`step_due`), put into `m`: a child of its recorded head at
-/// the newest epochs.
-fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid, l: SyncId) -> Result<Option<Step>> {
-    let Some(due) = step_due(tx, &g, &l)? else { return Ok(None) };
+/// The step due of `g` (`step_due`), put into `m`: a child of its recorded head at the newest
+/// epochs.
+fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid) -> Result<Option<Step>> {
+    let Some(due) = step_due(tx, &g)? else { return Ok(None) };
     let keyset = Core::keys_in(tx, &g)?.and_then(|k| k.read);
-    let issued = issue(tx, &g, &due.epochs, (&due.head, &due.admin), &due.deposit, keyset.as_ref(), None)?;
-    put_step(m, g, l, &issued)?;
+    let issued = issue(tx, &g, &due.epochs, Some((&due.head, &due.admin)), &due.deposit, keyset.as_ref(), None)?;
+    put_step(m, g, &issued)?;
     Ok(Some(issued.step))
 }
 
@@ -241,10 +237,10 @@ pub(crate) fn endorsers(tx: &mut Tx<'_>, g: &Tid, o: &crate::sync::OwnedSyncId) 
     Ok(epochs.admin.held_newest_first().into_iter().map(|(_, s)| role_key(RoleKey::Delete, s)).filter(|k| owed.contains(&k.verifying_key().to_bytes())).collect())
 }
 
-/// `sync.0` write: endorsements of `g`'s sync ID `l`'s step `step` by `keys`.
-fn put_endorsements(m: &mut Mutation, g: Tid, l: SyncId, step: &Step, keys: &[osis_crypto::SigningSecret]) -> Result<()> {
+/// `sync.0` write: endorsements of `g`'s step `step` by `keys`.
+fn put_endorsements(m: &mut Mutation, g: Tid, step: &Step, keys: &[osis_crypto::SigningSecret]) -> Result<()> {
     for k in keys {
-        let path = vec![PathSeg::Key(l.to_value()), PathSeg::Field(0), PathSeg::Key(Value::Bytes(step.id().0.to_vec())), PathSeg::Field(2), PathSeg::Key(Value::Bytes(k.verifying_key().to_bytes().to_vec()))];
+        let path = vec![PathSeg::Key(Value::Bytes(step.id().0.to_vec())), PathSeg::Field(2), PathSeg::Key(Value::Bytes(k.verifying_key().to_bytes().to_vec()))];
         m.op(g, &ct::SYNC, PathOp { path, op: Op::Set(Value::Bytes(step.endorse(k).0.to_vec())) })?;
     }
     Ok(())
@@ -265,19 +261,18 @@ impl Engine {
         Ok(done)
     }
 
-    /// Issues the step of `t`'s sync ID `sync_id` (spec/sync-ids.md §6 Steps): the step due
-    /// (`step_due`). `None` when none is due or a role is blocked here (the step comes with the
-    /// rotation that is made). Sync calls it once the rotations it registers are logged
-    /// (`Engine::due_step`).
-    pub fn issue_step(&mut self, t: &Tid, sync_id: &SyncId) -> Result<Option<Step>> {
-        let (g, l) = (*t, *sync_id);
+    /// Issues the step of `t` (spec/sync-ids.md §6 Steps): the step due (`step_due`). `None` when
+    /// none is due or a role is blocked here (the step comes with the rotation that is made). Sync
+    /// calls it once the rotations it registers are logged (`Engine::due_step`).
+    pub fn issue_step(&mut self, t: &Tid) -> Result<Option<Step>> {
+        let g = *t;
         self.run(|tx| {
             let me = tx.core.tid();
             if !rotation::blocked_roles(tx, &me, &g)?.is_empty() {
                 return Ok(None);
             }
             let mut m = Mutation::new();
-            let Some(out) = step_into(tx, &mut m, g, l)? else { return Ok(None) };
+            let Some(out) = step_into(tx, &mut m, g)? else { return Ok(None) };
             Engine::commit_tx(tx, m)?;
             // a store takes the step by Register
             Ok(Some(out))
@@ -295,7 +290,7 @@ impl Engine {
                 return Ok(false);
             }
             let mut m = Mutation::new();
-            put_endorsements(&mut m, g, o.id, &head, &keys)?;
+            put_endorsements(&mut m, g, &head, &keys)?;
             Engine::commit_tx(tx, m)?;
             Ok(true)
         })

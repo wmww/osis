@@ -959,7 +959,7 @@ impl Store {
         self.lock().read(|t, env| path::head_id(t, env, s))
     }
 
-    /// S's path from genesis: a kept-unread S's registered one, a read S's served one.
+    /// S's path from its root: a kept-unread S's registered one, a read S's served one.
     pub fn path(&self, s: &SyncId) -> Result<Option<Arc<Path>>> {
         self.lock().read(|t, env| path::read(t, env, s))
     }
@@ -1399,9 +1399,9 @@ impl Store {
 
     /// A Register of `steps` (spec/sync-ids.md §6 Register, spec/wire.md §11.2;
     /// `path::register`). 14: S not kept unread here (a reader's path comes from `sync.0` alone);
-    /// 2: a step of another sync ID; into an empty path 1 for a genesis that does not verify, 13
+    /// 2: a step of another sync ID; into an empty path 1 for a root that does not verify, 13
     /// for a list from a child; 0 for a list ending at the head; 9: not a deeper branch off a step
-    /// bearing the head's delete key nor ending at a step `endorsement` endorses under it; 12: past
+    /// bearing the head's delete key nor ending at a step `endorsement` endorses under it (a branch from another root needs one); 12: past
     /// the caps (into an empty path; else more than once per interval, on the monotonic clock:
     /// `mono` is its reading now).
     pub fn take_register(&mut self, s: &SyncId, steps: &[Step], endorsement: Option<&osis_crypto::Signature>, mono: Mono) -> Result<Code> {
@@ -2275,7 +2275,7 @@ fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(SyncId, Cap), Refused>
     let mut out = BTreeMap::new();
     for (k, v) in t.scan_local(rows::ROOM, b"", usize::MAX)? {
         let k = k.get(rows::ROOM.len()..).ok_or_else(bad)?;
-        let (id, cap) = k.split_first_chunk::<16>().ok_or_else(bad)?;
+        let (id, cap) = k.split_first_chunk::<{ osis_base::format::TID_LEN }>().ok_or_else(bad)?;
         let cap = cap.first().and_then(|c| Cap::of(*c)).ok_or_else(bad)?;
         let mut r = R::new(&v);
         let (need, expires) = (r.u64()?, r.u64()?);

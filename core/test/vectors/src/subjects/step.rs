@@ -1,13 +1,13 @@
 //! `step/`: registration steps (spec/wire.md §8, spec/sync-ids.md §3). Generated.
-//! Secrets: write `0b`, admin `09` (also the genesis seed), deposit seed `0c`, sync `0d`; a child's
-//! step key is an input.
+//! Sync ID `0a`; secrets: write `0b`, admin `09`, deposit seed `0c`, sync `0d`; step keys are
+//! inputs.
 
 use super::{case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
 use osis_base::SyncId;
 use osis_crypto::{RoleKey, X25519Secret, role_key};
-use osis_blob::{Step, StepKeys, genesis, genesis_sync_id, register};
+use osis_blob::{Step, StepKeys, register, root};
 
 const SPEC: &str = "spec/wire.md §8";
 
@@ -25,29 +25,23 @@ fn step_fields(r: Record, s: &Step) -> Record {
 
 pub fn steps() -> VecFile {
     let (write, admin, deposit, sync) = (s32(0x0b), s32(0x09), s32(0x0c), s32(0x0d));
-    let sync_id = genesis_sync_id(&admin);
+    let sync_id = SyncId([0x0a; osis_base::format::TID_LEN]);
     let keys = StepKeys::derive(&sync, &write, &admin, &deposit, &sync_id);
     let delete0 = role_key(RoleKey::Delete, &admin);
-    // the genesis step: deterministic from its genesis seed (spec/wire.md §8)
-    let g0 = genesis(&admin);
-    g0.verify_genesis().unwrap();
-    assert_eq!(g0.sync_id, sync_id);
-    let mut cases = vec![step_fields(case("genesis step", SPEC).with("genesis-seed", hex(admin.expose())), &g0)];
+    // a root: signed by its own delete key (spec/wire.md §8)
     let sk = X25519Secret::from_secret(&s32(0x31)).public();
-    let s0 = register(&g0, &delete0, keys, sk).unwrap();
-    s0.verify_child(&g0).unwrap();
-    cases.push(step_fields(
-        case("first step", SPEC)
-            .with("parent-step-id", hex(&g0.id().0))
-            .with("signer-admin-secret", hex(admin.expose()))
+    let s0 = root(sync_id, &delete0, keys, sk).unwrap();
+    s0.verify_root().unwrap();
+    let mut cases = vec![step_fields(
+        case("root", SPEC)
             .with("sync-secret", hex(sync.expose()))
             .with("write-secret", hex(write.expose()))
             .with("admin-secret", hex(admin.expose()))
             .with("deposit-seed", hex(deposit.expose())),
         &s0,
-    ));
+    )];
 
-    // Child step: a rotation of every role (secrets 1b, 19, sync 1d), signed by the first step's
+    // Child step: a rotation of every role (secrets 1b, 19, sync 1d), signed by the root's
     // delete key.
     let (w1, a1, y1) = (s32(0x1b), s32(0x19), s32(0x1d));
     let keys1 = StepKeys::derive(&y1, &w1, &a1, &deposit, &sync_id);
@@ -70,9 +64,9 @@ pub fn steps() -> VecFile {
     t.sig = s0.sig;
     assert!(t.verify_child(&s0).is_err());
     cases.push(case("child step with a wrong signature", SPEC).with("parent", hex(&s0.to_bytes())).with("step", hex(&t.to_bytes())).with("reject", "step-signature"));
-    let mut g = g0.clone();
-    g.sync_id = SyncId([0; 16]);
-    assert!(g.verify_genesis().is_err());
-    cases.push(case("genesis step of another sync ID", SPEC).with("step", hex(&g.to_bytes())).with("reject", "sync-id"));
+    let mut g = s0.clone();
+    g.sig = s1.sig;
+    assert!(g.verify_root().is_err());
+    cases.push(case("root not signed by its own delete key", SPEC).with("step", hex(&g.to_bytes())).with("reject", "step-signature"));
     VecFile { header: generated_header("step", SPEC), cases }
 }

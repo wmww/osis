@@ -29,5 +29,5 @@ Tests: core/sync/tests/it/keep.rs (end to end over connections: removal steps re
 - **No removal message.** The head moving past every key the node holds is what a removal does to it (a removal rotates sync), and a Register is verified on its path. A late box costs a re-fetch, not data a reader holds (Tess: predictable over keeping "in case").
 - **The path stays at a stop**: it makes the stop stable. Without it the node has no head, shows its old secrets, and every reader's test registers the path and stops it again.
 - **Shows unborne secrets at a stopped head**: a node removed and granted again after a further rotation would otherwise never move past its old head (no one registers at a node that shows nothing).
-- **Takes nothing at a head it holds no key of** (also while a path registered from genesis passes steps before its grant): otherwise a node opened by such a secret would take what is stamped for a head past its removal.
+- **Takes nothing at a head it holds no key of** (also while a path registered from a root passes steps before its grant): otherwise a node opened by such a secret would take what is stamped for a head past its removal.
 - **No epoch rule**: it decides its own grant by the boxes sealed to it and the steps registered with it, so a granter's account rotation (whose lists it never sees) cannot un-count its grant.

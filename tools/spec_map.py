@@ -158,7 +158,7 @@ RULES = [
     ("spec/permissions.md", "7", "removed node's links", "MUST tell whoever removes a holder of S"),
     ("spec/permissions.md", "7", "link finalized", "MUST write it once L's grant expired or was self-removed"),
     ("spec/permissions.md", "7", "joiner's leave", "A node acting as it MUST write it once it holds that history"),
-    ("spec/sync-ids.md", "2", "one sync id per thing", "MUST record in its `sync.0`, in that one commit, the genesis step"),
+    ("spec/sync-ids.md", "2", "sync id", "MUST record in its `sync.0`, in that one commit, a step registering"),
     ("spec/sync-ids.md", "6", "delete opened", "taken at a node keeping S unread only on a connection where S is open"),
     ("spec/sync-ids.md", "6", "register", "Otherwise refuse"),
     ("spec/sync-ids.md", "6", "register: a branch", "the last is deeper than the head"),

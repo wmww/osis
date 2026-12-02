@@ -4,8 +4,8 @@ use osis_base::{SyncId, Tid};
 use osis_blob::{Step, StepKeys};
 use osis_crypto::{RoleKey, Secret32, SigningSecret, X25519Secret, role_key};
 
-/// A sync ID's role secrets and the steps issued so far, from its genesis step: one secret is its
-/// genesis seed and its first secret of every role, so the genesis step bears its first keys.
+/// A sync ID's role secrets and the steps issued so far, from its root: one secret is its first
+/// secret of every role, so the root bears its first keys.
 #[derive(Clone)]
 pub struct Sid {
     pub id: SyncId,
@@ -26,8 +26,10 @@ fn step_key(n: u64) -> [u8; 32] {
 impl Sid {
     pub fn new(b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
-        let id = osis_blob::genesis_sync_id(&g);
-        Sid { id, sync: g.clone(), write: g.clone(), admin: g.clone(), deposit: g.clone(), steps: vec![osis_blob::genesis(&g)] }
+        let id = SyncId([b; 15]);
+        let keys = StepKeys::derive(&g, &g, &g, &g, &id);
+        let root = osis_blob::root(id, &role_key(RoleKey::Delete, &g), keys, step_key(0)).unwrap();
+        Sid { id, sync: g.clone(), write: g.clone(), admin: g.clone(), deposit: g.clone(), steps: vec![root] }
     }
     pub fn keys(&self) -> StepKeys {
         StepKeys::derive(&self.sync, &self.write, &self.admin, &self.deposit, &self.id)
@@ -65,7 +67,7 @@ impl Sid {
         let keys = StepKeys::derive(&self.sync, &write, &self.admin, &self.deposit, &self.id);
         osis_blob::register(parent, &self.delete(), keys, step_key(n)).unwrap()
     }
-    pub fn genesis(&self) -> &Step {
+    pub fn root(&self) -> &Step {
         &self.steps[0]
     }
     pub fn head(&self) -> &Step {

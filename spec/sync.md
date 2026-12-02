@@ -25,7 +25,7 @@ A node holds S of thing T, at each moment, by the secrets it holds of T:
 - One predicate decides read and kept unread: read exactly while a read secret of T is held (its role entries alone where T is held as a stub). A change of holding never empties the store (spec/sync-judgement.md §6 Read and unread move).
 
 **Kept sync IDs.** Principle: a node keeping T unread trusts only what it holds: only a step on the node's own path bearing the sync key of a held secret keeps S's entries. Nothing the granter, a roster or a chain says is needed or used.
-- **Kept for T**: the sync ID by which it follows T (spec/sync-set.md §2 Sync set: a stub's or a locator's, spec/sync-ids.md §4 Owner), and, from its own reading, the one it judged T's when it stopped reading T while holding a sync secret of it (spec/sync-judgement.md §6 Read and unread move).
+- **Kept for T**: T's sync ID, its tid (spec/sync-ids.md §2), while a stub, a locator or its own former reading of T while holding a sync secret of it has it follow T (spec/sync-set.md §2 Sync set, spec/sync-judgement.md §6 Read and unread move).
 - **Held sync secrets** of T: those its claims gave it (spec/sync-ids.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), and those it held of T when it stopped reading it. A secret no step of S's path bears keeps nothing and proves nothing there.
 - It syncs only the sync IDs it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 
@@ -35,7 +35,7 @@ Each area has one principle; every rule in its file follows from it, and a rule 
 | area | file | principle |
 |---|---|---|
 | 1. What a node holds | spec/sync-set.md | A node holds exactly its node closure: what its node root reaches by strongs, entering an independent thing only by keys its roles give; a sync ID carries exactly its thing's sync unit; roles never decide what syncs. |
-| 2. Sync IDs | spec/sync-ids.md | A sync ID belongs to its thing: made once from the thing's own secrets, its keys derived from the thing's current role secrets, its path of steps verifiable from genesis by any node without trusting a peer. |
+| 2. Sync IDs | spec/sync-ids.md | A thing's sync ID is its tid; its keys derive from the thing's current role secrets, and a step counts only by the admin write recording it. |
 | 3. Connections and opens | spec/sync-opens.md | Each side opens S toward a peer only on its own proof, judged on what it holds now, that the peer may hold S; who dialed proves nothing. |
 | 4. Judgement per sync ID | spec/sync-judgement.md, spec/sync-compaction.md | A reader's store of S holds what its own judgement says S needs, and a body leaves it only for a reason every holder sees after one exchange (expiry, purge, a right holder's covering snapshot, or S not needing it); a node acts at a peer only over what it knows that peer holds (`known`), deletes there only by a Delete signed for the right, and every delete and every logging again is bounded by a change of ground. A node keeping S unread judges nothing but signatures. |
 | 5. External signals, deposits | spec/sync-deposits.md | A deposit is the one way a non-writer adds an entry, taken by any holder whose verification it passes, whoever offers it; a fire grants nothing and makes nothing sync: only a strong in the node closure does. |

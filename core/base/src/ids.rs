@@ -533,9 +533,22 @@ byte_id!(
     CommitId, 32
 );
 byte_id!(
-    /// A sync ID: the first 16 bytes of BLAKE3 over its genesis step's delete key (spec/wire.md §8).
-    SyncId, 16
+    /// A sync ID: the tid of the thing it syncs (spec/sync-ids.md §2).
+    SyncId, TID_LEN
 );
+
+impl From<Tid> for SyncId {
+    fn from(t: Tid) -> SyncId {
+        SyncId(*t.as_bytes())
+    }
+}
+
+impl SyncId {
+    /// The thing this sync ID syncs.
+    pub fn tid(&self) -> Tid {
+        Tid::from_bytes(self.0)
+    }
+}
 
 /// Link to a chunk, tree node or page (spec/data-model.md §5-§6, spec/crypto.md §6): what reads
 /// the blob (content hash, blob ID, suite and key) and what deletes it (the prefix salt and the

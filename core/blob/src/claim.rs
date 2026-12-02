@@ -272,13 +272,13 @@ mod tests {
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
         let real: Vec<Claim> = (0..3u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
-        let b = ClaimBlock::sign(&k, &SyncId([7; 16]), &[2; 16], real.clone(), &mut rng).unwrap();
+        let b = ClaimBlock::sign(&k, &SyncId([7; 15]), &[2; 16], real.clone(), &mut rng).unwrap();
         assert_eq!(b.claims().len(), 4);
         for e in &real {
             assert_eq!(b.find(&e.key), Some(e));
         }
-        assert!(b.verifies(&SyncId([7; 16]), &[2; 16]));
-        assert!(!b.verifies(&SyncId([8; 16]), &[2; 16]));
+        assert!(b.verifies(&SyncId([7; 15]), &[2; 16]));
+        assert!(!b.verifies(&SyncId([8; 15]), &[2; 16]));
         let mut out = Vec::new();
         b.write(&mut out);
         assert_eq!(out.len(), b.len());
@@ -299,7 +299,7 @@ mod tests {
         const { assert!(CLAIM_PAGE * CLAIM_LEN <= osis_base::format::PAGE_TARGET && 2 * CLAIM_PAGE * CLAIM_LEN > osis_base::format::PAGE_TARGET) };
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let (s, salt, key) = (SyncId([7; 16]), [2; 16], Secret32::from_bytes([9; 32]));
+        let (s, salt, key) = (SyncId([7; 15]), [2; 16], Secret32::from_bytes([9; 32]));
         let real: Vec<Claim> = (0..5u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
         let mut blobs = Vec::new();
         let mut frame = |ps: &[u8; 16], b: &ClaimBlock| {

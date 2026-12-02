@@ -54,7 +54,7 @@ impl Core {
 
 impl Engine {
     /// What commit `c` (header `h`, its sections as `seals` keep them) boxes on each independent
-    /// thing its held role parts are on, by its owner sync ID (spec/sync-ids.md §4 Owner).
+    /// thing its held role parts are on, by its sync ID (spec/sync-ids.md §2 Sync ID).
     pub(crate) fn boxing(&mut self, c: &CommitBlob, h: &Header, seals: &[SectionSeal]) -> Result<Vec<Boxing>> {
         let id = c.id();
         let mut by: BTreeMap<Tid, Vec<usize>> = BTreeMap::new();
@@ -68,7 +68,7 @@ impl Engine {
             if !self.core.ix.independent.contains(&x) {
                 continue;
             }
-            let Some((sync_id, false)) = self.core.named_sync_id(&x).flatten() else { continue };
+            let Some((sync_id, false)) = self.core.sync_id_here(&x) else { continue };
             let section = seals.iter().find_map(|s| match s {
                 SectionSeal::Keyed { ais: sa, key, .. } if sa.iter().any(|a| ais.contains(a)) => Some(key.clone()),
                 _ => None,
@@ -171,7 +171,7 @@ pub(crate) struct Took {
 }
 
 impl Engine {
-    /// Takes a path a Head answer gave for `s` (`Core::heard`; verified from genesis by the
+    /// Takes a path a Head answer gave for `s` (`Core::heard`; verified from a root by the
     /// caller): the steps this node computes claim keys at and finds claims by while it records no
     /// path of `s` of its own. The same again moves nothing.
     pub fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>) {

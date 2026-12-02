@@ -53,7 +53,7 @@ fn one_unread() -> (Dev, Sid, Store) {
     (dev, s, st)
 }
 
-/// A store holding `s` kept unread, its genesis registered.
+/// A store holding `s` kept unread, its root registered.
 fn unread(dev: &Dev, s: &Sid) -> Store {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(s, Holding::Unread)])).unwrap();
@@ -91,12 +91,12 @@ fn events_of(st: &Store, s: &SyncId) -> Vec<NodeEvent> {
     st.read_sync(s, None, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
-// spec/sync-ids.md §6 (register), spec/wire.md §11.2 (Register): a genesis step is taken only
-// into an empty path and only if it verifies, its delete key hashing to the sync ID (else 1; a child into an empty path 13); then only a
-// child of the head (9 else), the head itself answered 0 with nothing changed; a step of another
-// sync ID is 2; a taken step moves the head (a head event in the log).
+// spec/sync-ids.md §6 (register), spec/wire.md §11.2 (Register): a root is taken only into an
+// empty path and only if it verifies under its own delete key (else 1; a child into an empty
+// path 13); then only a child of the head (9 else), the head itself answered 0 with nothing
+// changed; a step of another sync ID is 2; a taken step moves the head (a head event in the log).
 #[test]
-fn register_takes_genesis_then_children_of_the_head_spec_sync_ids_6() {
+fn register_takes_a_root_then_children_of_the_head_spec_sync_ids_6() {
     let dev = Dev::new();
     let mut s = Sid::new(10);
     let mut st = dev.open();
@@ -105,13 +105,7 @@ fn register_takes_genesis_then_children_of_the_head_spec_sync_ids_6() {
     assert_eq!(st.reg(&s, std::slice::from_ref(&c1)), Code::UNKNOWN_SYNC_ID, "a child into an empty path");
     let mut forged = s.steps[0].clone();
     forged.sig = c1.sig;
-    assert_eq!(st.reg(&s, std::slice::from_ref(&forged)), Code::REFUSED, "a genesis that does not verify");
-    // a genesis naming S, signed by a delete key that does not hash to S (a squat)
-    let squat = Sid::new(80);
-    let mut sq = squat.steps[0].clone();
-    sq.sync_id = s.id;
-    sq.sig = squat.delete().sign(osis_crypto::Domain::SyncStep, &sq.digest());
-    assert_eq!(st.reg(&s, std::slice::from_ref(&sq)), Code::REFUSED, "a genesis whose delete key is not S's");
+    assert_eq!(st.reg(&s, std::slice::from_ref(&forged)), Code::REFUSED, "a root that does not verify");
     let g = s.steps[0].clone();
     assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::OK);
     assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::OK, "the head again");
@@ -120,29 +114,54 @@ fn register_takes_genesis_then_children_of_the_head_spec_sync_ids_6() {
     let c2 = s.rotate(70);
     assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::NOT_HEAD_KEY, "a step whose prev is not the head");
     assert_eq!(st.reg(&s, std::slice::from_ref(&c1)), Code::OK);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::NOT_HEAD_KEY, "a genesis past the empty path");
+    assert_eq!(st.reg(&s, std::slice::from_ref(&g)), Code::NOT_HEAD_KEY, "a root past the empty path");
     assert_eq!(st.reg(&s, std::slice::from_ref(&c2)), Code::OK);
     assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(&c2));
     assert_eq!(st.path(&s.id).unwrap().unwrap().steps.len(), 3);
     assert_eq!(events_of(&st, &s.id), [NodeEvent::Head(s.id)], "one head event, the latest");
 }
 
-// spec/sync-hostile.md §2 (A holder of the genesis seed), spec/sync-ids.md §6 (Register):
-// a store standing at the genesis step takes any child of it its delete key signs, and that key
-// derives from the genesis seed, which a party removed from the thing's mint admin may hold. A
-// child bearing such a party's own keys, registered first, leaves the store refusing the thing's
-// real first step (an equal-depth sibling: 9): the store is blocked for the thing until an admin
-// moves it by a deeper branch off the genesis step (issues/sync-id-is-tid.md).
+/// A sibling root of `s`'s: another admin promoting at once, under admin secret `[b; 32]`.
+fn sibling_root(s: &Sid, b: u8) -> (Step, osis_crypto::SigningSecret) {
+    let a = osis_crypto::Secret32::from_bytes([b; 32]);
+    let d = osis_crypto::role_key(osis_crypto::RoleKey::Delete, &a);
+    let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &s.id);
+    (osis_blob::root(s.id, &d, keys, [b; 32]).unwrap(), d)
+}
+
+// spec/sync-ids.md §2, §6 (Register: a branch from another root needs an endorsement), §3 (Head):
+// two admins promoting at once give sibling roots; a store on one takes the other's deeper path
+// only endorsed by its head's delete key, never on depth alone, and an endorsement by another key
+// moves nothing. Fails with a deeper path from another root taken unendorsed (any registrar could
+// move a store to keys of its own).
 #[test]
-fn a_genesis_seed_holder_squats_a_store_at_genesis_spec_sync_hostile_2() {
+fn a_store_moves_to_another_root_only_by_its_heads_endorsement_spec_sync_ids_6() {
     let (_dev, s, mut st) = one_unread();
-    let g = s.genesis().clone();
-    // the squatter: the genesis step's delete key, keys of its own
-    let squat = Sid::new(90);
-    let fake = osis_blob::register(&g, &s.delete(), squat.keys(), [9; 32]).unwrap();
-    assert_eq!(st.reg(&s, std::slice::from_ref(&fake)), Code::OK, "a child of the genesis step its delete key signs");
-    let real = s.child(&g, 1, 0x61);
-    assert_eq!(st.reg(&s, std::slice::from_ref(&real)), Code::NOT_HEAD_KEY, "the real first step, an equal-depth sibling, refused");
+    let (r2, d2) = sibling_root(&s, 0x70);
+    let keys = osis_blob::StepKeys::derive(&osis_crypto::Secret32::from_bytes([0x71; 32]), &s.write, &s.admin, &s.deposit, &s.id);
+    let c2 = osis_blob::register(&r2, &d2, keys, [0x71; 32]).unwrap();
+    let path = [r2.clone(), c2.clone()];
+    assert_eq!(st.reg(&s, std::slice::from_ref(&r2)), Code::NOT_HEAD_KEY, "an equal-depth sibling root");
+    assert_eq!(st.reg(&s, &path), Code::NOT_HEAD_KEY, "a deeper path from another root, unendorsed");
+    assert_eq!(st.take_register(&s.id, &path, Some(&c2.endorse(&d2)), osis_base::Mono(0)).unwrap(), Code::NOT_HEAD_KEY, "endorsed by another key");
+    assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(s.root()));
+    assert_eq!(st.take_register(&s.id, &path, Some(&c2.endorse(&s.delete())), osis_base::Mono(0)).unwrap(), Code::OK, "endorsed by the head's delete key");
+    assert_eq!(st.path(&s.id).unwrap().unwrap().steps, path.to_vec());
+}
+
+// spec/sync-hostile.md §2 (A first registrar): a store holding no step of S takes the first root
+// of S registered, whoever made it, and then refuses S's real root (an equal-depth sibling, 9)
+// and every path from it without an endorsement by the first root's delete key
+// (issues/sync-id-is-tid.md).
+#[test]
+fn the_first_root_registered_holds_an_empty_store_spec_sync_hostile_2() {
+    let dev = Dev::new();
+    let s = Sid::new(10);
+    let mut st = dev.open();
+    st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
+    let (fake, _) = sibling_root(&s, 0x90);
+    assert_eq!(st.reg(&s, std::slice::from_ref(&fake)), Code::OK, "anyone's root into an empty path");
+    assert_eq!(st.reg(&s, std::slice::from_ref(s.root())), Code::NOT_HEAD_KEY, "the real root refused");
     assert_eq!(st.head(&s.id).unwrap().as_ref(), Some(&fake));
 }
 
@@ -301,7 +320,7 @@ fn register_only_where_kept_unread_spec_sync_ids_6() {
     assert!(st.head(&s.id).unwrap().is_none());
 }
 
-// spec/sync-ids.md §6 (register; storage caps): past the caps a genesis is refused (12), a child
+// spec/sync-ids.md §6 (register; storage caps): past the caps a root is refused (12), a child
 // at most once per interval.
 #[test]
 fn register_past_the_caps_spec_sync_ids_6() {
@@ -1280,7 +1299,7 @@ fn shred_drops_everything_of_s_spec_sync_set_3() {
     let held = st.memory_held();
     st.saw_deleted(conn, &s.id, &b2).unwrap();
     // opens' rejoin rows in the record: S's go, another sync ID's stay
-    let other = SyncId([7; 16]);
+    let other = SyncId([7; 15]);
     st.with_tx(|t| {
         t.record_put_row(&rec, b'O', &s.id, b"k", vec![1])?;
         t.record_put_row(&rec, b'O', &other, b"k", vec![1])

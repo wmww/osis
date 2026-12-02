@@ -406,11 +406,10 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     w.engine(1).sync_holder(&s).unwrap().map(|x| x.1)
 }
 
-// spec/sync-ids.md §4 (Owner: kept unread, the sync ID of its own reading is a hint while no step
-// bears a held key), spec/permissions.md §3 (Lost access): Alice grants Bob read on T, removes
-// him and grants him sync, and tells him; Bob holds T by a strong. His sync secret comes by the
-// grant's claim alone, which no step his `keys.0` (of his reading) records bears: he keeps T
-// unread, and never drops the claim's secret for lost access.
+// spec/sync-ids.md §2 (Sync ID), spec/permissions.md §3 (Lost access): Alice grants Bob read on
+// T, removes him and grants him sync, and tells him; Bob holds T by a strong. His sync secret
+// comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
+// keeps T unread, and never drops the claim's secret for lost access.
 #[test]
 fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
     let (mut w, t) = granted();

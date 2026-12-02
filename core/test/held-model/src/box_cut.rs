@@ -70,7 +70,7 @@ pub struct Commit {
     /// the `secrets.0` write: its pieces are its boxes grouped by holder
     pub boxes: Vec<BoxAt>,
     /// a `sync.0` step registering the sync key of this epoch; `chain` whether it verifies from
-    /// the genesis step (signed by an admin's delete key)
+    /// the root (signed by an admin's delete key)
     pub step: Option<(u32, bool)>,
     /// the rest piece: history boxes of these roles at this epoch, each carrying every earlier
     /// epoch's secret of its role and these names

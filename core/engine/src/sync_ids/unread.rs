@@ -194,11 +194,9 @@ impl Core {
         // what role commits gave (a box applied, a lowering) and claims gave (a sync holder's,
         // spec/sync-ids.md §3 Taking a claim): `t`'s own sync secrets, never derived ones
         let candidates: BTreeMap<Epoch, Secret32> = self.ix.secrets.get(t).map(|e| e.role(Role::Sync).held().map(|(e, s)| (e, s.secret().clone())).collect()).unwrap_or_default();
-        // borne by a step of its `sync.0`, or of the path heard of a sync ID it is followed by or its
-        // `keys.0` names (spec/sync-ids.md §4 Owner)
+        // borne by a step of its `sync.0`, or of the path heard of its sync ID, its tid
         let recorded = self.ix.steps.get(t);
-        let followed: BTreeSet<SyncId> = self.followed_links.get(t).map(|(ids, _)| ids).unwrap_or_default().into_iter().chain(self.cut_sync_ids(t)).chain(self.ix.keys_sync_id.get(t).copied()).collect();
-        let heard: Vec<[u8; 32]> = followed.iter().filter_map(|s| self.heard.get(s)).flat_map(|p| p.iter().map(|st| st.keys.sync.to_bytes()).collect::<Vec<_>>()).collect();
+        let heard: Vec<[u8; 32]> = self.heard.get(&SyncId::from(*t)).into_iter().flat_map(|p| p.iter().map(|st| st.keys.sync.to_bytes()).collect::<Vec<_>>()).collect();
         let bears = |k: &[u8; 32]| recorded.as_ref().is_some_and(|r| r.bears_sync(k)) || heard.contains(k);
         let secrets = candidates.iter().filter(|(_, s)| bears(&sync_key(s))).map(|(e, s)| (*e, s.clone())).collect();
         Unread { secrets, candidates }

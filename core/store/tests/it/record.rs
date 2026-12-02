@@ -8,7 +8,7 @@ use osis_store::{Claim, Named, RecordId, Shred, Store, Transaction};
 use std::collections::BTreeSet;
 
 fn l(n: u8) -> SyncId {
-    SyncId([n; 16])
+    SyncId([n; 15])
 }
 
 /// A record naming a claim signed as each of `things`, with no path.

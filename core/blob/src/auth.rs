@@ -238,7 +238,6 @@ fn by_from_value(v: &Value) -> Result<Vec<(Level, Signature)>, Error> {
 mod tests {
     use super::*;
     use crate::step::tests::Secrets;
-    use crate::step::{genesis, register};
     use osis_crypto::{Secret32, role_key};
 
     // spec/sync-ids.md §6, spec/wire.md §11.2: stamps and deposits verify
@@ -246,7 +245,7 @@ mod tests {
     #[test]
     fn entry_signatures() {
         let g = Secrets::new(30);
-        let s0 = register(&genesis(&g.admin), &g.delete(), g.keys(), [0; 32]).unwrap();
+        let s0 = g.root();
         let (l, b, w) = (s0.sync_id, BlobId([1; 32]), [2u8; 49]);
         let write = role_key(RoleKey::Write, &g.write);
         let stamp = sign_stamp(&write, &l, &b, &w, false);
@@ -271,7 +270,7 @@ mod tests {
     #[test]
     fn cover_levels_signs_what_the_store_takes() {
         let g = Secrets::new(40);
-        let s0 = register(&genesis(&g.admin), &g.delete(), g.keys(), [0; 32]).unwrap();
+        let s0 = g.root();
         let l = s0.sync_id;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let dk = |b: u8| DeleteSecret::write(&Secret32::from_bytes([b; 32]));
@@ -327,7 +326,7 @@ mod tests {
     #[test]
     fn deletes() {
         let g = Secrets::new(40);
-        let s0 = register(&genesis(&g.admin), &g.delete(), g.keys(), [0; 32]).unwrap();
+        let s0 = g.root();
         let l = s0.sync_id;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let salt = [5u8; 16];

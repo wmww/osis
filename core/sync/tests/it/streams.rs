@@ -451,7 +451,7 @@ impl Pair {
 }
 
 fn sid(b: u8) -> SyncId {
-    SyncId([b; 16])
+    SyncId([b; 15])
 }
 
 /// A blob of `class` with `n` bytes of payload.
@@ -518,10 +518,10 @@ trait OnSide {
 }
 
 impl OnSide for Sid {
-    /// A side keeping this sync ID unread, its genesis registered.
+    /// A side keeping this sync ID unread, its root registered.
     fn keep(&self, side: &mut Side) {
         side.hold(self.id, Holding::Unread);
-        assert_eq!(side.store.reg(self, std::slice::from_ref(self.genesis())), Code::OK);
+        assert_eq!(side.store.reg(self, std::slice::from_ref(self.root())), Code::OK);
     }
 
     /// A stamped entry of a fresh blob taken into `side`'s store.
@@ -1383,7 +1383,7 @@ fn a_shredded_full_s_untells_full_spec_sync_streams_4() {
     assert!(p.a.streams.known().full(C, &k.id));
     p.b.store.shred(&k.id).unwrap();
     p.b.store.set_caps(&caps(&[("bytes", 1_000_000)]));
-    assert_eq!(p.b.store.reg(&k, std::slice::from_ref(k.genesis())), Code::OK);
+    assert_eq!(p.b.store.reg(&k, std::slice::from_ref(k.root())), Code::OK);
     p.run();
     assert!(!p.b.store.waits_room(&k.id));
     assert!(!p.a.streams.known().full(C, &k.id), "full false told after the shred");
@@ -1621,7 +1621,7 @@ fn a_head_move_while_dropped_keeps_the_fetch_anew_spec_sync_judgement_6() {
     p.run();
     p.b.store.set_unheld(&k.id, true).unwrap();
     // a step under the same write key: x verifies under it
-    let one = k.child(k.genesis(), 1, 10);
+    let one = k.child(k.root(), 1, 10);
     assert_eq!(p.b.store.reg(&k, std::slice::from_ref(&one)), Code::OK);
     p.run();
     assert!(p.b.store.entry(&k.id, &x).unwrap().is_none(), "dropped");
@@ -1718,7 +1718,7 @@ fn a_refusal_ends_with_its_ground_spec_sync_streams_4() {
     p.join(k.id);
     p.run();
     assert!(refused(&p, &k), "refused under its head");
-    let one = k.child(k.genesis(), 1, 0xf0);
+    let one = k.child(k.root(), 1, 0xf0);
     assert_eq!(p.b.store.reg(&k, std::slice::from_ref(&one)), Code::OK);
     p.run_with(|ab, m| !ab && m.kind() == 41);
     assert!(!refused(&p, &k), "b's head moved");
@@ -1804,7 +1804,7 @@ fn a_moved_head_shows_a_refused_entry_again_spec_sync_streams_4() {
     assert!(!held(&p, &x), "refused under its head");
     assert_eq!(p.a.streams.known().refusal(p.a.src(), &k.id, &x), Some(Code::REFUSED));
     let pulls = p.sent_by_b(41).len();
-    let one = k.child(k.genesis(), 1, 0xee);
+    let one = k.child(k.root(), 1, 0xee);
     assert_eq!(p.b.store.reg(&k, std::slice::from_ref(&one)), Code::OK);
     p.run();
     assert!(held(&p, &x), "taken once its head moved");
@@ -1844,7 +1844,7 @@ fn places_after_head_moves(n: u8) -> usize {
         p.b.streams.record_left(rec);
     }
     assert_eq!(p.b.streams.places(), 0);
-    let mut parent = k.genesis().clone();
+    let mut parent = k.root().clone();
     for h in 1..4u64 {
         let next = k.child(&parent, h, 0xe0 + h as u8);
         assert_eq!(p.b.store.reg(&k, std::slice::from_ref(&next)), Code::OK);
@@ -1871,7 +1871,7 @@ fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal_spec_sync_streams_4(
     p.run();
     assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.contains(&(k.id, Event::Refused(gone, Code::TOMBSTONED))))));
     let pulls = p.sent_by_b(41).len();
-    let one = k.child(k.genesis(), 1, 0xee);
+    let one = k.child(k.root(), 1, 0xee);
     assert_eq!(p.b.store.reg(&k, std::slice::from_ref(&one)), Code::OK);
     p.run();
     let anew = p.sent_by_b(41).iter().skip(pulls).filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id, None)])).count();
@@ -3643,7 +3643,7 @@ fn a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4() {
 
 // ---- relay-only entries ----
 
-/// A side holding sync ID `x` as `h` (kept unread: its genesis registered) as a member on C and on
+/// A side holding sync ID `x` as `h` (kept unread: its root registered) as a member on C and on
 /// a second connection D, quiet.
 fn relay_side(x: &Sid, h: Holding) -> (Side, ConnId) {
     let mut a = Side::new(1);

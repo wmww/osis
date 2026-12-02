@@ -104,7 +104,7 @@ impl Engine {
         // whole in a unit whose keys open it, its box not yet held: its role entries bring it
         // (spec/sync-set.md §2 Sync set)
         if self.core.counts_independent(t) && (self.holds_read(t) || self.core.ix.closure.reads(t)) {
-            // its sync ID (spec/sync-ids.md §4 Owner), or the ones a followed link names
+            // its sync ID, its tid (spec/sync-ids.md §2 Sync ID)
             let ids: Vec<SyncId> = self.owned_sync_ids(t)?.iter().map(|o| o.id).collect();
             if !ids.is_empty() {
                 return Ok(ThingSync::Read(ids));
@@ -119,14 +119,10 @@ impl Engine {
                 return Ok(ThingSync::Unread(ids));
             }
         }
-        // a link followed, where no secret held syncs it: each sync ID followed read
-        // while followed, whatever is held of K yet, while it is K's (`followable`, and no other
-        // thing's by the owner rule; from the link text until K's own `sync.0` records it)
-        if let Some((ids, _)) = self.core.followed_links.get(t)
-            && crate::sync_ids::actors::followable(&self.core, t)
-        {
-            let owned = self.owned_sync_ids(t)?;
-            let ids: Vec<SyncId> = ids.into_iter().filter(|s| owned.iter().any(|o| o.id == *s)).collect();
+        // a link followed, where no secret held syncs it: its sync ID read while followed,
+        // whatever is held of K yet, while it is K's (`followable`)
+        if crate::sync_ids::actors::followable(&self.core, t) {
+            let ids: Vec<SyncId> = self.owned_sync_ids(t)?.iter().map(|o| o.id).collect();
             if !ids.is_empty() {
                 return Ok(ThingSync::Read(ids));
             }
@@ -243,7 +239,7 @@ impl Engine {
             }
             // a holder whose claim gave this node a sync secret of it
             holders.extend(self.core.ix.claim_syncs.get(t).into_iter().flatten().filter(|(_, x)| x == s).map(|(h, _)| *h));
-            match self.core.followed_links.link_of(t, s) {
+            match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),
                 None => {}
@@ -401,19 +397,10 @@ impl Engine {
         out
     }
 
-    /// `s`'s things: every thing owning sync ID `s` here (`owned_sync_ids` lists it), by a held
-    /// `sync.0`, as a followed link's or by a sync-only cut.
+    /// `s`'s thing, its tid, where it has sync ID `s` here (`owned_sync_ids` lists it).
     pub(crate) fn sync_things_of(&mut self, s: &SyncId) -> Result<Vec<Tid>> {
-        let mut things: BTreeSet<Tid> = self.core.ix.sync_recorders.get(s).into_iter().flatten().copied().collect();
-        things.extend(self.core.followed_links.naming(s));
-        things.extend(self.core.ix.sync_cut_things.get(s).into_iter().flatten().copied());
-        let mut out = Vec::new();
-        for t in things {
-            if self.owned_sync_ids(&t)?.iter().any(|o| o.id == *s) {
-                out.push(t);
-            }
-        }
-        Ok(out)
+        let t = s.tid();
+        Ok(if self.owned_sync_ids(&t)?.is_empty() { Vec::new() } else { vec![t] })
     }
 
     /// The thing holding this node's settings (spec/sync-set.md §1): the one its node root's

@@ -7,7 +7,7 @@ use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
 use crate::statics::CORE;
-use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, SyncId, Ts, Value, Time, Weak};
+use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Ts, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role-class aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
@@ -220,19 +220,14 @@ codec_struct! {
     pub struct StepRecord { 0 step: Vec<u8>, 2 endorsements: BTreeMap<[u8; 32], [u8; 64]> }
 }
 codec_struct! {
-    /// One sync ID of a thing (`sync.0`, spec/sync-ids.md §4); steps by step ID.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SyncEntry { 0 steps: BTreeMap<[u8; 32], StepRecord> }
-}
-codec_struct! {
-    /// `keys.0`: keysets per role, 32-byte deposit seed, an actor's sync ID,
+    /// `keys.0`: keysets per role, 32-byte deposit seed,
     /// per box to a holder actor, keyed as that box, the holder's keysets it names (spec/crypto.md
     /// §4, Stale), and the keys of the step its `sync.0` records in the same write (§7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         5 deposit_seed: Option<[u8; 32]>,
-        7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>, 9 sync_id: Option<SyncId>,
+        7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
         10 step: Option<StepKeys>,
     }
 }
@@ -382,7 +377,8 @@ codec_struct! {
 }
 
 pub type Holders = BTreeMap<Weak, Grant>;
-pub type SyncIds = BTreeMap<SyncId, SyncEntry>;
+/// `sync.0`: a thing's steps by step ID (spec/sync-ids.md §4).
+pub type SyncSteps = BTreeMap<[u8; 32], StepRecord>;
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
 pub const ROLES: Aspect<Holders> = Aspect::new("roles.0", &CORE);
@@ -394,7 +390,7 @@ pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
-pub const SYNC: Aspect<SyncIds> = Aspect::new("sync.0", &CORE);
+pub const SYNC: Aspect<SyncSteps> = Aspect::new("sync.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

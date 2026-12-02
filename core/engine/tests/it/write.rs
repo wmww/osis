@@ -30,7 +30,7 @@ fn node_identity_spec_dm_1() {
     assert_eq!(rec.key().map(|k| k.0), Some(p.engine.identity().signing().verifying_key().to_bytes()));
     let keys = p.engine.get_typed(&me, &ct::KEYS).unwrap().unwrap();
     assert!(keys.read.is_some() && keys.write.is_some() && keys.admin.is_some() && keys.sync.is_some(), "a keyset per role");
-    assert!(keys.sync_id.is_some() && keys.deposit_seed.is_some(), "its sync ID and deposit seed");
+    assert!(keys.deposit_seed.is_some(), "its deposit seed");
     let root = p.engine.node_root().unwrap();
     assert_eq!(p.engine.core.created(&root).and_then(|r| r.mint_admin()), Some(me), "the node root is minted with admin N");
     assert!(p.engine.get_typed(&root, &ct::HOLDS).unwrap().is_some_and(|h| h.contains(&osis_base::Ref::Strong(osis_base::Strong(me)))), "the node root holds N");

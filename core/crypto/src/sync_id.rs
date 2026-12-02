@@ -1,7 +1,7 @@
-//! Role keys, the sync ID and the open signature (spec/sync-ids.md §2, §3, spec/sync-opens.md §4,
+//! Role keys and the open signature (spec/sync-ids.md §2, §3, spec/sync-opens.md §4,
 //! spec/wire.md §8, §11.2).
 
-use crate::kdf::{self, SYNC_ID, kdf};
+use crate::kdf::{self, kdf};
 use crate::{Domain, Error, Secret32, Signature, SigningSecret, VerifyingKey};
 use osis_base::{SyncId, Role, Value, encode};
 
@@ -50,20 +50,6 @@ pub fn deposit_key(deposit_seed: &Secret32, sync_id: &SyncId) -> SigningSecret {
     SigningSecret::from_seed(&kdf(kdf::SYNC_DEPOSIT, deposit_seed.expose(), &sync_id.0))
 }
 
-/// The genesis seed of thing `tid` minted by a thing whose genesis seed is `mint_admin` (spec/crypto.md §3 Genesis seed): `kdf("sync genesis", g, tid)`.
-pub fn genesis_seed(mint_admin: &Secret32, tid: &osis_base::Tid) -> Secret32 {
-    kdf(kdf::SYNC_GENESIS, mint_admin.expose(), tid.as_bytes())
-}
-
-/// Sync ID = BLAKE3("osis v1 sync id" || genesis delete key)[..16].
-pub fn sync_id(genesis_delete: &VerifyingKey) -> SyncId {
-    let mut h = blake3::Hasher::new();
-    h.update(SYNC_ID.as_bytes()).update(&genesis_delete.to_bytes());
-    let mut id = [0u8; 16];
-    id.copy_from_slice(h.finalize().as_bytes().get(..16).unwrap_or(&[0; 16]));
-    SyncId(id)
-}
-
 /// Digest of an open: BLAKE3(canonical `[side, sync_id, challenge, static_key]`) (spec/wire.md
 /// §11.2), `side` the signer's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
 /// other side's Hello challenge. Invariant, as for `proof_digest`: an open signature made as one
@@ -109,22 +95,18 @@ mod tests {
         let expect = SigningSecret::from_seed(&kdf("sync delete", &[9; 32], &[]));
         assert_eq!(pk(RoleKey::Delete), expect.verifying_key());
         let seed = Secret32::from_bytes([1; 32]);
-        assert_ne!(deposit_key(&seed, &SyncId([1; 16])).verifying_key(), deposit_key(&seed, &SyncId([2; 16])).verifying_key());
-        let id = sync_id(&pk(RoleKey::Delete));
-        let mut h = blake3::Hasher::new();
-        h.update(b"osis v1 sync id").update(&pk(RoleKey::Delete).to_bytes());
-        assert_eq!(id.0, h.finalize().as_bytes()[..16]);
+        assert_ne!(deposit_key(&seed, &SyncId([1; 15])).verifying_key(), deposit_key(&seed, &SyncId([2; 15])).verifying_key());
     }
 
     // spec/wire.md §11.2: an open signature binds sync ID, challenge and static key.
     #[test]
     fn open_signature() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
-        let (l, c, s) = (SyncId([1; 16]), [2; 32], [3; 32]);
+        let (l, c, s) = (SyncId([1; 15]), [2; 32], [3; 32]);
         let sig = sign_open(&k, false, &l, &c, &s);
         let pk = k.verifying_key();
         assert_eq!(verify_open(&pk, false, &l, &c, &s, &sig), Ok(()));
-        assert!(verify_open(&pk, false, &SyncId([9; 16]), &c, &s, &sig).is_err());
+        assert!(verify_open(&pk, false, &SyncId([9; 15]), &c, &s, &sig).is_err());
         assert!(verify_open(&pk, false, &l, &[9; 32], &s, &sig).is_err());
         assert!(verify_open(&pk, false, &l, &c, &[9; 32], &sig).is_err());
         assert!(pk.verify(Domain::Stamp, &open_digest(false, &l, &c, &s), &sig).is_err());
@@ -138,7 +120,7 @@ mod tests {
     fn an_open_signature_binds_its_signers_side_spec_wire_11_2() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
         let pk = k.verifying_key();
-        let (l, c, s) = (SyncId([1; 16]), [2; 32], [3; 32]);
+        let (l, c, s) = (SyncId([1; 15]), [2; 32], [3; 32]);
         for side in [false, true] {
             let sig = sign_open(&k, side, &l, &c, &s);
             assert_eq!(verify_open(&pk, side, &l, &c, &s, &sig), Ok(()));

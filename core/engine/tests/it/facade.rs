@@ -12,21 +12,20 @@ use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-// spec/sync-ids.md §4 (owner), spec/sync-opens.md §4 (admissible: the head's sync proof, the
-// sync proofs of the sync secrets held): of the node thing D's sync ID, its genesis step and the
-// first.
+// spec/sync-ids.md §2, spec/sync-opens.md §4 (admissible: the head's sync proof, the sync proofs
+// of the sync secrets held): of the node thing D's sync ID, its tid, its root.
 #[test]
 fn read_credentials_spec_sync_opens_4() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
     let ds = e.sync_id_of(&d).unwrap().unwrap();
+    assert_eq!(ds, osis_base::SyncId::from(d));
     let ids = e.sync_ids(&d).unwrap();
     assert_eq!(ids.len(), 1);
     assert!(!ids[0].hint);
-    let [genesis, head] = ids[0].path.steps.as_slice() else { panic!("the genesis step and the first") };
-    genesis.verify_genesis().unwrap();
-    head.verify_child(genesis).unwrap();
+    let [head] = ids[0].path.steps.as_slice() else { panic!("its root") };
+    head.verify_root().unwrap();
     let head = head.clone();
     let rc = e.read_credentials(&ds).unwrap().expect("a reader of D");
     assert_eq!(rc.head.as_ref().map(|s| s.id()), Some(head.id()));
@@ -273,8 +272,7 @@ fn a_crash_between_drop_and_clear_is_done_again_spec_perm_3() {
 
 
 // spec/sync-ids.md §6 (steps: registered only once the source holds the role commits its epochs
-// depend on): the first step's needs are the rotations of its epochs, held here; the genesis
-// step registers no epoch and needs none.
+// depend on): a root's needs are the rotations of its epochs, held here.
 #[test]
 fn a_step_needs_its_epochs_rotations_spec_sync_ids_6() {
     let (mut lp, _) = people(1);
@@ -287,10 +285,9 @@ fn a_step_needs_its_epochs_rotations_spec_sync_ids_6() {
     };
     let d = e.mint_independent(&[osis_engine::MintAdmin::Thing(me)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
     let ids = e.sync_ids(&d).unwrap();
-    let step = ids[0].path.steps[1].id();
+    let step = ids[0].path.steps[0].id();
     let needs = e.step_needs(&ids[0].id, &step).unwrap();
     assert!(!needs.is_empty());
-    assert!(e.step_needs(&ids[0].id, &ids[0].path.steps[0].id()).unwrap().is_empty());
     assert!(needs.iter().all(|c| e.core.ix.commits.contains_key(c)));
 }
 
@@ -633,8 +630,8 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
     }
 }
 
-// spec/sync-ids.md §2 (One sync ID per thing): a commit that makes a thing independent also
-// records its genesis step and a child of it in `sync.0`, in that one commit. A thing given secrets
+// spec/sync-ids.md §2 (Sync ID): a commit that makes a thing independent also records a step
+// registering its new epochs in `sync.0`, in that one commit. A thing given secrets
 // of its own, by `make_independent` or by its first grant, has its sync ID, and the first commit
 // with a `secrets.0` part on it carries a `sync.0` write too.
 #[test]
@@ -750,7 +747,7 @@ fn a_step_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() 
     // a refreshed deposit seed makes a step due
     lp.peers[0].engine.refresh_deposit_seed(&g).unwrap();
     let before: BTreeSet<_> = lp.peers[0].engine.commit_ids().into_iter().collect();
-    lp.peers[0].engine.issue_step(&g, &gs).unwrap().unwrap();
+    lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
     let step: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     let [step] = step[..] else { panic!("one commit records the step: {step:?}") };
     let d = thing_of(&mut lp, 0, g);
@@ -783,7 +780,7 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     // a refreshed deposit seed makes a step due
     lp.peers[0].engine.refresh_deposit_seed(&g).unwrap();
     let before: BTreeSet<_> = lp.peers[0].engine.commit_ids().into_iter().collect();
-    lp.peers[0].engine.issue_step(&g, &gs).unwrap().unwrap();
+    lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
     let step: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     let [step] = step[..] else { panic!("one commit records the step: {step:?}") };
     let ids = |e: &mut osis_engine::Engine| e.sync_bodies(&step).unwrap().keys().map(|k| k.0).collect::<BTreeSet<_>>();

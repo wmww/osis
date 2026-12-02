@@ -268,7 +268,7 @@ pub enum KeyLevel {
 }
 
 /// A step a `sync.0` body records (spec/sync-ids.md §2): its ID, its parent's (none for a
-/// genesis step) and the keys it bears. Its signature is taken as verifying under its parent's
+/// root) and the keys it bears. Its signature is taken as verifying under its parent's
 /// delete key: no forged step is modelled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StepRec {

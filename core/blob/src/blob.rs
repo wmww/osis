@@ -363,7 +363,7 @@ mod tests {
         // claim blocks after the groups, counted by a byte
         let mut rng = SeededRng::from_u64(0);
         let k = osis_crypto::SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let block = ClaimBlock::sign(&k, &osis_base::SyncId([1; 16]), &[7; 16], vec![], &mut rng).unwrap();
+        let block = ClaimBlock::sign(&k, &osis_base::SyncId([1; 15]), &[7; 16], vec![], &mut rng).unwrap();
         let with = p.clone().with_blocks(vec![block.clone(), block.clone()]).unwrap();
         let wb = with.to_bytes();
         assert_eq!(wb.len(), with.len());
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(wb[131..131 + 32], *block.sync_pk());
         assert_eq!(Prefix::parse(&wb).unwrap(), with);
         assert!(Prefix::parse(&wb[..wb.len() - 1]).is_err());
-        assert!(with.blocks().iter().all(|x| x.verifies(&osis_base::SyncId([1; 16]), with.salt())));
+        assert!(with.blocks().iter().all(|x| x.verifies(&osis_base::SyncId([1; 15]), with.salt())));
         // a blob of no commit carrying blocks is bad input; a commit blob's open
         let (key, framed) = frame(&with, b"pt", &mut rng).unwrap();
         assert!(open(&framed, &key).is_err());

@@ -168,7 +168,7 @@ fn list_caps_spec_wire_11_2() {
     assert_eq!(rejected(junk_first(MAX_HEAD_STEPS)).error, Error::Malformed("step"), "head reply at its cap");
     assert_eq!(rejected(junk_first(MAX_HEAD_STEPS + 1)).error, Error::Cap("head steps"), "head reply past its cap");
     // a Fetch names each blob ID once: its cap of distinct ones
-    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::SyncId([0x0a; 16]), (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
+    let fetch = |n: usize| Msg::Fetch { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::SyncId([0x0a; 15]), (0..n).map(|i| { let mut b = [0u8; 32]; b[..8].copy_from_slice(&(i as u64).to_be_bytes()); osis_base::BlobId(b) }).collect())] };
     let at = fetch(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "fetch: {} bytes at its cap", at.len());
     assert!(Msg::decode(&at).is_ok(), "fetch at its cap");
@@ -180,7 +180,7 @@ fn list_caps_spec_wire_11_2() {
             b[..8].copy_from_slice(&(i as u64).to_be_bytes());
             osis_base::CommitId(b)
         };
-        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::SyncId([0x0a; 16]), (0..n / 2).map(c).collect()), (osis_base::SyncId([0x0b; 16]), (n / 2..n).map(c).collect())] }
+        Msg::Want { id: crate::limits::TOP_BIT | 1, max_reply: 32_768, ids: vec![(osis_base::SyncId([0x0a; 15]), (0..n / 2).map(c).collect()), (osis_base::SyncId([0x0b; 15]), (n / 2..n).map(c).collect())] }
     };
     let at = want(MAX_FETCH_IDS).encode();
     assert!(at.len() <= MAX_MESSAGE, "want: {} bytes at its cap", at.len());
@@ -221,7 +221,7 @@ fn stream_event_len_is_exact_spec_wire_11_2() {
         }
     }
     let big = Event::Refused(BlobId([1; 32]), Code(u64::MAX));
-    assert_eq!(stream_event_len(&big), enc(Value::List(vec![Value::bytes(&[0; 16]), event_value(&big)])).len());
+    assert_eq!(stream_event_len(&big), enc(Value::List(vec![Value::bytes(&[0; 15]), event_value(&big)])).len());
 }
 
 // spec/wire.md §11.1: the kind and id of a frame still arriving
@@ -261,7 +261,7 @@ fn item_cap_spec_wire_12() {
     body.extend_from_slice(&(n as u32).to_be_bytes());
     body.extend(std::iter::repeat_n(0u8, n));
     assert_eq!(Msg::decode(&body).expect_err("decoded").error, Error::Cap("message items"));
-    let deleted = (SyncId([0xdd; 16]), Event::Deleted(BlobId([0xee; 32])));
+    let deleted = (SyncId([0xdd; 15]), Event::Deleted(BlobId([0xee; 32])));
     let k = (MAX_MESSAGE - 300) / stream_event_len(&deleted.1);
     let m = Msg::PullReply(Box::new(PullReply { id: crate::limits::TOP_BIT | 1, events: vec![deleted; k], cursor: Some(Cursor::new(vec![1; 72]).unwrap()), whole: false, trimmed: false, more: true, report: false, joins: vec![] }));
     let body = m.encode();

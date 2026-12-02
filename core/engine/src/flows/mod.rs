@@ -210,10 +210,10 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
     Ok(Recipient { holder, role, keys, floor: 0 })
 }
 
-/// The sync ID of `tid` by its seed or its `keys.0` (spec/sync-ids.md §4 Owner,
-/// `sync_ids::actors::owner_sync_id`), a hint included.
+/// The sync ID of `tid` (its tid, spec/sync-ids.md §2) where it is independent here
+/// (`Core::sync_id_here`).
 pub(crate) fn sync_id_of(tx: &mut Tx<'_>, tid: &Tid) -> Result<Option<SyncId>> {
-    Ok(crate::sync_ids::actors::owner_sync_id(tx, tid)?.map(|o| o.id))
+    Ok(tx.core.sync_id_here(tid).map(|(s, _)| s))
 }
 
 /// `secrets.0` of `actor`, decoded (`Core::secrets_read`).
@@ -355,12 +355,12 @@ impl Engine {
     }
 
     /// Follows a link being redeemed (spec/sync-set.md §2, spec/permissions.md §7): holds its key
-    /// L while a followed link names it and keeps K's sync ID from the link text in the sync set,
-    /// read, until `unfollow_link`. Returns L.
+    /// L while a followed link names it and keeps K's sync ID, its tid, in the sync set, read,
+    /// until `unfollow_link`. Returns L.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
         let id = Arc::new(Identity::link_key(link.seed.clone(), link.k));
         let l = id.tid();
-        let old = self.core.followed_links.insert(link.k, link.k_sync_id, Some(id));
+        let old = self.core.followed_links.insert(link.k, Some(id));
         self.settle_link_key(&l);
         if let Some(o) = old {
             self.settle_link_key(&o);
@@ -370,14 +370,12 @@ impl Engine {
     }
 
     /// Follows a locator being redeemed (spec/sync-set.md §4, §5): keeps the sync ID of its
-    /// target's independent (`Locator::followed`) from the link text in the sync set, read,
-    /// until `unfollow_link` of that thing. The
-    /// link text is untrusted: its sync ID counts only where nothing held records another's
-    /// (`sync_ids::actors::followed`). Following counts the target's grants here
-    /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
-    /// (`retake`), as they would be by its store opened afresh.
+    /// target's independent (`Locator::followed`) in the sync set, read, until `unfollow_link` of
+    /// that thing. Following counts the target's grants here (`rotation::role_here`), so the
+    /// boxes they give that the node kept out are taken now (`retake`), as they would be by its
+    /// store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
-        self.core.followed_links.insert(link.followed(), link.sync_id, None);
+        self.core.followed_links.insert(link.followed(), None);
         if let Some(ch) = &mut self.core.wakes {
             ch.reopen_awaits = true;
         }

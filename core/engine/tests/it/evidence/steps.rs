@@ -1,6 +1,6 @@
 //! Delete-key steps (spec/permissions.md §4 Evidence of a commit; spec/crypto.md §7 Checked keys):
 //! a part listing a level-1 or level-3 key for its delete base B brings every held `sync.0` write
-//! on B recording a step on the path from B's genesis to a step bearing that key, whatever order
+//! on B recording a step on the path from B's root to a step bearing that key, whatever order
 //! they arrive in. held-model has no steps (issues/engine-evidence-trails-model.md), so these are hand
 //! worlds only; each step incremental equals from scratch.
 use osis_engine::evidence::{CopyId, Del, Evidence, Kind, Level, Part, Reason, Step};
@@ -42,10 +42,10 @@ fn listing(on: u16, level: Level, key: u32) -> Vec<Part<u16, u32>> {
     vec![Part { dels: vec![Del { base: B, level, key }], ..Part::new(Kind::Content, Some(vec![(X, on)])) }]
 }
 
-/// B's steps: genesis 1, then 2, then 3; 4 a sibling of 2. A body of D listing step 3's delete key
+/// B's steps: root 1, then 2, then 3; 4 a sibling of 2. A body of D listing step 3's delete key
 /// brings the writes recording 1, 2 and 3, never the sibling's, in whichever order they arrive.
 #[test]
-fn a_listed_key_brings_the_steps_from_genesis_to_it_spec_permissions_4() {
+fn a_listed_key_brings_the_steps_from_root_to_it_spec_permissions_4() {
     let writes = [(1, vec![step(1, None)]), (2, vec![step(2, Some(1))]), (3, vec![step(3, Some(2))]), (4, vec![step(4, Some(1))])];
     for reversed in [false, true] {
         let mut ev = d_unit();
@@ -60,7 +60,7 @@ fn a_listed_key_brings_the_steps_from_genesis_to_it_spec_permissions_4() {
         }
         assert_eq!(req(&ev), Copies::from([(1, B), (2, B), (3, B)]), "reversed {reversed}");
         assert_eq!(ev.required(&D).unwrap().get(&(2, B)), Some(&Reason::Step(B, 2)));
-        // the write key (level 3) of step 2: genesis and 2
+        // the write key (level 3) of step 2: root and 2
         let mut ev3 = d_unit();
         for (c, steps) in &writes {
             ev3.add((*c, B), sync0(steps.clone()));

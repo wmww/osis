@@ -100,7 +100,7 @@ GetFake ==
     /\ secrets' = secrets \cup {Fake}
     /\ UNCHANGED <<epoch, removedAt, regrantAt, msgs, head, store, listed, relisted, stops>>
 
-\* G registers its next step at K (in order; genesis first with no head), S open
+\* G registers its next step at K (in order; its root first with no head), S open
 Register ==
     /\ Opens /\ head < epoch
     /\ MoveHead(head + 1)

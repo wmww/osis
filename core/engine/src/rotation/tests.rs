@@ -1819,7 +1819,7 @@ fn reader_history_add_valid_box_put_not_spec_permissions_3() {
         (e, s.clone())
     };
     let names = lp.peers[1].engine.run(|tx| Ok(tx.core.epochs(&g).unwrap().read.history_names(Role::Read, &e, &tx.core.names_held(&g)).unwrap())).unwrap();
-    let ct = osis_crypto::seal_history(&secret, &g, Role::Read, &e, &osis_crypto::HistoryEntry { earlier: Vec::new(), names: names.to_value(), floor: 0, roles: Vec::new(), genesis: None }).unwrap();
+    let ct = osis_crypto::seal_history(&secret, &g, Role::Read, &e, &osis_crypto::HistoryEntry { earlier: Vec::new(), names: names.to_value(), floor: 0, roles: Vec::new() }).unwrap();
     let mut m = Mutation::new();
     let history = [(osis_keys::aspects::history_key(Role::Read, &e), ct)].into_iter().collect();
     crate::flows::put_secrets(&mut m, g, &osis_keys::SecretsWrite { history, ..Default::default() }, true).unwrap();
@@ -2838,8 +2838,7 @@ fn a_left_thing_stays_without_secrets_when_rebuilt_spec_permissions_3() {
     e.grant(&g, &a, &grant(Role::Admin)).unwrap();
     let on_g: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == g))).collect();
     let pks: Vec<_> = on_g.iter().map(|c| e.package(c).unwrap().unwrap()).collect();
-    let s = e.sync_id_of(&g).unwrap().unwrap();
-    e.core.followed_links.insert(g, s, None);
+    e.core.followed_links.insert(g, None);
     e.leaving_adminless(|e| e.lower(&g, &Lowering { holder: a, new: None, retain: None })).unwrap();
     for c in e.waiting_removals().iter() {
         e.removal_done(c).unwrap();
@@ -3031,11 +3030,11 @@ fn a_dependent_holder_left_so_by_an_invalid_keyset_gets_secrets_of_its_own_spec_
     assert_eq!(read_at(&mut lp, 0, x, "x:a.0"), Some(osis_base::Value::Int(1)), "peer 0 reads X through T");
 }
 
-// spec/sync-ids.md §2 (One sync ID per thing), spec/permissions.md §3
-// (concurrent rotations of the thing's one sync ID): G's admins 0 and Y both make T independent at their pass
-// ends before either hears of the other's: both give it the one sync ID its genesis seed fixes
-// (failed with a sync ID each). Once all is held every node agrees on it, Z reads what either
-// writes after, and no pass end owes more.
+// spec/sync-ids.md §2 (Sync ID: concurrent promotions give sibling roots), §3 (Head),
+// spec/permissions.md §3: G's admins 0 and Y both make T independent at their pass ends before
+// either hears of the other's: each records a root of T's one sync ID, its tid. Once all is held
+// every node records both roots and takes one head, Z reads what either writes after, and no
+// pass end owes more.
 #[test]
 fn two_admins_giving_secrets_of_its_own_at_once_converge_spec_perm_3() {
     let (mut lp, g, t, z) = dependent_with_a_holder();
@@ -3052,10 +3051,13 @@ fn two_admins_giving_secrets_of_its_own_at_once_converge_spec_perm_3() {
     }
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.sync_id_of(&t).unwrap();
-    assert_eq!(s, apart);
-    assert_eq!(lp.peers[0].engine.sync_ids(&t).unwrap().len(), 1, "one sync ID");
+    assert_eq!(s, Some(osis_base::SyncId::from(t)));
+    let roots = lp.peers[0].engine.sync_ids(&t).unwrap()[0].tree.values().filter(|st| st.prev.is_none()).count();
+    assert_eq!(roots, 2, "sibling roots");
+    let head = lp.peers[0].engine.core.listed_step(&t);
     for i in 0..5 {
         assert_eq!(lp.peers[i].engine.sync_id_of(&t).unwrap(), s, "peer {i}: T's sync ID");
+        assert_eq!(lp.peers[i].engine.core.listed_step(&t), head, "peer {i}: one head");
         assert!(super::own_secrets_candidates(&lp.peers[i].engine.core, &g).is_empty(), "peer {i}: nothing left due");
     }
     write_on(&mut lp, 0, t, "x:a.0", 1);

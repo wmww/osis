@@ -455,7 +455,7 @@ fn unknown(world: &World, exists: &BTreeSet<ThingId>, c: &Commit, p: &Part) -> b
 }
 
 /// The steps placed on each thing (spec/crypto.md §7 Checked keys): those on a path from a
-/// genesis step every step of which a recording part on the thing joined records, with the stamp
+/// root every step of which a recording part on the thing joined records, with the stamp
 /// from which the whole path is recorded; per (thing, level, key) the earliest such stamp.
 struct StepKeys {
     keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64>,
@@ -480,7 +480,7 @@ impl StepKeys {
         }
         let mut keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64> = BTreeMap::new();
         for (t, steps) in &recorded {
-            // from the genesis steps down: a step's path is recorded from the latest stamp on it
+            // from the roots down: a step's path is recorded from the latest stamp on it
             let mut since: BTreeMap<u64, u64> = BTreeMap::new();
             let mut todo: Vec<(u64, u64)> = steps.values().filter(|(s, _)| s.parent.is_none()).map(|(s, ts)| (s.id, *ts)).collect();
             while let Some((id, at)) = todo.pop() {

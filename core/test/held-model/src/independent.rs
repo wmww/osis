@@ -36,7 +36,7 @@ pub enum Part {
     Keyset { signer: Id },
     /// a `secrets.0` box to `holder` at `epoch`, giving read (and sync) or only sync
     Box { signer: Id, holder: Id, epoch: u32, read: bool },
-    /// a `sync.0` step bearing `epoch`'s sync key, verified to its genesis
+    /// a `sync.0` step bearing `epoch`'s sync key, verified to its root
     Step { signer: Id, epoch: u32 },
     /// a grant write naming `holder`
     Grant { signer: Id, holder: Id },

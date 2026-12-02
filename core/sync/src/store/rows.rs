@@ -19,7 +19,7 @@
 //! - `T/ s b` a tombstone (`Tomb`); `t/ at s b` tombstones by when they end, for the sweep;
 //!   `Y/ b s` the sync IDs holding a tombstone of blob `b` (whether a delete of it is recent here).
 //! - `x/ T s b` entries by prefix expiry, for the sweep.
-//! - `P/ s i` step `i` of S's path from genesis: its bytes.
+//! - `P/ s i` step `i` of S's path from its root: its bytes.
 //! - `H/ s` the length of S's path.
 //! - `U/ s` S's usage (`Usage`); `u/ !bytes s` sync IDs by bytes used, most first, for "the one using most".
 //! - `w/ at s tag key src` rows a source holds of S that age out (stands, deletes seen), in the
@@ -47,6 +47,7 @@
 //!   the end of a listing from the start; gone with S (`shred`).
 
 use crate::types::{Error, Result};
+use osis_base::format::TID_LEN;
 use osis_base::{BlobId, SyncId, Time};
 use osis_crypto::{Signature, WRAP_LEN};
 use osis_blob::Class;
@@ -268,14 +269,14 @@ impl<'a> R<'a> {
 /// The trailing fixed-size ids of a key: `(s, b)` of `prefix || [extra] || s || b`.
 pub(crate) fn tail_ids(key: &[u8]) -> Result<(SyncId, BlobId)> {
     let n = key.len();
-    let s: [u8; 16] = key.get(n.wrapping_sub(48)..n.wrapping_sub(32)).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
+    let s: [u8; TID_LEN] = key.get(n.wrapping_sub(32 + TID_LEN)..n.wrapping_sub(32)).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
     let b: [u8; 32] = key.get(n.wrapping_sub(32)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
     Ok((SyncId(s), BlobId(b)))
 }
 
 /// The sync ID a key ends with.
 pub(crate) fn tail_sync(key: &[u8]) -> Result<SyncId> {
-    let s: [u8; 16] = key.get(key.len().wrapping_sub(16)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
+    let s: [u8; TID_LEN] = key.get(key.len().wrapping_sub(TID_LEN)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
     Ok(SyncId(s))
 }
 

@@ -229,7 +229,7 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
     Entry { blob: b, wrap: [1; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: Some(Time(expiry)) }
 }
 
-const SID: SyncId = SyncId([7; 16]);
+const SID: SyncId = SyncId([7; 15]);
 
 // scenario store-reopen and eph-sim-unlisted (spec/sync-opens.md §1 redial): a failed store
 // write closes every connection and restarts the node's modules from the store, once per
@@ -483,7 +483,7 @@ fn work_at(n: u32) -> (u64, u64) {
     let mut d = Dials::default();
     let mut t = Table::default();
     let sid = |k: u32| {
-        let mut b = [0u8; 16];
+        let mut b = [0u8; 15];
         b[..4].copy_from_slice(&k.to_be_bytes());
         SyncId(b)
     };
@@ -719,7 +719,7 @@ fn dead_addresses_take_turns_at_the_redial_pace_spec_sync_opens_1() {
     let hint = Address { url: "quic://10.0.0.3:4040".into(), key: synced.key };
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: synced.key };
     for i in 0..50u8 {
-        t.set(SyncId([i; 16]), vec![synced.clone()]);
+        t.set(SyncId([i; 15]), vec![synced.clone()]);
     }
     d.settle_peers(&mut t, T0);
     d.hint(std::slice::from_ref(&hint), T0);

@@ -149,11 +149,9 @@ fn level(l: u8) -> Option<Level> {
 fn recorded_steps(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Vec<Step<Key32>>> {
     let Some(f) = crate::apply::held_fragment(tx, id, ai)? else { return Ok(vec![]) };
     let mut out = Vec::new();
-    for e in crate::sync_ids::steps::written_steps(&f).values() {
-        for r in e.steps.values() {
-            let Ok(s) = osis_blob::step::Step::parse(&r.step) else { continue };
-            out.push(Step { id: s.id().0, prev: s.prev.map(|p| p.0), delete: s.keys.delete.to_bytes(), write: s.keys.write.to_bytes() });
-        }
+    for r in crate::sync_ids::steps::written_steps(&f).values() {
+        let Ok(s) = osis_blob::step::Step::parse(&r.step) else { continue };
+        out.push(Step { id: s.id().0, prev: s.prev.map(|p| p.0), delete: s.keys.delete.to_bytes(), write: s.keys.write.to_bytes() });
     }
     Ok(out)
 }

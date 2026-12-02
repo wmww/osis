@@ -842,7 +842,7 @@ impl Sim {
                 // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
                 // §4: it opens the sync ID by claims its role, none, gives nothing)
                 let n = self.node(b)?;
-                let redeeming: BTreeSet<osis_base::SyncId> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.sync_id).collect();
+                let redeeming: BTreeSet<osis_base::SyncId> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.sync_id()).collect();
                 let stub = |(s, h): (&osis_base::SyncId, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(s);
                 let stubs: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
                 let whole: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();

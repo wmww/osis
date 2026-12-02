@@ -255,8 +255,8 @@ impl Held {
             return old;
         }
         // a thing's mint admin is named on it by its record (spec/permissions.md §1)
-        let genesis = |r: Option<&CreationRecord>| r.and_then(CreationRecord::mint_admin).map(|a| (a, t)).into_iter().collect::<Vec<_>>();
-        let (was, now) = (genesis(old.as_ref()), genesis(self.created.get(&t)));
+        let minted_by = |r: Option<&CreationRecord>| r.and_then(CreationRecord::mint_admin).map(|a| (a, t)).into_iter().collect::<Vec<_>>();
+        let (was, now) = (minted_by(old.as_ref()), minted_by(self.created.get(&t)));
         if was != now {
             self.count(was, false);
             self.count(now, true);

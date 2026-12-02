@@ -1645,7 +1645,7 @@ impl Opens {
                     }
                     return;
                 }
-                // taken only as a verified path from genesis: the answerer's word on its own head
+                // taken only as a verified path from a root: the answerer's word on its own head
                 if osis_blob::verify_path(&s, &got).is_ok() {
                     ctx.holds.hear_path(&s, got);
                 }
@@ -2598,7 +2598,7 @@ fn replier_proved(bind: &Bind, s: &SyncId, cred: &Tested, a: &SharedItem) -> boo
 }
 
 /// Answers a Head (spec/sync-ids.md §6 Head): the steps of this node's path of S after `after`
-/// (none: from genesis) through its head, at most `MAX_HEAD_STEPS`, whatever the connection
+/// (none: from its root) through its head, at most `MAX_HEAD_STEPS`, whatever the connection
 /// proved; 13 for an S it does not hold or a step not on its path.
 fn head_answer(ctx: &mut Ctx, conn: ConnId, id: Id, s: &SyncId, after: Option<&osis_blob::StepId>) {
     let path = ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten());

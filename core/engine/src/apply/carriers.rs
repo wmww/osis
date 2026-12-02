@@ -55,7 +55,7 @@ impl Carrier {
         match v.split_first()? {
             (0, []) => Some(Carrier::Entry),
             (1, f) => Some(Carrier::Fire(CommitId(f.try_into().ok()?))),
-            (2, r) if r.len() == 46 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), sync_id: SyncId(r.get(15..31)?.try_into().ok()?), holder: Tid::from_bytes(r.get(31..)?.try_into().ok()?) }),
+            (2, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), sync_id: SyncId(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
             _ => None,
         }
     }
@@ -132,8 +132,8 @@ pub(crate) fn fire_gone(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `actor`'s reports and what each carries, in order.
 fn reports_of(tx: &Tx<'_>, actor: &Tid) -> Vec<(Carrier, CommitId)> {
-    let lo = Carrier::Report { actor: *actor, sync_id: SyncId([0; 16]), holder: Tid::from_bytes([0; 15]) };
-    let hi = Carrier::Report { actor: *actor, sync_id: SyncId([0xff; 16]), holder: Tid::from_bytes([0xff; 15]) };
+    let lo = Carrier::Report { actor: *actor, sync_id: SyncId([0; 15]), holder: Tid::from_bytes([0; 15]) };
+    let hi = Carrier::Report { actor: *actor, sync_id: SyncId([0xff; 15]), holder: Tid::from_bytes([0xff; 15]) };
     tx.core.ix.carrying.range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
 }
 

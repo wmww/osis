@@ -26,7 +26,7 @@ pub fn signatures() -> VecFile {
                 .with("signature", hex(&sig.0)),
         );
     }
-    let (l, c, s) = (SyncId([0x0a; 16]), [0x18u8; 32], [0x19u8; 32]);
+    let (l, c, s) = (SyncId([0x0a; 15]), [0x18u8; 32], [0x19u8; 32]);
     for (name, by_listener) in [("sync open by dialer", false), ("sync open by listener", true)] {
         cases.push(
             case(name, "spec/wire.md §11.2")

@@ -684,8 +684,7 @@ fn void_grant_by_leaver_keeps_no_secrets_spec_perm_3() {
 fn forged_role_class_unmerged_spec_perm_1() {
     use osis_schema::{RawKey, core_types as ct};
     let (mut lp, d, _, _) = setup();
-    let sync_id = ct::SyncEntry { steps: BTreeMap::new() };
-    let sync_ids: ct::SyncIds = BTreeMap::from([(osis_base::SyncId([5; 16]), sync_id)]);
+    let sync_ids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3], endorsements: BTreeMap::new() })]);
     let a = ak(ct::SYNC.ak());
     let before = lp.peers[0].engine.get(&d, &a).unwrap();
     let forged = forge_role_commit(&mut lp, 1, d, &a, &sync_ids.to_value(), 1);
@@ -697,7 +696,7 @@ fn forged_role_class_unmerged_spec_perm_1() {
     lp.advance(1_000);
     let honest = forge_role_commit(&mut lp, 1, d, &a, &sync_ids.to_value(), 100);
     lp.peers[0].receive(&honest, Vec::new()).unwrap();
-    let Some(Value::Map(now)) = lp.peers[0].engine.get(&d, &a).unwrap() else { panic!("no sync IDs") };
+    let Some(Value::Map(now)) = lp.peers[0].engine.get(&d, &a).unwrap() else { panic!("no steps") };
     let Value::Map(forged) = sync_ids.to_value() else { unreachable!() };
     assert!(forged.iter().all(|(k, v)| now.get(k) == Some(v)), "the admin's write applied");
 }
@@ -3296,8 +3295,8 @@ fn forge_on(lp: &mut LocalPeer, k: Tid, a: &str) -> osis_commit::CommitBlob {
     crate::common::seal(lp, 1, cb, &[k])
 }
 
-// spec/sync-ids.md §4 (owner): a thing's sync IDs are its `sync.0` state: a stranger's header-only commit
-// listing `sync.0` on a thing (it applies, its part invalid) gives the thing no sync ID here.
+// spec/sync-ids.md §4: a step enters `sync.0` only by an admin's write: a stranger's header-only
+// commit listing `sync.0` on a thing (it applies, its part invalid) gives the thing no steps here.
 #[test]
 fn stranger_sync_id_listing_sync_ids_nothing_spec_sync_2() {
     let mut lp = net(2, 0);

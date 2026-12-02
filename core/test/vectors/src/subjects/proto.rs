@@ -47,9 +47,9 @@ pub fn messages() -> VecFile {
     let f = Fixture::new(0x10);
     cases.push(
         case("fixture", "spec/wire.md §8, §11.2")
-            .with("about", "the sync ID of the messages below: osis-proto examples::Fixture::new(0x10) (write 11.., admin 12.., deposit seed 13.., the child's step key from 14.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
+            .with("about", "the sync ID of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., deposit seed 13.., the child's step key from 14.., the root's from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
             .with("sync-id", hex(&f.sync_id.0))
-            .with("genesis", hex(&f.genesis.to_bytes()))
+            .with("root", hex(&f.root.to_bytes()))
             .with("child", hex(&f.child.to_bytes()))
             .with("challenge", hex(&CHALLENGE))
             .with("static-key", hex(&STATIC_KEY)),
@@ -61,7 +61,7 @@ pub fn messages() -> VecFile {
     }
     // Rejections: `reject` names the broken rule, `answer` the Error code sent back to a request
     // (a reply or push is dropped instead).
-    let sync_id = bytes(16, 0x0a);
+    let sync_id = bytes(15, 0x0a);
     let id = bytes(32, 0x01);
     let item = Value::List(vec![bytes(32, 1), Value::List(vec![]), bytes(64, 3)]);
     let list = |v: &Value, n: usize| Value::List(vec![v.clone(); n]);

@@ -32,7 +32,7 @@ fn tid(i: u32) -> Tid {
 }
 
 fn sync_id(i: u32) -> SyncId {
-    let mut b = [1u8; 16];
+    let mut b = [1u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
     SyncId(b)
 }
@@ -504,8 +504,7 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_3() {
     assert!(adds_delta(&need, &opened(&[0], &[]), &[]), "the first copy");
 }
 
-/// Steps of one sync ID: genesis (the admin secret its genesis seed) and children, as an admin
-/// issues them.
+/// Steps of one sync ID: a root and children, as an admin issues them.
 struct Steps {
     steps: Vec<Step>,
 }
@@ -513,9 +512,9 @@ struct Steps {
 impl Steps {
     fn new(n: usize) -> Steps {
         let admin = Secret32::from_bytes([0xab; 32]);
-        let id = osis_blob::genesis_sync_id(&admin);
+        let id = SyncId([0xab; 15]);
         let d = role_key(RoleKey::Delete, &admin);
-        let mut steps: Vec<Step> = vec![osis_blob::genesis(&admin)];
+        let mut steps: Vec<Step> = vec![osis_blob::root(id, &d, StepKeys::derive(&admin, &admin, &admin, &deposit_seed(0), &id), [0; 32]).unwrap()];
         for i in 1..n {
             let (sync, write) = (Secret32::from_bytes([i as u8; 32]), Secret32::from_bytes([i as u8 + 0x40; 32]));
             let keys = StepKeys::derive(&sync, &write, &admin, &deposit_seed(0), &id);
@@ -534,7 +533,7 @@ impl Steps {
     /// stepping for the same epochs), or under a new admin secret's delete key (`admin`).
     fn sibling(&self, i: usize, admin: Option<u8>) -> Step {
         let a = Secret32::from_bytes([0xab; 32]);
-        let id = osis_blob::genesis_sync_id(&a);
+        let id = SyncId([0xab; 15]);
         let (sync, write) = (Secret32::from_bytes([i as u8 + 1; 32]), Secret32::from_bytes([i as u8 + 0x41; 32]));
         let keys = StepKeys::derive(&sync, &write, &admin.map_or(a.clone(), |b| Secret32::from_bytes([b; 32])), &deposit_seed(0), &id);
         osis_blob::register(&self.steps[i], &role_key(RoleKey::Delete, &a), keys, [0x50 ^ i as u8; 32]).unwrap()
@@ -597,16 +596,16 @@ fn registers_steps_after_source_step_spec_sync_ids_6() {
     assert_eq!(plan_at(&st, Some(StepId([7; 32])), Progress::default(), &all), Plan::Nothing, "a source on a step not recorded");
 }
 
-// spec/sync-ids.md §6 (walk: moving it, from genesis while the source's step is not known): a
-// source whose stream named no head gets the genesis step at once, whatever it holds; refused
+// spec/sync-ids.md §6 (walk: moving it, from its root while the source's step is not known): a
+// source whose stream named no head gets the root at once, whatever it holds; refused
 // there, nothing goes until its head event, a Register still owed (spec/sync-opens.md §6: its
 // ended member stays: Stuck, owing none, closed it at its `until` before the head arrived and the
 // source was never moved, keep::a_reader_moves_a_removed_store_it_never_showed_its_step_*); once
 // registered there, the next.
 #[test]
-fn a_source_holding_no_step_gets_genesis_first_spec_sync_ids_6() {
+fn a_source_holding_no_step_gets_its_root_first_spec_sync_ids_6() {
     let st = Steps::new(3);
-    assert_eq!(sends(&plan_at(&st, None, Progress::default(), &[])), Some(st.id(0)), "genesis, at once");
+    assert_eq!(sends(&plan_at(&st, None, Progress::default(), &[])), Some(st.id(0)), "root, at once");
     assert_eq!(plan_at(&st, None, Progress { stuck: Some(None), ..Progress::default() }, &[]), Plan::Wait, "refused: waits for a head event, owed");
     let all = [st.id(0), st.id(1), st.id(2)];
     let at = Progress { at: Some(st.id(0)), ..Progress::default() };
@@ -615,7 +614,7 @@ fn a_source_holding_no_step_gets_genesis_first_spec_sync_ids_6() {
 
 // spec/sync-ids.md §6 (Steps), spec/sync-judgement.md §6 (Stops): a source on a step past its
 // keys (S open there by a sync key its step does not bear: a store granted after S's epochs moved
-// on, registered the genesis step) takes nothing, so it can show no role commit: each step goes at
+// on, registered the root) takes nothing, so it can show no role commit: each step goes at
 // once until it stands at a step bearing that key, then each waits on the role commits again.
 // Fails with the wait applied at a step past its keys (the store is never moved).
 #[test]

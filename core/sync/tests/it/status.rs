@@ -15,7 +15,7 @@ use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: SyncId = SyncId([1; 16]);
+const S: SyncId = SyncId([1; 15]);
 const A: ConnId = ConnId(1);
 const B: ConnId = ConnId(2);
 const RA: RecordId = [0xa; 16];
@@ -30,9 +30,9 @@ fn cid(i: u8) -> CommitId {
 }
 
 fn sid(i: u32) -> SyncId {
-    let mut b = [0u8; 16];
+    let mut b = [0u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
-    b[15] = 0x77;
+    b[14] = 0x77;
     SyncId(b)
 }
 

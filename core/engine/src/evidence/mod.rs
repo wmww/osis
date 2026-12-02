@@ -784,7 +784,7 @@ struct Added<C, T, H> {
 
 /// The closure step (spec/permissions.md §4 Evidence of a commit), from `work` over the held
 /// copies: an edge brings every held copy with a grant write on it; a delete key brings the copies
-/// recording each step from the base's genesis to a step bearing it; a copy (outside the unit)
+/// recording each step from the base's root to a step bearing it; a copy (outside the unit)
 /// brings its parts' known path edges, the edges its grant writes set and the delete keys it lists.
 fn close<C, T, S, H>(ix: &Ix<C, T, S, H>, unit: &BTreeSet<T>, cl: &mut Closure<C, T, S, H>, mut work: Vec<Item<C, T, S, H>>, counts: &mut Counts) -> Added<C, T, H>
 where
@@ -810,7 +810,7 @@ where
                     continue;
                 }
                 added.bases.push(d.base);
-                // each step bearing the key, up to the genesis (a step's ID commits to its parent)
+                // each step bearing the key, up to its root (a step's ID commits to its parent)
                 let mut walked = BTreeSet::new();
                 ix.read(Row::Bearing(&d));
                 let mut todo: Vec<S> = ix.bearing.get(&d).into_iter().flatten().copied().collect();

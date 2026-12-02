@@ -116,7 +116,7 @@ fn wide_key(id: &RecordId, tag: u8, key: &[u8]) -> Vec<u8> {
 /// A row key's parts after `ROW id`: its tag, sync ID and key.
 fn row_parts(rest: &[u8]) -> Result<(u8, SyncId, &[u8]), Error> {
     let (tag, rest) = rest.split_first().ok_or(Error::Corrupt("peer record row"))?;
-    let (l, key) = rest.split_first_chunk::<16>().ok_or(Error::Corrupt("peer record row"))?;
+    let (l, key) = rest.split_first_chunk::<{ osis_base::format::TID_LEN }>().ok_or(Error::Corrupt("peer record row"))?;
     Ok((*tag, SyncId(*l), key))
 }
 

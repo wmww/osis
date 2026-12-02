@@ -329,7 +329,7 @@ impl Redemptions {
             acted = true;
         }
         for k in self.held.due() {
-            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.k_sync_id, p.joined?))) else {
+            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.sync_id(), p.joined?))) else {
                 self.held.unwant(&k);
                 continue;
             };

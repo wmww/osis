@@ -11,7 +11,7 @@ use crate::sync_ids::Cert;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, Unrecorded};
-use osis_base::format::DELETE_WRITER;
+use osis_base::format::{DELETE_WRITER, TID_LEN};
 use osis_base::{BlobId, CreationRecord, SyncId, Tid};
 use osis_crypto::NodeRng;
 use osis_store::Shred;
@@ -80,8 +80,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     let bad = || Error::Corrupt("certificate blob row");
     let mut rows: BTreeMap<SyncId, CertBlobs> = BTreeMap::new();
     tx.scan(CERT_BLOBS, |k, v| {
-        let s = SyncId(k.get(..16).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        let b = BlobId(k.get(16..48).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
+        let (s, b) = k.split_at_checked(TID_LEN).ok_or_else(bad)?;
+        let s = SyncId(s.try_into().map_err(|_| bad())?);
+        let b = BlobId(b.try_into().map_err(|_| bad())?);
         let c = decode(&v).ok_or_else(bad)?;
         rows.entry(s).or_default().insert(b, c);
         Ok(())

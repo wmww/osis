@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn replay_pushed_once_and_bounded_spec_sync_ids_6() {
         let mut g = RelayGate::new(RelayLimits { count: 3, bytes: 1 << 20, window_ms: 60_000 });
-        let l = SyncId([1; 16]);
+        let l = SyncId([1; 15]);
         let t = Some(NOW + MAX_DRIFT_MS);
         assert_eq!(g.admit(&l, ME, &id(0), 100, t, NOW), RelayVerdict::Push);
         for _ in 0..1000 {
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(g.admit(&l, ME, &id(1), 100, t, NOW), RelayVerdict::Push);
         assert_eq!(g.admit(&l, ME, &id(2), 100, t, NOW), RelayVerdict::Push);
         assert_eq!(g.admit(&l, ME, &id(3), 100, t, NOW), RelayVerdict::Refused(Code::RATE_LIMITED), "the sync ID's rate");
-        assert_eq!(g.admit(&SyncId([2; 16]), ME, &id(3), 100, t, NOW), RelayVerdict::Push, "per sync ID");
+        assert_eq!(g.admit(&SyncId([2; 15]), ME, &id(3), 100, t, NOW), RelayVerdict::Push, "per sync ID");
         assert_eq!(g.admit(&l, ME, &id(3), 100, t, NOW + 60_000), RelayVerdict::Push, "next window");
         // past its expiry the pair is forgotten (and the blob refused as expired)
         assert_eq!(g.admit(&l, ME, &id(0), 100, t, NOW + MAX_DRIFT_MS), RelayVerdict::Refused(Code::EXPIRED));
@@ -185,14 +185,14 @@ mod tests {
     #[test]
     fn remembered_pairs_bounded_by_a_floor_spec_sync_ids_6() {
         let mut g = RelayGate::new(RelayLimits { count: u32::MAX, bytes: u64::MAX, window_ms: 60_000 });
-        let l = SyncId([1; 16]);
+        let l = SyncId([1; 15]);
         for n in 0..(MAX_RELAY_SEEN as u32 + 10) {
             assert_eq!(g.admit(&l, ME, &id(n), 10, Some(NOW + 1_000 + u64::from(n)), NOW), RelayVerdict::Push);
         }
         assert_eq!(g.remembered(), MAX_RELAY_SEEN);
         assert_eq!(g.admit(&l, ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Seen, "the earliest went: replayed, it is at the floor");
         assert_eq!(g.admit(&l, ME, &id(u32::MAX), 10, Some(NOW + 1_009), NOW), RelayVerdict::Seen, "a new blob at or below the floor");
-        assert_eq!(g.admit(&SyncId([2; 16]), ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Push, "the floor is per sync ID");
+        assert_eq!(g.admit(&SyncId([2; 15]), ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Push, "the floor is per sync ID");
         assert_eq!(g.admit(&l, ME, &id(MAX_RELAY_SEEN as u32 + 5), 10, Some(NOW + 1_000 + MAX_RELAY_SEEN as u64 + 5), NOW), RelayVerdict::Seen);
         assert_eq!(g.admit(&l, ME, &id(u32::MAX - 1), 10, Some(NOW + 1_010 + MAX_RELAY_SEEN as u64), NOW), RelayVerdict::Push, "above the floor");
     }
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn a_flooding_source_leaves_the_others_their_share_spec_sync_ids_6() {
         let mut g = RelayGate::new(RelayLimits { count: 10, bytes: 1 << 20, window_ms: 60_000 });
-        let l = SyncId([1; 16]);
+        let l = SyncId([1; 15]);
         let t = Some(NOW + MAX_DRIFT_MS);
         let (flood, honest) = (RelaySource { peer: Some(1), of: 2 }, RelaySource { peer: Some(2), of: 2 });
         let pushed = (0..100u32).filter(|n| g.admit(&l, flood, &id(*n), 100, t, NOW) == RelayVerdict::Push).count();

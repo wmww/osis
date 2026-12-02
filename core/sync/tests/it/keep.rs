@@ -106,7 +106,7 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
 // rotation. Node 1, moved one step at a time, holds every commit each step waits on: node 2 (no
 // write secret) waits on the write rotations only at the step that brought the newest write key,
 // so it may register the first step before node 1 took that step's rotation, stamped by node 0
-// under genesis; node 0 then gives it as a deposit.
+// under root; node 0 then gives it as a deposit.
 #[test]
 fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_ids_6() {
     use crate::harness::history::{Gives, three};

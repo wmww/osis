@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn a_sync_only_cut_round_trips_spec_wire_4() {
         let (x, h1, h2) = (Tid::from_bytes([3; 15]), Tid::from_bytes([4; 15]), Tid::from_bytes([5; 15]));
-        let c = SyncOnlyCut { thing: x, sync_id: SyncId([7; 16]), holders: vec![h1, h2] };
+        let c = SyncOnlyCut { thing: x, sync_id: SyncId([7; 15]), holders: vec![h1, h2] };
         let b = c.encode();
         assert!(SyncOnlyCut::is_shaped(&b));
         assert_eq!(SyncOnlyCut::decode(&b).unwrap(), c);

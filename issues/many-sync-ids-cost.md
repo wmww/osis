@@ -15,6 +15,6 @@ Counts at n and 10n shared sync IDs: core/sync/tests/it/idle.rs (an idle reconne
 - **By design**: a member's keyset is fetched under the root's sync ID and again under its own (per-sync-ID copies, spec/sync-judgement.md §1); Certificate copies are logged under each member's sync ID at a grant (per (commit, thing), notes/evidence-derivation.md): recount.
 
 ## Still to count
-- Making n at once (sharing a tag of n notes): a keys commit and a sealed secret per holder each, a genesis step each.
+- Making n at once (sharing a tag of n notes): a keys commit and a sealed secret per holder each, a root step each.
 - Removing one reader from a thing holding roles on n others: each of the n rotates (spec/permissions.md §3 Required rotation): commits, bytes, steps per store, what each remaining holder fetches.
 - A first sync through a node keeping the closure unread only; a first sync interrupted and resumed; start-up and the closure walk, each at n and 10n sync IDs.

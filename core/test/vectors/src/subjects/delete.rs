@@ -12,7 +12,7 @@ const SPEC: &str = "spec/crypto.md §7";
 pub fn keys() -> VecFile {
     let mut cases = Vec::new();
     let hb = [0x12u8; 16];
-    let (sync_id, blob) = (SyncId([0x17; 16]), BlobId([0x18; 32]));
+    let (sync_id, blob) = (SyncId([0x17; 15]), BlobId([0x18; 32]));
     // per level, two prefix salts: the same key commits differently and each signature verifies
     // only under its own commitment
     for (level, secret) in [(1u8, 0x14u8), (2, 0x15), (3, 0x16)] {

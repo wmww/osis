@@ -10,7 +10,7 @@ use osis_sync::opens::{Leaving, Moved, Peer, Rejoin};
 use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
 
-const S: SyncId = SyncId([5; 16]);
+const S: SyncId = SyncId([5; 15]);
 
 /// Two readers of S at one step, met (`reader_pair`).
 fn readers() -> Pair {
@@ -162,7 +162,7 @@ fn wait_s(p: &Pair) -> bool {
 }
 
 fn sid(n: u8) -> SyncId {
-    SyncId([n; 16])
+    SyncId([n; 15])
 }
 
 /// The Hits of every Offer among `sent`.
@@ -1843,7 +1843,7 @@ fn a_claims_answer_signed_by_another_head_opens_nothing_spec_sync_opens_5() {
 }
 
 // spec/sync-ids.md §6 Head: a node following S with no path asks Head; a node holding S answers
-// with its path from genesis, whatever the connection proved, and the asker takes the path.
+// with its path from its root, whatever the connection proved, and the asker takes the path.
 #[test]
 fn a_node_with_no_path_asks_head_spec_sync_ids_6() {
     let st = StepKeys::new(1, 0);
@@ -1920,7 +1920,7 @@ fn waiting_claimant(n: u8) -> (usize, usize, u64) {
     g.table.set(S, Some(claimant(&s0, &claim)));
     k.table.set(S, Some(reader_past(&s0, &[])));
     for i in 0..n {
-        let (st, id) = (StepKeys::new(2, i), SyncId([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        let (st, id) = (StepKeys::new(2, i), SyncId([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         g.table.set(id, Some(reader(&st, &[])));
         k.table.set(id, Some(reader(&st, &[])));
     }

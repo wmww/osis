@@ -32,7 +32,7 @@ pub fn seed() -> VecFile {
     c = c.with("read-kem-public", hex(role_kem(&thing_role_secret(&seed, Role::Read, &tid)).public().as_bytes()));
     cases.push(c);
 
-    let sync_id = SyncId([0x0a; 16]);
+    let sync_id = SyncId([0x0a; 15]);
     let (sync_secret, roles) = (s32(0x06), roles_secret(&s32(0x08)));
     let ss = osis_crypto::step_secret(&sync_secret, &roles);
     let step_key = ss.public();
@@ -55,8 +55,8 @@ pub fn seed() -> VecFile {
             c = c.with(&format!("{n}-public"), hex(&role_key(r, &seed).verifying_key().to_bytes()));
         }
         c = c.with("sync-proof", hex(&osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(RoleKey::Sync, &seed))));
-        let id = osis_crypto::sync_id(&role_key(RoleKey::Delete, &seed).verifying_key());
-        c = c.with("sync-id-from-delete", hex(&id.0)).with("deposit-seed", hex(seed.expose())).with("deposit-public", hex(&deposit_key(&seed, &id).verifying_key().to_bytes()));
+        let id = osis_base::SyncId([0x2a; osis_base::format::TID_LEN]);
+        c = c.with("sync-id", hex(&id.0)).with("deposit-seed", hex(seed.expose())).with("deposit-public", hex(&deposit_key(&seed, &id).verifying_key().to_bytes()));
         cases.push(c);
     }
 

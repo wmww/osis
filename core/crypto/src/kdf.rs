@@ -89,10 +89,6 @@ pub const CLAIM_KEY: &str = "claim key";
 /// A sync epoch's step secret, and the public's claim key (spec/wire.md §8).
 pub const STEP_KEY: &str = "step key";
 pub const PUBLIC_CLAIM_KEY: &str = "public claim key";
-/// A thing's genesis seed from its mint admin's, and its genesis step's key
-/// (spec/crypto.md §3 Genesis seed, spec/wire.md §8).
-pub const SYNC_GENESIS: &str = "sync genesis";
-pub const GENESIS_STEP: &str = "genesis step";
 /// The pair key of a record, or of a connection with none (`pair_key`).
 pub const PAIR_KEY: &str = "pair key";
 /// A beacon's key over its match value and sync ID (spec/sync-opens.md §5).
@@ -113,9 +109,9 @@ pub const PATH_COMMIT: &str = "path commit";
 pub const CLAIM_PAGE: &str = "claim page";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 41] = [
+pub const PURPOSES: [&str; 39] = [
     THING_SYNC, THING_READ, THING_WRITE, THING_ADMIN, ROLE_SYNC, ROLE_READ, ROLE_WRITE, ROLE_ADMIN, SIGN, KEM, CREATION_NONCE, BOX, HISTORY, EPOCH, ROLES, WRAP, SECTION,
-    DELTA, LINK, LINK_TREE, DELETE_BLIND, DELETE_NONCE, LINK_BLIND, THING_BLIND, SYNC_KEY, SYNC_WRITE, SYNC_DELETE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY, SYNC_GENESIS, GENESIS_STEP,
+    DELTA, LINK, LINK_TREE, DELETE_BLIND, DELETE_NONCE, LINK_BLIND, THING_BLIND, SYNC_KEY, SYNC_WRITE, SYNC_DELETE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
     BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH_MARK, PATH, PATH_COMMIT, CLAIM_PAGE,
 ];
 
@@ -124,10 +120,6 @@ pub const PURPOSES: [&str; 41] = [
 pub const DEDUP: &str = "osis v1 dedup";
 /// Hybrid KEM combiner (spec/crypto.md §1).
 pub const HYBRID_KEM: &str = "osis v1 hybrid kem";
-
-// Unkeyed hash prefixes.
-/// Sync ID = BLAKE3(SYNC_ID || genesis delete key)[..16] (spec/wire.md §8).
-pub const SYNC_ID: &str = "osis v1 sync id";
 
 pub fn thing_purpose(role: Role) -> &'static str {
     match role {
@@ -168,7 +160,7 @@ pub fn resumed_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[
 
 /// A beacon: `BLAKE3(key = kdf("beacon", match, L), r)` (spec/sync-opens.md §5): the
 /// value both sides compute for one credential, so a filter entry is its first bits.
-pub fn beacon(match_value: &[u8; 32], sync_id: &[u8; 16], r: &[u8; 32]) -> [u8; 32] {
+pub fn beacon(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], r: &[u8; 32]) -> [u8; 32] {
     *blake3::keyed_hash(kdf(BEACON, match_value, sync_id).expose(), r).as_bytes()
 }
 
@@ -193,7 +185,7 @@ pub fn sync_proof(seed: &Secret32) -> [u8; 32] {
 pub type Side<'a> = (bool, &'a [u8; 32], &'a [u8; 32], &'a [u8; 32]);
 
 /// `kdf(purpose, match || L, side || listener key || challenges || beacon)`: a Hit or its reply.
-fn bound(purpose: &str, match_value: &[u8; 32], sync_id: &[u8; 16], side: Side<'_>, beacon: &[u8; 32]) -> [u8; 32] {
+fn bound(purpose: &str, match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], side: Side<'_>, beacon: &[u8; 32]) -> [u8; 32] {
     let (by_listener, key, dialer, listener) = side;
     let input = [&[u8::from(by_listener)], &key[..], &dialer[..], &listener[..], &beacon[..]].concat();
     *kdf(purpose, &[&match_value[..], &sync_id[..]].concat(), &input).expose()
@@ -202,12 +194,12 @@ fn bound(purpose: &str, match_value: &[u8; 32], sync_id: &[u8; 16], side: Side<'
 /// A Hit (spec/wire.md §11.2): a beacon as one side shows it on one connection. A beacon is the same
 /// value on both sides, so a Hit carries its sender's side, the listener's key and both challenges:
 /// a peer that reflects one to its sender, or carries it to another connection, shows nothing.
-pub fn beacon_hit(match_value: &[u8; 32], sync_id: &[u8; 16], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
+pub fn beacon_hit(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
     bound(BEACON_HIT, match_value, sync_id, side, beacon)
 }
 
 /// The tag answering a Hit, by the replier's side: computable only with the credential.
-pub fn beacon_reply(match_value: &[u8; 32], sync_id: &[u8; 16], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
+pub fn beacon_reply(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
     bound(BEACON_REPLY, match_value, sync_id, side, beacon)
 }
 
@@ -223,7 +215,7 @@ pub fn connection_order(r: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) ->
 
 /// The digest of a record's shared set (spec/sync-opens.md §3, agreement): the xor over its members of
 /// `BLAKE3(key = r, sync_id)`. Equal sets give equal digests, whatever their size.
-pub fn members_digest<'a>(r: &[u8; 32], members: impl IntoIterator<Item = &'a [u8; 16]>) -> [u8; 32] {
+pub fn members_digest<'a>(r: &[u8; 32], members: impl IntoIterator<Item = &'a [u8; osis_base::format::TID_LEN]>) -> [u8; 32] {
     let mut d = [0u8; 32];
     for l in members {
         for (x, y) in d.iter_mut().zip(blake3::keyed_hash(r, l).as_bytes()) {
@@ -252,11 +244,11 @@ mod tests {
     #[test]
     fn strings_distinct() {
         let mut all: Vec<String> = PURPOSES.iter().map(|p| format!("{PREFIX}{p}")).collect();
-        all.extend([DEDUP, HYBRID_KEM, SYNC_ID, "osis v1 gear table"].map(String::from));
+        all.extend([DEDUP, HYBRID_KEM, "osis v1 gear table"].map(String::from));
         all.extend(Domain::ALL.iter().map(|d| d.as_str().to_string()));
         let set: BTreeSet<&String> = all.iter().collect();
         assert_eq!(set.len(), all.len());
-        assert_eq!(all.len(), PURPOSES.len() + 4 + Domain::ALL.len());
+        assert_eq!(all.len(), PURPOSES.len() + 3 + Domain::ALL.len());
     }
 
     // spec/crypto.md §1: kdf = keyed_hash(derive_key("osis v1 " + purpose, secret), input).

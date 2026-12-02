@@ -182,8 +182,6 @@ aspect keys.0: struct {
     /// Per box of the actor's secrets to a holder actor, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
-    /// 16 bytes. Its sync ID (spec/sync-ids.md §2), where external fires on it go.
-    sync_id 9: option<blob>,
     /// The keys of the step its `sync.0` records in the same write: what a writer holding no
     /// `sync.0` of the actor lists, a fire from outside among them (spec/crypto.md §7 Header
     /// list). Written by an admin, with the step.
@@ -230,11 +228,10 @@ aspect secrets.0: struct {
 };
 
 // ---- Syncing ----
-// An independent thing syncs under its home sync ID: nodes keeping it unread hold
-// encrypted data they cannot read, and its steps prove who may fetch and add to it
-// (spec/sync-ids.md §2).
+// An independent thing syncs under its tid: nodes keeping it unread hold encrypted data they
+// cannot read, and its steps tell which keys may fetch and add to it (spec/sync-ids.md §2).
 
-/// One step: tells nodes keeping the sync ID unread which keys may use it from now on (spec/wire.md §8).
+/// One step: tells nodes keeping the thing unread which keys may use it from now on (spec/wire.md §8).
 type step_record = struct {
     step 0: blob,
     /// Endorsements of this step by other steps' delete keys, by delete key: a node keeping the
@@ -242,13 +239,8 @@ type step_record = struct {
     endorsements 2: map<blob, blob>,
 };
 
-type sync_entry = struct {
-    /// Steps, by step ID.
-    steps 0: map<blob, step_record>,
-};
-
-/// A thing's sync IDs, by 16-byte sync ID (spec/sync-ids.md §4).
-aspect sync.0: map<blob, sync_entry>;
+/// A thing's steps, by step ID (spec/sync-ids.md §4).
+aspect sync.0: map<blob, step_record>;
 
 /// A node's dial entry: its 32-byte dialable key and the URLs it is dialed at.
 type dial = struct {

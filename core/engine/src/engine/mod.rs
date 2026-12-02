@@ -673,14 +673,6 @@ indexes! {
     /// Things with a `sync.0` state (`Engine::things_with_sync_ids`), kept with the state
     /// (`Tx::derive`).
     pub sync_recorded: JSet<Tid>,
-    /// The things whose `sync.0` state records each sync ID, owned there or not (`Tx::derive`):
-    /// a sync ID finds its owner without a walk.
-    pub sync_recorders: JSetMap<SyncId, Tid>,
-    /// Per thing with a `sync.0` state, the sync IDs it records (`sync_recorders` inverted).
-    pub sync_recorded_ids: JMap<Tid, BTreeSet<SyncId>>,
-    /// Per thing, the sync ID its `keys.0` state names (field `sync_id`): an index derived from the
-    /// state (`Tx::derive`), read by the owner rule (`Core::named_sync_id`).
-    pub keys_sync_id: JMap<Tid, SyncId>,
     /// Per thing with a `sync.0` state, the steps it places (`sync_ids::steps`, `Tx::derive`):
     /// what delete keys are listed from and checked against (spec/crypto.md §7).
     pub steps: JMap<Tid, Arc<crate::sync_ids::steps::Recorded>>,
@@ -1139,7 +1131,7 @@ pub struct Core {
     /// open their boxes by their seed's secrets. Derived: each is held exactly while
     /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
     pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
-    /// Per sync ID, the path a Head answer gave (spec/sync-ids.md §6 Head: verified from genesis by
+    /// Per sync ID, the path a Head answer gave (spec/sync-ids.md §6 Head: verified from a root by
     /// sync, the answerer's word on its own head): the steps claims are computed at and entries
     /// found by where this node records no path of its own. In memory only.
     pub(crate) heard: memo::Stamped<SyncId, Arc<Vec<osis_blob::Step>>>,
@@ -3620,7 +3612,7 @@ impl Engine {
             self.index_unchecked = false;
         }
         // link keys are derived: held exactly while `hold_link_key` or a followed link names them
-        let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|(_, l)| l.as_ref())).copied().collect();
+        let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
         assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");
         // the node closure is as of the last transaction: a role ending at an `until` since moves
         // it at the next one (`Engine::tick`), and a walk afresh now reads the clock past it

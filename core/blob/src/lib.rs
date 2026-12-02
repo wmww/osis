@@ -26,9 +26,9 @@ pub use blob::{Class, Group, Level, Prefix, blob_id, check_size, frame, frame_un
 pub use chunks::{LargeParams, chunk_value, read_value, string_head};
 pub use claim::{CLAIM_LEN, CLAIM_PAGE, Claim, ClaimBlock, PageFrame, Paged, frame_page, is_claim_page, padded_count, read_page};
 pub use error::Error;
-pub use sync_ids::{StepRecord, SyncEntry, SyncIds, parse_record, step_record, sync_endorsements, sync_steps};
+pub use sync_ids::{StepRecord, SyncSteps, parse_record, step_record, sync_endorsements, sync_steps};
 pub use fire::{Sealed, open_fire, seal_fire};
 pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
-pub use step::{Step, StepId, StepKeys, genesis, genesis_sync_id, register, verify_path};
+pub use step::{Step, StepId, StepKeys, register, root, verify_path};
 pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, Written, linked_prefix_inputs, read_tree, write_tree};

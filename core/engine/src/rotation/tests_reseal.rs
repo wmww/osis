@@ -134,8 +134,7 @@ fn sealed_fire_passes_on_only_once_its_keyset_is_established_spec_crypto_5() {
     let mut m = Mutation::new();
     m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(f.clone(), osis_schema::History::FOREVER)).unwrap();
     lp.peers[A].commit(m).unwrap().unwrap();
-    let sid = lp.peers[R].engine.sync_ids(&g).unwrap()[0].id;
-    lp.peers[R].engine.issue_step(&g, &sid).unwrap().expect("R's step registers e_R");
+    lp.peers[R].engine.issue_step(&g).unwrap().expect("R's step registers e_R");
     lp.hold_at(S, g);
     for from in [A, R] {
         send_skipping(&mut lp, from, S, &skip);

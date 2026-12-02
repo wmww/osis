@@ -8,7 +8,7 @@ use osis_crypto::SeededRng;
 use osis_store::{INCARNATIONS_KEPT, NodeEvent, Shred, Store, StoreConfig};
 
 fn l(n: u8) -> SyncId {
-    SyncId([n; 16])
+    SyncId([n; 15])
 }
 
 fn b(n: u32) -> BlobId {

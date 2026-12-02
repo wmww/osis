@@ -67,8 +67,8 @@ impl Engine {
         let l = self.hold_link_key(seed.clone(), k.tid())?;
         let res = self.run(|tx| create_link_in(tx, *sharer, spec, k.clone(), l, &seed));
         self.drop_link_key(&l);
-        let (k, k_sync_id, keep, done) = res?;
-        Ok((ShareLink { seed, target: spec.target, k, k_sync_id, peers: spec.peers.clone(), single_use: spec.single_use }, keep, done))
+        let (k, keep, done) = res?;
+        Ok((ShareLink { seed, target: spec.target, k, peers: spec.peers.clone(), single_use: spec.single_use }, keep, done))
     }
 
     /// Redeems a link once K's sync ID was downloaded (node-sync;
@@ -155,12 +155,11 @@ impl Engine {
         Ok(done)
     }
 
-    /// A locator of `t` naming `peers` (spec/wire.md §10): its sync ID that of `t`'s
-    /// independent, named where it is not `t`. `None` while `t`'s independent owns no sync ID
-    /// here.
+    /// A locator of `t` naming `peers` (spec/wire.md §10): `t`'s independent named where it is
+    /// not `t`. `None` while `t`'s independent has no sync ID here.
     pub fn locator(&mut self, t: &Tid, peers: Vec<osis_blob::DialHint>) -> Result<Option<osis_blob::Locator>> {
         let Some(a) = self.core.secret_actor(t) else { return Ok(None) };
-        Ok(self.sync_id_of(&a)?.map(|sync_id| osis_blob::Locator { target: *t, sync_id, peers, independent: (a != *t).then_some(a) }))
+        Ok(self.sync_id_of(&a)?.map(|_| osis_blob::Locator { target: *t, peers, independent: (a != *t).then_some(a) }))
     }
 
     /// Whether the public reads `t`'s independent by its own grant there, as held here
@@ -360,7 +359,7 @@ fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
     Ok(())
 }
 
-fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base::CreationRecord, l: Tid, seed: &Secret32) -> Result<(Tid, osis_base::SyncId, Tid, Done)> {
+fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base::CreationRecord, l: Tid, seed: &Secret32) -> Result<(Tid, Tid, Done)> {
     let me = tx.core.tid();
     if crate::engine::secrets::usable_role_now(tx, &me, &sharer)? != Some(Role::Admin) {
         return Err(Error::Permission { tid: sharer, needs: Role::Admin });
@@ -386,7 +385,6 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     put_grant(&mut m, k, l, &Grant { role: spec.role, until: spec.until, may_grant: true, retain, floor: None })?;
     super::put_secrets(&mut m, k, &boxes, false)?;
     done.add(Engine::commit_tx(tx, m)?);
-    let sync_id = super::sync_id_of(tx, &k)?.ok_or(Error::Misuse("K's sync ID"))?;
     // a joiner's removal from K reads K's default: the target's now
     if crate::apply::validity::retain_default(tx.core, &spec.target) {
         let mut m = Mutation::new();
@@ -411,5 +409,5 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     }
     m.op(keep, &super::ak(LINK_SEED)?, PathOp { path: Vec::new(), op: Op::Set(Value::Map([(Value::Int(0), Value::Weak(k)), (Value::Int(1), Value::Bytes(seed.expose().to_vec())), (Value::Int(2), Value::Weak(spec.target)), (Value::Int(3), Value::Bool(spec.single_use))].into_iter().collect())) })?;
     done.add(Engine::commit_tx(tx, m)?);
-    Ok((k, sync_id, keep, done))
+    Ok((k, keep, done))
 }

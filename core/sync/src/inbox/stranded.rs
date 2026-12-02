@@ -280,7 +280,7 @@ mod tests {
     // answer; one answering otherwise (a store failure there) or closed first is told again.
     #[test]
     fn a_peer_is_told_only_on_its_ok_spec_permissions_4() {
-        let (s, key, acct) = (SyncId([1; 16]), [2; 32], Tid::from_bytes([3; 15]));
+        let (s, key, acct) = (SyncId([1; 15]), [2; 32], Tid::from_bytes([3; 15]));
         let mut r = Reports::default();
         r.sent.insert(s, Sent { key, to: BTreeSet::new() });
         let told = |r: &Reports| r.sent[&s].to.contains(&To::Peer(acct));

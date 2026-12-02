@@ -147,18 +147,18 @@ mod tests {
         let ss = step_secret(&Secret32::from_bytes([1; 32]), &roles_secret(&Secret32::from_bytes([2; 32])));
         let step_key = ss.public();
         let m = KemSecret::derive(&Secret32::from_bytes([6; 32]));
-        let s = SyncId([7; 16]);
+        let s = SyncId([7; 15]);
         let by_writer = claim_key(&ss, &m.public().x25519(), &s, &step_key).unwrap().verifying_key();
         let by_holder = claim_key(m.x25519(), &step_key, &s, &step_key).unwrap().verifying_key();
         assert_eq!(by_writer, by_holder);
-        assert_ne!(claim_key(&ss, &m.public().x25519(), &SyncId([8; 16]), &step_key).unwrap().verifying_key(), by_holder);
+        assert_ne!(claim_key(&ss, &m.public().x25519(), &SyncId([8; 15]), &step_key).unwrap().verifying_key(), by_holder);
         let other = KemSecret::derive(&Secret32::from_bytes([5; 32]));
         assert_ne!(claim_key(&ss, &other.public().x25519(), &s, &step_key).unwrap().verifying_key(), by_holder);
         // the step secret takes the roles secret: the sync secret alone (a store's) gives another
         let store = step_secret(&Secret32::from_bytes([1; 32]), &Secret32::from_bytes([0; 32]));
         assert_ne!(store.public(), step_key);
         assert_eq!(claim_key(&ss, &[0; 32], &s, &step_key).err(), Some(Error::NonContributory));
-        assert_ne!(public_claim_key(&s, &step_key).verifying_key(), public_claim_key(&SyncId([8; 16]), &step_key).verifying_key());
+        assert_ne!(public_claim_key(&s, &step_key).verifying_key(), public_claim_key(&SyncId([8; 15]), &step_key).verifying_key());
     }
 
     // spec/wire.md §5: W opens only for its holder, under its sync ID and claim key, to either payload
@@ -166,13 +166,13 @@ mod tests {
     fn w_opens_only_for_its_holder_spec_wire_5() {
         let mut rng = SeededRng::from_u64(0);
         let m = KemSecret::derive(&Secret32::from_bytes([6; 32]));
-        let (s, c) = (SyncId([7; 16]), [3; 32]);
+        let (s, c) = (SyncId([7; 15]), [3; 32]);
         for keys in [WPayload::Read { blob_key: Secret32::from_bytes([1; 32]), section_key: Secret32::from_bytes([2; 32]) }, WPayload::Sync { n: 9, secret: Secret32::from_bytes([4; 32]) }] {
             let w = seal_w(m.public(), &s, &c, &keys, &mut rng).unwrap();
             assert_eq!(w.len(), W_LEN);
             assert_eq!(open_w(&m, &s, &c, &w), Some(keys.clone()));
             assert_eq!(open_w(&KemSecret::derive(&Secret32::from_bytes([5; 32])), &s, &c, &w), None);
-            assert_eq!(open_w(&m, &SyncId([8; 16]), &c, &w), None);
+            assert_eq!(open_w(&m, &SyncId([8; 15]), &c, &w), None);
             assert_eq!(open_w(&m, &s, &[4; 32], &w), None);
             let p = public_w(&keys);
             assert_eq!(p.len(), W_LEN);
@@ -191,10 +191,10 @@ mod tests {
     #[test]
     fn a_block_verifies_only_under_its_sync_id_and_key_spec_wire_5() {
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let (s, salt, bytes) = (SyncId([7; 16]), [2; 16], b"block".as_slice());
+        let (s, salt, bytes) = (SyncId([7; 15]), [2; 16], b"block".as_slice());
         let sig = sign_claim_block(&k, &s, &salt, bytes);
         assert!(verify_claim_block(&k.verifying_key(), &s, &salt, bytes, &sig).is_ok());
-        assert!(verify_claim_block(&k.verifying_key(), &SyncId([8; 16]), &salt, bytes, &sig).is_err());
+        assert!(verify_claim_block(&k.verifying_key(), &SyncId([8; 15]), &salt, bytes, &sig).is_err());
         assert!(verify_claim_block(&k.verifying_key(), &s, &[3; 16], bytes, &sig).is_err());
         assert!(verify_claim_block(&SigningSecret::from_seed(&Secret32::from_bytes([2; 32])).verifying_key(), &s, &salt, bytes, &sig).is_err());
         assert!(k.verifying_key().verify(Domain::SyncOpen, &claim_block_digest(&s, &salt, bytes), &sig).is_err());

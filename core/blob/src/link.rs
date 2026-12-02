@@ -49,14 +49,13 @@ const LINK_PREFIX: &str = "osis://link/";
 /// Far above the largest layout the caps allow.
 const LIMITS: Limits = Limits::new(8, 16 * 1024);
 
-/// `Link := [1, seed, target, k, k_sync_id, [peer*], ? flags]` (spec/wire.md §10).
+/// `Link := [1, seed, target, k, [peer*], ? flags]` (spec/wire.md §10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareLink {
     /// L's seed.
     pub seed: Secret32,
     pub target: Tid,
     pub k: Tid,
-    pub k_sync_id: SyncId,
     /// The nodes to dial for first contact (spec/wire.md §10 `peer`).
     pub peers: Vec<DialHint>,
     /// `flags` bit 0: the redemption removes L's own grant (spec/permissions.md §7).
@@ -177,15 +176,14 @@ impl Link {
     }
 }
 
-/// `Link := [2, target, target_sync_id, [peer*], ? independent]` (spec/wire.md §10): a thing the
-/// public reads, its independent's sync ID and the nodes to dial; no secret; `independent` the
-/// thing the sync ID is of where the target is a dependent of it (spec/sync-set.md §4).
+/// `Link := [2, target, [peer*], ? independent]` (spec/wire.md §10): a thing the public reads and
+/// the nodes to dial; no secret; `independent` the thing whose sync ID it syncs under where the
+/// target is a dependent of it (spec/sync-set.md §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
     pub target: Tid,
-    pub sync_id: SyncId,
     pub peers: Vec<DialHint>,
-    /// The thing the sync ID is of, where it is not the target (a dependent target's independent).
+    /// The target's independent, where it is not the target.
     pub independent: Option<Tid>,
 }
 
@@ -195,17 +193,22 @@ impl Locator {
         self.independent.unwrap_or(self.target)
     }
 
+    /// The sync ID the redeemer follows: the target's independent's tid (spec/sync-ids.md §2).
+    pub fn sync_id(&self) -> SyncId {
+        SyncId::from(self.followed())
+    }
+
     pub fn to_value(&self) -> Result<Value, Error> {
-        let mut v = vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), Value::bytes(&self.sync_id.0), peers_value(&self.peers)?];
+        let mut v = vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?];
         v.extend(self.independent.as_ref().map(tid));
         Ok(Value::List(v))
     }
 
     pub fn from_value(v: &Value) -> Result<Locator, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
-        let (f, target, sync_id, peers, independent) = match items.as_slice() {
-            [f, t, s, Value::List(p)] => (f, t, s, p, None),
-            [f, t, s, Value::List(p), i] => (f, t, s, p, Some(i)),
+        let (f, target, peers, independent) = match items.as_slice() {
+            [f, t, Value::List(p)] => (f, t, p, None),
+            [f, t, Value::List(p), i] => (f, t, p, Some(i)),
             _ => return Err(Error::Malformed("link")),
         };
         if format_of(f)? != 2 {
@@ -216,7 +219,7 @@ impl Locator {
         if independent == Some(target) {
             return Err(Error::Malformed("link independent is its target"));
         }
-        Ok(Locator { target, sync_id: SyncId(get_bytes(sync_id, "link sync ID")?), peers: peers_from(peers)?, independent })
+        Ok(Locator { target, peers: peers_from(peers)?, independent })
     }
 
     pub fn to_text(&self) -> Result<String, Error> {
@@ -225,6 +228,11 @@ impl Locator {
 }
 
 impl ShareLink {
+    /// The sync ID the redeemer follows: K's tid (spec/sync-ids.md §2).
+    pub fn sync_id(&self) -> SyncId {
+        SyncId::from(self.k)
+    }
+
     /// The value the text form encodes (spec/wire.md §10); the conformance vectors and the link
     /// fuzz target build and judge it directly.
     pub fn to_value(&self) -> Result<Value, Error> {
@@ -233,7 +241,6 @@ impl ShareLink {
             Value::bytes(self.seed.expose()),
             tid(&self.target),
             tid(&self.k),
-            Value::bytes(&self.k_sync_id.0),
             peers_value(&self.peers)?,
         ];
         // `flags` only when a bit is set: one encoding per link
@@ -250,7 +257,7 @@ impl ShareLink {
             return Err(Error::Malformed("not a share link"));
         }
         let (rest, single_use) = match rest {
-            [head @ .., flags] if rest.len() == 6 => {
+            [head @ .., flags] if rest.len() == 5 => {
                 let f = get_uint(flags, "link flags")?;
                 if f == 0 || f & !(FLAG_SINGLE_USE as u64) != 0 {
                     return Err(Error::Malformed("link flags"));
@@ -259,7 +266,7 @@ impl ShareLink {
             }
             _ => (rest, false),
         };
-        let [seed, target, k, k_sync_id, Value::List(peers)] = rest else { return Err(Error::Malformed("link")) };
+        let [seed, target, k, Value::List(peers)] = rest else { return Err(Error::Malformed("link")) };
         if peers.len() > MAX_PEERS {
             return Err(Error::Malformed("more than 4 peers"));
         }
@@ -268,7 +275,6 @@ impl ShareLink {
             seed: Secret32::from_bytes(get_bytes(seed, "link seed")?),
             target: get_tid(target, "link target")?,
             k: get_tid(k, "link k")?,
-            k_sync_id: SyncId(get_bytes(k_sync_id, "link sync ID")?),
             peers,
             single_use,
         })
@@ -293,7 +299,6 @@ pub(crate) mod tests {
             seed: Secret32::from_bytes([1; 32]),
             target: Tid::from_bytes([2; 15]),
             k: Tid::from_bytes([3; 15]),
-            k_sync_id: SyncId([4; 16]),
             peers: vec![DialHint { dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
             single_use: false,
         }
@@ -304,15 +309,15 @@ pub(crate) mod tests {
     #[test]
     fn flags() {
         let mut l = link();
-        assert!(matches!(l.to_value().unwrap(), Value::List(v) if v.len() == 6));
+        assert!(matches!(l.to_value().unwrap(), Value::List(v) if v.len() == 5));
         l.single_use = true;
         let v = l.to_value().unwrap();
-        assert!(matches!(&v, Value::List(x) if x.len() == 7 && x[6] == Value::Int(1)));
+        assert!(matches!(&v, Value::List(x) if x.len() == 6 && x[5] == Value::Int(1)));
         assert_eq!(ShareLink::from_value(&v).unwrap(), l);
         for bad in [0, 2, 3] {
             let mut v = v.clone();
             if let Value::List(x) = &mut v {
-                x[6] = Value::Int(bad);
+                x[5] = Value::Int(bad);
             }
             assert!(ShareLink::from_value(&v).is_err(), "flags {bad}");
         }
@@ -367,13 +372,13 @@ pub(crate) mod tests {
         assert!(ShareLink::from_text("osis://link/!!").is_err());
     }
 
-    // spec/wire.md §10 (locator): format 2, target, its sync ID and peers, no seed, and a
-    // dependent target's independent; read as a locator only, its text round trips.
+    // spec/wire.md §10 (locator): format 2, target and peers, no seed, and a dependent
+    // target's independent; read as a locator only, its text round trips.
     #[test]
     fn locators() {
         let l = link();
         let k = l.k;
-        let p = Locator { target: l.target, sync_id: l.k_sync_id, peers: l.peers.clone(), independent: None };
+        let p = Locator { target: l.target, peers: l.peers.clone(), independent: None };
         let t = p.to_text().unwrap();
         assert_eq!(Link::from_text(&t).unwrap(), Link::Locator(p.clone()));
         assert_eq!(Link::from_text(&l.to_text().unwrap()).unwrap(), Link::Share(l));

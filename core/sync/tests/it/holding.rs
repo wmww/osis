@@ -942,13 +942,13 @@ fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
-// spec/sync-ids.md §2 (One sync ID per thing), spec/crypto.md §7 (Checked keys:
-// a step is recorded from the first valid write recording it): Bob's offline sibling grants T0
-// read on T1, making T1 independent; Bob, apart, grants Alice read on T1, making it independent
-// too, and Alice holds it. Both give T1 one sync ID, its genesis step recorded by both
-// promotions. Once the sibling is back, Alice and Bob hold the sibling's grant (failed with the
-// genesis step placed from the later promotion: the sibling's step counted as recorded after its
-// own grant, which listed its keys, so the grant waited miskeyed for good).
+// spec/sync-ids.md §2 (Sync ID: concurrent promotions give sibling roots), spec/crypto.md §7
+// (Checked keys: a step is recorded from the first valid write recording it): Bob's offline
+// sibling grants T0 read on T1, making T1 independent; Bob, apart, grants Alice read on T1,
+// making it independent too, and Alice holds it. Both record a root of T1's one sync ID. Once the
+// sibling is back, Alice and Bob hold the sibling's grant (a step placed from a later write
+// recording it would count the sibling's step as recorded after its own grant, which listed its
+// keys, so the grant would wait miskeyed for good).
 fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
     // up to Bob's grants, built once per process (`fixture_with`)
     let (mut w, (t0, t1)) = fixture_with("holding concurrent promotions", || {

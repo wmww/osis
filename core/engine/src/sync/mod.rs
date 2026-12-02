@@ -148,7 +148,7 @@ pub struct HeldBlob {
     pub bytes: Vec<u8>,
 }
 
-/// The steps of a sync ID from its genesis step to its head (spec/sync-ids.md §5 Path).
+/// The steps of a sync ID from a root to its head (spec/sync-ids.md §5 Path).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Path {
     pub steps: Vec<Step>,
@@ -512,11 +512,6 @@ pub struct ThingCaps {
     pub bytes: u64,
 }
 
-/// The sync IDs a `sync.0` state records, owned or not.
-pub(crate) fn recorded_ids(f: &osis_crdt::Fragment) -> BTreeSet<SyncId> {
-    use osis_schema::RawKey;
-    f.read().and_then(|v| osis_schema::core_types::SYNC.decode(&v).ok()).map(|m| m.into_keys().collect()).unwrap_or_default()
-}
 
 impl Engine {
     // Ingest
@@ -605,7 +600,7 @@ impl Engine {
     pub fn unfollow_fate(&mut self, c: &CommitId) {
         self.core.held_fates.unfollow(c);
         self.core.sync_bodies.unfollow(c);
-        self.core.sync_body_rows.unfollow_from(&(*c, SyncId([0; 16]), None), |k| k.0 == *c);
+        self.core.sync_body_rows.unfollow_from(&(*c, SyncId([0; 15]), None), |k| k.0 == *c);
     }
 
     /// `held_fate` derived anew.
@@ -757,8 +752,8 @@ impl Engine {
         self.sync_things_of(s)
     }
 
-    /// The sync IDs `thing` owns by its `sync.0` (spec/sync-ids.md §4 Owner), each with its
-    /// recorded path; hints while this node holds no sync secret of the thing's own.
+    /// `thing`'s sync ID here, its tid (spec/sync-ids.md §2 Sync ID), with its recorded path
+    /// (`Core::sync_id_here`: a hint while kept unread with no placed step bearing a held key).
     pub fn sync_ids(&mut self, thing: &Tid) -> Result<Arc<Vec<OwnedSyncId>>> {
         self.owned_sync_ids(thing)
     }
@@ -854,7 +849,7 @@ impl Engine {
     pub fn due_step(&mut self, s: &SyncId) -> Result<Option<DueStep>> {
         let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
         // the head and deposit seed as `issue_due_step` reads them (one derivation, `step_due`)
-        let Some(due) = self.read(|tx| crate::flows::sync_ids::step_due(tx, &t, s))? else { return Ok(None) };
+        let Some(due) = self.read(|tx| crate::flows::sync_ids::step_due(tx, &t))? else { return Ok(None) };
         let (epochs, deposit_only) = (due.epochs, due.deposit_only);
         let mut out = std::collections::BTreeSet::new();
         for r in [Role::Sync, Role::Write, Role::Admin] {
@@ -873,7 +868,7 @@ impl Engine {
     /// Issues the step due of `s` (`due_step`, `issue_step`), recorded in its thing's `sync.0`.
     pub fn issue_due_step(&mut self, s: &SyncId) -> Result<Option<Step>> {
         let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
-        self.issue_step(&t, s)
+        self.issue_step(&t)
     }
 
     /// The commits logged with role commit `c` wherever it is logged (spec/crypto.md §4 Carried).

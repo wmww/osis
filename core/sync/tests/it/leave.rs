@@ -21,7 +21,7 @@ fn tid(i: u8) -> Tid {
 }
 
 fn sid(i: u8) -> SyncId {
-    SyncId([i; 16])
+    SyncId([i; 15])
 }
 
 /// Thing `i` owns sync ID `i`.

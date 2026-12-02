@@ -23,8 +23,8 @@ use osis_sync::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: SyncId = SyncId([1; 16]);
-const S2: SyncId = SyncId([2; 16]);
+const S: SyncId = SyncId([1; 15]);
+const S2: SyncId = SyncId([2; 15]);
 const KC: ConnId = ConnId(1);
 const K: Source = Source::Conn(KC);
 const RC: ConnId = ConnId(2);
