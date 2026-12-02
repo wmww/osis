@@ -42,4 +42,4 @@ Gaps the model leaves (argued, not modelled):
 - **Holders**: a party's floor is the least over its paths; the model has single-node parties.
 - **Content**: the model has role commits only; the build rests on `NewReads` (every epoch a holder opens has a floor at least its own) and `HonestPast` (a part written before a cut has a floor below the cut's n).
 - **Hostile n**: a larger n acts as a concurrent cut; a smaller one supersedes nothing at or above it.
-- **Sync IDs and steps**: a history-less holder opens S from its cut's step on, and a walk to an older step must not strand it. Also certificate copies, withdraw, void names (issues/history-less-grant.md).
+- **Units and steps**: a history-less holder opens S from its cut's step on, and a walk to an older step must not strand it. Also certificate copies, withdraw, void names (issues/history-less-grant.md).

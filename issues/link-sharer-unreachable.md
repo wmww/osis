@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, osis, cli, tess-call
 
-Seen in a dogfood smoke pass: A, B, C chat peer to peer, each daemon `--dial`ing the others. A's `chat link` lists A as `peer://#<A's key>`, then B and C (A's configured addresses). D's `chat join` fails at A at once (`unreachable: peer://`), B and C answer Head for K's sync ID with Error 13 (they hold the chat, not K), and D gives up; with `--dial <A's address>` it joins. A one-shot `chat join`/`link redeem` runs with LAN off, so even on one LAN a sharer known by key alone is not found.
+Seen in a dogfood smoke pass: A, B, C chat peer to peer, each daemon `--dial`ing the others. A's `chat link` lists A as `peer://#<A's key>`, then B and C (A's configured addresses). D's `chat join` fails at A at once (`unreachable: peer://`), B and C answer Head for K's unit with Error 13 (they hold the chat, not K), and D gives up; with `--dial <A's address>` it joins. A one-shot `chat join`/`link redeem` runs with LAN off, so even on one LAN a sharer known by key alone is not found.
 
 The sync harness builds links with the node's public addresses and relays (`World::make_link`, `World::locator`), so its tests redeem links the product never makes; whichever option, the harness should build links as the product does.
 

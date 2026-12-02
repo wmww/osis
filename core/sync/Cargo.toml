@@ -1,6 +1,6 @@
 [package]
 name = "osis-sync"
-description = "Sync: the node's connections, its store per sync ID and the judgement over them"
+description = "Sync: the node's connections, its store per unit and the judgement over them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

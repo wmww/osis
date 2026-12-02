@@ -7,24 +7,24 @@ Test conventions: notes/sync-test-harness.md (one harness, one fast test per spe
 
 ## Reference graph properties with no sync world test
 Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.
-- Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one sync ID or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
-- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's sync ID is refused once the removal's step counts there (engine `flows::a_removed_reader_deposits_until_its_removals_step_*`).
+- Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one unit or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
+- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's step counts there (engine `flows::a_removed_reader_deposits_until_its_removals_step_*`).
 
 ## Scenarios from the old sync's issues
-Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by sync ID).
+Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by unit).
 - unsettled-judgment-tests: a judgement staged while a fetch is out: a blob losing as needed whose extra delta dropped as covered is not deleted by a node fetching the cover; a body killed by a write the holder lacks stays until its cover is there; a purged delta dropped as covered leaves at once without a carrier.
 - must-carry-liveness: deleter and holder judge a part's liveness differently (a later write only one holds): no delete and log-again loop past the bounded once.
 - chunk-of-forgotten-commit: a source showing a piece again after it was deleted through the freed set (a lost answer) gets it judged and deleted.
 - reader-copy-linked-blobs: a body whose only copies are at readers comes back with its linked chunk, tree-node and page blobs.
 - promote-covered-only-deposit: a deposit whose parts a held snapshot carries is not promoted (deposits' act is tested on fake facts; the engine's `promotable` answer is not).
 - host-takes-inline-before-owed: a node keeping S unread logs a removal before content announced after it, even when the content's bytes come inline first (spec/permissions.md §3).
-- refused-memory-entry-holds-sync-id-unsettled: an ephemeral entry refused for the memory cap holds no deletion or repair judgement of S unsettled.
+- refused-memory-entry-holds-unit-unsettled: an ephemeral entry refused for the memory cap holds no deletion or repair judgement of S unsettled.
 - relink-queue-lost-at-restart, pass-sources-restart: a restart forgets no chunk repair and drops no source a removal's wait counts.
 - pulled-refusal-lost: a refusal of a pulled entry lost with its connection is learned again on reconnect.
 - stranded-holder-unread: a node holding a thing at sync only sends stranded reports and re-seals with no keyset it does not follow.
 - listing-horizon-tests-isolation: a listing past the deletion horizon is checked with an entry the reader cannot judge (a certificate copy) deleted while it is away.
 - lan-replaces-relay-flaky: a LAN route replacing a relayed connection comes up at the first announcement, not its 30 s repeat.
-- Counted at n and 10n: dropping F entries past a source's delete rate sends O(F) items in all (delete-resend-past-rate); a write killing one body under purge on replace judges O(1) entries (kill-judges-sync-id-entries); one step flat in things held (sync-step-cost); one connection's flood of inputs delays another source by a few reads (host-hub-stall; sources a transport cannot tell apart are one source to it).
+- Counted at n and 10n: dropping F entries past a source's delete rate sends O(F) items in all (delete-resend-past-rate); a write killing one body under purge on replace judges O(1) entries (kill-judges-unit-entries); one step flat in things held (sync-step-cost); one connection's flood of inputs delays another source by a few reads (host-hub-stall; sources a transport cannot tell apart are one source to it).
 - forged-section-at-store (unopened-section-forgery): a reader's blob of a genuine commit with junk in a section a delete-key holder cannot open, planted at a store keeping S unread with a lower blob ID: the store keeps the genuine blob, and a reader opening that section syncing only through the store reads the commit (needs a harness hook placing a hostile node's own entry; the rule is tested at the engine rows and the pure judgement).
 - no-server-audit: its 37-row feature table again, with only nodes that sometimes reach each other (no relay, no internet, no node at a fixed address).
 - Client port: tracking reads of `role_on`, `holders`, `backlinks` and `stream` follow a thing at a connected node (tracked-read-port).
@@ -43,7 +43,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 
 ## Paths no test runs
 - Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4`); the harness has no lie sending a junk copy.
-- `rewrap` refusing a per-sync-ID copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
+- `rewrap` refusing a per-unit copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
 - By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`redeem.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
 
 ## API behaviours the rebuild's deletion left untested

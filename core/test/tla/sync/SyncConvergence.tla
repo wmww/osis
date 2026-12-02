@@ -1,5 +1,5 @@
 ---------------------------- MODULE SyncConvergence ----------------------------
-(* Blob convergence of one sync ID at one store (spec/sync-ids.md §6,         *)
+(* Blob convergence of one unit at one store (spec/sync-store.md §6,         *)
 (* spec/commits.md §5, history modes). A scenario module (MC.tla) fixes the    *)
 (* commits. Every drop that is not purge or expiry is as covered by a valid    *)
 (* snapshot; a purge-on-replace body is dropped once covered, and a writer holding one   *)
@@ -62,7 +62,7 @@ CoveredBy(A, S, b) == \/ b.ds = {}
 \* sync §6 must-not-hold: purged, expired, a purge-on-replace body covered (past its
 \* keep-until, commits §5: gone once replaced, at every node holding the
 \* cover), or a strict subset of another held blob of the commit that is not
-\* itself must-not-hold ("outside the required set" is not modeled: one sync ID,
+\* itself must-not-hold ("outside the required set" is not modeled: one unit,
 \* everything in the closure). The recursion reduces to BaseNot: a strict
 \* superset that is a strict subset of a held blob not BaseNot has that blob
 \* as a superset too.
@@ -82,22 +82,22 @@ MustHold(A, H, S, b) == ~MustNot(A, H, b)
 NMustNot(n, b) == MustNot(applied[n], held[n], b)
 NMustHold(n, b) == MustHold(applied[n], held[n], held[n], b)
 SameBody(x, b) == x.c = b.c /\ x.ds = b.ds
-\* sync §7: a covering snapshot under the sync ID, as the node knows it.
+\* sync §7: a covering snapshot under the unit, as the node knows it.
 SnapAt(n, b) == CoveredBy(applied[n], atStore \cap seen[n], b)
 One(d) == [c |-> DC(d), ds |-> {d}, v |-> 0]
-\* sync §6: the sync ID holds a body when "a blob of the commit that is not
+\* sync §6: the unit holds a body when "a blob of the commit that is not
 \* must-not-hold and holds every delta of the body that no snapshot under the
-\* sync ID covers" is there; else it lacks it. Snapshots and must-not-hold as
+\* unit covers" is there; else it lacks it. Snapshots and must-not-hold as
 \* the node knows them (LHolds) or globally (GHolds). A blob must-not-hold
 \* only as a strict subset has a holding superset, so BaseNot suffices.
 HoldsIn(b, A, cov(_)) == \E x \in atStore : x.c = b.c /\ ~BaseNot(A, x)
                                      /\ {d \in b.ds : ~cov(One(d))} \subseteq x.ds
 LHolds(n, b) == LET cov(o) == SnapAt(n, o) IN HoldsIn(b, applied[n], cov)
 \* sync §7: other entries carry each live write of b: "a snapshot under the
-\* sync ID covering it, or another blob of the commit holding it that is not
+\* unit covering it, or another blob of the commit holding it that is not
 \* must-not-hold and not an identical body with a higher blob ID" (v stands
 \* for the blob ID order).
-\* InBlob over S: the sync ID's entries as n knows them, or n's held blobs.
+\* InBlob over S: the unit's entries as n knows them, or n's held blobs.
 LiveOf(A, b) == {d \in b.ds : ~Dead(A, d) /\ ~Purged(A, d)}
 InBlob(n, b, d, S) == \E x \in S : x.c = b.c /\ d \in x.ds /\ x # b /\ ~NMustNot(n, x)
                                  /\ ~(x.ds = b.ds /\ x.v > b.v)
@@ -165,7 +165,7 @@ Drop(n, b) ==
         ELSE held' = [held EXCEPT ![n] = @ \ {b}]
   /\ UNCHANGED <<state, now, created, applied, seen, compacted, online, atStore, dep, stamped, tomb, adv>>
 
-\* sync §6: a writer logs every must-hold body the sync ID lacks, as a fresh
+\* sync §6: a writer logs every must-hold body the unit lacks, as a fresh
 \* encryption if the old blob ID is tombstoned, and the store pulls it (one
 \* step here). Logging clears deposited (§5).
 Log(n, b) ==
@@ -198,7 +198,7 @@ Deposit(n, b) ==
        /\ seen' = [seen EXCEPT ![n] = @ \cup {b2}]
   /\ UNCHANGED <<state, now, created, applied, compacted, online, stamped, tomb, adv>>
 
-\* sync §5: a writer that verifies a deposited commit the sync ID must hold
+\* sync §5: a writer that verifies a deposited commit the unit must hold
 \* logs it again stamped.
 Promote(n, b) ==
   /\ online[n] /\ n \in Writers /\ b \in atStore \cap dep /\ b \in seen[n]
@@ -214,7 +214,7 @@ Remove(B, tombed) ==
 
 \* sync §6/§7: delete key holders delete must-not-hold bodies; of two blobs with
 \* the same delta set the higher ID goes; a body with live writes only while
-\* another entry under the sync ID carries them.
+\* another entry under the unit carries them.
 DupHigher(b) == \E x \in atStore : SameBody(x, b) /\ x.v < b.v
 Delete(n, b) ==
   /\ online[n] /\ n \in Writers /\ b \in atStore \cap seen[n] /\ b.c \in applied[n]
@@ -261,7 +261,7 @@ AdvReplay(b) == /\ b \in stamped /\ b \notin atStore /\ b \notin tomb /\ ~Expire
 \* it holds a blob that will carry them, its rewrite); commits §5
 \* purge on replace: a writer holding a replaced body under it with no cover owes one;
 \* "A writer that, after applying [a purge], holds no covering snapshot of the
-\* aspect under a sync ID it writes re-snapshots there".
+\* aspect under a unit it writes re-snapshots there".
 SnapDue(n, s) ==
   /\ n \in Writers
   /\ \/ \E b \in atStore \cap seen[n] :
@@ -321,7 +321,7 @@ TypeOK == /\ now \in 0..MaxT
           /\ atStore \subseteq Blobs /\ tomb \subseteq Blobs /\ dep \subseteq atStore
           /\ \A n \in Nodes : held[n] \subseteq Blobs /\ applied[n] \subseteq GA
 
-\* sync §7 "A body with live writes ... is deleted at a sync ID only while other
+\* sync §7 "A body with live writes ... is deleted at a unit only while other
 \* entries under it carry each of them": no honest step removes the last
 \* store's copy of a live write that reached it (checked with AdvDrops = 0).
 NoLiveLoss == \A d \in Deltas :
@@ -348,7 +348,7 @@ KeptUntil == \A c \in GA : now < LeastB(GA, CurBody(c)) /\ Exp[c] > now /\ CD[c]
 \* body uncovered.
 PorCovered == <>[](\A n \in Nodes : \A b \in held[n] : ~OwesCover(n, b))
 
-\* sync §6 convergence: the sync ID ends up holding every must-hold body.
+\* sync §6 convergence: the unit ends up holding every must-hold body.
 Converge == <>[](\A c \in GA :
   MustHold(GA, {}, atStore, CurBody(c)) => GHolds(CurBody(c)))
 \* sync §6: must-not-hold bodies (purged, expired, covered under purge on replace, strict
@@ -356,7 +356,7 @@ Converge == <>[](\A c \in GA :
 Clean == <>[](\A b \in atStore : ~MustNot(GA, atStore, b) /\ ~DupHigher(b))
 \* No endless log/delete alternation: the store's entries settle.
 Quiesce == <>[][atStore' = atStore]_vars
-\* sync §5: a deposited commit the sync ID must hold is eventually stamped.
+\* sync §5: a deposited commit the unit must hold is eventually stamped.
 Promoted == <>[](\A b \in dep : ~MustHold(GA, {}, atStore, b))
 \* commits §5 "Every node applying it drops ... every body carrying their
 \* values": every node eventually holds no purged body.

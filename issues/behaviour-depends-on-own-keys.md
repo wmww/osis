@@ -23,7 +23,7 @@ The rule: no API behaviour depends on it. Docs may state the cost difference whe
 - **The record names the mint admin for good** (to study): every holder of the record learns which admin the thing was minted with after that admin is gone.
 
 ## Cost only
-Section chains and path forms in headers, one more sync ID per independent thing (issues/many-sync-ids-cost.md), published KEM keys, the record placed in the promotion, promotion cost growing with depth (engine `scale::a_deep_dependent_made_independent_costs_its_depth_per_rotation`).
+Section chains and path forms in headers, one more unit per independent thing (issues/many-units-cost.md), published KEM keys, the record placed in the promotion, promotion cost growing with depth (engine `scale::a_deep_dependent_made_independent_costs_its_depth_per_rotation`).
 
 ## No difference
 - Sharing what a tag holds: a strong grants nothing either way; n grants is cost.

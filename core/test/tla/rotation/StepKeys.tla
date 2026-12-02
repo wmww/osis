@@ -1,6 +1,6 @@
 ------------------------------ MODULE StepKeys ------------------------------
 (* Holder sealing over step-bound keysets (                            *)
-(* spec/crypto.md §4 Holders, spec/sync-ids.md §3 Steps, §6 Head).    *)
+(* spec/crypto.md §4 Holders, spec/sync-store.md §3 Steps, §6 Head).    *)
 (* M is a holder of A, read role. g, a writer of A holding no role on *)
 (* M, grants M with no keys held (no check) and seals M by the keysets M's *)
 (* step path binds, learnt by Head: a held keyset is one bound by a step on *)
@@ -19,8 +19,8 @@
 (*   word, and x answers with one it opens). Cand: "head" (the head step's  *)
 (*   keyset), "older" (control: no Stale, a keyset on the path stays a     *)
 (*   candidate), "any" (control: no Foreign, any held step's keyset).       *)
-(* TidBound: the tid commits to the sync ID (else x hands g a stub naming a *)
-(*   forged sync ID of its own, whose path g cannot tell from M's).         *)
+(* TidBound: the tid commits to the unit (else x hands g a stub naming a *)
+(*   forged unit of its own, whose path g cannot tell from M's).         *)
 (* Invariants: NoLeak (once g's head is a step binding a keyset made       *)
 (* knowing x's removal, g never seals to a keyset x opens); NoForged (g    *)
 (* never seals to a forger's keyset); NoLeakAll (x opens nothing g seals   *)
@@ -160,7 +160,7 @@ Evidence ==
        ELSE UNCHANGED <<kind, pos, knew>>
   /\ UNCHANGED <<heldH, heldR, gks>> /\ UNCHANGED Mine /\ UNCHANGED Sealed
 
-\* unbound tid: x hands g a stub naming a forged sync ID for M
+\* unbound tid: x hands g a stub naming a forged unit for M
 Forge ==
   /\ ~TidBound /\ kind = "g"
   /\ kind' = "f"

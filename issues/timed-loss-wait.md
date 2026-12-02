@@ -1,5 +1,5 @@
 # The wait after losing read by an `until`
-> Summary: After a loss by an `until` alone (spec/permissions.md §2) a node keeps the sync ID until it is heard out or `LOST_HEARD_WAIT_MS` (`ROLE_KEEP`) passes. At the bound the node drops its own writes from before the `until` that are held nowhere else.
+> Summary: After a loss by an `until` alone (spec/permissions.md §2) a node keeps the unit until it is heard out or `LOST_HEARD_WAIT_MS` (`ROLE_KEEP`) passes. At the bound the node drops its own writes from before the `until` that are held nowhere else.
 > Priority: low
 > Tags: sync, perm
 

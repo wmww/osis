@@ -20,7 +20,7 @@ An admin turns on hide-readers for a thing (an admin-only role-class aspect). Af
 6. **Stubs and certificate copies** of the thing elsewhere are cut to the public tier, plus the path of the unit's own holder.
 
 ## What changes elsewhere
-spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-ids.md §3 (step key, claims), spec/permissions.md §4 (Public key record, Copies, Stub), spec/data-model.md §9 (the setting), notes/key-holding.md (Carriage, What readers see). Promise 2 holds as worded ("sees a holder"), but only writers re-seal hidden holders. issues/forks.md is unaffected: its contested lowerings are on hops of write paths, so public tier.
+spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-store.md §3 (step key, claims), spec/permissions.md §4 (Public key record, Copies, Stub), spec/data-model.md §9 (the setting), notes/key-holding.md (Carriage, What readers see). Promise 2 holds as worded ("sees a holder"), but only writers re-seal hidden holders. issues/forks.md is unaffected: its contested lowerings are on hops of write paths, so public tier.
 
 ## Cost
 - A second role section in role commits that write hidden grants, plus padding: up to twice the box bytes of a rotation (about 1.1 KB per padded box).

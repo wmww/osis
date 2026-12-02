@@ -1,5 +1,5 @@
------------------------------- MODULE SyncId ------------------------------
-(* Steps under the tid (spec/sync-ids.md §2). Steps are unsigned records  *)
+------------------------------ MODULE Steps ------------------------------
+(* Steps under the tid (spec/sync-store.md §2). Steps are unsigned records  *)
 (* [prev, epoch] whose only authority is the write recording them in        *)
 (* sync.0. Every holder of thing X (admins, readers, stores: sync-only      *)
 (* holders keeping content unread) holds X's role entries and judges each  *)

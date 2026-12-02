@@ -523,14 +523,14 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a holder is a holder (notes/terms.md, Actor); "actor" is a part in a commit
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
     "actor grant": r"(?i)\bactor[ _-]grants?\b",
-    # keys through holding (notes/key-holding.md) and sync ID = tid (spec/sync-ids.md §2)
+    # keys through holding (notes/key-holding.md) and steps under the tid (spec/sync-store.md §2)
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
     "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",
     "inbox": r"(?i)\binbox(es)?\b",
     "genesis seed": r"(?i)\bgenesis[ _-](seed|step)s?\b",
     "Owner rule": r"(?i)\bowner[ _-]rule\b",
-    # minting (notes/terms.md, Mint admin): "under" keeps its sync ID, epoch and lock senses
+    # minting (notes/terms.md, Mint admin): "under" keeps its unit, epoch and lock senses
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
@@ -539,6 +539,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "sealed fire": r"(?i)\bsealed[ _-]fires?\b",
     "stranded notice": r"(?i)\bstranded[ _-]notices?\b|\bstranded@~0\b|\bSTRANDED_LIFETIME",
     "read key in force": r"(?i)\bread[ _-]key[ _-]in[ _-]force\b",
+    # a unit is under its thing's tid (spec/sync-store.md §2); inside identifiers too
+    "sync ID": r"(?i:sync[ _-]?ids?)(?![a-z])",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.

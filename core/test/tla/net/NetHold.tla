@@ -1,6 +1,6 @@
 ---- MODULE NetHold ----
-(* Hold, log and delete per sync ID S (spec/sync-judgement.md §2-§4, spec/sync-compaction.md §1,
-   spec/sync-ids.md §6, spec/sync-streams.md §4 Refused). Two honest readers r1, r2 (writers of
+(* Hold, log and delete per unit S (spec/sync-judgement.md §2-§4, spec/sync-compaction.md §1,
+   spec/sync-store.md §6, spec/sync-streams.md §4 Refused). Two honest readers r1, r2 (writers of
    S), a node K keeping S unread, optionally a hostile writer H deleting anything at K.
    Bodies: b, a write on aspect A authored by r2; c, r1's snapshot of A covering b; x, a role
    commit by r2 under which c is invalid. A blob ID is <<body, n>>: n > 0 is a fresh encryption

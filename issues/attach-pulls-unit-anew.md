@@ -1,5 +1,5 @@
 # Attaching a thing pulls the enclosing unit anew
-> Summary: A strong newly reaching a thing outside the node closure whose minting was held before the pass in flight pulls the unit's sync IDs anew from every source (the unit is marked to be pulled anew, core/sync/src/store/cipher.rs `refetch`), re-listing the whole unit: an attach of an existing thing costs in the size of what it is attached to (83 KB at 4 members, 141 KB at 40).
+> Summary: A strong newly reaching a thing outside the node closure whose minting was held before the pass in flight pulls the unit's units anew from every source (the unit is marked to be pulled anew, core/sync/src/store/cipher.rs `refetch`), re-listing the whole unit: an attach of an existing thing costs in the size of what it is attached to (83 KB at 4 members, 141 KB at 40).
 > Priority: normal
 > Tags: sync, engine, performance
 

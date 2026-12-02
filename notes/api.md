@@ -4,7 +4,7 @@
 The rulebook: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's exact contract is its rustdoc (`core/osis/src`); this note keeps the shape and the reasons.
 
 ## Words
-- Vocabulary is vision/abstract-model.md and notes/terms.md: thing, aspect, reference (strong, weak), tag, holder, actor, role, node, node root, peer, account, keys and locator. Sync IDs are internal and appear in nothing public. Old words left: issues/deprecated-terms.md.
+- Vocabulary is vision/abstract-model.md and notes/terms.md: thing, aspect, reference (strong, weak), tag, holder, actor, role, node, node root, peer, account, keys and locator. Units are internal and appear in nothing public. Old words left: issues/deprecated-terms.md.
 - `Tid` and `Ak` stay; an aspect key is the whole string. **Ephemeral** is for `+` aspects. "Keep" has three uses, kept apart: a removed holder's copy is retained (`retain_copy`), `keep_alive`, `History::Keep`. History: no promise is the default and unnamed (`history: None`); the delete-on-change mode is named for what it does (`History::PurgeOnReplace`); public docs never say compaction. A role says who may, `sync` where the data goes: `grant` and `share` are separate concepts. A grant's power to grant is `may_grant`.
 - Internals live in doc-hidden `osis::internals` (CLI `inspect`, tests, sim, benches; never the app or chat); generated code uses `osis::generated`. A feature gate is ruled out (notes/build-internals.md, Feature unification).
 
@@ -98,7 +98,7 @@ The design and its properties: notes/listener-design.md.
 ## Sharing and roles
 Each call is one role commit made locally (spec/permissions.md §2), synchronous unless it waits on another node. Calls and options: `share.rs` rustdoc.
 - **The node root** (`node_root()`): what this node alone holds is `Write::hold(node_root(), t)`; nothing else makes a node hold a thing it is granted a role on (spec/sync-set.md §4).
-- A thing's first grant makes it independent and records its sync ID (spec/sync-ids.md §2); a share stops by removing its holders.
+- A thing's first grant makes it independent and records its unit (spec/sync-store.md §2); a share stops by removing its holders.
 - `grant(t, holder, role, GrantOpts)`, `set_role`, `leave`, `grants`, `holders`. `grant` never lowers: lowering takes `set_role`, which carries the rotation. `may_grant` is a flag up to the holder's own role, not a role of its own: to let someone add readers and no more, a thing holds read with the flag and the person writes that thing. `retain_copy` is `Invalid` without `until`: one field beside `until` reads simpler than an `until` struct. `grant` needs the holder's current keys (`UnknownKeys` otherwise; notes/key-holding.md); core tells the holder nothing, and `locator(t)` is what an app hands it.
 - `GrantOpts::reads` (`Kept` default, `FromNow`, `All`; spec/crypto.md §4 Floors): showing earlier writes is never a default (notes/api-design.md, Explicit where a wrong default is silent). Not "history": that word is the retention setting's.
 - **The public** is the holder `Tid::PUBLIC`, granted and removed by the ordinary calls (read only): one more holder value costs no concept.
@@ -112,7 +112,7 @@ A library over the public API, not part of it: what an account is belongs above 
 
 ## Sync configuration and status
 - `Address` is a transport URL plus a node's key. A node is reached at its one key wherever it listens: `listen(&[Url])` binds URLs (not persisted) serving sync and the client port; `rotate_peer_address` moves them to a new key.
-- `status()` gives per thing the worst state of its sync IDs (`Synced`, `Syncing`, `NotConnected`, `Stranded`), heard by `on_status_change`. `wait_synced(scope)` waits for `Synced`, failing `Stranded` on a stranded sync ID (spec/sync-status.md §3).
+- `status()` gives per thing the worst state of its units (`Synced`, `Syncing`, `NotConnected`, `Stranded`), heard by `on_status_change`. `wait_synced(scope)` waits for `Synced`, failing `Stranded` on a stranded unit (spec/sync-status.md §3).
 - **Futures** resolve through a channel from the node's runtime, so they can be awaited on any runtime. No call takes a timeout: a future cancels on drop and the caller wraps it in its own runtime's timeout.
 
 ## Diagnostics

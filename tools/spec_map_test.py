@@ -9,29 +9,29 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spec_map
 
 SENTS = [
-    ("spec/sync-ids.md", "6", "- **Relay-only** entry: the blob is not stored."),
-    ("spec/sync-ids.md", "6.1", "**Taken once**: a repeat is dropped."),
-    ("spec/sync-ids.md", "5", "Tombstones of deleted entries."),
+    ("spec/sync-store.md", "6", "- **Relay-only** entry: the blob is not stored."),
+    ("spec/sync-store.md", "6.1", "**Taken once**: a repeat is dropped."),
+    ("spec/sync-store.md", "5", "Tombstones of deleted entries."),
     ("spec/wire.md", "11.1", "`id` is 0 in a push."),
     ("spec/crypto.md", "4", "Anything."),
 ]
-RULES = {("spec/sync-ids.md", "5", "a rules anchor")}
+RULES = {("spec/sync-store.md", "5", "a rules anchor")}
 CASES = [  # (citation, reported)
-    (("spec/sync-ids.md", "6", "relay-only"), False),
-    (("spec/sync-ids.md", "6", "Relay-Only"), False),  # case and markup ignored
-    (("spec/sync-ids.md", "6", "taken once"), False),  # a subsection's text counts for §6
-    (("spec/sync-ids.md", "6", "relay-only: the gloss after a colon is free"), False),
-    (("spec/sync-ids.md", "6", "relay-only; taken once"), False),
-    (("spec/sync-ids.md", "6", "relay-only; floor"), True),  # every name must match
-    (("spec/sync-ids.md", "6.1", "relay-only"), True),  # §6.1 does not see §6's text
-    (("spec/sync-ids.md", "5", "relay-only"), True),  # another section's rule
-    (("spec/sync-ids.md", "5", "a rules anchor"), False),
-    (("spec/sync-ids.md", "7", "anything"), True),  # a section with no text
+    (("spec/sync-store.md", "6", "relay-only"), False),
+    (("spec/sync-store.md", "6", "Relay-Only"), False),  # case and markup ignored
+    (("spec/sync-store.md", "6", "taken once"), False),  # a subsection's text counts for §6
+    (("spec/sync-store.md", "6", "relay-only: the gloss after a colon is free"), False),
+    (("spec/sync-store.md", "6", "relay-only; taken once"), False),
+    (("spec/sync-store.md", "6", "relay-only; floor"), True),  # every name must match
+    (("spec/sync-store.md", "6.1", "relay-only"), True),  # §6.1 does not see §6's text
+    (("spec/sync-store.md", "5", "relay-only"), True),  # another section's rule
+    (("spec/sync-store.md", "5", "a rules anchor"), False),
+    (("spec/sync-store.md", "7", "anything"), True),  # a section with no text
     (("spec/wire.md", "11.1", "`id` is 0 in a push"), False),
     (("spec/wire.md", "11.1", "ids"), True),
     (("spec/crypto.md", "4", "anything"), False),  # every spec file is checked
     (("spec/crypto.md", "4", "free text"), True),
-    (("spec/sync-ids.md", "6", None), False),  # no anchor
+    (("spec/sync-store.md", "6", None), False),  # no anchor
 ]
 fails = 0
 for cite, want in CASES:
@@ -40,7 +40,7 @@ for cite, want in CASES:
         print(f"FAIL {cite}: {'reported' if got else 'passed'}")
         fails = 1
 # The report names the `;` piece that matched nothing, not the ones that did.
-got = spec_map.stray_anchors([{"id": "t", "cites": [("spec/sync-ids.md", "6", "relay-only; floor: a gloss")]}], SENTS, RULES)
+got = spec_map.stray_anchors([{"id": "t", "cites": [("spec/sync-store.md", "6", "relay-only; floor: a gloss")]}], SENTS, RULES)
 if len(got) != 1 or ": `floor` is no text of §6" not in got[0] or "`relay-only`" in got[0]:
     print(f"FAIL stray message {got}")
     fails = 1

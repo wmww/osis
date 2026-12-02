@@ -1,5 +1,5 @@
 # Test harnesses
-> Summary: How to run and replay seeded tests (env vars through `osis_base::testenv`, one test on origin/main, seed runners, coverage floors), copied worlds, skips that miss at random (`OSIS_QUIET_MISS`), the debug checks every test runs, why-kept and row dumps, loop guards, `LocalPeer` delivery by sync ID and sealed delivery, the store-contents differential, measuring (icount, cpuprof, memprof, callgrind, pertest), the default-test cost, forged writes (`commit_hostile`), mutation probes, and harness footguns.
+> Summary: How to run and replay seeded tests (env vars through `osis_base::testenv`, one test on origin/main, seed runners, coverage floors), copied worlds, skips that miss at random (`OSIS_QUIET_MISS`), the debug checks every test runs, why-kept and row dumps, loop guards, `LocalPeer` delivery by unit and sealed delivery, the store-contents differential, measuring (icount, cpuprof, memprof, callgrind, pertest), the default-test cost, forged writes (`commit_hostile`), mutation probes, and harness footguns.
 
 ## Env vars and seeds
 - Harness env vars (`OSIS_*_START`/`_SEEDS`, `OSIS_PERM_SEED`, ...) are read through `osis_base::testenv`, which panics on an unparsable value, zero seeds, or any set `OSIS_*` variable not in core/base/testenv-known.txt (add a new one at its end; read at run time, so adding one rebuilds nothing). Probe variables: notes/build.md, Footguns.
@@ -69,9 +69,9 @@ Debug builds only, for a count, retention, role or read test that fails; each re
 - `Engine::why_kept(t)`: rooted (with its path of strongs), or the chain of needs to the first rooted thing, or that it goes at the next pass end.
 - `Engine::rows(prefix, tid)` (osis-sync `World::rows` adds the sync store's rows): each row's family, decoded key, the tids it names and bytes. `Engine::describe_rows` describes another store's rows.
 - `Engine::why_role(t)`: roles, paths, secrets and `lost_due`'s clauses (`rotation::lost::explain_due`); its `kept copy` line is the retain decision (`retention::forget`). Dump the unshrunk history too: a shrink drops words and grants that matter.
-- `Engine::describe_commit(c)` names a trace's `C..`. `World::sync_ids_of(t)` (any build): how each node syncs `t`.
-- `World::members_of(t)`: each node's open members of `t`'s sync IDs, a line per (connection, sync ID): `n<i> <conn> n<peer> S..: Member { class, own, by, until }` (the member's `Debug`, so it follows the opens code as it changes).
-- `World::view(i, t)`: node i's view of `t` in one dump: its roster, each held commit writing `t` (`describe_commit`), its `sync_ids_of` line and its open members; node tids marked `(n<j>)`, accounts `(account of n<j>)`. Start a sync failure here before adding prints across engine and osis-sync.
+- `Engine::describe_commit(c)` names a trace's `C..`. `World::unit_tids_of(t)` (any build): how each node syncs `t`.
+- `World::members_of(t)`: each node's open members of `t`'s units, a line per (connection, unit): `n<i> <conn> n<peer> S..: Member { class, own, by, until }` (the member's `Debug`, so it follows the opens code as it changes).
+- `World::view(i, t)`: node i's view of `t` in one dump: its roster, each held commit writing `t` (`describe_commit`), its `unit_tids_of` line and its open members; node tids marked `(n<j>)`, accounts `(account of n<j>)`. Start a sync failure here before adding prints across engine and osis-sync.
 - Printed on failure: S1 (`growth::releasing_own_things_*`) prints the rows a fresh world's node lacks and `why_kept` of each thing they name (`growth::leaked`); the sync differential's role and read clauses (`history::closure_clauses`) print `why_role` and `members_of`.
 - **Replaying without the end checks**: `OSIS_NO_END_CHECKS=1` (by hand only) also skips `World::run`'s quiet checks, so `differential::holds` and scenarios calling `check` return their world for inspection. Never set it while shrinking: a candidate whose failure is the check then passes.
 
@@ -80,9 +80,9 @@ A fixpoint loop a bug could keep going forever panics in a debug build instead o
 - The bound is a closure so a release build never computes it: compute the size inside it.
 - A loop deciding "something entered" from a cloned `Feed` checks the key is still present: `Feed::added` keeps keys a failed step's rollback removed, and such a loop spins to its guard.
 
-## Delivery by sync ID over `LocalPeer`
-A node takes content only of things in its node closure (spec/commits.md §4 Outside the node closure). So `LocalPeer::sync`/`sync_all` send what the sync IDs the receiver syncs carry, decided at the sender by the product's rule (`packages_under` over `Engine::carried_under`, `sync_bodies`).
-- A sender's packages are built once per engine state (`SyncMemo::whole`) and trimmed per set of sync IDs (`sent_parts`). Certificate parts (`Engine::certificate_parts`) go to every node, standing for routes the harness does not play (links, pairing); grantees are told apart (`LocalPeer::tell_unless_held`).
+## Delivery by unit over `LocalPeer`
+A node takes content only of things in its node closure (spec/commits.md §4 Outside the node closure). So `LocalPeer::sync`/`sync_all` send what the units the receiver syncs carry, decided at the sender by the product's rule (`packages_under` over `Engine::carried_under`, `sync_bodies`).
+- A sender's packages are built once per engine state (`SyncMemo::whole`) and trimmed per set of units (`sent_parts`). Certificate parts (`Engine::certificate_parts`) go to every node, standing for routes the harness does not play (links, pairing); grantees are told apart (`LocalPeer::tell_unless_held`).
 - No repeat work: `sync_all` stops after a round of duplicates; `sync` re-offers a package the receiver dropped only once `retention::needed::needs` moved, and repeats no delivery that came back a duplicate, nor one the receiver holds whole (`Engine::holds_whole`).
 - **Hand deliveries** pick the same (each documented where defined): `common::packages_for` (`package_for` for one commit), `LocalPeer::packages_to`/`packages_to_peer` (on a copy), `common::packages_for_peer`, `common::packages_reading`, `common::give_carried`, `flows::send_carried`. In a per-seed or per-order loop use the copy-free forms.
 - An observer is an account granted read and holding the thing (`common::reader`, `LocalPeer::fresh_reader`, `fresh_net`, `share`); a role-less node keeps none of a thing's content, so comparing what it reads compares nothing. A fresh reader's seed must not be a net peer's (`net(n, s)` seeds `s*1000+i`): the same seed is the same account.
@@ -141,7 +141,7 @@ A part no honest writer makes, to test how receivers judge it: `Engine::commit_h
 - `Meta::missing_parts` counts parts whose body is absent, not parts the node cannot open: test readability by value (`engine.get`).
 - `Engine::seal_package` writes a `dw/` row at the minting node: seal after taking a census.
 - A test on what a store holds keeps history on the aspects it probes: a store otherwise compacts by its own judgment.
-- A thing re-entering the node closure usually rejoins by its own sync ID, so a re-entry test passes with `refetch` broken: only a dependent thing in a unit whose sync ID never left exercises it.
+- A thing re-entering the node closure usually rejoins by its own unit, so a re-entry test passes with `refetch` broken: only a dependent thing in a unit whose unit never left exercises it.
 - A drop path that marks commits stale needs a test where the drop happens in the end-of-transaction tail: only the debug assert "stale validity left unjudged" catches a marker set after the last re-judge.
 - A late-order test says which copy it delivers: a node's copy of a commit it purged is header-only.
 - Hand a grant's packages to a node only after it holds the thing (a strong): what lies outside its node closure is lost.

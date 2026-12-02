@@ -40,16 +40,16 @@ Engine checks live in core/engine/tests/it/scale.rs (`scale::*`), one per proper
 `scale::text_edits_are_flat` is by hand (minutes in a debug build).
 
 ## Sync scale checks
-osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, store rows) at n and 10n: `driver::dial_work_follows_change_spec_sync_opens_1`; `opens::a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6`, `a_credential_change_costs_per_connection_not_per_sync_id_spec_sync_opens_6`, `a_reconnect_costs_the_same_at_n_and_10n_spec_sync_opens_3`; `read::work_follows_change`, `work_follows_sources`; `status::work_follows_change`; `store::log_reads_cost_what_they_return_spec_sync_streams_3`, `removal_and_expiry_cost_alike_at_any_size_spec_sync_ids_5`; `streams::push_work_follows_the_events_not_the_log_spec_sync_streams_4`, `a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4`.
+osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, store rows) at n and 10n: `driver::dial_work_follows_change_spec_sync_opens_1`; `opens::a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6`, `a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6`, `a_reconnect_costs_the_same_at_n_and_10n_spec_sync_opens_3`; `read::work_follows_change`, `work_follows_sources`; `status::work_follows_change`; `store::log_reads_cost_what_they_return_spec_sync_streams_3`, `removal_and_expiry_cost_alike_at_any_size_spec_sync_store_5`; `streams::push_work_follows_the_events_not_the_log_spec_sync_streams_4`, `a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4`.
 
 **Checks to restore**: sync-shaped counts with no test yet (issues/sync-tests-owed.md; drop an item when its test lands):
 - a write's judgement flat in history at writer and reader, whatever the sources;
-- a role change judging only the sync IDs it touches;
+- a role change judging only the units it touches;
 - a first sync by a node keeping S unread linear, nothing examined again;
 - a reader behind by many rotations caught up flat in steps (served each rotation it lacks once, spec/sync-opens.md §6);
 - role entries growing with churn, not with the members each change boxes;
 - cover work per write flat;
-- many sync IDs, idle ones costing nothing; a timed wait judging its sync ID alone;
+- many units, idle ones costing nothing; a timed wait judging its unit alone;
 - a chat post's cost flat in history and members; a joiner reading each pending commit a few times;
 - a node keeping S unread writing a 64-entry log or delete batch in a few durable writes at any size.
 
@@ -65,4 +65,4 @@ By hand, release, each alone (they read the resident set): run with `GLIBC_TUNAB
 
 ## Performance budgets
 Coordinator-owned targets (Tess delegated; prefer simple, verifiable code that meets them over faster intricate code). At 10^4 commits per aspect and 10^4 things per closure, release, a quiet box: a single local write, read or received commit under 50 ms; node open under 1 s; one sync step after one new write under 100 ms; a late or out-of-order commit under 500 ms (a whole replay of one aspect is acceptable here); rare events (removal) under a few seconds. Work beyond these is not pursued without a realistic scenario missing them; issues that only chase speed below them are closed as within budget.
-- A node keeping a sync ID unread (its own `Store`, redb and a file root, release, a laptop disk): 1 KiB entries at least 1000/s logged and 1000/s deleted in 64-entry batches; a single-entry log batch plus a single-entry delete batch under 20 ms (about 4 fsyncs).
+- A node keeping a unit unread (its own `Store`, redb and a file root, release, a laptop disk): 1 KiB entries at least 1000/s logged and 1000/s deleted in 64-entry batches; a single-entry log batch plus a single-entry delete batch under 20 ms (about 4 fsyncs).

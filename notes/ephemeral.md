@@ -4,7 +4,7 @@
 Terms: **ephemeral** is for `+` aspects: shared with others, never stored. The rules are in spec/sync-compaction.md §2; this note says why, and how the engine and sync build them.
 
 ## Principle
-Ephemeral data has the same semantics as durable data, just held in memory, with no exceptions. Every ephemeral rule is the durable rule, or follows from "held in memory": lost on a restart (sessions, counters and spent commits' headers go with it; a restarted node gets state back from holders like a joiner), bounded by memory caps per sync ID (at every node, with a defined refusal), never in a store. What follows from memory is listed below with its reason; the one rule kept beyond it is Superseded expiring writes; the one difference still open is issues/eph-parity.md (presence relearned per connection).
+Ephemeral data has the same semantics as durable data, just held in memory, with no exceptions. Every ephemeral rule is the durable rule, or follows from "held in memory": lost on a restart (sessions, counters and spent commits' headers go with it; a restarted node gets state back from holders like a joiner), bounded by memory caps per unit (at every node, with a defined refusal), never in a store. What follows from memory is listed below with its reason; the one rule kept beyond it is Superseded expiring writes; the one difference still open is issues/eph-parity.md (presence relearned per connection).
 
 - Ephemeral = cheap and disposable, no never-touches-disk promise; independent of sync. Its history is "don't care" (neither purged nor kept unless a setting keeps it). Reuse the ordinary commit, delta, validity and sync paths unless clearly worse: some overhead when synced beats special cases or API complexity.
 - The unit is the ephemeral aspect on a durable thing, declared in the schema.
@@ -25,7 +25,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 **New things are durable.** `create` puts the creation record in the write's durable commit. Rejected: drafts (a new thing held in memory until its first durable write): nothing needs them, while they cost a membership split, records in memory parts, a persistence fixpoint, freeing and draft undo.
 
-**Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a sync ID whose closure holds the thing, and the nodes keeping its sync IDs unread, while they run.
+**Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a unit whose closure holds the thing, and the nodes keeping its units unread, while they run.
 
 **Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/permissions.md §5.2) and un-merged like any commit on removal. Parts on core aspects are invalid.
 
@@ -48,11 +48,11 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - A copied expiring value is written back under the expiring session; copying back values of different expiries is `Clash` (`undo::copy_expiry`). An undo copies back no expired content.
 
 ## Synced ephemeral data
-**In osis-sync**: an ephemeral commit is judged, logged, relayed and deleted exactly as a durable body, every sync row about it in the store's memory part (store/memory.rs; notes/sync-store.md), lost at a restart. The blob prefix's class (osis-blob `Class`) lets a node keeping S unread route and cap it without opening it (spec/sync-ids.md §6). A reader opens an entry with S's remaining memory room, so the next commit opened in the same message sees the room left.
+**In osis-sync**: an ephemeral commit is judged, logged, relayed and deleted exactly as a durable body, every sync row about it in the store's memory part (store/memory.rs; notes/sync-store.md), lost at a restart. The blob prefix's class (osis-blob `Class`) lets a node keeping S unread route and cap it without opening it (spec/sync-store.md §6). A reader opens an entry with S's remaining memory room, so the next commit opened in the same message sees the room left.
 - **Ephemeral commit**: header marker `ephemeral` (`EphClass::Plain` or `Relay`), a content commit or snapshot in the form a durable one would use, no records, signed, encrypted and wrapped as any commit.
 - **Forgotten headers** (spec/sync-compaction.md §2 Forgetting): a forgotten memory commit's header is kept while its entries are known, so deletes of a commit not held are judged by it. One held again is judged by the join like any held body, never by the record of what covered it when forgotten, or a holder deletes the author's every new logging.
 - Only commits the engine verified and holds are kept, served and spread. A replayed old ephemeral commit only re-adds writes its stamps already lose to, or that holders still have.
-- **Ephemeral signals** (spec/sync-compaction.md §2 relay-only commits): one relay-only commit per write, never paged, pushed to the sync ID's other peers and held by none, admitted through `osis_proto::RelayGate`. The gate gives each source an equal share of S's rate, so one flooding source leaves the others theirs. The dedup floor past `MAX_DELIVERED` is per author (a shared floor would let one flooding writer drop everyone's signals); a blob is recorded as seen only once verified, so keyless junk cannot raise the floor.
+- **Ephemeral signals** (spec/sync-compaction.md §2 relay-only commits): one relay-only commit per write, never paged, pushed to the unit's other peers and held by none, admitted through `osis_proto::RelayGate`. The gate gives each source an equal share of S's rate, so one flooding source leaves the others theirs. The dedup floor past `MAX_DELIVERED` is per author (a shared floor would let one flooding writer drop everyone's signals); a blob is recorded as seen only once verified, so keyless junk cannot raise the floor.
 
 ## Memory commits
 Ephemeral data is Core's memory class end to end.
@@ -61,20 +61,20 @@ Ephemeral data is Core's memory class end to end.
 - **Paging and large values** exactly as durable ones. Why paging: valid commits from others can grow an aspect's state past a blob, so no writer check could keep snapshots unpaged. A forgotten commit's freed pieces are deleted at other nodes as a durable drop's.
 
 ## Caps and full peers
-- **Decode rule** (spec/sync-compaction.md §2): nothing of a memory commit from others is decoded before every page and value root it links is held and its bound fits the room its sync ID's cap leaves (`apply::memory::memory_gate`), so a value past the room is refused at its root, before any chunk is wanted. Only a commit whose author signed it waits so.
-- **Refused and fetched again**: a node-cap refusal is fetched again once the sync ID's bytes drop below what they were at refusal. A peer's refusal: the writer reports `EphemeralRefused` and retries.
-- **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §3 Deletes): at a peer full for the sync ID, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
+- **Decode rule** (spec/sync-compaction.md §2): nothing of a memory commit from others is decoded before every page and value root it links is held and its bound fits the room its unit's cap leaves (`apply::memory::memory_gate`), so a value past the room is refused at its root, before any chunk is wanted. Only a commit whose author signed it waits so.
+- **Refused and fetched again**: a node-cap refusal is fetched again once the unit's bytes drop below what they were at refusal. A peer's refusal: the writer reports `EphemeralRefused` and retries.
+- **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §3 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
 
 ### Bounds
 (notes/arbitrary-values.md; the trigger's `FACTOR` and `ENTRY_CHARGE` are in notes/arbitrary-values-table.md)
 
 | value | class | at 0 / at infinity |
 |---|---|---|
-| delivered relay-only IDs (`MAX_DELIVERED` 2^16) and received relay blobs (`MAX_RELAY_SEEN` 2^16 node-wide) | resource bound: past the count the earliest is forgotten and its `ts` becomes a floor (per author for delivered IDs, per sync ID for blobs) at or below which relays are dropped: never delivered twice, a flood drops late signals | no dedup / unbounded memory from a hostile writer |
+| delivered relay-only IDs (`MAX_DELIVERED` 2^16) and received relay blobs (`MAX_RELAY_SEEN` 2^16 node-wide) | resource bound: past the count the earliest is forgotten and its `ts` becomes a floor (per author for delivered IDs, per unit for blobs) at or below which relays are dropped: never delivered twice, a flood drops late signals | no dedup / unbounded memory from a hostile writer |
 | `MAX_RELAY_BLOB` 64 KiB (spec/wire.md §2) | resource bound: larger relay-only blobs refused, not sent (`EphemeralRefused`) | no signals / 8 MiB pushed per entry per subscriber |
-| relay rate per sync ID: `RelayLimits` 6000 and 32 MiB per minute | resource bound: code 4 | no signals / traffic at line rate times subscribers |
+| relay rate per unit: `RelayLimits` 6000 and 32 MiB per minute | resource bound: code 4 | no signals / traffic at line rate times subscribers |
 | ephemeral tombstone lifetime: `MAX_DRIFT` (spec/wire.md §2) | minor consequence: past it a holder that missed the deletion may log the entry again; the next writer finding it covered deletes it again | logs again at once / memory per delete for 30 days |
-| node ephemeral memory per sync ID held from others (local policy), each entry charged `Engine::memory_charge` (decoded heap twice, part and joined state, plus `PART_OVERHEAD` per part, at least its bytes; `memory::eph_decoded_memory` checks it against RSS) | resource bound: admitted while under the cap, so past it by one entry's charge at most; further commits refused (`EphemeralRefused`) and reconciled once under it again | no remote ephemeral data / a hostile writer fills memory |
+| node ephemeral memory per unit held from others (local policy), each entry charged `Engine::memory_charge` (decoded heap twice, part and joined state, plus `PART_OVERHEAD` per part, at least its bytes; `memory::eph_decoded_memory` checks it against RSS) | resource bound: admitted while under the cap, so past it by one entry's charge at most; further commits refused (`EphemeralRefused`) and reconciled once under it again | no remote ephemeral data / a hostile writer fills memory |
 | memory commits from others waiting (for pages and roots, `ts`, an epoch): no number of their own | each charged its bytes against the node cap while it waits | - |
 | memory commits known with no body, for a part dropped while invalid (`retention::kept_invalid`): no number of their own | kept until node-sync knows no entry of it or a restart; never charged; bounded by what peers list (peer cap or peer budget) | - |
 | memory commits held only as purged leftovers (`retention::kept_purged`): no number of their own | kept while an entry is known or a delete of one is within `MAX_DRIFT`, then forgotten; charged by itself, so write/purge/delete rounds reach at most the cap. Rejected: charging without forgetting (the cap fills with leftovers nobody can remove) | leftovers outlive any fall's use / memory grows by every purged write until restart |
@@ -82,7 +82,7 @@ Ephemeral data is Core's memory class end to end.
 ## Restarts and lost access
 - **Restart**: everything ephemeral is gone locally and the next open draws new sessions. Syncing brings back what holders kept, own old-session writes included. A peer's restart loses its entries; holders log them again, since presence is per connection.
 - **Lost read access**: forgetting what a node lost (notes/engine-lost-access.md Forgetting) takes the memory class too.
-- **Open**: a node that stops syncing a sync ID while it still reads the things keeps their ephemeral state until restart, under no cap.
+- **Open**: a node that stops syncing a unit while it still reads the things keeps their ephemeral state until restart, under no cap.
 
 ## Convergence
 Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephemeral state across; a joiner or restarted node gets it from any peer holding it.
@@ -120,6 +120,6 @@ The one rule beyond the durable ones and memory's (spec/sync-compaction.md §2 s
 - An own commit superseded before it was sent is forgotten, never sent: a burst of moves before one pull goes up as the last one.
 
 ## The all-nodes predicate
-"All nodes a thing syncs to" is a state predicate computable at nodes that read the sync ID, never a protocol condition: per sync ID, the nodes with an entry in the thing's `dial.0` written along a valid path (not "every node of every holder", which needs rosters readers never see).
+"All nodes a thing syncs to" is a state predicate computable at nodes that read the unit, never a protocol condition: per unit, the nodes with an entry in the thing's `dial.0` written along a valid path (not "every node of every holder", which needs rosters readers never see).
 - No shared data says when another node last synced; a recency predicate needs a new source (a peer's word over a connection).
 - Uses: write a new schema form once every node reads it, clean up a receiver's list once every own node has acked. "Buffer until all have seen it" = state the receiver owns plus this predicate plus expiry as backstop: a core helper later, not sync machinery.

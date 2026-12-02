@@ -1,5 +1,5 @@
 # Re-syncing a thing after releasing it is untested
-> Summary: osis-sync `growth::` checks that releasing everything returns a node's storage to a fresh node's (own things, expiry, held history, grant, decline, redeem, purge, admin dispute, retained copy, a dependent leaving while its sync ID stays), but not that a node syncing a thing again after releasing it reads it as a node that never held it.
+> Summary: osis-sync `growth::` checks that releasing everything returns a node's storage to a fresh node's (own things, expiry, held history, grant, decline, redeem, purge, admin dispute, retained copy, a dependent leaving while its unit stays), but not that a node syncing a thing again after releasing it reads it as a node that never held it.
 > Priority: low
 > Tags: sync, engine, retention, tests
 

@@ -1,5 +1,5 @@
 # Own secrets again waits on an unrelated pass
-> Summary: a dependent thing due secrets of its own (spec/permissions.md §3) is decided only at a pass end of its independent's sync IDs; when what made it due, or what it failed for, arrives on neither the thing nor its independent, it waits for a pass something else wants.
+> Summary: a dependent thing due secrets of its own (spec/permissions.md §3) is decided only at a pass end of its independent's units; when what made it due, or what it failed for, arrives on neither the thing nor its independent, it waits for a pass something else wants.
 > Priority: low
 > Tags: engine, sync
 

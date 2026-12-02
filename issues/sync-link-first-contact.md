@@ -1,5 +1,5 @@
 # Link redeemer: the refusal end
-> Summary: A redeemer joins K from the link alone (K's sync ID carries K's evidence as certificate copies and the records as a record blob), but its refusal end (spec/permissions.md §7: every route of K's sync ID failed, one refusing L's claim) is unbuilt, so an ended link whose sources all refuse L is followed for good.
+> Summary: A redeemer joins K from the link alone (K's unit carries K's evidence as certificate copies and the records as a record blob), but its refusal end (spec/permissions.md §7: every route of K's unit failed, one refusing L's claim) is unbuilt, so an ended link whose sources all refuse L is followed for good.
 > Priority: normal
 > Tags: sync, tests
 

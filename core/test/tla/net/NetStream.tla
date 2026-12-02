@@ -13,7 +13,7 @@
 EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS
-    Entries, Ls, EL, Author,        \* entries, sync IDs, an entry's sync ID, its writer
+    Entries, Ls, EL, Author,        \* entries, units, an entry's unit, its writer
     PageK,                          \* events per reply page
     Stores, Dials,                  \* {"a","b"} or {"a","b","c"}; <<dialer, listener>> pairs allowed
     MaxRestart, MaxRecLoss, MaxDelete, MaxExpire, MaxClone, MaxDrop, MaxRemove,
@@ -565,7 +565,7 @@ PresenceComplete ==
          /\ st[y].rec.srv[l] /\ ~inflight[x].on /\ ServeDone(x, y, l) /\ ~inflight[y].on)
         => \A e \in st[x].held \cap st[y].held : EL[e] = l => e \in st[x].rec.pres
 
-\* (3) Nothing is served for a sync ID the node has lost its role on.
+\* (3) Nothing is served for a unit the node has lost its role on.
 ServedRole == ~badServe
 
 \* (6) A from-the-start reply happens only when the record or the history is

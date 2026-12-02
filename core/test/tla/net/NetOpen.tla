@@ -1,5 +1,5 @@
 ---- MODULE NetOpen ----
-(* Who may open sync ID S on a connection (spec/sync-opens.md §4, the one open rule): S is in a
+(* Who may open unit S on a connection (spec/sync-opens.md §4, the one open rule): S is in a
    connection's shared set exactly while each side syncs S and holds, judged by itself on what it
    holds now, a credential of S the other showed on this connection: the sync proof of a step's
    sync key on its path, or a claim key among its head claim keys proven by an open signature bound to the

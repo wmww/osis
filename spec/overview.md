@@ -11,11 +11,11 @@ osis (Open Structured Information System) is a decentralized, reactive data laye
 - spec/crypto.md: primitives, key derivations, sealed boxes, wraps, links, delete keys, agility.
 - spec/permissions.md: actors, role grants, mint admins, rotation, evidence, the validity rules, purge rights, links.
 - spec/wire.md: byte layouts of everything on the wire, constants, the node-to-node protocol, decoder limits.
-- spec/sync.md: overview of sync: its words, the one kind of node, the two holdings of a sync ID (read, kept unread), each area's principle and the sync file map.
+- spec/sync.md: overview of sync: its words, the one kind of node, the two holdings of a unit (read, kept unread), each area's principle and the sync file map.
 - spec/sync-set.md: the node thing, node root and dial list, first entry, sync units, the node closure and the sync set, release, redeeming, sources.
-- spec/sync-ids.md: blobs, sync IDs and role keys, steps and claims, `sync.0`, the store per sync ID and the operations on it.
+- spec/sync-store.md: blobs, units and role keys, steps and claims, `sync.0`, the store per unit and the operations on it.
 - spec/sync-opens.md: connections, connection proofs, records and agreement, the shared set, filters, Offer, ending opens.
-- spec/sync-judgement.md: what goes under a sync ID, the required set and judgement, acting on it, logged again once, destruction and emptying, kept unread.
+- spec/sync-judgement.md: what goes under a unit, the required set and judgement, acting on it, logged again once, destruction and emptying, kept unread.
 - spec/sync-compaction.md: compaction and deletion, ephemeral and relay-only commits.
 - spec/sync-deposits.md: deposits, promotion and clearing.
 - spec/sync-streams.md: framing, clock and flow control, pushes, the node log and cursor, the stream, first sync.
@@ -37,6 +37,6 @@ Every compatible node has these; the documents above give the rules that make th
 - MUST, MUST NOT, SHOULD are normative. Everything not marked otherwise is normative.
 - **Pre-release**: until a stable release, formats change in place; the compatibility rules (spec/versioning.md) bind released formats only, and data written by an earlier pre-release build need not load.
 - Notation: `[a, b]` is a CBOR array, `{k: v}` a CBOR map, `Opt(X) := [] | [X]`. `||` is byte concatenation. `le64(i)` is i as 8 little-endian bytes. `kdf`, `derive_key`, `keyed_hash` are defined in spec/crypto.md.
-- "Node": a running osis instance. A node holds each sync ID it syncs either **read** (it holds the read secret) or **kept unread** (it holds only the sync secret), and serves it from its own store either way (spec/sync.md §3). "Holder" (or member): a thing with a role on a thing. "Writer" of a sync ID: a holder of its write key.
+- "Node": a running osis instance. A node holds each unit it syncs either **read** (it holds the read secret) or **kept unread** (it holds only the sync secret), and serves it from its own store either way (spec/sync.md §3). "Holder" (or member): a thing with a role on a thing. "Writer" of a unit: a holder of its write key.
 - Constants: names in capitals are defined in spec/wire.md §2, with which ones the format version fixes.
 - Domain strings such as `"osis v1 commit"` are fixed byte strings; their `v1` is not a protocol version.

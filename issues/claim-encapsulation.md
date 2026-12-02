@@ -5,7 +5,7 @@
 
 A read holder's read and sync claims are two hybrid seals (spec/wire.md §5 Claim blocks), 1,233 B each, beside its boxes (spec/crypto.md §4). Deriving W's key from the box's encapsulated secret needs the holder to reach that encapsulation before it opens the commit, and it cannot:
 - **The box is in the encrypted body**: `secrets.0` pieces sit in the role section, under a roles secret of the epoch the commit is wrapped under, which a new grantee lacks (the read claim exists to give it that section's key).
-- **The box cannot take the claim's encapsulation instead**: a claim belongs to one encryption, a box to the delta. Boxes travel without claims: certificate copies to a stub's readers (b = 0), role compaction snapshots carrying boxes as state, sections copied verbatim into another node's fresh encryption. And claims are written at every fresh encryption by any reader (core/engine/src/sync_ids/blobs.rs `seal`), who never knows the box's KEM secret, so it cannot key a W from it.
+- **The box cannot take the claim's encapsulation instead**: a claim belongs to one encryption, a box to the delta. Boxes travel without claims: certificate copies to a stub's readers (b = 0), role compaction snapshots carrying boxes as state, sections copied verbatim into another node's fresh encryption. And claims are written at every fresh encryption by any reader (core/engine/src/per_unit/blobs.rs `seal`), who never knows the box's KEM secret, so it cannot key a W from it.
 - **Making a thing independent has nothing to share**: its writer boxes its own admin symmetrically (no encapsulation), so its two claims' 2.4 KB are W's own seals.
 
 Options:

@@ -29,13 +29,13 @@ Not chat-specific: "to actors what tags are to groups". User-visible, user-manag
 - **Details admin-only, name by writers** (open questions 1, 2): the marker (and colour) is `^`, so a writer cannot un-realm or recolour it; the name is `name.0`, which every tool reads and writes, so writers rename as on a shared tag. An admin-only name would be a second name aspect: only if Tess asks.
 - **Default role on joining: write** (taking part needs write); read for "viewer" invites. App UX: links and grants take the role.
 - **Keep on removal** by default (R's setting `retain_copies`): an honest client cannot force erasure, and silent erasure of someone's own messages reads as data loss. Admins choose erase per removal. An account's node removal erases (`Account::remove_node`).
-- **Serving**: a node that cannot read a realm keeps its sync ID as any other (spec/sync.md): nothing realm-specific.
+- **Serving**: a node that cannot read a realm keeps its unit as any other (spec/sync.md): nothing realm-specific.
 - **Removal at depth 0**: removing a member rotates R in the removal commit; each thing R holds a grant on sealed its boxes to R's old keyset, which R's rotation lists as superseded, so its next writer rotates it before encrypting (notes/keys-holders.md). Nested realms cascade one level at a time. Depth 0's limit applies: an ignorant concurrent rotation of R lets the removed member read until R's next rotation that knows. Costs as for chats and shared tags: 2.7 KB per remaining holder for R, a few KB per thing below.
 
 ## Left for realm UX
 - The management screen: name and colour; members with role (`holders`' `HolderKind::Thing` holders, each `Link` shown as an invite link; nodes and link keys are machinery); contents; sub-realms and the realms holding a role on R; who can see a thing through which realm (`holders`' `through`). First-party apps confirm before adding to a realm, showing who will see it (the tags guideline, notes/tags.md).
 - Granting to R needs R's current keys, held by reading any thing R holds a role on; a granter tells R's members of a grant by a locator, by hand or written into a thing both read (notes/key-holding.md).
-- For big realms: pure readers placing nothing under big sync IDs (notes/chat-cases.md core r).
+- For big realms: pure readers placing nothing under big units (notes/chat-cases.md core r).
 
 ## Must not preclude
 A realm being a tag too; realms administered by one account ("family", I stay admin) beside ones with several equal admins; things the realm is mint admin of beside shared-in things; realms holding roles on realms both ways; role cycles; links into a realm; retain or erase per removal.

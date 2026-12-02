@@ -149,11 +149,11 @@ type keyset = struct {
     /// Whether this keyset's own commit is such a lowering.
     lowers 7: bool,
     /// A sync keyset's claim epoch: the read epoch whose roles secret its claim key takes
-    /// (spec/sync-ids.md §3); absent in every other keyset.
+    /// (spec/sync-store.md §3); absent in every other keyset.
     claim 8: option<epoch>,
 };
 
-/// The delete and write keys of a step of an actor's sync ID (spec/sync-ids.md §2).
+/// The delete and write keys of a step of an actor's unit (spec/sync-store.md §2).
 type step_keys = struct {
     delete 0: signing_key,
     write 1: signing_key,
@@ -216,7 +216,7 @@ aspect secrets.0: struct {
 
 // ---- Syncing ----
 // An independent thing syncs under its tid: nodes keeping it unread hold encrypted data they
-// cannot read, and its steps tell which keys may fetch and add to it (spec/sync-ids.md §2).
+// cannot read, and its steps tell which keys may fetch and add to it (spec/sync-store.md §2).
 
 /// One step: tells every holder of the thing which keys it is synced under from now on
 /// (spec/wire.md §8).
@@ -224,7 +224,7 @@ type step_record = struct {
     step 0: blob,
 };
 
-/// A thing's steps, by step ID (spec/sync-ids.md §4).
+/// A thing's steps, by step ID (spec/sync-store.md §4).
 aspect sync.0: map<blob, step_record>;
 
 /// A node's dial entry: its 32-byte dialable key and the URLs it is dialed at.
@@ -255,12 +255,12 @@ type thing_caps = struct {
     bytes 1: int,
 };
 
-/// Limits on what peers may make a node store of the sync IDs it keeps unread
-/// (spec/sync-ids.md §5); absent: the defaults.
+/// Limits on what peers may make a node store of the units it keeps unread
+/// (spec/sync-store.md §5); absent: the defaults.
 type caps = struct {
     /// Tuning settings by name.
     policy 0: map<string, int>,
-    /// Per-thing limits, applied to each sync ID the thing owns.
+    /// Per-thing limits, applied to each unit the thing owns.
     things 1: map<weak, thing_caps>,
 };
 

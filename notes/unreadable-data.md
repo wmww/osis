@@ -1,13 +1,13 @@
 # What a node learns about data it cannot read
-> Summary: The full list of what a node keeping a sync ID unread learns and what it must not, the padding and wrap costs, and an index of the choices elsewhere that keep the list this short (each with where its reason lives). The properties: spec/sync.md §2 Unread data and spec/sync-ids.md §2 What a sync holder learns; the leaks accepted: spec/sync-hostile.md §2. Neighbours: notes/sync-reasons.md, notes/sync-access.md, notes/networking.md (transport keys).
+> Summary: The full list of what a node keeping a unit unread learns and what it must not, the padding and wrap costs, and an index of the choices elsewhere that keep the list this short (each with where its reason lives). The properties: spec/sync.md §2 Unread data and spec/sync-store.md §2 What a sync holder learns; the leaks accepted: spec/sync-hostile.md §2. Neighbours: notes/sync-reasons.md, notes/sync-access.md, notes/networking.md (transport keys).
 
 ## Learns
-- Of each thing it keeps unread: the tid, its sync ID and sync secrets (spec/sync-ids.md §2 What a sync holder learns).
-- Overlaps between sync IDs (shared commit blobs and certificate copies; list and record blobs and per-sync-ID copies share nothing). Nesting only as far as overlap shows it.
+- Of each thing it keeps unread: the tid, its unit and sync secrets (spec/sync-store.md §2 What a sync holder learns).
+- Overlaps between units (shared commit blobs and certificate copies; list and record blobs and per-unit copies share nothing). Nesting only as far as overlap shows it.
 - Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs), the delete-key commitments per level (which kinds of right may delete), expiry times, arrival times, deletions and pending deletion times.
-- Which sync IDs one connection opens (so: holds a credential of), and client addresses.
-- Which accounts and other things dial it: a dialer proves the things it acts for (its node thing, its account, link keys) to every key it chose to dial (spec/sync-opens.md §2), so the node links them to the sync IDs the connection opens; a node key only between nodes of one account.
-- The roster bucket of each boxing commit's claim blocks (padded to a power of two with dummies, spec/sync-ids.md §3) and of a rotation commit, by its padded size; which claim keys open S toward it, and when.
+- Which units one connection opens (so: holds a credential of), and client addresses.
+- Which accounts and other things dial it: a dialer proves the things it acts for (its node thing, its account, link keys) to every key it chose to dial (spec/sync-opens.md §2), so the node links them to the units the connection opens; a node key only between nodes of one account.
+- The roster bucket of each boxing commit's claim blocks (padded to a power of two with dummies, spec/sync-store.md §3) and of a rotation commit, by its padded size; which claim keys open S toward it, and when.
 - Which entries were deposited and when (a grant or a non-writer's write).
 - Header-only lasting blobs: one more small stamped entry with no commitments close to a deletion it already sees (notes/sync-convergence.md).
 - Whether a node keeps S, its path and its head moves, to a peer proving a role on S's thing, a removed one the node has not heard removed included (Head, HeadMoved; spec/sync-hostile.md §2). A peer knowing only S learns nothing of it (spec/sync-opens.md §4 What a request is answered).
@@ -24,8 +24,8 @@ AKs, tids other than the things its dialers proved and the things it keeps unrea
 - Delete-key commitments are blinded per blob, so a node cannot tell which blobs carry one author's or actor's deletes (notes/sync-reasons.md, Blob prefix).
 - Opens gated by the head's credentials (spec/sync-opens.md §4 One open rule), refusals carrying a code alone, opens ending at a new sync key.
 - Dummy claims are random bytes, as claims look to a node holding no claim key (spec/wire.md §5 Claim blocks).
-- A node keeping S unread holds only its sync secrets and sync IDs for its thing: no roster, chain, `keys.0` or commit (spec/sync.md §3).
+- A node keeping S unread holds only its sync secrets and units for its thing: no roster, chain, `keys.0` or commit (spec/sync.md §3).
 - The cursor key is random per log, so a wiped node invalidates old cursors and two nodes' logs are unrelated (notes/local-store.md, Node log).
 - A node dials with an ephemeral transport key per connection, each QUIC dial on its own UDP socket, and listens under its one dialable key (spec/sync-transport.md §1, §3, §5).
-- Wake-up push tokens, if built, must not link sync IDs (issues/push-wake-ups.md).
+- Wake-up push tokens, if built, must not link units (issues/push-wake-ups.md).
 - Nodes may batch writes to blur timing (policy).

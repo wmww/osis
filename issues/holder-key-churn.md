@@ -16,7 +16,7 @@ Measured in the engine (the commits of `grant`, `lower` and `ensure_rotated` pac
 | a member granted on H (read) | one commit, 4.0 KB | every reader of H; nothing below H |
 | H granted write on X (granter holds H's secret: symmetric boxes) | one commit, 2.1 KB (`secrets.0` 1.15 KB) | X's syncers |
 | a member removed from H | H's rotation: 2.7 KB + 4.9 KB per remaining writer (12.5 KB at 2 holders, 32.2 KB at 6; a reader's boxes are 2.7 KB) | every reader of H, every box of it (a commit applies only with all its pages, spec/crdt.md §8) |
-| H's content changes | the change | every syncer of H's sync ID, path users included |
+| H's content changes | the change | every syncer of H's unit, path users included |
 
 So with m members and k independent things below H, one removal costs, by design and before any change here:
 - **H's rotation, in m**: 52 KB at 10 members, 4.9 MB at 1,000 (2.7 MB if they only read), downloaded by each member: m times that across the network. Claims page (spec/wire.md §5 Claim pages), so nothing caps direct members; nested three deep at fan-out 47 a removal costs every member the top rotation (about 230 KB), and the members of the two holders below it theirs.

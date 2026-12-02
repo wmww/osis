@@ -1,10 +1,10 @@
 # Steps under the tid (TLA+)
-> Summary: TLC model of a thing's steps under its tid (spec/sync-ids.md §2, issues/sync-id-is-tid.md): no genesis, unsigned steps counted by the admin write recording them, every holder (stores included) judging them over the role entries it holds, the clock-free head rule, due steps, head reverts, concurrent promotions, a hostile fellow holder, a removed admin and its counter-removal, a history-less grantee under compaction. All properties pass; all seven controls fail.
+> Summary: TLC model of a thing's steps under its tid (spec/sync-store.md §2): no genesis, unsigned steps counted by the admin write recording them, every holder (stores included) judging them over the role entries it holds, the clock-free head rule, due steps, head reverts, concurrent promotions, a hostile fellow holder, a removed admin and its counter-removal, a history-less grantee under compaction. All properties pass; all seven controls fail.
 
-Files: `SyncId.tla` (the model; constants straight from each `.cfg`).
+Files: `Tid.tla` (the model; constants straight from each `.cfg`).
 
 ## Run
-`../run.sh syncid` runs the listed instances (about 2 min at one worker); the larger ones (`promo3`, `rmback`, `rmback1`, `counter`, `counter1`) by name through `tools/heavy` with `TLC_WORKERS=12`.
+`../run.sh steps` runs the listed instances (about 2 min at one worker); the larger ones (`promo3`, `rmback`, `rmback1`, `counter`, `counter1`) by name through `tools/heavy` with `TLC_WORKERS=12`.
 
 ## What is modelled
 - **Thing X, starting dependent** (no steps, no epochs). A rotation creates an epoch superseding every epoch its writer counts. The first rotation by an admin counting no step is a promotion.

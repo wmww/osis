@@ -1,5 +1,5 @@
 # A role commit giving nothing now is not fetched again once it would give
-> Summary: A role commit giving nothing held is let go once no store entry keeps it (past its bringer's budget, spec/sync-ids.md §5 Peer budget), at readers and stores. Some of these give later without any side being chosen: a grant write a lowering dropped, once a later-held commit voids that lowering; a grant write whose writer's own grant arrives after it was let go. Nothing pulls its sync ID anew then, so the node reads as if it never existed until a join from the start.
+> Summary: A role commit giving nothing held is let go once no store entry keeps it (past its bringer's budget, spec/sync-store.md §5 Peer budget), at readers and stores. Some of these give later without any side being chosen: a grant write a lowering dropped, once a later-held commit voids that lowering; a grant write whose writer's own grant arrives after it was let go. Nothing pulls its unit anew then, so the node reads as if it never existed until a join from the start.
 > Priority: normal
 > Tags: engine, sync
 

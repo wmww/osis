@@ -63,7 +63,7 @@ IPV6_MULTICAST_ALL  third-party: Linux socket option
 Connection::set_receive_window  third-party: quinn
 Java_net_osis_app_OsisView_  third-party: the JNI export names jni's native_method! generates
 u_i  placeholder: math
-S1a2b3c  placeholder: a trace token
+B1a2b3c  placeholder: a trace token
 NoteTyping  placeholder: an example generated type name
 BoxSealed  placeholder: an example generated type name
 x_v1  placeholder: an example aspect key

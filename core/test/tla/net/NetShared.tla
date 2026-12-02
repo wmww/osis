@@ -1,7 +1,7 @@
 ---- MODULE NetShared ----
-(* The shared-set half of the sync spec (spec/sync-opens.md): one sync ID between node
+(* The shared-set half of the sync spec (spec/sync-opens.md): one unit between node
    "a" and its peer "b" (or "c", a copy of b's store). A credential is the
-   sync ID's current epoch; the rule is a function of what each node holds.
+   unit's current epoch; the rule is a function of what each node holds.
    Beacons (whole and additions, generations, pending set), Hit and its tag,
    Lost, a removal (the removed side applies no later rotation), rotations carried
    through their event (`until`), record loss. A rule of the design is a flag. *)

@@ -64,12 +64,12 @@ CONSTANTS ActSeq,     \* actor names; initial epoch i is ActSeq[i]'s
           Via,        \* {<<node, actor>>}: writers of the actor through
                       \* holders (rotate, re-seal, write while they do
                       \* not know a removal of theirs from an actor holding it)
-          NoSync,     \* {<<node, actor>>}: sync IDs a node does not sync; it
-                      \* learns an actor's commits under its own sync ID or a
-                      \* target's (keys.0 of a holder), logged removals under its sync IDs
-          Split,      \* TRUE: a holder's keys.0 under a target's sync ID
+          NoSync,     \* {<<node, actor>>}: units a node does not sync; it
+                      \* learns an actor's commits under its own unit or a
+                      \* target's (keys.0 of a holder), logged removals under its units
+          Split,      \* TRUE: a holder's keys.0 under a target's unit
                       \* arrives without the keysets it names (they are
-                      \* carried under the holder's own sync ID only)
+                      \* carried under the holder's own unit only)
           MaxRace,    \* bound on derived-write merges made by a node lacking an
                       \* epoch of the actor (two racing fork again): the
                       \* concurrency window, as adversary steps
@@ -198,7 +198,7 @@ CarryFree == TRUE
 \* left h out while a member re-seals it at the same keyset once gone)
 Judge == "own"
 \* TRUE: a node follows an actor only while it holds a role on it (it syncs
-\* its sync ID), and learns an epoch of holder h under a target l's sync ID
+\* its unit), and learns an epoch of holder h under a target l's unit
 \* only once a node reading h and holding l's newest epoch logged it there
 \* (h's keysets go under l as evidence, wrapped under l's newest epoch); FALSE:
 \* learning is as Vis says
@@ -234,7 +234,7 @@ VARIABLES ep,     \* epochs: [act, n, par, by, bx, hist, knows, forged, race, ou
           krs,    \* krs[x]: re-seal commits x holds
           wr,     \* content: [a, e, w, p1..p5] (p: premises held)
           kg,     \* kg[x]: grants x holds (rule 4)
-          pl,     \* removals logged under a sync ID <<dep, sync ID>>: the
+          pl,     \* removals logged under a unit <<dep, unit>>: the
                   \* actor's own, or in the stub of a holder on its chain
           kpl,    \* kpl[x]: logged removals x holds
           done,   \* removals made
@@ -476,7 +476,7 @@ Remove(dp) ==
   /\ IsAdm(dp[3], dp[2])
   /\ \/ /\ Len(ep) < MaxE
         /\ Rotate(dp[3], dp[2], {dp}, FALSE)
-        \* the remover logs it in the stub of dp[2] under each sync ID it syncs that
+        \* the remover logs it in the stub of dp[2] under each unit it syncs that
         \* dp[2] holds a role on; logged removals only judge writers through holder
         \* actors (none: left out, a smaller state space)
         /\ pl' = IF Via = {} THEN pl
@@ -484,7 +484,7 @@ Remove(dp) ==
         /\ UNCHANGED kpl
      \* written without its rotation (any removal: a superset of the built
      \* cases, a self-removal, Authority failing), learned under
-     \* the actor's sync ID
+     \* the actor's unit
      \/ /\ pl' = pl \cup {<<dp, dp[2]>>}
         /\ kpl' = [kpl EXCEPT ![dp[3]] = @ \cup {<<dp, dp[2]>>}]
         /\ UNCHANGED <<ep, kn>>
@@ -588,7 +588,7 @@ Forge(d) ==
 \* named keysets come along where x sees their actor (carried)
 VisNamed(x, bs) == {k \in Named(bs) : Vis(x, ep[k].act) /\ ep[k].act \notin dst /\ ep[k].bog # "made"}
 
-\* x may learn epoch e (Follow: under its actor's sync ID while it holds a role
+\* x may learn epoch e (Follow: under its actor's unit while it holds a role
 \* there; under a target's, once logged there by a reader of e's actor holding
 \* the target's newest epoch)
 LoggedAt(e, l) == \E y \in Learners : e \in kn[y] /\ ep[e].act \in RoleSet(y) /\ l \in RoleSet(y) /\
@@ -631,7 +631,7 @@ LearnPl(x, p) ==
   /\ kpl' = [kpl EXCEPT ![x] = @ \cup {p}]
   /\ UNCHANGED <<kg, ep, rs, kn, krs, ha, wr, done, evd, nw, dst, pl>>
 
-\* x logs dp under sync ID l: dp is a role entry of dp[2], a holder on l's
+\* x logs dp under unit l: dp is a role entry of dp[2], a holder on l's
 \* chain, so in dp[2]'s stub in l's unit (spec/sync-set.md \S 2 Stubs;
 \* spec/sync-judgement.md \S 2 required set). The stub carries every role
 \* entry of dp[2]; the model logs only the removals of authors of epochs of l,

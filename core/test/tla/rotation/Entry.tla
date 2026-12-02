@@ -12,10 +12,10 @@
 (* listed by claim key (holders of boxes at its epoch), claim-keyed entry   *)
 (* boxes (found by a holder that holds the step with its claim set), and    *)
 (* static entries (a credential the holder holds as a value, so it finds    *)
-(* the head's box knowing no step: Behind naming none, spec/sync-ids.md §6).*)
+(* the head's box knowing no step: Behind naming none, spec/sync-store.md §6).*)
 (* An entry box at step j gives j's epoch (and, to a reader, the epoch it   *)
 (* supersedes).                                                             *)
-(* Readers walk (spec/sync-ids.md §6 Walk): open S at the head by a         *)
+(* Readers walk (spec/sync-store.md §6 Walk): open S at the head by a         *)
 (* credential of it (its sync key, a claim at a known step, a static entry  *)
 (* listed there) and pull the rotations; Behind by a credential of a known  *)
 (* step gives the steps through the first under another sync key. A        *)
@@ -50,7 +50,7 @@
 (*            holder that cannot open its wrap (a grant, a re-seal, a      *)
 (*            rotation to a sync-only holder or to a reader holding no box *)
 (*            at the epoch it is wrapped under) also seals its blob key to *)
-(*            that holder (its claim), under X's sync ID; a reader         *)
+(*            that holder (its claim), under X's unit; a reader         *)
 (*            opening S toward the holder by its role (judged on X's       *)
 (*            roster) serves it; "copies": the deleted design, those       *)
 (*            boxes as copies under the holder (control).                  *)
@@ -85,7 +85,7 @@ VARIABLES e,       \* the current epoch
           sigOnce, \* SigEntry "once": signals already listed
           rsp,     \* Reseal "next": re-seals waiting for the next step
           sealed,  \* <<h, k>>: a box of epoch k sealed to h ("copies": under h's
-                   \* sync ID; "claim": under X's)
+                   \* unit; "claim": under X's)
           cnt      \* [idle, lapse]
 vars == <<e, rb, bx, steps, drop, granted, known, gone, remEp, sec, kst, head,
           sig, req, sigOnce, rsp, sealed, cnt>>
@@ -279,7 +279,7 @@ EnterS(s) ==
 Entered(h) == sec[h] # {}
 Stopped(s) == head[s] >= 1 /\ Ep(head[s]) \notin sec[s]
 
-\* take the boxes sealed to h: "copies" from h's own sync ID, any time;
+\* take the boxes sealed to h: "copies" from h's own unit, any time;
 \* "claim" by a reader opening S toward h by its role (it judges h current
 \* on X's roster; h knows X: it entered, or holds the signal), which also
 \* registers its path at a sync-only store

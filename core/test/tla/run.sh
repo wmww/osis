@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, syncid, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, steps, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -172,7 +172,7 @@ instances=(
   "stepkeys rotation StepKeys SK_nobind.cfg fail:NoLeak"   # negative control: steps bind no keysets: a Head answerer names the keyset
   "stepkeys rotation StepKeys SK_older.cfg fail:NoLeak"    # negative control: no Stale: a keyset an older step binds stays a candidate
   "stepkeys rotation StepKeys SK_any.cfg fail:NoLeak"      # negative control: no Foreign: a keyset bound off the path is a candidate
-  "stepkeys rotation StepKeys SK_tid.cfg fail:NoForged"    # negative control: the tid commits to no sync ID: a forged path is taken as the thing's
+  "stepkeys rotation StepKeys SK_tid.cfg fail:NoForged"    # negative control: the tid commits to no unit: a forged path is taken as the thing's
   "entry rotation Entry NT_left.cfg pass"                 # a holder that cannot open X's newest rotation by its wrap (notes/stubs.md, Rejected), the design: the role commit boxing it also seals its blob key to it, served by a reader opening S toward it by role: a left-out reader, one past a dropped claim set, catch up; steps carry no per-holder box
   "entry rotation Entry NT_sync.cfg pass"                 # ... sync-only holders (one left out at first): no store stops for good
   "entry rotation Entry NT_sync_next.cfg fail:temporal" # negative control: a rotation not sealed to the sync-only holders it boxes: their stores stop
@@ -190,19 +190,19 @@ instances=(
   "entry rotation Entry EN_rem.cfg pass"                  # boxes in steps: a removed holder (signalled, requesting) holds no later epoch
   "entry rotation Entry EN_rem_nojudge.cfg fail:NoGain"   # negative control: entries listed for a removed holder's seed
   "entry rotation Entry EN_copies.cfg fail:NothingKept"   # negative control: the deleted design, copies kept under the holder
-  "syncid syncid SyncId promo.cfg pass"          # steps under the tid (spec/sync-ids.md §2): concurrent promotions, a stale promoter, the clock-free head
-  "syncid syncid SyncId junk.cfg pass"           # ... a junk step healed by one due step
-  "syncid syncid SyncId hostile.cfg pass"        # ... a fellow holder's forged steps move no head
-  "syncid syncid SyncId catchup.cfg pass"        # ... stores move stores with the admin gone
-  "syncid syncid SyncId grantee.cfg pass"        # ... a history-less grantee opens through Head under compaction
-  "syncid syncid SyncId grantee_rm.cfg pass"     # ... with a removed admin
-  "syncid syncid SyncId C_subset.cfg fail:NoCapture"   # negative control: stores judge without a part outside X's admin parts
-  "syncid syncid SyncId C_noroster.cfg fail:NoCapture" # negative control: stores count any recorded step
-  "syncid syncid SyncId C_mono.cfg fail:NoCapture"     # negative control: a store head never moves back
-  "syncid syncid SyncId C_ts.cfg fail:ClockFree"       # negative control: trees ranked by root ts
-  "syncid syncid SyncId C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
-  "syncid syncid SyncId C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
-  "syncid syncid SyncId C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
+  "steps steps Steps promo.cfg pass"          # steps under the tid (spec/sync-store.md §2): concurrent promotions, a stale promoter, the clock-free head
+  "steps steps Steps junk.cfg pass"           # ... a junk step healed by one due step
+  "steps steps Steps hostile.cfg pass"        # ... a fellow holder's forged steps move no head
+  "steps steps Steps catchup.cfg pass"        # ... stores move stores with the admin gone
+  "steps steps Steps grantee.cfg pass"        # ... a history-less grantee opens through Head under compaction
+  "steps steps Steps grantee_rm.cfg pass"     # ... with a removed admin
+  "steps steps Steps C_subset.cfg fail:NoCapture"   # negative control: stores judge without a part outside X's admin parts
+  "steps steps Steps C_noroster.cfg fail:NoCapture" # negative control: stores count any recorded step
+  "steps steps Steps C_mono.cfg fail:NoCapture"     # negative control: a store head never moves back
+  "steps steps Steps C_ts.cfg fail:ClockFree"       # negative control: trees ranked by root ts
+  "steps steps Steps C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
+  "steps steps Steps C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
+  "steps steps Steps C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
   "netstream net MCStream S_loss.cfg pass"
   "netstream net MCStream S_restore.cfg pass"
   "netstream net MCStream S_copies.cfg pass"
@@ -275,7 +275,7 @@ instances=(
   "netopen net MCOpen ON_losttag.cfg fail:Private" # negative control: a Lost on an acceptance without a valid answer
   "netopen net MCOpen ON_class.cfg fail:ClassRight" # negative control: the class from the credential
   "netopen net MCOpen ON_noclaim.cfg fail:temporal" # negative control: no claims, a holder granted later never opens
-  "nethold net MCHold H_quiet.cfg pass"            # hold/log/delete per sync ID (net/README.md)
+  "nethold net MCHold H_quiet.cfg pass"            # hold/log/delete per unit (net/README.md)
   "nethold net MCHold H_head.cfg pass"
   "nethold net MCHold H_meet.cfg pass"
   "nethold net MCHold H_full1.cfg pass"            # a full store: a carrier it lacks counts as held
@@ -322,7 +322,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|syncid|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|steps|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

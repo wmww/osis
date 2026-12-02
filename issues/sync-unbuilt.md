@@ -9,10 +9,10 @@ The module notes (notes/sync-*.md) point here.
 - **Stale copies** (spec/permissions.md §3: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's actor (`Engine::take_wakes` names such waits; nothing in osis-sync takes them).
 - **Freed links** (spec/sync-compaction.md §1): a judgment waiting on a node blob not held (`Engine::freed_wants`) is not fetched; no start judgment of every freed row is built (`judge_freed` is the tests'), so a start judges no waiting row; freed deletes wait neither on Role entries first (spec/sync-judgement.md §3) nor for a complete pass after the freed judgment last turned (spec/commits.md §4 Provisional: a body still linking it may not have arrived); a row is judged once, so a later body reusing the blob neither stops deletes nor un-frees it here (the reuser's repair restores it).
 - `SrcView::role_unheld` is always false: deletes toward a source do not wait for a role commit it lacks (spec/sync-judgement.md §3 Role entries first).
-- **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old sync ID; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.
+- **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old unit; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.
 - **A source that drops S and keeps it again** (shred, listed again) stays at the step its stream last named for a registrar resuming a stored position: its log forgot S's events, and spec/sync-streams.md §3 names no event for a head gone, so it takes nothing until a registrar with no stored position registers its root. A listing from the start naming no head could clear it.
-- **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-ids.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
-- **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-ids.md §6 Wraps).
+- **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-store.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
+- **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-store.md §6 Wraps).
 - **Ephemeral refused for the memory cap** (`Ingested::TooLarge`, spec/sync-compaction.md §2 Caps) comes again only with its next listing, not once S's held bytes drop: streams must keep the refusal per S with the usage then, as `room` does.
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
 - **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
@@ -21,7 +21,7 @@ The module notes (notes/sync-*.md) point here.
 
 - **Redelivery is a take-queue**: `Engine::take_redeliver` hands sync a set it drains (`store::follow`), against notes/sync-facade.md (no queue sync must drain; derived work follows stamps); a store failure after the take loses the reopen. Shape: a stamped set sync follows with a `Feed`, each commit leaving once `redelivered`.
 - **Wakes drained before the transaction**: `waits::wake` takes its queues before the reexamine's transaction runs, so a transaction that fails loses them unless a reload (`Wake::Open`) follows.
-- **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Provisional asks for one of each sync ID the verdict's inputs are under (a role commit or purge request under another unit). spec/sync-judgement.md §3 says S alone: settle which, then build or respec.
+- **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Provisional asks for one of each unit the verdict's inputs are under (a role commit or purge request under another unit). spec/sync-judgement.md §3 says S alone: settle which, then build or respec.
 
 ## Cost
 - **Coarse wake**: `Wake::Moved` (actor secrets, epoch, a path's grants) is woken by any change of the held role inputs, so k such pending commits (a peer's, within its budget) cost k examinations per role commit applied (spec/commits.md §4 Hostile input). Keying by the grant targets on a path needs the walk to say which things it read.
@@ -34,7 +34,7 @@ The module notes (notes/sync-*.md) point here.
 
 ## Status and API
 - Covered by a snapshot at a source (spec/sync-status.md §2): needs the engine's covering snapshots of a commit; a body a source dropped under a snapshot before showing it never counts (an under-claim).
-- Diagnostics: an open refused (sync ID, code) is not reported.
+- Diagnostics: an open refused (unit, code) is not reported.
 - Nothing calls `history_complete` (spec/sync-status.md §3) from the API (`CommitPage::complete` is always true, core/osis/src/commits.rs `listing_here`); the osis API sets caps by a plain write of `core::CAPS` (the node's entry on its account), with no typed reader beyond it.
 
 Larger gaps with their own issue: issues/sync-link-first-contact.md, issues/stranded-store-regrant.md.

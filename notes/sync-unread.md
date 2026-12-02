@@ -1,5 +1,5 @@
 # Sync: unread
-> Summary: osis-sync's `unread` module (core/sync/src/unread.rs): judgement for sync IDs this node keeps unread (keep while a held sync secret derives the head's sync key, else drop the copy, keep nothing and test claims at the head); why it needs nothing of what S carries, and the reasons behind its rules.
+> Summary: osis-sync's `unread` module (core/sync/src/unread.rs): judgement for units this node keeps unread (keep while a held sync secret derives the head's sync key, else drop the copy, keep nothing and test claims at the head); why it needs nothing of what S carries, and the reasons behind its rules.
 
 Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4 (what it shows), spec/sync.md §3. Model: core/test/tla/net/NetKeep.tla. Overview: notes/sync.md.
 
@@ -18,10 +18,10 @@ Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4 (
 Per S kept unread a `Kept` (stranded, credentials), stamped; opens (`Unread::credentials`) and status (`stranded`) read it. Nothing durable of its own: the secrets are the engine's (`Engine::kept_sync_secrets`), the path is the store's. The store's mark of a drop is durable (`N/`, loaded at open as unheld), and a start judges every S before anything opens.
 
 ## Needs nothing of what S carries
-It reads exactly the sync IDs this node syncs kept unread (`set::SyncsFollow`), the sync secrets of S's thing, and the store's path. No call reads S's roster, chain, `keys.0` or commits; `open_entry` is never called for a kept-unread S. Read and unread move by one predicate in the engine's sync set: a read secret held.
+It reads exactly the units this node syncs kept unread (`set::SyncsFollow`), the sync secrets of S's thing, and the store's path. No call reads S's roster, chain, `keys.0` or commits; `open_entry` is never called for a kept-unread S. Read and unread move by one predicate in the engine's sync set: a read secret held.
 
 ## Work follows change
-The sync IDs by the store's feed (O(moved)); each S through one `Effects` key over its secrets and path, so a head move or a box judges only its own S. `set_unheld` runs when the verdict changes, and `set_unheld(false)` for every S that moves to read (also one not followed since a start: a copy dropped before a restart is fetched anew, notes/sync-streams.md Fetched anew).
+The units by the store's feed (O(moved)); each S through one `Effects` key over its secrets and path, so a head move or a box judges only its own S. `set_unheld` runs when the verdict changes, and `set_unheld(false)` for every S that moves to read (also one not followed since a start: a copy dropped before a restart is fetched anew, notes/sync-streams.md Fetched anew).
 
 Tests: core/sync/tests/it/keep.rs (end to end over connections: a removal judged and a copy dropped, a step issued while a store is away).
 

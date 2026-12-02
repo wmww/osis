@@ -1,5 +1,5 @@
 # Reference models of paths, evidence and the readable closure
-> Summary: The three reference models behind the permission and sync-unit design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), held-model `evidence` (evidence per sync ID, lazy delivery, the gap) and held-model `closure` (sync units, carrying, release, removing a strong); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
+> Summary: The three reference models behind the permission and sync-unit design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), held-model `evidence` (evidence per unit, lazy delivery, the gap) and held-model `closure` (sync units, carrying, release, removing a strong); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/test-properties.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
 
@@ -52,19 +52,19 @@ Rules of notes/write-path.md §1, each with what fails without it.
 58. A lowered holder's write can stand where nothing is trusted; the lowering is then shown as a dispute.
 
 ## held-model `evidence`
-core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_delivery.rs`, `spec_gaps.rs`, `spec_grants.rs`, `spec_story.rs`; sizes and counts: core/test/held-model/README.md (Evidence per sync ID). Judging is roles-model `paths` under `Rules::fixed`.
-- **What it is**: per sync ID, the required set over a node's holdings (E1), logged by every honest node syncing it as a function of current holdings (E2), delivered lazily (D1-D4), with each reader judged against a **reference**: a node holding everything but the grant writes the sync ID lacks that no honest node syncing it holds. Where the reference and the node holding everything differ is the **gap**, counted, never a failure; delivery rules are compared by their gap, which may only shrink.
-- **Properties**: P1 a one-sync-ID reader's verdicts equal its reference's; P4 every honest entry is required and forgetting a body leaves no copy only it needed; P5 locality (a reader missing part of the evidence judges as the reference without it); P8 promotions agree; P11 keysets carry their lowerings.
+core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_delivery.rs`, `spec_gaps.rs`, `spec_grants.rs`, `spec_story.rs`; sizes and counts: core/test/held-model/README.md (Evidence per unit). Judging is roles-model `paths` under `Rules::fixed`.
+- **What it is**: per unit, the required set over a node's holdings (E1), logged by every honest node syncing it as a function of current holdings (E2), delivered lazily (D1-D4), with each reader judged against a **reference**: a node holding everything but the grant writes the unit lacks that no honest node syncing it holds. Where the reference and the node holding everything differ is the **gap**, counted, never a failure; delivery rules are compared by their gap, which may only shrink.
+- **Properties**: P1 a one-unit reader's verdicts equal its reference's; P4 every honest entry is required and forgetting a body leaves no copy only it needed; P5 locality (a reader missing part of the evidence judges as the reference without it); P8 promotions agree; P11 keysets carry their lowerings.
 - **Worlds**: the family (30,720 shapes of route, unit timeline, thief, re-grant, mint chains), random worlds, `wide` (five things with random roles, second routes, split commits, late path entries, sparse bridges, per-reader trust), and the roles-model story under six unit crossings.
 - Out of scope: a unit whose only writers are the thief; deletes at stores; records that change.
 
 ### Findings (evidence)
-1, 17, 18, 20, 23, 38. **The gap**: lazy delivery reaches no further than an honest node holding the removal (or the grant) and syncing the sync ID; a removed writer's other route, a read hop, or a grant nobody syncing S holds all land there: issues/removed-key-writes-show-far.md.
+1, 17, 18, 20, 23, 38. **The gap**: lazy delivery reaches no further than an honest node holding the removal (or the grant) and syncing the unit; a removed writer's other route, a read hop, or a grant nobody syncing S holds all land there: issues/removed-key-writes-show-far.md.
 2, 3. Copies are a function of current holdings, never placed once: placed at logging, a reader pends for good when a thing leaves the unit, a removal no body needed never arrives, and copies outlive what needed them.
 4. A copy carries its lowering's list whole (E4): a reader seeing only its unit's part of a list drops listed grants.
 5, 7. A verdict on partial evidence is provisional: no rule over the held set tells partial from complete evidence, so verdicts are final only after a complete pass, and promotion and store deletes wait for one.
 6. A lowering is evidence of every commit its verdict reads, not only those it lists: kept only with what it names, an unnamed invalid commit pends for good once the named one is forgotten.
-8. A split commit brings each thing's evidence only to that thing's sync ID.
+8. A split commit brings each thing's evidence only to that thing's unit.
 9. A commit's grant writes on one thing apply together, so evidence of one brings every grant write on each grant the commit sets, creations included: else a removal of two holders waits for good.
 11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows dependents' copies, and an unjoined stated path copies a roster to readers it gives no role to (spec/sync-hostile.md §2). Taking only what could apply leaves such writes pending for good.
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
@@ -87,7 +87,7 @@ core/test/held-model/src/closure.rs, tests `tests/it/spec_closure.rs` (24 tests,
 - **P4 Release**: a pass ends once neither side has anything the other's closure wants; the node then drops what its closure does not reach.
 - **P5 Removing a strong cheaply**: the spanning tree with re-attaching equals from-scratch reachability after every edit.
 - **P6 Ephemeral strongs**: a thing held only by an ephemeral strong survives a restart while a connected peer holds it.
-- **The Hole**: without a rule carrying it, a removal never reaches a node syncing only the grantee, for a dependent target or a chained grant: that node keeps the thing and logs it again for good. The model's rule carries a role commit naming a holder under that holder's sync ID and every thing whose keys reach it; the spec carries it by the stubs of the holders on a unit's chains (spec/sync-set.md §2 Stubs).
+- **The Hole**: without a rule carrying it, a removal never reaches a node syncing only the grantee, for a dependent target or a chained grant: that node keeps the thing and logs it again for good. The model's rule carries a role commit naming a holder under that holder's unit and every thing whose keys reach it; the spec carries it by the stubs of the holders on a unit's chains (spec/sync-set.md §2 Stubs).
 - A dependent thing in two sync units reaches across only through a node syncing both; an independent thing has no such limit.
 
 ### P5 counts

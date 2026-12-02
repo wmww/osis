@@ -5,7 +5,6 @@
 - **Sync rules that lose data or break convergence**: two rows built and reviewed (a831b5168c, bf8ef2d612); 12 convergence rows left in issues/sync-unbuilt.md, not started (missing rules, not design).
 - **Forks trial**: done, stopped at the model (issues/forks.md, Trial build; model core/test/tla/rotation/ForkCarry.tla). Rules 2-4 hold; dropping rule 6 leaks; a write naming its read epoch fixes it in the model. Open for Tess: a side with no admin of a thing has no step or sync rotation of its own there.
 - **Dependent/independent audit**: done (issues/behaviour-depends-on-own-keys.md); two divergences need design, filed `tess-call`: issues/dependent-carriage.md, issues/public-read-through-holders.md.
-- **Sync ID tail** (`cleat-syncid-rename`): the rename and the cut's field.
 
 ## Waiting on Tess
 - **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.

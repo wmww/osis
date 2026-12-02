@@ -1,5 +1,5 @@
 # Delete keys
-> Summary: Why the engine lists and checks level-1 and level-3 delete keys as it does (spec/crypto.md §7; `sync_ids::steps`): a key is right iff a held step places it; listed from the head the base's `sync.0` records (else the step keys `keys.0` publishes); checked per (commit, thing) against any base up the record chain; a wrong key is unjudgeable, never invalid; `sync.0` rides with the role parts; page links framed, chunks not; test helpers.
+> Summary: Why the engine lists and checks level-1 and level-3 delete keys as it does (spec/crypto.md §7; `per_unit::steps`): a key is right iff a held step places it; listed from the head the base's `sync.0` records (else the step keys `keys.0` publishes); checked per (commit, thing) against any base up the record chain; a wrong key is unjudgeable, never invalid; `sync.0` rides with the role parts; page links framed, chunks not; test helpers.
 
 **Principle: a key is right iff a step places it, from what is held.** A level-1 key is the delete key and a level-3 key the write key of a step on a path from a root that a thing up the delta's record chain records, each step recorded by a valid `sync.0` write stamped before the commit. No secret is read and nothing is remembered: every node holding the same writes places the same keys.
 

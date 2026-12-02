@@ -2,9 +2,9 @@
 (* Stores and storage during a dispute (notes/disputes.md, Storage under a fork). *)
 (* Admins X and Y of thing A removed each other; each node takes a side and   *)
 (* runs the ordinary sync rules (spec/sync-judgement.md §2) over its side's          *)
-(* validity. One store, one sync ID L (both sides act there with the same    *)
+(* validity. One store, one unit L (both sides act there with the same    *)
 (* keys), or with Fork a step race at L, the store keeping the loser's      *)
-(* step as a branch R of L (spec/sync-ids.md §2: the steps form a tree).     *)
+(* step as a branch R of L (spec/sync-store.md §2: the steps form a tree).     *)
 (* Bodies are whole commits; crypto is access.                                *)
 (* Design exploration forked from ../sync, not an independent spec check.     *)
 EXTENDS Naturals, FiniteSets

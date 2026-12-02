@@ -5,5 +5,5 @@
 
 notes/principles.md (Never pin a seed; how often is not whether): a precondition that holds at some n and not others is a real behaviour the test happens to step around.
 
-- **Seen**: probed by running `lowered_writes(n)` for n in 10..30 under `catch_unwind` (a throwaway test). At the n it fails, node 2 lacks `bad[0]` or `bad[n-1]` after the first `w.run()`; at every n it passes, the stores' deposited rows match (the flat check passes). An earlier base had node 2 keep one more deposited entry at 20 than at 10 (a content `u:n.0` commit under one sync ID), so the census comparison can also move.
+- **Seen**: probed by running `lowered_writes(n)` for n in 10..30 under `catch_unwind` (a throwaway test). At the n it fails, node 2 lacks `bad[0]` or `bad[n-1]` after the first `w.run()`; at every n it passes, the stores' deposited rows match (the flat check passes). An earlier base had node 2 keep one more deposited entry at 20 than at 10 (a content `u:n.0` commit under one unit), so the census comparison can also move.
 - **Wanted**: which write node 2 misses at n = 12 and why (delivery while node 1 writes, a cap, a deposit refused), as a constructed test that fails without a fix; then the census at 10 and 20 judged with that settled.

@@ -1,5 +1,5 @@
 # What an account's nodes add to every unit
-> Summary: Copies of certificates are cut per sync ID (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); `Contents` paging is unbuilt, so a rotation of about 6,000 holders passes `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut` and `box_cut`'s sync-only world; a stub holder fetches a holder's rotation commits whole.
+> Summary: Copies of certificates are cut per unit (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); `Contents` paging is unbuilt, so a rotation of about 6,000 holders passes `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut` and `box_cut`'s sync-only world; a stub holder fetches a holder's rotation commits whole.
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
@@ -14,4 +14,4 @@ After a removal each unit carries the removal's rotation cut to `keys.0`, about 
 ## Other gaps
 - **`Contents` paging** (spec/wire.md §4 Pieces): a section's `[Part*]` is not paged.
 - **Models**: the engine against held-model `copy_cut`'s hand worlds and `box_cut`'s sync-only world: not ported.
-- **A stub holder's own rotation pieces**: it fetches a holder's rotation commits whole (spec/sync-ids.md §6 Role entries); picking out its piece needs a way to name a holder's piece to it alone.
+- **A stub holder's own rotation pieces**: it fetches a holder's rotation commits whole (spec/sync-store.md §6 Role entries); picking out its piece needs a way to name a holder's piece to it alone.
