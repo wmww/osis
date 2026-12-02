@@ -2,9 +2,9 @@
 > Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (First); standing rules are notes/coordination.md and notes/principles.md. Written by Tern.
 
 ## In flight
-- **tern-holding-1**: cards, inboxes and grant signals out; contacts by share links; `grant` refuses a holder whose current keys it does not hold. Reviewer owed once it lands. Its plan and the other design plans live in the coordinator's scratchpad until each lands; the designs are summarised in notes/priorities.md (First) and issues/sync-id-is-tid.md.
+- **tern-holding-1** landed (7ed993231b): cards, inboxes and grant signals out; contacts by share links; `grant` refuses `UnknownKeys`. Reviewer running. Left: ~40 tests ignored "holding: told by a locator" (issues/told-grants-in-tests.md), the dogfood cut-over, KEM keys on every holder keyset, then stranded notices with external signals.
 - **A TLA model of sync ID = tid** (scratchpad only until the design is built).
-- **Cleanup**: stripping decision layering from area notes (tern-cleanup-layering). Reviewer owed once it lands. Further cleanup stages: a terms sweep, the rest of the area notes, spec slimming after the design lands.
+- **Cleanup**: status notes, process docs, issue triage, studies, decision layering and large-note slimming landed and reviewed. Next: a terms sweep (after the holding review), keys notes, spec slimming after the design lands.
 
 ## Reviews owed (from the previous coordinator)
 - sheave-p19-reach (3b33d1d2a6, fae31dd86e, 79abf02df6): grants that box a holder only where the granter holds its keys. Keys through holding reworks this (a granter always holds the grantee's keys); review it against that build rather than on its own. Its unlanded held-model patch (a grant fire as a locator, /home/ai/osis-profiles) is moot: grant signals are going.
