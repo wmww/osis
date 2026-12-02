@@ -2,6 +2,7 @@
 > Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
 
 ## In flight
+Nothing running; Cleat stopped for Tess's answers. Last state:
 - **Sync rules that lose data or break convergence**: two rows built and reviewed (a831b5168c, bf8ef2d612); 12 convergence rows left in issues/sync-unbuilt.md, not started (missing rules, not design).
 - **Forks trial**: done, stopped at the model (issues/forks.md, Trial build; model core/test/tla/rotation/ForkCarry.tla). Rules 2-4 hold; dropping rule 6 leaks; a write naming its read epoch fixes it in the model. Open for Tess: a side with no admin of a thing has no step or sync rotation of its own there.
 - **Dependent/independent audit**: done (issues/behaviour-depends-on-own-keys.md); two divergences need design, filed `tess-call`: issues/dependent-carriage.md, issues/public-read-through-holders.md.
