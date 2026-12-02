@@ -72,7 +72,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     let role = tx.core.role_now(&who, &target);
     let admin = crate::engine::secrets::usable_role(tx, &target, role)? == Some(Role::Admin);
-    // a non-writer of the target's sync ID deposits its may-grant grant (spec/sync-judgement.md §1)
+    // a non-writer of the target's unit deposits its may-grant grant (spec/sync-judgement.md §1)
     let ts = now_ts(tx.core);
     let old = tx.core.timelines().get(&target).and_then(|tl| tl.roster(&target, At::now(ts)).get(&holder).copied());
     let may_grant = tx.core.timelines().get(&target).and_then(|tl| tl.may_grant(&who, &target, At::now(ts)));

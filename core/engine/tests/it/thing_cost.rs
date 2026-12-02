@@ -142,9 +142,9 @@ fn what_a_thing_costs() {
     let (independent, kt) = make(&mut lp, a, an_independent, "independent (minted with the account)", show);
     eprintln!("dependent: {dependent:?}\nindependent: {independent:?}");
     // spec/permissions.md §3: minted with admin A it stays dependent (A's unit, A's secrets); minted
-    // independent it has its sync ID from its creating transaction
+    // independent it has its unit from its creating transaction
     let e = &mut lp.peers[0].engine;
-    assert!(e.sync_id_of(&pt).unwrap().is_none() && e.sync_id_of(&kt).unwrap().is_some());
+    assert!(e.unit_tid_of(&pt).unwrap().is_none() && e.unit_tid_of(&kt).unwrap().is_some());
     assert_eq!((dependent.commits, independent.commits), (1, 2), "its rotation carrying its record, then what the dependent one writes");
     assert!(dependent.minting_rows < 1_500 && dependent.reader_rows < 1_500 && dependent.download < 600, "{dependent:?}");
     assert_eq!(dependent.minting_ops.get("sign"), Some(&1), "the commit's signature alone");
@@ -308,7 +308,7 @@ fn an_independent_thing_nobody_seals_to_carries_no_kem_key() {
 /// What a commit on a public thing costs per referring unit (spec/sync-set.md §2 T's keys open:
 /// a strong to a public thing brings it whole into the referrer's unit): an account's profile P,
 /// made public, referenced by strongs from `n` independent things of the account, each a unit of
-/// its own. Then, at the minting node: the bodies (entries, one per sync ID logging it) of a small
+/// its own. Then, at the minting node: the bodies (entries, one per unit logging it) of a small
 /// value write on P, and its bytes.
 fn public_referenced(n: usize) -> (usize, usize) {
     let (mut lp, acc) = LocalPeer::one_account(1, 0, crate::common::T0).unwrap();
@@ -332,7 +332,7 @@ fn public_referenced(n: usize) -> (usize, usize) {
 
 // spec/sync-set.md §2 (T's keys open: a strong to a public thing brings it into the referrer's
 // unit whole), notes/thing-cost.md: a commit on a public thing is logged once under its own
-// sync ID, once under its mint admin account's, and once more under each unit referring to it, the
+// unit, once under its mint admin account's, and once more under each unit referring to it, the
 // accepted cost of the built unit: exactly one entry per referrer at n and 10n, the commit's
 // bytes the same whatever the referrers.
 #[test]
@@ -341,7 +341,7 @@ fn a_commit_on_a_public_thing_costs_an_entry_per_referring_unit() {
     if std::env::var_os("THING_COST").is_some() {
         eprintln!("a public profile referenced by n units: n {small:?}, 10n {big:?}");
     }
-    assert_eq!(small.0, 2 + 2, "its own sync ID, the account's and one per referrer: {small:?}");
+    assert_eq!(small.0, 2 + 2, "its own unit, the account's and one per referrer: {small:?}");
     assert_eq!(big.0 - small.0, 18, "one entry more per referrer: {small:?} {big:?}");
     assert_eq!(small.1, big.1, "a commit's bytes do not grow with referrers");
 }

@@ -105,7 +105,7 @@ fn carol_variant_spec_perm_5_2() {
     // the result is a function of the held set, not of arrival order
     let mut lp2 = LocalPeer::of(vec![obs], 1).unwrap();
     lp2.advance(2 * DAY);
-    // what the sync IDs the observer syncs carry
+    // what the units the observer syncs carry
     let synced = lp2.synced(0).unwrap();
     let mut pks: Vec<_> = [0, 1, 2].iter().flat_map(|i| lp.packages_under(*i, &synced).unwrap()).collect();
     pks.reverse();
@@ -236,7 +236,7 @@ fn a_delta_listing_a_key_no_step_bears_applies_nowhere_spec_crypto_7() {
 // spec/commits.md §4 (Unjudgeable: a commit judged on missing evidence is never judged invalid
 // for it), spec/sync-judgement.md §2 (Judged invalid): a delta listing a key no held step
 // places waits for the step (the reader cannot tell a wrong key from a `sync.0` write it lacks),
-// so its body under the thing's sync ID is not judged invalid: judged so, the reader would unlog
+// so its body under the thing's unit is not judged invalid: judged so, the reader would unlog
 // it, perhaps its last carrier, while the step that places it is on its way.
 #[test]
 fn a_body_listing_an_unplaced_key_is_not_judged_invalid_spec_commits_4() {
@@ -251,7 +251,7 @@ fn a_body_listing_an_unplaced_key_is_not_judged_invalid_spec_commits_4() {
     lp.peers[0].receive(&forged, Vec::new()).unwrap();
     assert_eq!(lp.peers[0].engine.get(&d, &x).unwrap(), Some(s("first")), "the delta waits");
     let e = &mut lp.peers[0].engine;
-    let sd = e.sync_id_of(&d).unwrap().unwrap();
+    let sd = e.unit_tid_of(&d).unwrap().unwrap();
     assert!(!e.body_facts(&sd, &osis_engine::sync::BodyId::unit(id)).unwrap().invalid, "unjudgeable, not invalid");
 }
 
@@ -684,20 +684,20 @@ fn void_grant_by_leaver_keeps_no_secrets_spec_perm_3() {
 fn forged_role_class_unmerged_spec_perm_1() {
     use osis_schema::{RawKey, core_types as ct};
     let (mut lp, d, _, _) = setup();
-    let sync_ids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3] })]);
+    let unit_tids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3] })]);
     let a = ak(ct::SYNC.ak());
     let before = lp.peers[0].engine.get(&d, &a).unwrap();
-    let forged = forge_role_commit(&mut lp, 1, d, &a, &sync_ids.to_value(), 1);
+    let forged = forge_role_commit(&mut lp, 1, d, &a, &unit_tids.to_value(), 1);
     lp.peers[0].receive(&forged, Vec::new()).unwrap();
     assert_eq!(lp.peers[0].engine.get(&d, &a).unwrap(), before, "a writer's role-class write applied");
     // control: the same write by the same key applies once its author is an admin
     let b = lp.peers[1].engine.tid();
     grant_write(&mut lp.peers[0].engine, d, b, Some(grant(Role::Admin)), None);
     lp.advance(1_000);
-    let honest = forge_role_commit(&mut lp, 1, d, &a, &sync_ids.to_value(), 100);
+    let honest = forge_role_commit(&mut lp, 1, d, &a, &unit_tids.to_value(), 100);
     lp.peers[0].receive(&honest, Vec::new()).unwrap();
     let Some(Value::Map(now)) = lp.peers[0].engine.get(&d, &a).unwrap() else { panic!("no steps") };
-    let Value::Map(forged) = sync_ids.to_value() else { unreachable!() };
+    let Value::Map(forged) = unit_tids.to_value() else { unreachable!() };
     assert!(forged.iter().all(|(k, v)| now.get(k) == Some(v)), "the admin's write applied");
 }
 
@@ -1499,7 +1499,7 @@ fn late_invalid_part_unmerges_alike_spec_crdt_4_6() {
     partial.parts.retain(|p| h.aspects[p.ai].ak.as_str() == "t:reg.0" && h.aspects[p.ai].tid == d);
     elsewhere.parts.retain(|p| h.aspects[p.ai].tid == u);
     let (partial, elsewhere) = (partial.encode(), elsewhere.encode());
-    // what d's and u's sync IDs carry but Bob's commit, then `seq`
+    // what d's and u's units carry but Bob's commit, then `seq`
     let feed = |lp: &mut LocalPeer, i: usize, seq: &[&[u8]]| {
         let base: Vec<_> = lp.packages_of(0, &d).unwrap().into_iter().chain(lp.packages_of(1, &u).unwrap()).filter(|p| p.id != c).collect();
         for p in &base {
@@ -2740,8 +2740,8 @@ fn listed_part_setup(commit_form: bool) -> (LocalPeer, Tid, BTreeSet<osis_base::
 }
 
 /// A fresh peer holding `d`, granted read on it by Alice (`LocalPeer::fresh_reader`), given what
-/// the sync IDs it syncs once a sync from Alice ends carry of `held` (R moves `d`'s:
-/// spec/sync-ids.md), with S, R and X (without its tags part) in `order`; with those packages.
+/// the units it syncs once a sync from Alice ends carry of `held` (R moves `d`'s:
+/// spec/sync-store.md), with S, R and X (without its tags part) in `order`; with those packages.
 fn listed_part_peer(lp: &mut LocalPeer, d: Tid, held: &BTreeSet<osis_base::CommitId>, ids: [osis_base::CommitId; 3], order: &[osis_base::CommitId], seed: u64) -> (usize, Vec<osis_engine::local_peer::Package>) {
     let [x, ..] = ids;
     let i = push_reader(lp, d, seed);
@@ -3295,10 +3295,10 @@ fn forge_on(lp: &mut LocalPeer, k: Tid, a: &str) -> osis_commit::CommitBlob {
     crate::common::seal(lp, 1, cb, &[k])
 }
 
-// spec/sync-ids.md §4: a step enters `sync.0` only by an admin's write: a stranger's header-only
+// spec/sync-store.md §4: a step enters `sync.0` only by an admin's write: a stranger's header-only
 // commit listing `sync.0` on a thing (it applies, its part invalid) gives the thing no steps here.
 #[test]
-fn stranger_sync_id_listing_sync_ids_nothing_spec_sync_2() {
+fn stranger_unit_listing_units_nothing_spec_sync_2() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let me = lp.peers[0].engine.tid();
@@ -3311,10 +3311,10 @@ fn stranger_sync_id_listing_sync_ids_nothing_spec_sync_2() {
     let id = blob.id();
     let e = &mut lp.peers[0].engine;
     assert_eq!(e.ingest(&blob.encode(), Vec::new()).unwrap(), Ingested::Applied(id));
-    assert!(!e.things_with_sync_ids().contains(&t), "a listing sync IDs nothing");
+    assert!(!e.things_with_units().contains(&t), "a listing units nothing");
     // nor after a reopen
     e.reload().unwrap();
-    assert!(!e.things_with_sync_ids().contains(&t));
+    assert!(!e.things_with_units().contains(&t));
 }
 
 /// What a forged commit writes on one aspect: the value, or `None` for a part sent header only.
@@ -3426,7 +3426,7 @@ fn undo_needs_write_spec_crdt_4_6() {
     assert_eq!(lp.peers[0].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("prior")));
 }
 
-// spec/sync-ids.md §1 (repair): a reused chunk a peer deleted is written again with the reusing delta's purge-by and expiry: an invalid commit linking the value (a reader's, expiring soon) lends
+// spec/sync-store.md §1 (repair): a reused chunk a peer deleted is written again with the reusing delta's purge-by and expiry: an invalid commit linking the value (a reader's, expiring soon) lends
 // the rewrite nothing.
 #[test]
 fn invalid_reuse_lends_relink_no_expiry_spec_sync_1() {
@@ -3453,7 +3453,7 @@ fn invalid_reuse_lends_relink_no_expiry_spec_sync_1() {
     assert_eq!(e.header(&c).unwrap().expires, None, "the own commit's expiry, not the reader's");
 }
 
-// spec/sync-ids.md §1 (repair: judged holding no commit pending, not parked, on the aspect):
+// spec/sync-store.md §1 (repair: judged holding no commit pending, not parked, on the aspect):
 // a write of a co-writer pending here for drift on the aspect holds back the rewrite.
 #[test]
 fn relink_waits_for_a_commit_pending_on_the_aspect_spec_sync_1() {
@@ -3990,7 +3990,7 @@ fn split_paths_judge_alike_however_parts_come_spec_wire_4() {
 }
 
 // spec/wire.md §4 `PathKey` (an encryption carries the path keys of its parts' things and no other),
-// spec/sync-judgement.md §1: Bob's split commit sealed as sync IDs carry it (`Engine::seal_package`,
+// spec/sync-judgement.md §1: Bob's split commit sealed as units carry it (`Engine::seal_package`,
 // a section per thing under its read secret), not handed over opened. Carol, reading P alone and
 // holding no secret of D, opens P's section: she holds P's path key alone and judges P from it,
 // while D's path opens nowhere at her and waits; Alice opens both sections and decides both.

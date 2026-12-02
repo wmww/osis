@@ -1,9 +1,9 @@
-//! Judgement for kept-unread sync IDs (spec/sync-judgement.md §6, spec/sync-set.md §3).
+//! Judgement for kept-unread units (spec/sync-judgement.md §6, spec/sync-set.md §3).
 //!
 //! Principle: a node keeping S unread holds the sync secrets of S's thing that its boxes give and
 //! those it held when it stopped reading (spec/sync.md §3); it holds no engine
 //! state of what S carries. Its inputs are the
-//! sync IDs this node syncs kept unread, those secrets and the store's path of S. It keeps S
+//! units this node syncs kept unread, those secrets and the store's path of S. It keeps S
 //! while its head's sync key is one a held secret derives; at a head whose key none derives it
 //! drops its copy and keeps nothing (`Store::set_unheld`), showing only the secrets no step of its
 //! path bears, so a reader holding one registers its path onward (a re-grant past its head), and
@@ -11,7 +11,7 @@
 //! shows the entry carrying its claim, which it takes (spec/sync-judgement.md §6 Stops).
 //! Leaving is `leave`'s: S is kept here while it waits there. Model: core/test/tla/net/NetKeep.tla.
 //!
-//! Work follows change: the sync IDs this node syncs kept unread (`set::SyncsFollow`, O(moved)),
+//! Work follows change: the units this node syncs kept unread (`set::SyncsFollow`, O(moved)),
 //! and each S's judgement through one `Effects` key that reads its secrets and path by key, so a
 //! head move or a box judges only its own S.
 //!
@@ -20,7 +20,7 @@
 
 use crate::types::{Cx, Result};
 use osis_base::memo::{Effects, Stamped};
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_crypto::kdf::sync_proof;
 use osis_crypto::{RoleKey, Secret32, SigningSecret, role_key, role_key_seed};
 use osis_engine::sync::Holding;
@@ -35,7 +35,7 @@ pub struct UnreadCredentials {
     /// Its step (spec/sync-opens.md §4 Admissible): the head when a held secret derives its sync
     /// key, else none.
     pub step: Option<StepId>,
-    /// The sync key and sync proof (spec/sync-ids.md §2) of each sync secret it shows: with the
+    /// The sync key and sync proof (spec/sync-store.md §2) of each sync secret it shows: with the
     /// head's held, of each distinct sync key on its path held, the head's first, then every
     /// other held one; else those of every sync secret held whose sync key no step of its path
     /// bears (with no head, every one), newest first.
@@ -106,7 +106,7 @@ pub fn judge(j: &Judged) -> Kept {
         }
         // and those no step of its path bears: a newer epoch its role entries gave it, which a
         // source on a newer step opens S by, serving it the write recording that step
-        // (spec/sync-ids.md §3: its head follows its `sync.0`)
+        // (spec/sync-store.md §3: its head follows its `sync.0`)
         keys.extend(held.iter().filter(|(k, _)| !j.steps.iter().any(|st| st.keys.sync == k.verifying_key())).cloned());
         return keep(false, Some(UnreadCredentials { step: Some(head.id()), keys, head: Some(head.keys.sync.to_bytes()), claims: Vec::new() }));
     }
@@ -120,12 +120,12 @@ pub fn judge(j: &Judged) -> Kept {
 
 #[derive(Clone)]
 pub struct Unread {
-    /// The sync IDs this node syncs.
+    /// The units this node syncs.
     syncs: crate::set::SyncsFollow,
     /// Each S kept unread (listed, or leaving and waiting).
-    followed: BTreeSet<SyncId>,
-    judged: Effects<SyncId, Kept>,
-    kept: Stamped<SyncId, Kept>,
+    followed: BTreeSet<Tid>,
+    judged: Effects<Tid, Kept>,
+    kept: Stamped<Tid, Kept>,
 }
 
 impl Default for Unread {
@@ -142,12 +142,12 @@ impl std::fmt::Debug for Unread {
 
 impl Unread {
     /// What S shows and tests while it is kept unread (stamped read).
-    pub fn credentials(&self, s: &SyncId) -> Option<Arc<UnreadCredentials>> {
+    pub fn credentials(&self, s: &Tid) -> Option<Arc<UnreadCredentials>> {
         self.kept.get(s).and_then(|k| k.credentials.clone())
     }
 
     /// Whether S is kept unread here and stranded (stamped read).
-    pub fn stranded(&self, s: &SyncId) -> bool {
+    pub fn stranded(&self, s: &Tid) -> bool {
         self.kept.get(s).is_some_and(|k| k.stranded)
     }
 
@@ -191,10 +191,10 @@ impl Unread {
 }
 
 /// One S's judgement, reading its own keys only. At a head past its keys, its entries bound to the
-/// head's sync key are taken first (spec/sync-ids.md §3 Taking a claim: a step registered after
+/// head's sync key are taken first (spec/sync-store.md §3 Taking a claim: a step registered after
 /// an entry came binds its block to the head; only those blocks are read again); stranded still,
 /// it tests its claim keys at the head.
-fn judge_s(cx: &mut Cx, s: &SyncId) -> Result<Kept> {
+fn judge_s(cx: &mut Cx, s: &Tid) -> Result<Kept> {
     let path = cx.store.path(s)?;
     let steps = path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default();
     let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), steps, claims: &[] });

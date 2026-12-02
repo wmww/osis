@@ -21,7 +21,7 @@ fn pumped(seed: u64) -> Osis {
     pumped_at(seed, &clock())
 }
 
-/// A dependent thing in the account's sync unit: many of them add no sync IDs.
+/// A dependent thing in the account's sync unit: many of them add no units.
 fn thing(db: &Osis) -> Tid {
     things(db, 1)[0]
 }

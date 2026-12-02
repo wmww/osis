@@ -4,7 +4,7 @@
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::{BlobId, SyncId};
+use osis_base::{BlobId, Tid};
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §7";
@@ -12,16 +12,16 @@ const SPEC: &str = "spec/crypto.md §7";
 pub fn keys() -> VecFile {
     let mut cases = Vec::new();
     let hb = [0x12u8; 16];
-    let (sync_id, blob) = (SyncId([0x17; 15]), BlobId([0x18; 32]));
+    let (unit_tid, blob) = (Tid::from_bytes([0x17; 15]), BlobId([0x18; 32]));
     // per level, two prefix salts: the same key commits differently and each signature verifies
     // only under its own commitment
     for (level, secret) in [(1u8, 0x14u8), (2, 0x15), (3, 0x16)] {
         let d = DeleteSecret::at_level(level, &s32(secret));
-        // a level's key is the step key of its role secret (spec/sync-ids.md §2)
+        // a level's key is the step key of its role secret (spec/sync-store.md §2)
         let role = if level == 1 { RoleKey::Delete } else { RoleKey::Write };
         let vk = d.verifying_key();
         assert_eq!(vk, role_key(role, &s32(secret)).verifying_key());
-        let digest = osis_blob::auth::delete_digest(&sync_id, &blob, &[level]);
+        let digest = osis_blob::auth::delete_digest(&unit_tid, &blob, &[level]);
         let mut seen = Vec::new();
         for salt in [[0x13u8; 16], [0x19; 16]] {
             let c = commitment(level, &vk, &salt, &hb).unwrap();
@@ -40,7 +40,7 @@ pub fn keys() -> VecFile {
                     .with("salt", hex(&salt))
                     .with("header-blind", hex(&hb))
                     .with("commitment", hex(&c))
-                    .with("sync-id", hex(&sync_id.0))
+                    .with("unit", hex(unit_tid.as_bytes()))
                     .with("blob-id", hex(&blob.0))
                     .with("digest", hex(&digest))
                     .with("signature", hex(&sig.0)),
@@ -51,7 +51,7 @@ pub fn keys() -> VecFile {
     let d = DeleteSecret::admin(&s32(0x14));
     let salt = [0x13u8; 16];
     let c = commitment(1, &d.verifying_key(), &salt, &hb).unwrap();
-    let digest = osis_blob::auth::delete_digest(&sync_id, &blob, &[1]);
+    let digest = osis_blob::auth::delete_digest(&unit_tid, &blob, &[1]);
     let plain = role_key(RoleKey::Delete, &s32(0x14)).sign(Domain::Delete, &digest);
     assert!(verify_delete(&c[1..].try_into().unwrap(), &digest, &plain).is_err());
     cases.push(case("unblinded signature", SPEC).with("commitment", hex(&c)).with("digest", hex(&digest)).with("signature", hex(&plain.0)).with("reject", "signature"));

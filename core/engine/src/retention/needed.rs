@@ -16,7 +16,7 @@
 //! thing whose record what waits under Pending storage awaits (nothing on it applies before its
 //! record: what came for it pends, kept while carried, `apply::carriers`).
 //! Keys held here root nothing: the node itself is needed by its node root (its mint admin), and
-//! a link being redeemed keeps its sync ID in the sync set, so what a pass end drops of K comes
+//! a link being redeemed keeps its unit in the sync set, so what a pass end drops of K comes
 //! again with the next pass, and the join is written once a pass brought what it needs
 //! (`Engine::redeemable`). Nothing is rooted by whose it is: a thing minted with the node as admin
 //! goes as any once released. Everything else goes whole, as never
@@ -167,7 +167,7 @@ pub(crate) fn applies_on(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// node closure, spec/permissions.md §3 Lost access): the node closure reads it (`Closure::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
-/// part, under whichever sync ID, opened by whichever held secret (a section a thing that became
+/// part, under whichever unit, opened by whichever held secret (a section a thing that became
 /// independent left under its mint admin's epochs, readable by that admin's readers after it no
 /// longer reads the thing), and whenever it arrives against a loss, a thing kept unread or outside the node closure takes none of its content.
 pub(crate) fn whole(core: &Core, t: &Tid) -> bool {
@@ -191,7 +191,7 @@ pub(crate) fn minted_here(core: &Core, t: &Tid) -> bool {
     core.ix.by_aspect.get(&(*t, ak.clone())).is_some_and(|cs| cs.iter().any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(t, &ak).is_some_and(|ai| m.holds(ai)))))
 }
 
-/// Whether parts wait on `t` to enter the node closure that no sync ID the node syncs carries
+/// Whether parts wait on `t` to enter the node closure that no unit the node syncs carries
 /// (spec/commits.md §4 Pending storage): `t` is not held whole and the node judges it in no sync
 /// unit (`minted_here`; a unit holds only things of the node closure). They count as never
 /// received once the pass that brought them ends (`settle`).
@@ -222,7 +222,7 @@ pub(crate) enum Root {
     /// A retained copy (`rotation::lost`) under this kept actor, itself or the secret actor it is
     /// a copy under (`forget::copy_of`).
     Copy(Tid),
-    /// An own self-removal from it waits to be sealed under its sync IDs.
+    /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),
     /// What waits under Pending storage awaits its record or its entry into the node closure
     /// (`apply::awaited`): nothing on it applies before its record, nor content before it
@@ -258,7 +258,7 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
     if core.ix.pend_on.contains_key(&crate::apply::Wake::Record(*t)) || (core.ix.pend_on.contains_key(&crate::apply::Wake::Enters(*t)) && !minted_here(core, t)) {
         return Some(Root::Awaited);
     }
-    // an own self-removal from it waits to be sealed under its sync IDs (`sync::held::wait_if_own`)
+    // an own self-removal from it waits to be sealed under its units (`sync::held::wait_if_own`)
     core.ix.held_wait.iter().find(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspect(t, "roles.0").is_some())).map(|c| Root::SelfRemoval(*c))
 }
 
@@ -336,7 +336,7 @@ pub(crate) fn holds_any(core: &Core, t: &Tid) -> bool {
 /// went: what it named and signed is due in turn.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     let due = std::mem::take(&mut tx.core.needs_due);
-    // what waits on a thing no synced sync ID carries counts as never received (`uncarried`)
+    // what waits on a thing no synced unit carries counts as never received (`uncarried`)
     for t in &due {
         if uncarried(tx.core, t) {
             crate::apply::unreceive_outside(tx, t)?;
@@ -408,7 +408,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     }
     for t in &gone {
         super::destroy::note(tx, t, false)?;
-        crate::sync_ids::opened::forget_thing(tx, t)?;
+        crate::per_unit::opened::forget_thing(tx, t)?;
         // its keyset notes go with it, though a held commit keeps its other parts
         let keyed: Vec<osis_base::CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in keyed {
@@ -417,7 +417,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         }
         tx.core.ix.independent.remove(t);
         tx.core.ix.secrets.remove(t);
-        crate::sync_ids::unread::forget(tx, t)?;
+        crate::per_unit::unread::forget(tx, t)?;
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
         crate::sync::held::forget_actor(tx, t)?;
         if tx.core.created(t).is_some() {

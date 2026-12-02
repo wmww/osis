@@ -1,6 +1,6 @@
 //! The engine's ciphertext door (`osis_store::CipherStore`): the engine holds and releases blobs
 //! in the node's one store, in a transaction of the store's that it commits before its own. A
-//! blob's bytes stay while the engine or any entry of any sync ID holds them; bytes the engine
+//! blob's bytes stay while the engine or any entry of any unit holds them; bytes the engine
 //! holds make every entry naming them servable (`entries::bytes_arrived`).
 
 use super::entries::{bytes_arrived, unref};
@@ -96,7 +96,7 @@ impl osis_store::CipherStore for Inner {
         self.engine_tx(release)
     }
 
-    /// The engine forgot blob `id` with its commit: its own entries go under every sync ID, with
+    /// The engine forgot blob `id` with its commit: its own entries go under every unit, with
     /// no tombstone (an own entry logs a commit held here; held again, it is logged again).
     fn forgot(&mut self, id: &BlobId) -> Res<()> {
         let forgot = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| {
@@ -129,7 +129,7 @@ impl osis_store::CipherStore for Inner {
 
     /// S is pulled anew from every source (`N/` marked as a raise is, over a mark of some sources
     /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §3 Dropped bodies).
-    fn refetch(&mut self, s: &osis_base::SyncId) -> Res<()> {
+    fn refetch(&mut self, s: &osis_base::Tid) -> Res<()> {
         self.engine_tx(|t, env| {
             let mark = rows::anew_key(s);
             if !super::Store::anew_everywhere(t, s)? {

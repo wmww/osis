@@ -1,5 +1,5 @@
 //! Which epoch to wrap under (spec/crypto.md §5) and which epochs role key come from
-//! (spec/sync-ids.md §2, spec/sync-ids.md §6). osis-blob derives and uses the keys.
+//! (spec/sync-store.md §2, spec/sync-store.md §6). osis-blob derives and uses the keys.
 
 use crate::epoch::{ActorEpochs, RoleEpochs};
 use osis_base::Role;
@@ -13,7 +13,7 @@ pub fn wrap_epoch(read: &RoleEpochs) -> Option<Epoch> {
 
 /// The epochs a registration uses: the newest (established) of each role in `Role::ALL` order,
 /// with its secret (spec/permissions.md §3): the sync, write and admin epochs derive the step's
-/// role keys (its step key is the sync epoch's claim key, spec/sync-ids.md §3). None when a role's
+/// role keys (its step key is the sync epoch's claim key, spec/sync-store.md §3). None when a role's
 /// newest is not held (only an admin, holding every role, registers).
 pub fn registration_epochs(a: &ActorEpochs) -> Option<[(Epoch, &Secret32); 4]> {
     let get = |r: Role| -> Option<(Epoch, &Secret32)> {
@@ -25,8 +25,8 @@ pub fn registration_epochs(a: &ActorEpochs) -> Option<[(Epoch, &Secret32); 4]> {
 }
 
 /// The held epoch of `a` whose role key `l` is `key` (a peer's head's
-/// registered key): the node talks to that peer with it (spec/sync-ids.md §3). Any held secret,
-/// established or not: opening a sync ID is not encrypting under (spec/crypto.md §4). A stamp,
+/// registered key): the node talks to that peer with it (spec/sync-store.md §3). Any held secret,
+/// established or not: opening a unit is not encrypting under (spec/crypto.md §4). A stamp,
 /// step or delete under it needs `RoleEpochs::is_established`.
 pub fn registered_epoch(a: &ActorEpochs, l: RoleKey, key: &VerifyingKey) -> Option<Epoch> {
     registered_key(a, l, key).map(|(e, _)| e)
@@ -39,7 +39,7 @@ pub fn registered_key(a: &ActorEpochs, l: RoleKey, key: &VerifyingKey) -> Option
 }
 
 /// Whether a head bears, for some role key, a key of no epoch current at a node holding `a`
-/// (spec/sync-ids.md §6 Steps: a step is then due). `head` gives the head's epoch per role key
+/// (spec/sync-store.md §6 Steps: a step is then due). `head` gives the head's epoch per role key
 /// (`RoleKey::ALL`) where the node holds it. Concurrent epochs are all
 /// current, so a fork makes no step; a key of no held epoch (junk, or one this node never held)
 /// makes one.

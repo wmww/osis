@@ -9,7 +9,7 @@
 use super::{Member, OwnFilter, PeerFilter, Record, Shape};
 use crate::store::rows::tag::{FILTER, MEMBER, OPENS};
 use crate::types::{Credential, RecordId, SourceClass};
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_store::{Error, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +21,7 @@ pub(super) struct Dirty {
     /// Taken by a connection: most recently used, naming its actors.
     pub used: bool,
     /// Members (and their rejoins) to write as memory holds them.
-    pub members: BTreeSet<SyncId>,
+    pub members: BTreeSet<Tid>,
     /// Generations of the peer's filter arrived, each encoded.
     pub filter: Option<Arrived>,
 }

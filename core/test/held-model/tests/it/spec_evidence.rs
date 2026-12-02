@@ -74,7 +74,7 @@ fn p8_a_promotion_after_a_complete_pass_is_reversed_by_a_later_write() {
 }
 
 /// The split path form (notes/path-form.md): K writes T1 along [A] and T2 along [B] in one
-/// commit; Y removes K from B. T1's sync ID requires nothing of T2's path (its readers cannot
+/// commit; Y removes K from B. T1's unit requires nothing of T2's path (its readers cannot
 /// open T2's entry, and need not): T1's part is valid there and T2's invalid at T2's reader,
 /// each judged as the node holding everything.
 #[test]
@@ -148,7 +148,7 @@ fn gaps(w: &World, rule: &Rule) -> Vec<Fail> {
 }
 
 /// The gap (notes/write-path.md §2, The gap; issues/removed-key-writes-show-far.md):
-/// worlds where no node holding X's removal of K syncs the sync ID K's write is under, so lazy
+/// worlds where no node holding X's removal of K syncs the unit K's write is under, so lazy
 /// delivery never brings it there and its reader shows the write the node holding everything
 /// drops; each holds every property against its reference and is counted as the gap. Finding 1's
 /// and 17's (K writes D through [A, O], nobody honest syncs O with D or A), finding 3's (A raised
@@ -193,7 +193,7 @@ fn gap_judged_against_everything_the_reader_fails() {
 /// K's path) leaves R's unit after K's write: A's grant on O was R's body, so no copy was placed,
 /// and it leaves R with O: R's reader pends on K's write for good.
 #[test]
-fn f2_copies_placed_at_logging_leave_a_sync_id_short_when_a_unit_changes() {
+fn f2_copies_placed_at_logging_leave_a_unit_short_when_a_unit_changes() {
     let mut sh = Shape::nth(0);
     (sh.via_org, sh.units, sh.listed) = (true, 4, true);
     let w = family(sh);
@@ -254,7 +254,7 @@ fn f4_a_reader_needs_the_leaf_of_each_evidence_copy() {
 /// Finding 5: a reader holding part of a path's evidence judges where it should wait. D's reader
 /// holds K's write and K's grant on A but not X's earlier removal (stamped before the write): no
 /// grant lacks a setter, so the write is not pending, and it reads valid until the removal comes.
-/// No rule over the held set alone tells it apart: only a complete pass of D's sync ID does.
+/// No rule over the held set alone tells it apart: only a complete pass of D's unit does.
 #[test]
 fn f5_partial_evidence_judges_before_a_complete_pass() {
     let mut sh = Shape::nth(0);
@@ -275,11 +275,11 @@ fn f5_partial_evidence_judges_before_a_complete_pass() {
     assert_eq!(w.p5_order(&Rule::fixed(), &st, 5).0, vec![]);
 }
 
-/// D under its own sync ID and R's, joining R between K's write and the removal: each reader
+/// D under its own unit and R's, joining R between K's write and the removal: each reader
 /// judges every write as its reference does (the removal reaches neither: the gap, alike under
 /// both; P2 follows from P1 where references agree).
 #[test]
-fn a_write_under_two_sync_ids_is_judged_by_each_as_its_reference() {
+fn a_write_under_two_units_is_judged_by_each_as_its_reference() {
     for units in [1, 2, 3] {
         let mut sh = Shape::nth(0);
         (sh.units, sh.thief) = (units, true);
@@ -293,7 +293,7 @@ fn a_write_under_two_sync_ids_is_judged_by_each_as_its_reference() {
     }
 }
 
-/// P4: forgetting K's writes takes out of D's sync ID everything only they needed, X's removal
+/// P4: forgetting K's writes takes out of D's unit everything only they needed, X's removal
 /// of K and K's grant included: a removal's copy leaves with the last body it judges
 /// (notes/write-path.md §2, D1). Q, syncing A and D, logged the removal there.
 #[test]
@@ -383,13 +383,13 @@ fn search(family_step: usize, random_worlds: u64) {
 
 #[test]
 #[ignore = "property"]
-fn one_sync_id_reader_judges_as_everything_plain() {
+fn one_unit_reader_judges_as_everything_plain() {
     search(17, 40);
 }
 
 #[test]
 #[ignore = "property"]
-fn one_sync_id_reader_judges_as_everything_large() {
+fn one_unit_reader_judges_as_everything_large() {
     search(5, 400);
 }
 
@@ -539,7 +539,7 @@ pub fn show(w: &World, rule: &Rule) {
 }
 
 
-/// D4's deposits no stamping source of their sync ID logs as well: (step, sync ID, removal) where
+/// D4's deposits no stamping source of their unit logs as well: (step, unit, removal) where
 /// only nodes that cannot stamp S keep the copy there, so it is never promoted and would expire
 /// while the body it judges stays (notes/write-path.md §2, D4).
 fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {

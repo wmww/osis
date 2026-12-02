@@ -317,10 +317,10 @@ fn plant_step_box(lp: &mut LocalPeer, i: usize, y: Tid, to: Tid, seed: u8) -> Co
     let m = lp.peers[i].engine.run(|tx| {
         let rcpt = crate::flows::recipient(tx, to, Role::Read)?;
         let w = osis_keys::box_holder(&y, &fake, &osis_keys::HistoryBoxes::new(), &rcpt, &[Role::Sync, Role::Read].into(), &mut *tx.rng)?.unwrap();
-        let step = crate::flows::sync_ids::issue(tx, &y, &fake, None, fake.read.newest())?;
+        let step = crate::flows::steps::issue(tx, &y, &fake, None, fake.read.newest())?;
         let mut m = Mutation::new();
         crate::flows::put_secrets(&mut m, y, &w, true)?;
-        crate::flows::sync_ids::put_step(&mut m, y, &step)?;
+        crate::flows::steps::put_step(&mut m, y, &step)?;
         Ok(m)
     });
     lp.peers[i].engine.commit_hostile(m.unwrap()).unwrap().unwrap()

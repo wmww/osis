@@ -79,10 +79,10 @@ pub trait CipherStore: Send + Any {
         let _ = id;
         Ok(())
     }
-    /// Sync ID `s` is to be pulled anew from every source, durably in this transaction: a strong
+    /// Unit `s` is to be pulled anew from every source, durably in this transaction: a strong
     /// in its sync unit reaches a thing whose record the engine does not hold (spec/sync-judgement.md
     /// §3 Dropped bodies). A store of blobs only syncs nothing.
-    fn refetch(&mut self, s: &osis_base::SyncId) -> Result<(), Error> {
+    fn refetch(&mut self, s: &osis_base::Tid) -> Result<(), Error> {
         let _ = s;
         Ok(())
     }

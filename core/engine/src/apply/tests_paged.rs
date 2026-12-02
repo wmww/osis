@@ -1146,7 +1146,7 @@ fn ephemeral_page_past_items_refused_spec_crdt_8() {
 
 /// spec/sync-compaction.md §2 caps, notes/ephemeral.md Bounds: a received memory commit waits for the blobs
 /// its walk reaches (pages, value roots) only once its author's signature checks: a false one is bad input at
-/// once, nothing kept waiting (charged against the sync ID's cap); a true one waits undecoded.
+/// once, nothing kept waiting (charged against the unit's cap); a true one waits undecoded.
 #[test]
 fn memory_commit_waits_only_signed_spec_sync_9() {
     let mut w = world(false);

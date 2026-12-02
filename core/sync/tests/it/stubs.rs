@@ -1,13 +1,13 @@
 //! Stubs in sync (spec/sync-set.md §2 Stubs, Holding a stub; spec/permissions.md §4 Stub): a
 //! unit carries the stubs of what it references but does not carry whole and of the holders on its
-//! chains, logged under its sync ID by a node holding their role entries; a node reading the unit
-//! holds each stub and follows its role entries from the thing's own sync IDs. Node 0 makes every
+//! chains, logged under its unit by a node holding their role entries; a node reading the unit
+//! holds each stub and follows its role entries from the thing's own units. Node 0 makes every
 //! thing here; node 1, of another account holding no grant of its own, reaches them only by
 //! redeeming a locator of U, the referrer, so whatever it holds of the rest it found by U.
 
 use crate::harness::history::value_ak;
 use crate::harness::{World, grant};
-use osis_base::{Ak, Role, SyncId, Tid, Value};
+use osis_base::{Ak, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Holding;
 use osis_schema::core_types as ct;
@@ -73,9 +73,9 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
     w.engine(i).get(t, &value_ak()).ok().flatten()
 }
 
-/// How node `i` holds `t`'s sync ID as node 0 knows it (`None`: not in its sync set).
+/// How node `i` holds `t`'s unit as node 0 knows it (`None`: not in its sync set).
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let s: SyncId = w.engine(0).sync_ids(t).unwrap().first().expect("a sync ID").id;
+    let s: Tid = w.engine(0).unit_tids(t).unwrap().first().expect("a unit").id;
     w.engine(i).sync_set().unwrap().ids.get(&s).map(|h| h.1)
 }
 
@@ -94,7 +94,7 @@ fn redeemed(arrange: impl FnOnce(&mut World, Tid)) -> (World, Tid) {
 }
 
 // spec/sync-set.md §2 (T's keys open: the public's grant read from X's role entries, which U's
-// sync ID carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
+// unit carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
 #[test]
 fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -108,7 +108,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (Stubs: the holders on a unit's chains; Holding a stub), spec/permissions.md
 // §4 (A hop's removal): U strongs X; X grants R read, R grants U read. Node 1 reads X through the
-// chain, judging it by R's stub in U (R's grant to U is R's role entry, U's sync ID carries it)
+// chain, judging it by R's stub in U (R's grant to U is R's role entry, U's unit carries it)
 // and holds R as a stub, a chain holder's (X's roster naming R brings nothing: a role-class
 // aspect's weaks bring no stub), reading nothing of R's content. R then removes U, and node 0 writes X
 // again: node 1 reads nothing written since, and takes R's removal of U by its older step's proof
@@ -179,8 +179,8 @@ fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (Stubs: a weak to a thing the unit's keys open brings its stub; Holding a
 // stub: kept current): U weaks X, which grants U read and Z write. Node 1 holds X as a stub: X's
-// sync ID in the stub class, X's role entries and none of its content. X then removes Z: node 1
-// holds the removal, from X's own sync ID (U's sync ID carries what node 0 logs of X's stub).
+// unit in the stub class, X's role entries and none of its content. X then removes Z: node 1
+// holds the removal, from X's own unit (U's unit carries what node 0 logs of X's stub).
 #[test]
 fn a_weak_brings_a_stub_kept_current_spec_sync_set_2() {
     let (mut x, mut z) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -233,7 +233,7 @@ fn a_weak_in_held_history_brings_a_stub_spec_data_model_8() {
 
 // spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
 // holds sync; Node closure: kept unread): U strongs X, which grants U sync. Node 1 keeps X unread
-// (it stores X's sync ID) and reads none of it.
+// (it stores X's unit) and reads none of it.
 #[test]
 fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -246,14 +246,14 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
-// spec/sync-ids.md §2 (What a sync holder learns: never the tids of what its sync unit holds),
+// spec/sync-store.md §2 (What a sync holder learns: never the tids of what its sync unit holds),
 // spec/sync-set.md §2 (Stubs: a strong to a dependent of an X the unit's keys do not open brings
 // X's stub as a weak does): U strongs D, a dependent of X, which grants U sync. Node 0 logs X's
 // sync-only cut under U (fails with the strong entering X: no cut), and U's readers, who cannot
 // know D is X's, hold nothing of X (control: `a_reference_at_sync_keeps_the_thing_unread_*`,
 // U's strong to X itself).
 #[test]
-fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_ids_2() {
+fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_store_2() {
     let mut x = Tid::PUBLIC;
     let (mut w, u) = redeemed(|w, u| {
         x = make(w, "x");
@@ -261,7 +261,7 @@ fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_ids_
         set_role(w, x, u, Some(Role::Sync));
         refer(w, u, Value::Strong(d));
     });
-    let s = w.engine(0).sync_id_of(&u).unwrap().expect("U's sync ID");
+    let s = w.engine(0).unit_tid_of(&u).unwrap().expect("U's unit");
     assert!(w.engine(0).sync_cuts_carried(&s).unwrap().values().any(|(_, c)| c.thing == x), "X's sync-only cut logged under U");
     assert_eq!(holding(&mut w, 1, &x), None, "nothing of X");
 }
@@ -299,7 +299,7 @@ fn a_weak_where_the_public_syncs_brings_a_stub_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (First entry; Not carried): node 0 grants node 1's account read on X and
 // tells it nothing; node 1 strongs X from its node root. Nothing it syncs carries X and it holds
-// no signal: it holds nothing of X, and X's sync ID is not in its sync set (control:
+// no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).
 #[test]
 fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
@@ -310,7 +310,7 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     w.write(1, |e| e.hold(osis_base::Strong(x))).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 1, &x), None, "nothing of X");
-    assert_eq!(holding(&mut w, 1, &x), None, "X's sync ID not synced");
+    assert_eq!(holding(&mut w, 1, &x), None, "X's unit not synced");
 }
 
 // spec/permissions.md §2 (Granting to a thing: the grantee learns of it only from what it syncs or by being told), spec/sync-set.md §2 (Stubs: a chain
@@ -379,7 +379,7 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
 // under a sync epoch's roles secret, any other under a read epoch's), spec/permissions.md §4
 // (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
 // Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
-// Fails where every certificate blob under U's sync ID is wrapped under the sync roles secret.
+// Fails where every certificate blob under U's unit is wrapped under the sync roles secret.
 #[test]
 fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
     let mut w = crate::harness::contacts();

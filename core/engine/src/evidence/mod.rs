@@ -1,10 +1,10 @@
-//! The evidence a sync ID requires (notes/evidence-derivation.md; spec/permissions.md §4 Evidence
-//! of a commit, Evidence of a sync ID). The engine keeps one over its held
+//! The evidence a unit requires (notes/evidence-derivation.md; spec/permissions.md §4 Evidence
+//! of a commit, Evidence of a unit). The engine keeps one over its held
 //! set (`kept`), which `sync/certified.rs` reads.
 //!
-//! A function of the copies (commit, thing) a node holds and of each sync ID's unit: the least set
+//! A function of the copies (commit, thing) a node holds and of each unit's unit: the least set
 //! the closure rules give over them. Changes come in by call (`add`, `forget`, `open_path`, `join`,
-//! `leave`, `add_sid`, `remove_sid`); each extends the closure from what it adds, or closes again from the sync ID's seeds
+//! `leave`, `add_sid`, `remove_sid`); each extends the closure from what it adds, or closes again from the unit's seeds
 //! where it can shrink it. `from_scratch` is the same closure from nothing. Generic over the thing
 //! (`T`), commit (`C`) and step (`S`: step IDs and their keys) types so it runs over held-model's
 //! worlds as over the engine's.
@@ -44,7 +44,7 @@ pub type HeldCopies<C, T, S, H = T> = BTreeMap<CopyId<C, T>, Vec<Part<T, S, H>>>
 /// What a body brings: its parts' path edges and the delete keys it lists.
 type BodyAtoms<T, S, H> = (Vec<Edge<T, H>>, Vec<Del<T, S>>);
 
-/// A sync ID's evidence: each copy with the reason it is in it.
+/// A unit's evidence: each copy with the reason it is in it.
 pub type Required<C, T, S, H = T> = BTreeMap<CopyId<C, T>, Reason<T, S, H>>;
 
 /// Copies recording a step that places a listed key (`Evidence::stepped`).
@@ -80,7 +80,7 @@ pub struct Del<T, S> {
     pub key: S,
 }
 
-/// A step a `sync.0` part records on its thing (spec/sync-ids.md §2): its ID, its parent's, and
+/// A step a `sync.0` part records on its thing (spec/sync-store.md §2): its ID, its parent's, and
 /// the keys it bears at levels 1 and 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step<S> {
@@ -119,19 +119,19 @@ impl<T, S, H> Part<T, S, H> {
     }
 }
 
-/// Why a copy is in a sync ID's evidence (the first reason found).
+/// Why a copy is in a unit's evidence (the first reason found).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reason<T, S, H = T> {
     /// A grant write on an edge the set uses.
     Grant(Edge<T, H>),
-    /// It records this step of the base's sync ID, on the path placing a listed delete key.
+    /// It records this step of the base's unit, on the path placing a listed delete key.
     Step(T, S),
 }
 
 /// Work done, by kind (count tests: notes/evidence-derivation.md, Incremental).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Atom counts moved (a body's edges and delete keys in a sync ID).
+    /// Atom counts moved (a body's edges and delete keys in a unit).
     pub atoms: usize,
     /// Edges a closure took in.
     pub edges: usize,
@@ -139,7 +139,7 @@ pub struct Counts {
     pub visits: usize,
     /// Closures computed again from seeds.
     pub closes: usize,
-    /// Bodies read (taken in or out of a sync ID).
+    /// Bodies read (taken in or out of a unit).
     pub bodies: usize,
     /// Steps a closure walked placing a delete key.
     pub steps: usize,
@@ -178,13 +178,13 @@ struct Ix<C, T, S, H> {
     steps: BTreeMap<(T, S), HeldStep<C, S>>,
     /// Step IDs per (base, level, key) they bear.
     bearing: BTreeMap<Del<T, S>, BTreeSet<S>>,
-    /// The stamps of what a closure looks up (`Row`), and of each sync ID's closure: a derived
+    /// The stamps of what a closure looks up (`Row`), and of each unit's closure: a derived
     /// value that read the derivation moves with the rows it read (`osis_base::memo`).
     stamps: Stamps,
 }
 
 /// What a reader of the derivation depends on, as its stamps name it: one closure lookup (a
-/// copy's parts, the copies on an edge, the steps bearing a key, a held step) or one sync ID's
+/// copy's parts, the copies on an edge, the steps bearing a key, a held step) or one unit's
 /// closure (`required`, `edges`).
 #[derive(Hash)]
 enum Row<'a, C, T, S, H> {
@@ -204,7 +204,7 @@ impl<C: Hash, T: Hash, S: Hash, H: Hash> Ix<C, T, S, H> {
     }
 }
 
-/// A sync ID's closure over its seeds.
+/// A unit's closure over its seeds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Closure<C, T, S, H> {
     members: Required<C, T, S, H>,
@@ -222,7 +222,7 @@ impl<C, T, S, H> Default for Closure<C, T, S, H> {
     }
 }
 
-/// What the bodies of a sync ID bring, each with the number of bodies bringing it.
+/// What the bodies of a unit bring, each with the number of bodies bringing it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Atoms<T, S, H> {
     edges: BTreeMap<Edge<T, H>, usize>,
@@ -248,7 +248,7 @@ enum Item<C, T, S, H> {
     Copy(CopyId<C, T>, Reason<T, S, H>),
 }
 
-/// What an update leaves to do: closures to extend, sync IDs to close again.
+/// What an update leaves to do: closures to extend, units to close again.
 struct Todo<C, T, S, H> {
     work: BTreeMap<T, Vec<Item<C, T, S, H>>>,
     dirty: BTreeSet<T>,
@@ -266,7 +266,7 @@ impl<C, T: Ord + Clone, S, H> Todo<C, T, S, H> {
     }
 }
 
-/// The evidence of every sync ID registered, over one node's held copies.
+/// The evidence of every unit registered, over one node's held copies.
 #[derive(Clone, Debug)]
 pub struct Evidence<C, T, S, H = T> {
     ix: Ix<C, T, S, H>,
@@ -274,7 +274,7 @@ pub struct Evidence<C, T, S, H = T> {
     edge_sids: BTreeMap<Edge<T, H>, BTreeSet<T>>,
     member_sids: BTreeMap<CopyId<C, T>, BTreeSet<T>>,
     thing_sids: BTreeMap<T, BTreeSet<T>>,
-    /// Base → sync IDs whose closure places a delete key of it.
+    /// Base → units whose closure places a delete key of it.
     base_sids: BTreeMap<T, BTreeSet<T>>,
     counts: Counts,
 }
@@ -420,8 +420,8 @@ where
     }
 
     /// Checks the incremental state against itself built from nothing (tests, at teardown or every
-    /// step): per sync ID its evidence and atoms equal from scratch, and the reverse indexes
-    /// (edge, member, thing, base → sync IDs) hold exactly what the sync IDs do.
+    /// step): per unit its evidence and atoms equal from scratch, and the reverse indexes
+    /// (edge, member, thing, base → units) hold exactly what the units do.
     pub fn check(&self) -> Result<(), String> {
         self.read_all();
         let mut edge_sids: BTreeMap<Edge<T, H>, BTreeSet<T>> = BTreeMap::new();
@@ -454,12 +454,12 @@ where
         // `leave` may leave a thing's set empty
         let things: BTreeMap<T, BTreeSet<T>> = self.thing_sids.iter().filter(|(_, s)| !s.is_empty()).map(|(k, v)| (*k, v.clone())).collect();
         if edge_sids != self.edge_sids || member_sids != self.member_sids || thing_sids != things || base_sids != self.base_sids {
-            return Err("a reverse index (edge, member, thing, base → sync IDs) is stale".into());
+            return Err("a reverse index (edge, member, thing, base → units) is stale".into());
         }
         Ok(())
     }
 
-    /// Registers sync ID `sid` with an empty unit.
+    /// Registers unit `sid` with an empty unit.
     pub fn add_sid(&mut self, sid: T) {
         if self.sids.contains_key(&sid) {
             return;
@@ -469,7 +469,7 @@ where
         self.sids.insert(sid, Sid { unit: BTreeSet::new(), atoms: Atoms::default(), closure: Closure::default() });
     }
 
-    /// Sync ID `sid` registered no more: its unit and closure go, in proportion to them.
+    /// Unit `sid` registered no more: its unit and closure go, in proportion to them.
     pub fn remove_sid(&mut self, sid: &T) {
         let Some(s) = self.sids.remove(sid) else { return };
         self.ix.stamps.moved();
@@ -488,7 +488,7 @@ where
         }
     }
 
-    /// The sync IDs registered.
+    /// The units registered.
     pub fn sids(&self) -> impl Iterator<Item = T> + '_ {
         self.read_all();
         self.sids.keys().copied()
@@ -581,7 +581,7 @@ where
         self.forget_all([*c]);
     }
 
-    /// Copies no longer held, settled once (a compaction dropping many bodies closes each sync ID
+    /// Copies no longer held, settled once (a compaction dropping many bodies closes each unit
     /// it shrinks once, not once per body). A forget only shrinks: it queues closes again, never
     /// closure work, so the copies' order is free.
     pub fn forget_all(&mut self, cs: impl IntoIterator<Item = CopyId<C, T>>) {

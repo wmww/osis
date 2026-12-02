@@ -1,19 +1,19 @@
 //! Greenfield model of the reference graph (spec/data-model.md §8, spec/sync-set.md), written
 //! from its rules before any code existed: sync units, carrying under
-//! sync IDs with per-sync-ID stores, the node closure, release at a pass's end, and the
+//! units with per-unit stores, the node closure, release at a pass's end, and the
 //! spanning-tree structure for removing a strong. Plain data and pure functions; properties in
 //! tests/it/spec_closure.rs, findings in notes/reference-models.md (held-model closure).
 //!
 //! Abstracted: a strong's place inside a value is an OR-set of edges per source thing (an add is
 //! a commit, a remove names the adds its writer saw), so what a set of commits says is a function
-//! of the set. An independent thing's tid is its sync ID. A dependent thing's kind names the independent thing its
+//! of the set. An independent thing's tid is its unit. A dependent thing's kind names the independent thing its
 //! secrets derive from (through any chain of dependent mint admins). A grant `(g, t)`
 //! with a role is an entry of `t`'s role record naming the actor `g`, last commit wins.
 //!
 //! Left out: validity (every commit is valid and its writer allowed), admin disputes, key
 //! rotation, the wire, sealing, `@` signals, purge and expiry, storage rows. Sync is
 //! reduced to its outcome: a pass hands over every commit on a thing both sides hold or one side
-//! wants (`Net`), or, per sync ID, every commit the sender carries there (`Sync`).
+//! wants (`Net`), or, per unit, every commit the sender carries there (`Sync`).
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub mod entry;
@@ -26,7 +26,7 @@ pub type Edges = BTreeSet<(T, T)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Independent: a sync ID.
+    /// Independent: a unit.
     Independent,
     /// Dependent, its secrets deriving from this independent thing's.
     Dependent(T),
@@ -204,7 +204,7 @@ pub fn unit_with(w: &World, t: T, keys: &Set, e: &Edges) -> Set {
     seen
 }
 
-/// T's sync unit: what T's sync ID carries.
+/// T's sync unit: what T's unit carries.
 pub fn unit(w: &World, t: T, e: &Edges) -> Set {
     unit_with(w, t, &w.keys_of(t), e)
 }
@@ -217,9 +217,9 @@ pub fn unit_seen(w: &World, t: T, reads: &Set, e: &Edges) -> Set {
     unit(w, t, &seen)
 }
 
-// ---- Carrying under sync IDs ----
+// ---- Carrying under units ----
 
-/// What one node's view says sync ID `s` carries.
+/// What one node's view says unit `s` carries.
 pub struct Carry {
     pub unit: Set,
     pub keys: Set,
@@ -227,8 +227,8 @@ pub struct Carry {
 }
 
 impl Carry {
-    /// Whether commit `c` goes under the sync ID: a commit on a thing of the sync unit; a role commit
-    /// on a thing whose keys the sync ID holds (a certificate of its reach); with
+    /// Whether commit `c` goes under the unit: a commit on a thing of the sync unit; a role commit
+    /// on a thing whose keys the unit holds (a certificate of its reach); with
     /// `certify_removals`, also a role commit naming an actor whose keys it holds (itself included),
     /// so a removal travels where the grant took the thing.
     pub fn carries(&self, c: &Commit) -> bool {
@@ -241,9 +241,9 @@ impl Carry {
     }
 }
 
-/// Nodes exchanging commits per sync ID and logging them in a store per sync ID. A node syncs
+/// Nodes exchanging commits per unit and logging them in a store per unit. A node syncs
 /// each independent thing it reads (`subs`) and each independent thing their sync units hold; it holds the
-/// commits some sync ID it syncs carries by its own view, and drops the rest (unsynced writes
+/// commits some unit it syncs carries by its own view, and drops the rest (unsynced writes
 /// included). Nothing is lost in transit.
 #[derive(Clone, Debug)]
 pub struct Sync {
@@ -252,9 +252,9 @@ pub struct Sync {
     /// Per node: the independent things it syncs.
     pub subs: Vec<Set>,
     pub has: Vec<BTreeSet<C>>,
-    /// Per sync ID: the entries logged there.
+    /// Per unit: the entries logged there.
     pub store: BTreeMap<T, BTreeSet<C>>,
-    /// Per node: the sync IDs whose delete key it holds.
+    /// Per node: the units whose delete key it holds.
     pub delete_key: Vec<Set>,
     pub certify_removals: bool,
     /// What exchanges and store visits changed: commits a node holds and entries a store holds,
@@ -295,7 +295,7 @@ impl Sync {
         self.has[n].insert(id);
         id
     }
-    /// Drops what no sync ID `n` syncs carries by its view, to a fixpoint.
+    /// Drops what no unit `n` syncs carries by its view, to a fixpoint.
     pub fn prune(&mut self, n: usize) {
         loop {
             let keep: BTreeSet<C> = self.syncs(n).iter().flat_map(|&s| self.under(n, s)).collect();
@@ -367,8 +367,8 @@ impl Sync {
         }
         None
     }
-    /// Where nodes disagree with what is still held anywhere: per node, the sync IDs it syncs
-    /// that it should not or the other way round, and the commits it lacks of what each sync ID
+    /// Where nodes disagree with what is still held anywhere: per node, the units it syncs
+    /// that it should not or the other way round, and the commits it lacks of what each unit
     /// it should sync carries, both over every commit any node or store still holds.
     pub fn missing(&self) -> Vec<(usize, Set, BTreeSet<C>)> {
         let all: BTreeSet<C> = self.has.iter().flatten().chain(self.store.values().flatten()).copied().collect();
@@ -500,7 +500,7 @@ pub(crate) fn walk_with(w: &World, e: &Edges, roots: &Set, walk: Walk, ring: &Se
                     c.held.extend(&p);
                 } else {
                     // kept unread: its strongs unread, so the walk stops at it and holds it alone
-                    // (spec/sync-set.md §2), its sync unit carried under its sync ID
+                    // (spec/sync-set.md §2), its sync unit carried under its unit
                     c.stored.insert(k);
                     c.held.insert(k);
                 }

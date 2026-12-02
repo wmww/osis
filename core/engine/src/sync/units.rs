@@ -1,4 +1,4 @@
-//! Sync units and the node closure (spec/sync-set.md §2): what a sync ID carries, walked by
+//! Sync units and the node closure (spec/sync-set.md §2): what a unit carries, walked by
 //! strongs within what the root may read; the node closure, walked sync unit by sync unit from
 //! the node root.
 //!
@@ -580,7 +580,7 @@ impl Closure {
     }
 
     /// The independent things outside `g`'s sync unit that the walk gives from it (its entries
-    /// and the stubs it carries, spec/sync-set.md §2 Stubs): what `g`'s sync ID carries the stubs
+    /// and the stubs it carries, spec/sync-set.md §2 Stubs): what `g`'s unit carries the stubs
     /// of (`Engine::stub_certificates`). O(the unit's out-lists).
     pub(crate) fn unit_stubs(&self, g: &Tid) -> BTreeSet<Tid> {
         let c = Ctx::Read(*g);
@@ -828,7 +828,7 @@ impl Core {
     /// Invariant: a thing above an independent `a` on its record chain opens `a` only by its role
     /// there (a record grant is a grant), never by being its mint admin: once that grant is lowered
     /// or removed `a` leaves `t`'s sync unit, so whatever entry of `a`'s parts later arrives under
-    /// `t`'s sync ID (sealed under `t`'s epochs from before `a` was keyed) waits outside the node
+    /// `t`'s unit (sealed under `t`'s epochs from before `a` was keyed) waits outside the node
     /// closure (`retention::needed::applies_on`), as one that arrived before the loss went.
     pub(crate) fn keys_open(&self, t: &Tid, x: &Tid) -> bool {
         let Some(a) = self.secret_actor(x) else { return false };
@@ -869,7 +869,7 @@ impl Core {
         if e.as_ref().is_some_and(|e| e.role(Role::Read).holds_any()) {
             Some(Ctx::Read(*y))
         } else if e.as_ref().is_some_and(|e| e.role(Role::Sync).holds_any()) || self.unread(y).holds_any() {
-            // kept unread: a sync secret alone, given by a box applied (`sync_ids::unread`)
+            // kept unread: a sync secret alone, given by a box applied (`per_unit::unread`)
             Some(Ctx::Unread(*y))
         } else {
             None
@@ -953,7 +953,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
         if follows {
             out.insert((c, y));
             // Dependent entry (spec/sync-set.md §2): a dependent of another independent thing that
-            // `t`'s keys open enters that thing's unit, read, whose sync ID carries it with no bridge
+            // `t`'s keys open enters that thing's unit, read, whose unit carries it with no bridge
             if let Ctx::Read(t) = c
                 && !independent
                 && let Some(a) = core.secret_actor(&y)
@@ -981,7 +981,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
 /// other strong brings X whole or enters it, never a stub); and the stub of each holder on the chains by which an owner holds its role on X: of read grants
 /// where its keys open X, else of sync or above, with the holders its sync-only cuts of X name.
 fn stubs_by(core: &Core, (c, _): Vx, y: Tid, independent: bool, strong: bool, out: &mut BTreeSet<Vx>) {
-    // a sync-only cut of `y` under the unit's thing names `y` as independent (by its sync ID),
+    // a sync-only cut of `y` under the unit's thing names `y` as independent (by its unit),
     // record or none (spec/permissions.md §4 Stub)
     let cut = owners(core, c, &[y]).iter().any(|o| cut_counts(core, c, o, &y));
     let Some(a) = (if independent || cut { Some(y) } else { core.secret_actor(&y) }) else { return };
@@ -998,7 +998,7 @@ fn stubs_by(core: &Core, (c, _): Vx, y: Tid, independent: bool, strong: bool, ou
     let stub = |h: Tid| (!cl.carries_whole(c, &h)).then_some((Ctx::Stub(h), h));
     let opens: Vec<Tid> = own.iter().copied().filter(|o| keys_open(core, c, o, &a)).collect();
     // a strong brings X whole or enters it where it names X or the unit's keys open X; one to a
-    // dependent of an X they do not open names nothing the unit's readers know of X (spec/sync-ids.md
+    // dependent of an X they do not open names nothing the unit's readers know of X (spec/sync-store.md
     // §2 What a sync holder learns), so it brings X's stub as a weak does
     let enters = strong && (independent || !opens.is_empty());
     let carried = !opens.is_empty() || own.iter().any(|o| unit_role(core, c, o, &a) >= Some(Role::Sync));
@@ -1355,7 +1355,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
 /// certificates alone or not at all when the transaction began (`retention::needed::Holding`:
 /// not in the node closure, nor leaving it, nor dropped from it in this transaction, `was_held`),
 /// unless the pass in flight brought a minting of `y` while the node held none and nothing of
-/// `y` was forgotten since (`Core::brought`): the unit's sync IDs are pulled anew from
+/// `y` was forgotten since (`Core::brought`): the unit's units are pulled anew from
 /// every source, so what was forgotten of `y` (its content outside the node closure, a body
 /// judged outside the required set before the strong arrived) is fetched again
 /// (spec/sync-judgement.md §3 Dropped bodies). Once per new grant, durable before the
@@ -1371,7 +1371,7 @@ fn refetch(tx: &mut Tx<'_>, v: Vx, y: Tid, was_held: bool) -> Result<()> {
     for b in minting {
         tx.blobs.unreceived(&b);
     }
-    crate::flows::sync_ids::pull_anew(tx, &t)
+    crate::flows::steps::pull_anew(tx, &t)
 }
 
 /// Notes whether `v`'s strong to `y` counts for `Closure::targeted`; `y` losing its last is
@@ -1481,7 +1481,7 @@ pub(crate) enum Written {
     Held(Tid),
     /// Made with its role entries alone: in the node closure, or a holder with a role now on a
     /// thing in it, held as any holder of what the node syncs (its record and public key record
-    /// go under that thing's sync ID, spec/permissions.md §4).
+    /// go under that thing's unit, spec/permissions.md §4).
     Holder(Tid),
 }
 

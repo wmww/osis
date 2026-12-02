@@ -13,7 +13,7 @@
 //! no secret: `connect_node` brings the connection after each open.
 //!
 //! **Hand-off** (spec/sync-set.md §5): the engine's sync set leaves a sync unit sourced at another
-//! node (`Engine::set_sourced`), so its sync IDs stop by spec/sync-set.md §3, once this node's
+//! node (`Engine::set_sourced`), so its units stop by spec/sync-set.md §3, once this node's
 //! own commits there are held elsewhere: the move away waits for nothing itself. Moving back, the
 //! sync unit syncs here again while still read at its node (`Locked::moving_back`), and the move answers
 //! once it caught up (`Engine::caught_up`: history complete, spec/sync-status.md §3, so a source
@@ -88,7 +88,7 @@ pub(crate) fn sourced_in(l: &mut Locked, t: Tid) -> Option<Address> {
 }
 
 /// `t` is split (spec/sync-set.md §5): sourced at `at`, and carried by a sync unit that syncs here
-/// (under a sync ID of its own in the sync set, spec/sync-judgement.md §1) or is sourced at
+/// (under a unit of its own in the sync set, spec/sync-judgement.md §1) or is sourced at
 /// another node.
 fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<Option<Tid>> {
     let mut s = l.engine().units_holding(&t);
@@ -294,7 +294,7 @@ impl Osis {
     /// write on one also carried by a sync unit that syncs here or at a third node fails `Invalid`;
     /// this node keeps the copy it had and stops syncing the sync unit once its own writes there
     /// reached another holder. Moving back here answers once this node's copy caught up (a complete
-    /// pass of each sync ID carrying the sync unit: at most `PASS_WAIT_MS` past a holder away); until
+    /// pass of each unit carrying the sync unit: at most `PASS_WAIT_MS` past a holder away); until
     /// then the sync unit stays read at its node, and a call dropped before it answers leaves it so,
     /// syncing here too until a restart (moving it again ends that). `Invalid` for a node not connected, for
     /// the node thing (it always syncs here), or when the sync unit moved away again before it caught up.

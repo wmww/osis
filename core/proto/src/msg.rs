@@ -8,7 +8,7 @@ use crate::Error;
 use crate::api::{Outcome, Payload, value};
 use crate::dec::{self, Fields};
 use crate::limits::*;
-use crate::{Proof, SyncId};
+use crate::Proof;
 use osis_base::{BlobId, CommitId, Limits, Tid, Value, cbor};
 pub use osis_crypto::Signature;
 pub use osis_blob::{Certificates, DeleteItem, Step, StepId};
@@ -39,11 +39,11 @@ impl Code {
     pub const TOMBSTONED: Code = Code(6);
     pub const EXPIRED: Code = Code(7);
     pub const NOT_OPEN: Code = Code(8);
-    /// A signature under an earlier key of the sync ID's role.
+    /// A signature under an earlier key of the unit's role.
     pub const NOT_HEAD_KEY: Code = Code(9);
     pub const UNSUPPORTED: Code = Code(11);
     pub const STORAGE_CAP: Code = Code(12);
-    pub const UNKNOWN_SYNC_ID: Code = Code(13);
+    pub const UNKNOWN_UNIT: Code = Code(13);
     /// Refused for no stated reason (an Offer item, a shared-set request with no shared set
     /// kept).
     pub const DECLINED: Code = Code(14);
@@ -80,7 +80,7 @@ pub enum Event {
     /// deposited.
     Added { blob_id: BlobId, blob: Option<Vec<u8>>, wrap: Wrap, stamp: Option<Stamp> },
     Deleted(BlobId),
-    /// The sender is full for the sync ID (true) or has room again (false). Only in a Stream
+    /// The sender is full for the unit (true) or has room again (false). Only in a Stream
     /// with no cursor.
     Full(bool),
     /// A new head.
@@ -98,7 +98,7 @@ pub struct Fetched {
     pub entry: Option<(Vec<u8>, Wrap, Option<Stamp>)>,
 }
 
-/// A Wanted item: the commit asked and an entry of its body under the item's sync ID, or none.
+/// A Wanted item: the commit asked and an entry of its body under the item's unit, or none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WantedItem {
     pub commit: CommitId,
@@ -108,8 +108,8 @@ pub struct WantedItem {
 
 /// A member entering a Pull's stream from its own cursor, or (none) the start; in a PullReply,
 /// a join still in pages at its cursor or (none) one the server does not share. A Lost item has
-/// the same shape: the sync ID and where it stopped for the receiver.
-pub type Join = (SyncId, Option<Cursor>);
+/// the same shape: the unit and where it stopped for the receiver.
+pub type Join = (Tid, Option<Cursor>);
 
 /// `Pull [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]`:
 /// `anchor` is a cursor of the server's log its Applied gave the requester, which the server
@@ -126,14 +126,14 @@ pub struct Pull {
     pub anchor: Option<Cursor>,
 }
 
-/// `PullReply [42, id, [[sync_id, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]`:
+/// `PullReply [42, id, [[unit_tid, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]`:
 /// `trimmed` (with `whole`): a cursor the Pull named is on this store's history below its
 /// deletion horizon, so deletions since it are not all in the log. `joins` are the Pull's joins
 /// not in the stream at `cursor`: still in pages at their own cursor, or (none) not shared here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullReply {
     pub id: Id,
-    pub events: Vec<(SyncId, Event)>,
+    pub events: Vec<(Tid, Event)>,
     pub cursor: Option<Cursor>,
     pub whole: bool,
     pub trimmed: bool,
@@ -142,10 +142,10 @@ pub struct PullReply {
     pub joins: Vec<Join>,
 }
 
-/// `Stream [43, 0, [[sync_id, event]*], Opt(cursor), report, seq]`.
+/// `Stream [43, 0, [[unit_tid, event]*], Opt(cursor), report, seq]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stream {
-    pub events: Vec<(SyncId, Event)>,
+    pub events: Vec<(Tid, Event)>,
     pub cursor: Option<Cursor>,
     pub report: bool,
     /// Streams with a cursor the server sent on the connection since its last PullReply; 0 in
@@ -153,10 +153,10 @@ pub struct Stream {
     pub seq: u64,
 }
 
-/// A Deposit item `[2, sync_id, blob, wrap, sig]` (spec/wire.md §11.2 Offer, Deposit item).
+/// A Deposit item `[2, unit_tid, blob, wrap, sig]` (spec/wire.md §11.2 Offer, Deposit item).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DepositItem {
-    pub sync_id: SyncId,
+    pub unit_tid: Tid,
     pub blob: Vec<u8>,
     pub wrap: Wrap,
     /// By the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry).
@@ -194,7 +194,7 @@ impl SourceClass {
     }
 }
 
-/// `item := [0, hit, Opt(sig), class] | [2, sync_id, blob, wrap, sig]`.
+/// `item := [0, hit, Opt(sig), class] | [2, unit_tid, blob, wrap, sig]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OfferItem {
     /// A Hit with the open signature proving its credential, where it needs one; `class`: the
@@ -232,17 +232,17 @@ pub enum Msg {
     Pong { id: Id, wall_ms: u64 },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
-    /// The answerer's path of S after `after` (none: from its root; spec/sync-ids.md §6 Head).
-    Head { id: Id, sync_id: SyncId, after: Option<StepId> },
+    /// The answerer's path of S after `after` (none: from its root; spec/sync-store.md §6 Head).
+    Head { id: Id, unit_tid: Tid, after: Option<StepId> },
     /// Steps of the answerer's path, in order, at most `MAX_HEAD_STEPS`.
     HeadReply { id: Id, steps: Vec<Step> },
-    Delete { id: Id, sync_id: SyncId, items: Vec<DeleteItem> },
-    /// Blob IDs to fetch, grouped by sync ID (each blob ID once; at most `MAX_FETCH_IDS` in all).
-    Fetch { id: Id, max_reply: u64, ids: Vec<(SyncId, Vec<BlobId>)> },
+    Delete { id: Id, unit_tid: Tid, items: Vec<DeleteItem> },
+    /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
+    Fetch { id: Id, max_reply: u64, ids: Vec<(Tid, Vec<BlobId>)> },
     FetchReply { id: Id, items: Vec<Fetched> },
-    /// Commit IDs whose bodies are asked for, grouped by sync ID (spec/sync-judgement.md §3 Asked
-    /// by ID; at most `MAX_FETCH_IDS` in all, each once per sync ID).
-    Want { id: Id, max_reply: u64, ids: Vec<(SyncId, Vec<CommitId>)> },
+    /// Commit IDs whose bodies are asked for, grouped by unit (spec/sync-judgement.md §3 Asked
+    /// by ID; at most `MAX_FETCH_IDS` in all, each once per unit).
+    Want { id: Id, max_reply: u64, ids: Vec<(Tid, Vec<CommitId>)> },
     /// One item per commit asked, in request order, a prefix of them.
     Wanted { id: Id, items: Vec<WantedItem> },
     /// A main session sends no secret; a client session its bearer secret.
@@ -253,9 +253,9 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// A sync ID the sender is stranded on, the holder it reads the sync ID's actor through and
+    /// A unit the sender is stranded on, the holder it reads the unit's actor through and
     /// that holder's holder keys (spec/wire.md §9).
-    Stranded { id: Id, sync_id: SyncId, holder: Tid, keys: Certificates },
+    Stranded { id: Id, unit_tid: Tid, holder: Tid, keys: Certificates },
     /// Proofs, and certificate copies of grant writes on their key hops and claimed paths with
     /// their evidence and records (spec/wire.md §11.2 Prove).
     Prove { id: Id, proofs: Vec<Proof>, copies: Certificates },
@@ -276,9 +276,9 @@ pub enum Msg {
     /// past its events of what the messages reported carried.
     Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
     Digest { digest: [u8; 32] },
-    Members { sync_ids: Vec<SyncId>, more: bool },
+    Members { unit_tids: Vec<Tid>, more: bool },
     /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
-    HeadMoved { sync_id: SyncId },
+    HeadMoved { unit_tid: Tid },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -455,13 +455,13 @@ impl Msg {
         use Msg as M;
         let k = Value::uint(self.kind());
         let id = Value::uint(u64::from(self.id()));
-        let s = |x: &SyncId| Value::bytes(&x.0);
+        let s = |x: &Tid| Value::bytes(x.as_bytes());
         let items = match self {
             M::Error { code, .. } => vec![k, id, Value::uint(code.0)],
             M::Ok { .. } | M::NoRecord { .. } => vec![k, id],
             M::Ping { wall_ms, .. } | M::Pong { wall_ms, .. } => vec![k, id, Value::uint(*wall_ms)],
             M::Status { codes, .. } => vec![k, id, Value::List(codes.iter().map(|c| Value::uint(c.0)).collect())],
-            M::Delete { sync_id, items, .. } => vec![k, id, s(sync_id), Value::List(items.iter().map(DeleteItem::to_value).collect())],
+            M::Delete { unit_tid, items, .. } => vec![k, id, s(unit_tid), Value::List(items.iter().map(DeleteItem::to_value).collect())],
             M::Fetch { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, bs)| Value::List(vec![s(x), Value::List(bs.iter().map(|i| Value::bytes(&i.0)).collect())])).collect())],
             M::FetchReply { items, .. } => vec![k, id, Value::List(items.iter().map(fetched_value).collect())],
             M::Want { max_reply, ids, .. } => vec![k, id, Value::uint(*max_reply), Value::List(ids.iter().map(|(x, cs)| Value::List(vec![s(x), Value::List(cs.iter().map(|c| Value::bytes(&c.0)).collect())])).collect())],
@@ -472,9 +472,9 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Stranded { sync_id, holder, keys, .. } => {
+            M::Stranded { unit_tid, holder, keys, .. } => {
                 let [commits, records] = keys.to_values();
-                vec![k, id, s(sync_id), Value::bytes(holder.as_bytes()), commits, records]
+                vec![k, id, s(unit_tid), Value::bytes(holder.as_bytes()), commits, records]
             }
             M::Prove { proofs, copies, .. } | M::Proved { proofs, copies, .. } => {
                 let [commits, records] = copies.to_values();
@@ -491,10 +491,10 @@ impl Msg {
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
             M::Digest { digest } => vec![k, id, Value::bytes(digest)],
-            M::Members { sync_ids, more } => vec![k, id, Value::List(sync_ids.iter().map(s).collect()), Value::Bool(*more)],
-            M::Head { sync_id, after, .. } => vec![k, id, s(sync_id), Value::opt(after.map(|x| Value::bytes(&x.0)))],
+            M::Members { unit_tids, more } => vec![k, id, Value::List(unit_tids.iter().map(s).collect()), Value::Bool(*more)],
+            M::Head { unit_tid, after, .. } => vec![k, id, s(unit_tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
             M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
-            M::HeadMoved { sync_id } => vec![k, id, s(sync_id)],
+            M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
         };
         Value::List(items)
     }
@@ -571,9 +571,9 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         3 => Msg::Pong { id, wall_ms: f.uint()? },
         11 => Msg::Status { id, codes: f.list(1, MAX_DELETE_ITEMS, "status codes")?.into_iter().map(|v| dec::uint(v, "code").map(Code)).collect::<Result<_, _>>()? },
         14 => {
-            let sync_id = sync_id(&mut f)?;
+            let unit_tid = unit_tid(&mut f)?;
             let items = f.list(1, MAX_DELETE_ITEMS, "delete items")?.iter().map(DeleteItem::from_value).collect::<Result<_, _>>()?;
-            Msg::Delete { id, sync_id, items }
+            Msg::Delete { id, unit_tid, items }
         }
         19 => Msg::Fetch { id, max_reply: max_reply(&mut f)?, ids: fetch_ids(f.list(1, MAX_FETCH_IDS, "fetch groups")?)? },
         20 => Msg::FetchReply { id, items: f.list(0, MAX_FETCH_IDS, "fetch items")?.into_iter().map(fetched).collect::<Result<_, _>>()? },
@@ -589,10 +589,10 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         28 => Msg::Unsub { id, sub_id: sub_id(&mut f)? },
         29 => Msg::Notify { sub_id: sub_id(&mut f)?, payload: Payload::from_value(f.next()?)? },
         30 => {
-            let sync_id = sync_id(&mut f)?;
+            let unit_tid = unit_tid(&mut f)?;
             let holder = Tid::from_bytes(f.fixed()?);
             let (commits, records) = (f.next()?, f.next()?);
-            Msg::Stranded { id, sync_id, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
+            Msg::Stranded { id, unit_tid, holder, keys: Certificates::from_values(&commits, &records, usize::MAX)? }
         }
         32 => {
             let (proofs, copies) = proofs(&mut f)?;
@@ -639,12 +639,12 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         }
         44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(&mut f)? },
         45 => Msg::Digest { digest: f.fixed()? },
-        51 => Msg::HeadMoved { sync_id: sync_id(&mut f)? },
-        46 => Msg::Members { sync_ids: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(|v| dec::fixed(v, "sync id").map(SyncId)).collect::<Result<_, _>>()?, more: f.bool()? },
+        51 => Msg::HeadMoved { unit_tid: unit_tid(&mut f)? },
+        46 => Msg::Members { unit_tids: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(|v| dec::fixed(v, "unit").map(Tid::from_bytes)).collect::<Result<_, _>>()?, more: f.bool()? },
         49 => {
-            let sync_id = sync_id(&mut f)?;
+            let unit_tid = unit_tid(&mut f)?;
             let after = f.opt()?.map(|v| dec::fixed(v, "step id").map(StepId)).transpose()?;
-            Msg::Head { id, sync_id, after }
+            Msg::Head { id, unit_tid, after }
         }
         50 => Msg::HeadReply { id, steps: f.list(0, MAX_HEAD_STEPS, "head steps")?.into_iter().map(|v| step(v, n)).collect::<Result<_, _>>()? },
         _ => return Err(Error::UnknownKind(kind)),
@@ -705,8 +705,8 @@ fn sub_id(f: &mut Fields) -> Result<Id, Error> {
     }
 }
 
-fn sync_id(f: &mut Fields) -> Result<SyncId, Error> {
-    Ok(SyncId(f.fixed()?))
+fn unit_tid(f: &mut Fields) -> Result<Tid, Error> {
+    Ok(Tid::from_bytes(f.fixed()?))
 }
 
 fn step(v: Value, n: &Items) -> Result<Step, Error> {
@@ -722,7 +722,7 @@ fn offer_item(v: Value) -> Result<OfferItem, Error> {
     let mut f = Fields::range(v, 4, 5, "offer item")?;
     let item = match (f.uint()?, f.remaining()) {
         (0, 3) => OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, class: SourceClass::of(f.uint()?)? },
-        (2, 4) => OfferItem::Deposit(DepositItem { sync_id: sync_id(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
+        (2, 4) => OfferItem::Deposit(DepositItem { unit_tid: unit_tid(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
         _ => return Err(Error::Malformed("offer item")),
     };
     f.end()?;
@@ -733,7 +733,7 @@ fn offer_item_value(i: &OfferItem) -> Value {
     let sig = |s: &Signature| Value::bytes(&s.0);
     Value::List(match i {
         OfferItem::Hit { hit, sig: s, class } => vec![Value::uint(0), Value::bytes(hit), Value::opt(s.as_ref().map(sig)), class.value()],
-        OfferItem::Deposit(d) => vec![Value::uint(2), Value::bytes(&d.sync_id.0), Value::bytes(&d.blob), Value::bytes(&d.wrap), sig(&d.sig)],
+        OfferItem::Deposit(d) => vec![Value::uint(2), Value::bytes(d.unit_tid.as_bytes()), Value::bytes(&d.blob), Value::bytes(&d.wrap), sig(&d.sig)],
     })
 }
 
@@ -827,7 +827,7 @@ fn event_value(e: &Event) -> Value {
     })
 }
 
-/// Bytes `[sync_id, event]` takes inside a PullReply or Stream, exactly: what a server pages by
+/// Bytes `[unit_tid, event]` takes inside a PullReply or Stream, exactly: what a server pages by
 /// against `max_reply`. Counted from the heads, so nothing is copied.
 pub fn stream_event_len(e: &Event) -> usize {
     let bstr = |n: usize| cbor::head_len(n as u64) + n;
@@ -843,19 +843,19 @@ pub fn stream_event_len(e: &Event) -> usize {
     1 + bstr(osis_base::format::TID_LEN) + event
 }
 
-fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(SyncId, Event)>, Error> {
+fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(Tid, Event)>, Error> {
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "stream event")?;
-            let s = sync_id(&mut g)?;
+            let s = unit_tid(&mut g)?;
             let e = event(g.next()?, n)?;
             Ok((s, e))
         })
         .collect()
 }
 
-fn events_value(es: &[(SyncId, Event)]) -> Value {
-    Value::List(es.iter().map(|(s, e)| Value::List(vec![Value::bytes(&s.0), event_value(e)])).collect())
+fn events_value(es: &[(Tid, Event)]) -> Value {
+    Value::List(es.iter().map(|(s, e)| Value::List(vec![Value::bytes(s.as_bytes()), event_value(e)])).collect())
 }
 
 fn opt_cursor(c: &Option<Cursor>) -> Value {
@@ -866,15 +866,15 @@ fn opt_cursor_of(f: &mut Fields) -> Result<Option<Cursor>, Error> {
     f.opt()?.map(|v| dec::bytes(v, MAX_CURSOR_BYTES, "cursor").and_then(Cursor::new)).transpose()
 }
 
-/// A Fetch's groups: a sync ID and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
+/// A Fetch's groups: a unit and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
 /// blob ID once (a FetchReply item names its blob ID alone).
-fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(SyncId, Vec<BlobId>)>, Error> {
+fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(Tid, Vec<BlobId>)>, Error> {
     let mut left = MAX_FETCH_IDS;
     let mut seen = std::collections::BTreeSet::new();
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "fetch group")?;
-            let s = sync_id(&mut g)?;
+            let s = unit_tid(&mut g)?;
             let ids: Vec<BlobId> = g.list(1, left, "fetch ids")?.into_iter().map(|v| dec::fixed(v, "blob id").map(BlobId)).collect::<Result<_, _>>()?;
             left -= ids.len();
             if !ids.iter().all(|b| seen.insert(*b)) {
@@ -885,19 +885,19 @@ fn fetch_ids(vs: Vec<Value>) -> Result<Vec<(SyncId, Vec<BlobId>)>, Error> {
         .collect()
 }
 
-/// A Want's groups: a sync ID and its commit IDs, at most `MAX_FETCH_IDS` in all, each commit ID
-/// once per sync ID.
-fn want_ids(vs: Vec<Value>) -> Result<Vec<(SyncId, Vec<CommitId>)>, Error> {
+/// A Want's groups: a unit and its commit IDs, at most `MAX_FETCH_IDS` in all, each commit ID
+/// once per unit.
+fn want_ids(vs: Vec<Value>) -> Result<Vec<(Tid, Vec<CommitId>)>, Error> {
     let mut left = MAX_FETCH_IDS;
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "want group")?;
-            let s = sync_id(&mut g)?;
+            let s = unit_tid(&mut g)?;
             let ids: Vec<CommitId> = g.list(1, left, "want ids")?.into_iter().map(|v| dec::fixed(v, "commit id").map(CommitId)).collect::<Result<_, _>>()?;
             left -= ids.len();
             let mut seen = std::collections::BTreeSet::new();
             if !ids.iter().all(|c| seen.insert(*c)) {
-                return Err(Error::Malformed("want: a commit ID twice under one sync ID"));
+                return Err(Error::Malformed("want: a commit ID twice under one unit"));
             }
             Ok((s, ids))
         })
@@ -908,13 +908,13 @@ fn joins(vs: Vec<Value>) -> Result<Vec<Join>, Error> {
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "join")?;
-            Ok((sync_id(&mut g)?, opt_cursor_of(&mut g)?))
+            Ok((unit_tid(&mut g)?, opt_cursor_of(&mut g)?))
         })
         .collect()
 }
 
 fn joins_value(js: &[Join]) -> Value {
-    Value::List(js.iter().map(|(s, c)| Value::List(vec![Value::bytes(&s.0), opt_cursor(c)])).collect())
+    Value::List(js.iter().map(|(s, c)| Value::List(vec![Value::bytes(s.as_bytes()), opt_cursor(c)])).collect())
 }
 
 #[cfg(test)]

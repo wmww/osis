@@ -4,7 +4,7 @@
 //! `Moved::Joined`.
 
 use crate::types::{ConnId, Cursor, Position};
-use osis_base::SyncId;
+use osis_base::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a member that joins a connection's stream reads the peer's log from (opens decides: it
@@ -23,10 +23,10 @@ pub enum Reported {
     /// The peer's stream stands at this position: every member at the stream stands there.
     Stream(ConnId, Position, Cursor),
     /// A member joining stands at its own position (none: from the start).
-    Member(ConnId, SyncId, Option<(Position, Cursor)>),
+    Member(ConnId, Tid, Option<(Position, Cursor)>),
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
-    Merged(ConnId, SyncId),
+    Merged(ConnId, Tid),
 }
 
 impl Reported {
@@ -39,20 +39,20 @@ impl Reported {
 
 /// One connection's reported positions, compact so a report costs O(1) whatever the members: the
 /// stream's, and each member's own while it joins. A member's position is its own if it has one,
-/// else the stream's; a sync ID that is no member has none.
+/// else the stream's; a unit that is no member has none.
 #[derive(Clone, Debug, Default)]
 pub struct Positions {
     stream: Option<(Position, Cursor)>,
-    own: BTreeMap<SyncId, Option<(Position, Cursor)>>,
+    own: BTreeMap<Tid, Option<(Position, Cursor)>>,
     /// Members opened on the connection whose join the peer has not named yet: none of the
     /// peer's reports before its join can speak for them (it may not have known them open), so
     /// a merge does not move them to the stream.
-    unnamed: BTreeSet<SyncId>,
+    unnamed: BTreeSet<Tid>,
 }
 
 impl Positions {
-    /// Takes a report; the sync ID whose position it moved (none: the stream's).
-    pub fn take(&mut self, r: Reported) -> Option<SyncId> {
+    /// Takes a report; the unit whose position it moved (none: the stream's).
+    pub fn take(&mut self, r: Reported) -> Option<Tid> {
         match r {
             Reported::Stream(_, p, c) => {
                 if self.stream.as_ref().is_none_or(|(q, _)| *q < p) {
@@ -77,19 +77,19 @@ impl Positions {
     /// Member S opened on this connection: it has no position until the peer's join names it
     /// (the stream's, a Pull's cursor included, says nothing of a member the peer had not opened
     /// when it reported it).
-    pub fn opened(&mut self, s: SyncId) {
+    pub fn opened(&mut self, s: Tid) {
         self.own.insert(s, None);
         self.unnamed.insert(s);
     }
 
     /// The member S left: a later join reports afresh.
-    pub fn forget(&mut self, s: &SyncId) {
+    pub fn forget(&mut self, s: &Tid) {
         self.own.remove(s);
         self.unnamed.remove(s);
     }
 
     /// Member S's reported position.
-    pub fn get(&self, s: &SyncId) -> Option<&(Position, Cursor)> {
+    pub fn get(&self, s: &Tid) -> Option<&(Position, Cursor)> {
         match self.own.get(s) {
             Some(at) => at.as_ref(),
             None => self.stream.as_ref(),

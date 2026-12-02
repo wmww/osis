@@ -1,10 +1,10 @@
 //! Leaving (spec/sync-set.md §3) on a fake ground: the node closure, what this node's
-//! keys hold of each sync ID, the store's sync IDs, its sources and passes, and what left the
+//! keys hold of each unit, the store's units, its sources and passes, and what left the
 //! node closure, each a stamped value, so `Leave` follows them as in a node. What it syncs,
 //! shreds and releases is recorded.
 
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::{SyncId, Tid};
+use osis_base::Tid;
 use osis_base::memo::Feed;
 use osis_engine::sync::Holding;
 use osis_sync::Result;
@@ -20,79 +20,79 @@ fn tid(i: u8) -> Tid {
     Tid::from_bytes(b)
 }
 
-fn sid(i: u8) -> SyncId {
-    SyncId([i; 15])
+fn sid(i: u8) -> Tid {
+    Tid::from_bytes([i; 15])
 }
 
-/// Thing `i` owns sync ID `i`.
+/// Thing `i` owns unit `i`.
 #[derive(Default)]
 struct Fake {
     closure: Stamped<(), Arc<BTreeSet<Tid>>>,
-    /// How this node's keys hold each sync ID (read: a read secret of its thing held).
-    holders: Stamped<SyncId, Holding>,
-    stored: Stamped<(), BTreeSet<SyncId>>,
-    /// Sync IDs with no source now.
-    unsourced: StampedSet<SyncId>,
-    /// Sync IDs an own self-removal waiting for sync has a body under.
-    removals: StampedSet<SyncId>,
+    /// How this node's keys hold each unit (read: a read secret of its thing held).
+    holders: Stamped<Tid, Holding>,
+    stored: Stamped<(), BTreeSet<Tid>>,
+    /// Units with no source now.
+    unsourced: StampedSet<Tid>,
+    /// Units an own self-removal waiting for sync has a body under.
+    removals: StampedSet<Tid>,
     /// What left the node closure, with the sync units that held it.
     left: BTreeMap<Tid, BTreeSet<Tid>>,
-    /// The passes begun so far, and per sync ID the place of its last complete pass.
+    /// The passes begun so far, and per unit the place of its last complete pass.
     clock: u64,
-    passes: Stamped<SyncId, u64>,
-    /// Sync IDs whose complete passes are not run here: each passes at once unless listed.
-    passing: StampedSet<SyncId>,
+    passes: Stamped<Tid, u64>,
+    /// Units whose complete passes are not run here: each passes at once unless listed.
+    passing: StampedSet<Tid>,
     /// This node has joined no account yet (pairing).
-    synced: BTreeMap<SyncId, Held>,
-    shredded: Vec<SyncId>,
+    synced: BTreeMap<Tid, Held>,
+    shredded: Vec<Tid>,
     forgot: Vec<Tid>,
     /// Calls of `release`.
     forgettings: u64,
 }
 
 impl Ground for Fake {
-    /// Every sync ID of the closure's things and every one this node's keys hold, at each read:
+    /// Every unit of the closure's things and every one this node's keys hold, at each read:
     /// a superset of what entered (one out of the sync set too, as a feed lists one that entered
     /// and left between two reads).
-    fn held_added(&mut self, _: &mut Option<Feed<SyncId>>) -> Result<Vec<SyncId>> {
-        let mut ids: BTreeSet<SyncId> = self.closure.get(&()).map(|c| c.iter().map(|t| sid(t.as_bytes()[0])).collect()).unwrap_or_default();
+    fn held_added(&mut self, _: &mut Option<Feed<Tid>>) -> Result<Vec<Tid>> {
+        let mut ids: BTreeSet<Tid> = self.closure.get(&()).map(|c| c.iter().map(|t| sid(t.as_bytes()[0])).collect()).unwrap_or_default();
         ids.extend(self.holders.keys().copied());
         Ok(ids.into_iter().collect())
     }
-    fn sync_held(&mut self, s: &SyncId) -> Result<Option<Held>> {
-        let t = tid(s.0[0]);
+    fn sync_held(&mut self, s: &Tid) -> Result<Option<Held>> {
+        let t = tid(s.as_bytes()[0]);
         Ok(self.holders.get(s).filter(|_| self.closure.get(&()).is_some_and(|c| c.contains(&t))).map(|h| ([t].into(), *h)))
     }
-    fn synced(&mut self, s: &SyncId) -> Option<Held> {
+    fn synced(&mut self, s: &Tid) -> Option<Held> {
         self.synced.get(s).cloned()
     }
-    fn set_synced(&mut self, s: &SyncId, now: Option<Held>) -> Result<()> {
+    fn set_synced(&mut self, s: &Tid, now: Option<Held>) -> Result<()> {
         match now {
             Some(h) => self.synced.insert(*s, h),
             None => self.synced.remove(s),
         };
         Ok(())
     }
-    fn stored(&mut self) -> Result<BTreeSet<SyncId>> {
+    fn stored(&mut self) -> Result<BTreeSet<Tid>> {
         Ok(self.stored.get(&()).cloned().unwrap_or_default())
     }
-    fn holder(&mut self, s: &SyncId) -> Result<Option<Held>> {
-        Ok(self.holders.get(s).map(|h| ([tid(s.0[0])].into(), *h)))
+    fn holder(&mut self, s: &Tid) -> Result<Option<Held>> {
+        Ok(self.holders.get(s).map(|h| ([tid(s.as_bytes()[0])].into(), *h)))
     }
-    fn removal_waits(&mut self, s: &SyncId) -> Result<bool> {
+    fn removal_waits(&mut self, s: &Tid) -> Result<bool> {
         Ok(self.removals.contains(s))
     }
-    fn sourced(&mut self, s: &SyncId) -> bool {
+    fn sourced(&mut self, s: &Tid) -> bool {
         !self.unsourced.contains(s)
     }
-    fn shred(&mut self, s: &SyncId) -> Result<()> {
+    fn shred(&mut self, s: &Tid) -> Result<()> {
         self.shredded.push(*s);
         Ok(())
     }
     fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Tid>>> {
         Ok(self.left.clone())
     }
-    fn unit_ids(&mut self, u: &Tid) -> Result<Vec<SyncId>> {
+    fn unit_ids(&mut self, u: &Tid) -> Result<Vec<Tid>> {
         Ok(vec![sid(u.as_bytes()[0])])
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
@@ -106,7 +106,7 @@ impl Ground for Fake {
     fn pass_seq(&mut self) -> u64 {
         self.clock
     }
-    fn passed(&mut self, s: &SyncId, since: u64) -> bool {
+    fn passed(&mut self, s: &Tid, since: u64) -> bool {
         !self.passing.contains(s) || self.passes.get(s).is_some_and(|b| *b > since)
     }
 }
@@ -137,11 +137,11 @@ fn settled() -> (Fake, Leave) {
     (g, l)
 }
 
-// spec/sync-set.md §3 (Release; Stopping): a sync ID whose thing left the node closure stays
+// spec/sync-set.md §3 (Release; Stopping): a unit whose thing left the node closure stays
 // synced until a complete pass begun after it left ends; then its thing is released and its store
 // shredded, read or kept unread (nothing to release). With no source it stops at once.
 #[test]
-fn a_left_sync_id_stops_after_the_pass_in_flight_spec_sync_set_3() {
+fn a_left_unit_stops_after_the_pass_in_flight_spec_sync_set_3() {
     let (mut g, mut l) = settled();
     g.passing.insert(sid(1));
     g.passing.insert(sid(3));
@@ -160,10 +160,10 @@ fn a_left_sync_id_stops_after_the_pass_in_flight_spec_sync_set_3() {
 }
 
 // spec/sync-set.md §3 (Release), spec/permissions.md §3 (Lost access: an own self-removal waits
-// until held elsewhere): a sync ID that left with an own self-removal waiting under it stays
+// until held elsewhere): a unit that left with an own self-removal waiting under it stays
 // synced, with no source or after its pass, until the wait ends; then it stops.
 #[test]
-fn a_left_sync_id_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3() {
+fn a_left_unit_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3() {
     let (mut g, mut l) = settled();
     g.unsourced.insert(sid(1));
     g.removals.insert(sid(1));
@@ -178,7 +178,7 @@ fn a_left_sync_id_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3(
 }
 
 // spec/sync-set.md §3 (Release): a thing that left the node closure is released once a complete
-// pass begun after it left ended for each sync ID that carried it, at once for one with no
+// pass begun after it left ended for each unit that carried it, at once for one with no
 // source; one that left the local part (no sync unit) at once.
 #[test]
 fn a_thing_is_released_after_the_pass_in_flight_spec_sync_set_3() {
@@ -200,7 +200,7 @@ fn a_thing_is_released_after_the_pass_in_flight_spec_sync_set_3() {
     assert!(l.passes_wanted().is_empty());
 }
 
-// spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a leaving sync ID listed
+// spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a leaving unit listed
 // again is neither forgotten nor shredded.
 #[test]
 fn synced_again_before_it_stops_keeps_it_spec_sync_set_3() {
@@ -219,7 +219,7 @@ fn synced_again_before_it_stops_keeps_it_spec_sync_set_3() {
 }
 
 // spec/sync-set.md §3 (Stopping; lowering from read to sync is no release): a node removed
-// by another holds no secret of the thing: a read sync ID that left with no secret of its thing
+// by another holds no secret of the thing: a read unit that left with no secret of its thing
 // held is shredded at once, nothing forgotten; lowered to kept unread it is not shredded.
 #[test]
 fn removed_stops_at_once_lowered_is_no_leaving_spec_sync_set_3() {
@@ -232,9 +232,9 @@ fn removed_stops_at_once_lowered_is_no_leaving_spec_sync_set_3() {
     assert_eq!((g.syncs(1), g.syncs(2)), (None, Some(Holding::Unread)));
 }
 
-// spec/sync-set.md §3 (on stopping): at a start, a sync ID whose rows the store holds outside the
+// spec/sync-set.md §3 (on stopping): at a start, a unit whose rows the store holds outside the
 // sync set, still held by this node's keys, left while the node was down: it is synced and waits
-// as any leaving one, read or kept unread; another's rows (a sync ID this node only deposits to: no key
+// as any leaving one, read or kept unread; another's rows (a unit this node only deposits to: no key
 // of it held) are left alone.
 #[test]
 fn a_start_finds_what_left_while_down_spec_sync_set_3() {
@@ -254,7 +254,7 @@ fn a_start_finds_what_left_while_down_spec_sync_set_3() {
     assert_eq!(g.shredded, vec![sid(1), sid(8)]);
 }
 
-// spec/sync-set.md §3 (Stopping): a read sync ID whose holder went (its secrets lost, or a role
+// spec/sync-set.md §3 (Stopping): a read unit whose holder went (its secrets lost, or a role
 // commit on its thing uncounted for want of its lists) waits only for the pass in flight, then
 // stops, nothing released; with no source, at once. A holder back before then keeps it.
 #[test]

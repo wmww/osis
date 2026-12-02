@@ -1,5 +1,5 @@
-//! Signatures of sync ID operations and their checks at a node that cannot read the sync ID
-//! (spec/sync-ids.md §6, spec/wire.md §9, §11.2): stamps, deposits, deletes by the sync ID delete key
+//! Signatures of unit operations and their checks at a node that cannot read the unit
+//! (spec/sync-store.md §6, spec/wire.md §9, §11.2): stamps, deposits, deletes by the unit delete key
 //! or by a delete-key signature.
 
 use crate::blob::{Level, Prefix};
@@ -8,19 +8,19 @@ use crate::step::Step;
 use crate::Error;
 use osis_base::cbor::encode;
 use osis_base::format::{DELETE_ADMIN, DELETE_WRITER};
-use osis_base::{BlobId, SyncId, Value};
+use osis_base::{BlobId, Tid, Value};
 use osis_crypto::{DeleteSecret, Domain, RoleKey, Signature, SigningSecret, VerifyingKey, verify_delete};
 
 /// Digest of a stamp, deposit or publish authorization: BLAKE3 of canonical
-/// `[sync_id, blob_id, wrap]`.
-pub fn entry_digest(sync_id: &SyncId, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
-    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&sync_id.0), Value::bytes(&blob.0), Value::bytes(wrap)])))
+/// `[unit_tid, blob_id, wrap]`.
+pub fn entry_digest(unit_tid: &Tid, blob: &BlobId, wrap: &[u8]) -> [u8; 32] {
+    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(unit_tid.as_bytes()), Value::bytes(&blob.0), Value::bytes(wrap)])))
 }
 
-/// A stamp: the sync ID write key's signature under `"osis v1 stamp"`, or `"osis v1 role
+/// A stamp: the unit write key's signature under `"osis v1 stamp"`, or `"osis v1 role
 /// entry"` for an entry deletes are judged by (`role`: a role commit or a request).
-pub fn sign_stamp(write: &SigningSecret, sync_id: &SyncId, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    write.sign(entry_domain(Domain::Stamp, role), &entry_digest(sync_id, blob, wrap))
+pub fn sign_stamp(write: &SigningSecret, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
+    write.sign(entry_domain(Domain::Stamp, role), &entry_digest(unit_tid, blob, wrap))
 }
 
 /// Which domain a good stamp or deposit signature verified under.
@@ -33,8 +33,8 @@ pub enum Signed {
 }
 
 /// Checks a stamp against the head's write key, under either domain; an altered wrap fails.
-pub fn verify_stamp(head_write: &VerifyingKey, sync_id: &SyncId, blob: &BlobId, wrap: &[u8], stamp: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_write, Domain::Stamp, &entry_digest(sync_id, blob, wrap), stamp).ok_or(Error::Verify("stamp"))
+pub fn verify_stamp(head_write: &VerifyingKey, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], stamp: &Signature) -> Result<Signed, Error> {
+    verify_entry(head_write, Domain::Stamp, &entry_digest(unit_tid, blob, wrap), stamp).ok_or(Error::Verify("stamp"))
 }
 
 /// Which domain of an entry's signature verifies.
@@ -47,14 +47,14 @@ fn verify_entry(key: &VerifyingKey, plain: Domain, d: &[u8; 32], sig: &Signature
 
 /// A deposit signature by the deposit key under `"osis v1 deposit"`, or `"osis v1 role entry"`
 /// for a request (`role`).
-pub fn sign_deposit(deposit: &SigningSecret, sync_id: &SyncId, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
-    deposit.sign(entry_domain(Domain::Deposit, role), &entry_digest(sync_id, blob, wrap))
+pub fn sign_deposit(deposit: &SigningSecret, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], role: bool) -> Signature {
+    deposit.sign(entry_domain(Domain::Deposit, role), &entry_digest(unit_tid, blob, wrap))
 }
 
 /// Checks a deposit's signature against the head's deposit key, under either domain; an
 /// altered wrap fails.
-pub fn verify_deposit(head_deposit: &VerifyingKey, sync_id: &SyncId, blob: &BlobId, wrap: &[u8], sig: &Signature) -> Result<Signed, Error> {
-    verify_entry(head_deposit, Domain::Deposit, &entry_digest(sync_id, blob, wrap), sig).ok_or(Error::Verify("deposit"))
+pub fn verify_deposit(head_deposit: &VerifyingKey, unit_tid: &Tid, blob: &BlobId, wrap: &[u8], sig: &Signature) -> Result<Signed, Error> {
+    verify_entry(head_deposit, Domain::Deposit, &entry_digest(unit_tid, blob, wrap), sig).ok_or(Error::Verify("deposit"))
 }
 
 /// The signing domain of an entry's stamp or deposit signature (`plain`: `Stamp` or
@@ -63,7 +63,7 @@ fn entry_domain(plain: Domain, role: bool) -> Domain {
     if role { Domain::RoleEntry } else { plain }
 }
 
-/// The role key a delete by delete keys at `levels` needs beside them (spec/sync-ids.md §6): the
+/// The role key a delete by delete keys at `levels` needs beside them (spec/sync-store.md §6): the
 /// write key when any is level 3, else the sync key; the delete key with no level.
 pub fn key_for_levels(levels: &[Level]) -> Result<RoleKey, Error> {
     if levels.iter().any(|l| !(DELETE_ADMIN..=DELETE_WRITER).contains(l)) {
@@ -79,7 +79,7 @@ pub fn key_for_levels(levels: &[Level]) -> Result<RoleKey, Error> {
 }
 
 /// The delete keys among `held` that a Delete by levels of a blob with `prefix` and blind `hb`
-/// signs with (spec/sync-ids.md §6, spec/crypto.md §7): one per level, each matching a
+/// signs with (spec/sync-store.md §6, spec/crypto.md §7): one per level, each matching a
 /// commitment at its level, every group covered, the role key their levels need (`key_for_levels`)
 /// one `may` holds; of such choices the fewest signatures, then the highest levels (the least
 /// right). `None`: no such choice (a group none of `held` matches, an empty group, no role key).
@@ -126,36 +126,36 @@ pub fn cover_levels<'a>(prefix: &Prefix, hb: &[u8; 16], held: &'a [(Level, Delet
 pub struct DeleteItem {
     pub blob: BlobId,
     /// Signatures by delete keys, each under the blob's blinded key at its level in a commitment
-    /// group (spec/crypto.md §7); levels ascending, distinct. Empty: by the sync ID delete key.
+    /// group (spec/crypto.md §7); levels ascending, distinct. Empty: by the unit delete key.
     pub by: Vec<(Level, Signature)>,
     pub sig: Signature,
 }
 
-/// Digest of a delete: BLAKE3 of canonical `[sync_id, blob_id, [level*]]` (spec/wire.md, Delete; the
+/// Digest of a delete: BLAKE3 of canonical `[unit_tid, blob_id, [level*]]` (spec/wire.md, Delete; the
 /// conformance vectors sign it with each delete key).
-pub fn delete_digest(sync_id: &SyncId, blob: &BlobId, levels: &[Level]) -> [u8; 32] {
-    let v = Value::List(vec![Value::bytes(&sync_id.0), Value::bytes(&blob.0), Value::List(levels.iter().map(|l| Value::Int(i64::from(*l))).collect())]);
+pub fn delete_digest(unit_tid: &Tid, blob: &BlobId, levels: &[Level]) -> [u8; 32] {
+    let v = Value::List(vec![Value::bytes(unit_tid.as_bytes()), Value::bytes(&blob.0), Value::List(levels.iter().map(|l| Value::Int(i64::from(*l))).collect())]);
     osis_base::hash::hash(&encode(&v))
 }
 
 impl DeleteItem {
     /// Signed by the head's delete key alone.
-    pub fn sign(delete: &SigningSecret, sync_id: &SyncId, blob: BlobId) -> DeleteItem {
-        let sig = delete.sign(Domain::Delete, &delete_digest(sync_id, &blob, &[]));
+    pub fn sign(delete: &SigningSecret, unit_tid: &Tid, blob: BlobId) -> DeleteItem {
+        let sig = delete.sign(Domain::Delete, &delete_digest(unit_tid, &blob, &[]));
         DeleteItem { blob, by: Vec::new(), sig }
     }
 
     /// Signed by the delete keys `dks` (one per level used, levels distinct) under the blob's
     /// prefix `salt` and its blind `hb` (a commit blob's header blind, a linked blob's link
     /// blind), and by the role key `key_for_levels` names.
-    pub fn sign_by(key: &SigningSecret, dks: &[(Level, &DeleteSecret)], salt: &[u8; 16], hb: &[u8; 16], sync_id: &SyncId, blob: BlobId) -> Result<DeleteItem, Error> {
+    pub fn sign_by(key: &SigningSecret, dks: &[(Level, &DeleteSecret)], salt: &[u8; 16], hb: &[u8; 16], unit_tid: &Tid, blob: BlobId) -> Result<DeleteItem, Error> {
         let mut dks: Vec<(Level, &DeleteSecret)> = dks.to_vec();
         dks.sort_by_key(|(l, _)| *l);
         let levels: Vec<Level> = dks.iter().map(|(l, _)| *l).collect();
         if !levels.is_sorted_by(|a, b| a < b) || levels.is_empty() {
             return Err(Error::Malformed("delete levels"));
         }
-        let d = delete_digest(sync_id, &blob, &levels);
+        let d = delete_digest(unit_tid, &blob, &levels);
         let by = dks.iter().map(|(l, dk)| (*l, dk.sign(salt, hb, &d))).collect();
         Ok(DeleteItem { blob, by, sig: key.sign(Domain::Delete, &d) })
     }
@@ -165,13 +165,13 @@ impl DeleteItem {
         self.by.iter().map(|(l, _)| *l).collect()
     }
 
-    /// The check at a node that cannot read the sync ID, against its head and the entry's blob prefix (none: unknown framing, no
+    /// The check at a node that cannot read the unit, against its head and the entry's blob prefix (none: unknown framing, no
     /// commitments): without levels the delete key; with them, each delete-key signature under
     /// a group's commitment at its level, every group covered by one, and the role key the
-    /// levels need (spec/sync-ids.md §6).
+    /// levels need (spec/sync-store.md §6).
     pub fn verify(&self, head: &Step, prefix: Option<&Prefix>) -> Result<(), Error> {
         let levels = self.levels();
-        let d = delete_digest(&head.sync_id, &self.blob, &levels);
+        let d = delete_digest(&head.unit_tid, &self.blob, &levels);
         let role = key_for_levels(&levels)?;
         if !self.by.is_empty() {
             if !levels.is_sorted_by(|a, b| a < b) {
@@ -240,13 +240,13 @@ mod tests {
     use crate::step::tests::Secrets;
     use osis_crypto::{Secret32, role_key};
 
-    // spec/sync-ids.md §6, spec/wire.md §11.2: stamps and deposits verify
+    // spec/sync-store.md §6, spec/wire.md §11.2: stamps and deposits verify
     // under their own key and domain only.
     #[test]
     fn entry_signatures() {
         let g = Secrets::new(30);
         let s0 = g.root();
-        let (l, b, w) = (s0.sync_id, BlobId([1; 32]), [2u8; 49]);
+        let (l, b, w) = (s0.unit_tid, BlobId([1; 32]), [2u8; 49]);
         let write = role_key(RoleKey::Write, &g.write);
         let stamp = sign_stamp(&write, &l, &b, &w, false);
         assert_eq!(verify_stamp(&s0.keys.write, &l, &b, &w, &stamp).unwrap(), Signed::Plain);
@@ -261,7 +261,7 @@ mod tests {
         s0.keys.deposit.verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
     }
 
-    // spec/sync-ids.md §6 (Delete): the keys `cover_levels` picks sign a Delete the
+    // spec/sync-store.md §6 (Delete): the keys `cover_levels` picks sign a Delete the
     // store's check takes (the oracle: `DeleteItem::verify`), whatever subset of the keys is held;
     // it picks none exactly when no held choice covers every group under a role key held, else the
     // best such choice (fewest signatures, then least right). Two
@@ -271,7 +271,7 @@ mod tests {
     fn cover_levels_signs_what_the_store_takes() {
         let g = Secrets::new(40);
         let s0 = g.root();
-        let l = s0.sync_id;
+        let l = s0.unit_tid;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let dk = |b: u8| DeleteSecret::write(&Secret32::from_bytes([b; 32]));
         let (a1, b1, author, a3, b3) = (dk(1), dk(2), dk(3), dk(4), dk(5));
@@ -320,14 +320,14 @@ mod tests {
         assert_eq!(cover_levels(&two, &hb, &held, |_| true).map(|d| d.iter().map(|x| x.0).collect::<Vec<_>>()), Some(vec![2]));
     }
 
-    // spec/sync-ids.md §6, spec/crypto.md §7: delete by the sync ID delete key; by a level's delete
+    // spec/sync-store.md §6, spec/crypto.md §7: delete by the unit delete key; by a level's delete
     // key with the role key the level needs; a wrong level, a forged or unblinded key, a
     // missing commitment fail; layouts round trip.
     #[test]
     fn deletes() {
         let g = Secrets::new(40);
         let s0 = g.root();
-        let l = s0.sync_id;
+        let l = s0.unit_tid;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let salt = [5u8; 16];
         let (d2, d3) = (DeleteSecret::write(&Secret32::from_bytes([1; 32])), DeleteSecret::write(&Secret32::from_bytes([2; 32])));
@@ -355,12 +355,12 @@ mod tests {
         let mut extra = by(&sync, &[(2, &d2)], &salt, &hb);
         extra.by.push((3, forged.sign(&salt, &hb, &[0; 32])));
         assert!(extra.verify(&s0, Some(&prefix)).is_err());
-        // the sync-ID-key signature binds the levels: moved to level 3 it fails
+        // the unit-key signature binds the levels: moved to level 3 it fails
         let mut moved = by(&sync, &[(2, &d2)], &salt, &hb);
         moved.by = moved.by.iter().map(|(_, s)| (3, *s)).collect();
         assert!(moved.verify(&s0, Some(&prefix)).is_err());
         assert!(DeleteItem::sign(&sync, &l, b).verify(&s0, None).is_err());
-        // groups (spec/sync-ids.md §6): a Delete needs a signature under every group; an empty group
+        // groups (spec/sync-store.md §6): a Delete needs a signature under every group; an empty group
         // blocks a Delete by level; no group refuses one; the author key shared by both
         // groups covers both with one signature
         let d1 = DeleteSecret::write(&Secret32::from_bytes([4; 32]));

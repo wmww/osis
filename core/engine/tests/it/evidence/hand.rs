@@ -202,7 +202,7 @@ fn p4_a_copy_leaves_with_the_last_body_that_needed_it_spec_permissions_4() {
     }
 }
 
-/// Finding 2 (`f2_copies_placed_at_logging_leave_a_sync_id_short_when_a_unit_changes`): O, on
+/// Finding 2 (`f2_copies_placed_at_logging_leave_a_unit_short_when_a_unit_changes`): O, on
 /// K's path, leaves R's unit after K's write: A's grant on O, a body of R before, is a copy of R
 /// after, derived again at the retag.
 #[test]
@@ -278,7 +278,7 @@ fn write(holder: Thing) -> Kind<Thing> {
     Kind::Write(Write { holder })
 }
 
-/// A sync ID D with D in its unit.
+/// A unit D with D in its unit.
 fn d_unit() -> E {
     let mut ev = E::new();
     ev.add_sid(D);

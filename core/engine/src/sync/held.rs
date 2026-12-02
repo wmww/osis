@@ -1,6 +1,6 @@
 //! What waits for sync's word (spec/sync-status.md §1-§3): self-removals whose lost secrets drop
 //! once sync is done waiting for the removal (spec/permissions.md §3 Lost access), and complete passes:
-//! the sync IDs some rule waits on a pass of (`passes_wanted`), and the last pass noted per sync
+//! the units some rule waits on a pass of (`passes_wanted`), and the last pass noted per sync
 //! ID, which the re-seal and history-add triggers and history completeness read.
 //!
 //! Passes and role arrivals are ordered by one count, the pass place (`Core::place`): a role
@@ -16,7 +16,7 @@
 use super::ThingSync;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
-use osis_base::{CommitId, SyncId, Tid};
+use osis_base::{CommitId, Tid};
 use std::collections::BTreeMap;
 use osis_store::Shred;
 use std::collections::BTreeSet;
@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 /// `hw/` + commit ID: a self-removal sync waits on.
 pub(crate) const WAITING: &[u8] = b"hw/";
-/// `cp/` + sync ID: the place the last complete pass of it noted began at (u64 BE).
+/// `cp/` + unit: the place the last complete pass of it noted began at (u64 BE).
 const PASSES: &[u8] = b"cp/";
 /// `ra/` + actor: the place the newest role commit on it applied from elsewhere arrived at (u64
 /// BE).
@@ -72,7 +72,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     tx.core.ix.held_wait.extend(ids);
     let bad = || Error::Corrupt("complete pass");
     let place = |v: &[u8]| v.try_into().map(u64::from_be_bytes).map_err(|_| bad());
-    let rows = tx.scan_rows(PASSES, |k, v| Ok((SyncId(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
+    let rows = tx.scan_rows(PASSES, |k, v| Ok((Tid::from_bytes(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
     let arrivals = tx.scan_rows(ARRIVALS, |k, v| Ok((Tid::from_bytes(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
     let causes = tx.scan_rows(CAUSES, |k, v| Ok((Cause::from_key(k).ok_or_else(bad)?, place(v.get(..).ok_or_else(bad)?)?)))?;
     let top = rows.iter().map(|x| x.1).chain(arrivals.iter().map(|x| x.1)).chain(causes.iter().map(|x| x.1)).max().unwrap_or(0);
@@ -89,7 +89,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 /// at: a holder left out is re-sealed once one exists, spec/crypto.md §4 Seal; a holder's
 /// routine re-key makes no pass of the things it is named on due), and each dependent thing
 /// it writes a grant to (a holder that may be due secrets of its own, spec/permissions.md §3),
-/// its record held, gives its actor (`reader_of`: a dependent thing's sync IDs are its
+/// its record held, gives its actor (`reader_of`: a dependent thing's units are its
 /// independent's) the next pass place (a part on a thing whose record is not held is on nothing
 /// here).
 pub(crate) fn note_arrival(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result<()> {
@@ -145,7 +145,7 @@ pub(crate) fn forget_actor(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
 /// (held elsewhere, or no peer to take it) when it is an own self-removal
 /// (`rotation::own_self_removal`): at every node of the account alike, the one that made it and
 /// the siblings that apply it (spec/permissions.md §3 Lost access: whichever node of the account
-/// made it). The secrets it lost stay meanwhile: the node must still seal it under the sync IDs
+/// made it). The secrets it lost stay meanwhile: the node must still seal it under the units
 /// it leaves.
 pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId, rosters: &BTreeSet<Tid>) -> Result<()> {
     if rosters.is_empty() || tx.core.ix.held_wait.contains(c) || !crate::rotation::own_self_removal(tx.core, c, rosters) {
@@ -162,10 +162,10 @@ impl Engine {
         Arc::new(self.core.ix.held_wait.iter().copied().collect())
     }
 
-    /// Whether an own self-removal sync waits on has a body under `s` (`own_commits`): a sync ID
+    /// Whether an own self-removal sync waits on has a body under `s` (`own_commits`): a unit
     /// leaving the sync set stops only once none does (spec/sync-set.md §3 Release), so the
     /// removal still reaches the peers it waits for there.
-    pub fn removal_waits_under(&mut self, s: &SyncId) -> Result<bool> {
+    pub fn removal_waits_under(&mut self, s: &Tid) -> Result<bool> {
         let own = self.own_commits(s)?;
         Ok(own.iter().any(|c| self.core.ix.held_wait.contains(c)))
     }
@@ -208,14 +208,14 @@ impl Engine {
     }
 
     /// A complete pass of `s` begun at place `began` ended (spec/sync-status.md §1): kept
-    /// durably, the last one alone per sync ID, while this node reads `s` (`forget_read`).
-    pub(crate) fn note_complete_pass_now(&mut self, s: &SyncId, began: u64) -> Result<()> {
+    /// durably, the last one alone per unit, while this node reads `s` (`forget_read`).
+    pub(crate) fn note_complete_pass_now(&mut self, s: &Tid, began: u64) -> Result<()> {
         if self.core.ix.passes.get(s).is_some_and(|b| *b >= began) || !self.reads_now(s)? {
             return Ok(());
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.put_local(&[PASSES, &s.0].concat(), &began.to_be_bytes(), Shred::No)?;
+            tx.txn.put_local(&[PASSES, s.as_bytes()].concat(), &began.to_be_bytes(), Shred::No)?;
             tx.core.ix.passes.insert(s, began);
             Ok(())
         })
@@ -223,14 +223,14 @@ impl Engine {
 
     /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete
     /// pass of it is noted, of role entries alone where it is held as a stub (spec/sync-set.md §2).
-    fn reads_now(&mut self, s: &SyncId) -> Result<bool> {
+    fn reads_now(&mut self, s: &Tid) -> Result<bool> {
         Ok(self.sync_held(s)?.is_some_and(|(_, h)| h.opens()))
     }
 
-    /// `s` is read here no more: its passes go with it, so a sync ID read again wants a pass of
+    /// `s` is read here no more: its passes go with it, so a unit read again wants a pass of
     /// its own (history read since it left is not here), and so do the certificate blobs sealed
     /// under it (`certblobs`: read logs them again if it reads `s` again).
-    pub fn forget_read(&mut self, s: &SyncId) -> Result<()> {
+    pub fn forget_read(&mut self, s: &Tid) -> Result<()> {
         self.core.own_commits.unfollow(s);
         self.core.pass_wanted.unfollow(s);
         self.core.read_things.unfollow(s);
@@ -243,7 +243,7 @@ impl Engine {
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.remove_local(&[PASSES, &s.0].concat(), Shred::No)?;
+            tx.txn.remove_local(&[PASSES, s.as_bytes()].concat(), Shred::No)?;
             tx.core.ix.passes.remove(&s);
             if certs {
                 super::certblobs::forget(tx, &s)?;
@@ -252,10 +252,10 @@ impl Engine {
         })
     }
 
-    /// What `forget_read` drops, of each sync ID not read here (one left while the node was
+    /// What `forget_read` drops, of each unit not read here (one left while the node was
     /// down): `Engine::forget_unread`.
     pub fn forget_unread(&mut self) -> Result<()> {
-        let gone: BTreeSet<SyncId> = self.core.ix.passes.keys().chain(self.core.ix.cert_blobs.keys()).copied().collect();
+        let gone: BTreeSet<Tid> = self.core.ix.passes.keys().chain(self.core.ix.cert_blobs.keys()).copied().collect();
         for s in gone {
             if !self.reads_now(&s)? {
                 self.forget_read(&s)?;
@@ -264,11 +264,11 @@ impl Engine {
         Ok(())
     }
 
-    /// The sync IDs some rule waits on a complete pass of (`pass_wanted` of each read one), whole:
-    /// for tests and listing; status follows each sync ID it reads.
-    pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<SyncId, u64>>> {
+    /// The units some rule waits on a complete pass of (`pass_wanted` of each read one), whole:
+    /// for tests and listing; status follows each unit it reads.
+    pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Tid, u64>>> {
         self.follow_rows()?;
-        let read: Vec<SyncId> = self.core.sync_rows.held.iter().filter(|(_, (_, h))| h.opens()).map(|(s, _)| *s).collect();
+        let read: Vec<Tid> = self.core.sync_rows.held.iter().filter(|(_, (_, h))| h.opens()).map(|(s, _)| *s).collect();
         let mut out = BTreeMap::new();
         for s in read {
             if let Some(since) = self.pass_wanted(&s)? {
@@ -288,15 +288,15 @@ impl Engine {
     /// - spec/permissions.md §3 Lost access: the loss of S's actor, from when it was judged
     ///   (`Cause::Lost`);
     /// - spec/crypto.md §3 KEM key due: from when it was judged (`Cause::Kem`);
-    /// - spec/commits.md §5 Waiting for it: every read sync ID carrying a thing whose setting this
+    /// - spec/commits.md §5 Waiting for it: every read unit carrying a thing whose setting this
     ///   node waits for, from where the wait began (`sync::setting`);
-    /// - spec/sync-status.md §3 History complete: one pass of every sync ID read here.
-    pub fn pass_wanted(&mut self, s: &SyncId) -> Result<Option<u64>> {
+    /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
+    pub fn pass_wanted(&mut self, s: &Tid) -> Result<Option<u64>> {
         self.follow_rows()?;
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.pass_wanted, s, |e, s| e.pass_wanted_fresh(s))
     }
 
-    pub(crate) fn pass_wanted_fresh(&mut self, s: &SyncId) -> Result<Option<u64>> {
+    pub(crate) fn pass_wanted_fresh(&mut self, s: &Tid) -> Result<Option<u64>> {
         let Some((things, _)) = self.core.sync_rows.held.get(s).filter(|(_, h)| h.opens()).cloned() else { return Ok(None) };
         // per thing of S: after the newest role commit on its actor from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
@@ -311,11 +311,11 @@ impl Engine {
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
     }
 
-    /// Per sync ID an open setting wait wants a pass of (`setting_wait_ids`, folded), the place
+    /// Per unit an open setting wait wants a pass of (`setting_wait_ids`, folded), the place
     /// it must begin after. A memo: waits are few, none in the common case.
-    fn setting_wants(&mut self) -> Result<Arc<BTreeMap<SyncId, u64>>> {
+    fn setting_wants(&mut self) -> Result<Arc<BTreeMap<Tid, u64>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.setting_wants, &(), |e| {
-            let mut out: BTreeMap<SyncId, u64> = BTreeMap::new();
+            let mut out: BTreeMap<Tid, u64> = BTreeMap::new();
             for (since, ids) in e.setting_wait_ids()? {
                 for s in ids {
                     let x = out.entry(s).or_insert(since);
@@ -375,7 +375,7 @@ impl Engine {
 
     /// Whether a complete pass of each of `ids` noted here began after pass place `since` (one
     /// begun at it is not after it): the one comparison every rule waiting on a pass makes.
-    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a SyncId>, since: u64) -> bool {
+    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Tid>, since: u64) -> bool {
         ids.all(|s| self.core.ix.passes.get(s).is_some_and(|b| *b > since))
     }
 
@@ -392,25 +392,25 @@ impl Engine {
         self.core.ix.reseal_asks.iter().filter(|((a, _), k)| a == actor && !k.met).map(|(_, k)| k.at).max()
     }
 
-    /// Whether each sync ID of `actor` read here had a complete pass begun after the newest role
+    /// Whether each unit of `actor` read here had a complete pass begun after the newest role
     /// commit on it applied from elsewhere (spec/permissions.md §3 Complete pass: the re-seal
-    /// trigger waits for one). False for an actor with no sync ID read here.
+    /// trigger waits for one). False for an actor with no unit read here.
     pub(crate) fn complete_pass(&mut self, actor: &Tid) -> Result<bool> {
         let ThingSync::Read(ids) = self.thing_sync(actor)? else { return Ok(false) };
         let since = self.role_arrival(actor).max(self.asked_at(actor)).unwrap_or(0);
         Ok(!ids.is_empty() && self.passed_after(ids.iter(), since))
     }
 
-    /// spec/sync-status.md §3 History complete for `thing`: a complete pass of every sync ID
+    /// spec/sync-status.md §3 History complete for `thing`: a complete pass of every unit
     /// carrying it (its own and those of the sync units holding it, read here) noted.
     pub fn history_complete(&mut self, thing: &Tid) -> Result<bool> {
         let ids = self.carrying_now(thing, true)?;
         Ok(!ids.is_empty() && ids.iter().all(|s| self.core.ix.passes.contains_key(s)))
     }
 
-    /// The sync IDs carrying `thing`: its own and those of the sync units holding it, read here
+    /// The units carrying `thing`: its own and those of the sync units holding it, read here
     /// (`read`), or read or kept unread.
-    pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<SyncId>> {
+    pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Tid>> {
         let mut ids = BTreeSet::new();
         for x in std::iter::once(*thing).chain(self.units_holding(thing)) {
             match self.thing_sync(&x)? {

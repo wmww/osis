@@ -1,4 +1,4 @@
-//! Work per sync ID held at idle (spec/sync-streams.md §4 Costs; spec/sync.md §2): node 0 makes
+//! Work per unit held at idle (spec/sync-streams.md §4 Costs; spec/sync.md §2): node 0 makes
 //! `n` things, node 1's account keeps each unread, node 2's reads each; what an idle reconnect
 //! and one small commit cost, counted at n and 10n things, never timed.
 
@@ -30,11 +30,11 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
     costs.iter().filter(|(k, _)| named.contains(k)).map(|(_, n)| n).sum()
 }
 
-// spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of sync IDs shared;
+// spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of units shared;
 // Joining: no join for a member at the stream's cursor), spec/sync-opens.md §5 (filter: additions
-// of the sync IDs whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
+// of the units whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
 // reader, and of the writer and a node keeping every thing unread, sends the same bytes at n and
-// 10n shared sync IDs (but for the widths of the integers it names). Both pairs dial at once, so
+// 10n shared units (but for the widths of the integers it names). Both pairs dial at once, so
 // one connection closes with a filter generation unanswered on it.
 //
 // spec/sync.md §2 (Work in proportion to change: Each event re-judges only what it touches): the
@@ -44,7 +44,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // spec/sync-opens.md §6), no certificate blobs (S's sources read only where a blob loses to
 // another), no register plan or lacking count at a store (kept per record, the connection read
 // only where a step is to go or an entry lacks by the record's rows), and no thing enters the
-// sync set: as many at n as at 10n shared sync IDs. Not yet flat (issues/many-sync-ids-cost.md):
+// sync set: as many at n as at 10n shared units. Not yet flat (issues/many-units-cost.md):
 // store rows.
 //
 // spec/sync-streams.md §4 (Joining: a connection that takes a record pulls its members from where
@@ -53,10 +53,10 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // not), spec/sync-status.md §1 (sources), spec/sync-deposits.md §1 (Sending): the same reconnects
 // read no row per member in streams (the place and what the source showed are the record's),
 // read, status or deposits (what each keeps is the record's, a take moving only its connection): as
-// many store rows by each at n as at 10n shared sync IDs, but for a settle round more or fewer.
+// many store rows by each at n as at 10n shared units, but for a settle round more or fewer.
 // Opens reads its peer filter's entries again at the take (dropped while no connection holds the
 // record: notes/sync-opens.md, Durability), under a row per member. The rest are per input the
-// node handles, not per sync ID (about 15 each: `Store::next_wake`'s scans 8, the driver's store
+// node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]
 fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4() {
@@ -96,11 +96,11 @@ fn commit(w: &mut World, named: &[&str]) -> u64 {
 }
 
 // spec/sync.md §2 (Work in proportion to change: Each event re-judges only what it touches),
-// spec/sync-status.md §1 (caught up: another sync ID's traffic on the connection moves
-// nothing of S's caught up): a small commit on one sync ID re-judges as many strandings at n as at 10n
-// shared sync IDs.
+// spec/sync-status.md §1 (caught up: another unit's traffic on the connection moves
+// nothing of S's caught up): a small commit on one unit re-judges as many strandings at n as at 10n
+// shared units.
 //
-// spec/sync.md §2 (Work in proportion to change: No rule re-derives a whole sync ID, store or
+// spec/sync.md §2 (Work in proportion to change: No rule re-derives a whole unit, store or
 // connection on a timer): time passing re-judges no held actor's duties (a role commit owed, a
 // lost access to drop) unless a grant's `until` or a role commit's `ts` falls due on what reaches
 // it: a small commit after an hour with nothing due judges as many at n as at 10n things.
@@ -125,7 +125,7 @@ fn a_commit_judges_one_stranding_and_time_passing_no_duty_per_thing_spec_sync_st
 
 /// By hand: every counter of an idle reconnect with a reader (R), with a node keeping every
 /// thing unread (S) and of one small commit (C), at n and 10n things (`--ignored --nocapture`).
-/// What issues/many-sync-ids-cost.md counts.
+/// What issues/many-units-cost.md counts.
 #[test]
 #[ignore = "by hand: prints counts"]
 fn probe_counts() {

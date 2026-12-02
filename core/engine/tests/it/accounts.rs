@@ -21,7 +21,7 @@ fn minting_an_account_spec_permissions_8() {
     assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).contains(&acc.profile), "in A's sync unit");
     assert_eq!(e.role_on(&acc.profile), Some(Role::Admin));
     for t in [acc.thing, acc.profile] {
-        assert!(e.sync_id_of(&t).unwrap().is_some(), "independent: a sync ID of its own");
+        assert!(e.unit_tid_of(&t).unwrap().is_some(), "independent: a unit of its own");
     }
     assert!(e.closure_holds(&acc.thing));
     assert_eq!(e.role_on(&acc.thing), Some(Role::Admin));
@@ -78,8 +78,8 @@ fn a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it_spec_sync_set_1() {
 }
 
 // spec/sync-set.md §2 Stub, spec/permissions.md §4 Stub, Copies, spec/wire.md §4 Sync-only cut:
-// G's sync unit strongs X, which G holds only sync on and whose keys G's do not open: G's sync ID
-// carries X's stub as its sync-only cut (X's sync ID alone: no certificate copy of any part on
+// G's sync unit strongs X, which G holds only sync on and whose keys G's do not open: G's unit
+// carries X's stub as its sync-only cut (X's unit alone: no certificate copy of any part on
 // X), none of X's content, nor anything of a grant on X to another holder Z. Granted nothing on
 // X, G carries none of it. Fails with G's grant travelling as a certificate copy.
 #[test]

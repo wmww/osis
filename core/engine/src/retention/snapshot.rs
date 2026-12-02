@@ -1253,7 +1253,7 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 }
 
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this
-/// node's epoch (`sync_ids::opened::passes_on`): a write it read only under an epoch not
+/// node's epoch (`per_unit::opened::passes_on`): a write it read only under an epoch not
 /// established here waits for that epoch (its withheld removal arriving) or stays uncompacted.
 /// A body none of whose writes lives in the state gives the snapshot nothing (spec/crypto.md §5
 /// Passing on binds the writes a snapshot carries): a writer granted later holds a thing's
@@ -1268,7 +1268,7 @@ pub(crate) fn carried_passes_on(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<b
         matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. } | crate::engine::Hold::Leftover { .. })).then_some((*c, ai))
     }).collect();
     for (c, ai) in held {
-        if !crate::sync_ids::opened::passes_on(tx, &c, ai, tid, ak.as_str(), None)? && super::bounds::live(tx, &c, ai)? {
+        if !crate::per_unit::opened::passes_on(tx, &c, ai, tid, ak.as_str(), None)? && super::bounds::live(tx, &c, ai)? {
             return Ok(false);
         }
     }
@@ -1454,7 +1454,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
     for s in tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {
         let ai = tx.core.ix.commits.get(&s).and_then(|m| m.aspect(tid, ak));
         let reads = floor == 0 || match ai {
-            Some(ai) => crate::sync_ids::opened::part_floor(tx, &s, ai, tid)?.is_some_and(|f| f >= floor),
+            Some(ai) => crate::per_unit::opened::part_floor(tx, &s, ai, tid)?.is_some_and(|f| f >= floor),
             None => false,
         };
         if reads {

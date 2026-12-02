@@ -874,7 +874,7 @@ pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
 /// Opens, read-only, the boxes of a pending role commit addressed to this node or an actor
 /// it holds (spec/crypto.md §4: such secrets are "kept for
 /// reading"): the epochs are recorded unestablished, so a grantee whose grant waits for the
-/// target's `created.0` and chain can open the target's sync ID and download them. Parts are
+/// target's `created.0` and chain can open the target's unit and download them. Parts are
 /// decoded unverified, so what they yield is reading-only: never encrypted under, and replaced
 /// by an applied valid box (spec/crypto.md §4).
 /// Its openers noted (`Indexes::pend_opened`), so it is read again whenever one learns secrets
@@ -1072,7 +1072,7 @@ mod tests {
     // spec/crypto.md §4: boxes of pending commits are read, but the node holds a bounded number
     // of actors through reading-only secrets alone; past it a pending grant's boxes are not read.
     // A genuine grant past the cap reads its boxes once an applied one frees a place, or it waits
-    // for good on the sync ID those secrets open.
+    // for good on the unit those secrets open.
     #[test]
 fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let (mut lp, ps) = LocalPeer::accounts(2, 0, Time(1_700_000_000_000)).unwrap();
@@ -1553,7 +1553,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // spec/crypto.md §4 (Reading-only secrets): a box opens whether or not its commit counts. Admin
     // A of T, lowered by T's mint admin O, rotates T's read role; writer W holds the rotation
     // before the lowering and writes under A's epoch. Reader R and O hold the lowering first, so
-    // A's rotation is invalid on arrival there, yet W's write, sealed as a sync ID carries it,
+    // A's rotation is invalid on arrival there, yet W's write, sealed as a unit carries it,
     // opens and reads by value at both.
     #[test]
     fn a_write_under_an_invalid_rotations_epoch_reads_spec_crypto_4() {

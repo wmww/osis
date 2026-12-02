@@ -1,5 +1,5 @@
 //! The engine's one evidence derivation (`Kept`), brought up to date with what moved since the
-//! last ask (`Engine::kept_evidence`): each held commit's copies (`held::copy_parts`), each read thing as a sync ID and each thing of its unit, followed per key
+//! last ask (`Engine::kept_evidence`): each held commit's copies (`held::copy_parts`), each read thing as a unit and each thing of its unit, followed per key
 //! (`memo::Effects`), so a change costs what it moved and never the held set. `held::derive` over
 //! the same inputs is the oracle (`Engine::check_evidence`; debug builds compare at the 1st, 2nd,
 //! 4th, ... follow this thread's own writes owed, so other threads move no comparison).
@@ -39,7 +39,7 @@ pub(crate) struct Kept {
     feeds: Option<Feeds>,
     /// Per held commit, its copies as the derivation holds them.
     copies: Effects<CommitId, Parts>,
-    /// Per read thing (`SyncRows::read`), whether it is one: a sync ID of the derivation.
+    /// Per read thing (`SyncRows::read`), whether it is one: a unit of the derivation.
     sids: Effects<Tid, bool>,
     /// Per (read thing, thing), whether the first's sync unit holds the second.
     units: Effects<(Tid, Tid), bool>,
@@ -57,7 +57,7 @@ impl Default for Kept {
             ev: Own(Arc::new(Ev::new())),
             feeds: None,
             copies: Effects::new("evidence: copies"),
-            sids: Effects::new("evidence: sync IDs"),
+            sids: Effects::new("evidence: units"),
             units: Effects::new("evidence: units"),
             quiet: Quiet::default(),
             read: 0,
@@ -74,8 +74,8 @@ impl Kept {
 }
 
 impl Engine {
-    /// The evidence derivation over the held set, each read thing a sync ID with its sync unit
-    /// (spec/permissions.md §4 Evidence of a sync ID), up to date.
+    /// The evidence derivation over the held set, each read thing a unit with its sync unit
+    /// (spec/permissions.md §4 Evidence of a unit), up to date.
     pub(crate) fn kept_evidence(&mut self) -> Result<Arc<Ev>> {
         self.follow_rows()?;
         let k = &self.core.evidence;
@@ -115,7 +115,7 @@ impl Engine {
                 (ix.commits.keys().copied().collect(), rows.read.iter().copied().collect(), Vec::new())
             }
         };
-        // the sync IDs: a read thing, with its unit as it stands; a unit's later members by the feed
+        // the units: a read thing, with its unit as it stands; a unit's later members by the feed
         for g in read {
             sids.want(g);
         }
@@ -180,17 +180,17 @@ impl Engine {
         for g in &read {
             let (a, b) = (ev.required(g).map(|r| r.keys().collect::<Vec<_>>()), anew.required(g).map(|r| r.keys().collect::<Vec<_>>()));
             if a != b {
-                return Ok(Some(format!("sync ID {g:?}: kept {a:?}, derived anew {b:?}")));
+                return Ok(Some(format!("unit {g:?}: kept {a:?}, derived anew {b:?}")));
             }
             if ev.edges(g) != anew.edges(g) {
-                return Ok(Some(format!("sync ID {g:?}: kept edges {:?}, derived anew {:?}", ev.edges(g), anew.edges(g))));
+                return Ok(Some(format!("unit {g:?}: kept edges {:?}, derived anew {:?}", ev.edges(g), anew.edges(g))));
             }
         }
         if ev.copies() != anew.copies() {
             return Ok(Some("the kept copies are not the held ones".into()));
         }
         let extra: Vec<Tid> = ev.sids().filter(|g| !read.contains(g)).collect();
-        Ok((!extra.is_empty()).then(|| format!("kept sync IDs {extra:?} are not read")))
+        Ok((!extra.is_empty()).then(|| format!("kept units {extra:?} are not read")))
     }
 }
 

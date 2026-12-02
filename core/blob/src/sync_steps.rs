@@ -1,9 +1,9 @@
-//! `sync.0` (spec/sync-ids.md §4, spec/data-model.md §9): the aspect types are osis-schema's
+//! `sync.0` (spec/sync-store.md §4, spec/data-model.md §9): the aspect types are osis-schema's
 //! (`StepRecord`, `SyncSteps`); this module converts records to verified steps and back.
 
 use crate::step::{Step, StepId};
 use crate::Error;
-use osis_base::SyncId;
+use osis_base::Tid;
 pub use osis_schema::core_types::{SYNC, StepRecord, SyncSteps};
 use std::collections::BTreeMap;
 
@@ -18,10 +18,10 @@ pub fn parse_record(r: &StepRecord) -> Result<Step, Error> {
 }
 
 /// The steps a thing's `sync.0` records, by ID: each record whose bytes parse as a step of sync
-/// ID `sync_id` (the thing's tid) under its own ID. Any other record is no step of it and is
-/// ignored (spec/sync-ids.md §4).
-pub fn sync_steps(sync_id: &SyncId, records: &SyncSteps) -> BTreeMap<StepId, Step> {
-    records.iter().filter_map(|(id, r)| parse_record(r).ok().filter(|s| s.id().0 == *id && s.sync_id == *sync_id).map(|s| (StepId(*id), s))).collect()
+/// ID `unit_tid` (the thing's tid) under its own ID. Any other record is no step of it and is
+/// ignored (spec/sync-store.md §4).
+pub fn sync_steps(unit_tid: &Tid, records: &SyncSteps) -> BTreeMap<StepId, Step> {
+    records.iter().filter_map(|(id, r)| parse_record(r).ok().filter(|s| s.id().0 == *id && s.unit_tid == *unit_tid).map(|s| (StepId(*id), s))).collect()
 }
 
 
@@ -31,7 +31,7 @@ mod tests {
     use crate::step::tests::{ID, Secrets};
     use osis_schema::Codec;
 
-    // spec/sync-ids.md §4, spec/data-model.md §9: `sync.0` holds steps by ID; records round trip
+    // spec/sync-store.md §4, spec/data-model.md §9: `sync.0` holds steps by ID; records round trip
     // through the aspect's value; a record under another key than its step's ID, of another sync
     // ID, or not a step is ignored, and the others still read.
     #[test]
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(SyncSteps::from_value(&rec.to_value()).unwrap(), rec);
         assert_eq!(sync_steps(&ID, &rec).len(), 3);
         let mut other = s0.clone();
-        other.sync_id = SyncId([6; 15]);
+        other.unit_tid = Tid::from_bytes([6; 15]);
         let mut bad = rec;
         bad.insert([0; 32], step_record(&s1));
         bad.insert(other.id().0, step_record(&other));

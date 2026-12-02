@@ -28,7 +28,7 @@ pub enum Error {
     /// The newest commit in an undo or redo scope cannot be undone (its body was dropped, or a
     /// register it wrote is no longer its winner). Nothing older is undone instead.
     NotUndoable { commit: CommitId, reason: NotUndoableReason },
-    /// These things' sync IDs are stranded here: they cannot catch up, and waiting would not help
+    /// These things' units are stranded here: they cannot catch up, and waiting would not help
     /// (`wait_synced`, `unit_source`).
     Stranded { things: Vec<Tid> },
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;

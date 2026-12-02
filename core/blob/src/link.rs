@@ -6,7 +6,7 @@ use crate::cbor::{get_bytes, get_tid, get_uint, tid};
 use crate::Error;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::MAX_URL_BYTES;
-use osis_base::{SyncId, Tid, Value};
+use osis_base::{Tid, Value};
 use osis_crypto::Secret32;
 
 /// A node's dialable key and URLs: a dial hint (spec/wire.md §10 `peer`).
@@ -177,7 +177,7 @@ impl Link {
 }
 
 /// `Link := [2, target, [peer*], ? independent]` (spec/wire.md §10): a thing the public reads and
-/// the nodes to dial; no secret; `independent` the thing whose sync ID it syncs under where the
+/// the nodes to dial; no secret; `independent` the thing whose unit it syncs under where the
 /// target is a dependent of it (spec/sync-set.md §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
@@ -188,14 +188,14 @@ pub struct Locator {
 }
 
 impl Locator {
-    /// The thing whose sync ID the redeemer follows: the target's independent.
+    /// The thing whose unit the redeemer follows: the target's independent.
     pub fn followed(&self) -> Tid {
         self.independent.unwrap_or(self.target)
     }
 
-    /// The sync ID the redeemer follows: the target's independent's tid (spec/sync-ids.md §2).
-    pub fn sync_id(&self) -> SyncId {
-        SyncId::from(self.followed())
+    /// The unit the redeemer follows: the target's independent's tid (spec/sync-store.md §2).
+    pub fn unit_tid(&self) -> Tid {
+        self.followed()
     }
 
     pub fn to_value(&self) -> Result<Value, Error> {
@@ -228,9 +228,9 @@ impl Locator {
 }
 
 impl ShareLink {
-    /// The sync ID the redeemer follows: K's tid (spec/sync-ids.md §2).
-    pub fn sync_id(&self) -> SyncId {
-        SyncId::from(self.k)
+    /// The unit the redeemer follows: K's tid (spec/sync-store.md §2).
+    pub fn unit_tid(&self) -> Tid {
+        self.k
     }
 
     /// The value the text form encodes (spec/wire.md §10); the conformance vectors and the link

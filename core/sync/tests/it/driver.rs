@@ -5,7 +5,7 @@
 //! run on `Dials` with a table of dial peers.
 
 use crate::harness::{Seen, World, contacts, two_nodes};
-use osis_base::{BlobId, Mono, SyncId, Time};
+use osis_base::{BlobId, Mono, Tid, Time};
 use osis_blob::{Address, Class, Prefix};
 use osis_store::Fault;
 use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
@@ -229,7 +229,7 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
     Entry { blob: b, wrap: [1; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: Some(Time(expiry)) }
 }
 
-const SID: SyncId = SyncId([7; 15]);
+const SID: Tid = Tid::from_bytes([7; 15]);
 
 // scenario store-reopen and eph-sim-unlisted (spec/sync-opens.md §1 redial): a failed store
 // write closes every connection and restarts the node's modules from the store, once per
@@ -326,25 +326,25 @@ fn a_failed_step_sends_nothing_it_queued() {
 
 // ---- the dial rules alone, on `Dials` ----
 
-/// Dial peers per sync ID, set by the test.
+/// Dial peers per unit, set by the test.
 #[derive(Default)]
 struct Table {
-    peers: BTreeMap<SyncId, Arc<Vec<Address>>>,
-    due: Vec<SyncId>,
+    peers: BTreeMap<Tid, Arc<Vec<Address>>>,
+    due: Vec<Tid>,
 }
 
 impl Table {
-    fn set(&mut self, s: SyncId, a: Vec<Address>) {
+    fn set(&mut self, s: Tid, a: Vec<Address>) {
         self.peers.insert(s, Arc::new(a));
         self.due.push(s);
     }
 }
 
 impl Peers for Table {
-    fn due(&mut self) -> Vec<SyncId> {
+    fn due(&mut self) -> Vec<Tid> {
         std::mem::take(&mut self.due)
     }
-    fn peers(&mut self, s: &SyncId) -> Arc<Vec<Address>> {
+    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>> {
         self.peers.get(s).cloned().unwrap_or_default()
     }
 }
@@ -358,7 +358,7 @@ fn addr(n: u32) -> Address {
 
 const T0: Mono = Mono(1_000_000);
 
-// spec/sync-opens.md §1 (where to dial): addresses are priorities: the dial peers of a sync ID it
+// spec/sync-opens.md §1 (where to dial): addresses are priorities: the dial peers of a unit it
 // syncs first, then configured, then discovered; a reason withdrawn forgets the candidate.
 #[test]
 fn candidates_dial_by_priority_spec_sync_opens_1() {
@@ -477,7 +477,7 @@ fn discoveries_kept_are_bounded_spec_sync_transport_4() {
     assert_eq!(d.state(&addr(0).key), None);
 }
 
-/// Work of `steps` steps with nothing due, and of one sync ID's peers moving, at `n`
+/// Work of `steps` steps with nothing due, and of one unit's peers moving, at `n`
 /// candidates waiting.
 fn work_at(n: u32) -> (u64, u64) {
     let mut d = Dials::default();
@@ -485,9 +485,9 @@ fn work_at(n: u32) -> (u64, u64) {
     let sid = |k: u32| {
         let mut b = [0u8; 15];
         b[..4].copy_from_slice(&k.to_be_bytes());
-        SyncId(b)
+        Tid::from_bytes(b)
     };
-    // two candidates per sync ID
+    // two candidates per unit
     for k in 0..n / 2 {
         t.set(sid(k), vec![addr(2 * k), addr(2 * k + 1)]);
     }
@@ -511,14 +511,14 @@ fn work_at(n: u32) -> (u64, u64) {
 }
 
 // spec/sync-opens.md §1 (whom to dial), counted at n and 10n: steps with nothing due touch no
-// candidate; one sync ID's dial peers moving touches that sync ID's candidates only (the same at
+// candidate; one unit's dial peers moving touches that unit's candidates only (the same at
 // n and 10n).
 #[test]
 fn dial_work_follows_change_spec_sync_opens_1() {
     let (idle_n, one_n) = work_at(400);
     let (idle_10n, one_10n) = work_at(4_000);
     assert_eq!((idle_n, idle_10n), (0, 0));
-    assert!(one_n > 0 && one_10n == one_n, "one sync ID's change: {one_n} at n, {one_10n} at 10n");
+    assert!(one_n > 0 && one_10n == one_n, "one unit's change: {one_n} at n, {one_10n} at 10n");
 }
 
 // ---- by hand: the product's links over real QUIC ----
@@ -708,7 +708,7 @@ fn a_failed_address_gives_way_to_the_next_spec_sync_opens_1() {
 }
 
 // spec/sync-opens.md §1 (Redial): a node known at several dead addresses, one of them by many
-// sync IDs, dials each distinct address once a turn (not once per reason), its best reason's
+// units, dials each distinct address once a turn (not once per reason), its best reason's
 // first, the others at once after each failure, then nothing until `REDIAL_MS` after the turn's
 // last dial: published addresses add no dials past one per address per pause.
 #[test]
@@ -719,7 +719,7 @@ fn dead_addresses_take_turns_at_the_redial_pace_spec_sync_opens_1() {
     let hint = Address { url: "quic://10.0.0.3:4040".into(), key: synced.key };
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: synced.key };
     for i in 0..50u8 {
-        t.set(SyncId([i; 15]), vec![synced.clone()]);
+        t.set(Tid::from_bytes([i; 15]), vec![synced.clone()]);
     }
     d.settle_peers(&mut t, T0);
     d.hint(std::slice::from_ref(&hint), T0);

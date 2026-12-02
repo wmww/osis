@@ -488,7 +488,7 @@ impl Sim {
     }
 
     /// Packages of the commits node `from` holds that `to` lacks, wholly or by a part `from`
-    /// holds, each holding what the sync IDs `to` syncs carry as `from` sees them and its
+    /// holds, each holding what the units `to` syncs carry as `from` sees them and its
     /// certificate parts (`Engine::sent_parts`, as a sync sends: anti-entropy oracle; phase B's
     /// nodes fetch entries by blob, so parts come the same way there).
     fn missing(&mut self, from: usize, to: usize) -> Res<Vec<Package>> {
@@ -496,7 +496,7 @@ impl Sim {
         let ours = check::held(self.engine(from)?);
         let lacks = |c: &CommitId| theirs.get(c).is_none_or(|gaps| ours.get(c).is_some_and(|mine| gaps.difference(mine).next().is_some()));
         let ids: Vec<CommitId> = self.engine(from)?.commit_ids().into_iter().filter(lacks).collect();
-        let synced: BTreeSet<osis_base::SyncId> = match self.engine(to)?.sync_set() {
+        let synced: BTreeSet<osis_base::Tid> = match self.engine(to)?.sync_set() {
             Ok(s) => s.ids.keys().copied().collect(),
             Err(e) => {
                 self.engine_err(to, "sync set", e)?;
@@ -788,7 +788,7 @@ impl Sim {
         self.nodes.iter().map(|n| (check::held(&n.peer.engine), n.peer.engine.pending().len())).collect()
     }
 
-    /// Quiescent invariants: nothing pending; every node holds each part the sync IDs it syncs
+    /// Quiescent invariants: nothing pending; every node holds each part the units it syncs
     /// carry as another node sees them (`Engine::carried_under`; the certificates `missing` sends
     /// besides go at a pass end where nothing held needs them); reads converge.
     pub fn check_quiescent(&mut self) -> Res<()> {
@@ -798,15 +798,15 @@ impl Sim {
         for a in 0..self.nodes.len() {
             for b in (0..self.nodes.len()).filter(|b| *b != a) {
                 let theirs = check::held(&self.node(b)?.peer.engine);
-                // a sync ID in the stub class carries its thing's role entries alone (spec/sync-set.md §2 Holding a stub)
+                // a unit in the stub class carries its thing's role entries alone (spec/sync-set.md §2 Holding a stub)
                 let set = self.engine(b)?.sync_set().map_err(|e| self.fail(format!("node {b} sync set: {e}")))?;
                 // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
-                // §4: it opens the sync ID by claims its role, none, gives nothing)
+                // §4: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
-                let redeeming: BTreeSet<osis_base::SyncId> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.sync_id()).collect();
-                let stub = |(s, h): (&osis_base::SyncId, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(s);
-                let stubs: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
-                let whole: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
+                let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.unit_tid()).collect();
+                let stub = |(s, h): (&osis_base::Tid, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(s);
+                let stubs: BTreeSet<osis_base::Tid> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
+                let whole: BTreeSet<osis_base::Tid> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
                 for p in self.missing(a, b)? {
                     let e = self.engine(a)?;
                     let roles: BTreeSet<usize> = e.header(&p.id).map(|h| h.aspects.iter().enumerate().filter(|(_, x)| ct::is_role_class(x.ak.as_str())).map(|(ai, _)| ai).collect()).unwrap_or_default();

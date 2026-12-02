@@ -34,7 +34,7 @@ use dials::{Dials, NodePeers, Why};
 use crate::unread::Unread;
 use crate::leave::Leave;
 use crate::life::Life;
-use osis_base::{Mono, SyncId, Time};
+use osis_base::{Mono, Tid, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::Address;
@@ -304,7 +304,7 @@ impl Node {
         &mut self.engine
     }
 
-    /// The node's store per sync ID, for reads (status views, tests).
+    /// The node's store per unit, for reads (status views, tests).
     pub fn store(&self) -> &Store {
         &self.store
     }
@@ -356,7 +356,7 @@ impl Node {
     /// Tests only: entries of a read S that wait for a read secret yet are not parked
     /// (`store::Follow::lost_parks`).
     #[doc(hidden)]
-    pub fn lost_parks(&mut self) -> Result<Vec<(SyncId, osis_base::BlobId)>> {
+    pub fn lost_parks(&mut self) -> Result<Vec<(Tid, osis_base::BlobId)>> {
         self.driver.store.lost_parks(&mut self.engine, &self.store)
     }
 
@@ -366,14 +366,14 @@ impl Node {
         self.driver.sessions.get(c)
     }
 
-    /// How every sync ID held or shared stands, as of the last step (spec/sync-status.md §3).
-    /// O(sync IDs × their sources): `status_of` reads one.
-    pub fn status(&self) -> BTreeMap<SyncId, SyncStatus> {
+    /// How every unit held or shared stands, as of the last step (spec/sync-status.md §3).
+    /// O(units × their sources): `status_of` reads one.
+    pub fn status(&self) -> BTreeMap<Tid, SyncStatus> {
         self.status.all(&self.net())
     }
 
     /// How S stands, as of the last step: O(its sources).
-    pub fn status_of(&self, s: &SyncId) -> Option<SyncStatus> {
+    pub fn status_of(&self, s: &Tid) -> Option<SyncStatus> {
         self.status.of(s, &self.net())
     }
 
@@ -495,7 +495,7 @@ impl Node {
         self.redeem.redeeming(k)
     }
 
-    /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its sync IDs.
+    /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
     pub fn wait(&mut self, scope: Scope) -> Waiting {
         let net = NetView { streams: &self.streams, unread: &self.unread };
         let engine = &mut self.engine;
@@ -503,7 +503,7 @@ impl Node {
             Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).map_err(Into::into),
             Scope::All => Ok(Vec::new()),
         };
-        // by the rosters, not by who has S open: a sync ID just joined is open at no peer yet;
+        // by the rosters, not by who has S open: a unit just joined is open at no peer yet;
         // a failed read keeps the wait waiting
         self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).unwrap_or(true))
     }
@@ -807,7 +807,7 @@ impl Node {
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             // the starts first: the links redeem has the engine follow are part of the sync set,
-            // so only then does the engine let go of what it keeps for sync IDs not read
+            // so only then does the engine let go of what it keeps for units not read
             acted |= acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
             acted |= acts.by(Act::Start, osis_base::costs::scoped("deposits", || self.deposits.start(&mut cx))?);
             acted |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
@@ -855,7 +855,7 @@ impl Node {
             self.reports(out);
             // the lifecycle duties the engine judges (`life`), on what this round settled
             let (status, opens, store) = (&self.status, &self.opens, &self.store);
-            // a sync ID no peer is to be waited for on is heard out at once (the rule a leave's
+            // a unit no peer is to be waited for on is heard out at once (the rule a leave's
             // wait reads)
             acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
             // the engine read its store again (a write of unknown outcome): every feed followed is
@@ -868,13 +868,13 @@ impl Node {
     }
 
     /// The most settle rounds one step can take (debug builds, `LoopGuard`): each act a round
-    /// runs again for is one module moving one sync ID's or connection's state, and each of those
+    /// runs again for is one module moving one unit's or connection's state, and each of those
     /// settles once every module has read it, so a step takes at most every module acting once
-    /// per sync ID and connection. At 0 every step that acts panics; at infinity a settle loop of
+    /// per unit and connection. At 0 every step that acts panics; at infinity a settle loop of
     /// two modules undoing each other's acts hangs the node instead of failing.
     fn settle_bound(&self) -> (u64, String) {
         let (syncs, conns) = (self.store.syncs().len(), self.driver.sessions.conns().count());
-        (ACTS.len() as u64 * (syncs + conns + 1) as u64, format!("{syncs} sync IDs, {conns} connections"))
+        (ACTS.len() as u64 * (syncs + conns + 1) as u64, format!("{syncs} units, {conns} connections"))
     }
 
     /// The end of a step: opens writes what changed of its records and evicts past
@@ -941,7 +941,7 @@ impl Node {
     /// The engine read its store again since the last look (`Engine::loads`), or owes it (a
     /// failed write, `Engine::reload_owed`): that replaces every index the modules follow (memo feeds,
     /// stamps): every connection closes and the modules start again from the store, as at an open
-    /// (spec/sync-ids.md §5: the store is the truth after a failure). One rule for every reload:
+    /// (spec/sync-store.md §5: the store is the truth after a failure). One rule for every reload:
     /// the settle ends at the round it happened in (`settle`), and the step restarts here. Whether
     /// it restarted.
     fn engine_reloaded(&mut self, out: &mut Vec<Out>) -> bool {
@@ -1045,7 +1045,7 @@ struct LifeHears<'a> {
 
 impl crate::life::Hears for LifeHears<'_> {
 
-    fn timed_heard(&mut self, engine: &mut Engine, s: &SyncId, passed: bool) -> Result<bool> {
+    fn timed_heard(&mut self, engine: &mut Engine, s: &Tid, passed: bool) -> Result<bool> {
         if !self.opens.waited(engine, self.store, s, true)? {
             return Ok(true);
         }

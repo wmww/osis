@@ -16,7 +16,7 @@ pub enum Domain {
     /// An actor's proof on a connection (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
     /// A stamp or deposit signature of an entry deletes are judged by: a role commit or a
-    /// request (spec/sync-ids.md §6, storage caps).
+    /// request (spec/sync-store.md §6, storage caps).
     RoleEntry,
     /// A claim block's signature by the sync key it is bound to (spec/wire.md §5).
     ClaimBlock,

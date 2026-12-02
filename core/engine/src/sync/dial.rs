@@ -1,12 +1,12 @@
 //! Whom a node dials and where (spec/sync-opens.md §1 Where to dial, Whom to dial): `dial_peers`
-//! per sync ID, from the `dial.0` lists of S's things held here (spec/sync-set.md §1), and this
+//! per unit, from the `dial.0` lists of S's things held here (spec/sync-set.md §1), and this
 //! node's own entries (`publish_dial`). For dialing only, never proof.
 
 use super::Holding;
 use crate::engine::Engine;
 use crate::error::Result;
 use crate::Mutation;
-use osis_base::{Address, SyncId, Tid, Value, Weak, peer_url};
+use osis_base::{Address, Tid, Value, Weak, peer_url};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ fn address(key: &[u8], urls: &[String]) -> Option<Address> {
 
 impl Engine {
     /// See `Engine::dial_peers`.
-    pub(crate) fn dial_peers_now(&mut self, s: &SyncId) -> Result<Arc<Vec<Address>>> {
+    pub(crate) fn dial_peers_now(&mut self, s: &Tid) -> Result<Arc<Vec<Address>>> {
         let Some((things, holding)) = self.synced_things(s)? else { return Ok(Arc::default()) };
         let mut out: BTreeMap<[u8; 32], Address> = BTreeMap::new();
         if holding != Holding::Unread {
@@ -34,9 +34,9 @@ impl Engine {
         Ok(Arc::new(out.into_values().collect()))
     }
 
-    /// S's things and how this node holds S; a sync ID left that sync still syncs: as read while
+    /// S's things and how this node holds S; a unit left that sync still syncs: as read while
     /// its things' read secrets are held.
-    pub(crate) fn synced_things(&mut self, s: &SyncId) -> Result<Option<super::Held>> {
+    pub(crate) fn synced_things(&mut self, s: &Tid) -> Result<Option<super::Held>> {
         Ok(match self.sync_holder(s)? {
             Some(x) => Some(x),
             None => {

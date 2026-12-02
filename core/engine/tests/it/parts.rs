@@ -459,7 +459,7 @@ fn expired_part_with_pages_away_order_spec_commits_4() {
 }
 
 /// Every shape of pack `i`'s delivery: one blob; split by aspect, in every order; again whole after
-/// its parts, under a second sync ID; each part twice.
+/// its parts, under a second unit; each part twice.
 fn shapes(played: &Played, i: usize) -> Vec<Vec<Vec<u8>>> {
     let whole = played.packs[i].bytes.clone();
     let cut = cuts(played, i);
@@ -767,11 +767,11 @@ fn forge_setup() -> Forge {
     let mut lp = net_one(3);
     let mut node = lp.peers.pop().unwrap();
     let (x, y, z) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
-    // what 0 sends the node: what it syncs and x's, y's and z's sync IDs, which it syncs once it
+    // what 0 sends the node: what it syncs and x's, y's and z's units, which it syncs once it
     // holds their records
     let mut synced: std::collections::BTreeSet<_> = node.engine.sync_set().unwrap().ids.keys().copied().collect();
     for t in [x, y, z] {
-        synced.extend(lp.peers[0].engine.sync_ids(&t).unwrap().iter().map(|o| o.id));
+        synced.extend(lp.peers[0].engine.unit_tids(&t).unwrap().iter().map(|o| o.id));
     }
     let setup = lp.packages_under(0, &synced).unwrap();
     Forge { lp, setup, x, y, z, node }
@@ -889,7 +889,7 @@ fn purge_whose_only_part_is_parked_applies_spec_commits_4() {
         let b = forge_with(&mut f, &[(x, "t:future.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Author { tid: x, ak: ak("t:reg.0"), author: me }]);
         // a node holding x, granted read on it: it keeps what it is given of x
         let mut p = f.lp.fresh_reader(0, x, FRESH);
-        // what peer 0 sends it: what the sync IDs it syncs carry
+        // what peer 0 sends it: what the units it syncs carry
         let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
         let setup = f.lp.packages_under(0, &synced).unwrap();
         for pk in setup.iter().chain([&w]) {

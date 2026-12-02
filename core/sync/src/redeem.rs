@@ -1,13 +1,13 @@
 //! First contact through a link (spec/permissions.md §7), on the redeemer's side.
 //!
 //! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows
-//! it in the engine for this start (`Engine::follow_link`: L held, K's sync ID read in the sync
+//! it in the engine for this start (`Engine::follow_link`: L held, K's unit read in the sync
 //! set), so the node proves L and its boxes open; the
 //! link's peers are dial hints. Once the join can be written
 //! (`Engine::redeemable`: the target's roster lists K, K's lists L, K's keyset is held) it is
 //! written (`Engine::redeem`, which writes strongs to K and the target in D, so
 //! both sync by the sync set from then on, link or not), once; the link is kept, and L held at
-//! every start, until the join is held at a source of K's sync ID (status's view, spec/sync-
+//! every start, until the join is held at a source of K's unit (status's view, spec/sync-
 //! status.md §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
 //! is unfollowed and L forgotten (spec/permissions.md §7), its peers kept as dial hints (rows
 //! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
@@ -29,10 +29,10 @@
 //! for a source through D's strong to K alone. Not built: the other end, every route refusing L's static
 //! entry (a link ended before its join was taken is followed until then).
 //!
-//! Finalize is the sharer's engine's, on a complete pass of K's sync ID (status tells it).
+//! Finalize is the sharer's engine's, on a complete pass of K's unit (status tells it).
 //!
 //! A locator (spec/sync-set.md §4) has no join: `redeem_locator` follows it in the engine
-//! (`Engine::follow_locator`: the target's sync ID from the text read in the sync set, its public
+//! (`Engine::follow_locator`: the target's unit from the text read in the sync set, its public
 //! entry tested); once the locator reaches its target (`Engine::reaches`) it writes the strong to
 //! the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the node
 //! closure holds the target: the strong brings it into the joiner's sync unit from then on, once
@@ -371,11 +371,11 @@ impl Redemptions {
             acted = true;
         }
         for k in self.held.due() {
-            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.sync_id(), p.joined?))) else {
+            let Some((s, c)) = self.pending.get(&k).and_then(|p| Some((p.link.unit_tid(), p.joined?))) else {
                 self.held.unwant(&k);
                 continue;
             };
-            // at a source of K's sync ID (spec/permissions.md §7), whatever else it is under (D,
+            // at a source of K's unit (spec/permissions.md §7), whatever else it is under (D,
             // which files K, has no source while the account has one node)
             let status = h.status;
             let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&s, &c))) else { continue };

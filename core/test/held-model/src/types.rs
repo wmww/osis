@@ -62,8 +62,8 @@ impl Aspect {
     }
 }
 
-/// The dot source of commit-form commit `id` (spec/crdt.md §2.1): its ID, here the sync ID in the
-/// last four bytes, so sources order as sync IDs do.
+/// The dot source of commit-form commit `id` (spec/crdt.md §2.1): its ID, here the unit in the
+/// last four bytes, so sources order as units do.
 pub fn commit_source(id: CommitId) -> Source {
     let mut b = [0u8; 32];
     b[28..].copy_from_slice(&id.to_be_bytes());
@@ -255,7 +255,7 @@ pub enum KeyLevel {
     Writer,
 }
 
-/// A step a `sync.0` body records (spec/sync-ids.md §2): its ID, its parent's (none for a
+/// A step a `sync.0` body records (spec/sync-store.md §2): its ID, its parent's (none for a
 /// root) and the keys it bears. Its signature is taken as verifying under its parent's
 /// delete key: no forged step is modelled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -348,15 +348,15 @@ pub struct Commit {
 }
 
 /// A box: on `thing`'s `secrets.0` part, the role key it hands over. Forged boxes name a key no
-/// sync ID has.
+/// unit has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyBox {
     pub thing: ThingId,
-    pub key: SyncId,
+    pub key: Unit,
 }
 
-/// A sync ID, and the key that opens it (one id: a node holding a sync ID's key can open its entries).
-pub type SyncId = u32;
+/// A unit, and the key that opens it (one id: a node holding a unit's key can open its entries).
+pub type Unit = u32;
 
 /// A position in the role timeline's order: `(ts, author node, commit ID)` (spec/permissions.md §5.1).
 pub type Key = (u64, NodeId, CommitId);

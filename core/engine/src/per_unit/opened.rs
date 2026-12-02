@@ -27,7 +27,7 @@
 //! that keeps nothing is fetched and opened again.
 //!
 //! A header is read by whoever unwraps an entry of the commit's blob, so the epoch an entry's wrap
-//! opened under (`note_unwrapped`, per thing of the sync ID) is an opening of the header: a
+//! opened under (`note_unwrapped`, per thing of the unit) is an opening of the header: a
 //! header this node read only under epochs not established here is wrapped by it under none of
 //! its own (`header_passes`), whether it came header-only or its parts were dropped since.
 //!
@@ -54,7 +54,7 @@ use osis_store::Shred;
 pub type Rows = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// A section's opening, per part: its epoch with the thing it is an epoch of (the part's,
-/// derived for a dependent thing; a copy's, the sync ID's) and the hash of the delta it carried,
+/// derived for a dependent thing; a copy's, the unit's) and the hash of the delta it carried,
 /// checked against the header when `genuine`. An epoch names no thing (a rotation commit's
 /// keyset may name another thing's epoch), so the thing is part of the opening.
 fn key(c: &CommitId, ai: u32, t: &Tid, e: &Epoch) -> Vec<u8> {
@@ -200,7 +200,7 @@ impl Engine {
     }
 
     /// Records that an entry's wrap of a blob of commit `c` (another's) opened under read epoch
-    /// `e` of thing `t`, the sync ID's: an opening of its header (`header_passes`), kept like a
+    /// `e` of thing `t`, the unit's: an opening of its header (`header_passes`), kept like a
     /// section's (`Core::openings` until the commit's next ingest writes it).
     pub(crate) fn note_unwrapped(&mut self, c: &CommitId, t: &Tid, e: &Epoch) {
         if self.core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local) {
@@ -349,7 +349,7 @@ fn openings(tx: &mut Tx<'_>, c: &CommitId, ai: Option<usize>) -> Result<Vec<Open
 }
 
 /// The header openings of commit `c` recorded here, written or not (`note_unwrapped`): per row
-/// the sync ID's thing and the epoch an entry's wrap opened under.
+/// the unit's thing and the epoch an entry's wrap opened under.
 fn header_openings(tx: &mut Tx<'_>, c: &CommitId) -> Result<Vec<(Tid, Epoch)>> {
     Ok(rows(tx, c, Some(HEADER))?.into_iter().map(|(_, t, e, _)| (t, e)).collect())
 }
@@ -404,7 +404,7 @@ fn above_floor(tx: &Tx<'_>, t: &Tid, mut under: Vec<Opening>, floor: Option<u64>
     (!under.is_empty()).then_some(under)
 }
 
-/// A wrap under an epoch this node chooses: of thing `thing` (the sync ID's), whose independent
+/// A wrap under an epoch this node chooses: of thing `thing` (the unit's), whose independent
 /// is `actor`, at that epoch's floor `floor`.
 pub(super) struct Wrapping {
     pub thing: Tid,

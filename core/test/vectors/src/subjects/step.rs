@@ -1,18 +1,18 @@
-//! `step/`: steps (spec/wire.md §8, spec/sync-ids.md §3). Generated.
-//! Sync ID `0a`; secrets: write `0b`, admin `09`, sync `0d`; step keys are
+//! `step/`: steps (spec/wire.md §8, spec/sync-store.md §3). Generated.
+//! Unit `0a`; secrets: write `0b`, admin `09`, sync `0d`; step keys are
 //! inputs.
 
 use super::{case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_crypto::X25519Secret;
 use osis_blob::{Step, StepKeys};
 
 const SPEC: &str = "spec/wire.md §8";
 
 fn step_fields(r: Record, s: &Step) -> Record {
-    r.with("sync-id", hex(&s.sync_id.0))
+    r.with("unit", hex(s.unit_tid.as_bytes()))
         .with("sync-pk", hex(&s.keys.sync.to_bytes()))
         .with("write-pk", hex(&s.keys.write.to_bytes()))
         .with("delete-pk", hex(&s.keys.delete.to_bytes()))
@@ -24,11 +24,11 @@ fn step_fields(r: Record, s: &Step) -> Record {
 
 pub fn steps() -> VecFile {
     let (write, admin, sync) = (s32(0x0b), s32(0x09), s32(0x0d));
-    let sync_id = SyncId([0x0a; osis_base::format::TID_LEN]);
+    let unit_tid = Tid::from_bytes([0x0a; osis_base::format::TID_LEN]);
     let keys = StepKeys::derive(&sync, &write, &admin);
     // a root (spec/wire.md §8)
     let sk = X25519Secret::from_secret(&s32(0x31)).public();
-    let s0 = Step::root(sync_id, keys, sk);
+    let s0 = Step::root(unit_tid, keys, sk);
     let mut cases = vec![step_fields(
         case("root", SPEC)
             .with("sync-secret", hex(sync.expose()))

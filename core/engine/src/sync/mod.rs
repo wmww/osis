@@ -1,5 +1,5 @@
 //! The engine's facade for sync (`osis_sync`; notes/sync-facade.md): what sync reads of
-//! plaintext and judgement, per sync ID, and the few commands it gives. Sync reaches the engine
+//! plaintext and judgement, per unit, and the few commands it gives. Sync reaches the engine
 //! only through these methods (and the opening, writing and clock calls any node makes); the
 //! engine calls nothing of sync's. Every value call is a memo or reads stamped rows, so a sync
 //! effect that reads one depends on exactly what the engine read; a value derived from one
@@ -39,15 +39,15 @@ pub use osis_blob::DialHint;
 
 use crate::engine::DropFor;
 use crate::error::Result;
-use crate::sync_ids::{Certs, HeadKeys};
+use crate::per_unit::{Certs, HeadKeys};
 use crate::{Engine, Ingested};
-use osis_base::{Ak, BlobId, CommitId, Role, SyncId, Tid, Time};
+use osis_base::{Ak, BlobId, CommitId, Role, Tid, Time};
 use osis_crypto::{Secret32, SigningSecret, WRAP_LEN};
 use osis_blob::{Address, Step, StepId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// An entry's wrap, or a random filler (spec/sync-ids.md §5).
+/// An entry's wrap, or a random filler (spec/sync-store.md §5).
 pub type Wrap = [u8; WRAP_LEN];
 
 /// The parts (part indexes) a blob holds.
@@ -58,7 +58,7 @@ pub type PartSet = BTreeSet<usize>;
 pub type SealedSet = BTreeSet<[u8; 32]>;
 
 /// A held blob of a commit as duplicates compare it: its ID, the parts this node opened and
-/// checked, its other sections by their bytes, and whether it is a per-sync-ID copy.
+/// checked, its other sections by their bytes, and whether it is a per-unit copy.
 #[derive(Clone, Copy, Debug)]
 pub struct Dup<'a> {
     pub id: &'a BlobId,
@@ -68,8 +68,8 @@ pub struct Dup<'a> {
 }
 
 impl Dup<'_> {
-    /// Whether this blob is a duplicate of `o`, both blobs of one body under a sync ID, that body
-    /// a per-sync-ID copy or not (`body_copy`): the same delta set as this node checked it, and
+    /// Whether this blob is a duplicate of `o`, both blobs of one body under a unit, that body
+    /// a per-unit copy or not (`body_copy`): the same delta set as this node checked it, and
     /// `o` of its kind (a blob of no section, a header alone, is of either) under a lower blob
     /// ID, or `o` a copy beside this shared blob where the body is a copy
     /// (spec/sync-compaction.md §1 Duplicates).
@@ -88,7 +88,7 @@ pub struct BlobOf {
     /// The sections it holds that this node did not open, or opened but could not check a part
     /// of against the header (its thing's record not held): by their bytes alone.
     pub sealed: SealedSet,
-    /// A per-sync-ID copy (spec/sync-judgement.md §1).
+    /// A per-unit copy (spec/sync-judgement.md §1).
     pub copy: bool,
     /// Opened short of a check: a section is in `sealed` for want of a record, or the header's
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
@@ -105,7 +105,7 @@ pub struct BlobOf {
 }
 
 /// A commit blob's seal: its length, blob key, each section as kept (`osis_commit::SectionSeal`)
-/// and its claim blocks (spec/sync-ids.md §5: a blob made again carries them). With the prefix
+/// and its claim blocks (spec/sync-store.md §5: a blob made again carries them). With the prefix
 /// salt (`BlobOf::salt`) and the commit as held it gives the blob byte for byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobSeal {
@@ -116,9 +116,9 @@ pub struct BlobSeal {
 }
 
 impl BlobOf {
-    /// Of the body kind `copy` (a per-sync-ID copy or the shared blob): a blob of no section, a
+    /// Of the body kind `copy` (a per-unit copy or the shared blob): a blob of no section, a
     /// header alone, is of either, as its bytes tell neither (spec/wire.md §4: a header-only copy
-    /// has no section), so opening it again under another sync ID changes nothing it holds.
+    /// has no section), so opening it again under another unit changes nothing it holds.
     pub(crate) fn of_kind(&self, copy: bool) -> bool {
         self.copy == copy || self.ais.is_empty()
     }
@@ -128,7 +128,7 @@ impl BlobOf {
 /// and level-3 secrets.
 pub(crate) type DeleteGroup = (Tid, Vec<(u8, [u8; 32])>);
 
-/// What a Delete by levels of a blob signs for (spec/crypto.md §7, spec/sync-ids.md §6): the
+/// What a Delete by levels of a blob signs for (spec/crypto.md §7, spec/sync-store.md §6): the
 /// commitments its prefix bears as this node computes them (from the keys its header or link
 /// names; a blob framed otherwise refuses the signature), its blind, and the delete secrets held
 /// here for those keys, with their levels.
@@ -138,16 +138,16 @@ pub struct DeleteBasis {
     pub held: Vec<(u8, osis_crypto::DeleteSecret)>,
 }
 
-/// A blob of a commit held in the sync store, with an entry's wrap of it under a sync ID: what a
+/// A blob of a commit held in the sync store, with an entry's wrap of it under a unit: what a
 /// fresh encryption copies sections from (`Engine::seal_body`).
 #[derive(Clone, Debug)]
 pub struct HeldBlob {
-    pub sync_id: SyncId,
+    pub unit_tid: Tid,
     pub wrap: Wrap,
     pub bytes: Vec<u8>,
 }
 
-/// The steps of a sync ID from a root to its head (spec/sync-ids.md §5 Path).
+/// The steps of a unit from a root to its head (spec/sync-store.md §5 Path).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Path {
     pub steps: Vec<Step>,
@@ -162,7 +162,7 @@ pub enum Opened {
     Linked,
     /// A record blob (spec/wire.md §3): its records learned.
     Records(BTreeSet<Tid>),
-    /// A sync-only cut (spec/wire.md §4): read for its sync ID alone.
+    /// A sync-only cut (spec/wire.md §4): read for its unit alone.
     SyncOnlyCut,
     /// No held secret opens it (or nothing held links it).
     NotOpen,
@@ -170,8 +170,8 @@ pub enum Opened {
     Bad,
 }
 
-/// One body under a sync ID (spec/permissions.md §4 Copies): a commit's sync unit body (`on`
-/// none: the shared blob, a per-sync-ID copy, or a header alone), or one of its certificate
+/// One body under a unit (spec/permissions.md §4 Copies): a commit's sync unit body (`on`
+/// none: the shared blob, a per-unit copy, or a header alone), or one of its certificate
 /// copies on a thing outside the sync unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId {
@@ -179,8 +179,8 @@ pub struct BodyId {
     pub on: Option<CopyOf>,
 }
 
-/// A certificate copy of a commit under a sync ID (spec/permissions.md §4 Copies): its thing,
-/// outside the sync unit, and its cut. `walk`: the parts a node keeping the sync ID's thing unread
+/// A certificate copy of a commit under a unit (spec/permissions.md §4 Copies): its thing,
+/// outside the sync unit, and its cut. `walk`: the parts a node keeping the unit's thing unread
 /// reads (`Certs::walk`), under the sync roles secret; else S's cut where it holds a part the walk
 /// does not read, under a read roles secret (spec/crypto.md §5 Who wraps under what).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -196,27 +196,27 @@ impl BodyId {
     }
 }
 
-/// A commit's bodies under the read sync IDs (`Engine::sync_bodies`): per sync ID, its sync unit
+/// A commit's bodies under the read units (`Engine::sync_bodies`): per unit, its sync unit
 /// body (no copy) or a certificate copy (`CopyOf`). Sorted by key, one entry per
 /// key: a commit has a body or two, which a `BTreeMap` keeps in a node of eleven, and every held
 /// commit keeps its bodies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bodies(Box<[BodyEntry]>);
 
-/// A body in `Bodies`: its (sync ID, copy) and what the sync ID carries of it.
-pub type BodyEntry = ((SyncId, Option<CopyOf>), BodyMeta);
+/// A body in `Bodies`: its (unit, copy) and what the unit carries of it.
+pub type BodyEntry = ((Tid, Option<CopyOf>), BodyMeta);
 
 impl Bodies {
-    pub fn get(&self, k: &(SyncId, Option<CopyOf>)) -> Option<&BodyMeta> {
+    pub fn get(&self, k: &(Tid, Option<CopyOf>)) -> Option<&BodyMeta> {
         self.0.binary_search_by(|e| e.0.cmp(k)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
     }
-    pub fn contains_key(&self, k: &(SyncId, Option<CopyOf>)) -> bool {
+    pub fn contains_key(&self, k: &(Tid, Option<CopyOf>)) -> bool {
         self.get(k).is_some()
     }
-    pub fn keys(&self) -> impl Iterator<Item = &(SyncId, Option<CopyOf>)> {
+    pub fn keys(&self) -> impl Iterator<Item = &(Tid, Option<CopyOf>)> {
         self.0.iter().map(|e| &e.0)
     }
-    pub fn iter(&self) -> impl Iterator<Item = (&(SyncId, Option<CopyOf>), &BodyMeta)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&(Tid, Option<CopyOf>), &BodyMeta)> {
         self.0.iter().map(|e| (&e.0, &e.1))
     }
     pub fn is_empty(&self) -> bool {
@@ -230,31 +230,31 @@ impl Bodies {
 /// The last entry of each key, in key order.
 impl FromIterator<BodyEntry> for Bodies {
     fn from_iter<I: IntoIterator<Item = BodyEntry>>(it: I) -> Bodies {
-        let m: BTreeMap<(SyncId, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
+        let m: BTreeMap<(Tid, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
         Bodies(m.into_iter().collect())
     }
 }
 
-/// One body under a sync ID: what S carries of it (spec/sync-judgement.md §1).
+/// One body under a unit: what S carries of it (spec/sync-judgement.md §1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyMeta {
     pub parts: PartSet,
     pub expires: Option<Time>,
     /// Fetch order (spec/wire.md §5).
     pub order: u64,
-    /// A per-sync-ID copy, not the shared blob.
+    /// A per-unit copy, not the shared blob.
     pub copy: bool,
     /// A certificate copy.
     pub certificate: bool,
     pub header_only: bool,
     /// A header-only certificate copy of a held minting of these things, whose records go under
-    /// the sync ID (its closure lacks them): sync judges it by its standing among each thing's
+    /// the unit (its closure lacks them): sync judges it by its standing among each thing's
     /// mintings (`Engine::mintings_of`, spec/commits.md §5 A thing's mintings travel with its
     /// record). Empty for any other body.
     pub mints: BTreeSet<Tid>,
 }
 
-/// The facts the judgement of one body at one sync ID reads (spec/sync-judgement.md §2).
+/// The facts the judgement of one body at one unit reads (spec/sync-judgement.md §2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyFacts {
     /// In S's required set.
@@ -321,7 +321,7 @@ pub struct HeldFate {
     pub drops: Arc<Vec<(Tid, Ak)>>,
 }
 
-/// What `read` judges one body at a sync ID on beside `BodyFacts` (`read_facts`).
+/// What `read` judges one body at a unit on beside `BodyFacts` (`read_facts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadFacts {
     pub body: BodyFacts,
@@ -329,7 +329,7 @@ pub struct ReadFacts {
     /// Written here.
     pub own: bool,
     /// Written here by a repair (`Engine::relink`): the blobs it encrypted afresh, never repaired
-    /// by way of it (spec/sync-ids.md §1 Repair); empty for any other commit.
+    /// by way of it (spec/sync-store.md §1 Repair); empty for any other commit.
     pub repair_fresh: Arc<BTreeSet<BlobId>>,
     /// A role commit or a purge request (spec/sync-judgement.md §3 Role entries first).
     pub role: bool,
@@ -352,8 +352,8 @@ pub enum Promote {
 /// The node's sync set (spec/sync-set.md §2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncSet {
-    pub ids: BTreeMap<SyncId, Held>,
-    /// Things in N's closure with no sync ID this node may hold.
+    pub ids: BTreeMap<Tid, Held>,
+    /// Things in N's closure with no unit this node may hold.
     pub unsyncable: BTreeSet<Tid>,
 }
 
@@ -380,18 +380,18 @@ pub(crate) struct Entered {
 /// How this node syncs one thing of N's closure (spec/sync-set.md §2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThingSync {
-    /// Its sync IDs, opened by a read secret held: read, or, where the thing is held as a stub,
+    /// Its units, opened by a read secret held: read, or, where the thing is held as a stub,
     /// for role entries alone (`Engine::thing_holdings` tells which).
-    Read(Vec<SyncId>),
+    Read(Vec<Tid>),
     /// Kept unread: by a sync secret alone (spec/sync.md §3).
-    Unread(Vec<SyncId>),
+    Unread(Vec<Tid>),
     /// Independent, neither a read nor a sync secret held (`Unsyncable`).
     Unsyncable,
-    /// Dependent: it travels under the sync IDs of the sync units holding it.
+    /// Dependent: it travels under the units of the sync units holding it.
     Dependent,
 }
 
-/// How a node holds a sync ID (spec/sync.md §3).
+/// How a node holds a unit (spec/sync.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Holding {
     Read,
@@ -409,25 +409,25 @@ impl Holding {
     }
 }
 
-/// A sync ID a thing owns, with its recorded path and tree.
+/// A unit a thing owns, with its recorded path and tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnedSyncId {
-    pub id: SyncId,
+pub struct OwnedUnit {
+    pub id: Tid,
     pub path: Arc<Path>,
     /// Every step its `sync.0` records, every branch, by ID.
     pub tree: Arc<BTreeMap<StepId, Step>>,
-    /// A hint: held while the node holds no sync secret of the thing's own (spec/sync-ids.md §4).
+    /// A hint: held while the node holds no sync secret of the thing's own (spec/sync-store.md §4).
     pub hint: bool,
 }
 
-/// What a reader of S opens and acts with (spec/sync-opens.md §4, spec/sync-ids.md §3).
+/// What a reader of S opens and acts with (spec/sync-opens.md §4, spec/sync-store.md §3).
 #[derive(Clone, Default)]
 pub struct ReadCredentials {
     /// The recorded path's newest step.
     pub head: Option<Step>,
     /// The role keys held per recorded step.
     pub keys: BTreeMap<StepId, HeadKeys>,
-    /// The sync proof (spec/sync-ids.md §2) of each recorded step whose sync key this node holds,
+    /// The sync proof (spec/sync-store.md §2) of each recorded step whose sync key this node holds,
     /// deepest first.
     pub proofs: Vec<(StepId, [u8; 32])>,
     /// The sync proof and sync key of each sync secret of S's thing held here, newest first:
@@ -451,13 +451,13 @@ pub(crate) struct Claimants {
     pub(crate) keys: Vec<(Option<Tid>, osis_crypto::KemSecret)>,
     pub(crate) public: bool,
     /// S held without reading it (kept unread, or its thing as a stub): the public's claim at its
-    /// head is its one word of the public's role (spec/sync-ids.md §3 Taking a claim).
+    /// head is its one word of the public's role (spec/sync-store.md §3 Taking a claim).
     pub(crate) public_at_head: bool,
 }
 
 /// The claim key of a holder (`key`, one of its KEM key pairs; none: the public's) at a step of
-/// key `step_key` of `s` (spec/sync-ids.md §3 Claim key).
-pub(crate) fn claim_key_at(key: Option<&osis_crypto::KemSecret>, s: &SyncId, step_key: &[u8; 32]) -> Option<SigningSecret> {
+/// key `step_key` of `s` (spec/sync-store.md §3 Claim key).
+pub(crate) fn claim_key_at(key: Option<&osis_crypto::KemSecret>, s: &Tid, step_key: &[u8; 32]) -> Option<SigningSecret> {
     match key {
         Some(k) => osis_crypto::claim_key(k.x25519(), step_key, s, step_key).ok(),
         None => Some(osis_crypto::public_claim_key(s, step_key)),
@@ -492,7 +492,7 @@ impl std::fmt::Debug for ReadCredentials {
     }
 }
 
-/// The keys this node signs entries of a sync ID with (spec/sync-deposits.md).
+/// The keys this node signs entries of a unit with (spec/sync-deposits.md).
 #[derive(Clone, Default)]
 pub struct Signers {
     /// Its head's write key, established here: stamps.
@@ -503,7 +503,7 @@ pub struct Signers {
     pub delete: Option<SigningSecret>,
 }
 
-/// `caps^.0` of this node (spec/sync-ids.md §5 Caps).
+/// `caps^.0` of this node (spec/sync-store.md §5 Caps).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Caps {
     pub policy: BTreeMap<String, u64>,
@@ -523,10 +523,10 @@ impl Engine {
 
     // Held parts and bodies
 
-    /// Brings the facade values kept per entry (`Core::read_things` per sync ID; `Core::step_write_keys` per sync ID and step;
+    /// Brings the facade values kept per entry (`Core::read_things` per unit; `Core::step_write_keys` per unit and step;
     /// `Core::wrap_blocks`, per actor and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
-    /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per sync ID and commit) up to date with what moved since
+    /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per unit and commit) up to date with what moved since
     /// the last call: whether any entry moved. Each refreshes itself when asked, and a reader of an
     /// entry not yet refreshed counts it moved (`memo::Cutoff`), so this keeps the cutoff: run
     /// before the modules' `due()` (the driver, once per settle round, and until it moves
@@ -549,7 +549,7 @@ impl Engine {
         Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.held_fates, |e, c| e.held_fate_now(c))? | moved)
     }
 
-    /// Brings the read things kept per sync ID (`read_things_of`) and the per-thing rows up to
+    /// Brings the read things kept per unit (`read_things_of`) and the per-thing rows up to
     /// date: whether any moved. Before each memo reading them is asked (`follow_bodies`,
     /// `read_credentials`, `dial_peers`, `may_hold`, `others_may_hold`), so a row derived again
     /// to the same value leaves the memo's answer standing (a row not refreshed reruns it).
@@ -574,9 +574,9 @@ impl Engine {
     }
 
     /// What `read` judges `c`'s body under `s` on beside `BodyFacts` (`ReadFacts`). Kept per
-    /// (sync ID, commit) from its first ask (`Core::read_facts`, a `memo::Cutoff`, refreshed by
+    /// (unit, commit) from its first ask (`Core::read_facts`, a `memo::Cutoff`, refreshed by
     /// `follow`): a reader moves only when the facts do; `unfollow_facts` lets a key go.
-    pub fn read_facts(&mut self, s: &SyncId, c: &BodyId) -> Result<ReadFacts> {
+    pub fn read_facts(&mut self, s: &Tid, c: &BodyId) -> Result<ReadFacts> {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_facts, &(*s, *c), |e, (s, c)| e.read_facts_now(s, c))
     }
 
@@ -584,12 +584,12 @@ impl Engine {
     /// per delta needing one, the commits one of which must be held where the body leaves. Not
     /// kept: a judgement asks only where it would let an entry of the body go, so a body whose
     /// entries went reads nothing of the snapshots extending its chain of covers.
-    pub fn carriers(&mut self, s: &SyncId, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    pub fn carriers(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         self.carriers_now(s, c)
     }
 
     /// Stops keeping `c`'s facts under `s` (`read_facts`): its judgement went idle.
-    pub fn unfollow_facts(&mut self, s: &SyncId, c: &BodyId) {
+    pub fn unfollow_facts(&mut self, s: &Tid, c: &BodyId) {
         self.core.read_facts.unfollow(&(*s, *c));
     }
 
@@ -604,7 +604,7 @@ impl Engine {
     pub fn unfollow_fate(&mut self, c: &CommitId) {
         self.core.held_fates.unfollow(c);
         self.core.sync_bodies.unfollow(c);
-        self.core.sync_body_rows.unfollow_from(&(*c, SyncId([0; 15]), None), |k| k.0 == *c);
+        self.core.sync_body_rows.unfollow_from(&(*c, Tid::from_bytes([0; 15]), None), |k| k.0 == *c);
     }
 
     /// `held_fate` derived anew.
@@ -622,7 +622,7 @@ impl Engine {
         self.core.ix.commits.feed()
     }
 
-    /// Whether held commit `c` gives anything held: a part valid here (spec/sync-ids.md §5 Peer
+    /// Whether held commit `c` gives anything held: a part valid here (spec/sync-store.md §5 Peer
     /// budget). An entry of one that does not is charged to the peer that brought it unless
     /// stamped, whoever signed it (a role entry taken on its own signature included).
     pub fn gives(&mut self, c: &CommitId) -> bool {
@@ -672,7 +672,7 @@ impl Engine {
     }
 
     /// Certificate blob `b` sealed here under `s` is in the own store no more: its row goes.
-    pub fn forget_cert_blob(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    pub fn forget_cert_blob(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         let (s, b) = (*s, *b);
         self.run(|tx| certblobs::forget_blob(tx, &s, &b))
     }
@@ -742,7 +742,7 @@ impl Engine {
         self.core.ix.freed.get(&(*b, *t)).cloned()
     }
 
-    // Keys and secrets for a sync ID
+    // Keys and secrets for a unit
 
     /// The node's sync set (spec/sync-set.md §2), whole: `sync_things` and `thing_sync` of each.
     /// For listing; a module follows `sync_things` and `thing_sync` per thing.
@@ -756,28 +756,28 @@ impl Engine {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.thing_syncs, t, |e, t| e.thing_sync_now(t))
     }
 
-    /// The sync IDs held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing):
+    /// The units held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing):
     /// its own and those of the sync units holding it, read or kept unread (spec/sync-set.md §2:
-    /// what a sync ID carries).
-    pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<SyncId>> {
+    /// what a unit carries).
+    pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
         Ok(self.carrying_now(t, false)?.into_iter().collect())
     }
 
-    /// Sync ID `s`'s things here (`sync_things_of`): its owner by a held `sync.0`, or the
+    /// Unit `s`'s things here (`sync_things_of`): its owner by a held `sync.0`, or the
     /// followed link's thing it names.
-    pub fn sync_owners(&mut self, s: &SyncId) -> Result<Vec<Tid>> {
+    pub fn sync_owners(&mut self, s: &Tid) -> Result<Vec<Tid>> {
         self.sync_things_of(s)
     }
 
-    /// `thing`'s sync ID here, its tid (spec/sync-ids.md §2 Sync ID), with its recorded path
-    /// (`Core::sync_id_here`: a hint while kept unread with no placed step bearing a held key).
-    pub fn sync_ids(&mut self, thing: &Tid) -> Result<Arc<Vec<OwnedSyncId>>> {
-        self.owned_sync_ids(thing)
+    /// `thing`'s unit here, its tid (spec/sync-store.md §2 Unit), with its recorded path
+    /// (`Core::unit_here`: a hint while kept unread with no placed step bearing a held key).
+    pub fn unit_tids(&mut self, thing: &Tid) -> Result<Arc<Vec<OwnedUnit>>> {
+        self.owned_units(thing)
     }
 
     /// Every read secret an entry of `s` is tried under (`open_entry`): held, current or not, its
     /// thing's and those derived from its mint admin's. A parked entry waits on these alone.
-    pub fn opening_secrets(&mut self, s: &SyncId) -> Result<Vec<osis_crypto::Secret32>> {
+    pub fn opening_secrets(&mut self, s: &Tid) -> Result<Vec<osis_crypto::Secret32>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             out.extend(self.opening_secrets_of(&t));
@@ -786,9 +786,9 @@ impl Engine {
     }
 
     /// What this node opens and acts with as a reader of `s` (`None`: it does not read `s`): also
-    /// for a sync ID it left while a read secret of its thing is held, which sync keeps syncing
+    /// for a unit it left while a read secret of its thing is held, which sync keeps syncing
     /// until a complete pass after it left (spec/sync-set.md §3).
-    pub fn read_credentials(&mut self, s: &SyncId) -> Result<Option<Arc<ReadCredentials>>> {
+    pub fn read_credentials(&mut self, s: &Tid) -> Result<Option<Arc<ReadCredentials>>> {
         self.follow_read_things()?;
         osis_base::memo::Memo::get_in(self, |e| &e.core.read_credentials, s, |e| e.read_credentials_now(s))
     }
@@ -802,16 +802,16 @@ impl Engine {
 
     /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each at the
     /// address it is known by here: of S read or held as a stub, those the `dial.0` lists of S's
-    /// things name (the driver never dials its own key). A memo per sync ID; for dialing only,
+    /// things name (the driver never dials its own key). A memo per unit; for dialing only,
     /// never proof.
-    pub fn dial_peers(&mut self, s: &SyncId) -> Result<Arc<Vec<Address>>> {
+    pub fn dial_peers(&mut self, s: &Tid) -> Result<Arc<Vec<Address>>> {
         self.follow_read_things()?;
         osis_base::memo::Memo::get_in(self, |e| &e.core.dial_peers, s, |e| e.dial_peers_now(s))
     }
 
-    /// Whether the entries of held commit `c` are role entries (spec/sync-ids.md §6 Role
+    /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §6 Role
     /// entries): a role commit or a commit carrying a purge request. What a
-    /// writer stamps under the role-entry domain, and what a peer holding the sync ID's thing
+    /// writer stamps under the role-entry domain, and what a peer holding the unit's thing
     /// as a stub is shown.
     pub fn role_commit(&mut self, c: &CommitId) -> bool {
         let Some(h) = self.header(c) else { return false };
@@ -826,7 +826,7 @@ impl Engine {
 
     /// Whether held blob `b` under `s` is a role entry: a blob of a `role_commit`, or a record
     /// or list blob noted under `s`.
-    pub fn role_entry(&mut self, s: &SyncId, b: &BlobId) -> bool {
+    pub fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool {
         self.cert_blob_noted(s, b) || self.blob_commit(b).is_some_and(|c| self.role_commit(&c))
     }
 
@@ -836,7 +836,7 @@ impl Engine {
     }
 
     /// Whether thing `t` was made here: a held minting of it is this node's own commit. Such a
-    /// node has no first sync of `t`'s sync ID to wait for (spec/sync-streams.md §5).
+    /// node has no first sync of `t`'s unit to wait for (spec/sync-streams.md §5).
     pub fn minted_here(&self, t: &Tid) -> bool {
         crate::retention::destroy::mintings(&self.core, t).iter().any(|m| self.core.ix.commits.get(&m.commit).is_some_and(|x| x.origin == crate::events::Origin::Local))
     }
@@ -857,16 +857,16 @@ impl Engine {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
     }
 
-    /// The step due of `s` here (spec/sync-ids.md §6 Steps, spec/permissions.md §3): `Some` with
+    /// The step due of `s` here (spec/sync-store.md §6 Steps, spec/permissions.md §3): `Some` with
     /// the role commits it would register (the rotations of the newest sync, write and admin
     /// epochs and of those they supersede) when this node is an admin of S's thing holding an
     /// epoch newer than its recorded head registers. Sync issues it
     /// (`issue_due_step`) once each of those commits is logged under S here, so they are stamped
     /// under the head a store keeping S unread holds.
-    pub fn due_step(&mut self, s: &SyncId) -> Result<Option<DueStep>> {
+    pub fn due_step(&mut self, s: &Tid) -> Result<Option<DueStep>> {
         let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
         // the head as `issue_due_step` reads it (one derivation, `step_due`)
-        let Some(due) = self.read(|tx| crate::flows::sync_ids::step_due(tx, &t))? else { return Ok(None) };
+        let Some(due) = self.read(|tx| crate::flows::steps::step_due(tx, &t))? else { return Ok(None) };
         let epochs = due.epochs;
         let mut out = std::collections::BTreeSet::new();
         for r in [Role::Sync, Role::Write, Role::Admin] {
@@ -883,7 +883,7 @@ impl Engine {
     }
 
     /// Issues the step due of `s` (`due_step`, `issue_step`), recorded in its thing's `sync.0`.
-    pub fn issue_due_step(&mut self, s: &SyncId) -> Result<Option<Step>> {
+    pub fn issue_due_step(&mut self, s: &Tid) -> Result<Option<Step>> {
         let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
         self.issue_step(&t)
     }
@@ -893,7 +893,7 @@ impl Engine {
         Ok(Arc::new(self.logged_with_now(c)?))
     }
 
-    /// The commits logged with role commit `c` under the sync IDs it goes under (spec/crypto.md
+    /// The commits logged with role commit `c` under the units it goes under (spec/crypto.md
     /// §4 Carried, names): the held rotation commits of the keysets its boxes to holders
     /// name, and of those its keysets record holders were left out at; and, for a rotation,
     /// the held commits its names point to (each epoch it introduces, as its history entries
@@ -960,9 +960,9 @@ impl Engine {
     }
 
     /// A complete pass of `s` begun at place `began` (`begin_pass`) ended (spec/sync-status.md
-    /// §1): kept durably, the last per sync ID; the re-seal and history-add trigger (`pass_end`)
+    /// §1): kept durably, the last per unit; the re-seal and history-add trigger (`pass_end`)
     /// and history completeness read it.
-    pub fn note_complete_pass(&mut self, s: &SyncId, began: u64) -> Result<()> {
+    pub fn note_complete_pass(&mut self, s: &Tid, began: u64) -> Result<()> {
         self.note_complete_pass_now(s, began)
     }
 
@@ -1008,9 +1008,9 @@ mod tests_clock {
     }
 }
 
-/// A step of a sync ID due here (`Engine::due_step`).
+/// A step of a unit due here (`Engine::due_step`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DueStep {
-    /// The role commits it registers, each to be logged under the sync ID first.
+    /// The role commits it registers, each to be logged under the unit first.
     pub needs: Arc<Vec<CommitId>>,
 }

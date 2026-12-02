@@ -1,4 +1,4 @@
-//! Delete keys at a node keeping S unread (spec/crypto.md §7, spec/sync-ids.md §6 Delete): such
+//! Delete keys at a node keeping S unread (spec/crypto.md §7, spec/sync-store.md §6 Delete): such
 //! a store cannot judge validity, so it checks a Delete by levels against the commitments the
 //! blob's prefix bears, one signature per commitment group, under the head's sync or write key.
 //! Each test hands node 1's store (it keeps S unread) the Delete a node would sign from what it
@@ -11,7 +11,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, three};
 use crate::harness::{World, fixture_with, play};
-use osis_base::{Ak, BlobId, CommitId, PurgeBy, SyncId, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, PurgeBy, Tid, Value};
 use osis_blob::{DeleteItem, Level};
 use osis_crypto::{DeleteSecret, RoleKey, SigningSecret};
 use osis_engine::Mutation;
@@ -19,13 +19,13 @@ use osis_proto::{Code, Msg, encode_frame};
 use osis_sync::Out;
 
 /// The role keys node `by` holds for node 1's head of S (thing `t`'s).
-fn head_keys(w: &mut World, by: usize, t: Tid, s: &SyncId) -> osis_engine::sync_ids::HeadKeys {
+fn head_keys(w: &mut World, by: usize, t: Tid, s: &Tid) -> osis_engine::per_unit::HeadKeys {
     let head = w.store(1).head(s).unwrap().expect("node 1 keeps S");
     w.engine(by).head_keys(&t, &head).unwrap()
 }
 
 /// The head role key `r` in `keys`, as a Delete may use it (the sync key of an established epoch).
-fn role(keys: &osis_engine::sync_ids::HeadKeys, r: RoleKey) -> Option<SigningSecret> {
+fn role(keys: &osis_engine::per_unit::HeadKeys, r: RoleKey) -> Option<SigningSecret> {
     match r {
         RoleKey::Write => keys.write.clone(),
         RoleKey::Sync if keys.sync_established => keys.sync.clone(),
@@ -36,7 +36,7 @@ fn role(keys: &osis_engine::sync_ids::HeadKeys, r: RoleKey) -> Option<SigningSec
 /// The Delete by levels of blob `b` that node `by` signs from what it holds (its `DeleteBasis`
 /// and head keys, `osis_blob::cover_levels`), as osis-sync's reader does; `None` where no choice
 /// of its keys covers every commitment group.
-fn by_levels(w: &mut World, by: usize, t: Tid, s: &SyncId, b: &BlobId) -> Option<DeleteItem> {
+fn by_levels(w: &mut World, by: usize, t: Tid, s: &Tid, b: &BlobId) -> Option<DeleteItem> {
     let keys = head_keys(w, by, t, s);
     let basis = w.engine(by).blob_delete_basis(b)?;
     let dks = osis_blob::cover_levels(&basis.prefix, &basis.blind, &basis.held, |r| role(&keys, r).is_some())?;
@@ -47,14 +47,14 @@ fn by_levels(w: &mut World, by: usize, t: Tid, s: &SyncId, b: &BlobId) -> Option
 
 /// A Delete of `b` under `s` signed by `dks` and the head sync key in `keys`, whatever the blob's
 /// prefix: `salt` and `blind` those of a blob of the same commit node `by` holds (`of`).
-fn forged(w: &mut World, by: usize, of: &BlobId, keys: &osis_engine::sync_ids::HeadKeys, dks: &[(Level, &DeleteSecret)], s: &SyncId, b: &BlobId) -> DeleteItem {
+fn forged(w: &mut World, by: usize, of: &BlobId, keys: &osis_engine::per_unit::HeadKeys, dks: &[(Level, &DeleteSecret)], s: &Tid, b: &BlobId) -> DeleteItem {
     let basis = w.engine(by).blob_delete_basis(of).expect("the forger holds a blob");
     let key = role(keys, RoleKey::Sync).expect("the forger holds the head sync key");
     DeleteItem::sign_by(&key, dks, basis.prefix.salt(), &basis.blind, s, *b).unwrap()
 }
 
 /// Node 1's store takes `item` under `s` by a store credential (`Store::take_delete`).
-fn take(w: &World, s: &SyncId, item: DeleteItem) -> Code {
+fn take(w: &World, s: &Tid, item: DeleteItem) -> Code {
     w.store(1).clone().take_delete(s, &[item], crate::store::OPEN).unwrap()[0]
 }
 
@@ -62,9 +62,9 @@ fn take(w: &World, s: &SyncId, item: DeleteItem) -> Code {
 /// between them, and the world delivers it: node 1's session and its Delete handler
 /// (`deposits::serve`: the connection's credential for S, then the store) judge it as any peer's.
 /// The reply answers an id `from`'s session never used, which it drops; tests read the store.
-fn over_wire(w: &mut World, from: usize, s: &SyncId, items: Vec<DeleteItem>) {
+fn over_wire(w: &mut World, from: usize, s: &Tid, items: Vec<DeleteItem>) {
     let conn = w.links_of(from).into_iter().find(|(_, j)| *j == 1).map(|(c, _)| c).expect("a connection up to node 1");
-    let m = Msg::Delete { id: 0x3fff_0000, sync_id: *s, items };
+    let m = Msg::Delete { id: 0x3fff_0000, unit_tid: *s, items };
     w.apply_as(from, vec![Out::Send(conn, encode_frame(&m.encode()))]);
     w.flush();
 }
@@ -87,30 +87,30 @@ fn write(w: &mut World, i: usize, t: Tid, parts: &[(&str, PurgeBy)]) -> CommitId
 }
 
 /// Node 1's one entry under `s` of commit `c` (blobs node `by` opens to `c`).
-fn entry(w: &mut World, by: usize, s: &SyncId, c: &CommitId) -> BlobId {
+fn entry(w: &mut World, by: usize, s: &Tid, c: &CommitId) -> BlobId {
     let es = w.store(1).entries(s).unwrap();
     let bs: Vec<BlobId> = es.into_iter().filter(|e| w.engine(by).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect();
     assert_eq!(bs.len(), 1, "node 1 holds one blob of the commit");
     bs[0]
 }
 
-fn held(w: &World, s: &SyncId, b: &BlobId) -> bool {
+fn held(w: &World, s: &Tid, b: &BlobId) -> bool {
     w.store(1).entry(s, b).unwrap().is_some()
 }
 
 /// `three` (node 0 admin, node 1 keeping thing 0 unread, node 2 a writer).
-fn world_of_three() -> (World, Tid, SyncId) {
+fn world_of_three() -> (World, Tid, Tid) {
     three(Gives::Writes, 2)
 }
 
-// spec/sync-ids.md §6 (Delete: one delete signature per commitment group of the blob's prefix),
+// spec/sync-store.md §6 (Delete: one delete signature per commitment group of the blob's prefix),
 // spec/crypto.md §7 (Levels): node 2's commit holds a delta only admins may purge (level 1) beside
 // one its author may (levels 1, 2). The author holds no level-1 key, so no Delete it makes covers
 // both groups: it signs none, and one by its level-2 key alone is refused, the blob kept. The
 // admin's level-1 key covers both and deletes it. Fails with the store taking a Delete that
 // covers some group.
 #[test]
-fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_ids_6() {
+fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_store_6() {
     let (mut w, t, s) = world_of_three();
     let c = write(&mut w, 2, t, &[("u:a.0", PurgeBy::Admin), ("u:b.0", PurgeBy::AuthorOrAdmin)]);
     w.run();
@@ -127,14 +127,14 @@ fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_ids
     assert!(!held(&w, &s, &b), "the admin's Delete took it");
 }
 
-// spec/sync-ids.md §6 (Delete), spec/crypto.md §7 (Levels: level 2 the commit's purge author's):
+// spec/sync-store.md §6 (Delete), spec/crypto.md §7 (Levels: level 2 the commit's purge author's):
 // writer 3 holds no key of writer 2's write purgeable by its author or an admin: it signs no
 // Delete of it, and one by its own level-2 key (its own purge author's, which covers its own
 // write) or its write key alone is refused; writer 2's own Delete takes it. Fails with a store
 // taking a level-2 signature under any key.
 //
-// spec/sync-ids.md §6 (Delete), spec/wire.md §11.2 (Delete): that refusal and the one above
-// (`a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_ids_6`) as a peer
+// spec/sync-store.md §6 (Delete), spec/wire.md §11.2 (Delete): that refusal and the one above
+// (`a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_store_6`) as a peer
 // sends them. Writer 2 sends node 1, in one Delete, its level-2 signature alone over a blob
 // holding an admin-only delta beside its own (one group of two covered), then writer 3 sends its
 // own level-2 key over writer 2's blob; each message also carries the sender's honest Delete of
@@ -142,7 +142,7 @@ fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_ids
 // connection, so the refusals are the levels'. Fails with the peer's path taking a Delete the
 // store's own check refuses.
 #[test]
-fn a_party_without_the_right_signs_no_delete_a_store_or_its_peer_path_takes_spec_sync_ids_6() {
+fn a_party_without_the_right_signs_no_delete_a_store_or_its_peer_path_takes_spec_sync_store_6() {
     let (mut w, t, s) = crate::deletes::four();
     let theirs = write(&mut w, 2, t, &[("u:a.0", PurgeBy::AuthorOrAdmin)]);
     let own = write(&mut w, 3, t, &[("u:b.0", PurgeBy::AuthorOrAdmin)]);
@@ -183,7 +183,7 @@ fn a_party_without_the_right_signs_no_delete_a_store_or_its_peer_path_takes_spec
 }
 
 /// The blobs of commit `c` node 1 holds under `s` (as node 0 opens them).
-fn blobs_of(w: &mut World, s: &SyncId, c: &CommitId) -> Vec<BlobId> {
+fn blobs_of(w: &mut World, s: &Tid, c: &CommitId) -> Vec<BlobId> {
     let es = w.store(1).entries(s).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
@@ -254,27 +254,27 @@ fn a_lowered_writers_old_keys_keep_its_writes_out_of_an_unread_store_spec_permis
 }
 
 /// `three` with thing 1 (node 0 admin), which node 1 also keeps unread and node 2 reads: thing 0,
-/// its sync ID, thing 1 and its sync ID. Built once per process (`fixture_with`).
-fn two_things() -> (World, [(Tid, SyncId); 2]) {
+/// its unit, thing 1 and its unit. Built once per process (`fixture_with`).
+fn two_things() -> (World, [(Tid, Tid); 2]) {
     fixture_with("delete keys two things", || {
         let (mut w, _, _) = three(Gives::Writes, 2);
         let _ = play(&mut w, &[New(0), Grant(0, 1, 1, Gives::Syncs), Grant(0, 1, 2, Gives::Reads), Run, Run], String::new());
         let ts = [0, 1].map(|i| w.history.things[i].0);
-        let out = ts.map(|t| (t, w.engine(0).sync_id_of(&t).unwrap().unwrap()));
+        let out = ts.map(|t| (t, w.engine(0).unit_tid_of(&t).unwrap().unwrap()));
         (w, out)
     })
 }
 
-// spec/sync-ids.md §6 (Delete: each signature verifying under that group's commitment),
+// spec/sync-store.md §6 (Delete: each signature verifying under that group's commitment),
 // spec/crypto.md §7 (commitments computed for another thing are not the blob's),
-// spec/wire.md §11.2: a delete's digest names its sync ID. Node 2, writer of thing 0 and reader of
+// spec/wire.md §11.2: a delete's digest names its unit. Node 2, writer of thing 0 and reader of
 // thing 1, holds a Delete node 1 takes of its own write `b` under S0. Handed under S1 it is refused; signed again for S1 with
 // S1's head key it is refused (`b` is no entry there); a Delete of node 0's write on thing 1
 // under S1 signed with every delete key node 2 holds for its own write (thing 0's and its purge
 // author's) is refused. Every blob stays where it was. Fails with a store taking a Delete for an
-// entry of another sync ID, or checking levels without the blob's own commitments.
+// entry of another unit, or checking levels without the blob's own commitments.
 #[test]
-fn a_delete_naming_another_sync_ids_or_things_blob_is_refused_spec_sync_ids_6() {
+fn a_delete_naming_another_units_or_things_blob_is_refused_spec_sync_store_6() {
     let (mut w, [(t0, s0), (t1, s1)]) = two_things();
     assert_ne!(s0, s1);
     let mine = write(&mut w, 2, t0, &[("u:a.0", PurgeBy::Writer)]);
@@ -298,7 +298,7 @@ fn a_delete_naming_another_sync_ids_or_things_blob_is_refused_spec_sync_ids_6() 
 }
 
 // spec/crypto.md §7 (Header list: a linked header list's chunks carry one empty group: no delete
-// key covers them), spec/sync-ids.md §6 (Delete: an empty group is never covered),
+// key covers them), spec/sync-store.md §6 (Delete: an empty group is never covered),
 // notes/delete-keys.md (A header list's chunks): node 2's commit's aspect list goes by link; node 2 purges every
 // delta of it, so its level-2 key deletes the commit's blob at node 1, but the list's chunks stay
 // there (they go with their header: by the delete key or at expiry), and a Delete of a chunk by

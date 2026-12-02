@@ -364,7 +364,7 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 /// no other held valid keyset that is not foreign lists, and none this node's view of `m`
 /// holds superseded: a foreign keyset is listed nowhere, superseded by the history box of the
 /// rotation carrying it, so the re-key's rotator holds it superseded). A node
-/// that may rotate `r` of `m` rotates it at the end of a complete pass of `a`'s sync IDs: the
+/// that may rotate `r` of `m` rotates it at the end of a complete pass of `a`'s units: the
 /// fresh keyset is recorded nowhere, so `a` re-seals `m` there.
 ///
 /// Invariant (hostile inputs): it makes `m`'s rotators rotate `m` only, as any rotation of `m`,
@@ -623,7 +623,7 @@ fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
 /// The held rotation commits of the keysets the boxes `w` writes to holders name, and those
 /// the keysets `keys` writes record holders were left out at (spec/crypto.md §4, Carried),
 /// with the lowerings each of those carries (Carried lowerings), and the held causes those
-/// keysets record (Left out): logged under `a`'s sync IDs with the commit carrying `w`.
+/// keysets record (Left out): logged under `a`'s units with the commit carrying `w`.
 pub(crate) fn carried(core: &Core, w: &osis_keys::SecretsWrite, keys: Option<&osis_keys::KeysWrite>) -> Vec<osis_base::CommitId> {
     let boxed = w.boxes.iter().flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(|e| (k.holder, k.role, e)));
     let out = keys.into_iter().flat_map(|k| k.keysets.iter()).flat_map(|(r, ks)| ks.left_out.iter().flat_map(move |(m, xs)| xs.keys().filter_map(move |x| Some((*m, *r, osis_keys::aspects::from_schema(x).ok()?)))));

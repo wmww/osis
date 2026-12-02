@@ -45,7 +45,7 @@ impl Engine {
     /// Writes `m` as one commit, durable or memory. `Clash` when the ops ask for both (a new
     /// thing's record is durable, so a `+` write on a thing created in the same mutation is one), or
     /// signals beside either. Its writes on the node root beside others go in a commit of their
-    /// own in the same transaction (the root is local: under no sync ID, spec/sync-set.md §1), so
+    /// own in the same transaction (the root is local: under no unit, spec/sync-set.md §1), so
     /// a thing the node holds from its root is made in one transaction with its strong. When the
     /// commit or any op fails, nothing applies. `None` when no commit is written.
     pub fn write(&mut self, mut m: Mutation) -> Result<Option<Written>> {

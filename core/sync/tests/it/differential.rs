@@ -104,7 +104,7 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
     });
 }
 
-// spec/permissions.md §3 (Lost access), spec/sync-ids.md §3 (Taking a claim): node 0 grants node
+// spec/permissions.md §3 (Lost access), spec/sync-store.md §3 (Taking a claim): node 0 grants node
 // 1's account sync on its thing (node 1 holds it by a strong), then read, then removes the
 // account and grants it sync again. Node 1, holding the account's grants up to the removal and
 // reading no roster since, keeps a sync secret only where its epoch covers that removal, and the
@@ -127,23 +127,23 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
 // spec/sync-judgement.md §6 (Read and unread move): node 0 makes thing 0 and thing 1 with thing 0
 // as its admin, giving node 1's account read on thing 1 and sync on thing 0, which node 1 holds
 // kept unread by a strong; node 1 then holds thing 1 instead. Thing 1's minting is an entry under
-// both things' sync IDs, both read now; opening it under one makes the commit held with a part
+// both things' units, both read now; opening it under one makes the commit held with a part
 // still sealed for thing 0's secrets, and the other's entry is parked under that too, as an entry
 // waits for what it awaits now (failed: parked only when its own entries moved, it still waited
-// for its sync ID's secrets, which open nothing).
+// for its unit's secrets, which open nothing).
 #[test]
-fn an_entry_whose_commit_another_sync_id_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
+fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
     holds_on(0, 2, 3, &script, String::new(), false);
 }
 
 // spec/sync-set.md §2 (Sync unit: the independent things a unit's keys open are in it; Sync set:
-// each independent thing in the node closure, read, by its sync ID): node 1 makes thing 0, gives
+// each independent thing in the node closure, read, by its unit): node 1 makes thing 0, gives
 // node 0's account write, telling it, and lowers node 0's account to read; node 0's account holds
 // it by a strong from the start, before any of it arrives. Held whole in the
-// account's unit before its box arrives, it is synced read under its own sync ID, which brings the
-// box (failed: synced under no sync ID until a read secret was held, node 0 never got the box,
+// account's unit before its box arrives, it is synced read under its own unit, which brings the
+// box (failed: synced under no unit until a read secret was held, node 0 never got the box,
 // reading nothing at quiet).
 #[test]
 fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2() {
@@ -199,7 +199,7 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
 // spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`):
 // node 3 of node 0's account, cut off from node 1 and never linked to its paired node 4, grants
 // node 1 sync on thing 0, telling it; node 4 writes thing 0; node 3 is cut off from node
-// 0. Node 3's pass under thing 0's sync ID waits for peers it cannot reach, and a pass begun while
+// 0. Node 3's pass under thing 0's unit waits for peers it cannot reach, and a pass begun while
 // quiet waits it out waits too: quiet waits that one out as well (`World::run`), ending with no
 // pass under way.
 #[test]
@@ -223,7 +223,7 @@ fn a_refused_removal_removes_no_one() {
 }
 
 // spec/sync-judgement.md §6 (Stops: it shows only the sync proofs of the secrets it holds that no
-// step of its path bears), spec/sync-ids.md §6 (Steps: at once at a source that keeps nothing):
+// step of its path bears), spec/sync-store.md §6 (Steps: at once at a source that keeps nothing):
 // node 2's account holds sync on node 0's thing, read by node 1's; node 2's is removed (node 2
 // stops past its keys), then node 1's (a second step), then node 2's is granted sync again. Node 2
 // takes the grant and stands at the readers' head, registered on at once from its step past its

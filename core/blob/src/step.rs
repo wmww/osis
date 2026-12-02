@@ -1,4 +1,4 @@
-//! Steps: role keys, steps, step IDs and paths (spec/sync-ids.md §2, §3, spec/wire.md §8). A
+//! Steps: role keys, steps, step IDs and paths (spec/sync-store.md §2, §3, spec/wire.md §8). A
 //! thing's steps form a forest under its tid: roots and children, unsigned; a step counts only by
 //! the admin write recording it in `sync.0`.
 
@@ -6,7 +6,7 @@ use crate::cbor::{get_bytes, get_key};
 use crate::Error;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::{MAX_MESSAGE, MAX_OBJECT_DEPTH};
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_base::Value;
 use osis_crypto::{RoleKey, Secret32, VerifyingKey, role_key};
 
@@ -17,7 +17,7 @@ pub struct StepId(pub [u8; 32]);
 /// A step (spec/wire.md §8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
-    pub sync_id: SyncId,
+    pub unit_tid: Tid,
     pub prev: Option<StepId>,
     pub keys: StepKeys,
     /// Raw X25519 public key: the public half of the step key of the sync epoch whose sync key
@@ -35,7 +35,7 @@ pub struct StepKeys {
 }
 
 impl StepKeys {
-    /// Role public keys from the role secrets of the sync ID's thing (spec/sync-ids.md §2).
+    /// Role public keys from the role secrets of the unit's thing (spec/sync-store.md §2).
     pub fn derive(sync: &Secret32, write: &Secret32, admin: &Secret32) -> StepKeys {
         StepKeys {
             sync: role_key(RoleKey::Sync, sync).verifying_key(),
@@ -59,20 +59,20 @@ impl StepKeys {
 pub(crate) const OBJECT_LIMITS: Limits = Limits::new(MAX_OBJECT_DEPTH, MAX_MESSAGE);
 
 impl Step {
-    /// A root of `sync_id` bearing `keys` and `step_key`.
-    pub fn root(sync_id: SyncId, keys: StepKeys, step_key: [u8; 32]) -> Step {
-        Step { sync_id, prev: None, keys, step_key }
+    /// A root of `unit_tid` bearing `keys` and `step_key`.
+    pub fn root(unit_tid: Tid, keys: StepKeys, step_key: [u8; 32]) -> Step {
+        Step { unit_tid, prev: None, keys, step_key }
     }
 
     /// A child of `parent` bearing `keys` and `step_key`.
     pub fn child(parent: &Step, keys: StepKeys, step_key: [u8; 32]) -> Step {
-        Step { sync_id: parent.sync_id, prev: Some(parent.id()), keys, step_key }
+        Step { unit_tid: parent.unit_tid, prev: Some(parent.id()), keys, step_key }
     }
 
     pub fn to_value(&self) -> Value {
         let k = &self.keys;
         Value::List(vec![
-            Value::bytes(&self.sync_id.0),
+            Value::bytes(self.unit_tid.as_bytes()),
             Value::List(self.prev.iter().map(|p| Value::bytes(&p.0)).collect()),
             Value::bytes(&k.sync.to_bytes()),
             Value::bytes(&k.write.to_bytes()),
@@ -96,7 +96,7 @@ impl Step {
 
     pub fn from_value(v: &Value) -> Result<Step, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("step")) };
-        let [sync_id, prev, sync, write, delete, deposit, step_key] = items.as_slice() else {
+        let [unit_tid, prev, sync, write, delete, deposit, step_key] = items.as_slice() else {
             return Err(Error::Malformed("step"));
         };
         let prev = match prev {
@@ -108,7 +108,7 @@ impl Step {
             _ => return Err(Error::Malformed("step prev")),
         };
         Ok(Step {
-            sync_id: SyncId(get_bytes(sync_id, "step sync ID")?),
+            unit_tid: Tid::from_bytes(get_bytes(unit_tid, "step unit")?),
             prev,
             keys: StepKeys {
                 sync: get_key(sync, "step sync key")?,
@@ -121,12 +121,12 @@ impl Step {
     }
 }
 
-/// Whether `path` is a path of `sync_id`: a root of it, then each step a child of the one before
-/// (spec/sync-ids.md §3). It says nothing of whether a step counts: only the write recording it
+/// Whether `path` is a path of `unit_tid`: a root of it, then each step a child of the one before
+/// (spec/sync-store.md §3). It says nothing of whether a step counts: only the write recording it
 /// does.
-pub fn is_path(sync_id: &SyncId, path: &[Step]) -> bool {
+pub fn is_path(unit_tid: &Tid, path: &[Step]) -> bool {
     let Some((first, _)) = path.split_first() else { return false };
-    first.sync_id == *sync_id && first.prev.is_none() && path.windows(2).all(|w| matches!(w, [p, c] if c.sync_id == p.sync_id && c.prev == Some(p.id())))
+    first.unit_tid == *unit_tid && first.prev.is_none() && path.windows(2).all(|w| matches!(w, [p, c] if c.unit_tid == p.unit_tid && c.prev == Some(p.id())))
 }
 
 #[cfg(test)]
@@ -139,7 +139,7 @@ pub(crate) mod tests {
         pub sync: Secret32,
     }
 
-    pub(crate) const ID: SyncId = SyncId([5; 15]);
+    pub(crate) const ID: Tid = Tid::from_bytes([5; 15]);
 
     impl Secrets {
         pub fn new(b: u8) -> Secrets {
@@ -153,8 +153,8 @@ pub(crate) mod tests {
         }
     }
 
-    // spec/wire.md §8, spec/sync-ids.md §3: step bytes round trip; the ID is BLAKE3 of the bytes;
-    // a path is a root of its sync ID, then each step a child of the one before.
+    // spec/wire.md §8, spec/sync-store.md §3: step bytes round trip; the ID is BLAKE3 of the bytes;
+    // a path is a root of its unit, then each step a child of the one before.
     #[test]
     fn steps_and_paths() {
         let g = Secrets::new(10);
@@ -166,7 +166,7 @@ pub(crate) mod tests {
         assert!(is_path(&ID, &[s0.clone(), s1.clone(), s2.clone()]));
         assert!(!is_path(&ID, &[s0.clone(), s2.clone()]));
         assert!(!is_path(&ID, std::slice::from_ref(&s1)));
-        assert!(!is_path(&SyncId([0; 15]), std::slice::from_ref(&s0)));
+        assert!(!is_path(&Tid::from_bytes([0; 15]), std::slice::from_ref(&s0)));
     }
 
     // spec/wire.md §8, §1: step decoder rejections: wrong length, bad prev, bad key.

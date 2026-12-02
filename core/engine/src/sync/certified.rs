@@ -11,7 +11,7 @@ use super::ThingSync;
 use crate::Engine;
 use crate::error::Result;
 use crate::evidence::held::Ev;
-use crate::sync_ids::{Certs, Parts};
+use crate::per_unit::{Certs, Parts};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};
 use osis_base::{CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,7 +90,7 @@ pub(crate) struct Certified {
     /// holders it names (`Certs::sync_cuts`).
     pub(crate) sync_cuts: Stamped<Tid, Arc<BTreeMap<Tid, BTreeSet<Tid>>>>,
     /// Per read thing, what a node keeping it unread reads of its certificates (`Certs::walk`).
-    pub(crate) walk: Stamped<Tid, Arc<crate::sync_ids::Walk>>,
+    pub(crate) walk: Stamped<Tid, Arc<crate::per_unit::Walk>>,
 }
 
 /// Adds `t` to the set at `k` (`add`) or takes it out, an emptied set leaving; `fed`: a key new
@@ -160,7 +160,7 @@ impl Certified {
 }
 
 impl Engine {
-    /// The things whose certificates `Certified` keeps: those holding a read sync ID
+    /// The things whose certificates `Certified` keeps: those holding a read unit
     /// (`SyncRows::read`), whole: for tests.
     #[cfg(test)]
     pub(crate) fn read_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
@@ -276,8 +276,8 @@ impl Engine {
     }
 
     /// Per thing read here whose certificates name commit `c`, what they name of it, and the
-    /// thing's read sync IDs (spec/permissions.md §4): a read of `c`'s rows alone.
-    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<osis_base::SyncId>)>> {
+    /// thing's read units (spec/permissions.md §4): a read of `c`'s rows alone.
+    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<osis_base::Tid>)>> {
         self.follow_certificates()?;
         let things = self.core.certified.naming.get(c).cloned().unwrap_or_default();
         let mut out = Vec::new();
@@ -326,7 +326,7 @@ mod tests {
         }
     }
 
-    // spec/permissions.md §4 Evidence of a sync ID: a thing granted across three accounts and
+    // spec/permissions.md §4 Evidence of a unit: a thing granted across three accounts and
     // written by each; at every step every node's list and record rows equal their derivation
     // whole, and a reader holds what its write rests on.
     #[test]

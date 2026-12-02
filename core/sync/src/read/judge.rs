@@ -9,7 +9,7 @@ use crate::store::{Source, Stand};
 use crate::types::Result;
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
-use osis_base::{BlobId, CommitId, SyncId, Tid};
+use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::retention::Minting;
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
 use osis_blob::StepId;
@@ -52,13 +52,13 @@ pub(crate) enum Act {
     /// own log; the stand records `head` and `fall`. `full`: as a Delete's.
     Again { at: Source, head: StepId, fall: u64, old: Vec<BlobId>, full: bool },
     /// The body given to a source on `head` as own entry `blob`, a Deposit item of it where the
-    /// head's write key does not verify its stamp (spec/sync-ids.md §6 Taking a stamped entry).
+    /// head's write key does not verify its stamp (spec/sync-store.md §6 Taking a stamped entry).
     Deposit { at: Source, head: StepId, blob: BlobId },
     /// A held piece of a must-hold body into the own store (§1: the same blob, a filler wrap).
     LogPiece(BlobId),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
     TakePiece(BlobId),
-    /// A piece of an own body every source showing it deleted (spec/sync-ids.md §1 Repair).
+    /// A piece of an own body every source showing it deleted (spec/sync-store.md §1 Repair).
     Repair(BlobId),
     /// An own entry of a blob naming no commit leaves: a freed link's (spec/sync-compaction.md §1
     /// Freed links).
@@ -105,7 +105,7 @@ pub(crate) struct Judged {
     /// A must-hold body's links (`Engine::piece_roots`): where its pieces start.
     pub roots: Arc<Vec<PieceLink>>,
     /// An own body: its pieces are repaired, but those it encrypted afresh as a repair
-    /// (`fresh`; spec/sync-ids.md §1).
+    /// (`fresh`; spec/sync-store.md §1).
     pub repairs: bool,
     pub fresh: Arc<BTreeSet<BlobId>>,
     /// A complete pass of S begun after this pass place is waited for: outside S's required set
@@ -158,21 +158,21 @@ pub(crate) struct Toward {
 
 /// What a judgement reads of read's own state.
 pub(crate) struct Mine<'a> {
-    pub verdicts: &'a Stamped<(SyncId, BodyId), Verdict>,
-    pub roles: &'a Stamped<SyncId, BTreeSet<BodyId>>,
-    pub held_roles: &'a Stamped<SyncId, BTreeSet<BodyId>>,
+    pub verdicts: &'a Stamped<(Tid, BodyId), Verdict>,
+    pub roles: &'a Stamped<Tid, BTreeSet<BodyId>>,
+    pub held_roles: &'a Stamped<Tid, BTreeSet<BodyId>>,
     pub clock: &'a Clock,
     /// Each (S, body)'s meta at S, as `Read::bodies` last settled it.
-    pub metas: &'a Stamped<(SyncId, BodyId), BodyMeta>,
+    pub metas: &'a Stamped<(Tid, BodyId), BodyMeta>,
     /// Per (S, minting, thing) the header-only copy's place among the thing's mintings, as
     /// `Read::mintings` last settled them.
-    pub mints: &'a Stamped<(SyncId, CommitId, Tid), Mint>,
+    pub mints: &'a Stamped<(Tid, CommitId, Tid), Mint>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S.
-    pub arrived: &'a Stamped<(SyncId, BodyId), u64>,
+    pub arrived: &'a Stamped<(Tid, BodyId), u64>,
     /// Per commit, the pass place what its bodies read (`Ground::bodies`) last moved.
     pub moved: &'a Stamped<CommitId, u64>,
     /// Per (S, body), the pass place its `Grounds` last moved.
-    pub decided: &'a Stamped<(SyncId, BodyId), u64>,
+    pub decided: &'a Stamped<(Tid, BodyId), u64>,
 }
 
 /// A header-only copy of a minting under S whose closure lacks its thing, by its place among the
@@ -204,7 +204,7 @@ pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId) -> Result<boo
 /// Thing `t`'s mintings whose header-only copy is in S's required set as a minting of `t`
 /// (`BodyMeta::mints`), each by `rank` over every held minting of `t` and the own store of S.
 /// Empty: none is (no longer followed).
-pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(SyncId, BodyId), BodyMeta>, s: &SyncId, t: &Tid) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
+pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(Tid, BodyId), BodyMeta>, s: &Tid, t: &Tid) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
     osis_base::costs::count("read: mintings", 1);
     let ms = g.mintings(t);
     let mut ranked = rank(&ms, |c| Ok(!g.own(s, &BodyId::unit(*c))?.is_empty()))?;
@@ -214,7 +214,7 @@ pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(SyncId, BodyId), Bo
 
 /// A header-only minting copy's verdict from its places among its things' mintings (`Mint`): the
 /// most any thing gives it; unjudged while a thing's is not settled.
-fn minted(mine: &Mine, s: &SyncId, c: &BodyId, meta: &BodyMeta) -> Verdict {
+fn minted(mine: &Mine, s: &Tid, c: &BodyId, meta: &BodyMeta) -> Verdict {
     let mut v = Verdict::May;
     for t in &meta.mints {
         match mine.mints.get(&(*s, c.commit, *t)) {
@@ -228,8 +228,8 @@ fn minted(mine: &Mine, s: &SyncId, c: &BodyId, meta: &BodyMeta) -> Verdict {
 
 impl Mine<'_> {
     /// Commit `c`'s body at `s` (`Ground::bodies`), a read of that pair alone: a body coming or
-    /// going at another sync ID moves no judgement here.
-    fn meta(&self, s: &SyncId, c: &BodyId) -> Option<&BodyMeta> {
+    /// going at another unit moves no judgement here.
+    fn meta(&self, s: &Tid, c: &BodyId) -> Option<&BodyMeta> {
         self.metas.get(&(*s, *c))
     }
 
@@ -243,7 +243,7 @@ impl Mine<'_> {
 /// verdicts at S to be taken (spec/commits.md §4 Provisional: a verdict on partial evidence may
 /// turn once the rest arrives; a pass of S begun after its grounds last moved brings what S's
 /// sources held of them): the later of its bodies and its grounds moving.
-fn verdict_since(mine: &Mine, s: &SyncId, c: &BodyId) -> u64 {
+fn verdict_since(mine: &Mine, s: &Tid, c: &BodyId) -> u64 {
     mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0))
 }
 
@@ -251,7 +251,7 @@ fn verdict_since(mine: &Mine, s: &SyncId, c: &BodyId) -> u64 {
 /// past a complete pass of S begun after both an entry of it came and what its bodies read last
 /// moved (§1 Unjudged blobs: what arrives in that pass may still put it inside), else unjudged,
 /// with the place the wait runs from.
-fn outside(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> (Verdict, Option<u64>) {
+fn outside(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId) -> (Verdict, Option<u64>) {
     let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0));
     match g.passed(s, since) {
         true => (Verdict::MustNot(Why::OutsideRequired), None),
@@ -274,7 +274,7 @@ fn unnamed_copy(g: &mut impl Ground, meta: &BodyMeta, b: &BlobId) -> Result<bool
 
 /// Of `blobs` of `c`, the unnamed copies (`unnamed_copy`) and, while any is, whether the
 /// judgement that they are outside is final (`outside`) and the wait otherwise.
-fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, blobs: &BTreeSet<BlobId>) -> Result<(Vec<BlobId>, bool, Option<u64>)> {
+fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, blobs: &BTreeSet<BlobId>) -> Result<(Vec<BlobId>, bool, Option<u64>)> {
     let Some(meta) = mine.meta(s, c) else { return Ok((Vec::new(), false, None)) };
     let mut out = Vec::new();
     for b in blobs {
@@ -291,7 +291,7 @@ fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, blob
 
 /// spec/sync-judgement.md §2: what the body is at S, with the clause that decided it (a debug
 /// trace's reason, `last_why`).
-fn classify(mine: &Mine, f: &Facts, s: &SyncId, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
+fn classify(mine: &Mine, f: &Facts, s: &Tid, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
     if let Some(w) = f.must_not {
         return (Verdict::MustNot(w), "its facts say must-not");
     }
@@ -346,7 +346,7 @@ pub(crate) fn last_why() -> &'static str {
 /// keep-at-least bound, each delta needing a carrier having one held there. A certificate (a
 /// lasting header has no delta to cover) is required whatever snapshot covers it: never dropped
 /// as covered.
-fn covered_dropped<G: Ground>(g: &mut G, s: &SyncId, c: &BodyId, v: &Verdict, f: &Facts, mut held: impl FnMut(&mut G, &CommitId) -> Result<bool>) -> Result<bool> {
+fn covered_dropped<G: Ground>(g: &mut G, s: &Tid, c: &BodyId, v: &Verdict, f: &Facts, mut held: impl FnMut(&mut G, &CommitId) -> Result<bool>) -> Result<bool> {
     if *v != Verdict::May || f.body.covered != Some(true) || f.body.kept || !f.body.closure {
         return Ok(false);
     }
@@ -366,7 +366,7 @@ fn covered_dropped<G: Ground>(g: &mut G, s: &SyncId, c: &BodyId, v: &Verdict, f:
 }
 
 /// One body at S: its verdict and what it calls for in the own store.
-pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> Result<Judged> {
+pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId) -> Result<Judged> {
     osis_base::costs::count("read: judged", 1);
     let mut j = Judged::default();
     if !g.reads(s) {
@@ -619,7 +619,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
     }
     if verdict == Verdict::Must {
         // the body's parts as its meta gives them (read's `bodies` effect), not `sync_bodies`
-        // again: that reads every sync ID's body of `c`
+        // again: that reads every unit's body of `c`
         if let Some(meta) = mine.meta(s, c) {
             j.roots = g.piece_roots(&c.commit, &meta.parts)?;
         }
@@ -634,7 +634,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
 /// one of `live`, the entries held that stay (`stands`: those that may stand as the body's log).
 /// One never opened here (no parts noted) leaves for neither; one carrying a part counting
 /// missing here gives that part, whatever it does after.
-fn would_leave(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, b: &BlobId, live: &[BlobId], stands: &BTreeSet<BlobId>) -> Result<bool> {
+fn would_leave(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, b: &BlobId, live: &[BlobId], stands: &BTreeSet<BlobId>) -> Result<bool> {
     if g.gives_missing(b) {
         return Ok(false);
     }
@@ -657,9 +657,9 @@ fn would_leave(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, b: &Blo
 /// One piece of the must-hold bodies at S (§1: their linked blobs go under S beside them): a held
 /// one with no own entry is logged, a missing one is taken from a peer's entry here or fetched
 /// where a source shows it. A held one some source shows deleted and none present is lost
-/// (`Act::Repair`; spec/sync-ids.md §1 Repair), judged once S's sources are heard out; read
+/// (`Act::Repair`; spec/sync-store.md §1 Repair), judged once S's sources are heard out; read
 /// repairs it in the own bodies linking it that a repair did not write.
-pub(crate) fn piece(g: &mut impl Ground, s: &SyncId, p: &PieceLink) -> Result<PieceJudged> {
+pub(crate) fn piece(g: &mut impl Ground, s: &Tid, p: &PieceLink) -> Result<PieceJudged> {
     osis_base::costs::count("read: piece judged", 1);
     let b = p.blob();
     let mut j = PieceJudged::default();
@@ -681,7 +681,7 @@ pub(crate) fn piece(g: &mut impl Ground, s: &SyncId, p: &PieceLink) -> Result<Pi
         j.acts.insert(Act::LogPiece(b));
     }
     // lost: some source reached now shows it deleted and none reached now shows it present, S's
-    // sources heard out (every entry of S each can open applied; spec/sync-ids.md §1 Repair).
+    // sources heard out (every entry of S each can open applied; spec/sync-store.md §1 Repair).
     // Whether a source is reached is read only past a deletion seen, so a reconnect judges no
     // piece no source deleted
     let sources = g.reached(s);
@@ -704,11 +704,11 @@ pub(crate) fn piece(g: &mut impl Ground, s: &SyncId, p: &PieceLink) -> Result<Pi
     Ok(j)
 }
 
-/// A freed link's acts per sync ID, and whether an entry of it is still known here.
-pub(crate) type Freed = (BTreeSet<(SyncId, Act)>, bool);
+/// A freed link's acts per unit, and whether an entry of it is still known here.
+pub(crate) type Freed = (BTreeSet<(Tid, Act)>, bool);
 
 /// What freed link `b` of thing `t` calls for (spec/sync-compaction.md §1 Freed links): under each
-/// sync ID read here carrying `t`, its own entry leaves and it is deleted at each source keeping
+/// unit read here carrying `t`, its own entry leaves and it is deleted at each source keeping
 /// S unread whose stream shows it. `true` with the acts: an entry of it is still known here (own,
 /// or at such a source).
 pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
@@ -747,7 +747,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
 /// away), whether it is up now or not: a delete owed stays owed until its stream no longer shows
 /// the entry. Only a body owing something reads whether the source is up (to carry it out on
 /// that connection), so a source coming back judges again what is owed there, nothing else.
-pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, at: &Source) -> Result<Toward> {
+pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, at: &Source) -> Result<Toward> {
     osis_base::costs::count("read: toward", 1);
     let mut t = Toward::default();
     if !g.kept_at(s, at) {
@@ -817,7 +817,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, a
 /// fetches them there before it deletes (§3 Role entries first). `c` itself waits for no other
 /// copy of itself.
 #[allow(clippy::too_many_arguments)]
-fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &SyncId, c: &BodyId, creds: &ReadCredentials, held: bool) -> Result<bool> {
+fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Tid, c: &BodyId, creds: &ReadCredentials, held: bool) -> Result<bool> {
     let ours = creds.head.as_ref().map(|h| h.id());
     if full || src.head.is_none() || src.head != ours {
         return Ok(false);
@@ -837,7 +837,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Sy
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
 /// shows no role commit this node does not hold.
 #[allow(clippy::too_many_arguments)]
-fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &SyncId, c: &BodyId, f: Option<&Facts>, verdict: &Verdict, head: StepId, creds: &ReadCredentials) -> Result<()> {
+fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, f: Option<&Facts>, verdict: &Verdict, head: StepId, creds: &ReadCredentials) -> Result<()> {
     let why = match verdict {
         // an expired entry leaves every store by itself
         Verdict::MustNot(Why::Expired) => return Ok(()),
@@ -945,7 +945,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     if blobs.is_empty() || src.role_unheld || role_wait(g, mine, src, full, s, c, creds, false)? {
         return Ok(());
     }
-    // each by the delete key or the level keys held for it (spec/sync-ids.md §6 Delete); without
+    // each by the delete key or the level keys held for it (spec/sync-store.md §6 Delete); without
     // them nothing is sent
     for blob in blobs {
         if g.delete_item(s, &head, &blob)?.is_some() {
@@ -956,7 +956,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
 }
 
 /// spec/sync-compaction.md §1 Duplicates: the entries there that are a duplicate of another
-/// (`Dup::duplicate_of`); `copy_body`: S's body is a per-sync-ID copy. An entry whose bytes are
+/// (`Dup::duplicate_of`); `copy_body`: S's body is a per-unit copy. An entry whose bytes are
 /// not held is none.
 fn duplicates(g: &mut impl Ground, seen: &Seen, copy_body: bool) -> Result<Vec<BlobId>> {
     if seen.present.len() < 2 {
@@ -978,7 +978,7 @@ fn dup((b, x): &(BlobId, BlobInfo)) -> Dup<'_> {
 
 /// A must-hold body the source lacks (§3 Giving a body; §4 Logged again once).
 #[allow(clippy::too_many_arguments)]
-fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &SyncId, c: &BodyId, verdict: &Verdict, head: StepId, creds: &ReadCredentials, role: bool) -> Result<()> {
+fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, verdict: &Verdict, head: StepId, creds: &ReadCredentials, role: bool) -> Result<()> {
     // what the source holds of it carries the body (§3 Neither): nothing to relay
     if *verdict != Verdict::Must || (!seen.present.is_empty() && g.neither(s, c, &seen.present)?) {
         return Ok(());
@@ -987,7 +987,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
         // given as it is (pulled where stamped under the source's head, else deposited), but not
         // to a source on an earlier step of the recorded path: the path is registered there
-        // first (spec/sync-ids.md §6 Steps), and what this node holds stamped under a later step
+        // first (spec/sync-store.md §6 Steps), and what this node holds stamped under a later step
         // is taken as it is once the source stands there. A role commit goes there all the same:
         // registering waits on the source holding the ones the step depends on, and an entry of
         // it may be stamped under no step the source will stand on (a later head's, or a step
@@ -1036,11 +1036,11 @@ pub(crate) enum Local {
 /// What held commit `c` calls for in the engine: its parts covered now drop (spec/commits.md §5
 /// Covered, Own replaces; spec/sync-compaction.md §1), and it is forgotten (§5 Forgetting) once
 /// the engine would forget it (`Ground::forgettable`) and no entry of a blob of it is known here
-/// under `at`, the bodies of it its sync IDs carry (dropped parts included: `Ground::bodies`), or
+/// under `at`, the bodies of it its units carry (dropped parts included: `Ground::bodies`), or
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose
-/// sync IDs moved): none in the own store, no own tombstone (it ends `TOMBSTONE_LIFETIME` after the
+/// units moved): none in the own store, no own tombstone (it ends `TOMBSTONE_LIFETIME` after the
 /// delete), none a source's stream shows.
-pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(SyncId, Option<CopyOf>)]) -> Result<Local> {
+pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(Tid, Option<CopyOf>)]) -> Result<Local> {
     osis_base::costs::count("read: local judged", 1);
     match g.forgettable(c)? {
         None => return Ok(Local::Gone),
@@ -1050,8 +1050,8 @@ pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(SyncId, Option<Cop
             return Ok(if drops.is_empty() { Local::Kept } else { Local::Drop(Arc::new(drops)) });
         }
     }
-    let mut under: BTreeSet<(SyncId, BodyId)> = at.iter().map(|(s, on)| (*s, BodyId { commit: *c, on: *on })).collect();
-    let ids: BTreeSet<SyncId> = at.iter().map(|x| x.0).collect();
+    let mut under: BTreeSet<(Tid, BodyId)> = at.iter().map(|(s, on)| (*s, BodyId { commit: *c, on: *on })).collect();
+    let ids: BTreeSet<Tid> = at.iter().map(|x| x.0).collect();
     under.extend(g.known_under(c, &ids)?);
     for (s, c) in &under {
         if !g.own(s, c)?.is_empty() || !g.own_tombstones(s, c)?.is_empty() || g.present_anywhere(s, c)? {

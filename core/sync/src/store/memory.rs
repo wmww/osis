@@ -1,4 +1,4 @@
-//! The store's memory part beside its rows (spec/sync-ids.md §5, spec/sync-streams.md §3): the
+//! The store's memory part beside its rows (spec/sync-store.md §5, spec/sync-streams.md §3): the
 //! memory part of the node log (ordered by a counter of its own, no position), what a held
 //! ephemeral blob costs, the charges ephemeral entries make, and the store's feeds. Ephemeral
 //! entries themselves, their tombstones, bytes and index rows, and the rows a connection keeps
@@ -8,7 +8,7 @@
 use super::rows::Source;
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::Stamps;
-use osis_base::{BlobId, SyncId, Time};
+use osis_base::{BlobId, Tid, Time};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a `BTreeMap<K, V>` element holds: twice its key and value (B-tree nodes at worst half
@@ -19,43 +19,43 @@ const fn slot<K, V>() -> u64 {
 
 /// What a memory log event holds (`Memory::held`): its log, slot and counter elements, and once
 /// it is a removal its aging element.
-pub(crate) const EVENT: u64 = slot::<(SyncId, u64), (BlobId, Option<Time>)>() + slot::<(SyncId, BlobId), u64>() + slot::<u64, SyncId>();
-pub(crate) const REMOVAL: u64 = EVENT + slot::<(Time, SyncId, BlobId), ()>();
+pub(crate) const EVENT: u64 = slot::<(Tid, u64), (BlobId, Option<Time>)>() + slot::<(Tid, BlobId), u64>() + slot::<u64, Tid>();
+pub(crate) const REMOVAL: u64 = EVENT + slot::<(Time, Tid, BlobId), ()>();
 
 /// The stamp key of S's memory log.
 #[derive(Hash)]
-struct Listing<'a>(&'a SyncId);
+struct Listing<'a>(&'a Tid);
 
 #[derive(Clone, Default)]
 pub(crate) struct Memory {
     /// The memory log: per S, by counter, an entry added (`None`) or removed at a time.
-    log: BTreeMap<(SyncId, u64), (BlobId, Option<Time>)>,
+    log: BTreeMap<(Tid, u64), (BlobId, Option<Time>)>,
     /// Each entry's latest memory log event.
-    slot: BTreeMap<(SyncId, BlobId), u64>,
-    /// The memory log by counter alone: which sync IDs moved past a mark (`since`).
-    by_n: BTreeMap<u64, SyncId>,
+    slot: BTreeMap<(Tid, BlobId), u64>,
+    /// The memory log by counter alone: which units moved past a mark (`since`).
+    by_n: BTreeMap<u64, Tid>,
     pub next: u64,
     /// Removal events by when they were made, for the sweep.
-    aging: BTreeSet<(Time, SyncId, BlobId)>,
+    aging: BTreeSet<(Time, Tid, BlobId)>,
     /// What a blob of a held ephemeral commit from another node costs held here, past its bytes
     /// (`Engine::memory_charge`; spec/sync-compaction.md §2 Caps): every entry naming it, under
-    /// any sync ID, counts the larger. Kept while an entry names the blob.
+    /// any unit, counts the larger. Kept while an entry names the blob.
     pub estimate: BTreeMap<BlobId, u64>,
     /// Bytes charged to each source by ephemeral entries.
     pub charges: BTreeMap<Source, u64>,
     pub stamps: Stamps,
     /// Every entry added, removed, or whose wrap, stamp or deposited flag changed, durable or in
-    /// memory: a `Feed<(SyncId, BlobId)>` over it is a reader's cursor of entries to judge
+    /// memory: a `Feed<(Tid, BlobId)>` over it is a reader's cursor of entries to judge
     /// (deposits, the store's parked entries).
     pub fed: Stamps,
-    /// Every sync ID shredded (`Store::shred`): a `Feed<SyncId>` over it tells the modules that
+    /// Every unit shredded (`Store::shred`): a `Feed<Tid>` over it tells the modules that
     /// keep S in memory per record (opens, streams) to drop it.
     pub shreds: Stamps,
-    /// Every sync ID kept unread whose head came back within its keys (`Store::set_unheld`
-    /// false after true): a `Feed<SyncId>` over it tells streams to fetch S anew.
+    /// Every unit kept unread whose head came back within its keys (`Store::set_unheld`
+    /// false after true): a `Feed<Tid>` over it tells streams to fetch S anew.
     pub anew: Stamps,
-    /// The sync IDs this node syncs (`Store::set_holdings`), each moved one fed: a
-    /// `Feed<SyncId>` over it is a module's cursor of what to follow anew (`set::SyncsFollow`).
+    /// The units this node syncs (`Store::set_holdings`), each moved one fed: a
+    /// `Feed<Tid>` over it is a module's cursor of what to follow anew (`set::SyncsFollow`).
     pub syncs: Stamps,
     /// Every blob no entry names any more, durable or in memory: a `Feed<BlobId>` over it tells
     /// the store's follow that a commit's last carrier may have gone (spec/commits.md §4 Pending
@@ -65,7 +65,7 @@ pub(crate) struct Memory {
 
 impl Memory {
     /// Logs entry `b` of S added (`gone` none) or removed at `gone`, over its earlier event.
-    pub(crate) fn event(&mut self, s: &SyncId, b: &BlobId, gone: Option<Time>) {
+    pub(crate) fn event(&mut self, s: &Tid, b: &BlobId, gone: Option<Time>) {
         self.unlog(s, b);
         self.next += 1;
         self.log.insert((*s, self.next), (*b, gone));
@@ -82,12 +82,12 @@ impl Memory {
         fn of<K, V>(m: &BTreeMap<K, V>) -> u64 {
             m.len() as u64 * slot::<K, V>()
         }
-        let aging = self.aging.len() as u64 * slot::<(Time, SyncId, BlobId), ()>();
+        let aging = self.aging.len() as u64 * slot::<(Time, Tid, BlobId), ()>();
         of(&self.log) + of(&self.slot) + of(&self.by_n) + aging + of(&self.estimate) + of(&self.charges)
     }
 
     /// Drops entry `b` of S's event (an expiry serves none).
-    pub(crate) fn unlog(&mut self, s: &SyncId, b: &BlobId) {
+    pub(crate) fn unlog(&mut self, s: &Tid, b: &BlobId) {
         if let Some(old) = self.slot.remove(&(*s, *b)) {
             self.log.remove(&(*s, old));
             self.by_n.remove(&old);
@@ -96,12 +96,12 @@ impl Memory {
     }
 
     /// The blobs of S's entries present, oldest event first.
-    pub(crate) fn present(&self, s: &SyncId) -> impl Iterator<Item = BlobId> + '_ {
+    pub(crate) fn present(&self, s: &Tid) -> impl Iterator<Item = BlobId> + '_ {
         self.log.range((*s, 0)..=(*s, u64::MAX)).filter(|(_, (_, gone))| gone.is_none()).map(|(_, (b, _))| *b)
     }
 
     /// Drops S's log (leaving S).
-    pub(crate) fn forget(&mut self, s: &SyncId) {
+    pub(crate) fn forget(&mut self, s: &Tid) {
         self.log.retain(|(x, _), _| x != s);
         self.by_n.retain(|_, x| x != s);
         self.slot.retain(|(x, _), _| x != s);
@@ -109,15 +109,15 @@ impl Memory {
     }
 
     /// The memory log of S after counter `after`: each entry's latest event, `true` while present.
-    pub(crate) fn events(&self, s: &SyncId, after: u64, max: usize) -> (Vec<(u64, BlobId, bool)>, u64) {
+    pub(crate) fn events(&self, s: &Tid, after: u64, max: usize) -> (Vec<(u64, BlobId, bool)>, u64) {
         self.stamps.read(&Listing(s));
         let v: Vec<_> = self.log.range((*s, after.saturating_add(1))..=(*s, u64::MAX)).take(max).map(|((_, n), (b, gone))| (*n, *b, gone.is_none())).collect();
         let last = v.last().map_or(after.max(self.next), |e| e.0);
         (v, last)
     }
 
-    /// The memory log's events after counter `after`, each with its sync ID: O(those).
-    pub(crate) fn since(&self, after: u64) -> Vec<(u64, SyncId)> {
+    /// The memory log's events after counter `after`, each with its unit: O(those).
+    pub(crate) fn since(&self, after: u64) -> Vec<(u64, Tid)> {
         self.by_n.range(after.saturating_add(1)..).map(|(n, s)| (*n, *s)).collect()
     }
 

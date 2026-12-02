@@ -103,7 +103,7 @@ fn a_body_appended_costs_its_path_whatever_the_history() {
 /// ID using the edge, found by the edge's index; no body read, no closure again, the same at m and
 /// 10m.
 #[test]
-fn a_role_commit_on_a_used_edge_reaches_its_sync_ids_by_the_edge_index() {
+fn a_role_commit_on_a_used_edge_reaches_its_units_by_the_edge_index() {
     let at = |m: usize| {
         let mut w = World::new(2, m);
         let h0 = w.hs[0];
@@ -135,10 +135,10 @@ fn a_thing_entering_a_unit_reads_its_bodies_once() {
     assert_eq!(a.visits, c.visits);
 }
 
-/// From scratch is linear in the bodies; the memory a sync ID keeps (its edges, atoms and
+/// From scratch is linear in the bodies; the memory a unit keeps (its edges, atoms and
 /// copies) is the edges its paths use, the same at n and 10n.
 #[test]
-fn from_scratch_is_linear_and_a_sync_id_keeps_its_edges_not_its_bodies() {
+fn from_scratch_is_linear_and_a_unit_keeps_its_edges_not_its_bodies() {
     let at = |n: usize| {
         let w = World::new(3, n);
         let (copies, c) = w.ev.from_scratch_counted(&D).unwrap();
@@ -223,11 +223,11 @@ fn a_compaction_forgetting_many_bodies_closes_once() {
 }
 
 
-/// A sync ID taken back leaves nothing of it (the derivation's own check: every reverse index
-/// holds what the remaining sync IDs do), the other sync IDs as they were; registered again, it
+/// A unit taken back leaves nothing of it (the derivation's own check: every reverse index
+/// holds what the remaining units do), the other units as they were; registered again, it
 /// is as from nothing.
 #[test]
-fn a_sync_id_taken_back_leaves_nothing_and_comes_again_as_new() {
+fn a_unit_taken_back_leaves_nothing_and_comes_again_as_new() {
     let mut w = World::new(3, 10);
     let (d, d2) = (w.ev.required(&D).unwrap().clone(), w.ev.required(&D2).unwrap().clone());
     assert!(!d.is_empty(), "D requires its path's grants");

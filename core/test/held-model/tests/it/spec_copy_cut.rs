@@ -1,4 +1,4 @@
-//! Certificate copies cut per sync ID (held_model::copy_cut; spec/permissions.md §4 Copies): a
+//! Certificate copies cut per unit (held_model::copy_cut; spec/permissions.md §4 Copies): a
 //! reader of S holding S's cut of each copy judges everything it reads or does exactly as with
 //! whole copies; each clause of the cut is needed (a control without it judges otherwise).
 //! Findings: issues/account-evidence-per-unit.md.

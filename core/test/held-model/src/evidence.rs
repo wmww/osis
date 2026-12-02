@@ -1,6 +1,6 @@
 //! Evidence completeness (notes/reference-models.md (held-model evidence); notes/write-path.md §2): a model
-//! of what each sync ID carries as evidence for the writes whose bodies it carries, and of whether
-//! a reader holding one sync ID alone judges those writes as a node holding everything does.
+//! of what each unit carries as evidence for the writes whose bodies it carries, and of whether
+//! a reader holding one unit alone judges those writes as a node holding everything does.
 //! Properties in tests/it/spec_evidence.rs, findings in notes/reference-models.md (held-model evidence).
 //!
 //! Judging is roles-model `paths` (`Rules::fixed`, the rule A1 builds): a commit states a path,
@@ -11,13 +11,13 @@
 //!   removing a holder resets an entry whose creation (`creation`, named by the reset: the entry in
 //!   force in its writer's walk) is not held (spec/permissions.md §2). A pending grant write applies
 //!   nothing.
-//! - **Sync IDs and units.** Signers have no sync ID; every other thing in `sids` has its own, and
-//!   a unit per sync ID: the thing and the members `Ev::Join`/`Ev::Leave` give it. Which things a
+//! - **Units and units.** Signers have no unit; every other thing in `sids` has its own, and
+//!   a unit per unit: the thing and the members `Ev::Join`/`Ev::Leave` give it. Which things a
 //!   unit holds is the closure model's question (`closure::unit`), so here it is an input in time.
 //!   A thing outside `sids` (a dependent thing) is carried only in the units holding it.
-//! - **Bodies.** A commit's body is under every sync ID whose unit holds the thing it writes
+//! - **Bodies.** A commit's body is under every unit whose unit holds the thing it writes
 //!   (roles-model commits write one thing: a copy per (commit, thing) is per commit here).
-//! - **The required set** of sync ID S over a held set H (`World::req`): the evidence closure
+//! - **The required set** of unit S over a held set H (`World::req`): the evidence closure
 //!   (`paths::evidence`: every held grant write on a seed's key hop, on a grant of its path and on
 //!   each grant its commit's grant writes on its thing set, closed under the same for what it adds:
 //!   spec/permissions.md §4 Evidence of a commit) of the seeds: the bodies, and the chain stubs'
@@ -30,9 +30,9 @@
 //!   copy, the rest bodies. A removal is in it only as evidence of a body (notes/write-path.md
 //!   §2, D1) or as a chain stub's entry; nothing logs a removal anywhere for its own sake (lazy
 //!   delivery), and nothing is sent to a holder for being granted something.
-//! - **Delivery** (`Placement`): nodes sync sync IDs (`Node::syncs`, closed as a node closure is:
-//!   a node syncing S syncs every sync ID of a thing in S's unit) and hold what those carry and what
-//!   they wrote. An honest node logs under each sync ID it syncs what its own view requires there;
+//! - **Delivery** (`Placement`): nodes sync units (`Node::syncs`, closed as a node closure is:
+//!   a node syncing S syncs every unit of a thing in S's unit) and hold what those carry and what
+//!   they wrote. An honest node logs under each unit it syncs what its own view requires there;
 //!   an entry no syncing node requires is deleted (a delete-key holder deletes, a holder whose view
 //!   requires it logs again: the union). The thief logs its own bodies and the grants they rest on,
 //!   never a lowering.
@@ -44,19 +44,19 @@
 //!   counted, never excluded silently.
 //! - **Keysets** (`World::rotate`, notes/write-path.md §2 D2; issues/engine-evidence-trails-model.md):
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
-//!   with `Rule::keysets` they are in the required set of every sync ID holding the keyset, and a
+//!   with `Rule::keysets` they are in the required set of every unit holding the keyset, and a
 //!   keyset pends at a node lacking one of them (spec/crypto.md §4, Held keyset).
-//! - **Stamping and D4** (`Node::stamps`, `Rule::deposit`): a node logs under a sync ID only where
-//!   it can stamp it (a writer; by default every sync ID it syncs). With `Rule::deposit` (D4, off by
+//! - **Stamping and D4** (`Node::stamps`, `Rule::deposit`): a node logs under a unit only where
+//!   it can stamp it (a writer; by default every unit it syncs). With `Rule::deposit` (D4, off by
 //!   default) a node syncing S that cannot stamp it deposits there the copies of the removals S's
 //!   required set takes over its holdings (a deposit is an entry readers judge by; it is
 //!   recomputed each round, so it leaves with the bodies it judges).
-//! - **Readers.** A reader holding one sync ID holds its entries and trusts what the world trusts
+//! - **Readers.** A reader holding one unit holds its entries and trusts what the world trusts
 //!   that it holds. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
 //!   copy carries it whole, so whoever holds a lowering reads its whole list (`Lists::Whole`; the
 //!   control `Lists::Unit` shows a reader only its unit's things' entries).
 //! - **Promoting** (`promotions`, `p8_promotions`): a reader promotes a body it judges valid after a
-//!   complete pass of its sync ID or (the control) on any partial arrival. A body judged invalid
+//!   complete pass of its unit or (the control) on any partial arrival. A body judged invalid
 //!   is dropped at once (spec/commits.md §5 Invalid): no act waits for it.
 //!
 //! Left out: records (static, `paths::World::records`), keys and sealing (a keyset is a body that
@@ -85,7 +85,7 @@ pub enum Placement {
     /// now, and what nobody requires leaves.
     Function,
     /// The literal "logged with the commit that needs it, leaving with it": a commit's copies are
-    /// placed when the commit is logged under the sync ID (by the node logging it, from its view
+    /// placed when the commit is logged under the unit (by the node logging it, from its view
     /// then; a body where the thing is in the unit then, else a copy) and leave once every commit
     /// they were placed for left; nothing is placed again when a unit changes.
     AtLog,
@@ -120,7 +120,7 @@ pub struct Rule {
     pub records: bool,
     pub lists: Lists,
     /// The carried-lowering seed (issues/engine-evidence-trails-model.md): a held keyset's carried
-    /// lowerings are in the required set of each sync ID holding it. False: the control.
+    /// lowerings are in the required set of each unit holding it. False: the control.
     pub keysets: bool,
     /// D4, the reader's deposit on sight (notes/write-path.md §2): a node syncing S that
     /// cannot stamp it deposits the removal copies S's required set takes over its holdings.
@@ -149,7 +149,7 @@ pub struct Seen {
 /// When a reader promotes (spec/sync-deposits.md §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromoteWhen {
-    /// Only on the sync ID's whole entries: after a complete pass.
+    /// Only on the unit's whole entries: after a complete pass.
     AfterPass,
     /// Control: on any partial arrival where the verdict does not pend.
     WhenNothingPends,
@@ -159,8 +159,8 @@ pub enum PromoteWhen {
 pub struct Node {
     pub honest: bool,
     pub syncs: Things,
-    /// The sync IDs it can stamp (a writer of their thing; and every thing it writes); None: every
-    /// sync ID it syncs.
+    /// The units it can stamp (a writer of their thing; and every thing it writes); None: every
+    /// unit it syncs.
     pub stamps: Option<Things>,
 }
 
@@ -168,7 +168,7 @@ pub struct Node {
 pub enum Ev {
     /// The commit is written by its node (`World::by`).
     Write(Id),
-    /// The thing joins the sync ID's unit (a strong added), or leaves it.
+    /// The thing joins the unit's unit (a strong added), or leaves it.
     Join(Thing, Sid),
     Leave(Thing, Sid),
 }
@@ -178,7 +178,7 @@ pub struct World {
     pub w: paths::World,
     pub rules: Rules,
     pub sids: Things,
-    /// The units before the first event (a sync ID's own thing is always in its unit).
+    /// The units before the first event (a unit's own thing is always in its unit).
     pub units: BTreeMap<Sid, Things>,
     pub events: Vec<Ev>,
     pub nodes: Vec<Node>,
@@ -206,9 +206,9 @@ pub struct State {
     pub forgotten: Set,
     pub units: BTreeMap<Sid, Things>,
     pub entries: BTreeMap<Sid, Set>,
-    /// Per node what it holds (`Placement::Function`: kept while a sync ID it syncs requires it).
+    /// Per node what it holds (`Placement::Function`: kept while a unit it syncs requires it).
     pub held: Vec<Set>,
-    /// `Placement::AtLog`: per (sync ID, copy), the commits it was placed for.
+    /// `Placement::AtLog`: per (unit, copy), the commits it was placed for.
     pub placed: BTreeMap<(Sid, Id), Set>,
     /// A settle that did not reach a fixpoint.
     pub unsettled: bool,
@@ -232,7 +232,7 @@ impl World {
     pub fn stamps_only(&mut self, n: usize, sids: &[Thing]) {
         self.nodes[n].stamps = Some(sids.iter().copied().collect());
     }
-    /// Node `n` can stamp sync ID `s` (log under it).
+    /// Node `n` can stamp unit `s` (log under it).
     pub fn stamps(&self, n: usize, s: Sid) -> bool {
         self.nodes[n].stamps.as_ref().is_none_or(|t| t.contains(&s))
     }
@@ -314,7 +314,7 @@ impl World {
         }
     }
 
-    // ---- What a sync ID requires ----
+    // ---- What a unit requires ----
 
     /// The seeds of S's required set over `h`, its unit `unit`: the bodies, and under
     /// `chain_stubs` the grant writes on the grants of a chain from S's thing to a thing of the unit.
@@ -333,7 +333,7 @@ impl World {
         self.req_with(rule, s, units, h, &self.read_grants(h))
     }
     /// `req` with `h`'s read graph grants (`read_grants`) given: judged once per held set, not per
-    /// sync ID.
+    /// unit.
     fn req_with(&self, rule: &Rule, s: Sid, units: &BTreeMap<Sid, Things>, h: &Set, reads: &BTreeSet<Grant>) -> Set {
         self.closure(rule, &self.seeds(rule, s, &units[&s], h, reads), h)
     }
@@ -497,7 +497,7 @@ impl World {
 
     // ---- Delivery ----
 
-    /// The sync IDs node `n` syncs: its own, and the sync ID of every thing in a unit it syncs.
+    /// The units node `n` syncs: its own, and the unit of every thing in a unit it syncs.
     pub fn syncs(&self, n: usize, units: &BTreeMap<Sid, Things>) -> Things {
         let mut sy: Things = self.nodes[n].syncs.iter().copied().filter(|s| self.sids.contains(s)).collect();
         loop {
@@ -620,7 +620,7 @@ impl World {
             let sy = self.syncs(n, &st.units);
             let own = self.own(st, n);
             let mut held: Set = st.held[n].iter().chain(&own).copied().chain(sy.iter().flat_map(|s| st.entries[s].iter().copied())).filter(|i| !st.forgotten.contains(i)).collect();
-            // keep only what a synced sync ID requires, and its own writes
+            // keep only what a synced unit requires, and its own writes
             let reads = loop {
                 let reads = self.read_grants(&held);
                 let keep: Set = sy.iter().flat_map(|&s| self.req_with(rule, s, &st.units, &held, &reads)).chain(own.iter().copied()).filter(|i| held.contains(i)).collect();
@@ -722,7 +722,7 @@ impl World {
             })
             .collect()
     }
-    /// What a reader holding sync ID `s` alone judges from (its held set minus `without`).
+    /// What a reader holding unit `s` alone judges from (its held set minus `without`).
     pub fn reader(&self, rule: &Rule, st: &State, s: Sid, without: &Set) -> Seen {
         let held: Set = st.entries[&s].difference(without).copied().collect();
         self.reader_of(rule, &st.units[&s], held)
@@ -794,9 +794,9 @@ pub struct Fail {
 }
 
 impl World {
-    /// P1: the reader of each sync ID judges every body it should carry as its reference does
+    /// P1: the reader of each unit judges every body it should carry as its reference does
     /// (`reference`: the node holding everything but what lazy delivery has not brought; a body it
-    /// lacks is judged absent: `None`). A body under several sync IDs is judged alike under each
+    /// lacks is judged absent: `None`). A body under several units is judged alike under each
     /// only where their references agree (else the gap at one), and there P1 at each implies it:
     /// no check of its own.
     pub fn p1(&self, rule: &Rule, st: &State) -> Vec<Fail> {
@@ -857,7 +857,7 @@ impl World {
         }
         out
     }
-    /// P4: what a sync ID holds is what its reader requires (copies held are a function of the
+    /// P4: what a unit holds is what its reader requires (copies held are a function of the
     /// commits held: nothing outlives the commits it was needed for); and forgetting each content
     /// body changes no other verdict at the reader and leaves nothing only it needed.
     pub fn p4(&self, rule: &Rule, st: &State, forget_each: bool) -> Vec<Fail> {
@@ -936,8 +936,8 @@ impl World {
     pub fn promotions(&self, seen: &Seen, bodies: &Set) -> Vec<Id> {
         self.verdicts(seen, bodies).into_iter().filter(|&(_, v)| v == Verdict::Valid).map(|(i, _)| i).collect()
     }
-    /// P8, promoting: every promotion a reader of each sync ID takes (`when`) agrees with the
-    /// verdict of its reference at that step. `AfterPass` acts on the sync ID's
+    /// P8, promoting: every promotion a reader of each unit takes (`when`) agrees with the
+    /// verdict of its reference at that step. `AfterPass` acts on the unit's
     /// whole entries; `WhenNothingPends` (the control) also on every arrival order of each body's
     /// evidence (P5's subsets, `cap` parts) where the body does not pend.
     pub fn p8_promotions(&self, rule: &Rule, st: &State, when: PromoteWhen, cap: usize) -> Vec<Fail> {
@@ -971,14 +971,14 @@ impl World {
 
 // ---- The joint property: acting through chain stubs ----
 
-/// What a joint node holds beside its one sync ID, and logs (`World::joint`).
+/// What a joint node holds beside its one unit, and logs (`World::joint`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
     /// The design: the stub of every holder on a path from the signer to a thing of the unit
     /// (the world's paths and those its own reading shows) and the signer's own role entries;
     /// its write logged with what its view requires.
     Paths,
-    /// Control of `J-act`: the sync ID alone.
+    /// Control of `J-act`: the unit alone.
     Unit,
     /// Control of `J-logged`: its write logged with what S's entries alone require of it.
     UnitLog,
@@ -992,7 +992,7 @@ pub enum Joint {
 }
 
 impl World {
-    /// The things signing a written commit that have no sync ID: what a node acts as.
+    /// The things signing a written commit that have no unit: what a node acts as.
     pub fn signers(&self, st: &State) -> Things {
         st.written.iter().map(|&i| self.w.commits[i].signer).filter(|a| !self.sids.contains(a)).collect()
     }
@@ -1016,8 +1016,8 @@ impl World {
         f.intersection(&b).copied().filter(|&x| x != a).collect()
     }
     /// Holder `h`'s stub at `st`, cut to the grants on it from `from` (the signer and the
-    /// holders on its paths): its grant writes on those grants as its own sync ID carries them, with
-    /// their evidence there; the signer's (no sync ID in the model: its node's own) every written
+    /// holders on its paths): its grant writes on those grants as its own unit carries them, with
+    /// their evidence there; the signer's (no unit in the model: its node's own) every written
     /// grant write on it, with their evidence.
     pub fn stub(&self, rule: &Rule, st: &State, h: Thing, from: &Things) -> Set {
         let (seeds, avail): (Set, Set) = match st.entries.get(&h) {
@@ -1059,7 +1059,7 @@ impl World {
         }
         out
     }
-    /// The joint property: a node acting as a signer and holding one sync ID plus its paths'
+    /// The joint property: a node acting as a signer and holding one unit plus its paths'
     /// stubs (`joint_held`) judges and acts as the node holding everything.
     /// - `J-judge`: each body S should carry that it holds, it judges as S's reference or as the
     ///   node holding everything (holding a removal S lacks takes it to the latter).
@@ -1148,7 +1148,7 @@ pub mod names {
     pub const O: Thing = 11;
     pub const D: Thing = 12;
     pub const R: Thing = 13;
-    /// A dependent of R (no sync ID of its own).
+    /// A dependent of R (no unit of its own).
     pub const E: Thing = 14;
     /// A third holder thing (W's), for paths of up to four holder things (`wide`).
     pub const H: Thing = 15;
@@ -1159,7 +1159,7 @@ pub mod names {
 pub struct Shape {
     /// K writes D through [A, O] (O holding write on D) rather than [A].
     pub via_org: bool,
-    /// 0: D under its own sync ID only; 1: D in R's unit from the start; 2: D joins R's unit after
+    /// 0: D under its own unit only; 1: D in R's unit from the start; 2: D joins R's unit after
     /// K's first write; 3: D leaves R's unit after K's first write; 4: O (on K's path) and D in
     /// R's unit, O leaving after K's first write (as 1 without via_org).
     pub units: u8,
@@ -1341,7 +1341,7 @@ pub fn random(seed: u64, len: usize) -> World {
             w.member(x, s);
         }
     }
-    // every sync ID has an honest node syncing it: its mint admin's
+    // every unit has an honest node syncing it: its mint admin's
     let pick = |rng: &mut roles_model::Rng, mine: &[Thing]| -> Vec<Thing> { things.iter().copied().filter(|t| mine.contains(t) || rng.below(3) == 0).collect() };
     let (x, y, wn, q, z) = (w.node(true, &pick(&mut rng, &[A])), w.node(true, &pick(&mut rng, &[D, R])), w.node(true, &pick(&mut rng, &[O])), w.node(true, &pick(&mut rng, &[])), w.node(true, &pick(&mut rng, &[])));
     let k = w.node(false, &[]);
@@ -1710,7 +1710,7 @@ fn wide_route(w: &World, rng: &mut roles_model::Rng, signer: Thing) -> (Vec<Thin
 
 // ---- Cost (P6) ----
 
-/// Copies and bodies under D's sync ID after `n` writes by K on D along a path of `k` holder
+/// Copies and bodies under D's unit after `n` writes by K on D along a path of `k` holder
 /// things, `outside` of which lie outside D's unit (the rest in it): each holder thing H_j granted
 /// write on the next by X, the last on D.
 pub fn cost(n: usize, k: usize, outside: usize) -> (usize, usize) {
@@ -1721,15 +1721,15 @@ pub fn cost(n: usize, k: usize, outside: usize) -> (usize, usize) {
 /// What `cost_with` counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cost {
-    /// Copies under D's sync ID (one per (commit, thing): commits write one thing here).
+    /// Copies under D's unit (one per (commit, thing): commits write one thing here).
     pub copies: usize,
     pub bodies: usize,
-    /// Copies of D's evidence over every sync ID whose unit holds D.
+    /// Copies of D's evidence over every unit whose unit holds D.
     pub copies_everywhere: usize,
 }
 
 /// `cost`, with `churn` more re-grants by X of K's grant on the first holder thing (role churn
-/// on a used grant), D in the units of `carried` sync IDs (its own and `carried - 1` others, R_j
+/// on a used grant), D in the units of `carried` units (its own and `carried - 1` others, R_j
 /// holding nothing else).
 pub fn cost_with(n: usize, k: usize, outside: usize, churn: usize, carried: usize) -> Cost {
     use names::*;
@@ -1781,8 +1781,8 @@ pub const STORY_UNITS: usize = 6;
 /// things, self-removals, paths of two hops, a dependent written by descent)
 /// as an evidence world: its commits written in the order made, by the node of their signer (the
 /// thief's moves and every commit signed by X, whose device the thief holds, by one dishonest
-/// node), each node syncing what the story's does, readers trusting the honest removals. Sync IDs
-/// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (a dependent, no sync ID). `units`
+/// node), each node syncing what the story's does, readers trusting the honest removals. Units
+/// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (a dependent, no unit). `units`
 /// (`0..STORY_UNITS`) crosses things with units: 0 each alone; 1 ORG (on T2's paths) in T2's
 /// unit; 2 T1 (and D1) in A's unit (a path thing's unit holding the written thing); 3 ORG joining
 /// T2's unit after the removal; 4 ORG in T2's unit, leaving it after the removal; 5 T1 (and D1)

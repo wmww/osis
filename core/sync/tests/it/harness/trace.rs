@@ -3,12 +3,12 @@
 //! received and sent, after any lie; what the step applied; what the engine and node noted),
 //! headed `n<i>`, plus each script step played. `<nodes>` is `all` or node indices joined by `,`;
 //! `<only>`, tokens joined by `,`, keeps the lines holding any of them: `t<k>` stands for thing
-//! k's sync IDs (as `S` and 6 hex digits), any other token is matched as text (`S1a2b3c`, `B..`,
+//! k's tid (whole, or as `T` and its first 6 characters), any other token is matched as text (`B1a2b3c`, `C..`,
 //! `Stream`). Off (unset), the world holds no tracer and pays one branch per delivery. Lines are
 //! a function of the seed: world number (`World::id`), delivery number, world time since the
 //! start, node indices.
 
-use osis_base::{BlobId, CommitId, SyncId};
+use osis_base::{BlobId, CommitId, Tid};
 use osis_proto::Msg;
 use osis_sync::trace::{Only, Trace};
 use osis_sync::{ConnId, Input, Out};
@@ -76,7 +76,7 @@ impl Tracer {
     }
 
     /// What node `i` holds now against what it held at its last traced step.
-    pub fn applied(&mut self, i: usize, entries: BTreeSet<(SyncId, BlobId)>, commits: BTreeSet<CommitId>) {
+    pub fn applied(&mut self, i: usize, entries: BTreeSet<(Tid, BlobId)>, commits: BTreeSet<CommitId>) {
         self.traces.entry(i).or_default().applied(entries, commits);
         self.take(i);
     }

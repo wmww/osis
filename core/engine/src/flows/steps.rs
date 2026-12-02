@@ -1,13 +1,13 @@
-//! Sync IDs as role writes (spec/sync-ids.md §2-§4, §6 Steps): a thing's steps in `sync.0`, the
-//! root or child recorded when it is made independent, the steps an admin issues after rotations (registered at a node keeping the sync ID
+//! Units as role writes (spec/sync-store.md §2-§4, §6 Steps): a thing's steps in `sync.0`, the
+//! root or child recorded when it is made independent, the steps an admin issues after rotations (registered at a node keeping the unit
 //! unread once it holds the role commits they register: sync orders that).
 
-use super::{ak, sync_id_of};
+use super::{ak, unit_tid_of};
 use crate::rotation;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::Mutation;
-use osis_base::{SyncId, Role, Tid, Value};
+use osis_base::{Tid, Role, Value};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::{Epoch, RoleKey};
 use osis_keys::{ActorEpochs, registration_epochs};
@@ -19,17 +19,17 @@ use osis_schema::{RawKey, Codec};
 /// parent's delete key from the admin secret given with it; with none, a root, signed by its own.
 /// `claim`: the claim epoch of the sync epoch it registers, where the step's commit writes its
 /// keyset (else read from the keyset held, `Core::keyset`). Its step key is the public half of
-/// that sync epoch's claim key (spec/sync-ids.md §3).
+/// that sync epoch's claim key (spec/sync-store.md §3).
 pub(crate) fn issue(tx: &mut Tx<'_>, t: &Tid, epochs: &ActorEpochs, parent: Option<&Step>, claim: Option<Epoch>) -> Result<Step> {
     let [(se, ss), _, (_, ws), (_, adm)] = registration_epochs(epochs).ok_or(Error::Misuse("an admin registers: every role's newest secret is needed"))?;
     let claim = claim.or_else(|| tx.core.keyset(t, Role::Sync, &se).and_then(|k| k.claim)).ok_or(Error::Misuse("the sync epoch's claim epoch is not held"))?;
     let roles = epochs.read.checked_roles(&claim).ok_or(Error::Misuse("the claim epoch's roles secret is not held"))?;
     let step_key = osis_crypto::step_secret(ss, &roles).public();
-    let sync_id = SyncId::from(*t);
+    let unit_tid = *t;
     let keys = StepKeys::derive(ss, ws, adm);
     Ok(match parent {
         Some(p) => Step::child(p, keys, step_key),
-        None => Step::root(sync_id, keys, step_key),
+        None => Step::root(unit_tid, keys, step_key),
     })
 }
 
@@ -47,16 +47,16 @@ pub(crate) fn put_step(m: &mut Mutation, t: Tid, step: &Step) -> Result<()> {
     Ok(())
 }
 
-/// `t`'s recorded head here (spec/sync-ids.md §3 Head), from its `sync.0` state.
+/// `t`'s recorded head here (spec/sync-store.md §3 Head), from its `sync.0` state.
 fn recorded_head(tx: &mut Tx<'_>, t: &Tid) -> Result<Option<Step>> {
     let records = tx.state(t, &ak("sync.0")?)?.and_then(Fragment::read).and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
-    let steps = sync_steps(&SyncId::from(*t), &records);
-    Ok(crate::sync_ids::actors::head_of(&steps).and_then(|h| steps.get(&h).cloned()))
+    let steps = sync_steps(t, &records);
+    Ok(crate::per_unit::actors::head_of(&steps).and_then(|h| steps.get(&h).cloned()))
 }
 
-/// What making `t` independent (or minting it with a key) writes in `sync.0` (spec/sync-ids.md
+/// What making `t` independent (or minting it with a key) writes in `sync.0` (spec/sync-store.md
 /// §2), in `m`: a step at its new epochs `epochs`, a child of the head this node records, else a
-/// root. Concurrent promotions so give sibling roots (or children) under the one sync ID, `t`'s
+/// root. Concurrent promotions so give sibling roots (or children) under the one unit, `t`'s
 /// tid, and the head rule picks one.
 pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epochs: &ActorEpochs, keysets: &osis_keys::KeysWrite) -> Result<()> {
     let head = recorded_head(tx, &t)?;
@@ -66,17 +66,17 @@ pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epoch
     put_step(m, t, &step)
 }
 
-/// The sync IDs this node holds for `t` (`sync_ids::actors::held_sync_ids`).
-pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<SyncId>> {
-    Ok(crate::sync_ids::actors::held_sync_ids(tx, t)?.into_iter().map(|o| o.id).collect())
+/// The units this node holds for `t` (`per_unit::actors::held_units`).
+pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<Tid>> {
+    Ok(crate::per_unit::actors::held_units(tx, t)?.into_iter().map(|o| o.id).collect())
 }
 
-/// `t`'s sync IDs (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3
+/// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3
 /// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
 /// transaction commits; a test peer's fetch stand-in reads it (`Wakes::pulled_anew`).
 pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     for s in held_in(tx, t)? {
-        osis_base::costs::count("sync IDs pulled anew", 1);
+        osis_base::costs::count("units pulled anew", 1);
         tx.blobs.refetch(&s);
         if let Some(w) = &mut tx.core.wakes {
             w.pulled_anew.insert(s);
@@ -85,7 +85,7 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-/// Whether a step is due at an admin holding `epochs` over recorded head `head` (spec/sync-ids.md
+/// Whether a step is due at an admin holding `epochs` over recorded head `head` (spec/sync-store.md
 /// §6 Steps): the head bears a key of no epoch current here (`osis_keys::head_stale`: a newer
 /// epoch, a junk key, or one of an invalidated write's step this node never held); never while it
 /// lacks the newest secret of a role (it could not derive the step's keys).
@@ -102,7 +102,7 @@ pub(crate) struct Due {
     pub(crate) epochs: std::sync::Arc<ActorEpochs>,
 }
 
-/// Whether this node issues a step of `g` now (spec/sync-ids.md §6 Steps, spec/permissions.md
+/// Whether this node issues a step of `g` now (spec/sync-store.md §6 Steps, spec/permissions.md
 /// §3 next-step triggers): it is an admin of `g` and a step is due over its recorded head
 /// (`due_at`). The step is a child of the recorded head, never of a step it has not recorded.
 pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
@@ -128,7 +128,7 @@ fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid) -> Result<Option<Step>> 
 }
 
 impl Engine {
-    /// Issues the step of `t` (spec/sync-ids.md §6 Steps): the step due (`step_due`). `None` when
+    /// Issues the step of `t` (spec/sync-store.md §6 Steps): the step due (`step_due`). `None` when
     /// none is due or a role is blocked here (the step comes with the rotation that is made). Sync
     /// calls it once the rotations it registers are logged (`Engine::due_step`).
     pub fn issue_step(&mut self, t: &Tid) -> Result<Option<Step>> {
@@ -145,10 +145,10 @@ impl Engine {
         })
     }
 
-    /// The sync ID of `t` (`flows::sync_id_of`).
-    pub fn sync_id_of(&mut self, t: &Tid) -> Result<Option<SyncId>> {
+    /// The unit of `t` (`flows::unit_tid_of`).
+    pub fn unit_tid_of(&mut self, t: &Tid) -> Result<Option<Tid>> {
         let g = *t;
-        self.read(|tx| sync_id_of(tx, &g))
+        self.read(|tx| unit_tid_of(tx, &g))
     }
 }
 

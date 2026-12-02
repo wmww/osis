@@ -5,7 +5,7 @@
 
 use crate::harness::history::world_of;
 use crate::harness::{World, grant};
-use osis_base::{Ak, BlobId, CommitId, Role, SyncId, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::sync::Holding;
@@ -15,8 +15,8 @@ use osis_schema::core_types as ct;
 use osis_sync::{ConnId, Input, NodeKey, Out};
 
 /// A thing node 0 mints with its account as admin and holds, written twice; node 1's account
-/// granted sync on it, held there kept unread. Its sync ID.
-fn held() -> (World, SyncId) {
+/// granted sync on it, held there kept unread. Its unit.
+fn held() -> (World, Tid) {
     let mut w = world_of(0, 2, 2);
     let d = w.node(0).account.unwrap();
     let ak = Ak::new("x:v.0").unwrap();
@@ -43,14 +43,14 @@ fn held() -> (World, SyncId) {
         e.commit(m).unwrap();
     });
     w.run();
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps T unread");
     (w, s)
 }
 
 /// What a peer proving nothing elicits from node `i` naming `s` on a fresh connection `n`: the
 /// answers to its requests (ids as sent).
-fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> Vec<Msg> {
+fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let conn = ConnId(ConnId::ACCEPTED | (7_000 + n));
     let listener = w.node(i).key;
     let mut dec = FrameDecoder::new();
@@ -86,9 +86,9 @@ fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> Vec<Msg> {
     let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new(), copies: Default::default() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     let asks = [
-        Msg::Head { id: 2, sync_id: s, after: None },
-        Msg::Delete { id: 3, sync_id: s, items: vec![osis_blob::DeleteItem { blob, by: Vec::new(), sig: osis_crypto::Signature([7; 64]) }] },
-        Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { sync_id: s, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
+        Msg::Head { id: 2, unit_tid: s, after: None },
+        Msg::Delete { id: 3, unit_tid: s, items: vec![osis_blob::DeleteItem { blob, by: Vec::new(), sig: osis_crypto::Signature([7; 64]) }] },
+        Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit_tid: s, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(s, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(s, vec![commit])] },
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(s, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
@@ -121,10 +121,10 @@ fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> Vec<Msg> {
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     let (mut w, s) = held();
-    let random = SyncId([0x9d; 15]);
+    let random = Tid::from_bytes([0x9d; 15]);
     let mask = |v: &[Msg]| format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
     let mut n = 0;
-    let mut ask = |w: &mut World, i: usize, s: SyncId| {
+    let mut ask = |w: &mut World, i: usize, s: Tid| {
         n += 1;
         elicit(w, i, s, n)
     };
@@ -132,7 +132,7 @@ fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
         assert_eq!(mask(&known), mask(&unknown), "node {i} answers T's tid as a random one");
     }
-    w.write(0, |e| e.grant(&s.tid(), &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&s, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));

@@ -9,7 +9,7 @@ use osis_schema::core_types as ct;
 use osis_store::Shred;
 
 impl Engine {
-    /// This node's node root (spec/sync-set.md §1): local, no sync ID, referenced by nothing.
+    /// This node's node root (spec/sync-set.md §1): local, no unit, referenced by nothing.
     pub fn node_root(&self) -> Option<Tid> {
         self.core.node_root
     }
@@ -30,7 +30,7 @@ impl Engine {
 }
 
 /// The node's first start (spec/sync-set.md §1, §2 Minting a thing), in `tx`: its node thing N
-/// minted with its key, independent at its minting (its keysets and sync ID, its
+/// minted with its key, independent at its minting (its keysets and unit, its
 /// secrets this node's alone), and its node root, minted with admin N, a dependent of N, holding a
 /// strong to N. Both made in one transaction, so each is in the node closure at its end.
 pub(crate) fn first_start(tx: &mut Tx<'_>) -> Result<()> {

@@ -37,21 +37,21 @@ fn three_nodes() -> World {
     })
 }
 
-// spec/sync-set.md §2 (Sync set: a link's sync ID while its redeemer redeems it): the link text is untrusted. A link
+// spec/sync-set.md §2 (Sync set: a link's unit while its redeemer redeems it): the link text is untrusted. A link
 // naming a thing node 1 syncs as K changes nothing of how node 1 syncs it.
 #[test]
-fn a_link_text_never_moves_another_things_sync_id_spec_sync_set_2() {
+fn a_link_text_never_moves_another_things_unit_spec_sync_set_2() {
     let mut w = two_nodes();
     let real = w.make_link(0, w.node(0).profile.unwrap(), Role::Read);
     let set = w.engine(1).sync_set().unwrap();
     let (_, (ts, _)) = set.ids.iter().next().expect("node 1 syncs something");
     let t = *ts.first().unwrap();
     let thing_before = w.engine(1).thing_sync(&t).unwrap();
-    // K = that thing, under the real link's sync ID
+    // K = that thing, under the real link's unit
     let as_k = ShareLink { k: t, ..real.clone() };
     w.write(1, |e| e.follow_link(&as_k)).unwrap();
     assert_eq!(w.engine(1).thing_sync(&t).unwrap(), thing_before, "a held thing named as K syncs as before");
-    assert_eq!(w.engine(1).sync_holder(&real.sync_id()).unwrap(), None, "the link's sync ID is nobody's here");
+    assert_eq!(w.engine(1).sync_holder(&real.unit_tid()).unwrap(), None, "the link's unit is nobody's here");
     w.write(1, |e| e.unfollow_link(&t));
     assert_eq!(*w.engine(1).sync_set().unwrap(), *set, "the sync set is as before");
 }
@@ -185,7 +185,7 @@ fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec
 
 // spec/permissions.md §7 (First contact: a node may stop following a link after a time of its
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
-// the redeem and its start; at the follow time the redeem is given up: not redeemed, K's sync ID
+// the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
 #[test]
 fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
@@ -199,14 +199,14 @@ fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
     w.power_on(1);
     w.advance(1);
     assert!(w.node(1).node.redeeming(&link.k), "kept across the restart");
-    assert!(w.engine(1).sync_holder(&link.sync_id()).unwrap().is_some(), "K's sync ID followed");
+    assert!(w.engine(1).sync_holder(&link.unit_tid()).unwrap().is_some(), "K's unit followed");
     let before = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS - off - 2);
     assert!(w.node(1).node.redeeming(&link.k), "still redeemed before the follow time from its start");
     assert!(w.dials(1).work().dials > before, "node 0 dialed meanwhile");
     w.advance(2);
     assert!(!w.node(1).node.redeeming(&link.k), "given up at the follow time from its start, woken for it");
-    assert_eq!(w.engine(1).sync_holder(&link.sync_id()).unwrap(), None, "K's sync ID unfollowed");
+    assert_eq!(w.engine(1).sync_holder(&link.unit_tid()).unwrap(), None, "K's unit unfollowed");
     let after = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS);
     assert_eq!(w.dials(1).work().dials, after, "node 0 no longer dialed");
@@ -254,7 +254,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
     assert!(!w.engine(0).roster(&link.k).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
     assert!(w.node(1).node.redeeming(&link.k), "joined, the join not held: followed on");
-    assert!(w.engine(1).sync_holder(&link.sync_id()).unwrap().is_some(), "K's sync ID followed");
+    assert!(w.engine(1).sync_holder(&link.unit_tid()).unwrap().is_some(), "K's unit followed");
     w.heal();
     w.run();
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
@@ -262,8 +262,8 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
 }
 
 // spec/permissions.md §7 (Redeem: a redeemer keeps the seed until its grant is at a source and
-// SHOULD discard it then), spec/sync-set.md §4, spec/sync-ids.md §2
-// (Sync ID: every holder of a role on an independent thing syncs it through that sync ID):
+// SHOULD discard it then), spec/sync-set.md §4, spec/sync-store.md §2
+// (Unit: every holder of a role on an independent thing syncs it through that unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
@@ -278,7 +278,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
     w.run();
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
-    let s = link.sync_id();
+    let s = link.unit_tid();
     assert!(matches!(w.engine(1).sync_holder(&s).unwrap(), Some((t, osis_engine::sync::Holding::Read)) if t == [link.k].into()), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.k).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
@@ -343,7 +343,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_perm
     w.power_off(1);
     w.power_on(1);
     w.run();
-    let s = w.engine(1).sync_id_of(&a).unwrap().unwrap();
+    let s = w.engine(1).unit_tid_of(&a).unwrap().unwrap();
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 
@@ -393,7 +393,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_str
     assert!(w.engine(1).roster(&links[1].k).contains_key(&a0), "node 0's join held at node 1");
 }
 
-// spec/permissions.md §4 (Public key record: a holder's keys go under the sync ID of each thing
+// spec/permissions.md §4 (Public key record: a holder's keys go under the unit of each thing
 // it holds a role on, its mint admin's by the record grant), §7: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
@@ -414,7 +414,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
     }
 }
 
-// spec/permissions.md §7 (Redeem: at any node holding K's sync ID), spec/sync-set.md §2 (the node's
+// spec/permissions.md §7 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches

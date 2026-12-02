@@ -136,8 +136,8 @@ fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
 
 // spec/crypto.md §4 (State at a cut: a record whose minting lies below the cut goes as a
 // certificate), spec/commits.md §4 (Records: a held strong awaits its target's record): a dependent
-// thing p under t (carried under t's sync ID, as a chat's messages are) written before node 1's
-// grant without history on t (told by a locator): node 1 reads p's current value through t's sync ID, and no earlier
+// thing p under t (carried under t's unit, as a chat's messages are) written before node 1's
+// grant without history on t (told by a locator): node 1 reads p's current value through t's unit, and no earlier
 // write of it. Its record rides in p's minting, below the cut, so it reaches node 1 only by a
 // record blob, which node 1 learns for t's strong to p. A thing q made after the cut is minted
 // above it: its record goes in its minting alone.
@@ -148,7 +148,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, p) = (w.history.things[0].0, w.history.things[1].0);
-    assert!(w.engine(0).sync_id_of(&p).unwrap().is_none(), "p is dependent");
+    assert!(w.engine(0).unit_tid_of(&p).unwrap().is_none(), "p is dependent");
     let before: Vec<osis_base::CommitId> = w.history.values.values().copied().collect();
     let now = w.engine(0).get(&p, &value_ak()).unwrap().expect("a current value");
     let a1 = w.node(1).account.unwrap();
@@ -165,7 +165,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let _ = crate::harness::play(&mut w, &[NewIn(0, 0), Run], String::new());
     let q = w.history.things[2].0;
     assert!(w.engine(1).get(&q, &value_ak()).unwrap().is_some(), "q, made after the cut");
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let records = w.engine(0).certificate_records(&s).unwrap();
     assert!(records.contains(&p) && !records.contains(&q), "p's record goes as a certificate, q's in its minting");
 }

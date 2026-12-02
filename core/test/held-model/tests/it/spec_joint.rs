@@ -1,5 +1,5 @@
 //! The joint property (held_model::evidence `joint`; spec/sync-set.md §2 Stubs): a node
-//! acting as a signer and holding one sync ID plus the stubs of the holders on its paths judges
+//! acting as a signer and holding one unit plus the stubs of the holders on its paths judges
 //! and acts as the node holding everything. Over the evidence family, random and wide worlds under the spec's
 //! rule (`Rule::fixed`), with a control per check. spec: none (modelled before any spec).
 use crate::util::{env, par_any, par_map};
@@ -126,6 +126,6 @@ fn joint_a_stub_carries_a_lowering_with_the_hop_it_undoes() {
 
 #[test]
 #[ignore = "property"]
-fn joint_one_sync_id_and_chain_stubs_act_as_everything_plain() {
+fn joint_one_unit_and_chain_stubs_act_as_everything_plain() {
     search(env("OSIS_JOINT_STEP", 97), env("OSIS_JOINT_RANDOM", 40));
 }

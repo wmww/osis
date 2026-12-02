@@ -1,4 +1,4 @@
-//! Deletes by level at a node keeping S unread (spec/sync-ids.md §6 Delete, spec/crypto.md §7):
+//! Deletes by level at a node keeping S unread (spec/sync-store.md §6 Delete, spec/crypto.md §7):
 //! a writer that is no admin of S deletes there what it may purge, by the delete keys of the
 //! levels it holds, never what it holds no level key for. On `three`: node 0 (admin) makes thing
 //! 0, node 1's account keeps it unread, node 2 writes it; `four` adds a second writer, node 3.
@@ -10,26 +10,26 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, three as three_of, value_ak, world_of};
 use crate::harness::{World, grant, fixture_with, play};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{Ak, BlobId, CommitId, PurgeBy, Role, SyncId, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, PurgeBy, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_sync::ConnId;
 use osis_schema::core_types as ct;
 
 /// Node 0 admin, node 1 keeping S unread, node 2 a writer (`history::three`, shared).
-fn three() -> (World, Tid, SyncId) {
+fn three() -> (World, Tid, Tid) {
     let (mut w, t, s) = three_of(Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
     (w, t, s)
 }
 
 /// `three` with node 3 a second writer, built once per process (`fixture_with`).
-pub(crate) fn four() -> (World, Tid, SyncId) {
+pub(crate) fn four() -> (World, Tid, Tid) {
     let (w, (t, s)) = fixture_with("deletes four", || {
         let mut w = world_of(0, 4, 4);
         w.cap = crate::harness::WIDE_CAP;
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Grant(0, 0, 3, Gives::Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
         (w, (t, s))
     });
     (w, t, s)
@@ -62,23 +62,23 @@ fn purge(w: &mut World, i: usize, t: Tid, c: CommitId) {
 }
 
 /// Node 1's entries of `c` under S (blobs `by` opened to `c`).
-fn at_unread(w: &mut World, by: usize, s: &SyncId, c: &CommitId) -> Vec<BlobId> {
+fn at_unread(w: &mut World, by: usize, s: &Tid, c: &CommitId) -> Vec<BlobId> {
     let es = w.store(1).entries(s).unwrap();
     es.into_iter().filter(|e| w.engine(by).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
-fn gone_at_unread(w: &mut World, s: &SyncId, held: &[BlobId]) -> bool {
+fn gone_at_unread(w: &mut World, s: &Tid, held: &[BlobId]) -> bool {
     held.iter().all(|b| w.store(1).entry(s, b).unwrap().is_none())
 }
 
-// spec/sync-ids.md §6 (Delete), spec/crypto.md §7: a writer's purge of its own write reaches a
+// spec/sync-store.md §6 (Delete), spec/crypto.md §7: a writer's purge of its own write reaches a
 // node keeping S unread with no admin connected: the entry is deleted there by the writer's level
 // keys, and stays deleted across restarts. The commit's two deltas under different purge-by
 // frame two commitment groups (levels 1, 2 and levels 1, 2, 3); the groups the writer signs for
 // are those the blob's prefix bears, and its level-2 key alone covers both. (Level 3 by a writer
 // that is not the author: `a_writer_deletes_only_what_it_may_purge_spec_sync_judgement_3`.)
 #[test]
-fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_sync_ids_6() {
+fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_sync_store_6() {
     let (mut w, t, s) = three();
     let other = Ak::new("u:n.0").unwrap();
     let c = w.write(2, |e| {
@@ -113,7 +113,7 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_s
 }
 
 // spec/sync-judgement.md §3 (Deletes: a holder of the needed delete key or level keys),
-// spec/sync-ids.md §6: writer 2 replaces two of writer 3's values, one purgeable by any writer, one
+// spec/sync-store.md §6: writer 2 replaces two of writer 3's values, one purgeable by any writer, one
 // by its author or an admin only; with the admin and the author away, writer 2 deletes the
 // replaced one any writer may purge at the node keeping S unread (level 3), and the other stays
 // (it holds no level key there).
@@ -141,7 +141,7 @@ fn a_writer_deletes_only_what_it_may_purge_spec_sync_judgement_3() {
 
 /// `three` where node 2 has written thing `t`'s value, purgeable by its author or an admin, run:
 /// the commit and node 1's entries of it; built once per process (`fixture_with`).
-fn written() -> (World, Tid, SyncId, CommitId, Vec<BlobId>) {
+fn written() -> (World, Tid, Tid, CommitId, Vec<BlobId>) {
     let (w, (t, s, c, held)) = fixture_with("deletes written", || {
         let (mut w, t, s) = three();
         let c = write(&mut w, 2, t, &value_ak(), PurgeBy::AuthorOrAdmin);
@@ -259,7 +259,7 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
 // spec/sync-set.md §2 (Sync set; kept unread): node 1 keeps S unread by its sync grant; after
 // a restart S stays in its sync set.
 #[test]
-fn a_sync_id_kept_unread_by_a_grant_stays_synced_across_a_restart_spec_sync_set_2() {
+fn a_unit_kept_unread_by_a_grant_stays_synced_across_a_restart_spec_sync_set_2() {
     let (mut w, t, s) = three();
     let unread = Some((std::collections::BTreeSet::from([t]), osis_engine::sync::Holding::Unread));
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread before");
@@ -453,9 +453,9 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs_spec_commits_5() {
 #[test]
 fn a_new_reader_of_a_cover_stripped_commit_misses_nothing_spec_commits_5() {
     let (mut w, t, c, _) = replaced_beside_a_kept_part();
-    // t is a dependent of the account: its sync unit's sync ID is the account's
+    // t is a dependent of the account: its sync unit's unit is the account's
     let a = w.node(0).account.unwrap();
-    let s = w.engine(0).sync_id_of(&a).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&a).unwrap().unwrap();
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
@@ -527,7 +527,7 @@ fn covers_cover(purge_on_replace: bool) {
         e.commit(m).unwrap()
     });
     w.run();
-    let s = w.engine(1).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(1).unit_tid_of(&t).unwrap().unwrap();
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
     assert!(!w.engine(0).read_facts(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
@@ -670,7 +670,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let s = w.engine(3).sync_id_of(&c).unwrap().unwrap();
+    let s = w.engine(3).unit_tid_of(&c).unwrap().unwrap();
     for i in 0..4 {
         for j in i + 1..4 {
             w.partition(i, j);
@@ -680,7 +680,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
     let entry = |w: &mut World, i: usize, own: bool| {
         let e = w.store(i).entries(&s).unwrap().into_iter().find(|e| (e.own || !own) && w.engine(i).blob_commit(&e.blob) == Some(x)).expect("a blob of the commit");
         let bytes = w.bytes(i, &e.blob).unwrap();
-        (e.blob, osis_engine::sync::HeldBlob { sync_id: s, wrap: e.wrap, bytes })
+        (e.blob, osis_engine::sync::HeldBlob { unit_tid: s, wrap: e.wrap, bytes })
     };
     let (_, first) = entry(&mut w, 3, false);
     w.advance(10);
@@ -725,8 +725,8 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling_spec_sync_judg
     });
     set_value(&mut w, 1, t, "v1");
     w.run();
-    // t is a dependent of the account: its sync unit's sync ID is the account's
-    let s = w.engine(1).sync_id_of(&d).unwrap().unwrap();
+    // t is a dependent of the account: its sync unit's unit is the account's
+    let s = w.engine(1).unit_tid_of(&d).unwrap().unwrap();
     assert!(!w.engine(2).holds_commit(&c), "node 2 is cut off");
     w.heal();
     w.run();
@@ -735,7 +735,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling_spec_sync_judg
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())));
 }
 
-// notes/slim-design.md B (one stored form per commit), spec/sync-ids.md §5 (Across sync IDs): node 2 loses power at each durable write in turn, while it writes a commit (its blob's
+// notes/slim-design.md B (one stored form per commit), spec/sync-store.md §5 (Across units): node 2 loses power at each durable write in turn, while it writes a commit (its blob's
 // bytes go once its seal is durable) and while node 0 lowers it to keeping S unread (its commits
 // lost, their blobs' bytes kept again), and restarts in place. Every entry it keeps then has its
 // blob's bytes, kept or made again, and every seal makes its blob. Fails if a crash between the

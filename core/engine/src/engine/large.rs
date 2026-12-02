@@ -2,7 +2,7 @@
 //! position that must be chunked (blobs, register strings, set elements and map keys above
 //! `CHUNK_THRESHOLD`, in `set`/`replace`/`add` values and list `insert` and `edit` items) becomes a link to
 //! a chunk tree written as blob ciphertexts in the store, framed like the delta's pages. A
-//! position holding a large value now reuses that tree (spec/sync-ids.md §1): unchanged chunks keep
+//! position holding a large value now reuses that tree (spec/sync-store.md §1): unchanged chunks keep
 //! their blob and key and are not introduced again, so an edit writes and logs O(change).
 //! Links compare by content hash, so an unchanged large value diffs as equal. Reads return the
 //! link; `Engine::read_large` materializes it.
@@ -354,7 +354,7 @@ pub(crate) fn lookup_form(v: &Value, dedup: &Secret32) -> Result<Value> {
 }
 
 /// Chunks the large positions of `ops` on `(tid, ak)` under `framing`, reusing the tree each
-/// position holds now (spec/sync-ids.md §1: a reused chunk keeps its blob unless the re-encryption
+/// position holds now (spec/sync-store.md §1: a reused chunk keeps its blob unless the re-encryption
 /// rule says otherwise, judged by each old link's blind; one this node no longer holds is
 /// written afresh). Returns the blobs written (reused ones are not). `fresh`: blobs never
 /// reused.
@@ -603,9 +603,9 @@ impl Engine {
         self.read(|tx| crate::engine::tree_refs::live_trees_in(tx, &tid))
     }
 
-    /// Chunks or tree nodes `lost`, gone from every peer holding a sync ID, that this node's own
-    /// commit links (spec/sync-ids.md §1: a purger that had not seen this node's reuse judged them
-    /// dead), looked for among `things` (the sync ID's closure: those whose live states link a
+    /// Chunks or tree nodes `lost`, gone from every peer holding a unit, that this node's own
+    /// commit links (spec/sync-store.md §1: a purger that had not seen this node's reuse judged them
+    /// dead), looked for among `things` (the unit's closure: those whose live states link a
     /// held one). For each aspect whose newest own commit linking one is held: every large position
     /// of the current value whose tree holds one is written again (`Op::Put` at that position:
     /// no reset, so every other write stays), with the lost blobs re-encrypted and the own
@@ -641,12 +641,12 @@ impl Engine {
             if is_role_class(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
             }
-            // judged with no commit pending on the aspect (spec/sync-ids.md §1), and, as a
+            // judged with no commit pending on the aspect (spec/sync-store.md §1), and, as a
             // snapshot, only while every write it would carry may go under this node's epoch
             // (spec/crypto.md §5 Passing on): it waits otherwise. It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
-            // (`a_repair_after_a_cut_passes_on_live_state_alone_spec_sync_ids_1`)
+            // (`a_repair_after_a_cut_passes_on_live_state_alone_spec_sync_store_1`)
             let k = (tid, ak.clone());
             if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || (osis_schema::core_types::is_content(k.1.as_str()) && !crate::retention::snapshot::carried_passes_on(tx, &k.0, &k.1)?)))? {
                 continue;
@@ -678,7 +678,7 @@ impl Engine {
             fresh.extend(self.live_trees(t)?.blobs.into_iter().filter(|b| !before.contains(b)));
         }
         // marked a repair with what it wrote afresh: that is never repaired by way of it, the
-        // chunks it reused are (spec/sync-ids.md §1)
+        // chunks it reused are (spec/sync-store.md §1)
         let fresh = Arc::new(fresh);
         self.run(|tx| {
             let Some(mut meta) = tx.core.ix.commits.get(&id).cloned() else { return Ok(()) };

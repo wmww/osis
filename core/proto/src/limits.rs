@@ -48,7 +48,7 @@ pub const MAX_DELETE_ITEMS: usize = 1024;
 pub const MAX_FETCH_IDS: usize = 1024;
 /// Items in one Offer or Lost, and so answers in its Shared (spec/wire.md §11.2).
 pub const MAX_OFFER_ITEMS: usize = 1024;
-/// Sync IDs in one Members page (spec/wire.md §11.2 Digest).
+/// Units in one Members page (spec/wire.md §11.2 Digest).
 pub const MAX_MEMBERS: usize = 4096;
 /// An opaque node-log cursor (spec/wire.md §11.2 Pull, Lost).
 pub const MAX_CURSOR_BYTES: usize = 256;
@@ -80,11 +80,11 @@ pub const MAX_MESSAGE_ITEMS: usize = 1 << 20;
 // `osis_base::format`'s, `RECORD_BUDGET` and `INCARNATIONS_KEPT` osis-store's, `MAX_DELIVERED`
 // and `LOST_HEARD_WAIT_MS` the engine's, where each is used.
 
-/// How long a complete pass waits for a peer whose record holds the sync ID: recommended
+/// How long a complete pass waits for a peer whose record holds the unit: recommended
 /// 1 hour (spec/wire.md §2, spec/sync-status.md §1).
 pub const PASS_WAIT_MS: u64 = 60 * 60 * 1000;
-/// The recommended minimum deposit budget of a sync ID whose head has `claims` head claim keys
-/// (spec/sync-ids.md §3): `64 + 4 × claims` entries and that many × 32 KiB bytes (spec/wire.md §2,
+/// The recommended minimum deposit budget of a unit whose head has `claims` head claim keys
+/// (spec/sync-store.md §3): `64 + 4 × claims` entries and that many × 32 KiB bytes (spec/wire.md §2,
 /// spec/sync-deposits.md §1).
 pub fn deposit_budget(claims: usize) -> (usize, usize) {
     let entries = 64 + 4 * claims;

@@ -11,7 +11,7 @@ use osis_proto::examples::messages;
 
 const REPLY_BUDGET: u64 = (MAX_MESSAGE - 64 * 1024) as u64;
 const SMALL_REPLY: u64 = 16 * 1024;
-/// A sync ID's bytes: its thing's tid (spec/wire.md §8).
+/// A unit's bytes: its thing's tid (spec/wire.md §8).
 const SID: usize = 15;
 const TOP: u64 = 1 << 31;
 
@@ -266,7 +266,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         11 => n(1).and_then(|_| list(&a[0], 1, 1024, u)),
         14 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| list(&a[1], 1, 1024, ditem)),
         19 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a sync ID and its blob IDs, 1024 IDs in all
+            // groups of a unit and its blob IDs, 1024 IDs in all
             let ids = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
@@ -351,7 +351,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         45 => n(1).and_then(|_| b(&a[0], 32)),
         46 => n(2).and_then(|_| list(&a[0], 0, 4096, |s| b(s, SID))).and_then(|_| boolean(&a[1])),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a sync ID and its commit IDs, each once per group, 1024 IDs in all
+            // groups of a unit and its commit IDs, each once per group, 1024 IDs in all
             let total = std::cell::Cell::new(0usize);
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
@@ -364,7 +364,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(distinct.len() == ids.len(), "a commit ID twice")
             })
         }),
-        // Head: a sync ID and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 224⌋ steps
+        // Head: a unit and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 224⌋ steps
         49 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| opt_of(&a[1], |x| b(x, 32))),
         50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 224) as usize, step)),
         51 => n(1).and_then(|_| b(&a[0], SID)),

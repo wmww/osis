@@ -1,5 +1,5 @@
-//! Bodies, sealing, wraps, stamps, deposits and delete keys (spec/sync-ids.md §1-§3, §5;
-//! spec/crypto.md §5, §7): what a commit becomes under a sync ID, and the role keys a peer's head calls for.
+//! Bodies, sealing, wraps, stamps, deposits and delete keys (spec/sync-store.md §1-§3, §5;
+//! spec/crypto.md §5, §7): what a commit becomes under a unit, and the role keys a peer's head calls for.
 
 use osis_base::memo::Memo;
 use crate::engine::Engine;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 pub struct Body {
     pub commit: CommitId,
     /// Aspect indices, sorted: the parts a judgment reads. From `commit_bodies_under` those the
-    /// sync ID's actor may read; from `body` every held part; from `part_body` the copied ones.
+    /// unit's actor may read; from `body` every held part; from `part_body` the copied ones.
     pub parts: Vec<usize>,
     pub expires: Option<u64>,
     /// The header's blind (spec/crypto.md §7).
@@ -28,12 +28,12 @@ pub struct Body {
     pub plaintext: Vec<u8>,
     /// Its wrap's fetch order (`fetch_order`).
     pub order: u64,
-    /// A per-sync-ID copy: `parts` in one section under the blob key (`Engine::seal_to`), never
-    /// shared with another sync ID (spec/sync-judgement.md §1): a role commit with a part on a thing other
+    /// A per-unit copy: `parts` in one section under the blob key (`Engine::seal_to`), never
+    /// shared with another unit (spec/sync-judgement.md §1): a role commit with a part on a thing other
     /// than the actor (its boxes give the readers that thing's secrets), or a part whose thing's
     /// read secret derives from neither the actor nor an actor of its closure (a thing added from
     /// another actor's tree, read by role).
-    pub to_sync_id: bool,
+    pub to_unit: bool,
 }
 
 /// A wrap's fetch order (spec/crypto.md §5): 0 for a commit a judgment of other commits needs or a
@@ -59,7 +59,7 @@ pub struct Sealed {
     /// (`frame_envelope`), whose section keys are not known here.
     pub seal: Option<Arc<crate::sync::BlobSeal>>,
     /// Its claim pages' bytes (spec/wire.md §5 Claim pages), in the order its blocks name them:
-    /// logged under its sync ID before it.
+    /// logged under its unit before it.
     pub pages: Vec<Vec<u8>>,
 }
 
@@ -106,7 +106,7 @@ impl OpenedBlob {
 }
 
 /// Frames an envelope: random salt and key, prefix from the header and the sections' aspects
-/// (spec/sync-ids.md §1, spec/wire.md §5).
+/// (spec/sync-store.md §1, spec/wire.md §5).
 pub fn frame_envelope(env: &Envelope, resolved: &osis_commit::Header, class: osis_blob::Class, rng: &mut dyn CryptoRngCore, from: &CommitBlob) -> Result<Sealed> {
     framed(osis_crypto::BlobKey::fresh(rng), env, None, resolved, class, rng, from, |_, _, _, _| Ok(Vec::new()))
 }
@@ -158,13 +158,13 @@ impl BodyCtx {
         core.ix.closure.unit_holds(&self.unit, t)
     }
 
-    /// Whether a commit (its `View`) may have bodies under the sync IDs of this sync unit's thing.
+    /// Whether a commit (its `View`) may have bodies under the units of this sync unit's thing.
     pub(crate) fn touches(&self, core: &crate::engine::Core, v: &crate::engine::View) -> bool {
         v.aspects.iter().any(|a| self.holds(core, &a.tid))
     }
 }
 
-/// The role keys this node holds for a peer's head (spec/sync-ids.md §2, spec/sync-ids.md §6).
+/// The role keys this node holds for a peer's head (spec/sync-store.md §2, spec/sync-store.md §6).
 #[derive(Clone, Default)]
 pub struct HeadKeys {
     /// Opens (any held secret, spec/crypto.md §4: opening is not encrypting under).
@@ -173,7 +173,7 @@ pub struct HeadKeys {
     pub sync_established: bool,
     /// Stamps and level-3 deletes (an established epoch).
     pub write: Option<SigningSecret>,
-    /// Sync-ID-wide deletes and child steps (an established epoch).
+    /// Unit-wide deletes and child steps (an established epoch).
     pub delete: Option<SigningSecret>,
     /// Deposits (any held secret of the sync key's epoch).
     pub deposit: Option<SigningSecret>,
@@ -255,7 +255,7 @@ impl Engine {
             blind: blob.header.blind,
             plaintext: blob.encode(),
             order: fetch_order(&resolved),
-            to_sync_id: false,
+            to_unit: false,
         }))
     }
 
@@ -271,8 +271,8 @@ impl Engine {
     /// Seals a body's parts (`b.parts` alone) as a copy (spec/sync-judgement.md §1): a fresh blob of one
     /// section under its own blob key (spec/wire.md §4; a header-only copy of a split commit
     /// destroying a thing: one section of no part carrying that thing's path key), so
-    /// whoever opens a wrap of it reads it: a certificate copy, wrapped under every sync ID needing exactly those parts, or a per-sync-ID
-    /// copy (`Body::to_sync_id`).
+    /// whoever opens a wrap of it reads it: a certificate copy, wrapped under every unit needing exactly those parts, or a per-unit
+    /// copy (`Body::to_unit`).
     pub fn seal_to(&mut self, b: &Body, class: osis_blob::Class, rng: &mut dyn CryptoRngCore) -> Result<Option<Sealed>> {
         let pt = self.body_plaintext(b)?;
         if pt.is_empty() {
@@ -405,7 +405,7 @@ impl Engine {
             &whole,
             rng,
         )?;
-        // its claims (spec/sync-ids.md §3 Claim block): a fresh encryption of a body, never a copy
+        // its claims (spec/sync-store.md §3 Claim block): a fresh encryption of a body, never a copy
         let boxing = self.boxing(&c, &resolved, &seals)?;
         let s = framed(osis_crypto::BlobKey::fresh(rng), &env, Some(seals), &resolved, class, rng, &c, |k, salt, frame, rng| self.claim_blocks(&boxing, k, salt, frame, rng))?;
         if b.parts.iter().any(|p| !s.parts.contains(p)) {
@@ -443,7 +443,7 @@ impl Engine {
     }
 
     /// `open_commit`, also opening a section by a section key of `section_keys` (a claim's,
-    /// spec/sync-ids.md §3 Taking a claim), whatever it holds of its thing.
+    /// spec/sync-store.md §3 Taking a claim), whatever it holds of its thing.
     pub(crate) fn open_commit_by(&mut self, blob: &[u8], key: &Secret32, section_keys: &[Secret32]) -> Result<OpenedBlob> {
         let (prefix, pt) = osis_blob::open_commit(blob, key)?;
         let env = Envelope::decode(&pt)?;
@@ -457,7 +457,7 @@ impl Engine {
             _ => self.held_resolved(env.header.clone()).map(std::sync::Arc::new),
         };
         let ais = env.ais();
-        // its expiry is the commit's (spec/sync-ids.md §1), from the header's own fields, checked
+        // its expiry is the commit's (spec/sync-store.md §1), from the header's own fields, checked
         // whether or not its lists resolve here: a blob framed under another expiry is no
         // encryption of the commit (it would outlive the commit, or expire with a smaller blob
         // dropped beside it as losing as needed)
@@ -482,7 +482,7 @@ impl Engine {
             v
         };
         // a section of a thing not held here opens under the blob key alone (a copy's, whose
-        // parts the sync ID's own readers judge); the record of one whose record is not held is
+        // parts the unit's own readers judge); the record of one whose record is not held is
         // taken alone (spec/sync-judgement.md §1 Sealed sections)
         let mut records = Vec::new();
         let opened = env.open_by(|sec| {
@@ -505,7 +505,7 @@ impl Engine {
             v
         }, section_keys)?;
         let copy = opened.by.iter().any(|b| b.as_ref() == Some(key));
-        // the epoch each section under a read secret opened under (`sync_ids::opened`)
+        // the epoch each section under a read secret opened under (`per_unit::opened`)
         if let Some(h) = &header {
             let mut under = Vec::new();
             for (sec, by) in env.sections.iter().zip(&opened.by) {
@@ -526,7 +526,7 @@ impl Engine {
     /// a thing it does not hold stays sealed, but for the record minted there of a thing whose
     /// record it lacks (not destroyed here), which it needs to judge whether a held strong
     /// brings the thing in. Opening content only of held things keeps a purged part from being
-    /// read from a sync ID its purge request never reaches; a held blob opens again as its
+    /// read from a unit its purge request never reaches; a held blob opens again as its
     /// thing enters (`section_keys`).
     pub(crate) fn section_opens(&self, h: &osis_commit::Header, sec: &Section) -> SectionOpens {
         let Some(a) = sec.ais.first().and_then(|ai| h.aspects.get(*ai)) else { return SectionOpens::Whole };
@@ -638,13 +638,13 @@ impl Engine {
         parts.iter().filter(|ai| h.aspects.get(**ai).is_some_and(|a| self.reads(ctx, &a.tid))).copied().collect()
     }
 
-    /// The parts of copy `c`, opened under a sync ID of `g`, that the sync ID carries no more
-    /// (spec/sync-judgement.md §1: a sync ID carries the parts its thing's independent may read,
+    /// The parts of copy `c`, opened under a unit of `g`, that the unit carries no more
+    /// (spec/sync-judgement.md §1: a unit carries the parts its thing's independent may read,
     /// and certificate copies of role-class parts on any thing): content (`is_content`) on a thing
     /// under an independent thing that `g`'s independent may not read now, left by a
-    /// removal since the per-sync-ID copy was logged (spec/permissions.md §3). With any,
+    /// removal since the per-unit copy was logged (spec/permissions.md §3). With any,
     /// `open_entry` takes none of the copy (`Opened::NotOpen`): those parts come from a body under
-    /// their own thing's sync ID, which read fetches as missing once this node may hold it.
+    /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of an actor it cannot read now.
     /// Content is left out here; a role-class part is taken because each is judged as it is used:
     /// `secrets.0` boxes by `rotation::may_take` as they open; `sync.0`, `roles.0`, `keys.0`,
@@ -662,19 +662,19 @@ impl Engine {
         self.opens_row(&ctx.actor, t)
     }
 
-    /// Whether `actor`'s keys open `t` (`Core::keys_open`): what its sync IDs carry.
+    /// Whether `actor`'s keys open `t` (`Core::keys_open`): what its units carry.
     fn actor_reads(&self, actor: &Tid, t: &Tid) -> bool {
         self.core.keys_open(actor, t)
     }
 
-    /// The parts of `h` a sync ID of `ctx`'s sync unit carries in its bodies (spec/sync-judgement.md
+    /// The parts of `h` a unit of `ctx`'s sync unit carries in its bodies (spec/sync-judgement.md
     /// §1): those on things of the sync unit its independent may read. A part on any other thing that
     /// evidence needs goes there as a certificate copy (spec/permissions.md §4).
     pub fn body_carried(&mut self, ctx: &BodyCtx, h: &osis_commit::Header) -> std::collections::BTreeSet<usize> {
         h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&self.core, &a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }
 
-    /// The body of commit `id` a sync ID of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
+    /// The body of commit `id` a unit of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
     /// with the parts its independent may read among those inside the sync unit,
     /// when there are any; else, for a lasting commit, its header alone.
     pub fn commit_bodies_under(&mut self, ctx: &BodyCtx, id: &CommitId) -> Result<Vec<Body>> {
@@ -707,15 +707,15 @@ impl Engine {
         };
         let body = match parts.is_empty() {
             true => None,
-            false => self.header(&id).map(|full| Body { commit: id, parts: Vec::new(), expires: osis_commit::blob_expiry(&full), blind: full.blind, plaintext: Vec::new(), order: fetch_order(&full), to_sync_id: false }),
+            false => self.header(&id).map(|full| Body { commit: id, parts: Vec::new(), expires: osis_commit::blob_expiry(&full), blind: full.blind, plaintext: Vec::new(), order: fetch_order(&full), to_unit: false }),
         };
         let mut out = Vec::new();
         if let Some(mut b) = body {
             let readable = self.readable_parts(ctx, &id, &parts);
             if !readable.is_empty() {
                 // judged on what the actor reads; the blob carries every held part (`body_plaintext`),
-                // unless the sync ID's readers could not open a section of it: a per-sync-ID copy
-                // (spec/sync-judgement.md §1, `Body::to_sync_id`): a role commit on another thing (its
+                // unless the unit's readers could not open a section of it: a per-unit copy
+                // (spec/sync-judgement.md §1, `Body::to_unit`): a role commit on another thing (its
                 // rotation, its grants), whose boxes are what gives
                 // the readers that thing's secrets, so its own section cannot be under them
                 // (certificate blobs are copies for the same reason), or a part whose thing's
@@ -724,12 +724,12 @@ impl Engine {
                 let mut derivable = |ai: usize| h.aspects.get(ai).is_some_and(|a| self.secret_actor_row(&a.tid).is_some_and(|x| x == ctx.actor || (ctx.holds(&self.core, &x) && !self.core.destroyed(&x))));
                 // (a `created.0` part carries no boxes: a records-only role commit is shared)
                 let role_elsewhere = h.kind.is_role() && readable.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid != ctx.actor && a.ak.as_str() != "created.0"));
-                b.to_sync_id = role_elsewhere || readable.iter().any(|ai| !derivable(*ai));
+                b.to_unit = role_elsewhere || readable.iter().any(|ai| !derivable(*ai));
                 b.parts = readable;
                 out.push(b);
             }
         }
-        // nothing of it here and a lasting header on the sync ID's things: its header alone
+        // nothing of it here and a lasting header on the unit's things: its header alone
         // (spec/commits.md §5, spec/sync-judgement.md §2)
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
         if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
@@ -737,13 +737,13 @@ impl Engine {
             if self.run(|tx| crate::retention::lasting(tx, &id, &on))?
                 && let Some(blind) = self.core.ix.commits.get(&id).map(|m| m.header.blind)
             {
-                out.push(Body { commit: id, parts: Vec::new(), expires: None, blind, plaintext: Vec::new(), order: h.ts.to_u64().max(1), to_sync_id: false });
+                out.push(Body { commit: id, parts: Vec::new(), expires: None, blind, plaintext: Vec::new(), order: h.ts.to_u64().max(1), to_unit: false });
             }
         }
         Ok(out)
     }
 
-    /// The secret a commit is wrapped under at a sync ID of `g` (spec/crypto.md §5): the read
+    /// The secret a commit is wrapped under at a unit of `g` (spec/crypto.md §5): the read
     /// secret of the newest current read epoch held; a blob carrying a role part of the actor
     /// `g`'s secrets derive from (`osis_schema::core_types::under_roles`), the roles secret of
     /// the newest current sync epoch held, so every holder of the actor, a node keeping it
@@ -758,7 +758,7 @@ impl Engine {
     }
 
     /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
-    /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a sync ID of
+    /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
     /// `g` (spec/crypto.md §5 Who wraps under what). One a node keeping `g` unread reads
     /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
     /// roles secret of its rank, the least epoch a held commit giving sync epochs whose evidence
@@ -771,7 +771,7 @@ impl Engine {
         Ok(self.cert_wrap_under(g, c, cert)?.map(|(_, s)| s))
     }
 
-    /// Whether a certificate blob of `c` (its parts, if any) can be wrapped at a sync ID of `g`
+    /// Whether a certificate blob of `c` (its parts, if any) can be wrapped at a unit of `g`
     /// (`cert_wrap_secret` gives one): where the plain rule lets the node wrap, its rank's roles
     /// secret is held (a commit giving sync epochs is wrapped under one whose roles secret it
     /// holds; the newest current sync epoch's secret is held). Read without the ranks, so what judges
@@ -785,7 +785,7 @@ impl Engine {
         Ok(self.wrap_under(g, c, role)?.is_some())
     }
 
-    /// The role whose epochs certificate `cert` of `g`'s sync IDs (carrying `parts` of its
+    /// The role whose epochs certificate `cert` of `g`'s units (carrying `parts` of its
     /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
     /// (`Certs::walk`; a sync-only cut always), else read.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
@@ -811,7 +811,7 @@ impl Engine {
         Ok(e.sync.checked_roles(&under).map(|s| (under, s)))
     }
 
-    /// The rank of certificate `cert` at a sync ID of `g` (`cert_wrap_secret`), `plain` that of
+    /// The rank of certificate `cert` at a unit of `g` (`cert_wrap_secret`), `plain` that of
     /// one no commit giving sync epochs needs: of a record blob's records, the least.
     pub(crate) fn cert_rank(&mut self, g: &Tid, cert: Cert<'_>, plain: Epoch) -> Result<Epoch> {
         let ranks = self.cert_ranks(g)?;
@@ -823,7 +823,7 @@ impl Engine {
         })
     }
 
-    /// Per certificate of `g`'s sync IDs that the evidence of a held commit giving sync epochs of
+    /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of
     /// `g`'s secret actor holds (spec/permissions.md §4 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its rank
     /// (spec/crypto.md §5 Who wraps under what). Kept while nothing it read moved (`memo`): each
     /// such commit's evidence is walked once per change, never per blob sealed. The kept evidence
@@ -845,7 +845,7 @@ impl Engine {
             let _s = osis_base::costs::span("certificate ranks: giver walked");
             // its parts on the actor held here, as its blob carries them
             let Some(m) = self.core.ix.commits.get(&c) else { continue };
-            let parts: crate::sync_ids::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();
+            let parts: crate::per_unit::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();
             let listed: Vec<usize> = parts.iter().copied().collect();
             let GivingWrap::Under(ep, _) = self.giving_wrap_epoch(g, &c, &listed, Role::Sync)? else { continue };
             let ev = self.evidence_of(&c, &parts)?;
@@ -925,7 +925,7 @@ impl Engine {
     /// finalize goes before its next commit encrypting under `a`; the driver's role duties write
     /// it, `Engine::role_duty_due`).
     /// Kept per (actor, walk) (`Core::wrap_blocks`, `memo::Cutoff`): every body judged under a
-    /// sync ID asks it, and what it reads (the actor's component whole) moves far more often
+    /// unit asks it, and what it reads (the actor's component whole) moves far more often
     /// than its answer.
     fn wrap_blocked(&mut self, a: &Tid, c: Option<&CommitId>, role: Role) -> Result<bool> {
         let walk = match c.and_then(|c| self.header(c)) {
@@ -1054,7 +1054,7 @@ impl Engine {
         Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
     }
 
-    /// The keys this node holds for `head` of a sync ID of `g` (spec/sync-ids.md §2, spec/sync-ids.md §6): any
+    /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, spec/sync-store.md §6): any
     /// held secret opens and deposits; stamps and deletes need an established epoch (spec/crypto.md §4).
     pub fn head_keys(&mut self, g: &Tid, head: &Step) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
@@ -1084,14 +1084,14 @@ impl Engine {
         // kept unread: a sync secret held, the head bearing its key, is established
         // under S (spec/crypto.md §4 Established)
         if k.sync.is_none()
-            && let Some((ep, s)) = self.core.unread(g).candidates.iter().find(|(_, s)| crate::sync_ids::unread::sync_key(s) == head.keys.sync.to_bytes())
+            && let Some((ep, s)) = self.core.unread(g).candidates.iter().find(|(_, s)| crate::per_unit::unread::sync_key(s) == head.keys.sync.to_bytes())
         {
             k.sync = Some(osis_crypto::role_key(RoleKey::Sync, s));
             k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, s));
             k.sync_established = true;
             k.epochs[0] = Some(*ep);
         }
-        // the deposit key derives from the sync secret whose sync key the head bears (spec/sync-ids.md §2)
+        // the deposit key derives from the sync secret whose sync key the head bears (spec/sync-store.md §2)
         k.deposit = k.deposit.filter(|d| d.verifying_key() == head.keys.deposit);
         Ok(k)
     }
@@ -1132,7 +1132,7 @@ pub enum Cert<'a> {
     SyncCut,
 }
 
-/// The ranks of the certificates of a thing's sync IDs that the evidence of a commit giving read
+/// The ranks of the certificates of a thing's units that the evidence of a commit giving read
 /// epochs holds (`Engine::cert_ranks`), by commit and by record.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CertRanks {

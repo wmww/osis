@@ -1,4 +1,4 @@
-//! Deposits (spec/sync-deposits.md) and the Delete requests that clear them (spec/sync-ids.md §6).
+//! Deposits (spec/sync-deposits.md) and the Delete requests that clear them (spec/sync-store.md §6).
 //!
 //! Principle: a deposit is the one way a non-writer adds an entry. This module carries the
 //! deposits this node owes others and those others left in its store:
@@ -29,17 +29,17 @@ use crate::opens::{Member, Moved, Opens};
 use crate::session::{Incoming, RequestId, Sessions, To};
 use crate::store::Source;
 use crate::types::{ConnId, Cx, Here, Result, SourceClass};
-use osis_base::{BlobId, Mono, SyncId};
+use osis_base::{BlobId, Mono, Tid};
 use osis_blob::StepId;
 use osis_proto::Msg;
 
 /// What this module reads of sessions and opens, and how it sends.
 pub trait Net {
-    fn member(&self, conn: ConnId, s: &SyncId) -> Option<Member>;
+    fn member(&self, conn: ConnId, s: &Tid) -> Option<Member>;
     /// That connection once its digests agreed (opens' `agreed_on`): nothing of S goes before.
     fn agreed_on(&self, src: Source) -> Option<ConnId>;
     /// The members of `conn`'s record, with the class each opened with.
-    fn members(&self, conn: ConnId) -> Vec<(SyncId, SourceClass)>;
+    fn members(&self, conn: ConnId) -> Vec<(Tid, SourceClass)>;
     /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §1: a refused Deposit item
     /// waits for the next).
     fn filter_generation(&self, conn: ConnId) -> u64;
@@ -56,13 +56,13 @@ pub struct Peers<'a> {
 }
 
 impl Net for Peers<'_> {
-    fn member(&self, conn: ConnId, s: &SyncId) -> Option<Member> {
+    fn member(&self, conn: ConnId, s: &Tid) -> Option<Member> {
         self.opens.member(conn, s).cloned()
     }
     fn agreed_on(&self, src: Source) -> Option<ConnId> {
         self.opens.agreed_on(src)
     }
-    fn members(&self, conn: ConnId) -> Vec<(SyncId, SourceClass)> {
+    fn members(&self, conn: ConnId) -> Vec<(Tid, SourceClass)> {
         self.opens.members(conn).iter().map(|(s, m)| (*s, m.class)).collect()
     }
     fn filter_generation(&self, conn: ConnId) -> u64 {
@@ -165,7 +165,7 @@ impl Deposits {
 
     /// Entry `b` of S offered as a Deposit item on `conn`, signed for step `head` (read's
     /// `Act::Deposit`): until the source there takes it, or the connection ends.
-    pub fn offer_on(&mut self, conn: ConnId, s: SyncId, b: BlobId, head: StepId) {
+    pub fn offer_on(&mut self, conn: ConnId, s: Tid, b: BlobId, head: StepId) {
         self.offers.add(s, b, Target::On([(conn, head)].into()));
     }
 

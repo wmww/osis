@@ -1,4 +1,4 @@
-//! Paths per sync ID (spec/sync-ids.md §3, §5 Path): the steps from a root to the head this store
+//! Paths per unit (spec/sync-store.md §3, §5 Path): the steps from a root to the head this store
 //! serves, the path S's `sync.0` records here, at a reader and a node keeping S unread alike
 //! (`Store::serve_path`). A head move logs a head event.
 
@@ -6,19 +6,19 @@ use super::entries::add_usage;
 use super::rows::{self, R, W};
 use super::Env;
 use crate::types::Result;
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_engine::sync::Path;
 use osis_blob::{Step, StepId};
 use osis_store::{Shred, Transaction};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub(crate) fn len(t: &mut Transaction<'_>, s: &SyncId) -> Result<u32> {
+pub(crate) fn len(t: &mut Transaction<'_>, s: &Tid) -> Result<u32> {
     t.get_local(&rows::head_key(s))?.map_or(Ok(0), |v| R::new(&v).u32())
 }
 
 /// Step `i` of S's path as its row holds it: its bytes.
-pub(crate) fn step_row(t: &mut Transaction<'_>, s: &SyncId, i: u32) -> Result<Option<Vec<u8>>> {
+pub(crate) fn step_row(t: &mut Transaction<'_>, s: &Tid, i: u32) -> Result<Option<Vec<u8>>> {
     Ok(t.get_local(&rows::step_key(s, i))?)
 }
 
@@ -36,20 +36,20 @@ impl Kept {
     }
 }
 
-/// The durable part's paths parsed (`Kept`), per sync ID: parsed at the first read, then changed
+/// The durable part's paths parsed (`Kept`), per unit: parsed at the first read, then changed
 /// by the writes that change the rows (`append`, `truncate`), staged in the
 /// transaction and taken at its commit (`end`). A read of one reads its stamp in `Memory::stamps`,
 /// which a committed change moves. The memory part holds no path.
 #[derive(Clone, Default)]
 pub(crate) struct Paths {
-    kept: BTreeMap<SyncId, Arc<Kept>>,
+    kept: BTreeMap<Tid, Arc<Kept>>,
     /// This transaction's changes: `None`, no path.
-    staged: BTreeMap<SyncId, Option<Arc<Kept>>>,
+    staged: BTreeMap<Tid, Option<Arc<Kept>>>,
 }
 
 /// The stamp key of S's path in `Memory::stamps`.
 #[derive(Hash)]
-struct PathOf<'a>(&'static str, &'a SyncId);
+struct PathOf<'a>(&'static str, &'a Tid);
 
 impl Paths {
     /// Whether this transaction changed a path.
@@ -73,7 +73,7 @@ impl Paths {
 }
 
 /// S's path, parsed once per change (`Paths`). O(1) once parsed.
-pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Result<Option<Arc<Kept>>> {
+pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<Arc<Kept>>> {
     if t.is_memory() {
         return Ok(None);
     }
@@ -101,7 +101,7 @@ pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Re
 
 /// Changes S's parsed path as its rows change in this transaction: before they do (a first read
 /// parses the rows as they were).
-fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, f: impl FnOnce(&mut Kept)) -> Result<()> {
+fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, f: impl FnOnce(&mut Kept)) -> Result<()> {
     debug_assert!(!t.is_memory(), "a path written in the memory part");
     let mut k = kept(t, env, s)?.unwrap_or_default();
     f(Arc::make_mut(&mut k));
@@ -111,16 +111,16 @@ fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, f: impl FnOnce
 }
 
 /// The head and its index.
-pub(crate) fn head(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Result<Option<(u32, Step)>> {
+pub(crate) fn head(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<(u32, Step)>> {
     Ok(kept(t, env, s)?.and_then(|k| k.head().map(|(i, st)| (i, st.clone()))))
 }
 
 /// The head's ID.
-pub(crate) fn head_id(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Result<Option<StepId>> {
+pub(crate) fn head_id(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<StepId>> {
     Ok(kept(t, env, s)?.and_then(|k| k.ids.last().copied()))
 }
 
-pub(crate) fn read(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Result<Option<Arc<Path>>> {
+pub(crate) fn read(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<Arc<Path>>> {
     Ok(kept(t, env, s)?.map(|k| k.path.clone()))
 }
 
@@ -130,7 +130,7 @@ fn step_bytes(step: &Step) -> u64 {
 }
 
 /// Appends `step` (the head's child, or a root); logs the head event.
-pub(crate) fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, step: &Step) -> Result<()> {
+pub(crate) fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, step: &Step) -> Result<()> {
     change(t, env, s, |k| {
         Arc::make_mut(&mut k.path).steps.push(step.clone());
         k.ids.push(step.id());
@@ -145,12 +145,12 @@ pub(crate) fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, ste
 }
 
 /// Drops S's path rows (its usage with them).
-pub(crate) fn erase(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId) -> Result<()> {
+pub(crate) fn erase(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<()> {
     truncate(t, env, s, 0)
 }
 
 /// Drops S's path rows from index `keep` on (its usage with them).
-fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, keep: u32) -> Result<()> {
+fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, keep: u32) -> Result<()> {
     let n = len(t, s)?;
     if keep < n {
         change(t, env, s, |k| {
@@ -183,11 +183,11 @@ pub(crate) struct Served {
 }
 
 /// S's served path: made what its `sync.0` records, at a reader and a node keeping S unread
-/// alike (spec/sync-ids.md §3), the steps it shares with the path held kept, the head event
+/// alike (spec/sync-store.md §3), the steps it shares with the path held kept, the head event
 /// logged when the head moved. A head moved over a refusal told to a record's source marks S
 /// anew (`rows::ANEW_SOME`) unless a mark stands: refusals told under the old head are shown
 /// again (spec/sync-streams.md §4 Refused).
-pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, path: &Path) -> Result<Served> {
+pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, path: &Path) -> Result<Served> {
     let old = kept(t, env, s)?.map(|k| k.path.steps.clone()).unwrap_or_default();
     if old == path.steps {
         return Ok(Served { moved: false, cut: None });
@@ -216,8 +216,8 @@ pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, path
 }
 
 /// Whether `ok` holds of a step on S's path before its head: a stamp or Delete verifying under
-/// such a step's keys only is under superseded keys (code 9, spec/sync-ids.md §6).
-pub(crate) fn earlier(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, ok: impl Fn(&Step) -> bool) -> Result<bool> {
+/// such a step's keys only is under superseded keys (code 9, spec/sync-store.md §6).
+pub(crate) fn earlier(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, ok: impl Fn(&Step) -> bool) -> Result<bool> {
     let Some(k) = kept(t, env, s)? else { return Ok(false) };
     let n = k.path.steps.len().saturating_sub(1);
     Ok(k.path.steps.iter().take(n).rev().any(ok))

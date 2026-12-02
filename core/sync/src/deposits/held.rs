@@ -4,8 +4,8 @@
 //! Every entry added or changed reaches this module through the store's entry feed, and each is
 //! judged by one `Effects` key over what it reads (the entry, the engine's verdicts), so a change
 //! costs what it touched. Per entry:
-//! - a peer's deposit under a sync ID this node reads: opened (`deposit_commit`);
-//! - a deposit under a sync ID this node reads and writes that `promotion` says read promotes:
+//! - a peer's deposit under a unit this node reads: opened (`deposit_commit`);
+//! - a deposit under a unit this node reads and writes that `promotion` says read promotes:
 //!   kept from clearing (read stamps it in place, its own-store rule: one mechanism stamps what
 //!   this node logs under S);
 //! - an own deposit: offered (`offers`, to the sources keeping S unread) until stamped or gone.
@@ -20,13 +20,13 @@ use crate::store::Store;
 use crate::types::{Entry, Holding, Result};
 use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{BlobId, CommitId, SyncId};
+use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::Engine;
 use osis_engine::sync::{Opened, PartSet, Promote, SealedSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-type Key = (SyncId, BlobId);
+type Key = (Tid, BlobId);
 
 /// What one entry calls for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +52,8 @@ pub(super) struct Held {
     /// as any entry is, by the store's follow (its read secrets moving), never as their commit
     /// goes. Bounded by the deposits held.
     taken: BTreeSet<Key>,
-    /// Sync IDs a deposit of which changed: clearing judges them again.
-    clear_due: BTreeSet<SyncId>,
+    /// Units a deposit of which changed: clearing judges them again.
+    clear_due: BTreeSet<Tid>,
 }
 
 impl Default for Held {
@@ -118,7 +118,7 @@ impl Held {
 
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
     /// node holds S's delete key.
-    fn clear(&mut self, h: &mut Here<'_>, s: &SyncId) -> Result<bool> {
+    fn clear(&mut self, h: &mut Here<'_>, s: &Tid) -> Result<bool> {
         if h.engine.signers(s)?.delete.is_none() {
             return Ok(false);
         }
@@ -206,7 +206,7 @@ pub enum Promotion {
 /// author held write at its `ts`), the deposit adds a delta (`adds_delta`), and the commit's
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
-pub fn promotion(engine: &mut Engine, store: &Store, s: &SyncId, c: &CommitId, b: &BlobId) -> Result<Promotion> {
+pub fn promotion(engine: &mut Engine, store: &Store, s: &Tid, c: &CommitId, b: &BlobId) -> Result<Promotion> {
     if !store.holding(s).is_some_and(Holding::opens) || engine.signers(s)?.stamp.is_none() {
         return Ok(Promotion::No);
     }
@@ -239,7 +239,7 @@ pub fn promotion(engine: &mut Engine, store: &Store, s: &SyncId, c: &CommitId, b
 /// one by some such entry. What S carries of the evidence is in its required set, so read logs it
 /// as any certificate (spec/sync-judgement.md §1); a part S does not carry is not waited for.
 /// Record blobs are read's certificate blobs, not waited for here.
-fn evidence_under(engine: &mut Engine, store: &Store, s: &SyncId, ev: &osis_engine::sync_ids::Certs) -> Result<bool> {
+fn evidence_under(engine: &mut Engine, store: &Store, s: &Tid, ev: &osis_engine::per_unit::Certs) -> Result<bool> {
     let commits = ev.commits.iter().map(|(c, p)| (*c, Some(p))).chain(ev.headers.iter().map(|c| (*c, None)));
     for (c, parts) in commits {
         // what S carries of it, over its sync unit body and its certificate copies
@@ -274,7 +274,7 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &SyncId, ev: &osis_engi
 /// One taken whose commit went since (forgotten as nothing held needs it, spec/commits.md §5) is
 /// parked as any entry of a read S (`store::Follow`): opening it again here would take what
 /// retention lets go at every settle round, never settling.
-fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, s: &SyncId, e: &Entry) -> Result<Option<CommitId>> {
+fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, s: &Tid, e: &Entry) -> Result<Option<CommitId>> {
     if let Some(c) = engine.blob_commit(&e.blob) {
         return Ok(Some(c));
     }

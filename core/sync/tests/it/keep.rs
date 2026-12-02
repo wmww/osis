@@ -10,9 +10,9 @@ use osis_engine::Mutation;
 use osis_engine::sync::Holding;
 
 // spec/sync-judgement.md §3 (Own store: stamped when it writes S, a pulled entry stamped in place;
-// Giving a body), spec/sync-ids.md §6 (Taking a stamped entry: a stamp under a
+// Giving a body), spec/sync-store.md §6 (Taking a stamped entry: a stamp under a
 // superseded write key is refused; Steps: the registrar logs the rotation stamped under the
-// source's head): node 0 (admin) writes t three times and a large value while node 1, keeping t's sync ID S unread,
+// source's head): node 0 (admin) writes t three times and a large value while node 1, keeping t's unit S unread,
 // is off, then rotates t's write secret, issuing a step. Each own entry of node 0 stands stamped under
 // the new head, the rotations the step registers under the step before it. With node 0 off,
 // node 2 (a reader, no writer) registers the path at node 1, which takes the write node 0 logs as
@@ -45,7 +45,7 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
     w.run();
     let pieces = w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_none()).count();
     assert!(pieces > 2, "pieces and record blobs logged: {pieces}");
-    let path = |w: &mut World| w.engine(0).sync_ids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
+    let path = |w: &mut World| w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
     let before = path(&mut w).steps.len();
     let a0 = w.node(0).account.unwrap();
     w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
@@ -97,10 +97,10 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
     }
 }
 
-// spec/sync-ids.md §6 (Steps: each role commit a recorded step depends on is waited on by one
+// spec/sync-store.md §6 (Steps: each role commit a recorded step depends on is waited on by one
 // step, stamped under its parent; Taking a stamped entry: one under a superseded write key goes
 // as a deposit), spec/sync-judgement.md §3 (Giving a body): node 0 rotates t's write secret twice
-// while node 1, keeping t's sync ID S unread, is off, issuing two steps; the second's write epoch
+// while node 1, keeping t's unit S unread, is off, issuing two steps; the second's write epoch
 // supersedes the first's. In every node's view the steps wait on disjoint commits, each stamped
 // under the parent of the step waiting on it, and the second does not wait on the first's
 // rotation. Node 1, moved one step at a time, holds every commit each step waits on: node 2 (no
@@ -108,10 +108,10 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
 // so it may register the first step before node 1 took that step's rotation, stamped by node 0
 // under root; node 0 then gives it as a deposit.
 #[test]
-fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_ids_6() {
+fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_store_6() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
-    let path = |w: &mut World| w.engine(0).sync_ids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
+    let path = |w: &mut World| w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
     let before = path(&mut w).steps.len();
     w.power_off(1);
     let a0 = w.node(0).account.unwrap();
@@ -147,7 +147,7 @@ fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_ids_6() {
     }
 }
 
-// spec/sync-ids.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
+// spec/sync-store.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
 // ID S unread and node 2 reads it. Node 0 removes node 1's account while cut off from node 1, so
 // only node 2, learning the removal from node 0, can tell node 1: it serves node 1 the removal's
 // role commits, and node 1 drops its copy.
@@ -174,7 +174,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 }
 
 // spec/sync-opens.md §4 (Admissible: a reader shows the sync proof of each distinct sync key on
-// its path), spec/sync-ids.md §6 (Test; A store moves): node 1 keeps t's sync ID S unread, fetched from node 0 alone, and node 2 reads
+// its path), spec/sync-store.md §6 (Test; A store moves): node 1 keeps t's unit S unread, fetched from node 0 alone, and node 2 reads
 // it. Node 0 removes node 1 while cut off from it; node 2, learning the removal, has never shown
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
@@ -188,7 +188,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
@@ -198,7 +198,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-// spec/sync-ids.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
+// spec/sync-store.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
 // reader source there; node 1 then keeps S unread at the lowering's step and cannot read the
 // removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S ended at node
 // 0, which serves it the steps past its keys, and node 1 drops its copy.
@@ -209,21 +209,21 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let _ = crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run], String::new());
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
 /// The record blobs node `i` holds in its own store for `s` at rank `under` (the epoch its wrap
 /// is under: one record blob per rank, spec/permissions.md §4 Logging certificates).
-fn record_blobs(w: &mut World, s: &osis_base::SyncId, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
+fn record_blobs(w: &mut World, s: &osis_base::Tid, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
     let noted = w.engine(i).cert_blobs(s);
     w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
 }
 
 /// The rank of `s`'s records whose record blob at node `i` carries the most of them, with those
 /// records.
-fn widest_rank(w: &mut World, s: &osis_base::SyncId, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
+fn widest_rank(w: &mut World, s: &osis_base::Tid, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
     let noted = w.engine(i).cert_blobs(s);
     let held: Vec<osis_base::BlobId> = w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect();
     let c = held.iter().filter_map(|b| noted.get(b)).max_by_key(|c| c.tids.len()).expect("a record blob");
@@ -243,7 +243,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let (under, records) = widest_rank(&mut w, &s, 0);
     assert!(!records.is_empty(), "S carries records");
     let held = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
@@ -294,16 +294,16 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     }
 }
 
-/// Node 0 writes t and grants node 1 read; node 1 lets the record blob of one rank of t's sync ID
+/// Node 0 writes t and grants node 1 read; node 1 lets the record blob of one rank of t's unit
 /// S go and logs one of its own of the same records, a higher ID (a loser). (world, S, the rank,
 /// [the winner], node 1's own)
-fn reader_holding_a_loser() -> (World, osis_base::SyncId, Option<osis_crypto::Epoch>, Vec<osis_base::BlobId>, osis_base::BlobId) {
+fn reader_holding_a_loser() -> (World, osis_base::Tid, Option<osis_crypto::Epoch>, Vec<osis_base::BlobId>, osis_base::BlobId) {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let (under, _) = widest_rank(&mut w, &s, 0);
     let won = record_blobs(&mut w, &s, 0, under);
     assert_eq!(won.len(), 1, "one record blob of the rank at the writer: {won:?}");
@@ -355,13 +355,13 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
     assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
 }
 
-// spec/sync-ids.md §6 (Steps: a reader registers at each source keeping S unread the steps after
+// spec/sync-store.md §6 (Steps: a reader registers at each source keeping S unread the steps after
 // the source's step), spec/sync-opens.md §6 (whether or not a connection holds its record):
 // node 0 rotates t's write secret, issuing a step, while node 1 (keeping S
 // unread) is apart from every reader, its record held by no connection; once they meet again the
 // step is registered there, with nothing else moving.
 #[test]
-fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_ids_6() {
+fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_store_6() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -371,7 +371,7 @@ fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_i
     let a0 = w.node(0).account.unwrap();
     w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
     w.run();
-    let head = w.engine(0).sync_ids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().id();
+    let head = w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().id();
     let at1 = |w: &World| w.store(1).path(&s).unwrap().and_then(|p| p.steps.last().map(|st| st.id()));
     assert_ne!(at1(&w), Some(head), "away: not registered");
     w.heal();

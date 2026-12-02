@@ -7,7 +7,7 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::{World, fixture_with, play};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{BlobId, CommitId, SyncId, Tid, Value};
+use osis_base::{BlobId, CommitId, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
@@ -15,14 +15,14 @@ const HOUR_MS: u64 = 3_600_000;
 
 /// Thing 0 with its value kept an hour after replaced, written ("one", returned), replaced and
 /// covered by node 0's snapshot, synced. Built once per process (`fixture_with`).
-fn covered_in_history() -> (World, Tid, SyncId, CommitId) {
+fn covered_in_history() -> (World, Tid, Tid, CommitId) {
     let (w, (t, s, one)) = fixture_with("retention covered in history", || {
         let mut w = world_of(0, 3, 3);
         // `run` looks a minute ahead, never to the keep bound: only `advance` passes it
         w.horizon_ms = 60_000;
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
         let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() })].into_iter().collect();
         let set = |w: &mut World, v: &str| {
             w.write(0, |e| {
@@ -48,7 +48,7 @@ fn covered_in_history() -> (World, Tid, SyncId, CommitId) {
     (w, t, s, one)
 }
 
-fn entries_of(w: &mut World, i: usize, s: &SyncId, c: &CommitId) -> Vec<BlobId> {
+fn entries_of(w: &mut World, i: usize, s: &Tid, c: &CommitId) -> Vec<BlobId> {
     let es = w.store(i).entries(s).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
@@ -96,24 +96,24 @@ fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
     }
 }
 
-// spec/sync-ids.md §2 (A thing's `sync.0` and `created.0` writes go where its other parts go),
+// spec/sync-store.md §2 (A thing's `sync.0` and `created.0` writes go where its other parts go),
 // spec/commits.md §5 (What a held thing needs): node 0 mints t, gives node 1's account read on
-// it, mints u with admin t, gives node 1 sync on u (u gets a sync ID, written to `sync.0` on u),
+// it, mints u with admin t, gives node 1 sync on u (u gets a unit, written to `sync.0` on u),
 // telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
-// holds u, carries u's `sync.0` write under u's sync ID only, never under t's, so the quiet
-// check (a caught-up reader of t's sync ID lacks no body a holder there must hold) passes.
+// holds u, carries u's `sync.0` write under u's unit only, never under t's, so the quiet
+// check (a caught-up reader of t's unit lacks no body a holder there must hold) passes.
 #[test]
-fn a_released_things_sync_id_write_stays_off_its_mint_admins_sync_id_spec_sync_ids_2() {
+fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "sync.0"))).collect();
-    assert!(!writes.is_empty(), "u's sync ID is written");
+    assert!(!writes.is_empty(), "u's unit is written");
     let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());
     assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");
     for c in &writes {
         assert!(w.engine(1).holds_commit(c), "node 1 holds u's sync.0 write {c:?}");
-        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's sync ID carries u's sync.0 write {c:?}");
+        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's sync.0 write {c:?}");
     }
 }

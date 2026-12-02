@@ -1,5 +1,5 @@
-//! Wrap epochs, sync ID epochs and delete keys (spec/crypto.md §5, §7, spec/sync-ids.md §2,
-//! spec/sync-ids.md §6).
+//! Wrap epochs, unit epochs and delete keys (spec/crypto.md §5, §7, spec/sync-store.md §2,
+//! spec/sync-store.md §6).
 
 use crate::common::*;
 use osis_base::Role;
@@ -31,11 +31,11 @@ fn wrap_epochs() {
     assert_eq!(w.wrap_epoch(), None);
 }
 
-// spec/sync-ids.md §2, spec/sync-ids.md §6: role keys come from the sync, write and admin roles' newest epochs; a node finds the held epoch a head registered by its key;
+// spec/sync-store.md §2, spec/sync-store.md §6: role keys come from the sync, write and admin roles' newest epochs; a node finds the held epoch a head registered by its key;
 // a head bearing a key of no current epoch is stale (a newer sync, write or admin epoch supersedes
 // it, or the epoch is not held), a newer read epoch alone makes none.
 #[test]
-fn sync_id_epochs() {
+fn unit_epochs() {
     let mut a = actor_epochs(0x20);
     let [s, r, w, ad] = registration_epochs(&a).unwrap();
     assert_eq!((s.0, r.0, w.0, ad.0), (ep(1, 0x20), ep(1, 0x20), ep(1, 0x20), ep(1, 0x20)));
@@ -73,7 +73,7 @@ fn jumped_person(b: u8) -> ActorEpochs {
     pe
 }
 
-// spec/crypto.md §3, §4, spec/sync-ids.md §6: past the cap derived epochs all sit at n 2^62 − 1 but
+// spec/crypto.md §3, §4, spec/sync-store.md §6: past the cap derived epochs all sit at n 2^62 − 1 but
 // order as the mint admin's, so after P's rotation removing a node the dependent thing U's head (its
 // epochs before) is stepped every time, not by nonce luck.
 #[test]
@@ -136,7 +136,7 @@ fn delete_keys() {
     }
     let (mut thing, author) = (actor_epochs(0x20), actor_epochs(0x30));
     assert_eq!(delete_key(1, &thing, Some(&author)), Some(dk(1, thing.admin.secret(&ep(1, 0x20)).unwrap())));
-    // a level's key is its role's step key (spec/sync-ids.md §2)
+    // a level's key is its role's step key (spec/sync-store.md §2)
     assert_eq!(delete_key(1, &thing, None), Some(osis_crypto::role_key(osis_crypto::RoleKey::Delete, thing.admin.secret(&ep(1, 0x20)).unwrap()).verifying_key()));
     assert_eq!(delete_key(3, &thing, None), Some(osis_crypto::role_key(osis_crypto::RoleKey::Write, thing.write.secret(&ep(1, 0x20)).unwrap()).verifying_key()));
     assert_eq!(delete_key(2, &thing, Some(&author)), Some(dk(2, author.write.secret(&ep(1, 0x30)).unwrap())));

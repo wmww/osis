@@ -39,7 +39,7 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// T (node 0's, kept unread by node 1, read by node 2) strongs P, a thing node 0 made public, and
 /// D, a dependent of X, another public thing T reaches no other way. Node 2 reaches node 1 alone,
-/// which keeps T unread: whatever node 2 reads of P and D it reads from T's sync ID.
+/// which keeps T unread: whatever node 2 reads of P and D it reads from T's unit.
 fn reaching_public() -> (World, Tid, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
     let a = w.node(0).account.unwrap();
@@ -63,7 +63,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // spec/permissions.md §1 (The public): the public's removal is carried while a strong reaches the
 // thing, and the public's departure rotates read as any. Node 0 removes the public from P and
 // writes again while cut off from node 2, whose one source is node 1's store of T. P's removal is
-// P's own role entry, under P's sync ID, which node 1 does not keep: until it reaches node 2,
+// P's own role entry, under P's unit, which node 1 does not keep: until it reaches node 2,
 // node 2's view still carries P in T's unit (spec/sync-set.md §3 A thing leaving a sync unit: each
 // holder by its own view), and it reads nothing written since. Once node 0 is back the removal
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
@@ -133,7 +133,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
 // spec/sync-set.md §2 (Dependent entry), §4 (Redeeming a locator), spec/wire.md §10:
 // node 0 makes X public, X strongs D (X's dependent); node 1, a stranger, redeems a locator of
 // D. Its account's strong to D enters X's unit, read by the public's grant, so node 1 reads D and
-// keeps receiving D's writes under X's sync ID (no node reading its account holds D otherwise);
+// keeps receiving D's writes under X's unit (no node reading its account holds D otherwise);
 // once the public is removed it reads nothing written since.
 #[test]
 fn a_stranger_redeems_a_locator_to_a_dependent_and_follows_it_spec_sync_set_2() {
@@ -178,7 +178,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
 
 // spec/wire.md §10, spec/sync-set.md §4: the link text is untrusted. A crafted locator of D,
 // a dependent of X that the public does not read, names Y (another thing the public reads) as
-// D's independent with Y's sync ID: node 1 follows Y and opens it, but D's record says its
+// D's independent with Y's unit: node 1 follows Y and opens it, but D's record says its
 // independent is X, whose public grant is never held, so it writes no strong to D (the link
 // reaches nothing: spec/sync-set.md §4) and reads nothing of it.
 #[test]
@@ -222,19 +222,19 @@ fn hold(w: &mut World, t: Tid) {
     });
 }
 
-/// How node 1 holds `t`'s sync ID (`None`: not in its sync set).
+/// How node 1 holds `t`'s unit (`None`: not in its sync set).
 fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
-    let s = w.engine(0).sync_id_of(t).unwrap().expect("a sync ID");
+    let s = w.engine(0).unit_tid_of(t).unwrap().expect("a unit");
     w.engine(1).sync_set().unwrap().ids.get(&s).map(|h| h.1)
 }
 
-// spec/sync-ids.md §3 (Claim block: a rotation carries its holders' claims, the public's among
+// spec/sync-store.md §3 (Claim block: a rotation carries its holders' claims, the public's among
 // them, bound to its new sync epoch; Taking a claim: the public's, in the blocks bound to the head):
 // X is public, then holds read on Y, which rotates X's sync (its holder keys: a step past the
 // public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
 // public's claim at the new head.
 #[test]
-fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_ids_3() {
+fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_store_3() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
@@ -300,13 +300,13 @@ fn the_public_granted_again_is_read_again_spec_permissions_3() {
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())), "P read again, its write since");
 }
 
-// spec/sync-ids.md §3 (Taking a claim: the public's claim held without reading S, in the blocks
+// spec/sync-store.md §3 (Taking a claim: the public's claim held without reading S, in the blocks
 // bound to its head alone), spec/sync-opens.md §4 (Admissible): node 0 makes X public and removes
 // the public, then grants node 1's account sync, which node 1 strongs: it keeps X unread and takes
 // nothing from the public's claim at the older step. Node 0 grants the public read again: node 1
 // takes the public's claim at X's head and reads X.
 #[test]
-fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_ids_3() {
+fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_store_3() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");

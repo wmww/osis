@@ -1,11 +1,11 @@
 //! What sync signs entries with and what a step waits on (spec/sync-deposits.md,
-//! spec/sync-ids.md §6 Steps): the role keys of a sync ID's head held here, the sync IDs a
+//! spec/sync-store.md §6 Steps): the role keys of a unit's head held here, the units a
 //! delivery names, and the role commits a step waits on.
 
 use super::Signers;
 use crate::engine::Engine;
 use crate::error::Result;
-use osis_base::{CommitId, Role, SyncId, Tid};
+use osis_base::{CommitId, Role, Tid};
 use osis_base::memo::Memo;
 use osis_blob::{Step, StepId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +14,7 @@ use std::sync::Arc;
 impl Engine {
     /// The keys this node signs entries of `s` with: its head's write, delete and deposit keys
     /// where established here.
-    pub fn signers(&mut self, s: &SyncId) -> Result<Signers> {
+    pub fn signers(&mut self, s: &Tid) -> Result<Signers> {
         let mut out = Signers::default();
         if let Some((t, o)) = self.recorded_owner(s)?
             && let Some(head) = o.path.steps.last()
@@ -27,22 +27,22 @@ impl Engine {
         Ok(out)
     }
 
-    /// The role commits of `s`'s thing that recorded step `step` waits on (spec/sync-ids.md §6
+    /// The role commits of `s`'s thing that recorded step `step` waits on (spec/sync-store.md §6
     /// Steps), each waited on by one step (`steps_needs`). Empty for a step this node does not
     /// record.
-    pub fn step_needs(&mut self, s: &SyncId, step: &StepId) -> Result<Arc<Vec<CommitId>>> {
+    pub fn step_needs(&mut self, s: &Tid, step: &StepId) -> Result<Arc<Vec<CommitId>>> {
         Ok(self.steps_needs(s)?.by_step.get(step).cloned().unwrap_or_default())
     }
 
     /// The parent of the recorded step of `s` waiting on role commit `c` (`step_needs`): entries
     /// of `c` are stamped under it.
-    pub fn step_parent(&mut self, s: &SyncId, c: &CommitId) -> Result<Option<Step>> {
+    pub fn step_parent(&mut self, s: &Tid, c: &CommitId) -> Result<Option<Step>> {
         Ok(self.steps_needs(s)?.parent.get(c).cloned())
     }
 
     /// `step_needs` of every recorded step of `s`, and its inverse (`memo`): built once per move
     /// of the path or the epochs it reads, then O(log) per step or commit asked.
-    fn steps_needs(&mut self, s: &SyncId) -> Result<Arc<StepsNeeds>> {
+    fn steps_needs(&mut self, s: &Tid) -> Result<Arc<StepsNeeds>> {
         Memo::get_in(self, |e| &e.core.steps_needs, s, |e| e.steps_needs_derived(s))
     }
 
@@ -51,7 +51,7 @@ impl Engine {
     /// step carries; where no secret held here tells (a reader registering a write or delete
     /// key), the rotations of the role's current epochs here, at the step that brought the role's
     /// newest key on the path alone.
-    fn steps_needs_derived(&mut self, s: &SyncId) -> Result<Arc<StepsNeeds>> {
+    fn steps_needs_derived(&mut self, s: &Tid) -> Result<Arc<StepsNeeds>> {
         let mut out = StepsNeeds::default();
         let Some((t, o)) = self.recorded_owner(s)? else { return Ok(Arc::default()) };
         let Some(ep) = self.epochs(&t) else { return Ok(Arc::default()) };
@@ -68,14 +68,14 @@ impl Engine {
             }
         }
         // the held commits recording each step: a store takes a step by its recording write
-        // (spec/sync-ids.md §3), so a source serves a store behind it that write too
+        // (spec/sync-store.md §3), so a source serves a store behind it that write too
         let mut recording: BTreeMap<StepId, BTreeSet<CommitId>> = BTreeMap::new();
         if let Ok(ak) = osis_base::Ak::new("sync.0") {
             let cs: Vec<CommitId> = self.core.ix.by_aspect.get(&(t, ak.clone())).into_iter().flatten().map(|(_, c)| *c).collect();
             for c in cs {
                 let Some(ai) = self.header(&c).and_then(|h| h.aspects.iter().position(|a| a.tid == t && a.ak == ak)) else { continue };
                 let Some(f) = self.read(|tx| crate::apply::held_fragment(tx, &c, ai))? else { continue };
-                for id in crate::sync_ids::steps::written_steps(&f).keys() {
+                for id in crate::per_unit::steps::written_steps(&f).keys() {
                     recording.entry(StepId(*id)).or_default().insert(c);
                 }
             }
@@ -98,7 +98,7 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// The held rotations of the epochs step `st` of a sync ID of `t` registers and of those they
+    /// The held rotations of the epochs step `st` of a unit of `t` registers and of those they
     /// supersede (`steps_needs`, before what earlier steps wait on); `brought`, per role: `st`
     /// brought the role's newest key, so where no secret held tells its epoch, the role's
     /// current epochs are its.

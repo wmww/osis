@@ -1,7 +1,7 @@
 //! The evidence derivation (`osis_engine::evidence`, notes/evidence-derivation.md;
 //! spec/permissions.md §4) against held-model `evidence` (`World::req` under `Rule::fixed` less
 //! chain stubs: every grant write on a stated path's grants), the oracle: at every step of a
-//! world, for every node's held set and every sync ID's held entries, under every sync ID, the
+//! world, for every node's held set and every unit's held entries, under every unit, the
 //! copies the derivation keeps incrementally and computes from scratch equal the model's required
 //! copies. Hand worlds per model test naming a rule or finding; the derivation's own (a waiting path entry, delete-key steps); count tests.
 use held_model::evidence::{self as hm, Rule, Shape, World};
@@ -107,8 +107,8 @@ impl Driver {
 }
 
 /// The model's evidence of `s`'s bodies over `h` (`rule` less chain stubs: spec/permissions.md §4
-/// Evidence of a sync ID is its bodies' alone; the engine adds the stubs a unit carries, each
-/// closed over the derivation, in `sync_ids/certs.rs`): its parts on things outside the unit, by
+/// Evidence of a unit is its bodies' alone; the engine adds the stubs a unit carries, each
+/// closed over the derivation, in `per_unit/certs.rs`): its parts on things outside the unit, by
 /// (commit, thing).
 fn model_copies(w: &World, rule: &Rule, s: Thing, units: &BTreeMap<Thing, Things>, h: &Set) -> Copies {
     w.req(&Rule { chain_stubs: false, ..*rule }, s, units, h).into_iter().filter(|&i| !units[&s].contains(&w.on(i))).map(|i| (w.w.cid(i), w.on(i))).collect()
@@ -132,7 +132,7 @@ impl Run {
 }
 
 /// Every disagreement over the run of `w` under the spec's rule: per step, per node (its held set) and
-/// per sync ID's reader (its entries), for every sync ID, the derivation's copies against the
+/// per unit's reader (its entries), for every unit, the derivation's copies against the
 /// model's.
 fn differ(w: &World) -> Run {
     let mut out = Run::default();

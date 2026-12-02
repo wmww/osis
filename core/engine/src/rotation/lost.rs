@@ -12,7 +12,7 @@ use osis_schema::core_types::BoxKey;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Actors lost by an `until` passing alone (`lost_by_time`), left to node-sync to hear their
-/// sync IDs out first (spec/permissions.md §2): `T/` + actor; value: when first judged (engine
+/// units out first (spec/permissions.md §2): `T/` + actor; value: when first judged (engine
 /// ms, u64 BE), from which `LOST_HEARD_WAIT_MS` runs. Goes with the actor's drop, or when it
 /// reads the actor again.
 const TIMED_LOST: &[u8] = b"T/";
@@ -142,9 +142,9 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
 /// Whether the node syncs `t`: an own thing, a thing the node closure holds within the local
 /// part or another thing's sync unit, or a held strong reaches where First entry carries it
 /// (`sync::units::reached_carried`: what the node asked to sync, before a box lets the walk
-/// enter it; a strong alone counts nothing), or a link the node redeems (its sync ID is in the
+/// enter it; a strong alone counts nothing), or a link the node redeems (its unit is in the
 /// sync set from the link's text, spec/sync-set.md §5); a dependent thing where the actor its
-/// secrets derive from is one (its grants travel under that actor's sync IDs).
+/// secrets derive from is one (its grants travel under that actor's units).
 fn syncs(core: &Core, t: &Tid) -> bool {
     let own = own_things(core);
     let one = |t: &Tid| own.contains(t) || crate::sync::units::holds_within(core, t) || crate::sync::units::reached_carried(core, t) || core.followed_links.contains(t);
@@ -198,7 +198,7 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
 /// departure of the node's own things from `a` known here (spec/crypto.md §4 Covers): one that
 /// covers them is what a claim made after those departures gives, beyond the roster the node
 /// read (a sync grant it cannot read), so it is kept unread, following only its own entries and
-/// the steps registered with it (spec/sync.md §3 Kept sync IDs, spec/permissions.md §3 Lost
+/// the steps registered with it (spec/sync.md §3 Kept units, spec/permissions.md §3 Lost
 /// access), its removal the step past its keys (spec/sync-judgement.md §6 Stops). With no
 /// timeline of `a` nothing judges it. A function of what is held: which secrets the node took
 /// before a departure applied (a grant and its removal applied in one release, or apart) never
@@ -273,7 +273,7 @@ fn timed_loss(core: &Core, a: &Tid) -> bool {
     lost_by_time(core, a) && role_ended(core, a)
 }
 
-/// How long an actor lost by the time alone waits for node-sync to hear its sync IDs out before
+/// How long an actor lost by the time alone waits for node-sync to hear its units out before
 /// it is dropped anyway (spec/permissions.md §2): a peer dead or hostile for good holds no
 /// erasure off beyond it. `ROLE_KEEP_MS`, past which a node offline does not sync cleanly
 /// anyway. Minor consequence: a node out of reach that long loses its unsent writes on what a
@@ -387,7 +387,7 @@ fn own_leaving(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<osis_base::CommitId>
 /// no explicit write on that grant since: a link race the sharer has not finalized
 /// (spec/permissions.md §3, §7). The finalization may drop the competing redemption and make
 /// ours stand, so until it arrives the loser keeps the secrets (and with them follows the
-/// sync IDs) it would get back. A redemption is a commit removing its signer's own grant on `k`
+/// units) it would get back. A redemption is a commit removing its signer's own grant on `k`
 /// beside a grant: a plain leave followed by a void grant (a leaver's forgery) defers nothing.
 fn contested(core: &Core, k: &Tid) -> bool {
     let Some(tl) = core.timelines().get(k) else { return false };
@@ -726,7 +726,7 @@ pub struct Leaving {
     /// Each actor lost through own self-removals, and the self-removals behind it.
     pub actors: BTreeMap<Tid, BTreeSet<osis_base::CommitId>>,
     /// Each actor lost by the time alone (`lost_by_time`, no self-removal behind it) and when it
-    /// was first judged so (engine ms): dropped once node-sync has heard its sync IDs out, or
+    /// was first judged so (engine ms): dropped once node-sync has heard its units out, or
     /// `LOST_HEARD_WAIT_MS` after that time.
     pub timed: BTreeMap<Tid, u64>,
     /// When to look again (engine ms): an actor with a self-removal behind it, kept now by a
@@ -739,9 +739,9 @@ pub struct Leaving {
 pub struct TimedLoss {
     /// When it drops whatever is heard (`LOST_HEARD_WAIT_MS` after it was first judged).
     pub wait_end: osis_base::Time,
-    /// Each sync ID of the actor read here, and whether a complete pass of it begun after the
+    /// Each unit of the actor read here, and whether a complete pass of it begun after the
     /// loss was first judged ended.
-    pub ids: Vec<(osis_base::SyncId, bool)>,
+    pub ids: Vec<(osis_base::Tid, bool)>,
 }
 
 impl Engine {
@@ -803,7 +803,7 @@ impl Engine {
 
     /// Whether held actor `a`'s drop is due once its things are released (`Engine::released`):
     /// due (`lost_due`), or lost by an `until` that passed (`lost_timed`), whose wait for its sync
-    /// IDs heard out ends there, a released thing's sync IDs being synced no more (`read_ids`). A
+    /// IDs heard out ends there, a released thing's units being synced no more (`read_ids`). A
     /// loss waiting on own self-removals waits on: they reach peers first. A thing merely let go
     /// loses no role (`timed_now`): its release drops it. Read as `lost_due` is.
     pub fn lost_at_release(&mut self, a: &Tid) -> Result<bool> {
@@ -818,7 +818,7 @@ impl Engine {
 
     /// Held actor `a` lost by an `until` passing alone, no own self-removal behind it
     /// (spec/permissions.md §2, `Leaving::timed`): when it drops anyway (`LOST_HEARD_WAIT_MS`
-    /// after its loss was first judged, the `T/` record), and per sync ID of it read here whether
+    /// after its loss was first judged, the `T/` record), and per unit of it read here whether
     /// a complete pass begun after that ended (`lost_passed`'s place, whose pass this wants).
     /// A value of the state read with the memo clock up to the next `until` on the actors
     /// reaching `a`, as `lost_due` is. None for any other actor.
@@ -836,7 +836,7 @@ impl Engine {
         Ok(Some(TimedLoss { wait_end: osis_base::Time(since.saturating_add(LOST_HEARD_WAIT_MS)), ids }))
     }
 
-    /// Whether a complete pass of each sync ID of `a` read here began after the loss
+    /// Whether a complete pass of each unit of `a` read here began after the loss
     /// (spec/permissions.md §3 Lost access: a node that loses read keeps syncing until it
     /// completes a pass after the cause, then judges again): after the place this node first
     /// judged it lost at (`Cause::Lost`, noted here when sync's `Life` asks, `lost_due` holding;
@@ -848,12 +848,12 @@ impl Engine {
         Ok(self.passed_after(ids.iter(), since))
     }
 
-    /// The sync IDs of `a` this node syncs read: in the sync set, or left the node closure and
-    /// not released yet (its sync IDs wait to stop by the release's timing, spec/sync-set.md §3
+    /// The units of `a` this node syncs read: in the sync set, or left the node closure and
+    /// not released yet (its units wait to stop by the release's timing, spec/sync-set.md §3
     /// Stopping, so its own writes there are served first). None once released or sourced away,
     /// whatever secrets of it are held, as no pass of them comes (spec/permissions.md §3 Lost
     /// access: a node syncing none drops at once).
-    fn read_ids(&mut self, a: &Tid) -> Result<Vec<osis_base::SyncId>> {
+    fn read_ids(&mut self, a: &Tid) -> Result<Vec<osis_base::Tid>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
             return Ok(Vec::new());
         }

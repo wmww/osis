@@ -1,14 +1,14 @@
-//! A sync ID's secrets and steps, as an admin issues them (the store's and streams' tests).
+//! A unit's secrets and steps, as an admin issues them (the store's and streams' tests).
 
-use osis_base::{SyncId, Tid};
+use osis_base::Tid;
 use osis_blob::{Step, StepKeys};
 use osis_crypto::{RoleKey, Secret32, SigningSecret, X25519Secret, role_key};
 
-/// A sync ID's role secrets and the steps issued so far, from its root: one secret is its first
+/// A unit's role secrets and the steps issued so far, from its root: one secret is its first
 /// secret of every role, so the root bears its first keys.
 #[derive(Clone)]
 pub struct Sid {
-    pub id: SyncId,
+    pub id: Tid,
     pub sync: Secret32,
     pub write: Secret32,
     pub admin: Secret32,
@@ -25,7 +25,7 @@ fn step_key(n: u64) -> [u8; 32] {
 impl Sid {
     pub fn new(b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
-        let id = SyncId([b; 15]);
+        let id = Tid::from_bytes([b; 15]);
         let keys = StepKeys::derive(&g, &g, &g);
         let root = Step::root(id, keys, step_key(0));
         Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }

@@ -46,11 +46,11 @@ fn two_nodes() -> (LocalPeer, Tid) {
     })
 }
 
-// spec/sync-ids.md §1 (Prefix of a commit encryption: a node opening a blob refuses one whose
+// spec/sync-store.md §1 (Prefix of a commit encryption: a node opening a blob refuses one whose
 // prefix expiry is not the commit's): a blob of an expiring commit framed again under a later
 // expiry, or none, is refused; framed again under the commit's own it opens.
 #[test]
-fn a_blob_under_another_expiry_is_refused_spec_sync_ids_1() {
+fn a_blob_under_another_expiry_is_refused_spec_sync_store_1() {
     let mut lp = LocalPeer::new(1, 0, T0).unwrap();
     let d = lp.peers[0].engine.tid();
     let e = &mut lp.peers[0].engine;
@@ -81,10 +81,10 @@ fn a_blob_under_another_expiry_is_refused_spec_sync_ids_1() {
 
 // spec/sync-judgement.md §1 (Certificate blobs; spec/wire.md §4: a header-only copy has no
 // section): a blob of no section, a header alone, holds a header-only body whichever kind it was
-// noted as. Opening it again (a peer relaying it under another sync ID, where nothing in its
+// noted as. Opening it again (a peer relaying it under another unit, where nothing in its
 // bytes says copy) leaves it the body, so the node logs no fresh encryption of it each time.
 // The header-only body: the minting of D's mint admin X, a local thing of peer 0, which travels
-// with X's record under D's sync ID (spec/commits.md §5, A thing's mintings travel with its
+// with X's record under D's unit (spec/commits.md §5, A thing's mintings travel with its
 // record).
 #[test]
 fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1() {
@@ -100,8 +100,8 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1(
     lp.share(0, d);
     lp.sync_all().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = e.sync_id_of(&d).unwrap().unwrap();
-    let body = e.sync_body(&s, &crate::sync::BodyId::unit(made)).unwrap().expect("X's minting under D's sync ID");
+    let s = e.unit_tid_of(&d).unwrap().unwrap();
+    let body = e.sync_body(&s, &crate::sync::BodyId::unit(made)).unwrap().expect("X's minting under D's unit");
     assert!(body.header_only && body.copy, "a header-only copy");
     for (b, copy) in [(7, true), (8, false)] {
         let id = opened(&mut lp, 0, b, &made, &[], copy);
@@ -145,7 +145,7 @@ fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId
 }
 
 // spec/commits.md §4 (a node holding a blob it opened before the header's lists resolved opens it again once they do),
-// spec/sync-ids.md §1: a blob opened before its header lists resolve is checked once they do.
+// spec/sync-store.md §1: a blob opened before its header lists resolve is checked once they do.
 // A framer's blob of a genuine commit under commitments to a key of its own (so the thing's
 // delete-key holders cannot delete it at a node keeping S unread) is opened again as the lists
 // arrive and refused; the genuine blob opened alike is opened again and gives its parts.
@@ -157,7 +157,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
         let (mut lp, d) = two_nodes();
         let (t, c) = wide_commit(&mut lp, d, 3000);
         assert!(!lp.peers[0].engine.header_list_blobs(&c).unwrap().is_empty(), "the aspect list goes by link");
-        let s = lp.peers[1].engine.sync_id_of(&d).unwrap().unwrap();
+        let s = lp.peers[1].engine.unit_tid_of(&d).unwrap().unwrap();
         let (b, wrap, bytes) = framed_entry(&mut lp, d, &c, junk);
         let lists: Vec<(BlobId, Vec<u8>)> = {
             let e = &mut lp.peers[0].engine;
@@ -194,7 +194,7 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;
-    let s = e.sync_id_of(&d).unwrap().unwrap();
+    let s = e.unit_tid_of(&d).unwrap().unwrap();
     let copy = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S").copy;
     let h = e.header(&c).unwrap();
     let on = |k: &str| h.aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
@@ -219,8 +219,8 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
     assert_eq!(lp.peers[0].engine.blob_loses(&s, &b7, &b8, (true, true)).unwrap(), None, "the part it adds overwritten: no blob alone carries it");
 }
 
-// spec/sync-compaction.md §1 (Duplicates), spec/sync-judgement.md §1 (Per-sync-ID copies): where
-// S's body of a commit is a per-sync-ID copy (a grant: a role part on a thing other than S's
+// spec/sync-compaction.md §1 (Duplicates), spec/sync-judgement.md §1 (Per-unit copies): where
+// S's body of a commit is a per-unit copy (a grant: a role part on a thing other than S's
 // actor), a shared blob of the same parts beside the copy is its duplicate whatever its ID, and
 // leaves the own log as spare; the copy never loses to it.
 #[test]
@@ -232,9 +232,9 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     let e = &mut lp.peers[0].engine;
     let done = e.grant(&t, &other, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
-    let s = e.sync_id_of(&d).unwrap().unwrap();
+    let s = e.unit_tid_of(&d).unwrap().unwrap();
     let body = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S");
-    assert!(body.copy, "a grant's body is a per-sync-ID copy");
+    assert!(body.copy, "a grant's body is a per-unit copy");
     let mut noted = |b: u8, copy: bool| {
         let id = BlobId([b; 32]);
         e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: body.parts.clone(), sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: body.parts.clone(), seal: None })).unwrap();
@@ -358,7 +358,7 @@ fn a_seal_is_kept_only_for_the_blob_it_makes() {
     m.set(d, &ak("u:v.0"), &Value::Str("v".into())).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = e.sync_id_of(&d).unwrap().unwrap();
+    let s = e.unit_tid_of(&d).unwrap().unwrap();
     let mut rng = osis_crypto::SeededRng::from_u64(1);
     let (sealed, _) = e.seal_body(&s, &super::BodyId::unit(c), &[], &mut rng).unwrap().expect("sealed");
     let b = sealed.id;

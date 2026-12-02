@@ -134,18 +134,18 @@ fn random_history(r: &mut Rng, len: usize) -> (World, Vec<Commit>) {
     (world(&kinds, &[]), cs)
 }
 
-/// What T's sync ID carries of `held`, by the view of `held`.
+/// What T's unit carries of `held`, by the view of `held`.
 fn carried_commits(w: &World, cs: &[Commit], held: &BTreeSet<C>, t: T, fix: bool) -> BTreeSet<C> {
     let (wv, e) = (w.with_roles(cs, held), edges(cs, held));
     let cr = Carry { unit: unit(&wv, t, &e), keys: wv.keys_of(t), certify_removals: fix };
     held.iter().copied().filter(|&c| cr.carries(&cs[c])).collect()
 }
 
-/// P1 with grants as data: what T's sync ID carries decides T's sync unit, and having held what it
+/// P1 with grants as data: what T's unit carries decides T's sync unit, and having held what it
 /// carried earlier changes nothing. Over random histories with role commits of 0 and 1 on each
 /// other, a reader holding what T carried after any prefix and what it carries after all
 /// computes T's sync unit over all: with role commits carried under the actor they name, in every
-/// one. By the plan's words a removal is carried under neither sync ID, so the earlier grant
+/// one. By the plan's words a removal is carried under neither unit, so the earlier grant
 /// stands at such a reader (counted; minimal: `p2_removal_reaches_grantee_only_node`).
 #[test]
 fn p1_carried_commits_decide_the_unit() {
@@ -237,7 +237,7 @@ fn p2_per_holder_delete_keeps_concurrent_readd() {
     }
 }
 
-/// P2/(d): a dependent thing in two sync units gets each edit only under the sync IDs its writer syncs. A
+/// P2/(d): a dependent thing in two sync units gets each edit only under the units its writer syncs. A
 /// (keys from T) is in T's sync unit and Z's (Z granted read on T); a node syncing only Z writes
 /// A -> B. A node syncing only T gets it exactly where a node syncing both relays it: by
 /// exchanging with both, or through the two stores alone.
@@ -268,13 +268,13 @@ fn p2_two_units_reach_only_through_a_bridge() {
 /// T, Z -> A; node 0 syncs T and Z and holds Z's delete key, node 1 syncs Z only. Node 0 removes
 /// Z's read on T: by its view A left Z's sync unit and the role commit, on T, is carried under Z by
 /// nothing, so node 1 never gets it, keeps A, logs A under Z again each time node 0 deletes it,
-/// for good. Carrying a role commit under the sync ID of the actor it names (`certify_removals`)
+/// for good. Carrying a role commit under the unit of the actor it names (`certify_removals`)
 /// settles it. An independent target granted directly settles either way: node 1 syncs Y itself while
 /// it holds Y, and gets the removal there.
 #[test]
 fn p2_removal_reaches_grantee_only_node() {
     let read = Some(Role::Read);
-    // (kinds, setup by node 0, the removal, node 0's subs, node 1's subs, sync ID node 0
+    // (kinds, setup by node 0, the removal, node 0's subs, node 1's subs, unit node 0
     // deletes under, the thing node 1 must drop)
     type Case = (Vec<Kind>, Vec<Commit>, Commit, Set, Set, T, T);
     let cases: [(&str, Case); 3] = [
@@ -310,9 +310,9 @@ fn p2_removal_reaches_grantee_only_node() {
 /// strong adds and removes, exchanges and store visits in any order, delete keys anywhere. Five
 /// modes: grants and removals racing the rest, with role commits carried under the actor they
 /// name (`certify_removals`) or by the plan's words, each with and without a fourth node reading
-/// every sync ID; and fixed grants with no such node.
+/// every unit; and fixed grants with no such node.
 /// - With `certify_removals` every run settles (no two nodes undo each other), and with the fourth
-///   node every node agrees with every sync ID it syncs.
+///   node every node agrees with every unit it syncs.
 /// - Fixed grants: every run settles, and every split traces to a dependent thing's edit missing at a
 ///   node (the plan's limit; an edit of an independent thing reaches each holder, as each syncs it).
 /// - By the plan's words some runs never settle or end with a node keeping what a removal
@@ -407,7 +407,7 @@ fn p3_worked_case() {
 
 /// (a) Nested sharing: Y independent, X granted read on Y, X -> Y. Y and its dependent things are
 /// in X's sync unit: every reader of X holds and reads them with no grant on Y, a node keeping X
-/// unread holds X alone (it reads none of X's strongs; Y's commits go under X's sync ID), and by sync a node reading X only gets Y's commits under X and syncs Y.
+/// unread holds X alone (it reads none of X's strongs; Y's commits go under X's unit), and by sync a node reading X only gets Y's commits under X and syncs Y.
 /// Without the grant only a node granted Y holds Y.
 #[test]
 fn p3_nested_sharing() {
@@ -447,7 +447,7 @@ fn p3_nested_sharing() {
 fn p3_unlinking_takes_it_out_for_every_reader() {
     let read = Some(Role::Read);
     // (kinds, setup, the strong's commit index in setup, node 0's subs, node 1's and 2's, the
-    // sync ID, the thing)
+    // unit, the thing)
     let cases = [
         (vec![K, K, p(1)], vec![role(1, 0, read), add(0, 1), add(1, 2)], 1, set(&[0, 1]), set(&[0]), 0, 1),
         (vec![K, K, p(0), p(0)], vec![role(0, 1, read), add(1, 2), add(2, 3)], 1, set(&[0, 1]), set(&[1]), 1, 2),
@@ -553,9 +553,9 @@ fn p3_strong_never_changes_what_no_role_holds_exhaustive() {
     }
 }
 
-/// P3: what a node's closure holds is carried under a sync ID it syncs (or is its local sync unit).
+/// P3: what a node's closure holds is carried under a unit it syncs (or is its local sync unit).
 /// Walked sync unit by sync unit it is; walked by "the closure walks strongs", a dependent thing the sync unit's
-/// keys cannot open but the node can leads to things no sync ID it syncs carries. Minimal: X, U
+/// keys cannot open but the node can leads to things no unit it syncs carries. Minimal: X, U
 /// independent and read by the node, both node roots; X -> L -> M, L and M dependent on U; X holds no role on U.
 #[test]
 fn p3_held_is_carried_exhaustive() {

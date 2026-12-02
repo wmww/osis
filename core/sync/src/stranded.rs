@@ -28,7 +28,7 @@ use crate::opens::Opens;
 use crate::session::{Incoming, RequestId, Sessions, To};
 use crate::types::{ConnId, Cx, Here, Result};
 use osis_base::memo::Effects;
-use osis_base::{SyncId, Tid};
+use osis_base::Tid;
 use osis_engine::sync::Stranding;
 use osis_proto::{Code, Msg};
 use osis_store::Shred;
@@ -77,15 +77,15 @@ fn report_key(st: &Stranding) -> [u8; 32] {
 #[derive(Clone)]
 pub struct Reports {
     started: bool,
-    seen: Effects<(), Arc<BTreeMap<SyncId, Arc<Stranding>>>>,
+    seen: Effects<(), Arc<BTreeMap<Tid, Arc<Stranding>>>>,
     /// Whether each S of `sent` is read here: its row's owner.
-    read: Effects<SyncId, bool>,
-    now: Arc<BTreeMap<SyncId, Arc<Stranding>>>,
-    sent: BTreeMap<SyncId, Sent>,
+    read: Effects<Tid, bool>,
+    now: Arc<BTreeMap<Tid, Arc<Stranding>>>,
+    sent: BTreeMap<Tid, Sent>,
     /// Stranded messages awaiting their answer: S, the report key, the account told.
-    out: BTreeMap<(ConnId, RequestId), (SyncId, [u8; 32], Tid)>,
+    out: BTreeMap<(ConnId, RequestId), (Tid, [u8; 32], Tid)>,
     /// S whose `sent` an answer moved, written at the next settle.
-    unsaved: BTreeSet<SyncId>,
+    unsaved: BTreeSet<Tid>,
     conns: BTreeSet<ConnId>,
     dirty: bool,
 }
@@ -115,7 +115,7 @@ impl Reports {
 
     fn load(&mut self, h: &mut Here<'_>) -> Result<()> {
         for (row, v) in h.store.with_tx(|t| t.scan_local(ROWS, b"", usize::MAX))? {
-            let (Some(s), Some(sent)) = (row.get(ROWS.len()..).and_then(|x| Some(SyncId(x.try_into().ok()?))), Sent::decode(&v)) else { continue };
+            let (Some(s), Some(sent)) = (row.get(ROWS.len()..).and_then(|x| Some(Tid::from_bytes(x.try_into().ok()?))), Sent::decode(&v)) else { continue };
             self.read.want(s);
             self.sent.insert(s, sent);
         }
@@ -128,7 +128,7 @@ impl Reports {
             let Some((_, false)) = self.read.try_settle(&s, || h.engine.read_credentials(&s).map(|c| c.is_some()))? else { continue };
             self.read.unwant(&s);
             self.sent.remove(&s);
-            h.store.with_tx(|t| t.remove_local(&[ROWS, &s.0[..]].concat(), Shred::No))?;
+            h.store.with_tx(|t| t.remove_local(&[ROWS, &s.as_bytes()[..]].concat(), Shred::No))?;
         }
         Ok(())
     }
@@ -148,13 +148,13 @@ impl Reports {
     /// Stranded requests from peers; answers to this node's.
     pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, conn: ConnId, m: Incoming) {
         match m {
-            Incoming::Request(id, Msg::Stranded { sync_id, holder, keys, .. }) => {
+            Incoming::Request(id, Msg::Stranded { unit_tid, holder, keys, .. }) => {
                 // judged by this node alone (`Engine::take_stranded`: only a current holder of an
                 // actor it may re-seal, keys only along the holder's chain, one ask per holder and
                 // keys); answered Ok whatever it judges (spec/wire.md §11.2). A store failure
                 // answers refused: the reporter counts this peer told only on Ok and sends again
                 // at its next connection.
-                let reply = match cx.engine.take_stranded(&sync_id, &holder, &keys) {
+                let reply = match cx.engine.take_stranded(&unit_tid, &holder, &keys) {
                     Ok(_) => Msg::Ok { id },
                     Err(_) => Msg::Error { id, code: Code::REFUSED },
                 };
@@ -206,7 +206,7 @@ impl Reports {
         let mut acted = false;
         for s in std::mem::take(&mut self.unsaved) {
             if let Some(sent) = self.sent.get(&s) {
-                h.store.with_tx(|t| t.put_local(&[ROWS, &s.0[..]].concat(), &sent.encode(), Shred::No))?;
+                h.store.with_tx(|t| t.put_local(&[ROWS, &s.as_bytes()[..]].concat(), &sent.encode(), Shred::No))?;
                 acted = true;
             }
         }
@@ -221,7 +221,7 @@ impl Reports {
 
     /// Sends what is owed of S's report: a Stranded message to each connected writer's account
     /// not told at this key.
-    fn report(&mut self, h: &mut Here<'_>, sessions: &mut Sessions, opens: &Opens, s: SyncId, st: &Stranding) -> Result<bool> {
+    fn report(&mut self, h: &mut Here<'_>, sessions: &mut Sessions, opens: &Opens, s: Tid, st: &Stranding) -> Result<bool> {
         let key = report_key(st);
         let was = self.sent.get(&s).cloned();
         let sent = was.clone().filter(|x| x.key == key).unwrap_or(Sent { key, to: BTreeSet::new() });
@@ -236,7 +236,7 @@ impl Reports {
                 Some(k) => k,
                 None => keys.insert(h.engine.holder_keys(&st.holder)?),
             };
-            if let Some(id) = sessions.get_mut(conn).map(|x| x.request(To::Stranded, Msg::Stranded { id: 0, sync_id: s, holder: st.holder, keys: k.clone() })) {
+            if let Some(id) = sessions.get_mut(conn).map(|x| x.request(To::Stranded, Msg::Stranded { id: 0, unit_tid: s, holder: st.holder, keys: k.clone() })) {
                 osis_base::costs::count("stranded: sent", 1);
                 self.out.insert((conn, id), (s, key, acct));
             }
@@ -244,7 +244,7 @@ impl Reports {
         if was.as_ref() == Some(&sent) {
             return Ok(false);
         }
-        h.store.with_tx(|t| t.put_local(&[ROWS, &s.0[..]].concat(), &sent.encode(), Shred::No))?;
+        h.store.with_tx(|t| t.put_local(&[ROWS, &s.as_bytes()[..]].concat(), &sent.encode(), Shred::No))?;
         self.read.want(s);
         self.sent.insert(s, sent);
         Ok(true)
@@ -259,7 +259,7 @@ mod tests {
     // answer; one answering otherwise (a store failure there) or closed first is told again.
     #[test]
     fn a_peer_is_told_only_on_its_ok_spec_permissions_4() {
-        let (s, key, acct) = (SyncId([1; 15]), [2; 32], Tid::from_bytes([3; 15]));
+        let (s, key, acct) = (Tid::from_bytes([1; 15]), [2; 32], Tid::from_bytes([3; 15]));
         let mut r = Reports::default();
         r.sent.insert(s, Sent { key, to: BTreeSet::new() });
         let told = |r: &Reports| r.sent[&s].to.contains(&acct);

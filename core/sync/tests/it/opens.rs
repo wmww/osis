@@ -4,13 +4,13 @@
 //! is taken out of `osis_sync::opens`.
 
 use crate::harness::scripted::*;
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_proto::{Code, Msg, OfferItem};
 use osis_sync::opens::{Leaving, Moved, Peer, Rejoin};
 use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
 
-const S: SyncId = SyncId([5; 15]);
+const S: Tid = Tid::from_bytes([5; 15]);
 
 /// Two readers of S at one step, met (`reader_pair`).
 fn readers() -> Pair {
@@ -83,7 +83,7 @@ fn a_record_resumes_its_shared_set_spec_sync_opens_3() {
 fn waited_by_a_connection_or_a_kept_record_spec_sync_set_3() {
     let mut p = readers();
     let other = |a: &osis_store::Named| if a.things().contains(&tid(2)) { Peer::Skipped } else { Peer::Unlisted };
-    let wait = |p: &Pair, s: &SyncId, f: &dyn Fn(&osis_store::Named) -> Peer| p.a.opens.wait_for(&p.a.store, s, f).unwrap();
+    let wait = |p: &Pair, s: &Tid, f: &dyn Fn(&osis_store::Named) -> Peer| p.a.opens.wait_for(&p.a.store, s, f).unwrap();
     assert!(wait(&p, &S, &|_| Peer::Unlisted), "open on a connection");
     assert!(!wait(&p, &S, &other), "only a skipped peer");
     assert!(!wait(&p, &sid(9), &|_| Peer::Unlisted), "held by nobody");
@@ -99,7 +99,7 @@ fn waited_by_a_connection_or_a_kept_record_spec_sync_set_3() {
 // past a restart of what it read; records naming the same actors are one peer; the wait comes
 // back when S's credentials move again, and once `b` holds S too it is its member.
 #[test]
-fn a_sync_id_just_joined_waits_for_a_peer_the_rosters_name_spec_sync_set_3() {
+fn a_unit_just_joined_waits_for_a_peer_the_rosters_name_spec_sync_set_3() {
     let s2 = sid(7);
     let mut p = readers();
     p.close();
@@ -161,8 +161,8 @@ fn wait_s(p: &Pair) -> bool {
     p.a.opens.wait_for(&p.a.store, &S, |_| Peer::Unlisted).unwrap()
 }
 
-fn sid(n: u8) -> SyncId {
-    SyncId([n; 15])
+fn sid(n: u8) -> Tid {
+    Tid::from_bytes([n; 15])
 }
 
 /// The Hits of every Offer among `sent`.
@@ -190,7 +190,7 @@ fn a_reader_opens_a_store_at_its_step_spec_sync_opens_4() {
 }
 
 // spec/sync-opens.md §4 (Admissible: keeping S unread with no head, its step is the newest sync
-// secret it holds) and spec/sync-ids.md §6 (Walk): a node granted sync that starts keeping S
+// secret it holds) and spec/sync-store.md §6 (Walk): a node granted sync that starts keeping S
 // after the reader tested it there (nothing shown then) opens S by its own test when it does;
 // the reader tests S again once, for the store's filter showing a credential of S (§5 Testing),
 // and nothing else. A store with no step showing and testing nothing fails this.
@@ -385,7 +385,7 @@ fn no_offer_before_the_peers_digest_spec_sync_opens_3() {
     let an = [3; 32];
     adv.send(&mut r, Msg::Resumed { id, nonce: an, tag: None });
     let rr = *osis_crypto::kdf::pair_key(&nonce, &an).expose();
-    let b = osis_crypto::kdf::beacon(&st.proof, &S.0, &rr);
+    let b = osis_crypto::kdf::beacon(&st.proof, S.as_bytes(), &rr);
     let f = 8;
     let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
     let fid = adv.id();
@@ -408,7 +408,7 @@ fn every_beacon_goes_to_every_peer_spec_sync_opens_5() {
 }
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-deposits.md §1 (Who takes it): a
-// Deposit item for S not open on the connection is answered 14, as for a sync ID not synced,
+// Deposit item for S not open on the connection is answered 14, as for a unit not synced,
 // whatever the store would answer it (here: taken, or refused for now while S has no head).
 #[test]
 fn a_deposit_for_s_not_open_is_answered_as_unknown_spec_sync_opens_4() {
@@ -418,7 +418,7 @@ fn a_deposit_for_s_not_open_is_answered_as_unknown_spec_sync_opens_4() {
         r.table.deposited = store;
         r.settle();
         let (mut adv, _) = Adv::dials(&mut r, Proven::default(), [2; 32]);
-        let d = osis_proto::DepositItem { sync_id: S, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) };
+        let d = osis_proto::DepositItem { unit_tid: S, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) };
         assert_eq!(adv.offer(&mut r, vec![OfferItem::Deposit(d)])[0].code, Code::DECLINED, "store answering {store:?}");
     }
 }
@@ -431,7 +431,7 @@ fn a_filter_on_an_unheld_base_is_answered_13_spec_sync_opens_5() {
     let (mut adv, _) = Adv::dials(&mut r, Proven::default(), [2; 32]);
     let id = adv.id();
     adv.send(&mut r, Msg::Beacons { id, generation: 2, base: Some(1), f: 8, lo: 0, hi: 256, gcs: Vec::new(), more: false });
-    assert_eq!(shared(&r.sent(), id).unwrap()[0].code, Code::UNKNOWN_SYNC_ID);
+    assert_eq!(shared(&r.sent(), id).unwrap()[0].code, Code::UNKNOWN_UNIT);
     let id = adv.id();
     adv.send(&mut r, Msg::Beacons { id, generation: 3, base: None, f: 8, lo: 0, hi: 128, gcs: Vec::new(), more: false });
     assert!(r.sent().iter().any(|(_, m)| *m == Msg::Error { id, code: Code::MALFORMED }));
@@ -454,8 +454,8 @@ fn a_resumed_record_sends_additions_first_spec_sync_opens_5() {
     assert!(!bases.is_empty() && bases.iter().all(Option::is_some), "{bases:?}");
 }
 
-/// Two readers sharing sync IDs 1 to 4 (room in the whole filter for later additions); `a`
-/// comes to hold sync ID 5 and sends its additions, whose answer is lost with the connection
+/// Two readers sharing units 1 to 4 (room in the whole filter for later additions); `a`
+/// comes to hold unit 5 and sends its additions, whose answer is lost with the connection
 /// (`b` read them when `stored`), closed.
 fn answer_lost(stored: bool) -> Pair {
     let st = StepKeys::new(1, 0);
@@ -526,7 +526,7 @@ fn additions_after_a_lost_answer_keep_both_counts_alike_spec_sync_opens_5() {
     p.connect(2, account(1), account(2));
     p.run();
     p.log.clear();
-    // counted apart, the additions of sync ID 8 fill `a`'s room but pass `b`'s on every
+    // counted apart, the additions of unit 8 fill `a`'s room but pass `b`'s on every
     // connection: never taken
     for i in 6..=12 {
         p.a.table.set(sid(i), Some(reader(&st, &[])));
@@ -721,7 +721,7 @@ fn since(w: osis_sync::opens::Work, before: osis_sync::opens::Work) -> osis_sync
     osis_sync::opens::Work { rejudged: w.rejudged - before.rejudged, beacons: w.beacons - before.beacons, tested: w.tested - before.tested, creds: w.creds - before.creds }
 }
 
-/// Two readers sharing `n` sync IDs at step keys `st`, all open.
+/// Two readers sharing `n` units at step keys `st`, all open.
 fn two_readers(n: u8, st: &StepKeys) -> Pair {
     let mut a = Side::new(1);
     let mut b = Side::new(2);
@@ -737,7 +737,7 @@ fn two_readers(n: u8, st: &StepKeys) -> Pair {
 
 // ---- work in proportion to change (notes/principles.md, Check scaling) ----
 
-/// Two readers sharing `n` sync IDs, all open; then one sync ID's credentials move on both.
+/// Two readers sharing `n` units, all open; then one unit's credentials move on both.
 /// The work of that change, at each side.
 fn change_one_of(n: u8) -> osis_sync::opens::Work {
     let st = StepKeys::new(1, 0);
@@ -751,8 +751,8 @@ fn change_one_of(n: u8) -> osis_sync::opens::Work {
     since(p.a.opens.work(), before)
 }
 
-// spec/sync-opens.md §6: a change of one sync ID's credentials re-judges, tests and filters that
-// sync ID alone: the same work at n and 10n sync IDs held.
+// spec/sync-opens.md §6: a change of one unit's credentials re-judges, tests and filters that
+// unit alone: the same work at n and 10n units held.
 #[test]
 fn a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6() {
     let (small, large) = (change_one_of(10), change_one_of(100));
@@ -760,8 +760,8 @@ fn a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6() {
     assert!(small.rejudged >= 1 && small.creds == 1, "{small:?}");
 }
 
-// A change of one sync ID costs in proportion to the connections, not the sync IDs times them:
-// the honest side holds `n` sync IDs and `c` silent connections.
+// A change of one unit costs in proportion to the connections, not the units times them:
+// the honest side holds `n` units and `c` silent connections.
 fn change_with_conns(n: u8, c: u64) -> u64 {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
@@ -786,7 +786,7 @@ fn change_with_conns(n: u8, c: u64) -> u64 {
 use osis_sync::types::ConnId as ConnIdBit;
 
 #[test]
-fn a_credential_change_costs_per_connection_not_per_sync_id_spec_sync_opens_6() {
+fn a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6() {
     assert_eq!(change_with_conns(10, 2), change_with_conns(100, 2));
     assert_eq!(change_with_conns(10, 20), 10 * change_with_conns(10, 2));
 }
@@ -840,9 +840,9 @@ fn an_ended_member_admissible_again_stays_ended_spec_sync_opens_6() {
     assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (S, osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
 }
 
-// spec/sync-opens.md §5 (opening): a Lost after an Offer names only a sync ID whose Hit the peer
+// spec/sync-opens.md §5 (opening): a Lost after an Offer names only a unit whose Hit the peer
 // answered with a valid tag: an OK with no valid tag (a hostile answer to a filter's false
-// positive) learns no sync ID.
+// positive) learns no unit.
 #[test]
 fn no_lost_names_s_without_a_valid_tag_spec_sync_opens_5() {
     let st = StepKeys::new(1, 0);
@@ -926,7 +926,7 @@ fn a_peers_filter_is_held_as_sent_spec_wire_11_2() {
 
 // spec/sync-opens.md §5 (testing): a refused Hit is not sent again at its answer (here the peer
 // acknowledged no generation of the tester's filter), and a Lost naming no member open here (a
-// sync ID this node does not sync, or S not open) re-marks nothing.
+// unit this node does not sync, or S not open) re-marks nothing.
 #[test]
 fn a_lost_for_no_member_open_here_remarks_nothing_spec_sync_opens_5() {
     let st = StepKeys::new(1, 0);
@@ -970,7 +970,7 @@ fn strangers_proving_actors_keep_a_record_spec_sync_opens_3() {
     assert!(p.a.opens.record(p.ca).is_some() && p.b.opens.record(p.cb).is_some());
 }
 
-/// `a` holds `n` sync IDs, `b` one of them; they share it, close and connect again with nothing
+/// `a` holds `n` units, `b` one of them; they share it, close and connect again with nothing
 /// changed. The work of the reconnect at `a`.
 fn reconnect_with(n: u8) -> osis_sync::opens::Work {
     let st = StepKeys::new(1, 0);
@@ -1217,7 +1217,7 @@ fn a_crash_settling_crossed_dials_leaves_one_record_spec_sync_opens_3() {
     }
 }
 
-/// `a` and `b` share `n` sync IDs, close, both restart (opens started from their stores) and
+/// `a` and `b` share `n` units, close, both restart (opens started from their stores) and
 /// connect again with nothing changed. The bytes of every message the reconnect sent.
 pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
     let st = StepKeys::new(1, 0);
@@ -1250,7 +1250,7 @@ pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
 
 // spec/sync-opens.md §3 (records, `changed_at`; spec/sync-streams.md §3 Durability: the records
 // are durable): a restart keeps the record and `changed_at`, so a reconnect after it is no first
-// contact and costs the same at n and 10n shared sync IDs (but for the widths of the integers
+// contact and costs the same at n and 10n shared units (but for the widths of the integers
 // it names).
 #[test]
 fn a_restart_keeps_records_and_changed_at_spec_sync_opens_3() {
@@ -1415,7 +1415,7 @@ fn a_crash_before_a_step_writes_its_records_spec_sync_opens_3() {
 
 // ---- where a closed member stopped (spec/sync-opens.md §6 Where it stopped) ----
 
-fn left_how(moved: &[Moved], c: osis_sync::types::ConnId, s: SyncId) -> Option<Leaving> {
+fn left_how(moved: &[Moved], c: osis_sync::types::ConnId, s: Tid) -> Option<Leaving> {
     moved.iter().rev().find_map(|m| match m {
         Moved::Left(x, y, at) if *x == c && *y == s => Some(at.how),
         _ => None,
@@ -1549,7 +1549,7 @@ fn a_sources_class_is_its_declaration_whichever_hit_opens_spec_sync_opens_4() {
 }
 
 /// The classes node `i` gives the sources of S proved by node `j`.
-fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &SyncId) -> Vec<SourceClass> {
+fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Tid) -> Vec<SourceClass> {
     // a source is a node, named by its node thing
     let a = Some(w.engine(j).tid());
     w.status(i).get(s).map(|st| st.sources.values().filter(|x| x.src.node == a).map(|x| x.src.class).collect()).unwrap_or_default()
@@ -1628,12 +1628,12 @@ fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class_spec_s
 }
 
 /// The entries of S node `at` holds.
-fn held_of(w: &crate::harness::World, at: usize, s: &SyncId) -> std::collections::BTreeSet<osis_base::BlobId> {
+fn held_of(w: &crate::harness::World, at: usize, s: &Tid) -> std::collections::BTreeSet<osis_base::BlobId> {
     w.store(at).entries(s).unwrap().into_iter().map(|e| e.blob).collect()
 }
 
 /// Node 0 writes thing `t` a new value; the entries of S it logged for it.
-fn write_value(w: &mut crate::harness::World, t: osis_base::Tid, s: &SyncId, v: i64) -> std::collections::BTreeSet<osis_base::BlobId> {
+fn write_value(w: &mut crate::harness::World, t: osis_base::Tid, s: &Tid, v: i64) -> std::collections::BTreeSet<osis_base::BlobId> {
     let before = held_of(w, 0, s);
     w.write(0, |e| {
         let mut m = osis_engine::Mutation::new();
@@ -1647,7 +1647,7 @@ fn write_value(w: &mut crate::harness::World, t: osis_base::Tid, s: &SyncId, v: 
 /// Nodes 1 and 2 meet again (node 0 still away from node 2); whether node 2 held any of `blobs`
 /// after any delivery until 30 s after they meet (it may drop S's entries later, once it learns
 /// it no longer holds S).
-fn served_at_reconnect(w: &mut crate::harness::World, s: &SyncId, blobs: &std::collections::BTreeSet<osis_base::BlobId>) -> bool {
+fn served_at_reconnect(w: &mut crate::harness::World, s: &Tid, blobs: &std::collections::BTreeSet<osis_base::BlobId>) -> bool {
     w.rejoin(1, 2);
     let (mut served, mut met) = (false, None);
     let start = w.now().0;
@@ -1663,8 +1663,8 @@ fn served_at_reconnect(w: &mut crate::harness::World, s: &SyncId, blobs: &std::c
 
 /// Node 1 holds t (`one`: reads, or keeps it unread), node 2 reads it and node 0 has written it;
 /// node 2 has been away from both and back once. Built once per process per `one`
-/// (`fixture_with`): the world, t and its sync ID S.
-fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World, (osis_base::Tid, SyncId)) {
+/// (`fixture_with`): the world, t and its unit S.
+fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World, (osis_base::Tid, Tid)) {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     crate::harness::fixture_with(&format!("opens away and back {one:?}"), || {
@@ -1672,7 +1672,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
         w.cap = crate::harness::WIDE_CAP;
         let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, one), Grant(0, 0, 2, Gives::Reads), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
         let before = write_value(&mut w, t, &s, 1);
         w.advance(1000);
         assert!(!before.is_empty() && before.is_subset(&held_of(&w, 2, &s)), "node 2 reads t");
@@ -1690,7 +1690,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
 /// both, `change` ends its role at node 0, node 0 writes t and node 1 takes the write. Whether
 /// node 2 is served the write when it meets node 1 again. Node 2 is away and back once first:
 /// the first reconnect after first contact names other actors than the record (issues/
-/// many-sync-ids-cost.md), and a take naming other actors judges every member. These check the
+/// many-units-cost.md), and a take naming other actors judges every member. These check the
 /// outcome, not which judgement gives it: each change here also moves what node 1 holds of S
 /// (the rotation it brings), which judges every record holding S in its step.
 fn served_after_a_change_while_away(one: crate::harness::history::Gives, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {
@@ -1698,8 +1698,8 @@ fn served_after_a_change_while_away(one: crate::harness::history::Gives, change:
     served_after_a_change(w, t, s, change)
 }
 
-/// `served_after_a_change_while_away` on world `w` where node 2 reads t (its sync ID `s`).
-fn served_after_a_change(mut w: crate::harness::World, t: osis_base::Tid, s: SyncId, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {
+/// `served_after_a_change_while_away` on world `w` where node 2 reads t (its unit `s`).
+fn served_after_a_change(mut w: crate::harness::World, t: osis_base::Tid, s: Tid, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {
     w.partition(0, 2);
     w.partition(1, 2);
     change(&mut w, t);
@@ -1769,7 +1769,7 @@ fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let before = write_value(&mut w, t, &s, 1);
     w.advance(1000);
     assert!(!before.is_empty() && before.is_subset(&held_of(&w, 1, &s)) && before.is_subset(&held_of(&w, 2, &s)));
@@ -1805,7 +1805,7 @@ fn a_record_with_no_member_leaves_memory_with_its_connection_spec_sync_opens_3()
 }
 
 
-/// A store of S at head `head` showing `claims` as its head claim keys (spec/sync-ids.md §3 Bound).
+/// A store of S at head `head` showing `claims` as its head claim keys (spec/sync-store.md §3 Bound).
 fn store_claiming(head: &StepKeys, claims: &[[u8; 32]]) -> osis_sync::opens::holds::Creds {
     let mut c = store(head);
     c.shows.extend(claims.iter().map(|k| osis_sync::opens::cred::Shown::ClaimKey(*k)));
@@ -1858,10 +1858,10 @@ fn a_claims_answer_signed_by_another_head_opens_nothing_spec_sync_opens_5() {
     assert!(!p.a.open(p.ca, &S), "the tester opens nothing on an answer by another head's key");
 }
 
-// spec/sync-ids.md §6 Head: a node following S with no path asks Head; a node holding S answers
+// spec/sync-store.md §6 Head: a node following S with no path asks Head; a node holding S answers
 // with its path from its root, whatever the connection proved, and the asker takes the path.
 #[test]
-fn a_node_with_no_path_asks_head_spec_sync_ids_6() {
+fn a_node_with_no_path_asks_head_spec_sync_store_6() {
     let st = StepKeys::new(1, 0);
     let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
     let mut g = Side::new(1);
@@ -1869,9 +1869,9 @@ fn a_node_with_no_path_asks_head_spec_sync_ids_6() {
     g.table.set(S, Some(claimant(&st, &claim)));
     let mut p = Pair::new(g, k, Proven::default(), Proven::default());
     p.run();
-    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { sync_id, after: None, .. } if *sync_id == S)).count();
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, after: None, .. } if *unit_tid == S)).count();
     assert_eq!(heads(&p), 1, "asked Head once");
-    let answered = p.log.iter().any(|(by_a, m)| !*by_a && matches!(m, Msg::Error { code: Code::UNKNOWN_SYNC_ID, .. }));
+    let answered = p.log.iter().any(|(by_a, m)| !*by_a && matches!(m, Msg::Error { code: Code::UNKNOWN_UNIT, .. }));
     assert!(answered, "a node not holding S answers 13");
     p.run();
     assert_eq!(heads(&p), 1, "never again while S stands");
@@ -1890,7 +1890,7 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5()
     g.table.set(S, Some(claimant(&st, &claim)));
     k.table.set(S, Some(reader(&st, &[])));
     let mut p = Pair::new(g, k, account(1), account(2));
-    let is_head = |m: &Msg| matches!(m, Msg::Head { sync_id, .. } if *sync_id == S);
+    let is_head = |m: &Msg| matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S);
     let mut lost = 0;
     route_with(&mut p, |by_a, _, m| {
         if by_a && is_head(&m) {
@@ -1916,9 +1916,9 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5()
     assert_eq!(again, 1, "Head asked again on the connection taking the record");
 }
 
-/// A claimant waiting at step 0 of S (its claim keys there, none shown) beside `n` sync IDs it
+/// A claimant waiting at step 0 of S (its claim keys there, none shown) beside `n` units it
 /// shares with a reader at one step, which answers it Head of S or not (`answered`); the reader's head of S then moves
-/// past step 0. Returns the Head asks of S before and after the move, the sync IDs the claimant
+/// past step 0. Returns the Head asks of S before and after the move, the units the claimant
 /// tested for the move, and the HeadMoveds the reader sent.
 fn waiting_claimant(n: u8, answered: bool) -> (usize, usize, u64, usize) {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
@@ -1931,18 +1931,18 @@ fn waiting_claimant(n: u8, answered: bool) -> (usize, usize, u64, usize) {
         k.table.heads_answered.insert(S);
     }
     for i in 0..n {
-        let (st, id) = (StepKeys::new(2, i), SyncId([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        let (st, id) = (StepKeys::new(2, i), Tid::from_bytes([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         g.table.set(id, Some(reader(&st, &[])));
         k.table.set(id, Some(reader(&st, &[])));
     }
     let mut p = Pair::new(g, k, Proven::default(), Proven::default());
     p.run();
-    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { sync_id, .. } if *sync_id == S)).count();
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S)).count();
     let before = heads(&p);
     let tested = p.a.opens.work().tested;
     p.b.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
     p.settle();
-    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { sync_id } if *sync_id == S)).count();
+    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S)).count();
     (before, heads(&p), p.a.opens.work().tested - tested, told)
 }
 
@@ -1958,7 +1958,7 @@ fn a_waiting_claimant_asks_head_again_once_the_peers_head_moves_spec_sync_opens_
 }
 
 // spec/sync-opens.md §5 (HeadMoved), §4 (What a request is answered): a HeadMoved goes only to a
-// peer answered Head of S, never to one whose Head is answered as for an unknown sync ID.
+// peer answered Head of S, never to one whose Head is answered as for an unknown unit.
 #[test]
 fn a_head_moved_goes_only_where_head_is_answered_spec_sync_opens_5() {
     for (answered, told) in [(true, 1), (false, 0)] {
@@ -1968,13 +1968,13 @@ fn a_head_moved_goes_only_where_head_is_answered_spec_sync_opens_5() {
 }
 
 // spec/sync-opens.md §5 (HeadMoved): the move is found by the HeadMoved alone: the claimant tests
-// the one sync ID it names and asks one Head, at n and 10n sync IDs shared.
+// the one unit it names and asks one Head, at n and 10n units shared.
 #[test]
 fn a_head_moved_tests_what_moved_alone_at_n_and_10n_spec_sync_opens_5() {
     let small = waiting_claimant(10, true);
     let large = waiting_claimant(100, true);
     assert_eq!((small.1 - small.0, large.1 - large.0), (1, 1), "one Head asked for the move");
-    assert_eq!(small.2, large.2, "the sync IDs tested for the move do not grow with those shared");
+    assert_eq!(small.2, large.2, "the units tested for the move do not grow with those shared");
     assert!(small.2 <= 2, "tested {}", small.2);
 }
 
@@ -2022,7 +2022,7 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     w.told(0, t, bob, &grant(Role::Sync)).unwrap();
     holds(&mut w, 1, t);
     w.run();
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), osis_engine::sync::Holding::Unread)));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "Bob keeps S");
     remove(&mut w, 0, t, bob);

@@ -24,7 +24,7 @@ fn an_honest_box_counts_before_its_keyset_spec_permissions_4() {
     assert_eq!(n, G);
 }
 
-/// An admin's step is its word (spec/sync-ids.md §4), but only a node reading none of Y's
+/// An admin's step is its word (spec/sync-store.md §4), but only a node reading none of Y's
 /// role commits counts Y independent by it: A planting a box and a step on Y with no keyset
 /// (lowered after or not) makes Y count independent at K, keeping Y unread, and at no reader, so
 /// it splits no read.

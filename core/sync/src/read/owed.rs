@@ -19,13 +19,13 @@ use crate::session::RequestId;
 use crate::store::Source;
 use crate::types::ConnId;
 use osis_base::memo::{Effects, Stamped};
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// One act owed: under S, for a body (`Some`) or a piece, freed link or certificate blob.
-pub(crate) type Key = (SyncId, Option<BodyId>, Act);
+pub(crate) type Key = (Tid, Option<BodyId>, Act);
 
 /// Where an owed act stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,9 +36,9 @@ pub(crate) enum State {
     Done,
 }
 
-/// The connection a source's acts go on, and the sync IDs of its acts owed only while full that
+/// The connection a source's acts go on, and the units of its acts owed only while full that
 /// the source told it is full for there.
-pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<SyncId>>);
+pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Tid>>);
 
 #[derive(Clone)]
 pub(crate) struct Owed {
@@ -48,10 +48,10 @@ pub(crate) struct Owed {
     /// Per source owed something, where its acts go (`On`): a take, a release, an agreement, a
     /// `full` moving or its acts owed only while full moving (`wanted_full`) makes it due.
     pub on: Effects<Source, On>,
-    /// Per source, the sync IDs of its acts owed only while full and not done: stamped, so `on`
+    /// Per source, the units of its acts owed only while full and not done: stamped, so `on`
     /// reads it. How many such acts each has: `full_count`.
-    pub wanted_full: Stamped<Source, BTreeSet<SyncId>>,
-    full_count: BTreeMap<(Source, SyncId), usize>,
+    pub wanted_full: Stamped<Source, BTreeSet<Tid>>,
+    full_count: BTreeMap<(Source, Tid), usize>,
     /// Sources owed a new act since the last `due`.
     touched: BTreeSet<Source>,
 }
@@ -91,7 +91,7 @@ impl Owed {
     }
 
     /// Every act owed under S goes (S no longer read here).
-    pub fn forget(&mut self, s: &SyncId) {
+    pub fn forget(&mut self, s: &Tid) {
         let keys: Vec<Key> = self.by.values().flat_map(|m| m.keys().filter(|k| k.0 == *s).cloned()).collect();
         for k in keys {
             self.remove(&k);
@@ -117,7 +117,7 @@ impl Owed {
         if n == 0 {
             self.full_count.remove(&(at, k.0));
         }
-        // the set `on` reads moves only as a sync ID comes or goes
+        // the set `on` reads moves only as a unit comes or goes
         if (up && n == 1) || n == 0 {
             self.wanted_full.update(at, |m| {
                 let mut m = m.unwrap_or_default();

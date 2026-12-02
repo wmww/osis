@@ -80,7 +80,7 @@ pub const OWN_SECRETS: &[u8] = b"g/";
 /// the epoch's n (8 bytes, big endian) + nonce, empty.
 pub const DERIVED_WRITTEN: &[u8] = b"dw/";
 /// The epochs sections of commits another wrote opened under, per part, and those this node's own
-/// content parts were made under where their floor is above 0 (`sync_ids::opened`):
+/// content parts were made under where their floor is above 0 (`per_unit::opened`):
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)
 /// + nonce; the value a byte (1: the delta checked against its header) and the delta's hash.
 pub const OPENED_UNDER: &[u8] = b"ou/";

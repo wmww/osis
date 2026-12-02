@@ -244,7 +244,7 @@ pub fn home(db: &Osis) -> Tid {
 /// `from` hands `to` a locator of `t`, which `to` redeems (spec/sync-set.md §2 First entry): a
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
-    let link = from.engine(|e| e.locator(&t, Vec::new())).unwrap().expect("a sync ID");
+    let link = from.engine(|e| e.locator(&t, Vec::new())).unwrap().expect("a unit");
     to.engine(|e| e.follow_locator(&link)).unwrap();
 }
 

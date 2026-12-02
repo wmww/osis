@@ -173,7 +173,7 @@ impl Engine {
     /// Tests only: what `LocalPeer`'s plaintext delivery stands for. A package stands for an
     /// entry sealed under the newest read epoch of each of its things whose secret is held here,
     /// established or not (its writer sealed under its newest; a newer one here is only
-    /// stricter): each part is noted opened under it (`sync_ids::opened`), as `open_commit` notes
+    /// stricter): each part is noted opened under it (`per_unit::opened`), as `open_commit` notes
     /// a section's. Nothing is noted for a thing with no read secret held.
     #[doc(hidden)]
     pub fn note_delivered(&mut self, b: &osis_commit::CommitBlob) {
@@ -231,7 +231,7 @@ impl Engine {
 
     /// What an attacker holding this node's device recovers from everything `backend` (the
     /// engine's store) and `blobs` (its ciphertext store's) recorded (`osis_store::attack`): the
-    /// current tree's keys, the sync ID read secrets this node's code computes now, blobs and wraps
+    /// current tree's keys, the unit read secrets this node's code computes now, blobs and wraps
     /// opened as osis-blob does. Shredding tests.
     #[doc(hidden)]
     pub fn forensic(&mut self, backend: &osis_store::MemoryBackend, blobs: &osis_store::MemoryBackend) -> Result<Vec<osis_store::Recovered>> {
@@ -1081,7 +1081,7 @@ mod tests {
             m.set(many, &Ak::new(format!("x:a{i:02}.0")).unwrap(), &Value::Str(format!("PLANTED-MANY-{i}"))).unwrap();
         }
         let id = e.commit(m).unwrap().unwrap();
-        // the commit blob as sync IDs carry it: its key planted, no wrap or read secret on the device
+        // the commit blob as units carry it: its key planted, no wrap or read secret on the device
         let body = e.body(&id).unwrap().unwrap();
         let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(0)).unwrap().unwrap();
         let env = osis_commit::Envelope::decode(&osis_blob::open(&sealed.blob, &sealed.key).unwrap().1).unwrap();
@@ -1131,7 +1131,7 @@ mod tests {
         let (b, env_b, keys_b) = seal(1);
         assert_eq!(env_a.id(), env_b.id(), "one commit");
         assert!(!keys_b.is_empty() && keys_b.iter().all(|k| !keys_a.contains(k)), "sealed again under other keys");
-        let attack = |s: &crate::sync_ids::Sealed, keys: &[[u8; 32]]| {
+        let attack = |s: &crate::per_unit::Sealed, keys: &[[u8; 32]]| {
             let secrets = [&[*s.key.expose()][..], keys].concat();
             let ev = osis_store::Evidence { secrets, blobs: vec![(s.id, Some(s.blob.clone()))], ..Default::default() };
             osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)).into_iter().any(|r| r.plain.windows(8).any(|w| w == b"RESEALED"))

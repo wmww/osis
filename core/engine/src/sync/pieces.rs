@@ -1,5 +1,5 @@
 //! The linked blobs of a body (spec/sync-judgement.md §1: the chunk, tree-node and page blobs its
-//! deltas link and the chunk trees of its header lists given by link go under every sync ID the
+//! deltas link and the chunk trees of its header lists given by link go under every unit the
 //! body does, as the same blobs with a filler wrap), one step at a time: a body's roots
 //! (`Engine::piece_roots`), then what lies one step below each held node (`Engine::piece_below`).
 //! A node is immutable (content-addressed), so what lies below it is a memo over whether it is

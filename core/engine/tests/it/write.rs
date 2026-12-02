@@ -20,7 +20,7 @@ fn peer(seed: u64) -> Peer {
 
 // spec/sync-set.md §1, spec/permissions.md §3: a new node holds its node thing, minted with its
 // key and independent from its minting: `created.0` holding the key, `keys.0` with a keyset per
-// role and a sync ID; its node root, minted with admin N, holds a strong to N.
+// role and a unit; its node root, minted with admin N, holds a strong to N.
 #[test]
 fn node_identity_spec_dm_1() {
     let mut p = peer(0);
@@ -281,7 +281,7 @@ fn new_chunk_bytes(old: &[u8], new: &[u8]) -> usize {
     cuts(new).into_iter().filter(|c| !have.contains(c)).map(|c| c.len()).sum()
 }
 
-// notes/test-scale.md (Scale: a change inside a huge value costs O(change)); spec/sync-ids.md §1
+// notes/test-scale.md (Scale: a change inside a huge value costs O(change)); spec/sync-store.md §1
 // (a chunk reused by a later delta keeps its blob and prefix): editing a value of many chunks
 // writes, and logs, only the chunks the edit changed plus the tree's root node.
 #[test]

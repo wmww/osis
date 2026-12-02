@@ -135,7 +135,7 @@ fn several_writers_grow_nothing_spec_commits_5() {
 /// holds then, and what reading S's path costs there (`path_reads`).
 fn keysets_after_rotations(w: &mut World, n: usize) -> (Vec<usize>, Vec<u64>) {
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let kept = w.engine(1).kept_sync_secrets(&s).len();
     for i in 1..=n {
         w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
@@ -153,7 +153,7 @@ fn keysets_after_rotations(w: &mut World, n: usize) -> (Vec<usize>, Vec<u64>) {
 /// path, head and head ID from the store, and every step's needs and the parent of the step
 /// waiting on each held role commit from the engine (`Engine::step_parent`, asked per role entry
 /// judged).
-fn path_reads(w: &mut World, s: &osis_base::SyncId) -> Vec<u64> {
+fn path_reads(w: &mut World, s: &osis_base::Tid) -> Vec<u64> {
     let mut out = Vec::new();
     for i in 0..3 {
         let ask = |w: &mut World| {
@@ -355,7 +355,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
     assert!(at_store(&mut w), "node 3 holds the write");
@@ -432,7 +432,7 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let head_move = |w: &mut World, n: usize| {
         for i in 0..n {
             w.write(0, |e| {
@@ -878,7 +878,7 @@ fn round_work() -> Work {
 /// carriers, read only where an entry of it would leave (`Ground::carriers`); a removal stamp
 /// pruned in a store table moves no reader of an absent row, its own included
 /// (`memo::Effects::due`); a body at S reads S's bodies of its commit alone (`Engine::sync_body`),
-/// and asks other sync IDs' entries of its blobs only where they may decide what it may log
+/// and asks other units' entries of its blobs only where they may decide what it may log
 /// (`Ground::may_log`). One round's count varies by about a tenth either way, so windows of three
 /// are compared. `measures`: the indexes of `Work` checked.
 fn flat_work(work: &[Work], who: &str, measures: &[usize]) {
@@ -968,7 +968,7 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
 // rounds alone (`grant_rounds(true, false)`), read's work per round does not grow with the rounds
 // played (`flat_work`).
 #[test]
-#[ignore = "issues/many-sync-ids-cost.md"]
+#[ignore = "issues/many-units-cost.md"]
 fn granting_costs_read_what_the_grant_changed() {
     let (_, work) = grant_rounds(true, false);
     flat_work(&work, "held", &[0, 1, 2]);
@@ -1000,8 +1000,8 @@ fn declined_grants_count_alike_beside_neighbours() {
         },
         &named![
             a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3,
-            a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_ids_5,
-            a_dependent_thing_leaving_goes_while_its_sync_id_stays_spec_sync_set_3,
+            a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5,
+            a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3,
             a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5,
             a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_streams_4,
             a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3,
@@ -1012,7 +1012,7 @@ fn declined_grants_count_alike_beside_neighbours() {
             each_write_crosses_each_pair_on_one_connection_spec_sync_opens_1,
             expired_things_return_storage_to_a_fresh_nodes_spec_commits_5,
             granted_and_redeemed_things_return_storage_to_a_fresh_worlds_spec_sync_set_3,
-            record_blobs_at_a_store_stay_flat_spec_sync_ids_6,
+            record_blobs_at_a_store_stay_flat_spec_sync_store_6,
             releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions_3,
             releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5,
             releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_3,
@@ -1027,10 +1027,10 @@ fn declined_grants_count_alike_beside_neighbours() {
 
 // Its decline arm (spec/sync-set.md §4: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
-// held from the grantee's account: the stranded report it sent goes with its sync ID being read.
+// held from the grantee's account: the stranded report it sent goes with its unit being read.
 // And notes/test-scale.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
-// as the rounds' sync IDs add up (`flat_work`, judgements; the rows it reads:
-// issues/many-sync-ids-cost.md).
+// as the rounds' units add up (`flat_work`, judgements; the rows it reads:
+// issues/many-units-cost.md).
 #[test]
 fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
     let work = grants_as_fresh(false, false, 4);
@@ -1133,12 +1133,12 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_
 }
 
 // Its dependent arm (spec/sync-set.md §3 Released: a thing leaving the node closure goes though
-// the sync ID that carried it stays): node 0 mints U with thing 0 as admin, held from thing 0,
+// the unit that carried it stays): node 0 mints U with thing 0 as admin, held from thing 0,
 // which node 1's account reads and holds; thing 0 lets U go: at node 1 no row names U while
-// thing 0's sync ID stays; then both let thing 0 go, each node as a fresh world's.
+// thing 0's unit stays; then both let thing 0 go, each node as a fresh world's.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn a_dependent_thing_leaving_goes_while_its_sync_id_stays_spec_sync_set_3() {
+fn a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
@@ -1157,7 +1157,7 @@ fn a_dependent_thing_leaving_goes_while_its_sync_id_stays_spec_sync_set_3() {
 // spec/sync-judgement.md §3 (Restart and forgetting: an own entry logs a commit held here),
 // spec/sync-set.md §3 (Nothing of R stays): node 0 mints an independent thing with its
 // account as admin, held from D, grants the account admin on it by a grant write and releases it; no own
-// entry of a commit forgotten then stays under any sync ID, D's included (the grant's commit goes
+// entry of a commit forgotten then stays under any unit, D's included (the grant's commit goes
 // there as a grant naming the account, spec/sync-judgement.md §2, until nothing held needs the
 // thing).
 #[test]
@@ -1174,8 +1174,8 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
         t
     });
     w.run();
-    let ds = w.engine(0).sync_id_of(&d).unwrap().unwrap();
-    // the own entries of commits with a part on t, under every sync ID
+    let ds = w.engine(0).unit_tid_of(&d).unwrap().unwrap();
+    // the own entries of commits with a part on t, under every unit
     let mut logged = Vec::new();
     for (s, _) in w.store(0).syncs() {
         for e in w.store(0).entries(&s).unwrap() {
@@ -1185,7 +1185,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
             }
         }
     }
-    assert!(logged.iter().any(|(s, _)| *s == ds), "a commit on the thing is logged under D's sync ID");
+    assert!(logged.iter().any(|(s, _)| *s == ds), "a commit on the thing is logged under D's unit");
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
@@ -1194,7 +1194,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
     w.run();
     assert!(w.engine(0).core.created(&t).is_none(), "released");
     let forgotten: Vec<_> = logged.iter().filter(|(_, b)| w.engine(0).blob_of(b).is_none()).collect();
-    assert!(forgotten.iter().any(|(s, _)| *s == ds), "a commit logged under D's sync ID is forgotten");
+    assert!(forgotten.iter().any(|(s, _)| *s == ds), "a commit logged under D's unit is forgotten");
     for (s, b) in forgotten {
         assert!(w.store(0).entry(s, b).unwrap().is_none(), "an own entry of a forgotten commit under {s:?}");
     }
@@ -1202,15 +1202,15 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 
 
 
-// spec/sync-ids.md §6 (Delete: a record or list blob losing to another there is deleted at a
+// spec/sync-store.md §6 (Delete: a record or list blob losing to another there is deleted at a
 // store once it shows the winner), spec/permissions.md §4 (Logging certificates): writers each
 // logging a record blob of the same records every round leave a store keeping S unread holding
 // as many entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3
-// write thing 0, node 1 keeps its sync ID S unread; each round every writer seals a record blob
+// write thing 0, node 1 keeps its unit S unread; each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
 #[test]
-fn record_blobs_at_a_store_stay_flat_spec_sync_ids_6() {
+fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
     let (mut w, _, s) = crate::deletes::four();
     let records: std::collections::BTreeSet<Tid> = w.engine(0).certificate_records(&s).unwrap().iter().copied().collect();
     assert!(!records.is_empty(), "S carries records");
@@ -1237,7 +1237,7 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_ids_6() {
 }
 
 // spec/permissions.md §4 (Logging certificates: one record blob per rank, a blob counting for
-// none losing to any counted one), spec/sync-ids.md §6 (Delete): node 0 grants node 2's account
+// none losing to any counted one), spec/sync-store.md §6 (Delete): node 0 grants node 2's account
 // read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
 // the same signer leaves the last newest-rank record blob counting for none; the store holds the
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
@@ -1248,7 +1248,7 @@ fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
     w.cap = crate::harness::WIDE_CAP;
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let k = w.node(2).account.unwrap();
     let mut at_store = Vec::new();
     for _ in 0..5 {
@@ -1312,7 +1312,7 @@ fn a_holders_key_record_crosses_the_wire_once_spec_permissions_4() {
 type Frames = BTreeMap<(usize, &'static str), (u64, u64)>;
 
 /// Node 0 makes `n` things of its account A by `make` (each held by A's `holds.0`, a small value),
-/// run to quiet after each: the frames between it and A's second node, node 1, and the sync IDs
+/// run to quiet after each: the frames between it and A's second node, node 1, and the units
 /// node 1 pulled anew.
 fn makes(w: &mut World, n: u64, make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64) {
     let (f, anew, _) = makes_counting(w, n, make);
@@ -1338,11 +1338,11 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
         *v = (v.0 - b.0, v.1 - b.1);
     }
     out.retain(|_, v| v.0 > 0);
-    (out, sum("sync IDs pulled anew"), sum("opens: hits on nothing shown"))
+    (out, sum("units pulled anew"), sum("opens: hits on nothing shown"))
 }
 
 /// Frame counts by kind with what filter false positives add taken out (at most `fp` of them):
-/// each Head asked after a declined Hit (spec/sync-ids.md §6 Head), its answer, and the Offer
+/// each Head asked after a declined Hit (spec/sync-store.md §6 Head), its answer, and the Offer
 /// testing again once it is answered.
 fn less_false_positives(f: &Frames, fp: u64) -> BTreeMap<(usize, &'static str), u64> {
     let mut out: BTreeMap<(usize, &'static str), u64> = f.iter().map(|(k, v)| (*k, v.0)).collect();
@@ -1371,7 +1371,7 @@ fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     w.run();
     makes(&mut w, 3, a_dependent);
     let ((n, a), (n10, a10)) = (makes(&mut w, 3, a_dependent), makes(&mut w, 30, a_dependent));
-    assert_eq!((a, a10), (0, 0), "sync IDs pulled anew at n and 10n");
+    assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
     let kinds = |f: &Frames| f.iter().map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
     let per = |f: &Frames, by: u64| kinds(f).into_iter().map(|(k, c)| (k, c / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(per(&n, 3), per(&n10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
@@ -1381,8 +1381,8 @@ fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
 // spec/sync-streams.md §4 (Reports: a server counts what its peer reported applied, the count
 // anchored in the peer's log), spec/sync-judgement.md §3 (`known`), NetStream S_echorestore:
 // node 1, A's second node, is restored from a backup taken before three makes it took from
-// node 0, and reconnects. At no step after is node 0, caught up with it on a sync ID, counting
-// it holding an entry of that sync ID it lacks; at quiet it holds again what node 0 counts. This
+// node 0, and reconnects. At no step after is node 0, caught up with it on a unit, counting
+// it holding an entry of that unit it lacks; at quiet it holds again what node 0 counts. This
 // world passes without the anchor too (being caught up waits for node 1 to have pulled node 0's
 // stream to its end); the anchor's own case: streams::a_restored_store_is_not_counted_*.
 #[test]
@@ -1395,7 +1395,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
     let backup = w.backup(1);
     makes(&mut w, 3, a_dependent);
     let counted = |w: &World| w.node(0).node.streams().known().rows_all().unwrap();
-    let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, osis_base::SyncId, osis_base::BlobId)> {
+    let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, osis_base::Tid, osis_base::BlobId)> {
         let status = w.node(0).node.status();
         counted(w).into_iter().filter(|(_, s, b)| (!caught_only || status.get(s).is_some_and(|st| st.sources.values().any(|x| x.caught_up))) && w.store(1).entry(s, b).unwrap().is_none()).collect()
     };
@@ -1412,13 +1412,13 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
     assert!(lacked(&w, false).is_empty(), "at quiet");
 }
 
-// spec/sync-ids.md §5 (Across sync IDs: a commit blob held as what makes it again), notes/slim-design.md B
+// spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/slim-design.md B
 // (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a dependent make's commit writes the thing's value and A's `holds.0` part; a compaction
 // snapshot of A's `holds.0` covers that part, which leaves the record, while the value stays live.
 // Over 10 makes after 3, A's compactions among them, neither node keeps any blob's bytes: each
 // blob is made again from its record and seal.
 #[test]
-fn a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_ids_5() {
+fn a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
@@ -1532,8 +1532,8 @@ fn today_table() {
 // another node of the account makes reaches its second node as its rotation (its minting) and
 // then its content commit, carrying A's strong to it, in a later transaction of the same pass:
 // nothing of the thing was forgotten between them, so A's unit is not pulled anew. At 3 and 30
-// makes after 3 no sync ID is pulled anew, and the frames (but what filter false positives add)
-// and PullReply bytes per make (the new thing's own sync ID's first sync) are the same at n and 10n.
+// makes after 3 no unit is pulled anew, and the frames (but what filter false positives add)
+// and PullReply bytes per make (the new thing's own unit's first sync) are the same at n and 10n.
 #[test]
 fn an_independent_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     let mut w = World::new(0);
@@ -1542,11 +1542,11 @@ fn an_independent_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgemen
     w.run();
     makes(&mut w, 3, an_independent);
     let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_independent), makes_counting(&mut w, 30, an_independent));
-    assert_eq!((a, a10), (0, 0), "sync IDs pulled anew at n and 10n");
+    assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
     // a filter's false positive costs a declined Hit and a Head: chance, not growth
     let per = |f: &Frames, fp: u64, by: u64| less_false_positives(f, fp).into_iter().map(|(k, c)| (k, c / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(per(&n, fp, 3), per(&n10, fp10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
-    // a Pull each way per make: the new thing's own sync ID's first sync, the same bytes each make
+    // a Pull each way per make: the new thing's own unit's first sync, the same bytes each make
     let pulled = |f: &Frames, by: u64| f.iter().filter(|(k, _)| k.1 == "PullReply").map(|(k, v)| (k.0, v.1 / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");
 }

@@ -462,7 +462,7 @@ pub(crate) fn entering(tx: &Tx<'_>) -> bool {
     tx.core.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|(c, t)| cl.members(c).is_some_and(|m| m.contains(t))))
 }
 
-/// The parts waiting for `t` to enter the node closure count as never received: no sync ID the
+/// The parts waiting for `t` to enter the node closure count as never received: no unit the
 /// node syncs carries them (spec/commits.md §4 Pending storage, `retention::needed::uncarried`),
 /// or `t` went whole. Each leaves its commit's stored copy; a copy left with no part goes, as does
 /// a commit nothing of which applied; one with other parts waiting is examined again.
@@ -524,7 +524,7 @@ fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, 
     let pending = &tx.core.ix.pending;
     tx.core.memory_waits.retain(|id| pending.contains_key(id));
     for id in ids {
-        // a memory commit waits for node-sync, which applies it within its sync ID's
+        // a memory commit waits for node-sync, which applies it within its unit's
         // room (`apply_waiting_memory`): woken, it is stamped for it
         if !tx.core.memory_waits.contains(&id) {
             tx.core.waits.examined += 1;
@@ -1374,7 +1374,7 @@ fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     let was = unpend(tx, id)?;
     if !tx.core.ix.commits.contains_key(id) {
         tx.core.redeliver.remove(id);
-        crate::sync_ids::opened::forget(tx, id)?;
+        crate::per_unit::opened::forget(tx, id)?;
     }
     Ok(was)
 }
@@ -1404,7 +1404,7 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `blob` with the parts the stored pending copy of `id` holds: a slot keeps its first copy, and the
 /// commit its first signature, until they can be checked (`examine`). A differing copy goes, its bytes
-/// still in its sync ID entry; only its boxes are read now (spec/crypto.md §4): the keys in them may open
+/// still in its unit entry; only its boxes are read now (spec/crypto.md §4): the keys in them may open
 /// what the commit waits for, and nothing checks whose they are until then. With it, the verdict
 /// on the merged copy's signatures kept with the stored copy or reached here, if any (`signature`).
 fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<(CommitBlob, Option<osis_commit::Signed>)> {
@@ -1631,7 +1631,7 @@ impl Engine {
             return Ok(());
         }
         let id = *id;
-        self.run(|tx| crate::sync_ids::opened::forget(tx, &id))
+        self.run(|tx| crate::per_unit::opened::forget(tx, &id))
     }
 
     /// Whether copy `copy` of commit `id` holds a part that went from the node (spec/commits.md §5:
@@ -1700,7 +1700,7 @@ impl Engine {
     /// (`judged_valid`) keeps nothing, as if never received (`None`), and so does one this build
     /// would park.
     pub fn ingest_valid(&mut self, bytes: &[u8], from: Option<carriers::Carrier>) -> Result<Option<Ingested>> {
-        self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !crate::sync_ids::judged_valid(core, id, ais)))
+        self.ingest_kept(bytes, from, |core, id, ais, out| matches!(out, Ingested::Parked(_)) || (matches!(out, Ingested::Applied(_)) && !crate::per_unit::judged_valid(core, id, ais)))
     }
 
     /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
@@ -1757,7 +1757,7 @@ impl Engine {
                     // rolled back
                     return Err(Error::Misuse("refused"));
                 }
-                crate::sync_ids::opened::persist(tx, &id)?;
+                crate::per_unit::opened::persist(tx, &id)?;
                 carriers::taken(tx, &id, from)?;
                 Ok(out)
             })
@@ -1779,7 +1779,7 @@ impl Engine {
             Err(e) if e.is_fault() => self.set_aside_arrival(&id, Came { bytes, blobs: Vec::new(), records: Vec::new() }, from, &e),
             r => r,
         };
-        // written where kept, or nothing of it is kept (`sync_ids::opened`)
+        // written where kept, or nothing of it is kept (`per_unit::opened`)
         self.openings_done(&id);
         if refused {
             return Ok(None);
@@ -1857,7 +1857,7 @@ impl Engine {
                 }
                 let fresh = !memory && !tx.store_blobs(blobs.clone())?.is_empty();
                 let out = set_aside(tx, id, Some(bytes), e)?;
-                crate::sync_ids::opened::persist(tx, id)?;
+                crate::per_unit::opened::persist(tx, id)?;
                 carriers::taken(tx, id, carrier)?;
                 Ok(Some((out, fresh)))
             },
@@ -1922,7 +1922,7 @@ impl Engine {
                 Ok(blob) => {
                     let id = blob.id();
                     let out = arrive(tx, &id, blob, *fresh)?;
-                    crate::sync_ids::opened::persist(tx, &id)?;
+                    crate::per_unit::opened::persist(tx, &id)?;
                     // an entry carries it (a memory commit's copy is the memory lane's)
                     if !memory {
                         carriers::taken(tx, &id, Some(carriers::Carrier::Entry))?;
@@ -1961,7 +1961,7 @@ impl Engine {
             (Err(e), Some(id)) if e.is_fault() => self.set_aside_arrival(&id, Came { bytes, blobs, records }, (!memory).then_some(carriers::Carrier::Entry), &e),
             (r, _) => r,
         };
-        // written where kept, or nothing of it is kept (`sync_ids::opened`)
+        // written where kept, or nothing of it is kept (`per_unit::opened`)
         if let Some(id) = seen {
             self.openings_done(&id);
         }
@@ -2097,7 +2097,7 @@ impl Engine {
     }
 
     /// Applies waiting memory commit `id` (pending for its blobs, its `ts` or an epoch) if its
-    /// wait is over, within `room`, what holding it may cost under its sync ID's cap now
+    /// wait is over, within `room`, what holding it may cost under its unit's cap now
     /// (spec/sync-compaction.md §2 caps, `memory::memory_gate`): `TooLarge` when its bound passes it, nothing
     /// of it kept. `None` when it is not waiting here. Waiting memory commits are applied only
     /// so, never by `reexamine`: the room is node-sync's.
@@ -2130,7 +2130,7 @@ impl Engine {
     }
 
     /// A cursor over waiting memory commits woken by what they awaited (a blob, their `ts`, an
-    /// epoch): each is applied only by `apply_waiting_memory`, within the room its sync ID's cap
+    /// epoch): each is applied only by `apply_waiting_memory`, within the room its unit's cap
     /// leaves then (spec/sync-compaction.md §2 Caps).
     pub fn memory_woken_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.waits.memory_woken.feed()
@@ -2274,9 +2274,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     crate::sync::bodies::load(tx)?;
     carriers::load(tx)?;
     crate::sync::certblobs::load(tx)?;
-    crate::sync_ids::unread::load(tx)?;
+    crate::per_unit::unread::load(tx)?;
     crate::sync::local_log::load(tx)?;
-    crate::sync_ids::opened::load(tx)?;
+    crate::per_unit::opened::load(tx)?;
     crate::rotation::merge::load(tx)?;
     crate::retention::load_owed(tx)?;
     let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;

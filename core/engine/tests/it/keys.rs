@@ -163,7 +163,7 @@ fn a_node_things_secrets_are_its_nodes_alone_spec_permissions_3() {
     assert!(r.keys.own.contains_key(&Role::Read), "its own node boxes it symmetrically");
 }
 
-// spec/permissions.md §7, spec/crypto.md §3, spec/sync-ids.md §3: a link key's first secrets
+// spec/permissions.md §7, spec/crypto.md §3, spec/sync-store.md §3: a link key's first secrets
 // are its seed's: its published read keyset is the one the seed derives.
 #[test]
 fn a_link_keys_keysets_are_its_seeds_spec_permissions_7() {
@@ -222,7 +222,7 @@ fn late_keys_part_establishes_rotation_spec_crypto_4() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
-    // by the flow: `a` is made independent with its sync ID (spec/sync-ids.md §2), whose
+    // by the flow: `a` is made independent with its unit (spec/sync-store.md §2), whose
     // steps the hand-written rotations list their delete keys from
     read_by_1(&mut lp, a);
     let (_, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from(Role::ALL), &Names::default());

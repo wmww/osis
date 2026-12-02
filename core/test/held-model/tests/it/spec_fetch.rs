@@ -1,6 +1,6 @@
 //! Fetching what judges what is held (notes/expiry-creation-design.md §3, spec/crypto.md
 //! Reading-only secrets): a part that cannot be judged is discarded and fetched again; the boxes
-//! of what was opened stay as reading-only keys, so a grant whose only key opens the sync ID holding
+//! of what was opened stay as reading-only keys, so a grant whose only key opens the unit holding
 //! the record that judges it does not deadlock; forged boxes never change a read.
 use crate::util::*;
 use held_model::fetch::{creation_first, reachable, settle, Library};
@@ -9,12 +9,12 @@ use held_model::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 const ME: NodeId = 7;
-const MINE: SyncId = 1;
-const L: SyncId = 2;
-const NO_SYNC_ID: SyncId = 999;
+const MINE: Unit = 1;
+const L: Unit = 2;
+const NO_UNIT: Unit = 999;
 
 /// The grant (mint admin 0 gives `ME` read on T) with its key box.
-fn keyed_grant(key: SyncId) -> Commit {
+fn keyed_grant(key: Unit) -> Commit {
     let mut c = grant(30, MINT_ADMIN, 1, ME, Some(Role::Read), None);
     c.boxes = vec![KeyBox { thing: T, key }];
     c
@@ -26,14 +26,14 @@ fn made() -> Commit {
 
 /// T lives under `L`, which only the grant's key opens; `ME` holds `MINE` only; the grant is copied
 /// whole under `MINE`.
-fn granted(key: SyncId) -> Library {
+fn granted(key: Unit) -> Library {
     let records = vec![Record { id: MINT_ADMIN, link: RecordLink::Key }];
-    let mut sync_ids = BTreeMap::new();
-    sync_ids.insert(T, BTreeSet::from([L]));
+    let mut unit_tids = BTreeMap::new();
+    unit_tids.insert(T, BTreeSet::from([L]));
     let mut copies = BTreeMap::new();
     copies.insert(30, BTreeSet::from([MINE]));
     let w = reg(40, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 5);
-    Library { now: at(5), me: ME, records, sync_ids, copies, commits: vec![keyed_grant(key), made(), w], keys: BTreeSet::from([MINE]) }
+    Library { now: at(5), me: ME, records, unit_tids, copies, commits: vec![keyed_grant(key), made(), w], keys: BTreeSet::from([MINE]) }
 }
 
 fn reads(lib: &Library, reading_only: bool) -> Option<Value> {
@@ -42,10 +42,10 @@ fn reads(lib: &Library, reading_only: bool) -> Option<Value> {
 }
 
 // spec/crypto.md (Reading-only secrets), notes/expiry-creation-design.md §3: a granted node has
-// neither T's record nor its sync ID's key; the grant's box, read from the commit it could not
-// judge, opens the sync ID holding T's record, and the grant then applies
+// neither T's record nor its unit's key; the grant's box, read from the commit it could not
+// judge, opens the unit holding T's record, and the grant then applies
 #[test]
-fn grant_opens_the_sync_id_holding_its_record_spec_crypto() {
+fn grant_opens_the_unit_holding_its_record_spec_crypto() {
     let lib = granted(L);
     assert_eq!(reads(&lib, true), int(5));
     let f = settle(&lib, &mut |_| {}, true);
@@ -62,15 +62,15 @@ fn discarding_boxes_deadlocks_spec_crypto() {
 // spec/crypto.md: a box that opens nothing changes nothing
 #[test]
 fn forged_box_changes_no_read_spec_crypto() {
-    let lib = granted(NO_SYNC_ID);
+    let lib = granted(NO_UNIT);
     assert_eq!(reads(&lib, true), None);
     let f = settle(&lib, &mut |_| {}, true);
     assert!(!f.keys.contains(&L));
 }
 
-// sibling under another sync ID: the commit's whole copy under a sync ID the node holds, parts judged the same
+// sibling under another unit: the commit's whole copy under a unit the node holds, parts judged the same
 #[test]
-fn other_sync_id_sibling_copy_opens_the_sync_id_spec_crypto() {
+fn other_unit_sibling_copy_opens_the_unit_spec_crypto() {
     let mut lib = granted(L);
     // the content write copied under MINE too: it may arrive before the record
     lib.copies.insert(40, BTreeSet::from([MINE]));
@@ -92,7 +92,7 @@ fn present(h: &Held) -> BTreeMap<(ThingId, Aspect), Value> {
     evaluate(h).reads.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
 }
 
-/// A random valid world: things under sync IDs, each created by a node thing, valid grants boxing
+/// A random valid world: things under units, each created by a node thing, valid grants boxing
 /// real keys (copied under `MINE` or not), forged boxes that open nothing, writes.
 fn world(seed: u64) -> Library {
     let mut r = Rng::new(seed);
@@ -104,28 +104,28 @@ fn world(seed: u64) -> Library {
         let thing = 10 + t;
         let key = r.below(2) as NodeId;
         // half the things answer to an account (minted with the node thing): its record
-        // up the chain may be behind another sync ID
+        // up the chain may be behind another unit
         let (admin, link) = if r.chance(50) {
             let account = 40 + t;
             let c = creation(account, RecordLink::Admin(key), key, ts(0), PurgeBy::Admin, None);
-            lib.sync_ids.insert(account, BTreeSet::from([10 + r.below(3) as SyncId]));
+            lib.unit_tids.insert(account, BTreeSet::from([10 + r.below(3) as Unit]));
             lib.commits.push(c);
             (key, RecordLink::Admin(account))
         } else {
             (key, RecordLink::Admin(key))
         };
-        let ls: BTreeSet<SyncId> = (0..1 + r.below(2)).map(|_| 10 + r.below(3) as SyncId).collect();
-        lib.sync_ids.insert(thing, ls.clone());
+        let ls: BTreeSet<Unit> = (0..1 + r.below(2)).map(|_| 10 + r.below(3) as Unit).collect();
+        lib.unit_tids.insert(thing, ls.clone());
         let c = creation(thing, link, admin, ts(0), PurgeBy::Admin, None);
         if r.chance(25) {
             lib.copies.insert(c.id, BTreeSet::from([MINE]));
         }
         lib.commits.push(c);
-        // a grant for ME, with a box for a sync ID this thing is under
+        // a grant for ME, with a box for a unit this thing is under
         if r.chance(70) {
             id += 1;
             let mut g = grant_on(id, admin, 1, thing, GrantWrite::role(ME, Some(Role::Read)), None);
-            let key = if r.chance(15) { NO_SYNC_ID } else { *ls.iter().next().unwrap() };
+            let key = if r.chance(15) { NO_UNIT } else { *ls.iter().next().unwrap() };
             g.boxes = vec![KeyBox { thing, key }];
             if r.chance(70) {
                 lib.copies.insert(id, BTreeSet::from([MINE]));
@@ -146,7 +146,7 @@ fn world(seed: u64) -> Library {
 }
 
 // notes/expiry-creation-design.md §5 (Unjudgeable parts): at quiescence, every valid grant with a reachable
-// sync ID reads as if everything reachable had arrived creation-first; forged boxes change no read.
+// unit reads as if everything reachable had arrived creation-first; forged boxes change no read.
 // Every arrival order.
 #[test]
 fn settled_reads_like_creation_first_spec_commits_4() {
@@ -173,7 +173,7 @@ fn forged_boxes_change_no_read_at_any_size_spec_crypto() {
         let lib = world(seed);
         let mut honest = lib.clone();
         for c in &mut honest.commits {
-            c.boxes.retain(|b| b.key != NO_SYNC_ID);
+            c.boxes.retain(|b| b.key != NO_UNIT);
         }
         let a = present(&settle(&lib, &mut |_| {}, true).held);
         let b = present(&settle(&honest, &mut |_| {}, true).held);
@@ -187,7 +187,7 @@ fn forged_boxes_change_no_read_at_any_size_spec_crypto() {
 fn woken_part_joins_spec_commits_4() {
     let w = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     let mut lib = Library { now: at(5), me: ME, keys: BTreeSet::from([L]), records: vec![Record { id: MINT_ADMIN, link: RecordLink::Key }], ..Default::default() };
-    lib.sync_ids.insert(T, BTreeSet::from([L]));
+    lib.unit_tids.insert(T, BTreeSet::from([L]));
     lib.commits.push(w);
     let early = settle(&lib, &mut |_| {}, true);
     assert_eq!(early.held.commits.iter().filter(|c| c.id == 10).count(), 0);

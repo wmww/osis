@@ -42,7 +42,7 @@ pub struct Freed {
     /// Judged freed at least once: walked, its bytes gone here, kept out of the store.
     judged: bool,
     /// Its bytes were held when judged and their prefix bears its Del under the thing's blind:
-    /// the sync ID delete key may delete it.
+    /// the unit delete key may delete it.
     pub borne: bool,
     memory: bool,
 }
@@ -184,7 +184,7 @@ pub struct Judgment {
     pub freed: Vec<Freed>,
     /// Those of `freed` judged freed for the first time (walked, their keys gone) or judged again
     /// as their wait ended: their bytes go here and their entries are judged again (a row judged
-    /// outside its sync ID's pass is deleted by that sync ID's next pass).
+    /// outside its unit's pass is deleted by that unit's next pass).
     pub fresh: BTreeSet<BlobId>,
 }
 
@@ -306,7 +306,7 @@ fn judge_blobs(tx: &mut Tx<'_>, blobs: &BTreeSet<BlobId>) -> Result<(Judgment, V
         }
     }
     let mut j = judge(tx, fs)?;
-    // a woken row may be another sync ID's: its entries are judged again (`Judgment::fresh`)
+    // a woken row may be another unit's: its entries are judged again (`Judgment::fresh`)
     let again: Vec<BlobId> = j.freed.iter().map(|f| f.link.blob).filter(|b| woken.contains(b)).collect();
     j.fresh.extend(again);
     Ok((j, woke))
@@ -394,7 +394,7 @@ impl Engine {
         self.core.freed_waits.keys()
     }
 
-    /// Freed links gone from every sync ID entry known here: they leave the set.
+    /// Freed links gone from every unit entry known here: they leave the set.
     pub fn freed_done(&mut self, done: &[(Tid, BlobId)]) -> Result<()> {
         if done.is_empty() {
             return Ok(());
@@ -589,7 +589,7 @@ mod tests {
 
     // spec/sync-compaction.md §1 freed links: a link judged freed whose next judgment waits for a held
     // source's node (a co-writer's new tree not fetched yet) is handed on again once the node
-    // comes, as one judged anew: its entries are judged again under their own sync ID, whichever
+    // comes, as one judged anew: its entries are judged again under their own unit, whichever
     // pass woke it, so its delete at peers is not stranded.
     #[test]
     fn a_judged_link_woken_from_a_wait_is_handed_on_spec_sync_7() {
@@ -608,7 +608,7 @@ mod tests {
         let j = e.judge_freed(&BTreeSet::new()).unwrap();
         let got: BTreeSet<BlobId> = j.freed.iter().map(|f| f.link.blob).collect();
         assert_eq!(got, freed, "judged again once the node came");
-        assert_eq!(j.fresh, freed, "handed on so their sync IDs judge them again");
+        assert_eq!(j.fresh, freed, "handed on so their units judge them again");
     }
 
     // spec/crypto.md §7, spec/sync-compaction.md §1 freed links (a link is judged under its own thing; a

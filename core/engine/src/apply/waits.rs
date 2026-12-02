@@ -109,7 +109,7 @@ pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Opt
                     // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
                     core.note_pass_due(*t);
                 }
-                // judged once the pass ends: what no synced sync ID carries goes (`needed::uncarried`)
+                // judged once the pass ends: what no synced unit carries goes (`needed::uncarried`)
                 Wake::Enters(t) => core.note_pass_due(*t),
                 // a tick is due then (`Engine::next_timer`)
                 Wake::At(t) => core.timer_floor = core.timer_floor.min(*t),
@@ -408,7 +408,7 @@ pub(crate) struct Waits {
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
     pub carried: osis_base::memo::Stamps,
     /// Stamps a waiting memory commit woken by what it awaited (`Engine::memory_woken_feed`):
-    /// node-sync applies it within its sync ID's room (`apply_waiting_memory`).
+    /// node-sync applies it within its unit's room (`apply_waiting_memory`).
     pub memory_woken: osis_base::memo::Stamps,
     /// Stamps a held commit whose waiting parts all joined or went: it pends no more
     /// (`Engine::unpended_feed`). Not journaled: a reader judges each again.

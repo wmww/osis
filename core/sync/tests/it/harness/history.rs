@@ -5,7 +5,7 @@
 //! its node closure is, built from the history alone: it reads a thing exactly when the model
 //! reads it, then as the reference (a twin of a node of its account handed every commit
 //! directly: sync's property is perfect delivery to whoever holds the thing), its sync set holds the model's read and stored things and no store entry sits
-//! under a history thing's sync ID it does not hold. No needed body is deleted everywhere and no
+//! under a history thing's unit it does not hold. No needed body is deleted everywhere and no
 //! node keeps an entry of a body it judges invalid.
 //!
 //! A history's writes are `Step`s played through the product's engine flows at one node, which
@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The role a history grants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gives {
-    /// Sync: the holder's nodes keep the thing's sync ID unread.
+    /// Sync: the holder's nodes keep the thing's unit unread.
     Syncs,
     Reads,
     Writes,
@@ -145,7 +145,7 @@ pub struct Made {
     /// holds nothing from then on (spec/sync-set.md §3 A thing goes when its last reference goes).
     gone: BTreeSet<usize>,
     /// The stubs logged so far (`entry::Net::logged`): `(u, x)`, the stub of `x`'s independent
-    /// thing under `u`'s sync ID (both as the model counts them, `Model::of`): by the model at
+    /// thing under `u`'s unit (both as the model counts them, `Model::of`): by the model at
     /// each quiet run (`model_now`), and by a node writing a strong from `u` to `x` holding `x`
     /// (`make`, `strong`). A logged stub stays while rule 2 carries it: carriage outlives its
     /// carrier.
@@ -337,7 +337,7 @@ fn quiet_model(w: &mut World) -> Option<Model> {
         return None;
     }
     let m = model_now(w)?;
-    // held, as a stub too, or carried unread under a sync ID some node keeps: a later reader
+    // held, as a stub too, or carried unread under a unit some node keeps: a later reader
     // fetches it there
     let mut held = hc::Set::new();
     for a in 0..m.accounts.len() {
@@ -682,7 +682,7 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
         strong_in(&mut m, from, t, on)?;
         e.commit(m)
     });
-    // its writer, holding the thing, logs its stub under the source's sync ID: a sync-only cut
+    // its writer, holding the thing, logs its stub under the source's unit: a sync-only cut
     // naming no holder where it keeps the thing unread (holding some of its role entries, such as
     // its own grant, is not reading them)
     if r.is_ok() && on && w.online(i) && w.engine(i).closure_holds(&t) {
@@ -716,15 +716,15 @@ pub fn reads(e: &mut Engine, t: &Tid) -> Reads {
 
 /// `world_of(0, 3, 3)` where node 0 makes thing 0 and grants node 1's account sync (it keeps the thing
 /// unread) and node 2's `gives`, then runs `runs` times; built once per process (`fixture_with`).
-/// The world, the thing and its sync ID.
-pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::SyncId) {
+/// The world, the thing and its unit.
+pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::Tid) {
     let (w, (t, s)) = super::fixture_with(&format!("three {gives:?} {runs}"), || {
         let mut w = world_of(0, 3, 3);
         let mut steps = vec![Step::New(0), Step::Grant(0, 0, 1, Gives::Syncs), Step::Grant(0, 0, 2, gives)];
         steps.extend(std::iter::repeat_n(Step::Run, runs));
         let _ = super::play(&mut w, &steps, String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
         (w, (t, s))
     });
     (w, t, s)
@@ -1320,11 +1320,11 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
 /// value of the thing only where the model reads it, and there reads as the reference (no value
 /// where the thing's minting was lost and no later value stands, `lost_writes`); its sync set holds a
 /// independent thing read, for keys or kept unread exactly as the model does; it keeps no store entry
-/// under the sync ID of an independent thing the model has it neither read nor keep unread; its
+/// under the unit of an independent thing the model has it neither read nor keep unread; its
 /// store of one it keeps unread stands at the head an online reader records.
 fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
     let things = w.history.things.clone();
-    let ids: Vec<Option<osis_base::SyncId>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.sync_id_of(t).ok().flatten())).collect();
+    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_tid_of(t).ok().flatten())).collect();
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     for i in on {
         let Some(acct) = w.node(i).account else {
@@ -1334,7 +1334,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 assert!(got.value.is_none(), "node {i}, removed from its account, reads thing {k}: {:?}\n{}", got.value, why_role(w, i, t));
                 if let Some(s) = &ids[k] {
                     let n = w.store(i).entries(s).expect("entries").len();
-                    assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s sync ID");
+                    assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s unit");
                 }
             }
             continue;
@@ -1370,8 +1370,8 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 } else {
                     None
                 };
-                // under its own sync IDs (another's may carry its sync-only cut)
-                let own: BTreeSet<osis_base::SyncId> = w.engine(i).sync_ids(t).expect("sync ids").iter().map(|o| o.id).collect();
+                // under its own units (another's may carry its sync-only cut)
+                let own: BTreeSet<osis_base::Tid> = w.engine(i).unit_tids(t).expect("units").iter().map(|o| o.id).collect();
                 let held: Vec<Holding> = set.ids.iter().filter(|(s, (ts, _))| own.contains(s) && ts.contains(t)).map(|(_, (_, h))| *h).collect();
                 let held = held.iter().copied().max_by_key(|h| match h {
                     Holding::Read => 2,
@@ -1388,10 +1388,10 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     panic!("node {i}'s sync set holds thing {k} as {held:?}, the model {want:?}\n{}", why_role(w, i, t));
                 }
                 // a node keeping it unread stands where its readers do: moved along their recorded
-                // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-ids.md
+                // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
                 // §6 Steps, Register), it takes what they log. Not a node that lied in its own log:
                 // its readers never saw it hold the rotation commits a step needs, so none
-                // registers the step there (spec/sync-ids.md §6 Steps; spec/sync.md §4, a peer's
+                // registers the step there (spec/sync-store.md §6 Steps; spec/sync.md §4, a peer's
                 // word changes only what that peer holds)
                 let hides_log = w.lied_log.contains(&i);
                 if let Some(s) = &ids[k]
@@ -1410,7 +1410,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 {
                     let n = w.store(i).entries(s).expect("entries").len();
                     if n != 0 {
-                        panic!("node {i} keeps {n} store entries under thing {k}'s sync ID, which it does not hold\n{}", why_role(w, i, t));
+                        panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
                     }
                 }
             }
@@ -1418,13 +1418,13 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
     }
 }
 
-/// The length of the path an online node reading `t` records for its sync ID `s`, with every
+/// The length of the path an online node reading `t` records for its unit `s`, with every
 /// step its `sync.0` records, when one does.
-fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::SyncId) -> Option<(usize, BTreeSet<osis_blob::StepId>)> {
+fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<(usize, BTreeSet<osis_blob::StepId>)> {
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     for i in on {
         let reads = w.engine(i).sync_set().expect("sync set").ids.get(s).is_some_and(|(_, h)| *h == Holding::Read);
-        if reads && let Some(o) = w.engine(i).sync_ids(t).expect("sync ids").iter().find(|o| o.id == *s && !o.hint) {
+        if reads && let Some(o) = w.engine(i).unit_tids(t).expect("units").iter().find(|o| o.id == *s && !o.hint) {
             return Some((o.path.steps.len(), o.tree.keys().copied().collect()));
         }
     }
@@ -1432,7 +1432,7 @@ fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::SyncId) -> Option<(usiz
 }
 
 /// Debug builds: node `i`'s role on `t` and its secrets (`World::why_role`) and every node's open
-/// members of `t`'s sync IDs (`World::members_of`), for a role or read clause that fails.
+/// members of `t`'s units (`World::members_of`), for a role or read clause that fails.
 fn why_role(w: &mut World, i: usize, t: &Tid) -> String {
     #[cfg(debug_assertions)]
     {
@@ -1486,8 +1486,8 @@ fn invalid_clauses(w: &mut World) {
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     let things = w.history.things.clone();
     for i in on {
-        for s in w.store(i).held_ids().expect("sync IDs") {
-            let thing = things.iter().position(|(t, _)| w.engine(i).sync_id_of(t).ok().flatten() == Some(s));
+        for s in w.store(i).held_ids().expect("units") {
+            let thing = things.iter().position(|(t, _)| w.engine(i).unit_tid_of(t).ok().flatten() == Some(s));
             for e in w.store(i).entries(&s).expect("entries") {
                 let Some(c) = w.engine(i).blob_body(&s, &e.blob).expect("body") else { continue };
                 if w.engine(i).holds_commit(&c.commit) {

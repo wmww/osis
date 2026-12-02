@@ -149,14 +149,14 @@ fn level(l: u8) -> Option<Level> {
 fn recorded_steps(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Vec<Step<Key32>>> {
     let Some(f) = crate::apply::held_fragment(tx, id, ai)? else { return Ok(vec![]) };
     let mut out = Vec::new();
-    for r in crate::sync_ids::steps::written_steps(&f).values() {
+    for r in crate::per_unit::steps::written_steps(&f).values() {
         let Ok(s) = osis_blob::step::Step::parse(&r.step) else { continue };
         out.push(Step { id: s.id().0, prev: s.prev.map(|p| p.0), delete: s.keys.delete.to_bytes(), write: s.keys.write.to_bytes() });
     }
     Ok(out)
 }
 
-/// The derivation over `copies`, with sync IDs `sids` (sync ID, its unit's things).
+/// The derivation over `copies`, with units `sids` (unit, its unit's things).
 pub fn derive(copies: &Copies, sids: &[(Tid, Vec<Tid>)]) -> Ev {
     let mut ev = Ev::new();
     for (s, unit) in sids {
@@ -185,7 +185,7 @@ impl crate::Engine {
         osis_base::costs::paused(|| osis_perm::uncounted(|| osis_base::memo::unrecorded(|| self.read(|tx| recorded_steps(tx, &id, ai)))))
     }
 
-    /// The derivation over the held set with sync IDs `sids` (tests).
+    /// The derivation over the held set with units `sids` (tests).
     #[doc(hidden)]
     pub fn evidence(&mut self, sids: &[(Tid, Vec<Tid>)]) -> Result<Ev> {
         let copies = self.evidence_copies()?;
@@ -209,7 +209,7 @@ impl crate::Engine {
     }
 
     /// The engine side of the joint property (tests): per thing `t` with a held part, as the
-    /// sync ID of a unit holding `t` alone, the derivation built with the copies taken in two
+    /// unit of a unit holding `t` alone, the derivation built with the copies taken in two
     /// orders agrees with itself and from scratch; and a reader holding `t`'s bodies plus exactly
     /// the copies it requires judges each body on `t` (content validity, grant write status) under
     /// osis-perm `paths` as the node holding everything does; and the derivation the engine keeps

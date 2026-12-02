@@ -1,5 +1,5 @@
 //! Tids, AKs, links, node addresses and fixed-size ids (spec/data-model.md §1, §2, §6, §7, §9;
-//! spec/sync-ids.md §2; spec/sync-transport.md §1).
+//! spec/sync-store.md §2; spec/sync-transport.md §1).
 
 use crate::cbor::encode;
 use crate::format::{MAX_AK_BYTES, TID_LEN, TID_TEXT_LEN};
@@ -510,23 +510,6 @@ byte_id!(
     /// BLAKE3 of a commit header (spec/commits.md §1).
     CommitId, 32
 );
-byte_id!(
-    /// A sync ID: the tid of the thing it syncs (spec/sync-ids.md §2).
-    SyncId, TID_LEN
-);
-
-impl From<Tid> for SyncId {
-    fn from(t: Tid) -> SyncId {
-        SyncId(*t.as_bytes())
-    }
-}
-
-impl SyncId {
-    /// The thing this sync ID syncs.
-    pub fn tid(&self) -> Tid {
-        Tid::from_bytes(self.0)
-    }
-}
 
 /// Link to a chunk, tree node or page (spec/data-model.md §5-§6, spec/crypto.md §6): what reads
 /// the blob (content hash, blob ID, suite and key) and what deletes it (the prefix salt and the
@@ -628,7 +611,7 @@ impl PurgeBy {
     }
 }
 
-/// A role, ordered sync < read < write < admin. `Sync` holds and serves a thing's sync IDs and
+/// A role, ordered sync < read < write < admin. `Sync` holds and serves a thing's units and
 /// reads nothing of it (spec/permissions.md §1).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Role {

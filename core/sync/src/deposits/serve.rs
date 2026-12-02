@@ -1,4 +1,4 @@
-//! Delete requests from peers (spec/sync-ids.md §6), taken by the store's rules.
+//! Delete requests from peers (spec/sync-store.md §6), taken by the store's rules.
 
 use super::Net;
 use crate::session::RequestId;
@@ -7,13 +7,13 @@ use osis_proto::{Code, Msg};
 
 pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: RequestId, m: Msg) {
     let reply = match m {
-        // S not open here: answered as for an unknown sync ID (spec/sync-opens.md §4 What a
+        // S not open here: answered as for an unknown unit (spec/sync-opens.md §4 What a
         // request is answered)
-        Msg::Delete { sync_id, items, .. } if net.member(conn, &sync_id).is_none() => Msg::Status { id, codes: vec![Code::UNKNOWN_SYNC_ID; items.len()] },
-        Msg::Delete { sync_id, items, .. } => {
-            // open by a credential of this node's head: a member not ended (spec/sync-ids.md §6
+        Msg::Delete { unit_tid, items, .. } if net.member(conn, &unit_tid).is_none() => Msg::Status { id, codes: vec![Code::UNKNOWN_UNIT; items.len()] },
+        Msg::Delete { unit_tid, items, .. } => {
+            // open by a credential of this node's head: a member not ended (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
-            let by = net.member(conn, &sync_id).filter(|m| m.until.is_none()).map(|m| m.by);
+            let by = net.member(conn, &unit_tid).filter(|m| m.until.is_none()).map(|m| m.by);
             // a blob the engine makes on demand shows its prefix made again
             let mut made = std::collections::BTreeMap::new();
             for d in &items {
@@ -24,7 +24,7 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
                     made.insert(d.blob, p);
                 }
             }
-            let codes = h.store.take_delete_made(&sync_id, &items, by.as_ref(), &made).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
+            let codes = h.store.take_delete_made(&unit_tid, &items, by.as_ref(), &made).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }
         _ => Msg::Error { id, code: Code::UNSUPPORTED },

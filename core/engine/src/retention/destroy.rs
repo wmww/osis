@@ -9,7 +9,7 @@
 //! needs it (`retention::needed`), released whole as any thing; the requests are commits carrying a
 //! purge request, kept as any (spec/commits.md §5 Forgetting, lasting). So a minting arriving later
 //! falls under a held request as any named delta does. What a dependent needs travels with the
-//! dependent: its holders place the record and frozen history under its sync IDs
+//! dependent: its holders place the record and frozen history under its units
 //! (`Engine::destroyed_upstream`). `Core::exists` says the thing is gone all the same. A later write
 //! on it is a write on an unknown thing, but a grant write: the walk reads every held grant write
 //! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).
@@ -28,7 +28,7 @@ const CREATED: &str = osis_commit::retention::CREATED;
 
 /// Aspects whose parts a destroyed thing keeps and still takes (`thing_wait`), so its destruction is
 /// judged alike: its mintings, its role-class aspects (no content: its frozen grants, its keys and
-/// sync IDs, as role history always stays) and the destroying requests' parts on it.
+/// units, as role history always stays) and the destroying requests' parts on it.
 pub(crate) fn judges_destruction(ak: &str) -> bool {
     ak == CREATED || osis_schema::core_types::is_role_class(ak) || osis_commit::retention::destroying_request(ak)
 }

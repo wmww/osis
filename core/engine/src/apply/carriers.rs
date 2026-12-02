@@ -1,6 +1,6 @@
 //! What carries a pending commit (spec/commits.md §4 Pending storage): per commit that pends
 //! here, or holds a part that waits, the set of its carriers, persisted with it: an entry of it
-//! in the sync store, or the newest stranded report on a sync ID whose holder keys carry it.
+//! in the sync store, or the newest stranded report on a unit whose holder keys carry it.
 //!
 //! Invariant: at the end of every durable storage transaction, a commit pends here only while
 //! its carrier set is not empty, and a commit pending no more has none. Every path taking a
@@ -9,18 +9,18 @@
 //! report or nothing. A carrier goes in one place each: an entry by `release_entry`
 //! (sync's `store::follow::release`, once no entry in its store names a blob of the commit); a
 //! report when a newer one on its
-//! sync ID is taken (`report_taken`) or its holder or actor goes (`reports_gone`, beside the
+//! unit is taken (`report_taken`) or its holder or actor goes (`reports_gone`, beside the
 //! re-seal asks). The transaction where the last goes, or that took the commit from nothing,
 //! forgets its pending copy (`settle`): its parts count as never received.
 //!
-//! Who supplies a carrier: an entry, any peer, within its unvouched budget (spec/sync-ids.md §5);
+//! Who supplies a carrier: an entry, any peer, within its unvouched budget (spec/sync-store.md §5);
 //! a report, anyone, but it carries only what `take_holder_keys` takes along a current holder's
-//! chain, one report per sync ID. Each carried commit is bytes of its carrier, so what pends for
+//! chain, one report per unit. Each carried commit is bytes of its carrier, so what pends for
 //! reports is bounded by the reports held.
 
 use crate::engine::Tx;
 use crate::error::{Error, Result};
-use osis_base::{CommitId, SyncId, Tid};
+use osis_base::{CommitId, Tid};
 use osis_store::Shred;
 
 /// `pc/` + commit ID + carrier (`Carrier::encode`): a carrier of a pending commit.
@@ -32,23 +32,23 @@ pub enum Carrier {
     /// An entry in the sync store whose blob opened as the commit: the store says when the last
     /// goes (`Engine::release_entry`).
     Entry,
-    /// The newest stranded report taken on `sync_id` (a Stranded message), naming `holder`, a
-    /// holder of `actor`, the sync ID's thing's independent: ordered by actor first, so an
+    /// The newest stranded report taken on `unit_tid` (a Stranded message), naming `holder`, a
+    /// holder of `actor`, the unit's thing's independent: ordered by actor first, so an
     /// actor's reports are one range.
-    Report { actor: Tid, sync_id: SyncId, holder: Tid },
+    Report { actor: Tid, unit_tid: Tid, holder: Tid },
 }
 
 impl Carrier {
     fn encode(&self) -> Vec<u8> {
         match self {
             Carrier::Entry => vec![0],
-            Carrier::Report { actor, sync_id, holder } => [&[1u8][..], actor.as_bytes(), &sync_id.0, holder.as_bytes()].concat(),
+            Carrier::Report { actor, unit_tid, holder } => [&[1u8][..], actor.as_bytes(), unit_tid.as_bytes(), holder.as_bytes()].concat(),
         }
     }
     fn decode(v: &[u8]) -> Option<Carrier> {
         match v.split_first()? {
             (0, []) => Some(Carrier::Entry),
-            (1, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), sync_id: SyncId(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
+            (1, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), unit_tid: Tid::from_bytes(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
             _ => None,
         }
     }
@@ -110,19 +110,19 @@ fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) -> Result<()> {
 
 /// `actor`'s reports and what each carries, in order.
 fn reports_of(tx: &Tx<'_>, actor: &Tid) -> Vec<(Carrier, CommitId)> {
-    let lo = Carrier::Report { actor: *actor, sync_id: SyncId([0; 15]), holder: Tid::from_bytes([0; 15]) };
-    let hi = Carrier::Report { actor: *actor, sync_id: SyncId([0xff; 15]), holder: Tid::from_bytes([0xff; 15]) };
+    let lo = Carrier::Report { actor: *actor, unit_tid: Tid::from_bytes([0; 15]), holder: Tid::from_bytes([0; 15]) };
+    let hi = Carrier::Report { actor: *actor, unit_tid: Tid::from_bytes([0xff; 15]), holder: Tid::from_bytes([0xff; 15]) };
     tx.core.ix.carrying.range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
 }
 
-/// Report `k` was taken, carrying `ids`: it replaces every earlier report on its sync ID (spec/commits.md
-/// §4 Pending storage: the newest per sync ID), and what `k` itself carried before that it does
+/// Report `k` was taken, carrying `ids`: it replaces every earlier report on its unit (spec/commits.md
+/// §4 Pending storage: the newest per unit), and what `k` itself carried before that it does
 /// not carry now.
 pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections::BTreeSet<CommitId>) -> Result<()> {
-    let Carrier::Report { actor, sync_id, .. } = k else { return Ok(()) };
+    let Carrier::Report { actor, unit_tid, .. } = k else { return Ok(()) };
     for (x, c) in reports_of(tx, actor) {
-        let Carrier::Report { sync_id: s, .. } = x else { continue };
-        if s == *sync_id && (x != *k || !ids.contains(&c)) {
+        let Carrier::Report { unit_tid: s, .. } = x else { continue };
+        if s == *unit_tid && (x != *k || !ids.contains(&c)) {
             remove(tx, &c, &x)?;
         }
     }

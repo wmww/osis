@@ -17,7 +17,7 @@
 //! commit counts for held elsewhere). Properties:
 //! - `content`: what J writes on T after the leave, under e, opens only for the nodes holding T
 //!   after it, and J (the departure covers every reader it made);
-//! - `log`: J can log the leave under T's sync IDs: exempt, or it may rotate;
+//! - `log`: J can log the leave under T's units: exempt, or it may rotate;
 //! - `lost`: once every node losing T by the leave has dropped T, a node keeping T holds the leave.
 
 use crate::{each_world, Findings, Rng, Role};

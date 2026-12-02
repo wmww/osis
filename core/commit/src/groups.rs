@@ -43,7 +43,7 @@ pub fn relay_end(ts: u64) -> u64 {
 }
 
 /// The prefix expiry of a blob of `h` whose sections list `ais`: `blob_expiry`, but none for a
-/// header-only blob (no section: spec/sync-ids.md §1), which outlives the commit's expiry (a lasting
+/// header-only blob (no section: spec/sync-store.md §1), which outlives the commit's expiry (a lasting
 /// header, a minting's copy travelling with its record).
 pub fn prefix_expiry(h: &Header, ais: &[usize]) -> Option<u64> {
     if ais.is_empty() { None } else { blob_expiry(h) }
@@ -71,7 +71,7 @@ pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     let parts: usize = c.parts.iter().map(part_len).fold(0, usize::saturating_add);
     // the claim-block count byte, and per thing its role parts are on the least block (two
     // entries); the entries of the holders a block carries past that are its encryption's
-    // (spec/sync-ids.md §3: counted where it is framed)
+    // (spec/sync-store.md §3: counted where it is framed)
     let roles = h.aspects.iter().filter(|a| osis_schema::core_types::under_roles(a.ak.as_str())).map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len();
     let blocks = 1usize.saturating_add(roles.saturating_mul(MIN_CLAIM_BLOCK));
     let prefix = PREFIX_FIXED_LEN.saturating_add(groups.saturating_mul(1 + 3 * COMMITMENT_LEN)).saturating_add(blocks);

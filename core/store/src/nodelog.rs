@@ -1,11 +1,11 @@
 //! The node log (spec/sync-streams.md §3): one durable sequence of events over
-//! every sync ID a store holds, written in the transaction that makes each event true.
+//! every unit a store holds, written in the transaction that makes each event true.
 //!
 //! The rule: a cursor names a position of this store's own history, and what it covers is
 //! everything at or below that position. So:
 //! - Every event gets the next position; a position is never reused by this history.
 //! - Retention is compaction, never trimming by position: a slot holds a subject's one latest
-//!   event (an entry's add or stamp, its deletion, a sync ID's head), so an earlier event of
+//!   event (an entry's add or stamp, its deletion, a unit's head), so an earlier event of
 //!   the subject goes when a later one is logged; a deletion event goes `TOMBSTONE_LIFETIME`
 //!   after it was logged. A listing from the start is then the live set plus recent deletions.
 //! - An incarnation is a run of positions of one store history. The first log append after a
@@ -18,10 +18,10 @@
 //! Rows, all catalog rows under `kind::LOG`:
 //! `m` meta (cursor key, current incarnation, end position); `n` the ended incarnations;
 //! `z` the deletion horizon (`log_horizon`);
-//! `e pos` an event; `I sync_id pos` the same event indexed by its sync ID, so one sync ID's events
-//! read without the others' (a join from the start costs that sync ID's events, not the log's);
-//! `i sync_id blob` an entry's slot (its latest event's position and the
-//! position it was first logged at); `h sync_id` a head's slot; `d at pos` the deletion events by
+//! `e pos` an event; `I unit_tid pos` the same event indexed by its unit, so one unit's events
+//! read without the others' (a join from the start costs that unit's events, not the log's);
+//! `i unit_tid blob` an entry's slot (its latest event's position and the
+//! position it was first logged at); `h unit_tid` a head's slot; `d at pos` the deletion events by
 //! when they were logged, for the sweep. Whether this open of the store has
 //! drawn is the pager's `Meta::log_drawn`, memory only and carried in the transaction, so a
 //! suspended transaction may append.
@@ -35,7 +35,7 @@ use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
 use crate::Error;
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
-use osis_base::{BlobId, SyncId};
+use osis_base::{BlobId, Tid};
 use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
 
 /// Ended incarnations kept by default (`StoreConfig::incarnations_kept`), oldest evicted
@@ -54,23 +54,23 @@ const ENDED: &[u8] = &[kind::LOG, b'n'];
 /// The deletion horizon: the highest position a deletion event the sweep dropped held.
 const HORIZON: &[u8] = &[kind::LOG, b'z'];
 const EVENT: &[u8] = &[kind::LOG, b'e'];
-/// An event by its sync ID: `I sync_id pos`, empty.
+/// An event by its unit: `I unit_tid pos`, empty.
 const BY_SYNC: &[u8] = &[kind::LOG, b'I'];
 const ENTRY_SLOT: &[u8] = &[kind::LOG, b'i'];
 const HEAD_SLOT: &[u8] = &[kind::LOG, b'h'];
 const DELETED: &[u8] = &[kind::LOG, b'd'];
 
-/// What a node log event says of its sync ID. The entry's wrap and stamp, or the head's step,
+/// What a node log event says of its unit. The entry's wrap and stamp, or the head's step,
 /// are read from what the node holds when the event is served.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeEvent {
     /// An entry became servable here (its row and its bytes both held), or the wrap or stamp of
     /// one that is changed. An entry whose bytes have not arrived has no event: nothing serves it.
-    Added(SyncId, BlobId),
+    Added(Tid, BlobId),
     /// An entry left the node. `at` (wall ms) only ages the event.
-    Deleted { sync_id: SyncId, blob: BlobId, at: u64 },
-    /// The sync ID's head moved.
-    Head(SyncId),
+    Deleted { unit_tid: Tid, blob: BlobId, at: u64 },
+    /// The unit's head moved.
+    Head(Tid),
 }
 
 /// An event and its position, which stays in this store.
@@ -115,16 +115,16 @@ fn pos_key(prefix: &[u8], pos: u64) -> Vec<u8> {
     [prefix, &pos.to_be_bytes()].concat()
 }
 
-fn entry_slot(l: &SyncId, b: &BlobId) -> Vec<u8> {
-    [ENTRY_SLOT, &l.0, &b.0].concat()
+fn entry_slot(l: &Tid, b: &BlobId) -> Vec<u8> {
+    [ENTRY_SLOT, l.as_bytes(), &b.0].concat()
 }
 
-fn head_slot(l: &SyncId) -> Vec<u8> {
-    [HEAD_SLOT, &l.0].concat()
+fn head_slot(l: &Tid) -> Vec<u8> {
+    [HEAD_SLOT, l.as_bytes()].concat()
 }
 
-fn by_sync_key(l: &SyncId, pos: u64) -> Vec<u8> {
-    [BY_SYNC, &l.0, &pos.to_be_bytes()].concat()
+fn by_sync_key(l: &Tid, pos: u64) -> Vec<u8> {
+    [BY_SYNC, l.as_bytes(), &pos.to_be_bytes()].concat()
 }
 
 fn deleted_key(at: u64, pos: u64) -> Vec<u8> {
@@ -150,18 +150,18 @@ fn slot_pos(v: &[u8]) -> Result<u64, Error> {
 
 fn encode_event(e: &NodeEvent) -> Vec<u8> {
     match e {
-        NodeEvent::Added(l, b) => W::new().u8(0).raw(&l.0).raw(&b.0).take(),
-        NodeEvent::Deleted { sync_id, blob, at } => W::new().u8(1).raw(&sync_id.0).raw(&blob.0).u64(*at).take(),
-        NodeEvent::Head(l) => W::new().u8(2).raw(&l.0).take(),
+        NodeEvent::Added(l, b) => W::new().u8(0).raw(l.as_bytes()).raw(&b.0).take(),
+        NodeEvent::Deleted { unit_tid, blob, at } => W::new().u8(1).raw(unit_tid.as_bytes()).raw(&blob.0).u64(*at).take(),
+        NodeEvent::Head(l) => W::new().u8(2).raw(l.as_bytes()).take(),
     }
 }
 
 fn decode_event(v: &[u8]) -> Result<NodeEvent, Error> {
     let mut r = R::new(v);
     let e = match r.u8()? {
-        0 => NodeEvent::Added(SyncId(r.array()?), BlobId(r.array()?)),
-        1 => NodeEvent::Deleted { sync_id: SyncId(r.array()?), blob: BlobId(r.array()?), at: r.u64()? },
-        2 => NodeEvent::Head(SyncId(r.array()?)),
+        0 => NodeEvent::Added(Tid::from_bytes(r.array()?), BlobId(r.array()?)),
+        1 => NodeEvent::Deleted { unit_tid: Tid::from_bytes(r.array()?), blob: BlobId(r.array()?), at: r.u64()? },
+        2 => NodeEvent::Head(Tid::from_bytes(r.array()?)),
         _ => return Err(Error::Corrupt("node log event")),
     };
     r.end()?;
@@ -169,11 +169,11 @@ fn decode_event(v: &[u8]) -> Result<NodeEvent, Error> {
 }
 
 impl NodeEvent {
-    /// The sync ID the event is of.
-    pub fn sync_id(&self) -> SyncId {
+    /// The unit the event is of.
+    pub fn unit_tid(&self) -> Tid {
         match self {
             NodeEvent::Added(l, _) | NodeEvent::Head(l) => *l,
-            NodeEvent::Deleted { sync_id, .. } => *sync_id,
+            NodeEvent::Deleted { unit_tid, .. } => *unit_tid,
         }
     }
 }
@@ -250,7 +250,7 @@ impl Transaction<'_> {
             if let NodeEvent::Deleted { at, .. } = e {
                 self.cat_remove(&deleted_key(at, pos), shred)?;
             }
-            self.cat_remove(&by_sync_key(&e.sync_id(), pos), shred)?;
+            self.cat_remove(&by_sync_key(&e.unit_tid(), pos), shred)?;
             self.cat_remove(&key, shred)?;
         }
         Ok(())
@@ -271,7 +271,7 @@ impl Transaction<'_> {
         // (removals do)
         self.cat_put_to(&slot, W::new().u64(pos).raw(&extra).take(), Shred::No, false)?;
         self.cat_put_to(&pos_key(EVENT, pos), encode_event(&e), Shred::No, false)?;
-        self.cat_put_to(&by_sync_key(&e.sync_id(), pos), Vec::new(), Shred::No, false)?;
+        self.cat_put_to(&by_sync_key(&e.unit_tid(), pos), Vec::new(), Shred::No, false)?;
         if let NodeEvent::Deleted { at, .. } = e {
             self.cat_put_to(&deleted_key(at, pos), Vec::new(), Shred::No, false)?;
         }
@@ -279,26 +279,26 @@ impl Transaction<'_> {
     }
 
     /// Logs that an entry became servable or its wrap or stamp changed. Returns its position.
-    pub fn log_added(&mut self, l: SyncId, b: BlobId) -> Result<u64, Error> {
+    pub fn log_added(&mut self, l: Tid, b: BlobId) -> Result<u64, Error> {
         self.log_place(entry_slot(&l, &b), NodeEvent::Added(l, b), first_logged)
     }
 
     /// The position an entry was first logged at, kept while its slot is (its later events move
     /// only the latest): `None` with none in the log. What a member ended at `until` is served
     /// (spec/sync-opens.md §6).
-    pub fn log_entry_first(&mut self, l: &SyncId, b: &BlobId) -> Result<Option<u64>, Error> {
+    pub fn log_entry_first(&mut self, l: &Tid, b: &BlobId) -> Result<Option<u64>, Error> {
         let Some(v) = self.cat_get(&entry_slot(l, b))? else { return Ok(None) };
         Ok(Some(pos_value(v.get(8..).ok_or(Error::Corrupt("node log slot"))?)?))
     }
 
     /// Logs that an entry left the node at `at` (wall ms). Returns its position.
-    pub fn log_deleted(&mut self, sync_id: SyncId, blob: BlobId, at: u64) -> Result<u64, Error> {
-        self.log_place(entry_slot(&sync_id, &blob), NodeEvent::Deleted { sync_id, blob, at }, first_logged)
+    pub fn log_deleted(&mut self, unit_tid: Tid, blob: BlobId, at: u64) -> Result<u64, Error> {
+        self.log_place(entry_slot(&unit_tid, &blob), NodeEvent::Deleted { unit_tid, blob, at }, first_logged)
     }
 
     /// Drops an entry's slot and event with no deletion event: it left by a rule every holder
     /// applies alone (its expiry), so no reader needs telling. Whether it was in the log.
-    pub fn log_remove(&mut self, l: &SyncId, b: &BlobId) -> Result<bool, Error> {
+    pub fn log_remove(&mut self, l: &Tid, b: &BlobId) -> Result<bool, Error> {
         let slot = entry_slot(l, b);
         let Some(v) = self.cat_get(&slot)? else { return Ok(false) };
         self.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
@@ -307,7 +307,7 @@ impl Transaction<'_> {
     }
 
     /// Logs a head event only if `head` is not the head last logged for `l`. Whether it did.
-    pub fn log_head(&mut self, l: SyncId, head: &[u8; 32]) -> Result<bool, Error> {
+    pub fn log_head(&mut self, l: Tid, head: &[u8; 32]) -> Result<bool, Error> {
         let slot = head_slot(&l);
         if self.cat_get(&slot)?.is_some_and(|v| v.get(8..) == Some(head.as_slice())) {
             return Ok(false);
@@ -318,26 +318,26 @@ impl Transaction<'_> {
 
     /// The position of `l`'s last logged head event: none with none in the log. Where an open by
     /// the sync key of the head before it ends (spec/sync-opens.md §6).
-    pub fn log_head_at(&mut self, l: &SyncId) -> Result<Option<u64>, Error> {
+    pub fn log_head_at(&mut self, l: &Tid) -> Result<Option<u64>, Error> {
         let Some(v) = self.cat_get(&head_slot(l))? else { return Ok(None) };
         Ok(Some(slot_pos(&v)?))
     }
 
-    /// Every sync ID's last logged head.
-    pub fn log_heads(&mut self) -> Result<Vec<(SyncId, [u8; 32])>, Error> {
+    /// Every unit's last logged head.
+    pub fn log_heads(&mut self) -> Result<Vec<(Tid, [u8; 32])>, Error> {
         let mut out = Vec::new();
         self.cat_each(HEAD_SLOT, |_, k, v| {
             let head: [u8; 32] = v.get(8..).and_then(|x| x.try_into().ok()).ok_or(Error::Corrupt("node log slot"))?;
-            out.push((SyncId(tail(&k)?), head));
+            out.push((Tid::from_bytes(tail(&k)?), head));
             Ok(())
         })?;
         Ok(out)
     }
 
-    /// Drops a sync ID's every event and slot, with no deletion event: the node stopped holding
+    /// Drops a unit's every event and slot, with no deletion event: the node stopped holding
     /// it, which says nothing of the entries.
-    pub fn log_forget(&mut self, l: SyncId) -> Result<(), Error> {
-        self.cat_each(&[ENTRY_SLOT, &l.0].concat(), |t, k, v| {
+    pub fn log_forget(&mut self, l: Tid) -> Result<(), Error> {
+        self.cat_each(&[ENTRY_SLOT, l.as_bytes()].concat(), |t, k, v| {
             t.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;
@@ -363,8 +363,8 @@ impl Transaction<'_> {
                 self.cat_remove(&k, Shred::Yes)?;
                 continue;
             };
-            if let NodeEvent::Deleted { sync_id, blob, .. } = decode_event(&v)? {
-                self.cat_remove(&entry_slot(&sync_id, &blob), Shred::Yes)?;
+            if let NodeEvent::Deleted { unit_tid, blob, .. } = decode_event(&v)? {
+                self.cat_remove(&entry_slot(&unit_tid, &blob), Shred::Yes)?;
             }
             self.log_drop_event(pos, Shred::Yes)?;
             if pos > self.log_horizon()? {
@@ -445,15 +445,15 @@ impl Transaction<'_> {
         Ok((events, at, more))
     }
 
-    /// Up to `limit` events of sync ID `l` after `cursor` in log order, or from the start with no
+    /// Up to `limit` events of unit `l` after `cursor` in log order, or from the start with no
     /// cursor or one that is no cursor (`whole`): a join. The cursor returned covers `l` alone.
-    /// Costs what it returns, however many events other sync IDs hold.
-    pub fn log_read_sync(&mut self, l: &SyncId, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
+    /// Costs what it returns, however many events other units hold.
+    pub fn log_read_sync(&mut self, l: &Tid, cursor: Option<&[u8]>, limit: usize) -> Result<LogRead, Error> {
         let Some(m) = self.log_meta()? else {
             return Ok(LogRead { whole: true, ..LogRead::default() });
         };
         let after = cursor.map(|c| self.log_position(c)).transpose()?.flatten();
-        let prefix = [BY_SYNC, &l.0].concat();
+        let prefix = [BY_SYNC, l.as_bytes()].concat();
         let rows = self.cat_scan(&prefix, &after.unwrap_or(0).saturating_add(1).to_be_bytes(), limit.saturating_add(1))?;
         let more = rows.len() > limit;
         let mut events = Vec::with_capacity(rows.len().min(limit));

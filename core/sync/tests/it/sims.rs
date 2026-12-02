@@ -5,7 +5,7 @@
 //! closure) plus the scenario's stated outcome.
 //!
 //! The common start: node 0 makes thing 0, gives node 1's account write and node 2's sync, and
-//! both hold it, so node 2 keeps the thing's sync ID unread; then it runs to quiet.
+//! both hold it, so node 2 keeps the thing's unit unread; then it runs to quiet.
 
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, check, reads_as, reference, world_of};
@@ -64,7 +64,7 @@ fn a_reader_through_a_node_keeping_it_unread_plain() {
     });
 }
 
-// spec/sync-ids.md §5 (the store is the truth for ciphertext), spec/sync-set.md §3,
+// spec/sync-store.md §5 (the store is the truth for ciphertext), spec/sync-set.md §3,
 // spec/sync-deposits.md §1: nodes losing power at a durable write
 // (drawn per seed) restart in place and every node holds its closure; a grant made across the
 // crashes reaches its grantee.
@@ -116,7 +116,7 @@ fn a_peer_refusing_role_entries_plain() {
     );
 }
 
-// spec/sync-ids.md §5: a failed durable write, and one whose sync failed followed by a power
+// spec/sync-store.md §5: a failed durable write, and one whose sync failed followed by a power
 // loss, leave every node holding its closure; clocks skewed by seed.
 #[test]
 #[ignore = "property"]

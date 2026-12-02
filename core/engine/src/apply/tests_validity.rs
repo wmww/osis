@@ -651,7 +651,7 @@ mod tests {
             let t = if i % 4 == 0 {
                 lp.peers[0].engine.create_with_admin(&up).unwrap().0
             } else {
-                // held in `top`'s sync unit, so `top`'s sync ID carries it (a node root's unit is
+                // held in `top`'s sync unit, so `top`'s unit carries it (a node root's unit is
                 // local, spec/sync-set.md §1)
                 let mut m = Mutation::new();
                 let t = lp.peers[0].engine.new_thing(&mut m, up);

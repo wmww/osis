@@ -2,13 +2,13 @@
 //! core/test/tla/net/ASSUMPTIONS.md: a record and the log are one durable unit).
 
 use crate::common::*;
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_crypto::SeededRng;
 use osis_store::{Claim, Named, RecordId, Shred, Store, Transaction};
 use std::collections::BTreeSet;
 
-fn l(n: u8) -> SyncId {
-    SyncId([n; 15])
+fn l(n: u8) -> Tid {
+    Tid::from_bytes([n; 15])
 }
 
 /// A record naming a claim signed as each of `things`, with no path.
@@ -90,7 +90,7 @@ fn crash_at_any_write_keeps_a_row_with_its_applied_data() {
 // spec/sync-opens.md §3: a node that stops holding S drops it from every record, every module's
 // rows of it, in that same transaction; `changed_forget` is that transaction
 #[test]
-fn forgetting_a_sync_id_drops_it_from_every_record_in_one_step() {
+fn forgetting_a_unit_drops_it_from_every_record_in_one_step() {
     let (_d, mut rng, mut s) = fresh(cfg());
     let a = create(&mut s, &mut rng, 1, 1);
     let b = create(&mut s, &mut rng, 2, 2);
@@ -107,7 +107,7 @@ fn forgetting_a_sync_id_drops_it_from_every_record_in_one_step() {
     assert_eq!(t.record_tag_rows(&b, b'm').unwrap().iter().map(|(x, ..)| *x).collect::<Vec<_>>(), [l(2)]);
     assert!(t.record_get_wide_row(&b, b'c', b"").unwrap().is_some(), "a record-wide row stays");
     assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty());
-    // a record-wide row is about no sync ID: no sync ID's leaving takes it, the all-zero one's
+    // a record-wide row is about no unit: no unit's leaving takes it, the all-zero one's
     // neither
     t.changed_forget(&l(0)).unwrap();
     assert!(t.record_get_wide_row(&b, b'c', b"").unwrap().is_some());
@@ -175,7 +175,7 @@ fn a_copied_or_restored_store_keeps_its_records_as_of_the_copy() {
     assert!(t.record(&b).unwrap().is_none());
 }
 
-// the index finds the records holding one row by its sync ID, tag and exact key: a longer key
+// the index finds the records holding one row by its unit, tag and exact key: a longer key
 // under the same prefix is another row
 #[test]
 fn the_index_finds_records_by_exact_row() {
@@ -218,10 +218,10 @@ fn a_lookup_reads_only_the_records_of_the_proven_things() {
 
 
 // a module's rows in a record (notes/sync-store.md, Rows other modules keep): counted in the record's bytes, gone
-// with the record (eviction) and with their sync ID (`changed_forget`), never written into a
+// with the record (eviction) and with their unit (`changed_forget`), never written into a
 // record that is gone
 #[test]
-fn owned_rows_go_with_the_record_and_the_sync_id() {
+fn owned_rows_go_with_the_record_and_the_unit() {
     let (_d, mut rng, mut s) = fresh(cfg());
     let a = create(&mut s, &mut rng, 1, 1);
     let mut t = s.transaction(&mut rng).unwrap();

@@ -1,9 +1,9 @@
-//! The store per sync ID alone (osis_sync::store): one test per rule of spec/sync-ids.md §5-§6,
+//! The store per unit alone (osis_sync::store): one test per rule of spec/sync-store.md §5-§6,
 //! spec/sync-deposits.md §2 and spec/sync-streams.md §3 it implements, crash and reopen at every
 //! durable write of an operation, and its costs counted at n and 10n.
 
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
-use osis_base::{BlobId, SyncId, Time};
+use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{DeleteSecret, RoleKey, Secret32, SeededRng, SigningSecret, WRAP_LEN, role_key};
 use osis_engine::sync::{Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Prefix, Step};
@@ -84,18 +84,18 @@ fn deposit(s: &Sid, bytes: &[u8], role: bool) -> DepositItem {
     let b = osis_blob::blob_id(bytes);
     let w = wrap(2);
     let sig = osis_blob::sign_deposit(&s.deposit_key(), &s.id, &b, &w, role);
-    DepositItem { sync_id: s.id, blob: bytes.to_vec(), wrap: w, sig }
+    DepositItem { unit_tid: s.id, blob: bytes.to_vec(), wrap: w, sig }
 }
 
-fn events_of(st: &Store, s: &SyncId) -> Vec<NodeEvent> {
+fn events_of(st: &Store, s: &Tid) -> Vec<NodeEvent> {
     st.read_sync(s, None, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
-// spec/sync-ids.md §6 (stamp refusals): a node keeping S unread refuses a bad stamp (1), a stamp
+// spec/sync-store.md §6 (stamp refusals): a node keeping S unread refuses a bad stamp (1), a stamp
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one
 // with wrap and stamp (a tombstoned blob ID, 6: `tombstones_end_after_their_lifetime`).
 #[test]
-fn stamped_entries_refused_and_taken_spec_sync_ids_6() {
+fn stamped_entries_refused_and_taken_spec_sync_store_6() {
     let (_dev, mut s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None, &[]);
     let old = stamped(&s, b, false);
@@ -138,7 +138,7 @@ fn a_head_past_its_keys_drops_the_copy_and_takes_nothing_spec_sync_judgement_6()
     let (c, cbytes) = blob(102, Class::Durable, None, &[]);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes.clone(), &[]).unwrap(), Code::REFUSED);
     assert_eq!(st.take_deposit(&deposit(&s, &cbytes, false), None).unwrap(), Code::RATE_LIMITED);
-    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.delete(), &s.id, c)], OPEN).unwrap(), [Code::UNKNOWN_SYNC_ID]);
+    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.delete(), &s.id, c)], OPEN).unwrap(), [Code::UNKNOWN_UNIT]);
     st.set_unheld(&s.id, false).unwrap();
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes, &[]).unwrap(), Code::OK, "at a held head again");
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), bytes, &[]).unwrap(), Code::OK, "re-fetched");
@@ -165,7 +165,7 @@ fn a_dropped_copy_is_fetched_anew_after_a_restart_spec_sync_judgement_6() {
 // spec/sync-judgement.md §6 (Read and unread move: a node raised to read pulls S anew): an
 // entry it refused keeping S unread (stamped under no key of its head then) its sources show no
 // more, so S raised from kept unread to read is fetched anew (`anew_feed`); a first holding, a
-// lowering or a sync ID read from the start is not.
+// lowering or a unit read from the start is not.
 #[test]
 fn a_raise_to_read_fetches_s_anew_spec_sync_judgement_6() {
     let dev = Dev::new();
@@ -180,11 +180,11 @@ fn a_raise_to_read_fetches_s_anew_spec_sync_judgement_6() {
     assert!(anew.added().is_empty(), "lowered: nothing");
 }
 
-// spec/sync-ids.md §6 (Taking a stamped entry): a stamped entry of a deposited entry's blob ID
+// spec/sync-store.md §6 (Taking a stamped entry): a stamped entry of a deposited entry's blob ID
 // replaces its wrap and stamp and clears the flag; a stamped entry's wrap and stamp never change
 // after: taking it again changes nothing and logs no event.
 #[test]
-fn a_stamp_replaces_a_deposit_once_spec_sync_ids_6() {
+fn a_stamp_replaces_a_deposit_once_spec_sync_store_6() {
     let (_dev, s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None, &[]);
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK);
@@ -204,11 +204,11 @@ fn a_stamp_replaces_a_deposit_once_spec_sync_ids_6() {
     assert_eq!(st.read_sync(&s.id, None, None, 100).unwrap().events, before, "no event");
 }
 
-// spec/sync-ids.md §6 (role entries; caps at a node keeping S unread): a role entry is taken outside S's caps, stamped with
+// spec/sync-store.md §6 (role entries; caps at a node keeping S unread): a role entry is taken outside S's caps, stamped with
 // no bound of its own, deposited within the deposit budget; other entries past the caps are
 // refused for room (12).
 #[test]
-fn role_entries_pass_the_caps_spec_sync_ids_6() {
+fn role_entries_pass_the_caps_spec_sync_store_6() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("entries", 1)]));
     let (b1, x1) = blob(100, Class::Durable, None, &[]);
@@ -223,12 +223,12 @@ fn role_entries_pass_the_caps_spec_sync_ids_6() {
     assert!(st.entry(&s.id, &b4).unwrap().is_some());
 }
 
-// spec/sync-ids.md §6 (role entries: a deposited one within the deposit budget), spec/sync-deposits.md
-// §1 (budget: one per sync ID): the store cannot check a role entry it keeps unread, so any
+// spec/sync-store.md §6 (role entries: a deposited one within the deposit budget), spec/sync-deposits.md
+// §1 (budget: one per unit): the store cannot check a role entry it keeps unread, so any
 // deposit-key holder may sign any blob as one; doing so gains no room past S's caps beyond the
 // one deposit budget, which plain and role-domain deposits share.
 #[test]
-fn role_domain_deposits_share_the_one_deposit_budget_spec_sync_ids_6() {
+fn role_domain_deposits_share_the_one_deposit_budget_spec_sync_store_6() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("entries", 0)]));
     // no head claim keys: 64 entries
@@ -243,7 +243,7 @@ fn role_domain_deposits_share_the_one_deposit_budget_spec_sync_ids_6() {
 }
 
 // spec/sync-streams.md §4 (Full: the room of the cap that refused grows as an entry leaves,
-// under S or another sync ID): S refused by the store's total stays full until the total has
+// under S or another unit): S refused by the store's total stays full until the total has
 // room for the entry it refused; here tombstones (which no give-way removes) leaving at their
 // lifetime make it, with no cap moving. Room judged by what moved, not per call.
 #[test]
@@ -275,9 +275,9 @@ fn a_total_refusal_ends_as_room_for_it_frees_spec_sync_streams_4() {
 
 // spec/sync-streams.md §4 (Full: once a cap that refused has that room): a total's room counts
 // what give-way frees, as the take does. S refused by the durable total (tombstones filling it)
-// stays full no longer once they leave, though another sync ID kept unread took entries into the
+// stays full no longer once they leave, though another unit kept unread took entries into the
 // freed room first: S's entry now gives way to them. Likewise the memory total: an ephemeral
-// entry larger than it ends its wait once the total rises past it, whatever other sync IDs
+// entry larger than it ends its wait once the total rises past it, whatever other units
 // hold in memory.
 #[test]
 fn a_total_counts_give_way_as_room_spec_sync_streams_4() {
@@ -433,8 +433,8 @@ fn full_by_connections_alone_ends_at_a_restart_spec_sync_streams_4() {
 }
 
 // spec/sync-deposits.md §1 (deposit refusals): 0 taken (and for a held or dropped blob, changing
-// nothing); 4 for a sync ID the node will hold but holds no head of yet; 5 past the budget; 12
-// past a cap; 14 for a bad signature, a relay-only blob, an unknown sync ID; never the head.
+// nothing); 4 for a unit the node will hold but holds no head of yet; 5 past the budget; 12
+// past a cap; 14 for a bad signature, a relay-only blob, an unknown unit; never the head.
 #[test]
 fn deposit_answers_spec_sync_deposits_1() {
     let dev = Dev::new();
@@ -460,7 +460,7 @@ fn deposit_answers_spec_sync_deposits_1() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::STORAGE_CAP);
 }
 
-// spec/sync-deposits.md §1 (deposit budget): one budget per sync ID for durable and ephemeral
+// spec/sync-deposits.md §1 (deposit budget): one budget per unit for durable and ephemeral
 // deposits alike, at least `64 + 4 ×` the head claim keys' count entries; past it, 5. An entry
 // leaves the budget when stamped or deleted.
 #[test]
@@ -495,7 +495,7 @@ fn deposits_from_anyone_spec_sync_deposits_1() {
 }
 
 // spec/sync-opens.md §3 (a record dropped): drops everything of that peer with it and
-// spec/sync-ids.md §5 (Peer budget): a record evicted past `RECORD_BUDGET` takes what was charged
+// spec/sync-store.md §5 (Peer budget): a record evicted past `RECORD_BUDGET` takes what was charged
 // to it in the same transaction: a failed eviction leaves both, a landed one neither.
 #[test]
 fn an_evicted_record_takes_its_charges_at_once_spec_sync_opens_3() {
@@ -512,14 +512,14 @@ fn an_evicted_record_takes_its_charges_at_once_spec_sync_opens_3() {
     assert!(st.entry(&s.id, &b).unwrap().is_none(), "what the peer brought went with its record");
 }
 
-// spec/sync-ids.md §5 (Peer budget): a source going hands each entry charged to it to a peer's
+// spec/sync-store.md §5 (Peer budget): a source going hands each entry charged to it to a peer's
 // record whose stream showed it present and has room, else the entry goes. Crossed dials' case
 // (spec/sync-opens.md §3 One record per pair): an entry both connections brought, charged to
 // the loser's record (a duplicate keeps its first charge), stays charged to the survivor's, whose
 // stream passed it and would not bring it again; likewise an eviction and a recordless
 // connection closing. A record that showed nothing, or one without room, takes nothing.
 #[test]
-fn a_gone_sources_charges_pass_to_a_record_that_showed_them_spec_sync_ids_5() {
+fn a_gone_sources_charges_pass_to_a_record_that_showed_them_spec_sync_store_5() {
     // the record row of what a source's stream showed present (osis-sync's `rows::tag::PRESENT`)
     const PRESENT: u8 = b'k';
     let (_dev, s, mut st) = one_unread();
@@ -562,11 +562,11 @@ fn a_gone_sources_charges_pass_to_a_record_that_showed_them_spec_sync_ids_5() {
     assert!(st.entry(&s.id, &b1).unwrap().is_none() && st.entry(&s.id, &b2).unwrap().is_none(), "charged to the survivor");
 }
 
-// spec/sync-ids.md §5 (Peer budget): unstamped entries giving nothing held count against the
+// spec/sync-store.md §5 (Peer budget): unstamped entries giving nothing held count against the
 // peer that brought them, within a bound; past it they are not kept. A peer with no record is
 // charged per connection, and what it brought goes when the connection closes.
 #[test]
-fn peer_budget_spec_sync_ids_5() {
+fn peer_budget_spec_sync_store_5() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("peer_bytes", 1500)]));
     let c = Source::Conn(ConnId(1));
@@ -604,11 +604,11 @@ fn peer_budget_spec_sync_ids_5() {
     assert_eq!(st.log(&r.id, unstamped(b2), Some(x2), None).unwrap(), Code::OK, "an entry charged to nobody");
 }
 
-// spec/sync-ids.md §6 (delete opened): a Delete is taken at a node keeping S unread only on a
+// spec/sync-store.md §6 (delete opened): a Delete is taken at a node keeping S unread only on a
 // connection where S is open by a credential other than the public's claim key at its head
 // (which anyone computes), else refused whole (8).
 #[test]
-fn delete_needs_a_store_credential_spec_sync_ids_6() {
+fn delete_needs_a_store_credential_spec_sync_store_6() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None, &[]);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -643,10 +643,10 @@ fn delete_of_an_entry_not_held_changes_nothing_spec_wire_11_2() {
     assert_eq!(st.take_delete(&s.id, &[by], OPEN).unwrap(), [Code::REFUSED], "by levels: the prefix is gone");
 }
 
-// spec/sync-ids.md §6 (Delete): checking a Delete reads the blob's prefix, never its ciphertext:
+// spec/sync-store.md §6 (Delete): checking a Delete reads the blob's prefix, never its ciphertext:
 // the bytes read do not grow with the blob (counted at n and 10n).
 #[test]
-fn delete_reads_only_the_prefix_spec_sync_ids_6() {
+fn delete_reads_only_the_prefix_spec_sync_store_6() {
     let read = |n: usize| {
         let (_dev, s, mut st) = one_unread();
         let (b, x) = blob(n, Class::Durable, None, &[]);
@@ -660,9 +660,9 @@ fn delete_reads_only_the_prefix_spec_sync_ids_6() {
     assert_eq!(a, b, "bytes read: {a} for a blob of n, {b} for 10n");
 }
 
-// spec/sync-ids.md §6 (delete keys): one delete signature per commitment group of the blob's
+// spec/sync-store.md §6 (delete keys): one delete signature per commitment group of the blob's
 // prefix, each under that group's commitment, with the head's write key when any level is 3, else
-// its sync key. spec/sync-ids.md §6 (Delete), spec/crypto.md §7, by who writes each input: a
+// its sync key. spec/sync-store.md §6 (Delete), spec/crypto.md §7, by who writes each input: a
 // writer's delete reaches only what the blob's prefix commits to its level keys, under the head's
 // current role keys. Writer X's two entries: one purgeable by its author or an admin (levels 1, 2),
 // one by any writer (1, 2, 3). Hostile writer Y (no admin) holds its own level-2 key and the
@@ -670,7 +670,7 @@ fn delete_reads_only_the_prefix_spec_sync_ids_6() {
 // write key rotates) its level-3 key deletes nothing either; once X is removed (the sync key
 // rotates too) X's own level-2 key deletes nothing under its old sync key.
 #[test]
-fn deletes_by_levels_reach_only_the_signers_right_spec_sync_ids_6() {
+fn deletes_by_levels_reach_only_the_signers_right_spec_sync_store_6() {
     let (_dev, mut s, mut st) = one_unread();
     let dk = |b: u8| DeleteSecret::write(&Secret32::from_bytes([b; 32]));
     let (admin, x, y, w3) = (dk(31), dk(32), dk(33), dk(34));
@@ -712,10 +712,10 @@ fn deletes_by_levels_reach_only_the_signers_right_spec_sync_ids_6() {
     assert!(st.entry(&s.id, &authors).unwrap().is_none() && st.entry(&s.id, &writers).unwrap().is_none());
 }
 
-// spec/sync-ids.md §6 (Expiry): at the prefix's expiry every node deletes the entry outright: no
+// spec/sync-store.md §6 (Expiry): at the prefix's expiry every node deletes the entry outright: no
 // tombstone, and no event in the log (spec/wire.md §11.2: expiry produces no event).
 #[test]
-fn expiry_leaves_no_tombstone_spec_sync_ids_6() {
+fn expiry_leaves_no_tombstone_spec_sync_store_6() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, Some(1000), &[]);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -727,11 +727,11 @@ fn expiry_leaves_no_tombstone_spec_sync_ids_6() {
     assert_eq!(events_of(&st, &s.id), [NodeEvent::Head(s.id)]);
 }
 
-// spec/sync.md §2 (Work in proportion to change), spec/sync-ids.md §6 (Expiry): settling the time
+// spec/sync.md §2 (Work in proportion to change), spec/sync-store.md §6 (Expiry): settling the time
 // reads only what is due: entries expiring later and tombstones younger than their lifetime cost
 // it nothing, at n as at 10n of them.
 #[test]
-fn settling_the_time_reads_only_what_is_due_spec_sync_ids_6() {
+fn settling_the_time_reads_only_what_is_due_spec_sync_store_6() {
     let rows = |n: usize| {
         let (_dev, s, mut st) = one_unread();
         for i in 0..n {
@@ -749,10 +749,10 @@ fn settling_the_time_reads_only_what_is_due_spec_sync_ids_6() {
     assert_eq!(small, large, "rows read settling the time with 10 and 100 rows not due");
 }
 
-// spec/sync-ids.md §5 (Tombstones), spec/sync-ids.md §6 (stamp refusals): a tombstone is kept
+// spec/sync-store.md §5 (Tombstones), spec/sync-store.md §6 (stamp refusals): a tombstone is kept
 // `TOMBSTONE_LIFETIME` (taking the blob again is refused, 6), then the blob ID may come back.
 #[test]
-fn tombstones_end_after_their_lifetime_spec_sync_ids_5() {
+fn tombstones_end_after_their_lifetime_spec_sync_store_5() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None, &[]);
     let e = stamped(&s, b, false);
@@ -764,11 +764,11 @@ fn tombstones_end_after_their_lifetime_spec_sync_ids_5() {
     assert_eq!(st.take_stamped(&s.id, &e, x, &[]).unwrap(), Code::OK);
 }
 
-// spec/sync-ids.md §5 (Across sync IDs): a blob's bytes, held once per node, are deleted when no
-// sync ID references them (nor the engine); a blob fetched under one sync ID is taken under every
-// other held sync ID whose entries name it.
+// spec/sync-store.md §5 (Across units): a blob's bytes, held once per node, are deleted when no
+// unit references them (nor the engine); a blob fetched under one unit is taken under every
+// other held unit whose entries name it.
 #[test]
-fn bytes_once_per_node_spec_sync_ids_5() {
+fn bytes_once_per_node_spec_sync_store_5() {
     let dev = Dev::new();
     let (s1, s2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
@@ -778,7 +778,7 @@ fn bytes_once_per_node_spec_sync_ids_5() {
     assert_eq!(st.log(&s2.id, e.clone(), None, None).unwrap(), Code::OK);
     assert!(events_of(&st, &s2.id).is_empty(), "no bytes: not servable");
     assert_eq!(st.log(&s1.id, e.clone(), Some(x.clone()), None).unwrap(), Code::OK);
-    assert_eq!(events_of(&st, &s2.id), [NodeEvent::Added(s2.id, b)], "taken under the other sync ID naming it");
+    assert_eq!(events_of(&st, &s2.id), [NodeEvent::Added(s2.id, b)], "taken under the other unit naming it");
     // s2 named it first: its name goes, s1's stays
     st.drop_entry(&s2.id, &b, Vec::new()).unwrap();
     assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), x, "still named under s1");
@@ -908,11 +908,11 @@ fn a_stamp_verdict_answers_as_a_check_across_path_moves() {
     }
 }
 
-// spec/sync-ids.md §5 (Across sync IDs): ephemeral entries and their tombstones are held in memory
+// spec/sync-store.md §5 (Across units): ephemeral entries and their tombstones are held in memory
 // only and lost at a restart; relay-only blobs are never held. Ephemeral tombstones last
 // `MAX_DRIFT`.
 #[test]
-fn ephemeral_entries_live_in_memory_spec_sync_ids_5() {
+fn ephemeral_entries_live_in_memory_spec_sync_store_5() {
     let (dev, s, mut st) = one_unread();
     let (d, dx) = blob(90, Class::Durable, None, &[]);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, d, false), dx.clone(), &[]).unwrap(), Code::OK);
@@ -941,7 +941,7 @@ fn ephemeral_entries_live_in_memory_spec_sync_ids_5() {
         tx.commit().unwrap();
     }
     assert!(st.kept_bytes(&b).unwrap().is_none(), "released from memory");
-    // spec/sync-ids.md §6: a tombstone's overhead counts toward the memory cap
+    // spec/sync-store.md §6: a tombstone's overhead counts toward the memory cap
     let after = st.usage(&s.id).unwrap().1.bytes;
     assert!(after > 0 && after < before - 5_000, "the entry left at its charge; what counts now is the two tombstones");
     {
@@ -971,13 +971,13 @@ fn ephemeral_entries_live_in_memory_spec_sync_ids_5() {
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, r, false), rx, &[]).unwrap(), Code::DECLINED, "relay-only is never held");
 }
 
-// spec/sync-ids.md §6 (Caps at a node keeping S unread: S's memory cap and the memory total
+// spec/sync-store.md §6 (Caps at a node keeping S unread: S's memory cap and the memory total
 // bound what memory holds): what S's ephemeral entries (each held elsewhere), and then their
 // tombstones, count toward the memory caps is what the memory part holds for them
 // (`Store::memory_held`): exactly, each one, from n to 10n; and all of them at n and at 10n
 // within a quarter, but for S's usage rows, which S keeps whatever it holds.
 #[test]
-fn memory_caps_count_what_memory_holds_spec_sync_ids_6() {
+fn memory_caps_count_what_memory_holds_spec_sync_store_6() {
     let s = Sid::new(10);
     let at = |n: usize| {
         let mut st = unread(&Dev::new(), &s);
@@ -1009,11 +1009,11 @@ fn memory_caps_count_what_memory_holds_spec_sync_ids_6() {
 /// Entries a memory count test takes at n.
 const N_ENTRIES: usize = 20;
 
-// spec/sync-ids.md §5 (Caps), §6 (Caps at a node keeping S unread): caps count only the sync IDs
+// spec/sync-store.md §5 (Caps), §6 (Caps at a node keeping S unread): caps count only the units
 // kept unread; an ephemeral entry past S's memory cap is refused (12); at the total cap the sync
 // ID using most gives way, its oldest entries deleted with no tombstone.
 #[test]
-fn caps_govern_unread_and_the_largest_gives_way_spec_sync_ids_6() {
+fn caps_govern_unread_and_the_largest_gives_way_spec_sync_store_6() {
     let dev = Dev::new();
     let (s1, s2, r) = (Sid::new(10), Sid::new(40), Sid::new(70));
     let mut st = dev.open();
@@ -1033,7 +1033,7 @@ fn caps_govern_unread_and_the_largest_gives_way_spec_sync_ids_6() {
     assert_eq!(st.take_stamped(&s2.id, &stamped(&s2, b, false), x, &[]).unwrap(), Code::OK);
     assert!(st.entry(&s1.id, &first).unwrap().is_none(), "s1, using most, gave way: its oldest entry");
     assert!(st.tombstone(&s1.id, &first).unwrap().is_none(), "with no tombstone");
-    // a read sync ID takes nothing from the room
+    // a read unit takes nothing from the room
     let (rb, rx) = blob(9000, Class::Durable, None, &[]);
     let e = Entry { blob: rb, wrap: wrap(1), stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
     assert_eq!(st.log(&r.id, e, Some(rx), None).unwrap(), Code::OK);
@@ -1048,10 +1048,10 @@ fn caps_govern_unread_and_the_largest_gives_way_spec_sync_ids_6() {
 }
 
 // spec/sync-compaction.md §2 (At a node, for what it reads): an ephemeral body from another
-// node counts at what it takes held under every sync ID an entry of it is under, an entry logged
+// node counts at what it takes held under every unit an entry of it is under, an entry logged
 // before the charge and one logged after alike; the charge goes with the last entry naming it.
 #[test]
-fn a_held_ephemeral_body_counts_its_charge_under_each_sync_id_spec_sync_compaction_2() {
+fn a_held_ephemeral_body_counts_its_charge_under_each_unit_spec_sync_compaction_2() {
     let dev = Dev::new();
     let (r1, r2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
@@ -1073,9 +1073,9 @@ fn a_held_ephemeral_body_counts_its_charge_under_each_sync_id_spec_sync_compacti
     assert_eq!(mem(&st, &r1), bare, "the charge went with its entries");
 }
 
-// spec/sync-streams.md §3 (Node log): one log over every sync ID; a read of members skips the
+// spec/sync-streams.md §3 (Node log): one log over every unit; a read of members skips the
 // others; a member ended at `until` is served its events up to it and the later events of
-// entries first logged at or below it (spec/sync-streams.md §4); a join reads one sync ID alone.
+// entries first logged at or below it (spec/sync-streams.md §4); a join reads one unit alone.
 #[test]
 fn log_reads_by_member_and_until_spec_sync_streams_3() {
     let dev = Dev::new();
@@ -1094,7 +1094,7 @@ fn log_reads_by_member_and_until_spec_sync_streams_3() {
     let only1 = st.read_log(&BTreeMap::from([(s1.id, None)]), None, 100).unwrap();
     assert!(only1.whole && !only1.more);
     assert_eq!(only1.events.len(), 4, "s1's head and three entries");
-    assert!(only1.events.iter().all(|e| e.event.sync_id() == s1.id));
+    assert!(only1.events.iter().all(|e| e.event.unit_tid() == s1.id));
     let until = only1.events[2].pos;
     // b0 is first logged before `until`; its delete after is served; b2 (after) is not
     st.take_delete(&s1.id, &[DeleteItem::sign(&s1.delete(), &s1.id, bs[0])], OPEN).unwrap();
@@ -1141,7 +1141,7 @@ fn stands_live_in_the_record_spec_sync_judgement_4() {
 
 // spec/sync-set.md §3 (leaving), spec/sync-opens.md §3: shredding S drops every row of it (its
 // entries' wraps, tombstones, path, log events) and S from every record, and frees bytes no other
-// sync ID names.
+// unit names.
 #[test]
 fn shred_drops_everything_of_s_spec_sync_set_3() {
     let (_dev, s, mut st) = one_unread();
@@ -1155,8 +1155,8 @@ fn shred_drops_everything_of_s_spec_sync_set_3() {
     let conn = Source::Conn(ConnId(4));
     let held = st.memory_held();
     st.saw_deleted(conn, &s.id, &b2).unwrap();
-    // opens' rejoin rows in the record: S's go, another sync ID's stay
-    let other = SyncId([7; 15]);
+    // opens' rejoin rows in the record: S's go, another unit's stay
+    let other = Tid::from_bytes([7; 15]);
     st.with_tx(|t| {
         t.record_put_row(&rec, b'O', &s.id, b"k", vec![1])?;
         t.record_put_row(&rec, b'O', &other, b"k", vec![1])
@@ -1237,7 +1237,7 @@ fn observe(st: &Store, s: &Sid, rec: RecordId, n: usize) -> String {
     out
 }
 
-// spec/sync-streams.md §3 (Durability), spec/sync-ids.md §5 (the store is the truth for
+// spec/sync-streams.md §3 (Durability), spec/sync-store.md §5 (the store is the truth for
 // ciphertext): a crash at any durable write of an operation leaves the store as before it or as
 // after it, never between (an entry without its event, a removal without its tombstone).
 #[test]
@@ -1303,7 +1303,7 @@ fn rows_read(f: impl FnOnce()) -> u64 {
     osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store rows read").map(|(.., n)| n).sum()
 }
 
-/// A store with `n` entries under each of `others` other sync IDs and `k` under S.
+/// A store with `n` entries under each of `others` other units and `k` under S.
 fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
     let dev = Dev::new();
     let s = Sid::new(10);
@@ -1346,10 +1346,10 @@ fn log_reads_cost_what_they_return_spec_sync_streams_3() {
     assert_eq!(a, b, "a join from the start: {a} rows at n, {b} at 10n");
 }
 
-// spec/sync-ids.md §5 (deleted when no sync ID references them; tombstones), §6 (expiry): removing an entry, and expiring one, costs the same however many
+// spec/sync-store.md §5 (deleted when no unit references them; tombstones), §6 (expiry): removing an entry, and expiring one, costs the same however many
 // entries the store holds (counted at n and 10n).
 #[test]
-fn removal_and_expiry_cost_alike_at_any_size_spec_sync_ids_5() {
+fn removal_and_expiry_cost_alike_at_any_size_spec_sync_store_5() {
     let (mut small, s, _) = filled(20, 3);
     let (mut large, _, _) = filled(200, 3);
     let del = |st: &mut Store| {
@@ -1373,11 +1373,11 @@ fn removal_and_expiry_cost_alike_at_any_size_spec_sync_ids_5() {
 fn store_values_are_due_when_their_rows_move() {
     use osis_base::memo::Effects;
     let (_dev, mut s, mut st) = one_unread();
-    let mut heads: Effects<SyncId, Option<Step>> = Effects::new("test heads");
-    let mut lists: Effects<SyncId, Vec<Entry>> = Effects::new("test entries");
+    let mut heads: Effects<Tid, Option<Step>> = Effects::new("test heads");
+    let mut lists: Effects<Tid, Vec<Entry>> = Effects::new("test entries");
     heads.want(s.id);
     lists.want(s.id);
-    let settle = |heads: &mut Effects<SyncId, Option<Step>>, lists: &mut Effects<SyncId, Vec<Entry>>, st: &Store| {
+    let settle = |heads: &mut Effects<Tid, Option<Step>>, lists: &mut Effects<Tid, Vec<Entry>>, st: &Store| {
         for k in heads.due() {
             heads.settle(&k, || st.head(&k).unwrap());
         }
@@ -1401,7 +1401,7 @@ fn store_values_are_due_when_their_rows_move() {
     st.serve(&other, std::slice::from_ref(&other.steps[0]));
     let (o, ox) = blob(102, Class::Durable, None, &[]);
     st.take_stamped(&other.id, &stamped(&other, o, false), ox, &[]).unwrap();
-    assert!(heads.due().is_empty() && lists.due().is_empty(), "writes under another sync ID");
+    assert!(heads.due().is_empty() && lists.due().is_empty(), "writes under another unit");
     let c1 = s.rotate(60);
     st.serve(&s, std::slice::from_ref(&c1));
     assert_eq!(heads.due(), [s.id], "a served path moved the head");
@@ -1463,11 +1463,11 @@ fn reader(s: &Sid, peer_bytes: u64) -> Store {
     st
 }
 
-// spec/sync-ids.md §5 (Peer budget: a stamp vouches under S's head write key): a peer's entry
+// spec/sync-store.md §5 (Peer budget: a stamp vouches under S's head write key): a peer's entry
 // whose stamp does not verify under the head is charged as unstamped, so a forged stamp floods
 // no reader past the peer's bound; one under the head is charged to nobody.
 #[test]
-fn a_forged_stamp_is_charged_as_unstamped_spec_sync_ids_5() {
+fn a_forged_stamp_is_charged_as_unstamped_spec_sync_store_5() {
     let s = Sid::new(60);
     let mut st = reader(&s, 1500);
     let c = Source::Conn(ConnId(5));
@@ -1482,11 +1482,11 @@ fn a_forged_stamp_is_charged_as_unstamped_spec_sync_ids_5() {
     assert_eq!(st.entry(&s.id, &b2).unwrap().unwrap().stamp, stamped(&s, b2, false).stamp);
 }
 
-// spec/sync-ids.md §5 (Peer budget): a vouched entry's bringer, gone, hands it to a record whose
+// spec/sync-store.md §5 (Peer budget): a vouched entry's bringer, gone, hands it to a record whose
 // stream showed it; once the head moves past its stamp it is charged to that record and kept,
 // and goes with it.
 #[test]
-fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_ids_5() {
+fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_store_5() {
     const PRESENT: u8 = b'k';
     let mut s = Sid::new(70);
     let (b, x) = blob(100, Class::Durable, None, &[]);
@@ -1502,12 +1502,12 @@ fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_ids_5() {
     assert!(st.entry(&s.id, &b).unwrap().is_none(), "gone with that record");
 }
 
-// spec/sync-ids.md §5 (Peer budget): a start ends every connection, so each source that is a
+// spec/sync-store.md §5 (Peer budget): a start ends every connection, so each source that is a
 // connection goes then: what one was charged passes to a record that showed it, else goes, and
 // the bringer of what one brought vouched is a record that showed it, or none, never the next
 // connection given the same number.
 #[test]
-fn a_start_passes_on_what_connections_brought_spec_sync_ids_5() {
+fn a_start_passes_on_what_connections_brought_spec_sync_store_5() {
     const PRESENT: u8 = b'k';
     let mut s = Sid::new(70);
     let dev = Dev::new();
@@ -1576,14 +1576,14 @@ fn old_key_carriers(n: usize, budget: Option<u64>) -> (usize, bool, usize) {
     (kept, went_kept, st.entries(&s.id).unwrap().len())
 }
 
-// spec/sync-ids.md §5 (Peer budget), spec/commits.md §4 (Pending storage): a stamp vouches only
+// spec/sync-store.md §5 (Peer budget), spec/commits.md §4 (Pending storage): a stamp vouches only
 // under the head; otherwise the entry is charged. After a head move each carrier the old write key
 // stamped is charged to the peer that brought it: within its budget all n and 10n stay (an honest
 // rotation loses none) and go with that peer as charged entries do; past it the rest are not kept,
 // so what stays does not grow with what was stamped. One whose peer went is not kept; one stamped
 // under the new head stays uncharged.
 #[test]
-fn a_stamp_vouches_only_under_the_head_spec_sync_ids_5() {
+fn a_stamp_vouches_only_under_the_head_spec_sync_store_5() {
     for n in [3usize, 30] {
         let (kept, went, left) = old_key_carriers(n, Some(1 << 20));
         assert_eq!((kept, went, left), (n, false, 1), "within budget, at {n}: all charged, gone with their peer; the new head's stays");
@@ -1593,7 +1593,7 @@ fn a_stamp_vouches_only_under_the_head_spec_sync_ids_5() {
 }
 
 // spec/commits.md §5 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): the
-// sync IDs holding a tombstone of a blob are known by the blob, from the drop until the tombstone
+// units holding a tombstone of a blob are known by the blob, from the drop until the tombstone
 // is lifted or ends.
 #[test]
 fn a_blobs_tombstones_are_known_by_the_blob_until_they_end_spec_commits_5() {

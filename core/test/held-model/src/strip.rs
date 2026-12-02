@@ -1,5 +1,5 @@
 //! Greenfield model of the per-part strip (notes/whole-commits.md, Strip): one commit's blobs under
-//! one sync ID S, held by readers of S and a store K keeping S unread, while parts of the commit
+//! one unit S, held by readers of S and a store K keeping S unread, while parts of the commit
 //! become gone for good (a purge request, past its bounds) at the nodes that read them, or covered
 //! by a snapshot of their aspect (a blob of another commit under S).
 //!

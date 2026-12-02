@@ -1,7 +1,7 @@
-//! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's sync IDs
+//! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
-//! Sync IDs come with secrets of their own (`rotation::own_secrets`), steps by sync once their rotations are logged (`Engine::due_step`, `issue_due_step`).
+//! Units come with secrets of their own (`rotation::own_secrets`), steps by sync once their rotations are logged (`Engine::due_step`, `issue_due_step`).
 
 use super::blobs::Body;
 use crate::evidence::held::Ev;
@@ -178,8 +178,8 @@ impl Engine {
         self.kept_evidence()
     }
 
-    /// What read thing `g`'s sync IDs carry beside bodies (spec/permissions.md §4 Evidence of a
-    /// sync ID), from `ev` holding `g` as a sync ID: its required copies; the records of both ends
+    /// What read thing `g`'s units carry beside bodies (spec/permissions.md §4 Evidence of a
+    /// unit), from `ev` holding `g` as a unit: its required copies; the records of both ends
     /// of each grant its evidence reads; the records and mintings `shared` adds; and the public
     /// key records of `g`'s holders, with their evidence; and the stubs `g`'s unit carries, each
     /// cut to its readers (`stub_certificates`). The records its role entries' evidence names are
@@ -199,7 +199,7 @@ impl Engine {
         self.shared_certificates(ev, g, &mut out);
         // the public key records of `g`'s holders (spec/permissions.md §4): every admin can seal
         // to and list them; a link key's redeemer, holding its seed alone, learns its record and
-        // keysets from `g`'s sync ID; its mint admin among them by its record grant while that
+        // keysets from `g`'s unit; its mint admin among them by its record grant while that
         // stands: a removed holder's keys go nowhere
         let holders: BTreeSet<Tid> = self.core.roster_of(g).into_keys().collect();
         let mut keys = Certs::default();
@@ -239,7 +239,7 @@ impl Engine {
     /// X the walk gives from `g`'s unit, outside it. Where `g`'s keys open X: each held commit
     /// with a role-class part on X, cut to the stub (`stub_parts`: the pieces boxing `g`, the
     /// holders on its chains to X or the public), with its evidence, and X's public key record
-    /// (its sync ID and step keys); else, `g` holding sync on X as its unit judges it
+    /// (its unit and step keys); else, `g` holding sync on X as its unit judges it
     /// (`units::unit_role`), X's sync-only cut naming the holders on `g`'s chains of sync to X.
     fn stub_certificates(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
         for x in self.core.ix.closure.unit_stubs(g) {
@@ -317,11 +317,11 @@ impl Engine {
         out
     }
 
-    /// What `g`'s sync IDs carry beside bodies (`sync_certificates`), whether or not this node
-    /// reads `g` as a sync ID.
+    /// What `g`'s units carry beside bodies (`sync_certificates`), whether or not this node
+    /// reads `g` as a unit.
     pub fn certificates(&mut self, g: &Tid) -> Result<Certs> {
         let mut ev = self.kept_evidence()?;
-        // a thing this node does not read as a sync ID: with its unit, on a copy
+        // a thing this node does not read as a unit: with its unit, on a copy
         if !ev.sids().any(|s| s == *g) {
             let unit = self.sync_unit(g);
             let e = Arc::make_mut(&mut ev);
@@ -410,9 +410,9 @@ impl Engine {
     /// history. Nothing here depends on which node asks. Added to `out`.
     fn shared_certificates(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
         out.records.extend(self.core.record_chain(g).filter_map(|s| s.thing()));
-        // the destroyed things the sync ID's closure needs told destroyed: on an authority path into it,
+        // the destroyed things the unit's closure needs told destroyed: on an authority path into it,
         // or listed or referenced there; their records and frozen permission history, which no
-        // body under the sync ID carries once their destruction dropped their own (spec/permissions.md
+        // body under the unit carries once their destruction dropped their own (spec/permissions.md
         // §4, spec/commits.md §5 Destruction)
         let needed = self.destroyed_upstream(g);
         for e in needed {
@@ -447,7 +447,7 @@ impl Engine {
     /// its mintings with their evidence (`minting_evidence`). A function of the held set and
     /// the derivation's rows alone, kept per record (`Core::record_certs`), so a follow derives
     /// the records whose inputs moved. An answer read on a copy of the derivation (a thing not
-    /// read, `certificates`) is the kept one's (no closure reads a sync ID), and one derived on
+    /// read, `certificates`) is the kept one's (no closure reads a unit), and one derived on
     /// the copy moves once the copy's stamps go with it.
     fn record_certificates(&mut self, ev: &Ev, t: &Tid) -> Arc<Certs> {
         let r: std::result::Result<_, std::convert::Infallible> = Memo::get_in(self, |e| &e.core.record_certs, t, |e| {
@@ -492,7 +492,7 @@ impl Engine {
     /// holder makes a request, so what a reader mints adds nothing. A minting's `expires` dates an
     /// expiry (a gone part is never logged), a request's header names what it destroys
     /// (`Header::purge`; `t`'s frozen history judges its right), and a header-only blob has no
-    /// prefix expiry, so a release's copy outlives the request's own blobs (spec/sync-ids.md §1).
+    /// prefix expiry, so a release's copy outlives the request's own blobs (spec/sync-store.md §1).
     /// The witness and the requests each with the evidence of their parts. Once per `out`: `t`
     /// among its witness's things in `out.mintings`.
     pub fn minting_evidence(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
@@ -599,7 +599,7 @@ impl Engine {
             blind: cut.header.blind,
             plaintext: cut.encode(),
             order: super::fetch_order(&resolved),
-            to_sync_id: false,
+            to_unit: false,
         }))
     }
 

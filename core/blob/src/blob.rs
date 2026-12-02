@@ -1,5 +1,5 @@
 //! Blob framing: the clear prefix (spec/wire.md §5), encryption to a blob and back, blob IDs,
-//! the prefix-versus-header agreement check (spec/commits.md §4) and sync ID wraps (spec/crypto.md §5).
+//! the prefix-versus-header agreement check (spec/commits.md §4) and unit wraps (spec/crypto.md §5).
 
 use crate::Error;
 use osis_base::format::{BLOB_FRAMING_VERSION, COMMITMENT_LEN, DELETE_ADMIN, DELETE_WRITER, MAX_BLOB, PREFIX_FIXED_LEN};
@@ -17,9 +17,9 @@ const MAX_BLOCKS: usize = u8::MAX as usize;
 /// A delete level (spec/wire.md §1): 1 thing admin, 2 the commit's purge author, 3 thing write.
 pub type Level = u8;
 
-/// A blob's class (spec/wire.md §5, spec/sync-ids.md §1): what a peer does with it. Durable
+/// A blob's class (spec/wire.md §5, spec/sync-store.md §1): what a peer does with it. Durable
 /// blobs are stored; ephemeral ones are held in memory only; relay-only ones are pushed to the
-/// sync ID's current subscribers and held by nobody.
+/// unit's current subscribers and held by nobody.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Class {
     #[default]
@@ -49,7 +49,7 @@ impl Class {
 pub type Group = Vec<[u8; COMMITMENT_LEN]>;
 
 /// The clear prefix of a blob: salt, optional expiry, class, commitment groups, claim blocks. A
-/// Delete needs a delete-key signature per group (spec/sync-ids.md §6): an empty group (a
+/// Delete needs a delete-key signature per group (spec/sync-store.md §6): an empty group (a
 /// `nobody` delta's) blocks deletion by level.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prefix {
@@ -130,7 +130,7 @@ impl Prefix {
         Ok(self)
     }
 
-    /// Its claim blocks, as they came (each counts under a sync ID only where it verifies there).
+    /// Its claim blocks, as they came (each counts under a unit only where it verifies there).
     pub fn blocks(&self) -> &[ClaimBlock] {
         &self.blocks
     }
@@ -240,7 +240,7 @@ impl Prefix {
     }
 
     /// Whether this prefix is what an encryption of a commit's deltas computes (spec/commits.md
-    /// §4, spec/sync-ids.md §1): the same expiry, exactly the commitment groups of `groups` under
+    /// §4, spec/sync-store.md §1): the same expiry, exactly the commitment groups of `groups` under
     /// this salt and the header's blind `hb`, and the class of the header's ephemeral marker (its
     /// claim blocks are its writer's, judged apart). A mismatch makes the commit blob bad input.
     pub fn agrees(&self, expiry: Option<Time>, hb: &[u8; 16], groups: &[Vec<osis_commit::DeleteKey>], class: Class) -> bool {
@@ -363,7 +363,7 @@ mod tests {
         // claim blocks after the groups, counted by a byte
         let mut rng = SeededRng::from_u64(0);
         let k = osis_crypto::SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let block = ClaimBlock::sign(&k, &osis_base::SyncId([1; 15]), &[7; 16], vec![], &mut rng).unwrap();
+        let block = ClaimBlock::sign(&k, &osis_base::Tid::from_bytes([1; 15]), &[7; 16], vec![], &mut rng).unwrap();
         let with = p.clone().with_blocks(vec![block.clone(), block.clone()]).unwrap();
         let wb = with.to_bytes();
         assert_eq!(wb.len(), with.len());
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(wb[131..131 + 32], *block.sync_pk());
         assert_eq!(Prefix::parse(&wb).unwrap(), with);
         assert!(Prefix::parse(&wb[..wb.len() - 1]).is_err());
-        assert!(with.blocks().iter().all(|x| x.verifies(&osis_base::SyncId([1; 15]), with.salt())));
+        assert!(with.blocks().iter().all(|x| x.verifies(&osis_base::Tid::from_bytes([1; 15]), with.salt())));
         // a blob of no commit carrying blocks is bad input; a commit blob's open
         let (key, framed) = frame(&with, b"pt", &mut rng).unwrap();
         assert!(open(&framed, &key).is_err());

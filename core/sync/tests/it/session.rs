@@ -305,10 +305,10 @@ fn one_prove_from_the_dialer_spec_wire_11_2() {
 fn request_ids_spec_wire_11_2() {
     let mut p = quiet_pair();
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
-    let b = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] });
+    let b = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::BlobId([2; 32])])] });
     let c = p.ds.request(To::Opens, Msg::NoRecord { id: 0 });
     let d = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
-    let w = p.ds.request(To::Streams, Msg::Want { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::CommitId([3; 32])])] });
+    let w = p.ds.request(To::Streams, Msg::Want { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::CommitId([3; 32])])] });
     assert!(a & TOP_BIT != 0 && b & TOP_BIT != 0 && w & TOP_BIT != 0 && a != b && a != NO_RECORD_ID);
     assert_eq!(c, NO_RECORD_ID);
     assert!(d != 0 && d & TOP_BIT == 0);
@@ -336,7 +336,7 @@ fn window_spec_sync_streams_1() {
 fn skipped_pulls_and_fetches_spec_wire_11_2() {
     let mut p = quiet_pair();
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
-    let f = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] });
+    let f = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::BlobId([2; 32])])] });
     let b = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
     p.ds.take_bytes();
     let ins = p.ds.receive(&frame(&pull_reply(b)), &mut p.d.cx()).expect("kept");
@@ -355,7 +355,7 @@ fn skipped_pulls_and_fetches_spec_wire_11_2() {
 #[test]
 fn replies_go_to_their_sender_spec_wire_11_2() {
     let mut p = quiet_pair();
-    let d = p.ds.request(To::Read, Msg::Delete { id: 0, sync_id: osis_base::SyncId([1; 15]), items: Vec::new() });
+    let d = p.ds.request(To::Read, Msg::Delete { id: 0, unit_tid: osis_base::Tid::from_bytes([1; 15]), items: Vec::new() });
     p.ds.take_bytes();
     let ins = p.ds.receive(&frame(&Msg::Ok { id: d }), &mut p.d.cx()).expect("kept");
     assert!(ins.is_empty(), "Ok does not answer a Delete");
@@ -368,14 +368,14 @@ fn replies_go_to_their_sender_spec_wire_11_2() {
 // kind; the client port's requests go to the node's owner (`To::Port`), a Notify to none.
 #[test]
 fn routing_by_kind() {
-    let s = osis_base::SyncId([1; 15]);
+    let s = osis_base::Tid::from_bytes([1; 15]);
     let req = |m: Msg| Incoming::Request(1, m).to();
     assert_eq!(req(Msg::Resume { id: 1, nonce: [0; 32], tags: Vec::new() }), Some(To::Opens));
     assert_eq!(req(Msg::NoRecord { id: NO_RECORD_ID }), Some(To::Opens));
     assert_eq!(req(pull(SMALL_REPLY as u64)), Some(To::Streams));
     assert_eq!(req(Msg::Fetch { id: 1, max_reply: SMALL_REPLY as u64, ids: vec![(s, vec![osis_base::BlobId([2; 32])])] }), Some(To::Streams));
     assert_eq!(req(Msg::Want { id: 1, max_reply: SMALL_REPLY as u64, ids: vec![(s, vec![osis_base::CommitId([3; 32])])] }), Some(To::Streams));
-    assert_eq!(req(Msg::Delete { id: 1, sync_id: s, items: Vec::new() }), Some(To::Deposits));
+    assert_eq!(req(Msg::Delete { id: 1, unit_tid: s, items: Vec::new() }), Some(To::Deposits));
     assert_eq!(req(Msg::Unsub { id: 1, sub_id: 2 }), Some(To::Port));
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
@@ -409,7 +409,7 @@ fn flooding_peer_closes_spec_sync_streams_1() {
 #[test]
 fn reused_request_id_closes_spec_wire_11_1() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
-    let m = Msg::Fetch { id: TOP_BIT | 3, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] };
+    let m = Msg::Fetch { id: TOP_BIT | 3, max_reply: SMALL_REPLY as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::BlobId([2; 32])])] };
     assert!(ls.receive(&frame(&m), &mut l.cx()).is_ok());
     ls.take_bytes();
     assert_eq!(ls.receive(&frame(&m), &mut l.cx()).err(), Some(Close("request id reused")));
@@ -422,7 +422,7 @@ fn reused_request_id_closes_spec_wire_11_1() {
 fn pushes_wait_for_room_spec_sync_streams_2() {
     let mut p = quiet_pair();
     let digest = Msg::Digest { digest: [1; 32] };
-    let big = Msg::Members { sync_ids: vec![osis_base::SyncId([2; 15]); 4096], more: true };
+    let big = Msg::Members { unit_tids: vec![osis_base::Tid::from_bytes([2; 15]); 4096], more: true };
     let n = big.encode().len() as u64 + 4;
     let fit = (REPLY_BUDGET as u64 / n) as usize;
     for _ in 0..fit {
@@ -540,7 +540,7 @@ fn a_connection_goes_quiet_spec_sync_opens_2() {
 /// A Stream push carrying one blob of `n` bytes.
 fn big_push(n: usize) -> Msg {
     let event = osis_proto::msg::Event::Added { blob_id: osis_base::BlobId([1; 32]), blob: Some(vec![0; n]), wrap: [0; osis_proto::msg::WRAP_LEN], stamp: None };
-    Msg::Stream(Box::new(osis_proto::msg::Stream { events: vec![(osis_base::SyncId([1; 15]), event)], cursor: None, report: false, seq: 0 }))
+    Msg::Stream(Box::new(osis_proto::msg::Stream { events: vec![(osis_base::Tid::from_bytes([1; 15]), event)], cursor: None, report: false, seq: 0 }))
 }
 
 // spec/sync-streams.md §1 (Closing): a peer that takes none of what this side writes is kept while
@@ -553,7 +553,7 @@ fn peer_that_reads_nothing_closes_spec_sync_streams_1() {
     let mut kept = None;
     for i in 1..=5u32 {
         let id = TOP_BIT | i;
-        let fetch = Msg::Fetch { id, max_reply: REPLY_BUDGET as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] };
+        let fetch = Msg::Fetch { id, max_reply: REPLY_BUDGET as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::BlobId([2; 32])])] };
         let r = ls.receive(&frame(&fetch), &mut l.cx());
         assert!(r.is_ok(), "{i}: within the bound ({} MiB unwritten)", (i - 1) * 8);
         ls.answer(id, Msg::FetchReply { id, items: vec![osis_proto::msg::Fetched { blob_id: osis_base::BlobId([2; 32]), entry: Some((blob.clone(), [0; osis_proto::msg::WRAP_LEN], None)) }] });
@@ -671,7 +671,7 @@ fn served(n: u64) -> (End, Sessions) {
 
 /// A Fetch of the costliest reply.
 fn big_fetch(id: u32) -> Vec<u8> {
-    frame(&Msg::Fetch { id: TOP_BIT | id, max_reply: REPLY_BUDGET as u64, ids: vec![(osis_base::SyncId([1; 15]), vec![osis_base::BlobId([2; 32])])] })
+    frame(&Msg::Fetch { id: TOP_BIT | id, max_reply: REPLY_BUDGET as u64, ids: vec![(osis_base::Tid::from_bytes([1; 15]), vec![osis_base::BlobId([2; 32])])] })
 }
 
 /// A reply to Fetch `id` as large as its allowance lets (the module's answer).

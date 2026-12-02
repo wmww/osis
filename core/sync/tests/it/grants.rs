@@ -1,5 +1,5 @@
 //! Entering a granted thing over real connections (spec/sync-set.md §2):
-//! the grantee holds the thing by a strong, syncs its sync ID and reads it.
+//! the grantee holds the thing by a strong, syncs its unit and reads it.
 
 use crate::harness::{World, contacts, grant, fixture_with};
 use osis_base::{Ak, Role, Tid, Value};
@@ -40,28 +40,28 @@ fn granted() -> (World, Tid) {
 }
 
 // spec/sync-set.md §2: Alice grants Bob read on T and tells him; Bob holds T by a strong
-// in his account, syncs T's sync ID over real connections and reads T.
+// in his account, syncs T's unit over real connections and reads T.
 #[test]
 fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
     let (mut w, t) = granted();
     root_strong(&mut w, 1, t, true);
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
     assert!(w.engine(1).closure_holds(&t));
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)), "T's own sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)), "T's own unit");
 }
 
-// spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `sync_ids_of`
-// shows each node syncing T's sync ID; `describe_commit` names Alice's next write on T and its
-// signer, her node thing; `members_of` shows each node holding T's sync ID open to the other, and
+// spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `unit_tids_of`
+// shows each node syncing T's unit; `describe_commit` names Alice's next write on T and its
+// signer, her node thing; `members_of` shows each node holding T's unit open to the other, and
 // `view` Alice's roster, that write, her syncing and her open member of T; the settle round
 // counters count that write's steps.
 #[test]
-fn debug_dumps_name_sync_ids_commits_and_rounds() {
+fn debug_dumps_name_units_commits_and_rounds() {
     let (mut w, t) = granted();
     root_strong(&mut w, 1, t, true);
-    let s = crate::harness::trace::short(&w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID"));
-    let d = w.sync_ids_of(&t);
+    let s = crate::harness::trace::short(&w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit"));
+    let d = w.unit_tids_of(&t);
     let lines: Vec<&str> = d.lines().collect();
     assert!(lines[0].starts_with(&format!("n0: syncs [{s} ")), "{d}");
     assert!(lines[1].starts_with(&format!("n1: syncs [{s} ")), "{d}");
@@ -81,7 +81,7 @@ fn debug_dumps_name_sync_ids_commits_and_rounds() {
         assert!(d.contains("Content by ") && d.contains("by ") && d.contains(" (n0) (node thing)") && d.contains(&format!("{t} x:v.0")), "{d}");
         let m = w.members_of(&t);
         for (i, j) in [(0, 1), (1, 0)] {
-            assert!(m.lines().any(|l| l.starts_with(&format!("n{i} ")) && l.contains(&format!(" n{j} {s}: Member {{"))), "n{i} holds T's sync ID open to n{j}: {m}");
+            assert!(m.lines().any(|l| l.starts_with(&format!("n{i} ")) && l.contains(&format!(" n{j} {s}: Member {{"))), "n{i} holds T's unit open to n{j}: {m}");
         }
         let v = w.view(0, &t);
         assert!(v.contains(&format!("    {d}")) && v.contains("  roster (") && v.contains(&format!(" n1 {s}: Member")) && v.contains(&format!("  n0: syncs [{s} ")), "{v}");
@@ -91,12 +91,12 @@ fn debug_dumps_name_sync_ids_commits_and_rounds() {
 
 // spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
 // secrets its account's boxes give read the profile as derived from the account until the
-// profile's keyset arrives: it holds the profile and syncs its sync ID, across a restart.
+// profile's keyset arrives: it holds the profile and syncs its unit, across a restart.
 #[test]
 fn a_paired_node_enters_the_profile_spec_sync_set_1() {
     let mut w = crate::harness::siblings();
     let p = w.node(1).profile.unwrap();
-    let s = w.engine(1).sync_id_of(&p).unwrap().expect("the profile's sync ID");
+    let s = w.engine(1).unit_tid_of(&p).unwrap().expect("the profile's unit");
     for restart in [false, true] {
         if restart {
             w.power_off(2);
@@ -104,11 +104,11 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
             w.run();
         }
         assert!(w.engine(2).closure_holds(&p), "the paired node holds the profile (restart {restart})");
-        assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([p].into(), Holding::Read)), "and syncs its sync ID (restart {restart})");
+        assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([p].into(), Holding::Read)), "and syncs its unit (restart {restart})");
     }
 }
 
-// spec/sync-set.md §4, spec/sync-ids.md §5: a locator's redemption is durable, and the store is
+// spec/sync-set.md §4, spec/sync-store.md §5: a locator's redemption is durable, and the store is
 // the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.
@@ -207,13 +207,13 @@ fn an_untold_grant_holds_nothing_spec_sync_set_2() {
     }
 }
 
-// spec/sync-ids.md §3 (Claims; Taking a claim), §6 Head, spec/sync-opens.md §4 (One open rule):
+// spec/sync-store.md §3 (Claims; Taking a claim), §6 Head, spec/sync-opens.md §4 (One open rule):
 // grant and claim are one write, and a claim key among the head claim keys opens S whole. Alice grants Bob read and
 // tells him while Bob's node reaches only Carol's node, which keeps T unread; Alice's node goes
-// off. Bob asks Carol's node Head, opens T's sync ID there by his claim key, finds his claim in the
+// off. Bob asks Carol's node Head, opens T's unit there by his claim key, finds his claim in the
 // grant's blob and reads T: no reader of T online.
 #[test]
-fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_ids_3() {
+fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
     let t = make(&mut w, 0, "hi");
     let (carol, bob) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
@@ -221,7 +221,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_ids_3() {
     w.run();
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     let claims = w.store(1).head_claim_keys(&s).unwrap().len();
@@ -235,7 +235,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_ids_3() {
     assert_eq!(w.engine(2).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T, got in at Carol's store");
 }
 
-// spec/wire.md §5 (Claim pages), spec/sync-ids.md §3 (Claim block; Bound; Taking a claim),
+// spec/wire.md §5 (Claim pages), spec/sync-store.md §3 (Claim block; Bound; Taking a claim),
 // spec/sync-opens.md §4: a rotation boxing more holders than one claim page holds goes with its
 // claims in pages, and the store holding them lets every holder in. Alice's node writes pages of
 // 2 claims; T has Carol's node keeping it unread, and Bob and Dave granted read but not told, so
@@ -253,7 +253,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
     for i in 1..4 {
         root_strong(&mut w, i, t, true);
     }
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
     // from here every entry of Bob and Dave is in a page: a grant's 2 pad to 4
     w.write(0, |e| e.set_claim_page(2));
@@ -287,14 +287,14 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
     }
 }
 
-// spec/sync-ids.md §3 (Claims), spec/sync-opens.md §4-§5 (shows:
-// its head claim keys; tests: its claim keys at the source's step): one sync ID with n and 10n holders
+// spec/sync-store.md §3 (Claims), spec/sync-opens.md §4-§5 (shows:
+// its head claim keys; tests: its claim keys at the source's step): one unit with n and 10n holders
 // (each granted apart, then a rotation boxing them all), what a node keeping it unread shows for
 // it (each head claim key is a filter entry) and what one new grantee getting in at that store costs
 // (claim keys indexed, claim blocks verified, beacons, decapsulations), counted: each grows at most
 // linearly with the holders, and the grantee's own work not at all.
 #[test]
-fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_ids_3() {
+fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
     let measure = |n: usize| {
         let mut w = crate::harness::history::world_of(0, 3, 3);
         let t = make(&mut w, 0, "hi");
@@ -303,7 +303,7 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_ids_3() {
         w.run();
         root_strong(&mut w, 1, t, true);
         root_strong(&mut w, 2, t, true);
-        let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+        let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
         for _ in 0..n {
             w.write(0, |e| {
                 let mut m = Mutation::new();
@@ -400,18 +400,18 @@ fn tell_bob(w: &mut World, t: Tid) {
     w.run();
 }
 
-/// What node 1 holds of `t`'s sync ID.
+/// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     w.engine(1).sync_holder(&s).unwrap().map(|x| x.1)
 }
 
-// spec/sync-ids.md §2 (Sync ID), spec/permissions.md §3 (Lost access): Alice grants Bob read on
+// spec/sync-store.md §2 (Unit), spec/permissions.md §3 (Lost access): Alice grants Bob read on
 // T, removes him and grants him sync, and tells him; Bob holds T by a strong. His sync secret
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
 // keeps T unread, and never drops the claim's secret for lost access.
 #[test]
-fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
+fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
     let (mut w, t) = granted();
     osis_base::costs::take();
     remove_bob(&mut w, t);
@@ -439,17 +439,17 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
-    let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
+    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     let head = w.store(0).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Bob holds the head's sync secret");
 }
 
-// spec/sync-ids.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed
+// spec/sync-store.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed
 // and granted sync again, holding T by a strong and told, holds pending role commits of T whose history boxes the last grant's
 // claim opens. The transaction taking that claim's secret opens them too: every transaction of
 // Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
-fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_ids_3() {
+fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_store_3() {
     let mut w = contacts();
     w.engine(1).check_every_tx(true);
     let t = make(&mut w, 0, "hi");
@@ -580,7 +580,7 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissio
     let newest = newest_read(&mut w, 0, &t);
     assert_ne!(newest, before, "Alice rotated T");
     assert!(w.engine(n3).epochs(&t).is_none_or(|e| e.read.secret(&newest).is_none()), "node 3 opens nothing new");
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
 }
 
@@ -605,6 +605,6 @@ fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset_spec_permis
     let newest = newest_read(&mut w, 0, &t);
     assert_ne!(newest, before, "Alice rotated T");
     assert!(w.engine(n3).epochs(&t).is_none_or(|e| e.read.secret(&newest).is_none()), "node 3 opens nothing new");
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
 }

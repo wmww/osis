@@ -1,6 +1,6 @@
-//! What the store follows (notes/sync-store.md): the sync IDs this node syncs
-//! (`SyncsFollow`), the engine's caps, and the served path of each sync ID read here (its thing's
-//! `sync.0` record, spec/sync-ids.md §5), each an `Effects` value, so a step costs what moved;
+//! What the store follows (notes/sync-store.md): the units this node syncs
+//! (`SyncsFollow`), the engine's caps, and the served path of each unit read here (its thing's
+//! `sync.0` record, spec/sync-store.md §5), each an `Effects` value, so a step costs what moved;
 //! the entries that did not open, parked under the read secrets that may open them (`Parked`);
 //! and the entries carrying a commit that pends here (`Carriers`).
 
@@ -8,7 +8,7 @@ use super::Store;
 use crate::set::SyncsFollow;
 use crate::types::{Holding, Result};
 use osis_base::memo::{Effects, Feed, Removals};
-use osis_base::{BlobId, CommitId, SyncId, Tid, Time};
+use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_engine::Engine;
 use osis_engine::sync::{Caps, Opened, Path};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,26 +18,26 @@ use std::sync::Arc;
 pub struct Follow {
     set: SyncsFollow,
     caps: Effects<(), Arc<Caps>>,
-    /// Per sync ID read here, its thing and its recorded path.
-    paths: Effects<(SyncId, Tid), Option<Arc<Path>>>,
+    /// Per unit read here, its thing and its recorded path.
+    paths: Effects<(Tid, Tid), Option<Arc<Path>>>,
     /// Per awaited value, the read secrets it names, current or not, and whether they open its
     /// sections whole: what opens a parked entry.
     creds: Effects<Awaits, Keys>,
-    /// The entries of the sync IDs read here that wait for a read secret, each parked under what
+    /// The entries of the units read here that wait for a read secret, each parked under what
     /// it awaits (notes/sync.md Arriving early) and opened again only as that moves. Found by the
     /// store's entry feed and at S's start.
     parked: Parked,
-    entries: Option<Feed<(SyncId, BlobId)>>,
+    entries: Option<Feed<(Tid, BlobId)>>,
     /// What `awaits` reads of an entry moving with no entry of the store moving: its commit
-    /// held or pending, or no more, by any route (another sync ID's entry of the same blob, lost
+    /// held or pending, or no more, by any route (another unit's entry of the same blob, lost
     /// access), or its blob noted or no more (`awaits`: a commit neither held nor pending, or a
     /// peer entry of a blob naming no commit, waits for S).
     awaited: Option<Awaited>,
-    /// The sync IDs pulled anew (`Store::anew_feed`): a pull anew fetches what is not held, so
+    /// The units pulled anew (`Store::anew_feed`): a pull anew fetches what is not held, so
     /// what is held and parked opens again here (spec/sync-judgement.md §3 Dropped bodies: it
     /// opens again each entry its store still holds).
-    anew: Option<Feed<SyncId>>,
-    read: BTreeMap<SyncId, BTreeSet<Tid>>,
+    anew: Option<Feed<Tid>>,
+    read: BTreeMap<Tid, BTreeSet<Tid>>,
     carriers: Carriers,
 }
 
@@ -58,7 +58,7 @@ impl Awaited {
     }
 
     /// The blobs whose entries are judged again: those of each commit come to be held or
-    /// pending, or no more (held by another sync ID's entry of its blob, forgotten with lost
+    /// pending, or no more (held by another unit's entry of its blob, forgotten with lost
     /// access with its blobs still noted), and each blob noted or no more (its commit forgotten
     /// whole: a peer entry of it stays under a read S, and waits for S).
     fn moved(&mut self, engine: &mut Engine) -> Result<BTreeSet<BlobId>> {
@@ -82,7 +82,7 @@ type Keys = (bool, Vec<osis_crypto::Secret32>);
 /// sections).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Awaits {
-    Sync(SyncId),
+    Sync(Tid),
     Thing(Tid),
 }
 
@@ -90,13 +90,13 @@ enum Awaits {
 /// is read; `Thing(t)` while an entry awaits it.
 #[derive(Clone, Default)]
 struct Parked {
-    under: BTreeMap<Awaits, BTreeSet<(SyncId, BlobId)>>,
-    of: BTreeMap<(SyncId, BlobId), BTreeSet<Awaits>>,
+    under: BTreeMap<Awaits, BTreeSet<(Tid, BlobId)>>,
+    of: BTreeMap<(Tid, BlobId), BTreeSet<Awaits>>,
 }
 
 impl Parked {
     /// Parks entry `b` of S under `now`, unparked from whatever else it awaited.
-    fn set(&mut self, creds: &mut Effects<Awaits, Keys>, s: SyncId, b: BlobId, now: BTreeSet<Awaits>) {
+    fn set(&mut self, creds: &mut Effects<Awaits, Keys>, s: Tid, b: BlobId, now: BTreeSet<Awaits>) {
         let was = match now.is_empty() {
             true => self.of.remove(&(s, b)).unwrap_or_default(),
             false => self.of.insert((s, b), now.clone()).unwrap_or_default(),
@@ -121,9 +121,9 @@ impl Parked {
     }
 
     /// Every entry of S unparked (S read no more).
-    fn forget(&mut self, creds: &mut Effects<Awaits, Keys>, s: SyncId) {
+    fn forget(&mut self, creds: &mut Effects<Awaits, Keys>, s: Tid) {
         let lo = (s, BlobId([0; 32]));
-        let keys: Vec<(SyncId, BlobId)> = self.of.range(lo..).take_while(|(k, _)| k.0 == s).map(|(k, _)| *k).collect();
+        let keys: Vec<(Tid, BlobId)> = self.of.range(lo..).take_while(|(k, _)| k.0 == s).map(|(k, _)| *k).collect();
         for (s, b) in keys {
             self.set(creds, s, b, BTreeSet::new());
         }
@@ -132,7 +132,7 @@ impl Parked {
 
 /// The entries carrying a commit that pends here (spec/commits.md §4 Pending storage): the
 /// engine keeps its pending copy only while an entry of it is in the store, an unstamped one
-/// charged to the peer that brought it (spec/sync-ids.md §5 Peer budget), so what one peer makes
+/// charged to the peer that brought it (spec/sync-store.md §5 Peer budget), so what one peer makes
 /// pend is bounded by its own budget. A blob no entry names any more lets its commit's pending
 /// entry carrier go once no blob of it is named (`release`); a commit held here and pending no more (an
 /// applied one's waiting parts joined too) takes its entries off their peers' budgets. Nothing kept but the feeds' cursors: a start sweeps every pending commit
@@ -174,7 +174,7 @@ pub fn page_bytes(engine: &mut Engine, store: &Store, bytes: &[u8]) -> Result<Ve
 /// `Engine::open_entry` of entry `b` of read S, an ephemeral commit within the room S's memory
 /// cap leaves (`Store::memory_room`); one held, its entry here counts at what it costs held. The
 /// one way sync opens an entry.
-pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &SyncId, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
+pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &Tid, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let pages = page_bytes(engine, store, bytes)?;
     let o = engine.open_entry(s, b, wrap, bytes, &pages, store.memory_room(s)?)?;
     if let Opened::Commit(c, _) = &o
@@ -189,7 +189,7 @@ pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &SyncId, b: &Blo
 /// its header lists resolved, its prefix then refused; a part checked once its record came) is no
 /// blob of its commit and is not kept (spec/commits.md §4; spec/sync-judgement.md §3 Own store),
 /// as a pulled one opening bad never is: it leaves the store with no tombstone.
-fn open_held(engine: &mut Engine, store: &mut Store, s: &SyncId, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
+fn open_held(engine: &mut Engine, store: &mut Store, s: &Tid, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let o = open_entry(engine, store, s, b, wrap, bytes)?;
     if matches!(o, Opened::Bad) {
         store.unlog_entry(s, b)?;
@@ -200,7 +200,7 @@ fn open_held(engine: &mut Engine, store: &mut Store, s: &SyncId, b: &BlobId, wra
 /// Waiting memory commit `c`, woken by what it awaited, applied within the room of a read sync
 /// ID an entry of it is under, its carrier's own count included (spec/sync-compaction.md §2
 /// Caps: checked again each time it is applied). One still waiting stays; one past the room is
-/// thrown out, and no entry of it is held: each read sync ID naming a blob of it is full by its
+/// thrown out, and no entry of it is held: each read unit naming a blob of it is full by its
 /// memory cap (`Store::refused_held`), so it is fetched again once there is room.
 fn apply_waiting(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> {
     if !engine.memory_pending(c) {
@@ -301,7 +301,7 @@ impl Carriers {
             acted |= reopen(engine, store, &c)?;
             engine.redelivered(&c)?;
         }
-        // a waiting memory commit applies only here, within its sync ID's room
+        // a waiting memory commit applies only here, within its unit's room
         match self.woken.as_mut() {
             Some(f) => {
                 for c in f.added() {
@@ -326,7 +326,7 @@ impl Carriers {
         }
         // a held commit judged again (a role commit as the timeline moves): one that gives
         // something now takes its entries off their peers' budgets; one that gives nothing any
-        // more charges them to the peers that brought them, unless stamped (spec/sync-ids.md §5
+        // more charges them to the peers that brought them, unless stamped (spec/sync-store.md §5
         // Peer budget), its own entries leaving with no tombstone as a body judged invalid does
         // (spec/sync-judgement.md §3 Own store), and is let go once none is kept (`release`)
         match self.gives.as_mut() {
@@ -429,7 +429,7 @@ impl Follow {
         let mut acted = !moved.is_empty();
         for (s, was, now) in &moved {
             // every holder serves the path its `sync.0` records, a node keeping S unread too
-            // (spec/sync-ids.md §3)
+            // (spec/sync-store.md §3)
             for t in was.iter().flat_map(|(ts, _)| ts.iter()) {
                 self.paths.unwant(&(*s, *t));
             }
@@ -469,7 +469,7 @@ impl Follow {
         for (s, t) in self.paths.due() {
             // a path no step of which counts here any more (its role entries gone with the
             // thing's secrets) leaves the store's as it stands
-            let r = self.paths.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.sync_ids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.path.steps.is_empty()).map(|o| o.path.clone())))?;
+            let r = self.paths.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_tids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.path.steps.is_empty()).map(|o| o.path.clone())))?;
             if let Some((_, Some(p))) = r {
                 store.serve_path(&s, &p)?;
                 charge_unvouched(engine, store, &s)?;
@@ -540,7 +540,7 @@ impl Follow {
     /// alone, opens what opening every entry would. An entry that never opened to a commit is
     /// parked by the feed or S's start and unparked only by `open_parked`, as it opens to
     /// something no later read secret changes (records taken, bad bytes, a linked blob).
-    pub fn lost_parks(&self, engine: &mut Engine, store: &Store) -> Result<Vec<(SyncId, BlobId)>> {
+    pub fn lost_parks(&self, engine: &mut Engine, store: &Store) -> Result<Vec<(Tid, BlobId)>> {
         let mut parked = self.parked.clone();
         let mut creds = self.creds.clone();
         // entries the feed has not yet given (a clone of the cursor reads on alone)
@@ -590,10 +590,10 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
 /// Charges S's stamped peer entries giving nothing held (their commit pending, a record loose, or
 /// a held commit giving nothing: `Engine::gives`) whose stamp no longer vouches under S's served
 /// head to the peer that brought them (`Store::charge_unvouched`): a stamp vouches only under the
-/// head, otherwise the entry is charged (spec/sync-ids.md §5 Peer budget). One past its peer's
+/// head, otherwise the entry is charged (spec/sync-store.md §5 Peer budget). One past its peer's
 /// budget, or whose peer went, is not kept, and what it carried goes as its blob goes unnamed
 /// (`Carriers`). At a start and each move of the head: O(entries of S).
-fn charge_unvouched(engine: &mut Engine, store: &mut Store, s: &SyncId) -> Result<()> {
+fn charge_unvouched(engine: &mut Engine, store: &mut Store, s: &Tid) -> Result<()> {
     for e in store.entries(s)? {
         if e.own || e.stamp.is_none() {
             continue;
@@ -618,7 +618,7 @@ fn charge_unvouched(engine: &mut Engine, store: &mut Store, s: &SyncId) -> Resul
 /// established only once the rotation's header and list count; a commit held from a certificate
 /// copy, the rest of which opens once its thing's secrets arrive). An own entry naming no commit
 /// (a certificate blob sealed here from what is held) waits for nothing.
-fn awaits(engine: &mut Engine, s: &SyncId, e: &crate::types::Entry) -> BTreeSet<Awaits> {
+fn awaits(engine: &mut Engine, s: &Tid, e: &crate::types::Entry) -> BTreeSet<Awaits> {
     match engine.blob_commit(&e.blob) {
         Some(c) => {
             let mut a: BTreeSet<Awaits> = engine.blob_awaits_secrets(&e.blob).into_iter().map(Awaits::Thing).collect();
@@ -634,7 +634,7 @@ fn awaits(engine: &mut Engine, s: &SyncId, e: &crate::types::Entry) -> BTreeSet<
 
 /// Parks entry `b` of S (`e`: held now) under what it waits for, else unparks it (gone, or
 /// taken).
-fn park(engine: &mut Engine, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: SyncId, b: BlobId, e: Option<&crate::types::Entry>) {
+fn park(engine: &mut Engine, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Tid, b: BlobId, e: Option<&crate::types::Entry>) {
     let now = match e {
         Some(e) => awaits(engine, &s, e),
         None => BTreeSet::new(),
@@ -643,7 +643,7 @@ fn park(engine: &mut Engine, parked: &mut Parked, creds: &mut Effects<Awaits, Ke
 }
 
 /// `park` of entry `b` of S as the store holds it, where S is read.
-fn park_read(engine: &mut Engine, store: &Store, read: &BTreeMap<SyncId, BTreeSet<Tid>>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: SyncId, b: BlobId) -> Result<()> {
+fn park_read(engine: &mut Engine, store: &Store, read: &BTreeMap<Tid, BTreeSet<Tid>>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Tid, b: BlobId) -> Result<()> {
     if read.contains_key(&s) {
         park(engine, parked, creds, s, b, store.entry(&s, &b)?.as_ref());
     }
@@ -651,23 +651,23 @@ fn park_read(engine: &mut Engine, store: &Store, read: &BTreeMap<SyncId, BTreeSe
 }
 
 /// Opens the entries parked under `a`, the only ones its read secrets may open; one that gives
-/// something held is off its peer budget (spec/sync-ids.md §5); each is parked again under what
+/// something held is off its peer budget (spec/sync-store.md §5); each is parked again under what
 /// it still waits for. Whether one opened. O(the entries parked under `a`), never S's entries.
 fn open_parked(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, a: &Awaits) -> Result<bool> {
-    let xs: Vec<(SyncId, BlobId)> = parked.under.get(a).map(|x| x.iter().copied().collect()).unwrap_or_default();
+    let xs: Vec<(Tid, BlobId)> = parked.under.get(a).map(|x| x.iter().copied().collect()).unwrap_or_default();
     open_these(engine, store, parked, creds, xs)
 }
 
 /// Opens again every parked entry of S, whatever it awaits (S pulled anew, spec/sync-judgement.md
 /// §3 Dropped bodies: a strong newly reaching a thing whose record is not held, so a held blob's
 /// section of it may give the record now, §1 Sealed sections).
-fn open_parked_of(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: SyncId) -> Result<bool> {
+fn open_parked_of(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Tid) -> Result<bool> {
     let lo = (s, BlobId([0; 32]));
-    let xs: Vec<(SyncId, BlobId)> = parked.of.range(lo..).take_while(|(k, _)| k.0 == s).map(|(k, _)| *k).collect();
+    let xs: Vec<(Tid, BlobId)> = parked.of.range(lo..).take_while(|(k, _)| k.0 == s).map(|(k, _)| *k).collect();
     open_these(engine, store, parked, creds, xs)
 }
 
-fn open_these(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, xs: Vec<(SyncId, BlobId)>) -> Result<bool> {
+fn open_these(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, xs: Vec<(Tid, BlobId)>) -> Result<bool> {
     let mut opened = false;
     osis_base::costs::count("store: parked examined", xs.len() as u64);
     for (s, b) in xs {

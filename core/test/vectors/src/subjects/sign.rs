@@ -1,10 +1,10 @@
-//! `sign/`: Ed25519 signatures over `domain || digest` for every signature domain, and the sync ID
+//! `sign/`: Ed25519 signatures over `domain || digest` for every signature domain, and the unit
 //! open signature (spec/crypto.md §2, spec/wire.md §11.2). Generated.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §2";
@@ -26,13 +26,13 @@ pub fn signatures() -> VecFile {
                 .with("signature", hex(&sig.0)),
         );
     }
-    let (l, c, s) = (SyncId([0x0a; 15]), [0x18u8; 32], [0x19u8; 32]);
+    let (l, c, s) = (Tid::from_bytes([0x0a; 15]), [0x18u8; 32], [0x19u8; 32]);
     for (name, by_listener) in [("sync open by dialer", false), ("sync open by listener", true)] {
         cases.push(
             case(name, "spec/wire.md §11.2")
                 .with("seed", hex(s32(0x08).expose()))
                 .with("side", if by_listener { "1" } else { "0" })
-                .with("sync-id", hex(&l.0))
+                .with("unit", hex(l.as_bytes()))
                 .with("challenge", hex(&c))
                 .with("static-key", hex(&s))
                 .with("digest", hex(&open_digest(by_listener, &l, &c, &s)))

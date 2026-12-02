@@ -176,7 +176,7 @@ fn expiring_part_stays_to_join_past_snapshot_spec_commits_5() {
         let (mut lp, t, c) = carrierless(vec![put("a", true, true), put("b", false, false)]);
         let w = lp.peers[1].engine.tid();
         set_grant(&mut lp.peers[0].engine, t, w, Some(grant(osis_base::Role::Write)), None);
-        // the grant with its secrets, not the writes (what t's sync ID carries)
+        // the grant with its secrets, not the writes (what t's unit carries)
         for pg in lp.packages_of(0, &t).unwrap().into_iter().filter(|p| c.iter().all(|x| x.id != p.id)) {
             lp.deliver(1, &pg).unwrap();
         }
@@ -258,7 +258,7 @@ fn creation_record_applies_alone_spec_commits_4() {
     let mut m = Mutation::new();
     m.set(t, &TAGS, &Value::Set([s("a")].into_iter().collect())).unwrap();
     let c2 = lp.peers[0].commit(m).unwrap().unwrap();
-    // what t's sync ID carries: peer 1's grant waits for t's record
+    // what t's unit carries: peer 1's grant waits for t's record
     let pks = lp.packages_of(0, &t).unwrap();
     for pk in pks.iter().filter(|p| p.id != c1 && p.id != c2) {
         lp.deliver(1, pk).unwrap();
@@ -271,7 +271,7 @@ fn creation_record_applies_alone_spec_commits_4() {
     e.ingest(&pks.iter().find(|p| p.id == c2).unwrap().bytes, Vec::new()).unwrap();
     assert!(e.get(&t, &ak("t:tags.0")).unwrap().is_some(), "the next commit shows");
     assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), None);
-    // the rest of it on t joins when it comes (t's sync ID carries no part on peer 0's node
+    // the rest of it on t joins when it comes (t's unit carries no part on peer 0's node
     // root)
     lp.peers[1].receive(&only(&pk1.bytes, &h, |x, _| x == t), Vec::new()).unwrap();
     let e = &mut lp.peers[1].engine;
@@ -292,13 +292,13 @@ fn creation_record_then_the_rest_join_spec_commits_4() {
     m.set(u, &REG, &s("u")).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     lp.share(0, t);
-    // what t's and u's sync IDs carry (peer 1's grant on t waits for t's record)
+    // what t's and u's units carry (peer 1's grant on t waits for t's record)
     let pks: Vec<_> = lp.packages_of(0, &t).unwrap().into_iter().chain(lp.packages_of(0, &u).unwrap()).collect();
     for pk in pks.iter().filter(|p| p.id != c) {
         lp.deliver(1, pk).unwrap();
     }
     let h = lp.peers[0].engine.header(&c).unwrap();
-    // its parts on t and u, which their sync IDs carry (`only` picks them)
+    // its parts on t and u, which their units carry (`only` picks them)
     let pk = &lp.peers[0].engine.package(&c).unwrap().unwrap();
     let e = &mut lp.peers[1].engine;
     assert!(matches!(e.ingest(&only(&pk.bytes, &h, |x, a| x == t && a == "created.0"), Vec::new()).unwrap(), Ingested::Applied(_)));
@@ -449,7 +449,7 @@ fn purged_list_element_takes_edit_in_any_order_spec_crdt_4_7() {
     let body = lp.peers[1].engine.package(&c).unwrap().unwrap();
     let edit = lp.peers[0].engine.package(&e).unwrap().unwrap();
     let request = lp.peers[0].engine.package(&p).unwrap().unwrap();
-    // a fresh reader of t, handed what t's sync ID carries
+    // a fresh reader of t, handed what t's unit carries
     let mut fresh = lp.fresh_reader(0, t, 0x7a1c);
     let rest: Vec<_> = lp.packages_of(0, &t).unwrap().into_iter().filter(|q| ![c, e, p].contains(&q.id)).collect();
     let mut digests = Vec::new();
@@ -542,7 +542,7 @@ fn list_element_expiry_in_any_order_spec_crdt_5_7() {
     let mut m = Mutation::new();
     m.op(t, &LIST, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Index(0)], op: osis_crdt::Op::Set(s("edited")) }).unwrap();
     let edit = lp.peers[1].commit(m).unwrap().unwrap();
-    // a fresh reader of t, handed what t's sync ID carries
+    // a fresh reader of t, handed what t's unit carries
     let mut fresh = lp.fresh_reader(0, t, 0x7a08);
     sync(&mut lp, 0, 1);
     let pks = lp.packages_of(1, &t).unwrap();
@@ -1041,7 +1041,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     let grant = *lp.peers[1].engine.grant(&y, &a, &Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap().commits.last().unwrap();
     let grant = package_for(&mut lp, 1, 2, grant);
     sync(&mut lp, 1, 0);
-    // 2 reads x too: else no sync ID it syncs carries the commit's part on x
+    // 2 reads x too: else no unit it syncs carries the commit's part on x
     let x = loop {
         let admin = lp.peers[0].engine.tid();
         let mut m = Mutation::new();
@@ -1064,9 +1064,9 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     m.set(x, &REG, &s("x")).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let held_back = [grant.id, xc.id, c];
-    // what 1 and 0 send 2, again while what it syncs grows; x's sync IDs among them, as 2
+    // what 1 and 0 send 2, again while what it syncs grows; x's units among them, as 2
     // syncs once it holds x's record (held back here)
-    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.sync_ids(&x).unwrap().iter().map(|o| o.id).collect();
+    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_tids(&x).unwrap().iter().map(|o| o.id).collect();
     let mut seen = xs.clone();
     let mut pks: Vec<_> = Vec::new();
     loop {

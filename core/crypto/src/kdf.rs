@@ -64,7 +64,7 @@ pub const HISTORY: &str = "history";
 pub const EPOCH: &str = "epoch";
 /// A read epoch's roles secret from its secret (spec/crypto.md §4, Roles secrets).
 pub const ROLES: &str = "roles";
-/// Wrap key from a sync ID read secret (spec/crypto.md §5).
+/// Wrap key from a unit read secret (spec/crypto.md §5).
 pub const WRAP: &str = "wrap";
 /// Section key from a thing's read or roles secret or a copy's blob key (spec/crypto.md §5).
 pub const SECTION: &str = "section";
@@ -79,7 +79,7 @@ pub const DELETE_NONCE: &str = "delete nonce";
 pub const LINK_BLIND: &str = "link blind";
 /// A linked blob's commitments' blind, from its link blind and its thing (spec/crypto.md §7).
 pub const THING_BLIND: &str = "thing blind";
-/// Sync ID role keys (spec/sync-ids.md §2).
+/// Unit role keys (spec/sync-store.md §2).
 pub const SYNC_KEY: &str = "sync key";
 pub const SYNC_WRITE: &str = "sync write";
 pub const SYNC_DELETE: &str = "sync delete";
@@ -91,7 +91,7 @@ pub const STEP_KEY: &str = "step key";
 pub const PUBLIC_CLAIM_KEY: &str = "public claim key";
 /// The pair key of a record, or of a connection with none (`pair_key`).
 pub const PAIR_KEY: &str = "pair key";
-/// A beacon's key over its match value and sync ID (spec/sync-opens.md §5).
+/// A beacon's key over its match value and unit (spec/sync-opens.md §5).
 pub const BEACON: &str = "beacon";
 /// A Hit over a beacon, its sender's side and the connection (`beacon_hit`).
 pub const BEACON_HIT: &str = "beacon hit";
@@ -158,12 +158,12 @@ pub fn resumed_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[
 
 /// A beacon: `BLAKE3(key = kdf("beacon", match, L), r)` (spec/sync-opens.md §5): the
 /// value both sides compute for one credential, so a filter entry is its first bits.
-pub fn beacon(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], r: &[u8; 32]) -> [u8; 32] {
-    *blake3::keyed_hash(kdf(BEACON, match_value, sync_id).expose(), r).as_bytes()
+pub fn beacon(match_value: &[u8; 32], unit_tid: &[u8; osis_base::format::TID_LEN], r: &[u8; 32]) -> [u8; 32] {
+    *blake3::keyed_hash(kdf(BEACON, match_value, unit_tid).expose(), r).as_bytes()
 }
 
 /// The match value of a proof of a sync secret (spec/sync-opens.md §4, admissible):
-/// `kdf("sync proof", seed, "")`, `seed` the sync key's (`sync_id::role_key_seed`). Invariant:
+/// `kdf("sync proof", seed, "")`, `seed` the sync key's (`unit_keys::role_key_seed`). Invariant:
 /// only a holder of that sync secret computes it, so its beacon, Hit and tag prove the secret as
 /// a read secret's do, and a node holding only L's public keys finds no proof in a filter (model
 /// `ON_proofpub`).
@@ -176,22 +176,22 @@ pub fn sync_proof(seed: &Secret32) -> [u8; 32] {
 pub type Side<'a> = (bool, &'a [u8; 32], &'a [u8; 32], &'a [u8; 32]);
 
 /// `kdf(purpose, match || L, side || listener key || challenges || beacon)`: a Hit or its reply.
-fn bound(purpose: &str, match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], side: Side<'_>, beacon: &[u8; 32]) -> [u8; 32] {
+fn bound(purpose: &str, match_value: &[u8; 32], unit_tid: &[u8; osis_base::format::TID_LEN], side: Side<'_>, beacon: &[u8; 32]) -> [u8; 32] {
     let (by_listener, key, dialer, listener) = side;
     let input = [&[u8::from(by_listener)], &key[..], &dialer[..], &listener[..], &beacon[..]].concat();
-    *kdf(purpose, &[&match_value[..], &sync_id[..]].concat(), &input).expose()
+    *kdf(purpose, &[&match_value[..], &unit_tid[..]].concat(), &input).expose()
 }
 
 /// A Hit (spec/wire.md §11.2): a beacon as one side shows it on one connection. A beacon is the same
 /// value on both sides, so a Hit carries its sender's side, the listener's key and both challenges:
 /// a peer that reflects one to its sender, or carries it to another connection, shows nothing.
-pub fn beacon_hit(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
-    bound(BEACON_HIT, match_value, sync_id, side, beacon)
+pub fn beacon_hit(match_value: &[u8; 32], unit_tid: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
+    bound(BEACON_HIT, match_value, unit_tid, side, beacon)
 }
 
 /// The tag answering a Hit, by the replier's side: computable only with the credential.
-pub fn beacon_reply(match_value: &[u8; 32], sync_id: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
-    bound(BEACON_REPLY, match_value, sync_id, side, beacon)
+pub fn beacon_reply(match_value: &[u8; 32], unit_tid: &[u8; osis_base::format::TID_LEN], beacon: &[u8; 32], side: Side<'_>) -> [u8; 32] {
+    bound(BEACON_REPLY, match_value, unit_tid, side, beacon)
 }
 
 /// A connection's place among the connections of one record (spec/sync-opens.md §3, pair key): the
@@ -205,7 +205,7 @@ pub fn connection_order(r: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) ->
 }
 
 /// The digest of a record's shared set (spec/sync-opens.md §3, agreement): the xor over its members of
-/// `BLAKE3(key = r, sync_id)`. Equal sets give equal digests, whatever their size.
+/// `BLAKE3(key = r, unit_tid)`. Equal sets give equal digests, whatever their size.
 pub fn members_digest<'a>(r: &[u8; 32], members: impl IntoIterator<Item = &'a [u8; osis_base::format::TID_LEN]>) -> [u8; 32] {
     let mut d = [0u8; 32];
     for l in members {

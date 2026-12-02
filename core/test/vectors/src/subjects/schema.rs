@@ -39,14 +39,14 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         ]),
         history: BTreeMap::from([(HistoryKey { role: Role::Read, epoch: epoch(1) }, vec![17; 64])]),
     };
-    let sync_ids: SyncSteps = BTreeMap::from([([23; 32], StepRecord { step: vec![24; 10] })]);
+    let unit_tids: SyncSteps = BTreeMap::from([([23; 32], StepRecord { step: vec![24; 10] })]);
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
         ("created with a key", "created.0", CREATED.encode(&CreationRecord::with_key(osis_base::SignKey([3; 32]), [4; 32]))),
         ("holders", "roles.0", ROLES.encode(&holders)),
         ("keys", "keys.0", KEYS.encode(&keys)),
         ("secrets", "secrets.0", SECRETS.encode(&secrets)),
-        ("sync", "sync.0", SYNC.encode(&sync_ids)),
+        ("sync", "sync.0", SYNC.encode(&unit_tids)),
         ("name", "name.0", NAME.encode(&"Trip".to_string())),
         ("body", "body.0", BODY.encode(&"# Plan\n".to_string())),
         ("tag", "tag.0", TAG.encode(&Tag { color: Some("#ff8800".into()) })),

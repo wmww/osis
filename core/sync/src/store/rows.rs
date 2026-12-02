@@ -7,10 +7,10 @@
 //!
 //! - `E/ s b` an entry (`EntryRow`).
 //! - `M/ b` blob `b`'s row (`BlobRow`), while an entry names it or the engine makes it: the first
-//!   sync ID whose entry names it, and its length where the engine makes it again whenever asked
+//!   unit whose entry names it, and its length where the engine makes it again whenever asked
 //!   (`osis_store::CipherStore::made`: a commit blob from its seal; no bytes of it are kept but
 //!   those the engine holds; read through `store::blob_bytes`).
-//! - `X/ b s` each further sync ID whose entry names blob `b`: its bytes go once none does and
+//! - `X/ b s` each further unit whose entry names blob `b`: its bytes go once none does and
 //!   the engine holds it no more.
 //! - `G/ b` the engine holds blob `b` (`osis_store::CipherStore::hold`; in the memory part, held in
 //!   memory).
@@ -18,11 +18,11 @@
 //!   or at a start, a record's when the record is dropped; `V/ conn` the bytes charged to a
 //!   connection in all (a record's total is in the record).
 //! - `T/ s b` a tombstone (`Tomb`); `t/ at s b` tombstones by when they end, for the sweep;
-//!   `Y/ b s` the sync IDs holding a tombstone of blob `b` (whether a delete of it is recent here).
+//!   `Y/ b s` the units holding a tombstone of blob `b` (whether a delete of it is recent here).
 //! - `x/ T s b` entries by prefix expiry, for the sweep.
 //! - `P/ s i` step `i` of S's path from its root: its bytes.
 //! - `H/ s` the length of S's path.
-//! - `U/ s` S's usage (`Usage`); `u/ !bytes s` sync IDs by bytes used, most first, for "the one using most".
+//! - `U/ s` S's usage (`Usage`); `u/ !bytes s` units by bytes used, most first, for "the one using most".
 //! - `w/ at s tag key src` rows a source holds of S that age out (stands, deletes seen), in the
 //!   part of the row (`store::source`).
 //! - `C/ src s tag key` a source's row in the memory part, `K/ s tag len key src` its index
@@ -47,7 +47,7 @@
 
 use crate::types::{Error, Result};
 use osis_base::format::TID_LEN;
-use osis_base::{BlobId, SyncId, Time};
+use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{Signature, WRAP_LEN};
 use osis_blob::Class;
 use osis_store::RecordId;
@@ -68,7 +68,7 @@ pub(crate) const USAGE: &[u8] = b"U/";
 pub(crate) const BY_USE: &[u8] = b"u/";
 pub(crate) const AGING: &[u8] = b"w/";
 pub(crate) const HEAD: &[u8] = b"H/";
-/// Deposited (unstamped) entries per sync ID: what promotion, clearing and offering read.
+/// Deposited (unstamped) entries per unit: what promotion, clearing and offering read.
 pub(crate) const DEPOSITED: &[u8] = b"D/";
 pub(crate) const ANEW: &[u8] = b"N/";
 /// `ANEW`'s value for a raise to read (empty: a dropped copy).
@@ -86,7 +86,7 @@ pub(crate) const FIRST: &[u8] = b"F/";
 /// The tags of the rows each module keeps of a source: in a peer's record (`osis_store::
 /// Transaction::record_put_row`, `record_put_wide_row` for a row about the record as a whole) or
 /// in the memory part (`store::source`), one owner per tag (notes/sync-store.md). All go with
-/// the source (a record's with the record, `RECORD_BUDGET`), a sync ID's also with their sync ID.
+/// the source (a record's with the record, `RECORD_BUDGET`), a unit's also with their unit.
 pub(crate) mod tag {
     // store: the peer budget's charges (record-wide), stands, deletes seen; a room mark: the
     // source's place passed an entry of S refused for room (spec/sync-streams.md §4 Full), value
@@ -121,18 +121,18 @@ pub(crate) mod tag {
     pub(crate) const ANCHOR: u8 = b'g';
 }
 
-pub(crate) fn head_key(s: &SyncId) -> Vec<u8> {
-    [HEAD, &s.0].concat()
+pub(crate) fn head_key(s: &Tid) -> Vec<u8> {
+    [HEAD, s.as_bytes()].concat()
 }
 
-pub(crate) fn entry_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [ENTRY, &s.0, &b.0].concat()
+pub(crate) fn entry_key(s: &Tid, b: &BlobId) -> Vec<u8> {
+    [ENTRY, s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn deposited_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [DEPOSITED, &s.0, &b.0].concat()
+pub(crate) fn deposited_key(s: &Tid, b: &BlobId) -> Vec<u8> {
+    [DEPOSITED, s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn by_blob_key(b: &BlobId, s: &SyncId) -> Vec<u8> {
-    [BY_BLOB, &b.0, &s.0].concat()
+pub(crate) fn by_blob_key(b: &BlobId, s: &Tid) -> Vec<u8> {
+    [BY_BLOB, &b.0, s.as_bytes()].concat()
 }
 pub(crate) fn engine_key(b: &BlobId) -> Vec<u8> {
     [ENGINE, &b.0].concat()
@@ -149,41 +149,41 @@ pub(crate) fn source_bytes(src: Source) -> Vec<u8> {
     }
 }
 pub(crate) const CONN: u8 = 2;
-pub(crate) fn charged_key(src: Source, s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [CHARGED, &source_bytes(src), &s.0, &b.0].concat()
+pub(crate) fn charged_key(src: Source, s: &Tid, b: &BlobId) -> Vec<u8> {
+    [CHARGED, &source_bytes(src), s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn brought_key(src: Source, s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [BROUGHT, &source_bytes(src), &s.0, &b.0].concat()
+pub(crate) fn brought_key(src: Source, s: &Tid, b: &BlobId) -> Vec<u8> {
+    [BROUGHT, &source_bytes(src), s.as_bytes(), &b.0].concat()
 }
 pub(crate) fn conn_total_key(c: crate::types::ConnId) -> Vec<u8> {
     [CONN_TOTAL, &c.0.to_be_bytes()].concat()
 }
-pub(crate) fn tomb_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [TOMB, &s.0, &b.0].concat()
+pub(crate) fn tomb_key(s: &Tid, b: &BlobId) -> Vec<u8> {
+    [TOMB, s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn tomb_at_key(at: Time, s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [TOMB_AT, &at.0.to_be_bytes(), &s.0, &b.0].concat()
+pub(crate) fn tomb_at_key(at: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
+    [TOMB_AT, &at.0.to_be_bytes(), s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn expiry_key(t: Time, s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [EXPIRY, &t.0.to_be_bytes(), &s.0, &b.0].concat()
+pub(crate) fn expiry_key(t: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
+    [EXPIRY, &t.0.to_be_bytes(), s.as_bytes(), &b.0].concat()
 }
-pub(crate) fn step_key(s: &SyncId, i: u32) -> Vec<u8> {
-    [STEP, &s.0, &i.to_be_bytes()].concat()
+pub(crate) fn step_key(s: &Tid, i: u32) -> Vec<u8> {
+    [STEP, s.as_bytes(), &i.to_be_bytes()].concat()
 }
-pub(crate) fn anew_key(s: &SyncId) -> Vec<u8> {
-    [ANEW, &s.0].concat()
+pub(crate) fn anew_key(s: &Tid) -> Vec<u8> {
+    [ANEW, s.as_bytes()].concat()
 }
-pub(crate) fn first_key(s: &SyncId) -> Vec<u8> {
-    [FIRST, &s.0].concat()
+pub(crate) fn first_key(s: &Tid) -> Vec<u8> {
+    [FIRST, s.as_bytes()].concat()
 }
-pub(crate) fn usage_key(s: &SyncId) -> Vec<u8> {
-    [USAGE, &s.0].concat()
+pub(crate) fn usage_key(s: &Tid) -> Vec<u8> {
+    [USAGE, s.as_bytes()].concat()
 }
-pub(crate) fn by_use_key(bytes: u64, s: &SyncId) -> Vec<u8> {
-    [BY_USE, &(u64::MAX - bytes).to_be_bytes(), &s.0].concat()
+pub(crate) fn by_use_key(bytes: u64, s: &Tid) -> Vec<u8> {
+    [BY_USE, &(u64::MAX - bytes).to_be_bytes(), s.as_bytes()].concat()
 }
-pub(crate) fn aging_key(at: Time, s: &SyncId, tag: u8, key: &[u8], src: Source) -> Vec<u8> {
-    [AGING, &at.0.to_be_bytes(), &s.0, &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
+pub(crate) fn aging_key(at: Time, s: &Tid, tag: u8, key: &[u8], src: Source) -> Vec<u8> {
+    [AGING, &at.0.to_be_bytes(), s.as_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
 }
 
 /// A plain byte writer.
@@ -262,20 +262,20 @@ impl<'a> R<'a> {
 }
 
 /// The trailing fixed-size ids of a key: `(s, b)` of `prefix || [extra] || s || b`.
-pub(crate) fn tail_ids(key: &[u8]) -> Result<(SyncId, BlobId)> {
+pub(crate) fn tail_ids(key: &[u8]) -> Result<(Tid, BlobId)> {
     let n = key.len();
     let s: [u8; TID_LEN] = key.get(n.wrapping_sub(32 + TID_LEN)..n.wrapping_sub(32)).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
     let b: [u8; 32] = key.get(n.wrapping_sub(32)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
-    Ok((SyncId(s), BlobId(b)))
+    Ok((Tid::from_bytes(s), BlobId(b)))
 }
 
-/// The sync ID a key ends with.
-pub(crate) fn tail_sync(key: &[u8]) -> Result<SyncId> {
+/// The unit a key ends with.
+pub(crate) fn tail_sync(key: &[u8]) -> Result<Tid> {
     let s: [u8; TID_LEN] = key.get(key.len().wrapping_sub(TID_LEN)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
-    Ok(SyncId(s))
+    Ok(Tid::from_bytes(s))
 }
 
-/// Who brought an unstamped entry, where its charge lives (spec/sync-ids.md §5 Peer budget): the
+/// Who brought an unstamped entry, where its charge lives (spec/sync-store.md §5 Peer budget): the
 /// peer's record, durably, or the connection, while it lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Source {
@@ -297,7 +297,7 @@ pub(crate) struct EntryRow {
     pub elsewhere: bool,
     /// Its blob's prefix expiry, as it was logged.
     pub expires: Option<Time>,
-    /// Charged to this source (spec/sync-ids.md §5 Peer budget) while it gives nothing held.
+    /// Charged to this source (spec/sync-store.md §5 Peer budget) while it gives nothing held.
     pub charged: Option<Source>,
     /// The peer that brought it while uncharged (its stamp vouched, or it gave something held):
     /// charged to it once its stamp no longer vouches (`Store::charge_unvouched`); cleared when
@@ -331,7 +331,7 @@ pub(crate) fn vouch_of(path: Option<&osis_engine::sync::Path>, key: &osis_crypto
 
 /// Checks `stamp` on entry `b` of S under `wrap` against `key`, in either domain: the store's one
 /// stamp check, counted (`store: stamps verified`).
-pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
+pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &Tid, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
     osis_base::costs::count("store: stamps verified", 1);
     osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()
 }
@@ -406,12 +406,12 @@ impl EntryRow {
     }
 }
 
-/// A blob's row (`BLOB`): the first sync ID whose entry names it (the others in `X/`), and its
-/// length where the engine makes it. Either part present or not: value the sync ID (16 bytes),
+/// A blob's row (`BLOB`): the first unit whose entry names it (the others in `X/`), and its
+/// length where the engine makes it. Either part present or not: value the unit (16 bytes),
 /// then the length (8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BlobRow {
-    pub first: Option<SyncId>,
+    pub first: Option<Tid>,
     pub made: Option<u64>,
 }
 
@@ -419,7 +419,7 @@ impl BlobRow {
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut w = W::default();
         if let Some(s) = &self.first {
-            w = w.raw(&s.0);
+            w = w.raw(s.as_bytes());
         }
         if let Some(n) = self.made {
             w = w.u64(n);
@@ -428,14 +428,14 @@ impl BlobRow {
     }
     pub(crate) fn decode(v: &[u8]) -> Result<BlobRow> {
         let mut r = R::new(v);
-        let first = if v.len() == TID_LEN || v.len() == TID_LEN + 8 { Some(SyncId(r.array()?)) } else { None };
+        let first = if v.len() == TID_LEN || v.len() == TID_LEN + 8 { Some(Tid::from_bytes(r.array()?)) } else { None };
         let made = if r.0.is_empty() { None } else { Some(r.u64()?) };
         r.end()?;
         Ok(BlobRow { first, made })
     }
 }
 
-/// A tombstone (spec/sync-ids.md §5): when it was made, whether a verified Delete made it (else
+/// A tombstone (spec/sync-store.md §5): when it was made, whether a verified Delete made it (else
 /// the node's own judgement), and what the node keeps with it (spec/sync-judgement.md §3: what
 /// the entry was), opaque here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -455,7 +455,7 @@ impl Tombstone {
     }
 }
 
-/// What a sync ID uses of the store (spec/sync-ids.md §6 Caps, spec/sync-deposits.md §1 Budget):
+/// What a unit uses of the store (spec/sync-store.md §6 Caps, spec/sync-deposits.md §1 Budget):
 /// entries and bytes outside role entries (each entry's and tombstone's overhead, its blob, its
 /// path's steps), of those the entries' (what give-way frees), and its deposits
 /// waiting for a stamp. Kept beside the rows it counts, in their transaction.

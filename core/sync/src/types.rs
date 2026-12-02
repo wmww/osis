@@ -3,7 +3,7 @@
 //! the driver makes them, every module's work ends in them.
 
 use crate::store::Store;
-use osis_base::{BlobId, Mono, SyncId, Tid, Time};
+use osis_base::{BlobId, Mono, Tid, Time};
 use osis_crypto::{NodeRng, Signature};
 use osis_engine::Engine;
 use osis_blob::{Address, Class};
@@ -65,7 +65,7 @@ pub enum Credential {
     ClaimKey([u8; 32]),
 }
 
-/// One entry of a store of S (spec/sync-ids.md §5).
+/// One entry of a store of S (spec/sync-store.md §5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub blob: BlobId,
@@ -74,7 +74,7 @@ pub struct Entry {
     pub deposited: bool,
     /// Logged by this node of its own.
     pub own: bool,
-    /// Stamped, or signed as a deposit, under the role-entry domain (spec/sync-ids.md §6 Role
+    /// Stamped, or signed as a deposit, under the role-entry domain (spec/sync-store.md §6 Role
     /// entries).
     pub role: bool,
     pub class: Class,
@@ -134,9 +134,9 @@ pub enum Scope {
 pub enum Waiting {
     Done,
     Pending,
-    /// These sync IDs in scope are stranded here (spec/permissions.md §4): it fails, though a
+    /// These units in scope are stranded here (spec/permissions.md §4): it fails, though a
     /// re-seal may still come.
-    Stranded(Vec<SyncId>),
+    Stranded(Vec<Tid>),
     /// It can never end, and why.
     Never(&'static str),
 }

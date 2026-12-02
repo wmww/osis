@@ -1,14 +1,14 @@
 //! Delete keys and their blinded prefix commitments (spec/crypto.md §7).
 
 use crate::kdf::{self, kdf, kdf16, kdf_xof};
-use crate::sync_id::{RoleKey, role_key_seed};
+use crate::unit_keys::{RoleKey, role_key_seed};
 use crate::{Domain, Secret32, Signature, VerifyingKey};
 use curve25519_dalek::Scalar;
 use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
 use ed25519_dalek::Sha512;
 
 /// A delete key (spec/crypto.md §7): a role secret's step key (the delete key of an admin secret,
-/// the write key of a write secret, spec/sync-ids.md §2). Signs
+/// the write key of a write secret, spec/sync-store.md §2). Signs
 /// only under a blob's blinded key. Zeroized on drop; `Debug` redacted.
 pub struct DeleteSecret {
     seed: Secret32,

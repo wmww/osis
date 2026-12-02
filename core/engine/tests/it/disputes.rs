@@ -210,7 +210,7 @@ fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
 // removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
 // apply, and b's grant written after it gives nothing. Peer 2 holds b's removal first and trusts
 // it: a's removal, its seed, gives nothing there. Peer 3 lets b's grant go as no entry keeps it,
-// then takes b's side: its sync IDs are pulled anew, and b's grant, arriving again, applies.
+// then takes b's side: its units are pulled anew, and b's grant, arriving again, applies.
 // Fails where a node keeps the other side's writes beyond the contested one (a dropped seed
 // giving), drops the contested write, or switching fetches nothing.
 #[test]
@@ -239,7 +239,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     f.lp.peers[3].engine.take_wakes();
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 3), (false, true), "b's side");
-    let s = f.lp.peers[3].engine.sync_id_of(&f.t).unwrap().unwrap();
+    let s = f.lp.peers[3].engine.unit_tid_of(&f.t).unwrap().unwrap();
     assert!(f.lp.peers[3].engine.take_wakes().pulled_anew.contains(&s), "the other side is fetched anew");
     send_carried(&mut f.lp, 1, 3, &g);
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");

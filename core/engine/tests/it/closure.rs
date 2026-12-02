@@ -129,7 +129,7 @@ fn removal_costs_what_it_held_spec_sync_set_2() {
     assert!(b >= 9 * a && b <= 11 * a, "subtree: {a} at {n}, {b} at {m}");
 }
 
-// spec/sync-set.md §3 Release: a thing that leaves waits for each sync ID that carried it when it
+// spec/sync-set.md §3 Release: a thing that leaves waits for each unit that carried it when it
 // left. G and A are independent, A minted with admin G and held by G; X is dependent, minted with
 // admin A and held by A, so in G's and A's sync units; one write removing A -> X takes it out of
 // both, and both are noted, whatever order the walk drops them in.
@@ -412,7 +412,7 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
 // and X -> Y -> B with B dependent on Y. A reader of X (account 1, holding X by a strong) holds Y and
-// B in X's sync unit, and has Y's sync ID in its sync set.
+// B in X's sync unit, and has Y's unit in its sync set.
 #[test]
 fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
     let (mut lp, ps) = people(2);
@@ -431,7 +431,7 @@ fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
     for t in [x, y, b] {
         assert!(e1.closure_holds(&t) && e1.sync_unit(&x).contains(&t), "{t:?}");
     }
-    assert!(e1.in_sync_things(&y).unwrap(), "Y's sync ID synced");
+    assert!(e1.in_sync_things(&y).unwrap(), "Y's unit synced");
 }
 
 // spec/sync-set.md §2 Cost: adding a thing costs the same whatever else the node
@@ -490,8 +490,8 @@ fn a_released_thing_goes_with_its_writes_spec_sync_set_3() {
 }
 
 // spec/sync-set.md §3 (lowering from read to sync is no release): lowering a reader to sync is no release: account 1, holding X
-// read, is lowered to sync; X stays in its node closure, kept unread (its sync ID in the sync
-// set, nothing noted as left), and what is written after, sealed as sync IDs carry it, opens
+// read, is lowered to sync; X stays in its node closure, kept unread (its unit in the sync
+// set, nothing noted as left), and what is written after, sealed as units carry it, opens
 // nothing there.
 #[test]
 fn lowered_to_sync_a_thing_is_kept_unread_spec_sync_set_3() {
@@ -531,7 +531,7 @@ fn lowered_to_sync_a_thing_is_kept_unread_spec_sync_set_3() {
     let e1 = &mut lp.peers[1].engine;
     e1.check_closure();
     assert!(e1.closure_holds(&x) && !e1.left_closure().contains_key(&x), "kept");
-    assert!(e1.in_sync_things(&x).unwrap(), "its sync ID kept");
+    assert!(e1.in_sync_things(&x).unwrap(), "its unit kept");
     assert_ne!(read(&mut lp), Some(Value::Str("after".into())), "unread");
 }
 
@@ -1075,7 +1075,7 @@ fn a_release_keeps_an_own_leave_still_waiting_spec_commits_5() {
 }
 
 /// Peer 0's thing X (minted by its account), read by peer 1's account, which holds it from its
-/// root and took what X's sync IDs carry: built once (`LocalPeer::cached`).
+/// root and took what X's units carry: built once (`LocalPeer::cached`).
 fn x_read_at_1() -> (LocalPeer, Tid) {
     LocalPeer::cached("closure::x_read_at_1", || {
         let (mut lp, ps) = people(2);
@@ -1097,8 +1097,8 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
 }
 
 /// Peer 0's commits, all sent to peer 1 again (a pull from the start), when peer 1 pulled a sync
-/// ID anew or a sync ID joined its sync set since `before`: what node-sync would fetch.
-fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_base::SyncId>) -> bool {
+/// ID anew or a unit joined its sync set since `before`: what node-sync would fetch.
+fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_base::Tid>) -> bool {
     lp.peers[1].reexamine().unwrap();
     let now = synced(lp);
     let pulled = !std::mem::take(&mut lp.peers[1].pulled_anew).is_empty() || now.difference(before).next().is_some();
@@ -1109,7 +1109,7 @@ fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_base::SyncId>) -> bool 
     pulled
 }
 
-fn synced(lp: &mut LocalPeer) -> BTreeSet<osis_base::SyncId> {
+fn synced(lp: &mut LocalPeer) -> BTreeSet<osis_base::Tid> {
     lp.peers[1].engine.sync_set().unwrap().ids.keys().copied().collect()
 }
 
@@ -1145,7 +1145,7 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     if y_too {
         strong(e1, d1, y, true);
     }
-    // what the sync IDs it comes to sync carry: twice, as the grants move them
+    // what the units it comes to sync carry: twice, as the grants move them
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
@@ -1182,8 +1182,8 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it_spec_commits_5() {
 // closure, entering it again, is pulled anew and its content comes back. Peer 0 makes X, and Y and
 // Z dependent in X's sync unit (X's strongs hold both; Y is Z's mint admin, Y's X's), and grants
 // peer 1 read on X, which it holds. Peer 0 removes X's strong to Y: Y, still needed as Z's mint
-// admin, is released to its certificates. Peer 0 adds the strong back: no sync ID joins (Y's
-// bodies go under X's), so X's sync IDs are pulled anew, and Y reads again.
+// admin, is released to its certificates. Peer 0 adds the strong back: no unit joins (Y's
+// bodies go under X's), so X's units are pulled anew, and Y reads again.
 #[test]
 fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgement_3() {
     let reg = crate::common::ak("t:reg.0");
@@ -1222,7 +1222,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgemen
     let back: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     crate::flows::send_carried(&mut lp, 0, 1, &back);
     assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
-    assert_eq!(synced(&mut lp), was, "no sync ID joins");
+    assert_eq!(synced(&mut lp), was, "no unit joins");
     assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
@@ -1462,7 +1462,7 @@ fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure_spec_commits_5()
     let (small, large) = (work(5), work(50));
     eprintln!("wait, enter, release, gone at n, 10n:\n{small:?}\n{large:?}");
     assert!(small.3.get("needed: things due").is_some_and(|c| *c > 0), "a thing judged");
-    assert!(small.1.get("sync IDs pulled anew").is_some_and(|c| *c > 0), "pulled anew on entry");
+    assert!(small.1.get("units pulled anew").is_some_and(|c| *c > 0), "pulled anew on entry");
     assert_eq!(small, large);
 }
 
@@ -1499,9 +1499,9 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let steps: BTreeMap<&str, Vec<u8>> = [("C", cp.bytes.clone()), ("C on W", on(w)), ("C on X", on(x)), ("D", dp.bytes.clone())].into();
         let blobs: Vec<_> = cp.blobs.iter().chain(&dp.blobs).cloned().collect();
         let ids: BTreeSet<osis_base::CommitId> = [c, d].into();
-        // W's record alone, as a record blob under X's sync ID (spec/wire.md §3)
+        // W's record alone, as a record blob under X's unit (spec/wire.md §3)
         let rec_w = lp.peers[0].engine.core.created(&w).cloned().unwrap();
-        let sx = lp.peers[0].engine.sync_id_of(&x).unwrap().unwrap();
+        let sx = lp.peers[0].engine.unit_tid_of(&x).unwrap().unwrap();
         let record = crate::facade::record_blob_by_hand(&mut lp, 0, &x, &[rec_w]);
         (lp, (w, d, steps, blobs, ids, sx, record))
     });
@@ -1589,7 +1589,7 @@ fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike_spec_sync_judg
 #[test]
 fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits_5() {
     let n = 20;
-    // what X's sync IDs carry: nothing else waits there (spec/commits.md §4 Outside the node closure)
+    // what X's units carry: nothing else waits there (spec/commits.md §4 Outside the node closure)
     let (mut lp, x) = x_read_at_1();
     let mut made = Vec::new();
     for _ in 0..n {

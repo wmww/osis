@@ -1,4 +1,4 @@
-//! Certificate copies cut per sync ID (spec/permissions.md §4 Copies): a copy of commit c on a
+//! Certificate copies cut per unit (spec/permissions.md §4 Copies): a copy of commit c on a
 //! thing x outside S's sync unit holds c's header and S's cut of it, the parts of c on x that S's
 //! readers read there (each whole), closed over the evidence of each; never a part they neither
 //! open nor judge by. Greenfield, apart from `evaluate`: the question is only which parts a reader

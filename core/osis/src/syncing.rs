@@ -1,5 +1,5 @@
 //! How sync stands and waiting for it (notes/api.md Sync configuration and status;
-//! spec/sync-status.md §3): `status` reads sync's status per sync ID, as of its last step, and
+//! spec/sync-status.md §3): `status` reads sync's status per unit, as of its last step, and
 //! shows it per thing; `on_status_change` hears it after each step; `wait_synced` and every
 //! other call that waits for another node is a future polled again after each step.
 
@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 /// How a thing's sync stands here (`UnitSync::state`), best first. A thing syncing under
-/// several sync IDs shows the worst of them.
+/// several units shows the worst of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SyncState {
     /// A node is connected with it open, each such node caught up both ways, and every commit
@@ -44,7 +44,7 @@ pub struct UnitSync {
 pub struct Status {
     /// Sync connections up now, whichever side dialed.
     pub connected: usize,
-    /// How each thing with a sync ID here stands.
+    /// How each thing with a unit here stands.
     pub units: BTreeMap<Tid, UnitSync>,
 }
 
@@ -53,14 +53,14 @@ pub struct Status {
 pub enum SyncScope {
     /// Everything this node syncs.
     All,
-    /// What this thing travels under: every sync ID carrying it, each with a node connected and
+    /// What this thing travels under: every unit carrying it, each with a node connected and
     /// caught up and this node's own changes held there (spec/sync-status.md §3). Runs to the
     /// caller's timeout while one of them has no node connected, or this node does not hold
     /// the thing.
     Thing(Tid),
 }
 
-/// A thing's state from its sync IDs' (worst first).
+/// A thing's state from its units' (worst first).
 fn state_of(s: &SyncStatus) -> SyncState {
     if s.stranded {
         SyncState::Stranded
@@ -82,7 +82,7 @@ pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
     if per_id.is_empty() {
         return Ok(Status { connected: if actor.is_some() { 0 } else { connected }, units });
     }
-    // what this node syncs: the sync set, and each sync ID that left it while it waits to stop
+    // what this node syncs: the sync set, and each unit that left it while it waits to stop
     let syncs = l.node.store().syncs();
     let e = l.engine();
     let mut seen = std::collections::BTreeSet::new();
@@ -104,7 +104,7 @@ pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
     Ok(Status { connected, units })
 }
 
-/// Adds `g`, how `t` stands under one sync ID or at one node, to `units`: the worst state.
+/// Adds `g`, how `t` stands under one unit or at one node, to `units`: the worst state.
 pub(crate) fn merge(units: &mut BTreeMap<Tid, UnitSync>, t: Tid, g: UnitSync) {
     units
         .entry(t)
@@ -154,12 +154,12 @@ impl Osis {
         }))
     }
 
-    /// Resolves once everything in `scope` is synced: each sync ID carrying it heard out (every
+    /// Resolves once everything in `scope` is synced: each unit carrying it heard out (every
     /// connected node with it open caught up both ways, none of them full or refusing it left
-    /// waited for) and each commit of this node's on it held elsewhere. A sync ID no other node
+    /// waited for) and each commit of this node's on it held elsewhere. A unit no other node
     /// may hold (no thing but this node's own holds a role on its thing) holds
     /// nothing up; it never
-    /// resolves while one some other node may hold is unconnected. It fails `Stranded` while a sync ID in scope is stranded here (naming its things); with no
+    /// resolves while one some other node may hold is unconnected. It fails `Stranded` while a unit in scope is stranded here (naming its things); with no
     /// network (`Runtime::None`) one not done at once fails `Network`.
     pub async fn wait_synced(&self, scope: SyncScope) -> Result<()> {
         if let Some(at) = self.process_at("wait_synced")? {
@@ -178,8 +178,8 @@ impl Osis {
         self.waiting(move |db| match db.locked(|l| l.node.wait(s)) {
             osis_sync::types::Waiting::Done => Some(Ok(())),
             osis_sync::types::Waiting::Pending => None,
-            // a stranded sync ID fails the wait (notes/api-design.md), naming the things whose
-            // sync IDs are stranded
+            // a stranded unit fails the wait (notes/api-design.md), naming the things whose
+            // units are stranded
             osis_sync::types::Waiting::Stranded(ids) => Some(db.locked(|l| {
                 let mut things = Vec::new();
                 for s in &ids {

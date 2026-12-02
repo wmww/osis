@@ -8,7 +8,7 @@ use super::{Ctx, Streams};
 use crate::opens::Reported;
 use crate::store::Members;
 use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
-use osis_base::{BlobId, SyncId};
+use osis_base::{BlobId, Tid};
 use osis_proto::limits::{REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::msg::stream_event_len;
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
@@ -16,7 +16,7 @@ use osis_store::NodeEvent;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Bytes of a reply's frame body besides its events and joins (kind, id, cursor, flags), and of
-/// one join (a sync ID and a cursor): what paging keeps aside.
+/// one join (a unit and a cursor): what paging keeps aside.
 const OVERHEAD: usize = 512;
 const JOIN_LEN: usize = 300;
 /// A Fetch item's entry: the blob, its wrap and stamp.
@@ -32,19 +32,19 @@ pub(super) struct Serve {
     /// The first Pull came: only its cursor is a reported position (spec/sync-opens.md §6).
     pulled: bool,
     /// Joins named before on this connection.
-    named: BTreeSet<SyncId>,
+    named: BTreeSet<Tid>,
     /// Joins merged into the stream by a reply, with that reply's message number (the number the
     /// next message asking a report takes, where the reply asks none): awaiting an Applied
     /// covering that message. An Applied of an earlier message covers no merge, whatever
     /// position it names.
-    merging: BTreeMap<SyncId, u64>,
+    merging: BTreeMap<Tid, u64>,
     inline: u64,
     /// The ephemeral listing per member: the memory counter read to.
-    eph: BTreeMap<SyncId, u64>,
+    eph: BTreeMap<Tid, u64>,
     mem_mark: u64,
     /// Ended members (an `until`), and those told they reached it by an empty Stream.
-    ending: BTreeSet<SyncId>,
-    told_until: BTreeSet<SyncId>,
+    ending: BTreeSet<Tid>,
+    told_until: BTreeSet<Tid>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
     /// Messages asking a report sent so far: each one's number, in send order.
@@ -63,34 +63,34 @@ pub(super) struct Serve {
     pulls: u64,
     /// Entries of `asked` the peer told it does not hold (a refusal event) since its last
     /// Applied: the next Applied counts none of them held.
-    told: BTreeSet<(SyncId, BlobId)>,
+    told: BTreeSet<(Tid, BlobId)>,
     /// What the peer counts this node holding: entries it sent that this node holds as sent, each
     /// with this node's log end and memory mark when it applied them, put here as the Applied
     /// reporting them goes (`Streams::run`). No event of one at or below its marks is served
     /// the peer outside a listing from the start (spec/sync-streams.md §4 Reports); one at or below
     /// the position the peer reported applied goes, never served it again on the connection.
-    pub(super) counted: BTreeMap<(SyncId, BlobId), At>,
+    pub(super) counted: BTreeMap<(Tid, BlobId), At>,
     /// Members whose listing from the start (a whole reply's, or a join from the start) is under
     /// way on this connection: served whole, with no entry left out for being counted.
-    listing: BTreeSet<SyncId>,
+    listing: BTreeSet<Tid>,
     /// Per member, the number of the last message carrying an event of it that asked a report:
     /// S's messages served are applied once `reported` reaches it (spec/sync-status.md §1 caught
     /// up). Kept while above `reported`.
-    unapplied: BTreeMap<SyncId, u64>,
+    unapplied: BTreeMap<Tid, u64>,
     /// Members that joined after the first Pull and that no reply has read for the peer since
     /// (its join merged, or a reply from the start): caught up waits for that reply.
-    unjoined: BTreeSet<SyncId>,
+    unjoined: BTreeSet<Tid>,
     /// Per member, its last event the log holds past the follow cursor (not pushed yet), and how
     /// far the log was read for them (`Streams::scan_unpushed`): kept while past the cursor.
-    unpushed: BTreeMap<SyncId, Position>,
+    unpushed: BTreeMap<Tid, Position>,
     scanned: Option<(Option<Cursor>, Position)>,
     /// The members whose join the last reply left to read on (the peer pulls again for them).
-    joins_left: BTreeSet<SyncId>,
+    joins_left: BTreeSet<Tid>,
     /// Members reported at a position of their own (a join not merged yet).
-    own: BTreeSet<SyncId>,
+    own: BTreeSet<Tid>,
     /// Blobs whose bytes went inline in a message asking a report, with the last such message's
     /// number, until an Applied covers it or it leaves `asked`: the peer holds them or is taking
-    /// them, so they go inline no more under any sync ID (`peer_holds_blob`); once applied, its
+    /// them, so they go inline no more under any unit (`peer_holds_blob`); once applied, its
     /// stream shows them. At most the blobs of the messages in `asked`.
     inlined: BTreeMap<BlobId, u64>,
 }
@@ -102,7 +102,7 @@ impl Serve {
     }
 
     /// A message carrying `events`, asking a report with `cursor`, went out.
-    fn served(&mut self, events: &[(SyncId, Event)], cursor: Cursor) {
+    fn served(&mut self, events: &[(Tid, Event)], cursor: Cursor) {
         self.sent += 1;
         let added = events.iter().filter_map(|(s, e)| if let Event::Added { blob_id, .. } = e { Some((*s, *blob_id)) } else { None }).collect();
         self.asked.push_back(Asked { cursor, n: self.sent, added, stream: None });
@@ -139,10 +139,10 @@ impl Serve {
     /// applied; the entries their `Added` events carried, less those the peer told it does not
     /// hold. A cursor of no message asking a report here (one dropped from `asked`, or not this
     /// connection's) covers nothing.
-    fn reported_by(&mut self, cursor: &[u8]) -> Vec<(SyncId, BlobId)> {
+    fn reported_by(&mut self, cursor: &[u8]) -> Vec<(Tid, BlobId)> {
         let told = std::mem::take(&mut self.told);
         let Some((i, n)) = self.asked.iter().enumerate().find_map(|(i, a)| (a.cursor.as_slice() == cursor).then_some((i, a.n))) else { return Vec::new() };
-        let sent: BTreeSet<(SyncId, BlobId)> = self.asked.drain(..=i).flat_map(|a| a.added).filter(|x| !told.contains(x)).collect();
+        let sent: BTreeSet<(Tid, BlobId)> = self.asked.drain(..=i).flat_map(|a| a.added).filter(|x| !told.contains(x)).collect();
         self.reported = self.reported.max(n);
         let r = self.reported;
         self.unapplied.retain(|_, x| *x > r);
@@ -157,7 +157,7 @@ impl Serve {
 
     /// The peer told it does not hold entry `b` of S: kept for the next Applied only where a
     /// message it may report carried it.
-    pub(super) fn told(&mut self, s: SyncId, b: BlobId) {
+    pub(super) fn told(&mut self, s: Tid, b: BlobId) {
         if self.asked.iter().any(|a| a.added.contains(&(s, b))) {
             self.told.insert((s, b));
         }
@@ -187,7 +187,7 @@ impl Serve {
 
     /// Whether the peer counts this node holding entry `b` of S as of its event at `pos` (its
     /// memory event `mem`, an ephemeral entry's): none served it outside a listing from the start.
-    fn counts(&self, s: &SyncId, b: &BlobId, at: At) -> bool {
+    fn counts(&self, s: &Tid, b: &BlobId, at: At) -> bool {
         !self.listing.contains(s)
             && self.counted.get(&(*s, *b)).is_some_and(|m| match (at, m) {
                 (At::Log(pos), At::Log(mark)) => pos <= *mark,
@@ -197,8 +197,8 @@ impl Serve {
     }
 }
 
-/// An entry an `Added` event carried to the peer: its sync ID and blob.
-pub(super) type Sent = (SyncId, BlobId);
+/// An entry an `Added` event carried to the peer: its unit and blob.
+pub(super) type Sent = (Tid, BlobId);
 
 /// A message asking a report (`Serve::asked`).
 #[derive(Clone, Debug)]
@@ -236,14 +236,14 @@ struct Follow {
 
 /// A message being filled: its events within the budget, and what sending it commits.
 struct Page {
-    events: Vec<(SyncId, Event)>,
+    events: Vec<(Tid, Event)>,
     left: usize,
     /// At `REPLY_BUDGET` a page holds at least one event.
     one: bool,
     full: bool,
     /// Blobs whose bytes this page carries: each goes once.
     inlined: BTreeSet<BlobId>,
-    eph: BTreeMap<SyncId, u64>,
+    eph: BTreeMap<Tid, u64>,
 }
 
 impl Page {
@@ -253,7 +253,7 @@ impl Page {
     }
 
     /// Takes the event if it fits; a page that refused one is full.
-    fn take(&mut self, s: SyncId, e: Event, inlined: bool) -> bool {
+    fn take(&mut self, s: Tid, e: Event, inlined: bool) -> bool {
         let n = stream_event_len(&e);
         if self.full || (n > self.left && !(self.one && self.events.is_empty())) {
             self.full = true;
@@ -270,13 +270,13 @@ impl Page {
 
 /// Whether the peer on `conn` is shown part of S alone (`shown`): it holds S's thing as a stub, as
 /// it declared opening S (spec/sync-opens.md §4 Source).
-pub(super) fn as_stub(ctx: &Ctx, conn: ConnId, s: &SyncId) -> bool {
+pub(super) fn as_stub(ctx: &Ctx, conn: ConnId, s: &Tid) -> bool {
     ctx.shared.members(conn).get(s).is_some_and(|m| m.class == SourceClass::Stub)
 }
 
 /// Whether entry `e` of S is shown the peer on `conn`: to one held as a stub, a role entry alone
 /// (`role_entry`).
-fn shown(ctx: &mut Ctx, conn: ConnId, s: &SyncId, e: &Entry) -> bool {
+fn shown(ctx: &mut Ctx, conn: ConnId, s: &Tid, e: &Entry) -> bool {
     match ctx.shared.members(conn).get(s) {
         Some(m) if m.class == SourceClass::Stub => role_entry(ctx, s, e),
         _ => true,
@@ -285,7 +285,7 @@ fn shown(ctx: &mut Ctx, conn: ConnId, s: &SyncId, e: &Entry) -> bool {
 
 /// Whether entry `e` of S is a role entry: by its stamp or deposit signature where this node
 /// keeps S unread (`Entry::role`), else by its own judgement of what the blob holds.
-fn role_entry(ctx: &mut Ctx, s: &SyncId, e: &Entry) -> bool {
+fn role_entry(ctx: &mut Ctx, s: &Tid, e: &Entry) -> bool {
     e.role || (ctx.store.holding(s).is_some_and(Holding::opens) && ctx.ground.role_entry(s, &e.blob))
 }
 
@@ -323,7 +323,7 @@ impl Streams {
     }
 
     fn reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, p: Pull) -> Result<PullReply> {
-        let members: BTreeMap<SyncId, Option<Position>> = ctx.shared.members(conn).iter().map(|(s, m)| (*s, m.until)).collect();
+        let members: BTreeMap<Tid, Option<Position>> = ctx.shared.members(conn).iter().map(|(s, m)| (*s, m.until)).collect();
         self.work.members += members.len() as u64;
         let (_, horizon) = ctx.store.log_bounds()?;
         let own = match &p.cursor {
@@ -393,8 +393,8 @@ impl Streams {
         let mut page = Page::new(p.max_reply, joins.len() * JOIN_LEN);
         // the stream part: every member not joining, after the stream's cursor (SN_gate: the
         // shared set now)
-        let joining: BTreeSet<SyncId> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
-        let stream: BTreeMap<SyncId, Option<Position>> = members.iter().filter(|(s, _)| !joining.contains(*s)).map(|(s, u)| (*s, *u)).collect();
+        let joining: BTreeSet<Tid> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
+        let stream: BTreeMap<Tid, Option<Position>> = members.iter().filter(|(s, _)| !joining.contains(*s)).map(|(s, u)| (*s, *u)).collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
         // a listing from the start is served whole until its end: its members' and each join's
@@ -486,15 +486,15 @@ impl Streams {
         let n = if report { serve.sent } else { serve.sent + 1 };
         serve.merging.extend(merged.into_iter().map(|s| (s, n)));
         let cursor = wire_cursor(&cursor);
-        let from_start: Vec<SyncId> = if whole { members.keys().copied().collect() } else { p.joins.iter().filter(|(s, c)| c.is_none() && members.contains_key(s)).map(|(s, _)| *s).collect() };
+        let from_start: Vec<Tid> = if whole { members.keys().copied().collect() } else { p.joins.iter().filter(|(s, c)| c.is_none() && members.contains_key(s)).map(|(s, _)| *s).collect() };
         self.offered(ctx, conn, &page.events, &from_start);
         Ok(PullReply { id, events: page.events, cursor, whole, trimmed, more: read.more, report, joins: reply_joins })
     }
 
     /// Reads `members`' events after `from` (none: the start) into `page`; `one`: a join's read
-    /// of that sync ID alone (its index), else the log.
+    /// of that unit alone (its index), else the log.
     #[allow(clippy::too_many_arguments)]
-    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, one: Option<SyncId>, from: Option<Cursor>, start: Position) -> Result<Read> {
+    fn read_into(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, one: Option<Tid>, from: Option<Cursor>, start: Position) -> Result<Read> {
         let mut cursor = from;
         let mut pos = start;
         if members.is_empty() {
@@ -529,7 +529,7 @@ impl Streams {
 
     /// A log event at `pos` as sent: an add carries its entry as held now (none if it left
     /// since, or the peer counts this node holding it as of this event, `Serve::counts`).
-    fn event(&mut self, ctx: &mut Ctx, conn: ConnId, page: &Page, inline: u64, pos: Position, e: &NodeEvent) -> Result<Option<(SyncId, Event, bool)>> {
+    fn event(&mut self, ctx: &mut Ctx, conn: ConnId, page: &Page, inline: u64, pos: Position, e: &NodeEvent) -> Result<Option<(Tid, Event, bool)>> {
         Ok(match *e {
             NodeEvent::Added(s, b) => {
                 if self.serve.get(&conn).is_some_and(|x| x.counts(&s, &b, At::Log(pos))) {
@@ -545,7 +545,7 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
-            NodeEvent::Deleted { sync_id, blob, .. } => Some((sync_id, Event::Deleted(blob), false)),
+            NodeEvent::Deleted { unit_tid, blob, .. } => Some((unit_tid, Event::Deleted(blob), false)),
             NodeEvent::Head(s) => ctx.store.head(&s)?.map(|st| (s, Event::Head(st), false)),
         })
     }
@@ -554,9 +554,9 @@ impl Streams {
     /// the refusals the peer's source sent of each entry it carries an event of, and of every
     /// entry of each member listed from the start (`from_start`), end. Reads one row per sync
     /// ID it carries; writes only where a refusal stood.
-    fn offered(&mut self, ctx: &mut Ctx, conn: ConnId, events: &[(SyncId, Event)], from_start: &[SyncId]) {
+    fn offered(&mut self, ctx: &mut Ctx, conn: ConnId, events: &[(Tid, Event)], from_start: &[Tid]) {
         let src = self.source(ctx.shared, conn);
-        let mut refusing: BTreeMap<SyncId, bool> = BTreeMap::new();
+        let mut refusing: BTreeMap<Tid, bool> = BTreeMap::new();
         let mut ops = Vec::new();
         for s in from_start {
             if *refusing.entry(*s).or_insert_with(|| self.known.refusing(src, s)) {
@@ -574,10 +574,10 @@ impl Streams {
         }
     }
 
-    /// Whether the peer on `conn` holds blob `b` under some sync ID: its stream showed it under one
+    /// Whether the peer on `conn` holds blob `b` under some unit: its stream showed it under one
     /// naming the blob here (`known`), or its bytes went to it inline on this connection in a
-    /// message not reported applied yet. Its bytes go to it inline under no sync ID (spec/wire.md
-    /// §11.2 Pull): a blob several sync IDs carry (a key record, a commit under its thing's unit
+    /// message not reported applied yet. Its bytes go to it inline under no unit (spec/wire.md
+    /// §11.2 Pull): a blob several units carry (a key record, a commit under its thing's unit
     /// and its admin's) crosses a connection once; the peer takes another entry of it with the
     /// bytes it holds (spec/sync-streams.md §4 Bodies).
     fn peer_holds_blob(&self, ctx: &Ctx, conn: ConnId, b: &BlobId) -> bool {
@@ -591,14 +591,14 @@ impl Streams {
     /// The ephemeral listing (spec/wire.md §11.2 Pull `ephemeral`): each listed member's memory
     /// events after where its listing stands, with their bytes, while the page has room. `moved`:
     /// only those members (the ones with memory events since the mark, at a push), else all.
-    fn ephemeral(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, moved: Option<&BTreeSet<SyncId>>) -> Result<()> {
-        let listing: Vec<(SyncId, u64)> = match (self.serve.get(&conn), moved) {
+    fn ephemeral(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, moved: Option<&BTreeSet<Tid>>) -> Result<()> {
+        let listing: Vec<(Tid, u64)> = match (self.serve.get(&conn), moved) {
             (None, _) => Vec::new(),
             (Some(x), None) => x.eph.iter().map(|(s, n)| (*s, *n)).collect(),
             (Some(x), Some(m)) => m.iter().filter_map(|s| Some((*s, *x.eph.get(s)?))).collect(),
         };
         // no ephemeral entry is a role entry: a peer holding S's thing as a stub is listed none
-        let listing: Vec<(SyncId, u64)> = listing.into_iter().filter(|(s, _)| members.until(s) == Some(None) && !as_stub(ctx, conn, s)).collect();
+        let listing: Vec<(Tid, u64)> = listing.into_iter().filter(|(s, _)| members.until(s) == Some(None) && !as_stub(ctx, conn, s)).collect();
         self.work.members += listing.len() as u64;
         for (s, mut at) in listing {
             loop {
@@ -658,7 +658,7 @@ impl Streams {
             let read = if end > f.pos { self.read_into(ctx, conn, &mut page, members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
             if mem_moved {
                 let since = self.serve.get(&conn).map_or(0, |s| s.mem_mark);
-                let moved: BTreeSet<SyncId> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
+                let moved: BTreeSet<Tid> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
                 self.ephemeral(ctx, conn, &mut page, members, Some(&moved))?;
             }
             if page.events.is_empty() {
@@ -694,7 +694,7 @@ impl Streams {
         }
         // ended members at their `until`
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(acted) };
-        let ending: Vec<SyncId> = self.serve.get(&conn).map(|x| x.ending.iter().copied().collect()).unwrap_or_default();
+        let ending: Vec<Tid> = self.serve.get(&conn).map(|x| x.ending.iter().copied().collect()).unwrap_or_default();
         for s in &ending {
             let Some(Some(u)) = members.until(s) else { continue };
             let serve = self.serve.entry(conn).or_default();
@@ -745,7 +745,7 @@ impl Streams {
             let r = ctx.store.read_log(members, cursor.as_ref(), CHUNK)?;
             self.work.served += r.events.len() as u64;
             for e in &r.events {
-                found.push((e.event.sync_id(), e.pos));
+                found.push((e.event.unit_tid(), e.pos));
                 pos = pos.max(e.pos);
             }
             cursor = r.cursor;
@@ -762,7 +762,7 @@ impl Streams {
     /// The members the peer on `conn` has not yet applied all of (spec/sync-status.md §1): an
     /// event of S served and not reported applied, logged and not pushed, listed in memory and
     /// not sent, a join of S left to read on, or S joined and not read for the peer since.
-    pub(super) fn served_busy(&self, ctx: &Ctx, conn: ConnId, out: &mut BTreeSet<SyncId>) {
+    pub(super) fn served_busy(&self, ctx: &Ctx, conn: ConnId, out: &mut BTreeSet<Tid>) {
         let Some(x) = self.serve.get(&conn) else { return };
         out.extend(x.unapplied.keys().copied());
         out.extend(x.unpushed.keys().copied());
@@ -806,7 +806,7 @@ impl Streams {
         // a merge is covered by message order, never by position: an Applied of a message sent
         // before the merging reply may name the very position the merge stood at
         let r = serve.reported;
-        let merged: Vec<SyncId> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|(s, _)| *s).collect();
+        let merged: Vec<Tid> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|(s, _)| *s).collect();
         for s in merged {
             serve.merging.remove(&s);
             serve.own.remove(&s);
@@ -817,7 +817,7 @@ impl Streams {
     /// A member joined, as server: one opened after the first Pull is not caught up until a
     /// reply reads it for the peer (it has no reported position until a join names it:
     /// `Positions::opened`).
-    pub(super) fn served_joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: SyncId) {
+    pub(super) fn served_joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid) {
         if let Some(serve) = self.serve.get_mut(&conn)
             && serve.pulled
         {
@@ -828,7 +828,7 @@ impl Streams {
     }
 
     /// A member left, as server: a later join is another, reported afresh.
-    pub(super) fn served_left(&mut self, conn: ConnId, s: &SyncId) {
+    pub(super) fn served_left(&mut self, conn: ConnId, s: &Tid) {
         let Some(serve) = self.serve.get_mut(&conn) else { return };
         serve.listing.remove(s);
         serve.named.remove(s);
@@ -844,7 +844,7 @@ impl Streams {
     }
 
     /// Member S's `until` was set or cleared (or S joined).
-    pub(super) fn served_ending(&mut self, ctx: &mut Ctx, conn: ConnId, s: SyncId) {
+    pub(super) fn served_ending(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid) {
         let ended = ctx.shared.members(conn).get(&s).is_some_and(|m| m.until.is_some());
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
@@ -857,10 +857,10 @@ impl Streams {
         }
     }
 
-    /// A Fetch (spec/wire.md §11.2 Fetch; 14 before a shared set): each ID's entry of its sync ID with its bytes, in
-    /// request order, a prefix of them within `max_reply`; none for one not held, of a sync ID not
+    /// A Fetch (spec/wire.md §11.2 Fetch; 14 before a shared set): each ID's entry of its unit with its bytes, in
+    /// request order, a prefix of them within `max_reply`; none for one not held, of a unit not
     /// shared here, or (an ended member) first logged past its `until`.
-    pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(SyncId, Vec<BlobId>)>) {
+    pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(Tid, Vec<BlobId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
@@ -884,10 +884,10 @@ impl Streams {
     }
 
     /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §3 Asked by ID): for each commit, in
-    /// request order, an entry of its body under its sync ID this node holds or makes, a prefix of
-    /// them within `max_reply`; none under a sync ID not shared here, not read here, or open to a
+    /// request order, an entry of its body under its unit this node holds or makes, a prefix of
+    /// them within `max_reply`; none under a unit not shared here, not read here, or open to a
     /// peer holding it as a stub.
-    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(SyncId, Vec<osis_base::CommitId>)>) {
+    pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(Tid, Vec<osis_base::CommitId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
             return;
@@ -908,7 +908,7 @@ impl Streams {
         ctx.wire.answer(conn, id, Msg::Wanted { id, items });
     }
 
-    fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &SyncId, b: &BlobId, until: Option<Position>) -> Result<Option<Body>> {
+    fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &Tid, b: &BlobId, until: Option<Position>) -> Result<Option<Body>> {
         let Some(e) = ctx.store.entry(s, b)? else { return Ok(None) };
         if !shown(ctx, conn, s, &e) {
             return Ok(None);

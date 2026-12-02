@@ -6,13 +6,13 @@
 //! A thing is forgotten when its secret actor is one of the actors just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only the certificate material
 //! perm judges others' writes by stays: `created.0`, and the role-class aspects except
-//! `secrets.0` (grants, public keysets, sync IDs). Everything else goes, shredded:
+//! `secrets.0` (grants, public keysets, units). Everything else goes, shredded:
 //! aspect units (state, tables), the deltas in commit
 //! records (a commit left with no part is deleted, so a re-grant fetches it again; the others
 //! keep their readable parts, the forgotten ones joining late if they come back), pending parts,
 //! but a re-grant's boxes that may still apply (`rotation::boxes_kept`),
 //! gone lists, leftovers, purge lists and what they dropped, timers, `secrets.0` waits, the
-//! sync IDs of forgotten things and the commit blobs holding forgotten parts, and their blob
+//! units of forgotten things and the commit blobs holding forgotten parts, and their blob
 //! ciphertexts.
 //!
 //! Forgetting a local copy (spec/sync-set.md §3) goes the same
@@ -397,12 +397,12 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     }
     // the pieces the forgotten parts reach that no kept source of their thing links (a link
     // its blob does not bear releases nothing, `freed::lost`; their freed sets go), then the
-    // blob ciphertexts nothing kept names (the store per sync ID drops its entries as their
+    // blob ciphertexts nothing kept names (the store per unit drops its entries as their
     // bodies leave `sync_bodies`)
     let pieces = super::freed::lost(tx, &things, links, &aspects, &parts)?;
     let mut gone = pieces.clone();
-    // a blob of a forgotten sync ID that a kept source of a forgotten thing links stays (a kept
-    // copy's content, an erased thing's kept aspects): its sync IDs gone, nothing fetches it again
+    // a blob of a forgotten unit that a kept source of a forgotten thing links stays (a kept
+    // copy's content, an erased thing's kept aspects): its units gone, nothing fetches it again
     for t in things.clone() {
         if gone.is_empty() {
             break;

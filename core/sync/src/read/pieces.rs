@@ -14,7 +14,7 @@
 
 use super::judge::{Act, PieceJudged};
 use osis_base::memo::Effects;
-use osis_base::{BlobId, CommitId, SyncId};
+use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::sync::BodyId;
 use osis_engine::sync::PieceLink;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl Linked {
     }
 }
 
-pub(crate) type Key = (SyncId, BlobId);
+pub(crate) type Key = (Tid, BlobId);
 
 /// Acts of pieces, each by the piece it is of.
 pub(crate) type PieceActs = Vec<(Key, Act)>;
@@ -66,7 +66,7 @@ pub(crate) struct Pieces {
     relinked: BTreeSet<Key>,
     /// Per own repair body linking pieces, the blobs it encrypted afresh: never repaired by way
     /// of it.
-    fresh: BTreeMap<(SyncId, BodyId), Arc<BTreeSet<BlobId>>>,
+    fresh: BTreeMap<(Tid, BodyId), Arc<BTreeSet<BlobId>>>,
     /// Acts taken of pieces no longer followed since the last `acts`: called for no more.
     gone: Vec<(Key, Act)>,
 }
@@ -80,7 +80,7 @@ impl Default for Pieces {
 impl Pieces {
     /// Body `c`'s links moved from `was` (roots, repairs) to `now`: what it links under S follows;
     /// `fresh`: what it encrypted afresh as a repair.
-    pub fn body(&mut self, s: &SyncId, c: &BodyId, was: (&[PieceLink], bool), now: (&[PieceLink], bool), fresh: &Arc<BTreeSet<BlobId>>) {
+    pub fn body(&mut self, s: &Tid, c: &BodyId, was: (&[PieceLink], bool), now: (&[PieceLink], bool), fresh: &Arc<BTreeSet<BlobId>>) {
         if fresh.is_empty() || now.0.is_empty() {
             self.fresh.remove(&(*s, *c));
         } else {
@@ -142,7 +142,7 @@ impl Pieces {
 
     /// `by` links piece `p` under S: followed from now on; a dormant one wakes, and what lies below
     /// it with it.
-    fn link(&mut self, s: &SyncId, p: &PieceLink, by: Linker) {
+    fn link(&mut self, s: &Tid, p: &PieceLink, by: Linker) {
         let mut todo = vec![(*p, by)];
         while let Some((p, by)) = todo.pop() {
             let k = (*s, p.blob());
@@ -191,7 +191,7 @@ impl Pieces {
 
     /// What the pieces touched since the last call newly call for (an acting piece's acts not
     /// taken since it woke) and no longer call for, with the pieces of each own body over a lost
-    /// one to repair (spec/sync-ids.md §1 Repair: a body's pieces in one commit; again when a
+    /// one to repair (spec/sync-store.md §1 Repair: a body's pieces in one commit; again when a
     /// body comes to link one already lost).
     pub fn acts(&mut self) -> (PieceActs, PieceActs, Repairs) {
         let mut out = Vec::new();

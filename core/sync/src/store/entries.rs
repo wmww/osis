@@ -7,19 +7,19 @@
 //! differs by part is written here by `t.is_memory()`, and nothing else does: the log (the node
 //! log, or the memory log's counter, spec/sync-streams.md §3), where charges add up (a peer's
 //! record or a connection's row, or memory: an ephemeral entry's charge goes with its source), a
-//! tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-ids.md §5), and the total
-//! of every sync ID kept unread (the durable caps' alone).
+//! tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-store.md §5), and the total
+//! of every unit kept unread (the durable caps' alone).
 
 use super::rows::{self, BlobRow, EntryRow, Source, Tombstone, Usage, R, W};
 use super::{Env, ENTRY_OVERHEAD, TOMB_OVERHEAD};
 use crate::types::{Entry, Result};
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
-use osis_base::{BlobId, SyncId, Time};
+use osis_base::{BlobId, Tid, Time};
 use osis_engine::sync::Holding;
 use osis_store::{Shred, Transaction};
 
-/// The record row of the bytes charged to a peer (spec/sync-ids.md §5 Peer budget): record-wide,
-/// charges are per peer, not per sync ID.
+/// The record row of the bytes charged to a peer (spec/sync-store.md §5 Peer budget): record-wide,
+/// charges are per peer, not per unit.
 use super::rows::tag::CHARGES;
 
 /// How an entry leaves.
@@ -34,7 +34,7 @@ pub(crate) enum Removal {
     Untombed,
 }
 
-pub(crate) fn get(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId) -> Result<Option<EntryRow>> {
+pub(crate) fn get(t: &mut Transaction<'_>, s: &Tid, b: &BlobId) -> Result<Option<EntryRow>> {
     let Some(v) = t.get_local(&rows::entry_key(s, b))? else { return Ok(None) };
     let mut r = EntryRow::decode(&v, class_of(t))?;
     r.size = stored_len(t, b)?.unwrap_or(0);
@@ -50,16 +50,16 @@ pub(crate) fn to_entry(b: BlobId, r: &EntryRow) -> Entry {
     Entry { blob: b, wrap: r.wrap, stamp: r.stamp, deposited: r.deposited, own: r.own, role: r.role, class: r.class, expires: r.expires }
 }
 
-pub(crate) fn tombstone(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId) -> Result<Option<Tombstone>> {
+pub(crate) fn tombstone(t: &mut Transaction<'_>, s: &Tid, b: &BlobId) -> Result<Option<Tombstone>> {
     t.get_local(&rows::tomb_key(s, b))?.map(|v| Tombstone::decode(&v)).transpose()
 }
 
-pub(crate) fn usage(t: &mut Transaction<'_>, s: &SyncId) -> Result<Usage> {
+pub(crate) fn usage(t: &mut Transaction<'_>, s: &Tid) -> Result<Usage> {
     t.get_local(&rows::usage_key(s))?.map_or(Ok(Usage::default()), |v| Usage::decode(&v))
 }
 
 /// Writes S's usage, its by-use index row and the unread total with it.
-pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, old: Usage, new: Usage) -> Result<()> {
+pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, old: Usage, new: Usage) -> Result<()> {
     if old == new {
         return Ok(());
     }
@@ -87,7 +87,7 @@ pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, 
 }
 
 /// Changes S's usage by `f`.
-pub(crate) fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, f: impl FnOnce(&mut Usage)) -> Result<()> {
+pub(crate) fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, f: impl FnOnce(&mut Usage)) -> Result<()> {
     let old = usage(t, s)?;
     let mut new = old;
     f(&mut new);
@@ -100,12 +100,12 @@ fn mem_row(key: usize, value: usize) -> u64 {
     (1 + key + value) as u64 + osis_store::MEM_ROW_COST
 }
 
-/// The length of a row key of a two-byte prefix, a sync ID and a blob ID.
+/// The length of a row key of a two-byte prefix, a unit and a blob ID.
 const ID_KEY: usize = 2 + osis_base::format::TID_LEN + 32;
 
 /// What entry row `r` holds beside its blob's bytes, in the memory part (`memory`) or durably:
 /// in memory exactly what it holds there (`Store::memory_held`): its rows (`insert`'s; its name
-/// in its blob's row or `X/`, either one row of a sync ID's length), its blob's place, its
+/// in its blob's row or `X/`, either one row of a unit's length), its blob's place, its
 /// memory log event; durably `ENTRY_OVERHEAD`.
 pub(crate) fn overhead(memory: bool, r: &EntryRow) -> u64 {
     if !memory {
@@ -126,7 +126,7 @@ fn tomb_overhead(memory: bool, tomb: &Tombstone) -> u64 {
     mem_row(ID_KEY, tomb.encode().len()) + mem_row(ID_KEY + 8, 0) + mem_row(ID_KEY, 0) + super::memory::REMOVAL
 }
 
-/// What entry row `r` of blob `b` adds to its sync ID's usage in the memory part (`memory`) or
+/// What entry row `r` of blob `b` adds to its unit's usage in the memory part (`memory`) or
 /// durably: role entries count toward no cap; a deposit waiting for a stamp counts toward the
 /// deposit budget too. Its blob counts at what it costs held where that is more than its bytes
 /// (`Memory::estimate`, an ephemeral commit's), beside its `overhead`.
@@ -148,7 +148,7 @@ pub(crate) fn count(memory: bool, env: &Env<'_>, b: &BlobId, r: &EntryRow, sign:
 }
 
 /// Entry `b` of S goes from row `old` to `new`: its charges and S's usage move.
-fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, old: &EntryRow, new: &EntryRow) -> Result<()> {
+fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, old: &EntryRow, new: &EntryRow) -> Result<()> {
     charge(t, env, old, s, b, false)?;
     charge(t, env, new, s, b, true)?;
     let (out, into) = (count(t.is_memory(), env, b, old, false), count(t.is_memory(), env, b, new, true));
@@ -167,7 +167,7 @@ enum Ev {
 }
 
 /// Logs `ev` of entry `b` of S in `t`'s part: the node log, or the memory log.
-fn log(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, ev: Ev) -> Result<()> {
+fn log(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, ev: Ev) -> Result<()> {
     match (t.is_memory(), ev) {
         (true, Ev::Added) => env.mem.event(s, b, None),
         (true, Ev::Deleted) => env.mem.event(s, b, Some(env.now)),
@@ -184,8 +184,8 @@ fn tomb_ends(t: &Transaction<'_>, at: Time) -> Time {
     Time(at.0.saturating_add(if t.is_memory() { MAX_DRIFT_MS } else { TOMBSTONE_LIFETIME_MS }))
 }
 
-/// The sync IDs whose entries in `t`'s part name blob `b`, in order.
-pub(crate) fn naming(t: &mut Transaction<'_>, b: &BlobId) -> Result<Vec<SyncId>> {
+/// The units whose entries in `t`'s part name blob `b`, in order.
+pub(crate) fn naming(t: &mut Transaction<'_>, b: &BlobId) -> Result<Vec<Tid>> {
     let mut out = under(t, rows::BY_BLOB, b)?;
     out.extend(blob_row(t, b)?.first);
     out.sort();
@@ -207,7 +207,7 @@ fn put_blob_row(t: &mut Transaction<'_>, b: &BlobId, r: BlobRow) -> Result<()> {
 }
 
 /// An entry of S names blob `b` (none did here): the first in its blob's row, the rest in `X/`.
-fn name(t: &mut Transaction<'_>, b: &BlobId, s: &SyncId) -> Result<()> {
+fn name(t: &mut Transaction<'_>, b: &BlobId, s: &Tid) -> Result<()> {
     let r = blob_row(t, b)?;
     match r.first {
         None => put_blob_row(t, b, BlobRow { first: Some(*s), ..r }),
@@ -216,7 +216,7 @@ fn name(t: &mut Transaction<'_>, b: &BlobId, s: &SyncId) -> Result<()> {
 }
 
 /// S's entry of blob `b` went: a further name takes the blob row's place where it was first.
-fn unname(t: &mut Transaction<'_>, b: &BlobId, s: &SyncId) -> Result<()> {
+fn unname(t: &mut Transaction<'_>, b: &BlobId, s: &Tid) -> Result<()> {
     let r = blob_row(t, b)?;
     if r.first != Some(*s) {
         t.remove_local(&rows::by_blob_key(b, s), Shred::No)?;
@@ -229,15 +229,15 @@ fn unname(t: &mut Transaction<'_>, b: &BlobId, s: &SyncId) -> Result<()> {
     put_blob_row(t, b, BlobRow { first: next, ..r })
 }
 
-/// The sync IDs holding a tombstone of blob `b` in `t`'s part.
-pub(crate) fn tombed(t: &mut Transaction<'_>, b: &BlobId) -> Result<Vec<SyncId>> {
+/// The units holding a tombstone of blob `b` in `t`'s part.
+pub(crate) fn tombed(t: &mut Transaction<'_>, b: &BlobId) -> Result<Vec<Tid>> {
     under(t, rows::TOMB_BY_BLOB, b)
 }
 
-/// The sync IDs a per-blob index (keys `index b s`) lists for `b`.
-fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<SyncId>> {
+/// The units a per-blob index (keys `index b s`) lists for `b`.
+fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<Tid>> {
     let rows = t.scan_local(&[index, &b.0].concat(), b"", usize::MAX)?;
-    Ok(rows.into_iter().map(|(k, _)| SyncId(k.get(k.len().saturating_sub(osis_base::format::TID_LEN)..).and_then(|x| x.try_into().ok()).unwrap_or_default())).collect())
+    Ok(rows.into_iter().map(|(k, _)| Tid::from_bytes(k.get(k.len().saturating_sub(osis_base::format::TID_LEN)..).and_then(|x| x.try_into().ok()).unwrap_or_default())).collect())
 }
 
 /// Sets what blob `b` costs held past its bytes (`Memory::estimate`) for every entry naming it;
@@ -270,7 +270,7 @@ pub(crate) fn conn_charge(t: &mut Transaction<'_>, c: crate::types::ConnId) -> R
     t.get_local(&rows::conn_total_key(c))?.map_or(Ok(0), |v| R::new(&v).u64())
 }
 
-fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &SyncId, b: &BlobId, sign: bool) -> Result<()> {
+fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &Tid, b: &BlobId, sign: bool) -> Result<()> {
     // who brought an uncharged one, found again when that peer goes (`Store::gone`)
     if let Some(src) = r.brought {
         let k = rows::brought_key(src, s, b);
@@ -319,8 +319,8 @@ fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &SyncId, 
 /// Drops the stamp verdicts of S's entries in `t`'s part naming step `from` or later
 /// (`rows::Vouch`): those steps left S's path. O(S's entries), once per cut: a step's recording
 /// write losing validity, or a sibling step winning the head.
-pub(crate) fn unvouch_from(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, from: u32) -> Result<()> {
-    for (k, _) in t.scan_local(&[rows::ENTRY, &s.0].concat(), b"", usize::MAX)? {
+pub(crate) fn unvouch_from(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, from: u32) -> Result<()> {
+    for (k, _) in t.scan_local(&[rows::ENTRY, s.as_bytes()].concat(), b"", usize::MAX)? {
         let (_, b) = rows::tail_ids(&k)?;
         if let Some(old) = get(t, s, &b)?
             && old.vouch.is_some_and(|v| v.0 >= from)
@@ -332,7 +332,7 @@ pub(crate) fn unvouch_from(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncI
 }
 
 /// Stores a new entry `row` of S (no entry of `b` there yet), with `bytes` when they come with it.
-pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, mut row: EntryRow, bytes: Option<Vec<u8>>) -> Result<()> {
+pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, mut row: EntryRow, bytes: Option<Vec<u8>>) -> Result<()> {
     match &bytes {
         Some(bytes) => super::claims::index(t, s, b, bytes)?,
         None => index_held(t, s, b)?,
@@ -364,7 +364,7 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: 
 
 /// Replaces entry `b`'s row (its wrap, stamp, flags, charge); logs `Added` when what a reader
 /// sees of it changed.
-pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, old: &EntryRow, new: EntryRow) -> Result<()> {
+pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, old: &EntryRow, new: EntryRow) -> Result<()> {
     if *old == new {
         return Ok(());
     }
@@ -387,7 +387,7 @@ pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: 
 
 /// Removes entry `b` of S if held (`how` it leaves), and its bytes once nothing references them.
 /// With a tombstone, the tombstone is made whether or not the entry was held. Whether it was.
-pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, how: Removal) -> Result<bool> {
+pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, how: Removal) -> Result<bool> {
     let held = get(t, s, b)?;
     // its claim pages go with it, however it left (spec/wire.md §5 Claim pages)
     let pages = match held {
@@ -428,28 +428,28 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: 
     Ok(held.is_some())
 }
 
-pub(crate) fn put_tomb(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, tomb: Tombstone) -> Result<()> {
+pub(crate) fn put_tomb(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, tomb: Tombstone) -> Result<()> {
     lift(t, env, s, b)?;
     t.put_local(&rows::tomb_at_key(tomb_ends(t, tomb.at), s, b), &[], Shred::No)?;
     t.put_local(&rows::tomb_key(s, b), &tomb.encode(), Shred::No)?;
-    t.put_local(&[rows::TOMB_BY_BLOB, &b.0, &s.0].concat(), &[], Shred::No)?;
+    t.put_local(&[rows::TOMB_BY_BLOB, &b.0, s.as_bytes()].concat(), &[], Shred::No)?;
     let n = tomb_overhead(t.is_memory(), &tomb);
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_add(n))
 }
 
 /// Removes S's tombstone of `b`, if any; whether there was one.
-pub(crate) fn lift(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId) -> Result<bool> {
+pub(crate) fn lift(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId) -> Result<bool> {
     let Some(old) = tombstone(t, s, b)? else { return Ok(false) };
     t.remove_local(&rows::tomb_key(s, b), Shred::No)?;
     t.remove_local(&rows::tomb_at_key(tomb_ends(t, old.at), s, b), Shred::No)?;
-    t.remove_local(&[rows::TOMB_BY_BLOB, &b.0, &s.0].concat(), Shred::No)?;
+    t.remove_local(&[rows::TOMB_BY_BLOB, &b.0, s.as_bytes()].concat(), Shred::No)?;
     let n = tomb_overhead(t.is_memory(), &old);
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_sub(n))?;
     Ok(true)
 }
 
-/// Deletes blob `b`'s bytes once no entry of any sync ID names it and the engine holds it no more
-/// (spec/sync-ids.md §5: bytes once per node).
+/// Deletes blob `b`'s bytes once no entry of any unit names it and the engine holds it no more
+/// (spec/sync-store.md §5: bytes once per node).
 pub(crate) fn unref(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId) -> Result<()> {
     let named = blob_row(t, b)?.first.is_some();
     if !named {
@@ -466,7 +466,7 @@ pub(crate) fn unref(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId) -> R
 }
 
 /// Indexes entry `b` of S's claims (`claims::index`) from its bytes where they are held here.
-fn index_held(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId) -> Result<()> {
+fn index_held(t: &mut Transaction<'_>, s: &Tid, b: &BlobId) -> Result<()> {
     if t.is_memory() {
         return Ok(());
     }
@@ -477,8 +477,8 @@ fn index_held(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId) -> Result<()> {
 }
 
 /// Bytes of `b` arrived where this part had none (the engine held or made them, an entry came
-/// with them): every entry naming `b` becomes servable, under every sync ID (spec/sync-ids.md
-/// §5: a blob fetched under one sync ID is taken under every other naming it). An entry's size
+/// with them): every entry naming `b` becomes servable, under every unit (spec/sync-store.md
+/// §5: a blob fetched under one unit is taken under every other naming it). An entry's size
 /// is its blob's, so its count moves from none to the bytes.
 pub(crate) fn bytes_arrived(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId) -> Result<()> {
     if stored_len(t, b)?.is_none() {

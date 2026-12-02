@@ -78,7 +78,7 @@ pub struct Meta {
     pub header: Arc<Header>,
     pub received: Time,
     pub origin: Origin,
-    /// An own commit a repair wrote (`Engine::relink`, spec/sync-ids.md §1 Repair), with the blobs
+    /// An own commit a repair wrote (`Engine::relink`, spec/sync-store.md §1 Repair), with the blobs
     /// it encrypted afresh: those are never repaired by way of it (the chunks it reused are).
     repair: Option<Arc<BTreeSet<BlobId>>>,
     /// Its held signatures' verdict (`apply::signature`), kept in its record's head.
@@ -143,7 +143,7 @@ impl Meta {
         self.rec.read(Facet::Rest);
         self.signed
     }
-    /// Whether it gives anything held (spec/sync-ids.md §5 Peer budget: a commit known only for
+    /// Whether it gives anything held (spec/sync-store.md §5 Peer budget: a commit known only for
     /// parts judged invalid gives nothing): a part valid here, its grant parts as
     /// `Core::judge_gives` judges them; or no part to judge.
     pub fn gives(&self) -> bool {

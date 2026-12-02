@@ -361,7 +361,7 @@ pub enum Cmd {
         #[arg(long)]
         watch: bool,
     },
-    /// Sync now and wait until everything (or T) is caught up with every connected node; a sync ID another node may hold waits for it to be connected (until --timeout)
+    /// Sync now and wait until everything (or T) is caught up with every connected node; a unit another node may hold waits for it to be connected (until --timeout)
     #[command(visible_alias = "wait")]
     Sync {
         #[arg(long, value_name = "T")]

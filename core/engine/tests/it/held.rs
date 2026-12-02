@@ -92,8 +92,8 @@ impl Coverage {
 /// range per aspect say who made which dots).
 pub(crate) struct History {
     headers: BTreeMap<CommitId, Arc<Header>>,
-    /// Commit sync IDs, in dot order.
-    sync_ids: BTreeMap<CommitId, u32>,
+    /// Commit units, in dot order.
+    unit_tids: BTreeMap<CommitId, u32>,
     /// The model's judgment of each held set judged so far: a pure function of its input, and
     /// the arrival orders of one history mostly end on the same few (`judged`).
     judged: std::sync::Mutex<Vec<(hm::Held, Arc<Judged>)>>,
@@ -131,13 +131,13 @@ impl History {
             })
             .collect();
         order.sort();
-        let sync_ids = order.iter().enumerate().map(|(i, x)| (x.3, i as u32 + 1)).collect();
-        History { headers, sync_ids, judged: Default::default(), paged: Default::default(), frags: Default::default() }
+        let unit_tids = order.iter().enumerate().map(|(i, x)| (x.3, i as u32 + 1)).collect();
+        History { headers, unit_tids, judged: Default::default(), paged: Default::default(), frags: Default::default() }
     }
 
-    /// Commit `c`'s number in held-model's messages (`#N`): its sync ID, for the order dump.
+    /// Commit `c`'s number in held-model's messages (`#N`): its unit, for the order dump.
     pub(crate) fn number(&self, c: &CommitId) -> Option<u32> {
-        self.sync_ids.get(c).copied()
+        self.unit_tids.get(c).copied()
     }
 
     /// Whether a delta of commit `c` as `e` holds it links a blob (a large value's tree): a
@@ -267,7 +267,7 @@ fn removals(f: &hm::Frag, out: &mut BTreeSet<&'static str>) {
     }
 }
 
-/// Sync IDs of one conversion.
+/// Units of one conversion.
 struct Conv<'h> {
     hist: &'h History,
     /// Actors and things: one id space.
@@ -304,7 +304,7 @@ impl Conv<'_> {
         *self.extra.entry(k).or_insert(1_000_000 + n)
     }
     fn commit(&mut self, c: &CommitId) -> hm::CommitId {
-        match self.hist.sync_ids.get(c) {
+        match self.hist.unit_tids.get(c) {
             Some(l) => *l,
             None => self.extra(Ok(*c)),
         }
@@ -389,7 +389,7 @@ struct Input {
     /// In-scope aspects by thing and AK, with their model keys.
     inside: BTreeMap<(Tid, Ak), (hm::ThingId, hm::Aspect)>,
     skipped: BTreeMap<(Tid, Ak), &'static str>,
-    /// Held commits by sync ID: ID, applied here.
+    /// Held commits by unit: ID, applied here.
     commits: BTreeMap<hm::CommitId, (CommitId, bool)>,
     /// Actors and things by model id.
     ids: BTreeMap<hm::NodeId, Tid>,
@@ -491,13 +491,13 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
         }
     }
     let mut commits = Vec::new();
-    let mut sync_ids = BTreeMap::new();
+    let mut unit_tids = BTreeMap::new();
     let mut inside = BTreeMap::new();
     // held leftovers: their carriers of gone writes are taken as stripped once the input is whole
     let mut leftovers = Vec::new();
     for (id, h, applied) in &held {
-        let sync_id = cv.commit(id);
-        sync_ids.insert(sync_id, (*id, *applied));
+        let unit_tid = cv.commit(id);
+        unit_tids.insert(unit_tid, (*id, *applied));
         let meta = e.core.ix.commits.get(id).cloned();
         let waiting = if *applied { None } else { e.pending_parts(id).unwrap() };
         // its grant writes whatever the keys it lists: a miskeyed commit's apply nowhere here, which
@@ -575,7 +575,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
                 _ => {
                     let f = if ok { bodies.remove(&(*id, ai)).unwrap_or_else(|| hm::Frag::empty(0)) } else { hm::Frag::empty(0) };
                     if meta.as_ref().is_some_and(|m| m.stripped(ai)) {
-                        leftovers.push((sync_id, parts.len()));
+                        leftovers.push((unit_tid, parts.len()));
                     }
                     parts.push(part(hm::Body::Held(hm::Delta::Writes(f))));
                 }
@@ -625,7 +625,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
             paths.insert(cv.id(&t), path);
         }
         let undoes = h.undoes.as_ref().map(|c| cv.commit(c));
-        commits.push(hm::Commit { id: sync_id, signer, author, paths, ts: h.ts.to_u64(), expires: h.expires, kind, parts, purge, frontier, undoes, own_cover: h.own_cover, boxes: vec![] });
+        commits.push(hm::Commit { id: unit_tid, signer, author, paths, ts: h.ts.to_u64(), expires: h.expires, kind, parts, purge, frontier, undoes, own_cover: h.own_cover, boxes: vec![] });
     }
     let me = cv.id(&e.tid());
     // every record the node holds of an id named, mint admins naming more
@@ -661,15 +661,15 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
     let mut held = hm::Held { now: e.now().0, me, records, commits, dots };
     // a content part held as its leftover is held without its own writes (a snapshot's strips
     // only others', which the model reads from the request or expiry alone)
-    for (sync_id, i) in leftovers {
-        let c = held.commits.iter_mut().find(|c| c.id == sync_id).unwrap();
+    for (unit_tid, i) in leftovers {
+        let c = held.commits.iter_mut().find(|c| c.id == unit_tid).unwrap();
         if c.kind == hm::CommitKind::Content {
-            c.parts[i].stripped.insert(sync_id);
+            c.parts[i].stripped.insert(unit_tid);
         }
     }
     held.commits.sort_by_key(|c| c.id);
     let ids = cv.ids.iter().map(|(t, i)| (*i, *t)).collect();
-    Input { held, inside, skipped, commits: sync_ids, ids }
+    Input { held, inside, skipped, commits: unit_tids, ids }
 }
 
 /// A creation part of commit `c` as the record it mints, when the node holds it.
@@ -1062,7 +1062,7 @@ fn reach_n(cov: &mut Coverage, k: &'static str, n: usize) {
     *cov.reached.entry(k).or_default() += n as u64;
 }
 
-/// The node's applied role commits with a part on `t`: sync-ID-free, for a mismatch report.
+/// The node's applied role commits with a part on `t`: unit-free, for a mismatch report.
 fn role_commits(e: &mut Engine, t: &Tid) -> Vec<String> {
     let mut out = Vec::new();
     for id in e.commit_ids() {

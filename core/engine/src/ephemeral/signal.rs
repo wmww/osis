@@ -1,6 +1,6 @@
 //! Ephemeral signals (notes/ephemeral.md Ephemeral signals, spec/sync-compaction.md §2 relay-only commits):
 //! an ephemeral signal write is a delta in an ephemeral commit marked relay-only, built here from
-//! one write's ephemeral signal writes, sealed per sync ID (`Engine::take_relays`), passed on by sync to every peer sharing it and
+//! one write's ephemeral signal writes, sealed per unit (`Engine::take_relays`), passed on by sync to every peer sharing it and
 //! held by nobody. A received one is verified like any commit, its valid parts told to history
 //! watches once (`Delivered`, bounded), and nothing of it kept.
 
@@ -45,7 +45,7 @@ type Signal = (Tid, Ak, Fragment);
 impl Engine {
     /// Fires `signals`, one write's ephemeral signal writes (spec/sync-compaction.md §2): one relay-only
     /// commit, built and signed now, so the write is named by it; queued for sync when a thing of
-    /// it is in the closure of a sync ID; told to commit listeners here as it is (`CommitChange::fired`).
+    /// it is in the closure of a unit; told to commit listeners here as it is (`CommitChange::fired`).
     pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, actor: Tid) -> Result<Written> {
         let src = Source::session(self.core.session);
         let mut deltas: Vec<Signal> = Vec::with_capacity(signals.len());
@@ -242,7 +242,7 @@ mod tests {
         assert!(!e.ingest_relay_blob(second.clone()).unwrap(), "at its author's floor");
         e.eph.relays.floor.clear();
         assert!(e.ingest_relay_blob(second).unwrap());
-        // at its blob's expiry, `ts + MAX_DRIFT`, as a store drops it (spec/sync-ids.md §6)
+        // at its blob's expiry, `ts + MAX_DRIFT`, as a store drops it (spec/sync-store.md §6)
         let old = fire(&mut lp, t, 3);
         let end = osis_commit::blob_expiry(&old.header).unwrap();
         lp.advance(end - lp.peers[1].engine.now().0);

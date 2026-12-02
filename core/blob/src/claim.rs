@@ -1,7 +1,7 @@
-//! Claim blocks in a blob's clear prefix (spec/sync-ids.md §3, spec/wire.md §5 Claim blocks).
+//! Claim blocks in a blob's clear prefix (spec/sync-store.md §3, spec/wire.md §5 Claim blocks).
 
 use crate::{Error, Prefix};
-use osis_base::{BlobId, SyncId};
+use osis_base::{BlobId, Tid};
 use osis_crypto::{CryptoRngCore, Signature, SigningSecret, VerifyingKey, W_LEN, sign_claim_block, verify_claim_block};
 
 /// Bytes of one claim: `claim_key (32) || W (1200)`.
@@ -65,14 +65,14 @@ pub fn padded_count(real: usize) -> usize {
 }
 
 impl ClaimBlock {
-    /// A block of `claims` under the sync key `sync_key` for a blob of salt `salt` of sync ID
-    /// `sync_id`: padded with dummies to `padded_count`, in random order, signed.
-    pub fn sign(sync_key: &SigningSecret, sync_id: &SyncId, salt: &[u8; 16], claims: Vec<Claim>, rng: &mut dyn CryptoRngCore) -> Result<ClaimBlock, Error> {
+    /// A block of `claims` under the sync key `sync_key` for a blob of salt `salt` of unit
+    /// `unit_tid`: padded with dummies to `padded_count`, in random order, signed.
+    pub fn sign(sync_key: &SigningSecret, unit_tid: &Tid, salt: &[u8; 16], claims: Vec<Claim>, rng: &mut dyn CryptoRngCore) -> Result<ClaimBlock, Error> {
         let claims = padded(claims, rng);
         if claims.len() > MAX_CLAIMS {
             return Err(Error::TooLarge("claims in one claim block"));
         }
-        Ok(ClaimBlock::signed(sync_key, sync_id, salt, Body::Claims(claims)))
+        Ok(ClaimBlock::signed(sync_key, unit_tid, salt, Body::Claims(claims)))
     }
 
     /// `sign`, paged where the padded claims are more than `per_page` (a power of two at least
@@ -80,29 +80,29 @@ impl ClaimBlock {
     /// `per_page`, each a block under its own random salt, and the block for the blob of salt
     /// `salt` naming the pages framed by `frame` (`frame_page`) in order (spec/wire.md §5 Claim
     /// pages).
-    pub fn sign_paged(sync_key: &SigningSecret, sync_id: &SyncId, salt: &[u8; 16], claims: Vec<Claim>, per_page: usize, frame: &mut PageFrame<'_>, rng: &mut dyn CryptoRngCore) -> Result<Paged, Error> {
+    pub fn sign_paged(sync_key: &SigningSecret, unit_tid: &Tid, salt: &[u8; 16], claims: Vec<Claim>, per_page: usize, frame: &mut PageFrame<'_>, rng: &mut dyn CryptoRngCore) -> Result<Paged, Error> {
         let per_page = per_page.clamp(2, MAX_CLAIMS).next_power_of_two();
         let mut claims = padded(claims, rng);
         if claims.len() <= per_page {
-            return Ok(Paged { block: ClaimBlock::signed(sync_key, sync_id, salt, Body::Claims(claims)), pages: Vec::new() });
+            return Ok(Paged { block: ClaimBlock::signed(sync_key, unit_tid, salt, Body::Claims(claims)), pages: Vec::new() });
         }
         let (mut pages, mut ids) = (Vec::new(), Vec::new());
         while !claims.is_empty() {
             let rest = claims.split_off(per_page.min(claims.len()));
             let page_salt = Prefix::random_salt(rng);
-            let block = ClaimBlock::signed(sync_key, sync_id, &page_salt, Body::Claims(std::mem::replace(&mut claims, rest)));
+            let block = ClaimBlock::signed(sync_key, unit_tid, &page_salt, Body::Claims(std::mem::replace(&mut claims, rest)));
             ids.push(frame(&page_salt, &block)?);
             pages.push((page_salt, block));
         }
         if ids.len() > MAX_PAGES {
             return Err(Error::TooLarge("claim pages in one claim block"));
         }
-        Ok(Paged { block: ClaimBlock::signed(sync_key, sync_id, salt, Body::Pages(ids)), pages })
+        Ok(Paged { block: ClaimBlock::signed(sync_key, unit_tid, salt, Body::Pages(ids)), pages })
     }
 
-    fn signed(sync_key: &SigningSecret, sync_id: &SyncId, salt: &[u8; 16], body: Body) -> ClaimBlock {
+    fn signed(sync_key: &SigningSecret, unit_tid: &Tid, salt: &[u8; 16], body: Body) -> ClaimBlock {
         let mut b = ClaimBlock { sync_pk: sync_key.verifying_key().to_bytes(), body, sig: [0; 64] };
-        b.sig = sign_claim_block(sync_key, sync_id, salt, &b.unsigned()).0;
+        b.sig = sign_claim_block(sync_key, unit_tid, salt, &b.unsigned()).0;
         b
     }
 
@@ -132,10 +132,10 @@ impl ClaimBlock {
         self.claims().iter().find(|e| e.key == *key)
     }
 
-    /// Its signature verifies under `sync_pk` for `sync_id` and the blob's salt: else it counts
-    /// for nothing under that sync ID.
-    pub fn verifies(&self, sync_id: &SyncId, salt: &[u8; 16]) -> bool {
-        VerifyingKey::from_bytes(&self.sync_pk).is_ok_and(|pk| verify_claim_block(&pk, sync_id, salt, &self.unsigned(), &Signature(self.sig)).is_ok())
+    /// Its signature verifies under `sync_pk` for `unit_tid` and the blob's salt: else it counts
+    /// for nothing under that unit.
+    pub fn verifies(&self, unit_tid: &Tid, salt: &[u8; 16]) -> bool {
+        VerifyingKey::from_bytes(&self.sync_pk).is_ok_and(|pk| verify_claim_block(&pk, unit_tid, salt, &self.unsigned(), &Signature(self.sig)).is_ok())
     }
 
     /// Encoded length.
@@ -265,20 +265,20 @@ mod tests {
     use super::*;
     use osis_crypto::{Secret32, SeededRng};
 
-    // spec/sync-ids.md §3: a block pads to a power of two with at least one dummy
+    // spec/sync-store.md §3: a block pads to a power of two with at least one dummy
     #[test]
-    fn a_block_pads_to_a_power_of_two_with_a_dummy_spec_sync_ids_3() {
+    fn a_block_pads_to_a_power_of_two_with_a_dummy_spec_sync_store_3() {
         assert_eq!([0, 1, 2, 3, 4, 7, 8].map(padded_count), [2, 2, 4, 4, 8, 8, 16]);
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
         let real: Vec<Claim> = (0..3u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
-        let b = ClaimBlock::sign(&k, &SyncId([7; 15]), &[2; 16], real.clone(), &mut rng).unwrap();
+        let b = ClaimBlock::sign(&k, &Tid::from_bytes([7; 15]), &[2; 16], real.clone(), &mut rng).unwrap();
         assert_eq!(b.claims().len(), 4);
         for e in &real {
             assert_eq!(b.find(&e.key), Some(e));
         }
-        assert!(b.verifies(&SyncId([7; 15]), &[2; 16]));
-        assert!(!b.verifies(&SyncId([8; 15]), &[2; 16]));
+        assert!(b.verifies(&Tid::from_bytes([7; 15]), &[2; 16]));
+        assert!(!b.verifies(&Tid::from_bytes([8; 15]), &[2; 16]));
         let mut out = Vec::new();
         b.write(&mut out);
         assert_eq!(out.len(), b.len());
@@ -299,7 +299,7 @@ mod tests {
         const { assert!(CLAIM_PAGE * CLAIM_LEN <= osis_base::format::PAGE_TARGET && 2 * CLAIM_PAGE * CLAIM_LEN > osis_base::format::PAGE_TARGET) };
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
-        let (s, salt, key) = (SyncId([7; 15]), [2; 16], Secret32::from_bytes([9; 32]));
+        let (s, salt, key) = (Tid::from_bytes([7; 15]), [2; 16], Secret32::from_bytes([9; 32]));
         let real: Vec<Claim> = (0..5u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
         let mut blobs = Vec::new();
         let mut frame = |ps: &[u8; 16], b: &ClaimBlock| {

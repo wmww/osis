@@ -530,7 +530,7 @@ impl RoleEpochs {
         self.map.get(e).and_then(EpochInfo::checked)
     }
 
-    /// `e`'s secret for reading, reading-only included (opening a sync ID, unwrapping, opening
+    /// `e`'s secret for reading, reading-only included (opening a unit, unwrapping, opening
     /// history boxes).
     pub fn reading_secret(&self, e: &Epoch) -> Option<&RoleSecret> {
         self.map.get(e).and_then(|i| i.secret.as_ref())
@@ -1229,7 +1229,7 @@ mod tests {
     }
 
     // spec/crypto.md §3: derived epochs keep the mint admin's n below the cap, so each mint admin rotation
-    // gives a newer derived epoch (a dependent's sync IDs are stepped on it, spec/sync-ids.md §6);
+    // gives a newer derived epoch (a dependent's units are stepped on it, spec/sync-store.md §6);
     // base epochs past the cap (a writer of the mint admin jumped them) all derive at the cap, so a
     // thing's own chain starts at most at `MAX_FREE_N`; placeholders there stay distinct.
     #[test]

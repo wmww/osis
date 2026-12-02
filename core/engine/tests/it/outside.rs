@@ -201,7 +201,7 @@ fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target_spec_commits_4()
 type Rows = Vec<(String, i64)>;
 
 /// What peer 1 stores for `n` writes on W, outside its node closure (it holds X, not
-/// the strong to W) while X's sync ID carries them at their source: (rows after the writes and
+/// the strong to W) while X's unit carries them at their source: (rows after the writes and
 /// the pass end with W's minting commit held, rows after `n` writes awaiting W's record and their
 /// carriers gone), each less the rows before.
 fn outside_rows(n: usize) -> (Rows, Rows) {

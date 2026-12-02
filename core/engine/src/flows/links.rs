@@ -52,12 +52,12 @@ pub struct LinkSpec {
 
 impl Engine {
     /// Creates a link to `spec.target` for `sharer` (a thing this node is admin of): K (mint
-    /// admin `sharer`, independent, with its sync ID), L (minted with the key
+    /// admin `sharer`, independent, with its unit), L (minted with the key
     /// of a fresh seed, its minting signed by that key as L), L's grant (r, may-grant, `until`) on
     /// K with its boxes, K's grant on the target, and a thing minted with K's mint admin as admin
     /// keeping the seed. Returns the link and the seed thing.
     pub fn create_link(&mut self, sharer: &Tid, spec: &LinkSpec) -> Result<(ShareLink, Tid, Done)> {
-        // redeeming reads K's sync ID as L (its roster shows K's grant on the target), which a
+        // redeeming reads K's unit as L (its roster shows K's grant on the target), which a
         // role below read does not give (spec/permissions.md §7)
         if spec.role < Role::Read {
             return Err(Error::Misuse("a link gives read or above: grant sync to the holder's account instead"));
@@ -71,10 +71,10 @@ impl Engine {
         Ok((ShareLink { seed, target: spec.target, k, peers: spec.peers.clone(), single_use: spec.single_use }, keep, done))
     }
 
-    /// Redeems a link once K's sync ID was downloaded (node-sync;
+    /// Redeems a link once K's unit was downloaded (node-sync;
     /// `hold_link_key` came first so L's boxes open): signing as L, a may-grant grant
     /// of `grantee` (this node's actor, or this node) to K with the link's role and K's boxes;
-    /// `single_use` also removes L's own grant in the same commit. Deposited under K's sync ID
+    /// `single_use` also removes L's own grant in the same commit. Deposited under K's unit
     /// unless the role is write or above. Leaves the seed held as it was: a caller holding it
     /// keeps it (a redeemer proves L until its join is at a source, spec/permissions.md §7).
     pub fn redeem(&mut self, link: &ShareLink, grantee: &Tid, single_use: bool) -> Result<Done> {
@@ -92,7 +92,7 @@ impl Engine {
 
     /// Whether this node can write a link's join now (spec/permissions.md §7, Redeem steps 3-4):
     /// the target's roster here lists K, K's lists L, both alive, and K's keyset is held (the join seals K's secrets to the
-    /// grantee). K's sync ID brings L's grant and K's keyset as separate bodies, the keyset's
+    /// grantee). K's unit brings L's grant and K's keyset as separate bodies, the keyset's
     /// wrapped under the epoch it supersedes and so fetched last: L listed says nothing of it.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {
         let l = crate::identity::link_key_tid(&link.seed, link.k);
@@ -156,10 +156,10 @@ impl Engine {
     }
 
     /// A locator of `t` naming `peers` (spec/wire.md §10): `t`'s independent named where it is
-    /// not `t`. `None` while `t`'s independent has no sync ID here.
+    /// not `t`. `None` while `t`'s independent has no unit here.
     pub fn locator(&mut self, t: &Tid, peers: Vec<osis_blob::DialHint>) -> Result<Option<osis_blob::Locator>> {
         let Some(a) = self.core.secret_actor(t) else { return Ok(None) };
-        Ok(self.sync_id_of(&a)?.map(|_| osis_blob::Locator { target: *t, peers, independent: (a != *t).then_some(a) }))
+        Ok(self.unit_tid_of(&a)?.map(|_| osis_blob::Locator { target: *t, peers, independent: (a != *t).then_some(a) }))
     }
 
     /// Whether the public reads `t`'s independent by its own grant there, as held here
@@ -279,7 +279,7 @@ impl Engine {
     /// The links this node should finalize now (spec/permissions.md §7): it holds the seed and
     /// admin on K, and L's grant on K expired (`until`, given) or was removed by a single-use
     /// redemption, with no explicit write on it since. The caller finalizes each after a
-    /// complete pass of K's sync IDs, so the frontier covers the grants made while the link
+    /// complete pass of K's units, so the frontier covers the grants made while the link
     /// worked that reached them. Idempotent across nodes: a finalization by any of them is
     /// that explicit write.
     pub fn links_due(&mut self) -> Result<Vec<(HeldLink, Option<Time>)>> {
@@ -336,7 +336,7 @@ impl Engine {
     }
 
     /// Bearer use (spec/permissions.md §7): act as L without writing anything; reads open
-    /// through L's boxes once K's sync ID is downloaded. Returns L.
+    /// through L's boxes once K's unit is downloaded. Returns L.
     pub fn bear(&mut self, link: &ShareLink) -> Result<Tid> {
         self.hold_link_key(link.seed.clone(), link.k)
     }
@@ -365,7 +365,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
         return Err(Error::Permission { tid: sharer, needs: Role::Admin });
     }
     let mut done = Done::default();
-    // K, independent, in one commit with its secrets and its sync ID
+    // K, independent, in one commit with its secrets and its unit
     let lid = crate::identity::Identity::link_key(seed.clone(), krec.tid());
     // K is granted the link's role on the target below, in this transaction: its keysets carry
     // KEM keys from its minting (spec/crypto.md §3, Published KEM keys)
@@ -401,7 +401,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     done.add(Engine::commit_tx(tx, m)?);
     // the seed on a thing minted with K's mint admin S as admin (spec/permissions.md §7), held
     // with K by strongs from S's `holds.0`: every node holding S holds the seed, may finalize and
-    // serves K's sync ID to redeemers
+    // serves K's unit to redeemers
     let mut m = Mutation::new();
     let keep = m.create(crate::identity::thing_record(sharer, None, &mut *tx.rng));
     for t in [keep, k] {

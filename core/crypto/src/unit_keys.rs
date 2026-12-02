@@ -1,11 +1,11 @@
-//! Role keys and the open signature (spec/sync-ids.md §2, §3, spec/sync-opens.md §4,
+//! Role keys and the open signature (spec/sync-store.md §2, §3, spec/sync-opens.md §4,
 //! spec/wire.md §8, §11.2).
 
 use crate::kdf::{self, kdf};
 use crate::{Domain, Error, Secret32, Signature, SigningSecret, VerifyingKey};
-use osis_base::{SyncId, Role, Value, encode};
+use osis_base::{Tid, Role, Value, encode};
 
-/// A role key and the role secret of the sync ID's thing it derives from (`role`).
+/// A role key and the role secret of the unit's thing it derives from (`role`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RoleKey {
     /// From the sync secret.
@@ -48,13 +48,13 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
     kdf(purpose, secret.expose(), &[])
 }
 
-/// Digest of an open: BLAKE3(canonical `[side, sync_id, challenge, static_key]`) (spec/wire.md
+/// Digest of an open: BLAKE3(canonical `[side, unit_tid, challenge, static_key]`) (spec/wire.md
 /// §11.2), `side` the signer's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
 /// other side's Hello challenge. Invariant, as for `proof_digest`: an open signature made as one
 /// side verifies as no other, so a peer that copies this side's challenge into its own Hello
 /// cannot offer a signature it was sent back as its own (model `ON_side`).
-pub fn open_digest(by_listener: bool, sync_id: &SyncId, challenge: &[u8; 32], static_key: &[u8; 32]) -> [u8; 32] {
-    let v = Value::List(vec![Value::uint(u64::from(by_listener)), Value::Bytes(sync_id.0.to_vec()), Value::Bytes(challenge.to_vec()), Value::Bytes(static_key.to_vec())]);
+pub fn open_digest(by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32]) -> [u8; 32] {
+    let v = Value::List(vec![Value::uint(u64::from(by_listener)), Value::Bytes(unit_tid.as_bytes().to_vec()), Value::Bytes(challenge.to_vec()), Value::Bytes(static_key.to_vec())]);
     *blake3::hash(&encode(&v)).as_bytes()
 }
 
@@ -69,20 +69,20 @@ pub fn proof_digest(by_listener: bool, challenge: &[u8; 32], listener_key: &[u8;
 
 /// Open signature under `"osis v1 sync open"` by the side `by_listener`, over the other side's
 /// Hello challenge and the listener's static key.
-pub fn sign_open(key: &SigningSecret, by_listener: bool, sync_id: &SyncId, challenge: &[u8; 32], static_key: &[u8; 32]) -> Signature {
-    key.sign(Domain::SyncOpen, &open_digest(by_listener, sync_id, challenge, static_key))
+pub fn sign_open(key: &SigningSecret, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32]) -> Signature {
+    key.sign(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, static_key))
 }
 
 /// Verifies an open signature as made by the side `by_listener` (the peer's, at the verifier).
-pub fn verify_open(key: &VerifyingKey, by_listener: bool, sync_id: &SyncId, challenge: &[u8; 32], static_key: &[u8; 32], sig: &Signature) -> Result<(), Error> {
-    key.verify(Domain::SyncOpen, &open_digest(by_listener, sync_id, challenge, static_key), sig)
+pub fn verify_open(key: &VerifyingKey, by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32], sig: &Signature) -> Result<(), Error> {
+    key.verify(Domain::SyncOpen, &open_digest(by_listener, unit_tid, challenge, static_key), sig)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // spec/sync-ids.md §2: role keys differ per role and secret.
+    // spec/sync-store.md §2: role keys differ per role and secret.
     #[test]
     fn role_keys() {
         let s = Secret32::from_bytes([9; 32]);
@@ -95,15 +95,15 @@ mod tests {
         assert_eq!(pk(RoleKey::Delete), expect.verifying_key());
     }
 
-    // spec/wire.md §11.2: an open signature binds sync ID, challenge and static key.
+    // spec/wire.md §11.2: an open signature binds unit, challenge and static key.
     #[test]
     fn open_signature() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
-        let (l, c, s) = (SyncId([1; 15]), [2; 32], [3; 32]);
+        let (l, c, s) = (Tid::from_bytes([1; 15]), [2; 32], [3; 32]);
         let sig = sign_open(&k, false, &l, &c, &s);
         let pk = k.verifying_key();
         assert_eq!(verify_open(&pk, false, &l, &c, &s, &sig), Ok(()));
-        assert!(verify_open(&pk, false, &SyncId([9; 15]), &c, &s, &sig).is_err());
+        assert!(verify_open(&pk, false, &Tid::from_bytes([9; 15]), &c, &s, &sig).is_err());
         assert!(verify_open(&pk, false, &l, &[9; 32], &s, &sig).is_err());
         assert!(verify_open(&pk, false, &l, &c, &[9; 32], &sig).is_err());
         assert!(pk.verify(Domain::Stamp, &open_digest(false, &l, &c, &s), &sig).is_err());
@@ -117,7 +117,7 @@ mod tests {
     fn an_open_signature_binds_its_signers_side_spec_wire_11_2() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
         let pk = k.verifying_key();
-        let (l, c, s) = (SyncId([1; 15]), [2; 32], [3; 32]);
+        let (l, c, s) = (Tid::from_bytes([1; 15]), [2; 32], [3; 32]);
         for side in [false, true] {
             let sig = sign_open(&k, side, &l, &c, &s);
             assert_eq!(verify_open(&pk, side, &l, &c, &s, &sig), Ok(()));

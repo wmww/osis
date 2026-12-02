@@ -427,7 +427,7 @@ fn nothing_before_a_cut(seed: u64) {
     }
 }
 
-/// Whether package `pk` has an aspect on `g` other than its creation record: one `g`'s sync IDs
+/// Whether package `pk` has an aspect on `g` other than its creation record: one `g`'s units
 /// carry sealed.
 fn on_g(pk: &crate::local_peer::Package, g: Tid) -> bool {
     aspect_on_g(&osis_commit::CommitBlob::decode(&pk.bytes).unwrap().header, g)
@@ -438,7 +438,7 @@ fn aspect_on_g(h: &osis_commit::Header, g: Tid) -> bool {
     h.aspects.iter().any(|a| a.tid == g && a.ak.as_str() != "created.0")
 }
 
-/// What `g`'s sync IDs hold: each commit on `g` sealed once, by the first peer to log it, under
+/// What `g`'s units hold: each commit on `g` sealed once, by the first peer to log it, under
 /// its wrap epoch then (`LocalPeer::sealed`, as node-sync logs a body soon after it is made
 /// or received).
 #[derive(Default)]
@@ -782,7 +782,7 @@ fn late_bodies_a_cut_covers_owe_no_snapshot_spec_crypto_4() {
     logged.log(&mut lp, g, &[0]);
     let snaps_a = own_snapshots(&lp, 0);
     assert_eq!(snaps_a, 4, "A writes the state at its cut");
-    // W: its grant and A's commits off `g` whole, then `g`'s sync IDs in `ts` order, one step each
+    // W: its grant and A's commits off `g` whole, then `g`'s units in `ts` order, one step each
     for c in &done.commits {
         let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
         let _ = lp.peers[2].receive(&pk.bytes, pk.blobs.clone());
@@ -809,7 +809,7 @@ fn late_bodies_a_cut_covers_owe_no_snapshot_spec_crypto_4() {
     assert_eq!(own_snapshots(&lp, 2), 0, "W snapshots state the cut's snapshots carry");
 }
 
-// spec/crypto.md §4 (State at a cut), spec/sync-ids.md §1 (Chunk reuse): a large value written
+// spec/crypto.md §4 (State at a cut), spec/sync-store.md §1 (Chunk reuse): a large value written
 // before a cut reaches its holder through the cut's snapshot, which links the value's chunk
 // tree as written: the snapshot is a few hundred bytes and no chunk is encrypted again.
 #[test]
@@ -837,12 +837,12 @@ fn cut_snapshot_of_a_large_value_reuses_its_chunks_spec_crypto_4() {
 
 static BIG: osis_schema::StaticSchema = osis_schema::StaticSchema::new("cutbig.osis", "revision 1; purge_by(author, admin) aspect k:b.0: blob;\n");
 
-// spec/sync-ids.md §1 (Repair carries current state), spec/crypto.md §5 (Passing on: floors):
+// spec/sync-store.md §1 (Repair carries current state), spec/crypto.md §5 (Passing on: floors):
 // after a cut, a repair is written as state is: it rewrites the aspect's live value where that
 // value's tree reaches a lost chunk, so the floor clause does not hold it back; a chunk only a
 // replaced version reaches (history, kept) is never passed on, under the cut's epoch or any.
 #[test]
-fn a_repair_after_a_cut_passes_on_live_state_alone_spec_sync_ids_1() {
+fn a_repair_after_a_cut_passes_on_live_state_alone_spec_sync_store_1() {
     let (mut lp, g, tids) = granted(2, &[]);
     let n = tids[1];
     let key: osis_schema::Aspect<osis_base::Value> = osis_schema::Aspect::new("k:b.0", &BIG);

@@ -111,7 +111,7 @@ pub fn decrypt_blob(blob: &[u8], prefix_len: usize, key: &Secret32) -> Result<Ve
 /// A wrap: `suite (1) || blob key (32) || order (8)` sealed (spec/wire.md §5).
 pub const WRAP_LEN: usize = 1 + 32 + 8 + TAG_LEN;
 
-/// Wrap of a blob key under a sync ID read secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
+/// Wrap of a blob key under a unit read secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
 /// `order` is the fetch order (spec/crypto.md §5).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = Zeroizing::new([&[SUITE_1][..], blob_key.expose(), &order.to_le_bytes()].concat());

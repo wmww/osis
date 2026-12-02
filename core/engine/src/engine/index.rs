@@ -318,9 +318,9 @@ impl Rec for std::sync::Arc<osis_schema::core_types::RetentionSetting> {
     }
 }
 /// Each placed step as `[step ID, [prev]?, sync key, write key, delete key, depth, since]`.
-impl Rec for Arc<crate::sync_ids::steps::Recorded> {
+impl Rec for Arc<crate::per_unit::steps::Recorded> {
     fn to(&self) -> Value {
-        let step = |(id, p): (&osis_blob::StepId, &crate::sync_ids::steps::Placed)| {
+        let step = |(id, p): (&osis_blob::StepId, &crate::per_unit::steps::Placed)| {
             let prev = Value::List(p.prev.iter().map(|x| Value::bytes(&x.0)).collect());
             Value::List(vec![Value::bytes(&id.0), prev, Value::bytes(&p.sync), Value::bytes(&p.write), Value::bytes(&p.delete), Value::uint(p.depth.into()), p.since.to()])
         };
@@ -338,10 +338,10 @@ impl Rec for Arc<crate::sync_ids::steps::Recorded> {
                 _ => return None,
             };
             let Value::Int(depth) = depth else { return None };
-            let p = crate::sync_ids::steps::Placed { prev, sync: key(sync)?, write: key(write)?, delete: key(delete)?, depth: u32::try_from(*depth).ok()?, since: <Ts as Rec>::from(since)? };
+            let p = crate::per_unit::steps::Placed { prev, sync: key(sync)?, write: key(write)?, delete: key(delete)?, depth: u32::try_from(*depth).ok()?, since: <Ts as Rec>::from(since)? };
             Some((osis_blob::StepId(key(id)?), p))
         };
-        Some(Arc::new(crate::sync_ids::steps::Recorded::placed(x.iter().map(step).collect::<Option<_>>()?)))
+        Some(Arc::new(crate::per_unit::steps::Recorded::placed(x.iter().map(step).collect::<Option<_>>()?)))
     }
 }
 impl Rec for () {
@@ -1088,7 +1088,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 
 /// The persisted placed steps (`STEPS`), which a fast open takes in place of deriving them from
 /// the `sync.0` states (`Core::steps_loaded`).
-pub(crate) fn load_steps(tx: &mut Tx<'_>) -> Result<BTreeMap<Tid, Arc<crate::sync_ids::steps::Recorded>>> {
+pub(crate) fn load_steps(tx: &mut Tx<'_>) -> Result<BTreeMap<Tid, Arc<crate::per_unit::steps::Recorded>>> {
     scan::<Tid>(tx, STEPS)?.into_iter().map(|(k, v)| Ok((k, dec(&v)?))).collect()
 }
 

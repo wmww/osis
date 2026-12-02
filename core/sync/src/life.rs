@@ -9,10 +9,10 @@
 //!   key per held actor, the lost-access drop (spec/permissions.md §3 Lost access): once
 //!   `Engine::lost_due` (lost by every path, no own self-removal waiting, not by an `until`
 //!   alone; the clock read to the next `until`) and `Engine::lost_passed` (a complete pass of its
-//!   sync IDs begun after the newest role commit that could have caused it: it keeps syncing until
+//!   units begun after the newest role commit that could have caused it: it keeps syncing until
 //!   then, and what that pass brings may give it back) both hold, `Engine::drop_lost` judges
 //!   and drops it. A loss by an `until` alone (`Engine::lost_timed`, spec/permissions.md §2) on
-//!   the same key drops once each sync ID of the actor read here is heard out for it
+//!   the same key drops once each unit of the actor read here is heard out for it
 //!   (`Hears::timed_heard`: with a source, a complete pass begun after the loss ended and what
 //!   this node logged itself there is elsewhere; or no peer to be waited for on it), or at its
 //!   wait's end (`LOST_HEARD_WAIT_MS`, read on the memo clock). One key over `Engine::copies_due` judges the kept copies again
@@ -33,15 +33,15 @@
 
 use crate::types::Result;
 use osis_base::memo::{Effects, Feed};
-use osis_base::{SyncId, Tid};
+use osis_base::Tid;
 use osis_engine::Engine;
 
-/// What life reads of sync per sync ID: stamped reads, so a duty is due again when one moves.
+/// What life reads of sync per unit: stamped reads, so a duty is due again when one moves.
 pub trait Hears {
     /// A loss by an `until` alone heard S out (spec/permissions.md §2): with a source of S, a
     /// complete pass of S begun after the loss ended (`passed`) and each own commit with an
     /// entry under S is held elsewhere; or no peer is to be waited for on S.
-    fn timed_heard(&mut self, engine: &mut Engine, s: &SyncId, passed: bool) -> Result<bool>;
+    fn timed_heard(&mut self, engine: &mut Engine, s: &Tid, passed: bool) -> Result<bool>;
 }
 
 #[derive(Clone)]
@@ -223,7 +223,7 @@ impl Life {
 }
 
 /// Held actor `a`'s drop is due (`Life::drop_lost`): lost, its complete pass done; or lost by an
-/// `until` alone (spec/permissions.md §2) and past its wait or each sync ID of it heard out. An
+/// `until` alone (spec/permissions.md §2) and past its wait or each unit of it heard out. An
 /// engine error but a store failure is this actor's alone (`isolate`: not due).
 fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool> {
     if isolate(engine.lost_due(a))? == Some(true) {

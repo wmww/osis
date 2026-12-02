@@ -105,7 +105,7 @@ pub enum DiagnosticKind {
     /// A strong in the node closure whose target is neither in the sync unit it is in nor held
     /// otherwise (spec/sync-set.md §2 Not carried): reported at the write adding it, as a warning.
     NotCarried,
-    /// This node cannot open a sync ID it should read: it waits for a re-seal
+    /// This node cannot open a unit it should read: it waits for a re-seal
     /// (spec/permissions.md §3).
     Stranded,
     /// A text session could not commit its edits (the `osis` API: lost write access, storage);
@@ -143,8 +143,8 @@ pub enum DiagnosticKind {
     /// (spec/sync-streams.md §1): one of the two is wrong (`detail`: the peer and the offset).
     ClockSkew,
     /// A bound on unverified input from other nodes (peers' unvouched entries, peers' entries)
-    /// was reached under a sync ID: what came past it was not kept, and a real entry among it
-    /// arrives again from its holders (`detail`: the sync ID and the bound).
+    /// was reached under a unit: what came past it was not kept, and a real entry among it
+    /// arrives again from its holders (`detail`: the unit and the bound).
     InputCapped,
     /// A connection to another node came up or ended, or a dial failed (osis-sync's driver;
     /// `detail`: the connection, the address dialed, why it ended).

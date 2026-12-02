@@ -55,7 +55,7 @@ fn every_grant_write_on_a_used_grant_is_a_copy_spec_permissions_4() {
 
 /// Cost, counted: copies under D are the grant writes on the outside grants its bodies' paths use,
 /// one more per re-grant on a used outside grant (role churn; churn inside the unit is bodies), and
-/// repeated under every sync ID whose unit carries D (each counts the path things outside its own
+/// repeated under every unit whose unit carries D (each counts the path things outside its own
 /// unit). Flat in writes: `spec_evidence::p6_*`.
 #[test]
 fn cost_copies_follow_role_churn_on_used_grants_never_writes() {

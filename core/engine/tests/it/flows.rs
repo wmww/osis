@@ -1,24 +1,24 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Role flows over `LocalPeer`: commits are delivered by hand between engines (no sync IDs or
+//! Role flows over `LocalPeer`: commits are delivered by hand between engines (no units or
 //! peers).
 
 use crate::common;
 use common::*;
-use osis_base::{Clock, CommitId, SyncId, Role, Tid, Value};
+use osis_base::{Clock, CommitId, Tid, Role, Value};
 use osis_engine::flows::Lowering;
 use osis_engine::local_peer::LocalPeer;
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// Every peer syncs every other (`LocalPeer::sync_all`): each gets what the sync IDs it syncs
+/// Every peer syncs every other (`LocalPeer::sync_all`): each gets what the units it syncs
 /// carry, and every certificate.
 pub(crate) fn spread(lp: &mut LocalPeer) {
     lp.sync_all().unwrap();
 }
 
 /// Delivers commits `ids` of peer `from` to peer `to` as a sync carries them
-/// (`LocalPeer::packages_under`): each holding the parts the sync IDs `to` syncs as it arrives
+/// (`LocalPeer::packages_under`): each holding the parts the units `to` syncs as it arrives
 /// carry and its certificate parts; one with neither is not sent.
 pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
     for id in ids {
@@ -29,7 +29,7 @@ pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[Co
     }
 }
 
-/// `spread` as sync IDs carry commits (`SealedPackage`): each peer opens only what the read
+/// `spread` as units carry commits (`SealedPackage`): each peer opens only what the read
 /// secrets it holds unwrap.
 pub(crate) fn spread_sealed(lp: &mut LocalPeer) {
     lp.know_all().unwrap();
@@ -72,7 +72,7 @@ pub(crate) fn sealed_write(lp: &mut LocalPeer, from: usize, t: Tid, v: &str) -> 
 
 
 /// Every peer but the sharer (0) follows `link` (`Engine::follow_link`), as a redeemer does before
-/// it downloads K's sync ID: each keeps K and L's chain once received.
+/// it downloads K's unit: each keeps K and L's chain once received.
 pub(crate) fn follow(lp: &mut LocalPeer, link: &osis_blob::ShareLink) {
     for p in lp.peers.iter_mut().skip(1) {
         p.engine.follow_link(link).unwrap();
@@ -865,12 +865,12 @@ fn late_joiner_after_compaction_agrees_spec_crdt_8() {
 
 /// Peers 0 and 1 are nodes of account P (created on 1, 0 paired); peer 2 is Alice (PA): brought
 /// back by making an account and pairing (notes/accounts.md).
-fn nodes_and_alice() -> (LocalPeer, Tid, Tid, SyncId) {
+fn nodes_and_alice() -> (LocalPeer, Tid, Tid, Tid) {
     let (lp, (p, pa, ps)) = LocalPeer::cached("flows::nodes_and_alice", || {
         let (mut lp, acc) = LocalPeer::one_account(2, 0, T0).unwrap();
         lp.peers.swap(0, 1);
         let (_, alice) = lp.add_account(2).unwrap();
-        let ps = SyncId::from(acc.thing);
+        let ps = acc.thing;
         (lp, (acc.thing, alice.thing, ps))
     });
     (lp, p, pa, ps)
@@ -1016,7 +1016,7 @@ fn link_redeem_single_use_spec_perm_7() {
     assert_eq!(osis_blob::ShareLink::from_text(&text).unwrap(), link);
     assert_eq!(lp.peers[0].engine.roster(&link.k).get(&pa).map(|e| e.role), Some(Role::Admin), "K's mint admin, the sharer");
     assert!(lp.peers[0].engine.get(&keep, &ak(osis_engine::flows::LINK_SEED)).unwrap().is_some());
-    // the stranger downloads K's sync ID (here: everything the sharer holds)
+    // the stranger downloads K's unit (here: everything the sharer holds)
     sync(&mut lp, 0, 1);
     let done = lp.peers[1].engine.redeem(&link, &ps1, true).unwrap();
     assert_eq!(done.commits.len(), 1);
@@ -1061,7 +1061,7 @@ fn single_use_finalization_audits_spec_perm_7() {
 
 // spec/permissions.md §7, §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
 // peer 1 later; peer 1 sees both and loses by its view, but keeps K's and the target's secrets
-// (so it keeps following their sync IDs) while L's self-removal is not finalized. The sharer saw
+// (so it keeps following their units) while L's self-removal is not finalized. The sharer saw
 // only peer 1's redemption: its finalization drops peer 2's and peer 1 is in. Peer 2, the loser
 // once the finalization arrives, drops them.
 #[test]
@@ -1235,7 +1235,7 @@ fn an_ended_grant_departs_by_its_finalize_spec_crypto_4() {
 
 /// Alice (0) is mint admin of C, K1 and K2; K1 and K2 are writers of C; o0 (1) writes K1; late (2)
 /// writes K2 (and reads K1 when `late_reads_k1`). Unless late reads K1 it never gets K1's
-/// `secrets.0` parts (they travel under K1's sync ID only), as with `spread_hiding`. Returns
+/// `secrets.0` parts (they travel under K1's unit only), as with `spread_hiding`. Returns
 /// (lp, c, k1, o0).
 fn two_links(late_reads_k1: bool) -> (LocalPeer, Tid, Tid, Tid) {
     let (mut lp, ps) = people(3);
@@ -1353,7 +1353,7 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 1, doc, "by H's writer"), BTreeSet::from([0, 2]), "H's writer writes the doc; its admin and reader read it");
 }
 
-// spec/sync-ids.md §2, spec/sync-ids.md §6: after a rotation an admin issues a child of the peer's
+// spec/sync-store.md §2, spec/sync-store.md §6: after a rotation an admin issues a child of the peer's
 // head at the newest epochs.
 #[test]
 fn registration_step_after_rotation_spec_sync_5() {
@@ -1369,11 +1369,11 @@ fn registration_step_after_rotation_spec_sync_5() {
     assert_eq!(now.len(), had + 1);
 }
 
-// spec/sync-ids.md §2 (deposit key): a party that reads only Y, a thing X holds a role on, holds
+// spec/sync-store.md §2 (deposit key): a party that reads only Y, a thing X holds a role on, holds
 // X's public key record (its `keys.0`, spec/permissions.md §4) and no key that signs a deposit
-// under X's sync ID; X's own reader holds one.
+// under X's unit; X's own reader holds one.
 #[test]
-fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_ids_2() {
+fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_store_2() {
     let (mut lp, ps) = people(3);
     let x = thing_of(&mut lp, 0, ps[0]);
     let y = thing_of(&mut lp, 0, ps[0]);
@@ -1387,11 +1387,11 @@ fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_ids_2() {
     assert!(lp.peers[1].engine.head_keys(&x, &head).unwrap().deposit.is_none(), "a reader of Y does not");
 }
 
-// spec/sync-ids.md §2 (deposit key; removing a sync holder): a removed reader signs deposits under the
+// spec/sync-store.md §2 (deposit key; removing a sync holder): a removed reader signs deposits under the
 // head of its removal's sync epoch (until the removal's step counts) and holds no deposit key for
 // that step.
 #[test]
-fn a_removed_reader_deposits_until_its_removals_step_spec_sync_ids_2() {
+fn a_removed_reader_deposits_until_its_removals_step_spec_sync_store_2() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
@@ -1556,7 +1556,7 @@ fn write_link_rotates_as_signer_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]), "the removed joiner reads nothing new");
 }
 
-// spec/crypto.md §4, spec/sync-ids.md §6: signing a step takes the holder's epochs: after a node left the account that administers the holder, no step is issued
+// spec/crypto.md §4, spec/sync-store.md §6: signing a step takes the holder's epochs: after a node left the account that administers the holder, no step is issued
 // until the holder rotates (its roles blocked meanwhile); then its step is, at the new epochs.
 #[test]
 fn issue_step_after_inside_removal_spec_sync_5() {
@@ -1648,7 +1648,7 @@ fn linked_frontier_spec_perm_5_1() {
     assert!(osis_base::encode(&osis_schema::Codec::to_value(&frontier)).len() > osis_base::format::CHUNK_THRESHOLD);
     let lowering = set_grant(&mut lp.peers[0].engine, t, x, None, Some(frontier));
     assert!(lp.peers[0].engine.header(&lowering).unwrap().links.frontier.is_some(), "the header frontier goes by link");
-    // peer 2: what its sync IDs carry but the lowering; then the lowering without its blobs
+    // peer 2: what its units carry but the lowering; then the lowering without its blobs
     for pk in crate::common::packages_to(&mut lp, 0, 2).into_iter().filter(|p| p.id != lowering) {
         lp.deliver(2, &pk).unwrap();
     }
@@ -1837,7 +1837,7 @@ fn recovered(lp: &mut LocalPeer, d: Tid, holder: Tid) -> osis_crypto::Epoch {
 #[test]
 fn writer_rotating_to_itself_recovered_spec_perm_3() {
     let (mut lp, ps, d, e0, rv) = lockout(3, 3, 1);
-    // sync IDs carry the rotation wrapped under e0: everyone opens it
+    // units carry the rotation wrapped under e0: everyone opens it
     spread_sealed(&mut lp);
     assert_eq!(newest_read(&lp, 0, d), None, "the admin is locked out");
     assert_eq!(newest_read(&lp, 2, d), None, "the member is locked out");

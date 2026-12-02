@@ -103,16 +103,16 @@ fn a_write_judged_as_one_reads_otherwise_by_piece_spec_permissions_3() {
 }
 
 /// Today's copies: the whole `secrets.0` part shows a holder of sync only the other holders'
-/// box keys (spec/sync-ids.md §2 What a sync holder learns).
+/// box keys (spec/sync-store.md §2 What a sync holder learns).
 #[test]
-fn a_whole_part_shows_the_roster_spec_sync_ids_2() {
+fn a_whole_part_shows_the_roster_spec_sync_store_2() {
     let s = judge(&sync_only(), &sync_only().cut(Rule::WholePart), Rule::Spec);
     assert!(s.learned.contains(&O1) && s.others_pieces > 0, "{s:?}");
 }
 
 /// A header beside a holder of sync only's piece names the rotator.
 #[test]
-fn a_header_names_the_rotator_spec_sync_ids_2() {
+fn a_header_names_the_rotator_spec_sync_store_2() {
     let s = seen(&sync_only(), Rule::SyncHeader, false);
     assert!(s.learned.contains(&H), "{s:?}");
 }
@@ -157,9 +157,9 @@ fn a_grantee_reads_its_history_by_the_rest_spec_permissions_4() {
 }
 
 /// A holder of sync only carries no rest: the sync role's history box it would open names the
-/// departed O1 (spec/sync-ids.md §2 What a sync holder learns).
+/// departed O1 (spec/sync-store.md §2 What a sync holder learns).
 #[test]
-fn a_rest_beside_sync_only_names_departed_holders_spec_sync_ids_2() {
+fn a_rest_beside_sync_only_names_departed_holders_spec_sync_store_2() {
     let w = granted_after_a_removal(true);
     assert!(seen(&w, Rule::Spec, false).learned.is_empty());
     assert!(seen(&w, Rule::RestToSync, false).learned.contains(&O1));
@@ -181,9 +181,9 @@ fn removed_by_another_admin() -> World {
 }
 
 /// A holder of sync only learns its removal by the step past its keys, never by a header
-/// (spec/sync-ids.md §2 What a sync holder learns, spec/sync-judgement.md §6 Stops).
+/// (spec/sync-store.md §2 What a sync holder learns, spec/sync-judgement.md §6 Stops).
 #[test]
-fn a_removal_of_sync_only_is_told_by_its_step_spec_sync_ids_2() {
+fn a_removal_of_sync_only_is_told_by_its_step_spec_sync_store_2() {
     let w = removed_by_another_admin();
     let s = seen(&w, Rule::Spec, false);
     assert!(s.learned.is_empty() && !s.holds && !w.t_holds(), "{s:?}");
@@ -209,11 +209,11 @@ fn forged_read() -> World {
 }
 
 /// An invalid or pending grant write giving T read changes nothing R receives: T reads X only by a
-/// valid one, so R takes T's sync secret and learns no holder of X (spec/sync-ids.md §2 What a
+/// valid one, so R takes T's sync secret and learns no holder of X (spec/sync-store.md §2 What a
 /// sync holder learns). Control: judged whatever their validity,
 /// the forged writes send T's pieces with headers and evidence, naming its granter H.
 #[test]
-fn a_forged_grant_write_giving_read_changes_nothing_a_sync_holder_learns_spec_sync_ids_2() {
+fn a_forged_grant_write_giving_read_changes_nothing_a_sync_holder_learns_spec_sync_store_2() {
     let w = forged_read();
     assert!(!w.reads(Rule::Spec) && w.reads(Rule::AnyValidity));
     let s = seen(&w, Rule::Spec, false);

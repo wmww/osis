@@ -1,4 +1,4 @@
-//! How removals are delivered to a sync ID (notes/write-path.md §2, D1 to D3: lazy delivery). Each
+//! How removals are delivered to a unit (notes/write-path.md §2, D1 to D3: lazy delivery). Each
 //! delivery rule (`deliveries`): the spec's (`Rule::fixed`: chain stubs) and bodies' evidence
 //! alone (`Rule::bodies_only`). Each is judged against its reference
 //! (`World::reference`) and its gap counted (`World::gap`). Hand worlds per finding;

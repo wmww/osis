@@ -8,7 +8,7 @@
 //! (the holders it saw removed): opened by a holder of e's secret, so it gives a grantee the
 //! epochs before its grant, and a holder of sync only opening the sync role's would learn
 //! departed holders. Greenfield: the question is which boxes a reader of S, the
-//! sync ID of a holder T of X, takes and which of X's holders it learns, and, for a holder of
+//! unit of a holder T of X, takes and which of X's holders it learns, and, for a holder of
 //! sync only, whether it judges T holding sync on X as X's admins made it: its removal is told by
 //! the step past its keys (the newest step bearing no sync key its boxes give), never by a
 //! header.

@@ -85,7 +85,7 @@ fn shape(d: usize) -> Shape {
 /// Delivers parts `parts` of commit `c` of peer `from` to peer `to`, and what a verifier needs
 /// beside them as `from` judges it (`Engine::evidence_of`: for a `keys.0` part, the lowerings
 /// its keysets carry), each projected to the parts listed: a certificate, as a node logging
-/// `c`'s keyset under a sync ID of G logs it.
+/// `c`'s keyset under a unit of G logs it.
 fn deliver_certified(lp: &mut LocalPeer, from: usize, to: usize, c: CommitId, parts: BTreeSet<usize>) {
     deliver_certified_in(lp, from, to, c, parts, None);
 }

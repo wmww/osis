@@ -268,7 +268,7 @@ fn big_map_apply_memory() {
     lp.peers[0].commit(m).unwrap().unwrap();
     lp.hold(t);
     // the child's node: a reader of t (seed 5, made at the clock's time; a node holding t with no
-    // role keeps none of its content), given what t's sync IDs carry
+    // role keeps none of its content), given what t's units carry
     let mut r = crate::common::reader(&mut lp, 0, t, 5);
     let setup = crate::common::packages_for_peer(&mut lp, 0, &mut r);
     let reader_id = r.engine.tid();

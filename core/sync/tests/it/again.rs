@@ -8,17 +8,17 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::lies::Lie;
 use crate::harness::{World, grant, fixture_with, play};
-use osis_base::{Ak, BlobId, CommitId, Role, SyncId, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 
 /// Thing 0 kept unread at node 1, its value written by node 0 and held at node 1.
-fn setup() -> (World, Tid, SyncId, CommitId) {
+fn setup() -> (World, Tid, Tid, CommitId) {
     let (mut w, (t, s, c)) = fixture_with("again setup", || {
         let mut w = world_of(0, 2, 2);
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
         let c = w.write(0, |e| {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("v".into())).unwrap();
@@ -32,13 +32,13 @@ fn setup() -> (World, Tid, SyncId, CommitId) {
 }
 
 /// Node 1's entries of `c` under S.
-fn at_store(w: &mut World, s: &SyncId, c: &CommitId) -> Vec<BlobId> {
+fn at_store(w: &mut World, s: &Tid, c: &CommitId) -> Vec<BlobId> {
     let es = w.store(1).entries(s).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
 /// Node 1's store deletes its entries of `c` (its stream shows them deleted).
-fn store_deletes(w: &mut World, s: &SyncId, c: &CommitId) {
+fn store_deletes(w: &mut World, s: &Tid, c: &CommitId) {
     let mut st = w.node(1).store.clone();
     for b in at_store(w, s, c) {
         assert!(st.drop_entry(s, &b, Vec::new()).unwrap());

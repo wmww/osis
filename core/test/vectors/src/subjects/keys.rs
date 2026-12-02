@@ -1,11 +1,11 @@
-//! `keys/`: keys derived from seeds and secrets (spec/crypto.md §3, §6, spec/sync-ids.md §2, spec/sync-transport.md §4,
+//! `keys/`: keys derived from seeds and secrets (spec/crypto.md §3, §6, spec/sync-store.md §2, spec/sync-transport.md §4,
 //! spec/wire.md §6, §8). Generated. Ed25519 keys are RFC 8032 keys from the 32-byte seed shown
 //! or derived as stated.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
-use osis_base::{SyncId, Role, Tid, encode};
+use osis_base::{Tid, Role, encode};
 use osis_crypto::*;
 
 pub fn seed() -> VecFile {
@@ -32,12 +32,12 @@ pub fn seed() -> VecFile {
     c = c.with("read-kem-public", hex(role_kem(&thing_role_secret(&seed, Role::Read, &tid)).public().as_bytes()));
     cases.push(c);
 
-    let sync_id = SyncId([0x0a; 15]);
+    let unit_tid = Tid::from_bytes([0x0a; 15]);
     let (sync_secret, roles) = (s32(0x06), roles_secret(&s32(0x08)));
     let ss = osis_crypto::step_secret(&sync_secret, &roles);
     let step_key = ss.public();
-    let holder = claim_key(&ss, &kem.public().x25519(), &sync_id, &step_key).unwrap();
-    let by_holder = claim_key(kem.x25519(), &step_key, &sync_id, &step_key).unwrap();
+    let holder = claim_key(&ss, &kem.public().x25519(), &unit_tid, &step_key).unwrap();
+    let by_holder = claim_key(kem.x25519(), &step_key, &unit_tid, &step_key).unwrap();
     assert_eq!(holder.verifying_key(), by_holder.verifying_key(), "both sides derive one claim key");
     cases.push(
         case("step secret and claim key", "spec/wire.md §8")
@@ -45,12 +45,12 @@ pub fn seed() -> VecFile {
             .with("sync-secret", hex(sync_secret.expose()))
             .with("roles-secret", hex(roles.expose()))
             .with("step-key", hex(&step_key))
-            .with("sync-id", hex(&sync_id.0))
+            .with("unit", hex(unit_tid.as_bytes()))
             .with("claim-key-public", hex(&holder.verifying_key().to_bytes()))
-            .with("public-claim-key", hex(&public_claim_key(&sync_id, &step_key).verifying_key().to_bytes())),
+            .with("public-claim-key", hex(&public_claim_key(&unit_tid, &step_key).verifying_key().to_bytes())),
     );
     {
-        let mut c = case("role keys", "spec/sync-ids.md §2").with("secret", hex(seed.expose()));
+        let mut c = case("role keys", "spec/sync-store.md §2").with("secret", hex(seed.expose()));
         for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("delete", RoleKey::Delete), ("deposit", RoleKey::Deposit)] {
             c = c.with(&format!("{n}-public"), hex(&role_key(r, &seed).verifying_key().to_bytes()));
         }

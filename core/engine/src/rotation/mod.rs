@@ -41,7 +41,7 @@ pub enum Walk {
     /// actor whose boxes this node holds, roles aside (what a departed party opens does not
     /// depend on who may rotate), a stale box at any epoch walked blocking.
     Encrypt,
-    /// For logging role commits and certificates under sync IDs (spec/sync-judgement.md §1): through the
+    /// For logging role commits and certificates under units (spec/sync-judgement.md §1): through the
     /// holders this node may rotate only, so a node that may not rotate an actor still
     /// logs the keysets and removals that tell that actor's rotators (node-sync's pass).
     Log,
@@ -94,9 +94,9 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 /// holds (`Walk::Encrypt`: what a departed party opens does not depend on who may rotate), or for
 /// logging only those of actors it may rotate, stale boxes binding only those rotators
 /// (`Walk::Log`): a node that may not rotate logs its certificates (and removals) under
-/// the actor's sync IDs meanwhile, the holders' new `keys.0` among them, which is how the
+/// the actor's units meanwhile, the holders' new `keys.0` among them, which is how the
 /// rotators learn of the staleness. Only epochs whose secret this node holds are
-/// walked past (it reads that actor's sync IDs, so it learns the actor's next keyset and re-seals
+/// walked past (it reads that actor's units, so it learns the actor's next keyset and re-seals
 /// it), and only other parties' departures count (`others`); an epoch whose secret it lacks is
 /// judged by order and its stale boxes alone, its boxes not followed (spec/crypto.md §4).
 ///
@@ -293,7 +293,7 @@ pub(crate) fn blocked_roles(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<BTree
 pub(crate) enum Due {
     /// Only what encrypting under the actor waits for (`ensure_rotated`).
     Encrypt,
-    /// Also withdraws and the like, at the end of a complete pass of this actor's sync IDs
+    /// Also withdraws and the like, at the end of a complete pass of this actor's units
     /// (`pass_end_rotations`), for it and the holders below it.
     PassEnd(Tid),
 }
@@ -570,7 +570,7 @@ pub(crate) fn recorded(tx: &mut Tx<'_>, a: Tid, c: Option<osis_base::CommitId>, 
     Ok(())
 }
 
-/// Things whose sync IDs must learn a rotated actor's new `keys.0`: what it is a holder of and
+/// Things whose units must learn a rotated actor's new `keys.0`: what it is a holder of and
 /// itself.
 pub(crate) fn above(core: &Core, a: &Tid) -> Vec<Tid> {
     let mut out = vec![*a];
@@ -718,7 +718,7 @@ fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
 
 /// The rotations nothing waits for, on `a` and the holders below it (`rotate_below`) by
 /// `who`, with the other rotations due there: withdraws of unsuperseded epochs not current here.
-/// Decided at the end of a complete pass of `a`'s sync IDs (`Engine::pass_end`), as re-seals and
+/// Decided at the end of a complete pass of `a`'s units (`Engine::pass_end`), as re-seals and
 /// history adds are, never by `ensure_rotated`: no epoch they supersede is one this node would
 /// encrypt under while it misses a departure.
 fn pass_end_rotations(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
@@ -830,10 +830,10 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
     if key {
         m.minted.insert(t, rot.preview(&held)?);
     }
-    // the rule (spec/sync-ids.md §2): its own role secrets and the step registering them, in
+    // the rule (spec/sync-store.md §2): its own role secrets and the step registering them, in
     // this one commit
     let after = rot.preview(&held)?;
-    crate::flows::sync_ids::independent_steps(tx, &mut m, t, &after, &rot.keys)?;
+    crate::flows::steps::independent_steps(tx, &mut m, t, &after, &rot.keys)?;
     let c = Engine::commit_tx(tx, m)?;
     Ok(Some((c, rot)))
 }
@@ -842,7 +842,7 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
 /// current holder other than its mint admin, or holding a role with key access on an independent
 /// thing (spec/permissions.md §3: such a thing is left by its only keyset part
 /// turning invalid, spec/crypto.md §3); each is made independent again at the end of a complete
-/// pass of `a`'s sync IDs (`Engine::pass_end`). A dependent holder has no keyset to
+/// pass of `a`'s units (`Engine::pass_end`). A dependent holder has no keyset to
 /// be sealed at, so no rotation of what it holds a role on boxes it: its members read nothing new
 /// there, and rotators reaching it only through it hold no epoch there (`boxes_rotator`).
 pub(crate) fn own_secrets_candidates(core: &Core, a: &Tid) -> Vec<Tid> {
@@ -942,7 +942,7 @@ pub(crate) enum Reseal {
 }
 
 /// A re-seal of `holder` for `roles` of `a` (spec/permissions.md §3): its boxes at the current
-/// epochs `which` names, with history boxes, placed under the actor's sync IDs like any role commit (later removals reset its box entries: every
+/// epochs `which` names, with history boxes, placed under the actor's units like any role commit (later removals reset its box entries: every
 /// node must hold them, or the removal waits for good), with the keyset commits it names.
 pub(crate) fn reseal_one(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal) -> Result<Done> {
     let mut done = Done::default();
@@ -1032,7 +1032,7 @@ pub(crate) fn history_boxes(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<Histo
 /// secret this node holds established and may encrypt under (`history_boxes`), an entry carrying
 /// every earlier superseded established secret it holds when one is not listed, put beside the
 /// entries there, by any holder of the epoch's role now (a reader too: a secret once shared cannot be un-shared, and
-/// every holder of the epoch reads its history). Placed under `a`'s sync IDs like any role commit;
+/// every holder of the epoch reads its history). Placed under `a`'s units like any role commit;
 /// nothing when every secret held is listed.
 pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     let mut done = Done::default();
@@ -1101,7 +1101,7 @@ pub(crate) fn tip_add(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     }
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
-    // logged under `a`'s sync IDs as an own commit, with the keysets its boxes carry (sync's
+    // logged under `a`'s units as an own commit, with the keysets its boxes carry (sync's
     // logging, notes/sync-facade.md)
     done.add(Engine::commit_tx(tx, m)?);
     Ok(done)
@@ -1124,7 +1124,7 @@ fn opened_from(epochs: &ActorEpochs, secrets: &osis_schema::core_types::Secrets,
 
 impl Engine {
     /// Rotations due before this node next encrypts under `actor`'s secrets (spec/permissions.md
-    /// §3), performed now: sync_ids calls it before wrapping, stamping or boxing under the actor
+    /// §3), performed now: unit_tids calls it before wrapping, stamping or boxing under the actor
     /// (or eagerly). Returns the commits written and the roles it still may not encrypt under.
     pub fn ensure_rotated(&mut self, actor: &Tid) -> Result<(Done, BTreeSet<Role>)> {
         let a = *actor;
@@ -1213,8 +1213,8 @@ impl Engine {
         self.read(|tx| departures(tx, &a))
     }
 
-    /// Makes `thing` independent (spec/permissions.md §3), with its one sync ID in the same
-    /// commit (spec/sync-ids.md §2): before its first holder other than its mint admin, or before it
+    /// Makes `thing` independent (spec/permissions.md §3), with its one unit in the same
+    /// commit (spec/sync-store.md §2): before its first holder other than its mint admin, or before it
     /// is made a holder of anything.
     pub fn make_independent(&mut self, thing: &Tid) -> Result<Done> {
         let t = *thing;
@@ -1225,8 +1225,8 @@ impl Engine {
         })
     }
 
-    /// `pass_end` after a complete pass of `actor`'s sync IDs noted now (tests: the pass sync
-    /// would note), run whether or not the actor has a sync ID read here.
+    /// `pass_end` after a complete pass of `actor`'s units noted now (tests: the pass sync
+    /// would note), run whether or not the actor has a unit read here.
     #[doc(hidden)]
     pub fn reseal_after_pass(&mut self, actor: &Tid) -> Result<Done> {
         let now = self.begin_pass_now();
@@ -1238,7 +1238,7 @@ impl Engine {
         self.reseal_run(actor)
     }
 
-    /// What a complete pass of `actor`'s sync IDs makes due, once one began after every role
+    /// What a complete pass of `actor`'s units makes due, once one began after every role
     /// commit on it received from elsewhere (`note_complete_pass`); nothing otherwise: secrets of
     /// their own for the dependent things deriving from it that are due them
     /// (`own_secrets_candidates`), the rotations of `actor` nothing waits for

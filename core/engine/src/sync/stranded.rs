@@ -5,14 +5,14 @@
 //! anyway (spec/permissions.md §3 Re-seal); the receiver judges it from what it holds, never
 //! from the sender. So a report brings nothing but the named holder's keys, taken only along that
 //! holder's authority chain and only where judged valid, and records one ask per (actor, holder),
-//! met at the end of the next complete pass of the actor's sync IDs like the re-seal trigger.
+//! met at the end of the next complete pass of the actor's units like the re-seal trigger.
 //!
 //! - Sending side: `stranded(s)` (S read here, a current read epoch of its thing known and none
 //!   held), with the holder this node reads the actor through, its current `keys.0` commits and
 //!   its head's sync key; `holder_keys(holder)` (the report's keys); `writer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current `keys.0` commits as held after taking:
-//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the actor's sync IDs from an
+//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the actor's units from an
 //!   unmet ask on; `pass_end` re-seals each asked holder (`rotation::Reseal::Asked`: every
 //!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
 //!   met; one refused stays unmet, tried again at the actor's next pass end. An ask goes, met or
@@ -28,8 +28,8 @@ use crate::apply::carriers::Carrier;
 use crate::apply::Ingested;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
-use crate::sync_ids::Certs;
-use osis_base::{CommitId, CreationRecord, Role, SyncId, Tid, Value};
+use crate::per_unit::Certs;
+use osis_base::{CommitId, CreationRecord, Role, Tid, Value};
 use osis_commit::CommitBlob;
 use osis_blob::Certificates;
 use osis_store::Shred;
@@ -59,10 +59,10 @@ impl Ask {
     }
 }
 
-/// This node stranded on a sync ID it reads (spec/permissions.md §4): what its report names.
+/// This node stranded on a unit it reads (spec/permissions.md §4): what its report names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stranding {
-    /// The sync ID's actor (its thing's independent).
+    /// The unit's actor (its thing's independent).
     pub actor: Tid,
     /// The holder this node reads the actor through, as it judges it.
     pub holder: Tid,
@@ -134,12 +134,12 @@ fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
 }
 
 impl Engine {
-    /// Whether this node is stranded on read sync ID `s` as its keys tell (spec/permissions.md §4,
+    /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4,
     /// spec/crypto.md §4: a node holding no current read secret of the actor): a current read
-    /// epoch of S's thing is known here and none is held. `None` otherwise, or for a sync ID not
+    /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
-    pub fn stranded(&mut self, s: &SyncId) -> Result<Option<Stranding>> {
-        let Some((t, _)) = self.read_sync_id(s)? else { return Ok(None) };
+    pub fn stranded(&mut self, s: &Tid) -> Result<Option<Stranding>> {
+        let Some((t, _)) = self.read_unit(s)? else { return Ok(None) };
         let Some(e) = self.core.epochs(&t) else { return Ok(None) };
         let read = e.role(Role::Read);
         let current = read.current();
@@ -149,10 +149,10 @@ impl Engine {
         self.stranding(s)
     }
 
-    /// The report of this node stranded on read sync ID `s`, naming the sync key of its recorded
-    /// head. `None` for a sync ID not read here.
-    fn stranding(&mut self, s: &SyncId) -> Result<Option<Stranding>> {
-        let Some((t, o)) = self.read_sync_id(s)? else { return Ok(None) };
+    /// The report of this node stranded on read unit `s`, naming the sync key of its recorded
+    /// head. `None` for a unit not read here.
+    fn stranding(&mut self, s: &Tid) -> Result<Option<Stranding>> {
+        let Some((t, o)) = self.read_unit(s)? else { return Ok(None) };
         let actor = self.core.reader_of(&t);
         let holder = self.own_holder(&actor);
         let step = o.path.steps.last().map_or([0; 32], |st| st.keys.sync.to_bytes());
@@ -185,7 +185,7 @@ impl Engine {
             if h.aspect_index(holder, "keys.0").is_none() {
                 continue;
             }
-            own.commits.entry(k).or_default().extend(self.cut_parts(&k, holder, crate::sync_ids::Cut::Keys));
+            own.commits.entry(k).or_default().extend(self.cut_parts(&k, holder, crate::per_unit::Cut::Keys));
             // and its `sync.0` there: a commit recording a step writes its step keys beside it,
             // and a receiver judges a step by the record they key (spec/wire.md §9 Holder keys)
             own.commits.entry(k).or_default().extend(h.aspect_parts(holder, "sync.0"));
@@ -202,20 +202,20 @@ impl Engine {
     }
 
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/permissions.md
-    /// §4): only for a sync ID read here whose actor `holder` is a current holder of and that this
+    /// §4): only for a unit read here whose actor `holder` is a current holder of and that this
     /// node may rotate a role of at or below the holder's; then the keys are taken
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the actor's next complete
     /// pass (`pass_end`). Returns whether the ask is new.
-    pub fn take_stranded(&mut self, s: &SyncId, holder: &Tid, keys: &Certificates) -> Result<bool> {
-        let Some((t, _)) = self.read_sync_id(s)? else { return Ok(false) };
+    pub fn take_stranded(&mut self, s: &Tid, holder: &Tid, keys: &Certificates) -> Result<bool> {
+        let Some((t, _)) = self.read_unit(s)? else { return Ok(false) };
         let actor = self.core.reader_of(&t);
-        self.take_stranded_from(s, holder, keys, Carrier::Report { actor, sync_id: *s, holder: *holder })
+        self.take_stranded_from(s, holder, keys, Carrier::Report { actor, unit_tid: *s, holder: *holder })
     }
 
     /// `take_stranded` of a report carried by `from`: a Stranded message's report itself (the
-    /// newest on its sync ID replacing the one before, `carriers::report_taken`).
-    pub(crate) fn take_stranded_from(&mut self, s: &SyncId, holder: &Tid, keys: &Certificates, from: Carrier) -> Result<bool> {
-        let Some((t, _)) = self.read_sync_id(s)? else { return Ok(false) };
+    /// newest on its unit replacing the one before, `carriers::report_taken`).
+    pub(crate) fn take_stranded_from(&mut self, s: &Tid, holder: &Tid, keys: &Certificates, from: Carrier) -> Result<bool> {
+        let Some((t, _)) = self.read_unit(s)? else { return Ok(false) };
         let a = self.core.reader_of(&t);
         if !self.may_reseal(&a, holder) {
             return Ok(false);

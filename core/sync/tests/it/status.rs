@@ -4,7 +4,7 @@
 //! as in a node. Sources come and go as opens' `Moved` would bring them (`joined`, `left`).
 
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::{BlobId, CommitId, SyncId, Tid, Time};
+use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_engine::sync::{Holding, Stranding, SyncSet};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
@@ -15,7 +15,7 @@ use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: SyncId = SyncId([1; 15]);
+const S: Tid = Tid::from_bytes([1; 15]);
 const A: ConnId = ConnId(1);
 const B: ConnId = ConnId(2);
 const RA: RecordId = [0xa; 16];
@@ -29,11 +29,11 @@ fn cid(i: u8) -> CommitId {
     CommitId([i; 32])
 }
 
-fn sid(i: u32) -> SyncId {
+fn sid(i: u32) -> Tid {
     let mut b = [0u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
     b[14] = 0x77;
-    SyncId(b)
+    Tid::from_bytes(b)
 }
 
 fn tid(i: u8) -> Tid {
@@ -55,45 +55,45 @@ struct Fake {
     /// The wall clock where it is not `now` (frozen, set back).
     wall: Option<u64>,
     set: Stamped<(), Arc<SyncSet>>,
-    caught: Stamped<(ConnId, SyncId), Time>,
-    full: StampedSet<(ConnId, SyncId)>,
-    refused: StampedSet<(Source, SyncId, BlobId)>,
-    stranded: StampedSet<SyncId>,
-    stamped: Stamped<SyncId, Vec<BlobId>>,
-    knows: StampedSet<(Source, SyncId, BlobId)>,
-    reported: Stamped<(ConnId, SyncId), Position>,
-    until: Stamped<(ConnId, SyncId), Position>,
-    records: Stamped<SyncId, BTreeSet<RecordId>>,
-    own: StampedSet<(SyncId, CommitId)>,
+    caught: Stamped<(ConnId, Tid), Time>,
+    full: StampedSet<(ConnId, Tid)>,
+    refused: StampedSet<(Source, Tid, BlobId)>,
+    stranded: StampedSet<Tid>,
+    stamped: Stamped<Tid, Vec<BlobId>>,
+    knows: StampedSet<(Source, Tid, BlobId)>,
+    reported: Stamped<(ConnId, Tid), Position>,
+    until: Stamped<(ConnId, Tid), Position>,
+    records: Stamped<Tid, BTreeSet<RecordId>>,
+    own: StampedSet<(Tid, CommitId)>,
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
-    verdicts: Stamped<(SyncId, CommitId), Verdict>,
-    entries: Stamped<(SyncId, CommitId), Vec<BlobId>>,
-    first: Stamped<(SyncId, BlobId), Position>,
-    elsewhere: StampedSet<(SyncId, BlobId)>,
-    /// Sync IDs some peer other than this account's own nodes is to be waited for on (opens'
+    verdicts: Stamped<(Tid, CommitId), Verdict>,
+    entries: Stamped<(Tid, CommitId), Vec<BlobId>>,
+    first: Stamped<(Tid, BlobId), Position>,
+    elsewhere: StampedSet<(Tid, BlobId)>,
+    /// Units some peer other than this account's own nodes is to be waited for on (opens'
     /// `waited`).
-    shared: StampedSet<SyncId>,
-    /// Sync IDs only this account's own nodes are to be waited for on.
-    own_shared: StampedSet<SyncId>,
+    shared: StampedSet<Tid>,
+    /// Units only this account's own nodes are to be waited for on.
+    own_shared: StampedSet<Tid>,
     told_held: Vec<CommitId>,
     /// (self-removal, node): a peer proving the node holds no role on what the leave left
     /// (`counts_for`).
     leaving: BTreeSet<(CommitId, Tid)>,
     /// The engine's wants, by pass place; the fake's places are its ms (`begin_pass`).
-    wanted: Stamped<(), Arc<BTreeMap<SyncId, u64>>>,
+    wanted: Stamped<(), Arc<BTreeMap<Tid, u64>>>,
     /// Leave's waits, by pass place (`leave_passes`).
-    leave: Stamped<(), Arc<BTreeMap<SyncId, u64>>>,
-    passes: Vec<(SyncId, u64)>,
+    leave: Stamped<(), Arc<BTreeMap<Tid, u64>>>,
+    passes: Vec<(Tid, u64)>,
     /// The pass starts kept durably (`set_pass_begun`): what a restart keeps.
-    begun: BTreeMap<SyncId, Time>,
+    begun: BTreeMap<Tid, Time>,
     /// Calls to `stamped` (lacking counts taken).
     stamped_reads: u64,
     /// The engine's `stranded` per read S.
-    strandings: Stamped<SyncId, Arc<Stranding>>,
+    strandings: Stamped<Tid, Arc<Stranding>>,
 }
 
 impl Net for Fake {
-    fn caught_since(&self, conn: ConnId, s: &SyncId) -> Option<u64> {
+    fn caught_since(&self, conn: ConnId, s: &Tid) -> Option<u64> {
         self.caught.get(&(conn, *s)).map(|t| t.0)
     }
     /// The fake places a Pull by when it was sent, one per millisecond at most: one sent in the
@@ -101,13 +101,13 @@ impl Net for Fake {
     fn pull_seq(&self) -> u64 {
         self.now.saturating_sub(1)
     }
-    fn full(&self, conn: ConnId, s: &SyncId) -> bool {
+    fn full(&self, conn: ConnId, s: &Tid) -> bool {
         self.full.contains(&(conn, *s))
     }
-    fn refusing(&self, at: Source, s: &SyncId) -> bool {
+    fn refusing(&self, at: Source, s: &Tid) -> bool {
         self.refused.iter().any(|(a, x, _)| *a == at && x == s)
     }
-    fn stranded(&self, s: &SyncId) -> bool {
+    fn stranded(&self, s: &Tid) -> bool {
         self.stranded.contains(s)
     }
 }
@@ -119,10 +119,10 @@ impl Ground for Fake {
     fn now(&self) -> Time {
         Time(self.wall.unwrap_or(self.now))
     }
-    fn passes_begun(&mut self) -> Result<BTreeMap<SyncId, Time>> {
+    fn passes_begun(&mut self) -> Result<BTreeMap<Tid, Time>> {
         Ok(self.begun.clone())
     }
-    fn set_pass_begun(&mut self, s: &SyncId, at: Option<Time>) -> Result<()> {
+    fn set_pass_begun(&mut self, s: &Tid, at: Option<Time>) -> Result<()> {
         match at {
             Some(at) => self.begun.insert(*s, at),
             None => self.begun.remove(s),
@@ -132,26 +132,26 @@ impl Ground for Fake {
     fn syncs(&mut self) -> Arc<SyncSet> {
         self.set.get(&()).cloned().unwrap_or_default()
     }
-    fn stamped(&mut self, s: &SyncId) -> Result<Vec<BlobId>> {
+    fn stamped(&mut self, s: &Tid) -> Result<Vec<BlobId>> {
         self.stamped_reads += 1;
         Ok(self.stamped.get(s).cloned().unwrap_or_default())
     }
-    fn knows(&self, at: Source, _conn: ConnId, s: &SyncId, b: &BlobId) -> bool {
+    fn knows(&self, at: Source, _conn: ConnId, s: &Tid, b: &BlobId) -> bool {
         self.knows.contains(&(at, *s, *b))
     }
-    fn knows_now(&self, at: Source, s: &SyncId, b: &BlobId) -> bool {
+    fn knows_now(&self, at: Source, s: &Tid, b: &BlobId) -> bool {
         self.knows.contains(&(at, *s, *b))
     }
-    fn until(&self, conn: ConnId, s: &SyncId) -> Option<Position> {
+    fn until(&self, conn: ConnId, s: &Tid) -> Option<Position> {
         self.until.get(&(conn, *s)).copied()
     }
-    fn reported(&self, conn: ConnId, s: &SyncId) -> Option<Position> {
+    fn reported(&self, conn: ConnId, s: &Tid) -> Option<Position> {
         self.reported.get(&(conn, *s)).copied()
     }
-    fn records_holding(&mut self, s: &SyncId) -> Result<BTreeSet<RecordId>> {
+    fn records_holding(&mut self, s: &Tid) -> Result<BTreeSet<RecordId>> {
         Ok(self.records.get(s).cloned().unwrap_or_default())
     }
-    fn own_commits(&mut self, s: &SyncId) -> Result<Arc<BTreeSet<CommitId>>> {
+    fn own_commits(&mut self, s: &Tid) -> Result<Arc<BTreeSet<CommitId>>> {
         Ok(Arc::new(self.own.iter().filter(|x| x.0 == *s).map(|x| x.1).collect()))
     }
     fn own_feed(&mut self) -> osis_engine::sync::OwnFeed {
@@ -160,29 +160,29 @@ impl Ground for Fake {
     fn follow_own(&mut self) -> Result<()> {
         Ok(())
     }
-    fn own_has(&mut self, s: &SyncId, c: &CommitId) -> bool {
+    fn own_has(&mut self, s: &Tid, c: &CommitId) -> bool {
         self.own.contains(&(*s, *c))
     }
     fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>> {
         self.removals.get(&()).cloned().unwrap_or_default()
     }
-    fn verdict(&self, s: &SyncId, c: &CommitId) -> Option<Verdict> {
+    fn verdict(&self, s: &Tid, c: &CommitId) -> Option<Verdict> {
         self.verdicts.get(&(*s, *c)).cloned()
     }
-    fn commit_entries(&mut self, s: &SyncId, c: &CommitId) -> Result<Vec<BlobId>> {
+    fn commit_entries(&mut self, s: &Tid, c: &CommitId) -> Result<Vec<BlobId>> {
         Ok(self.entries.get(&(*s, *c)).cloned().unwrap_or_default())
     }
-    fn first_logged(&mut self, s: &SyncId, b: &BlobId) -> Result<Option<Position>> {
+    fn first_logged(&mut self, s: &Tid, b: &BlobId) -> Result<Option<Position>> {
         Ok(self.first.get(&(*s, *b)).copied())
     }
-    fn elsewhere(&mut self, s: &SyncId, b: &BlobId) -> Result<bool> {
+    fn elsewhere(&mut self, s: &Tid, b: &BlobId) -> Result<bool> {
         Ok(self.elsewhere.contains(&(*s, *b)))
     }
-    fn set_elsewhere(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn set_elsewhere(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         self.elsewhere.insert((*s, *b));
         Ok(())
     }
-    fn waited(&mut self, s: &SyncId, own: bool) -> Result<bool> {
+    fn waited(&mut self, s: &Tid, own: bool) -> Result<bool> {
         Ok(self.shared.contains(s) || (own && self.own_shared.contains(s)))
     }
     fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool {
@@ -195,19 +195,19 @@ impl Ground for Fake {
         self.removals.insert((), Arc::new(r));
         Ok(())
     }
-    fn pass_wanted(&mut self, s: &SyncId) -> Result<Option<u64>> {
+    fn pass_wanted(&mut self, s: &Tid) -> Result<Option<u64>> {
         Ok(self.wanted.get(&()).and_then(|m| m.get(s).copied()))
     }
     fn begin_pass(&mut self) -> u64 {
         self.now
     }
-    fn leave_passes(&mut self) -> Arc<BTreeMap<SyncId, u64>> {
+    fn leave_passes(&mut self) -> Arc<BTreeMap<Tid, u64>> {
         self.leave.get(&()).cloned().unwrap_or_default()
     }
-    fn stranding(&mut self, s: &SyncId) -> Result<Option<Arc<Stranding>>> {
+    fn stranding(&mut self, s: &Tid) -> Result<Option<Arc<Stranding>>> {
         Ok(self.strandings.get(s).cloned())
     }
-    fn note_complete_pass(&mut self, s: &SyncId, began: u64) -> Result<()> {
+    fn note_complete_pass(&mut self, s: &Tid, began: u64) -> Result<()> {
         self.passes.push((*s, began));
         let mut w = self.wanted.get(&()).map(|x| (**x).clone()).unwrap_or_default();
         if w.get(s).is_some_and(|t| *t < began) {
@@ -228,7 +228,7 @@ struct T {
 
 impl T {
     /// A node holding `ids` (read, or kept unread).
-    fn new(ids: &[(SyncId, Holding)]) -> T {
+    fn new(ids: &[(Tid, Holding)]) -> T {
         let mut g = Fake::default();
         g.set.insert((), Arc::new(SyncSet { ids: ids.iter().map(|(s, h)| (*s, ([tid(9)].into(), *h))).collect(), unsyncable: BTreeSet::new() }));
         let mut t = T { st: Status::default(), g, pulls: Vec::new(), on: BTreeMap::new() };
@@ -252,7 +252,7 @@ impl T {
 
     /// `conn` holds `src`'s record (as `Moved::Taken`) and S is a member of it (as a member
     /// opening).
-    fn join(&mut self, s: SyncId, conn: ConnId, src: Src) {
+    fn join(&mut self, s: Tid, conn: ConnId, src: Src) {
         self.st.taken(src.at, Up { conn, node: src.node });
         self.on.insert(conn, src.at);
         self.st.opened(s, src.at, src.class);
@@ -266,21 +266,21 @@ impl T {
         }
     }
 
-    fn caught(&mut self, conn: ConnId, s: SyncId, since: u64) {
+    fn caught(&mut self, conn: ConnId, s: Tid, since: u64) {
         self.g.caught.insert((conn, s), Time(since));
         self.settle();
     }
 
-    fn heard_out(&self, s: SyncId) -> bool {
+    fn heard_out(&self, s: Tid) -> bool {
         self.st.heard_out(&s, &self.g)
     }
 
-    fn wait(&self, s: SyncId) -> bool {
+    fn wait(&self, s: Tid) -> bool {
         self.st.of(&s, &self.g).is_some_and(|x| x.synced())
     }
 
     /// Own commit `c` under S, must-hold, logged as `b` first at position `pos`.
-    fn own(&mut self, s: SyncId, c: CommitId, b: BlobId, pos: Position) {
+    fn own(&mut self, s: Tid, c: CommitId, b: BlobId, pos: Position) {
         self.g.verdicts.insert((s, c), Verdict::Must);
         self.g.entries.insert((s, c), vec![b]);
         self.g.first.insert((s, b), pos);
@@ -290,7 +290,7 @@ impl T {
 }
 
 // spec/sync-status.md §1 (unconnected): with no source S is unconnected, one state, never synced;
-// a kept-unread sync ID has its row too (§3).
+// a kept-unread unit has its row too (§3).
 #[test]
 fn unconnected_is_never_synced() {
     let u = sid(2);
@@ -530,7 +530,7 @@ fn may_hold_commit_recorded_only_by_a_source_holding_it_spec_sync_status_2() {
 
 /// The engine wants a pass of S begun at or after ms `since` (after place `since - 1`: what it
 /// waits on arrived before a pass begun in that ms).
-fn want(t: &mut T, s: SyncId, since: u64) {
+fn want(t: &mut T, s: Tid, since: u64) {
     let mut w = t.g.wanted.get(&()).map(|x| (**x).clone()).unwrap_or_default();
     w.insert(s, since.saturating_sub(1));
     t.g.wanted.insert((), Arc::new(w));
@@ -664,10 +664,10 @@ fn a_pass_under_way_at_a_restart_ends_by_its_first_start_spec_sync_status_1() {
     assert!(t.g.begun.is_empty(), "its row goes with it");
 }
 
-// spec/sync-status.md §1 (PASS_WAIT_MS: a pass's start is dated durably): a sync ID leaving the
+// spec/sync-status.md §1 (PASS_WAIT_MS: a pass's start is dated durably): a unit leaving the
 // sync set takes its pass under way and its start row with it, at once (none left: no row left).
 #[test]
-fn a_sync_id_leaving_takes_its_pass_and_row_spec_sync_status_1() {
+fn a_unit_leaving_takes_its_pass_and_row_spec_sync_status_1() {
     let mut t = away_pass(None);
     assert!(t.st.of(&S, &t.g).unwrap().pass_waits.is_some());
     t.g.set.insert((), Arc::new(SyncSet::default()));
@@ -763,10 +763,10 @@ fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere_spec_sync_statu
     t.settle();
     assert!(t.st.held(&cid(1)), "a staying peer's does");
 }
-// spec/sync-status.md §3 (wait): `wait` ends when every sync ID in scope is heard out with its own
+// spec/sync-status.md §3 (wait): `wait` ends when every unit in scope is heard out with its own
 // commits held elsewhere, or shared by no peer; never while one a peer shares is unconnected.
 #[test]
-fn wait_all_follows_every_sync_id_spec_sync_status_3() {
+fn wait_all_follows_every_unit_spec_sync_status_3() {
     let mut t = T::new(&[(S, Holding::Read), (sid(3), Holding::Unread)]);
     let wait = |t: &T| t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s));
     assert_eq!(wait(&t), Waiting::Done, "nobody else holds either: nothing to wait for");
@@ -782,11 +782,11 @@ fn wait_all_follows_every_sync_id_spec_sync_status_3() {
 }
 
 // spec/sync-status.md §3 (stranded), notes/api-design.md (a wait on Stranded fails, though it is
-// not sure never to finish): a node keeping S unread reports S like any sync ID, stranded
-// included; a wait whose scope holds a stranded sync ID fails naming it; one on a thing carried
+// not sure never to finish): a node keeping S unread reports S like any unit, stranded
+// included; a wait whose scope holds a stranded unit fails naming it; one on a thing carried
 // elsewhere only does not.
 #[test]
-fn a_wait_on_a_stranded_sync_id_fails_spec_sync_status_3() {
+fn a_wait_on_a_stranded_unit_fails_spec_sync_status_3() {
     let u = sid(2);
     let mut t = T::new(&[(S, Holding::Unread), (u, Holding::Read)]);
     t.g.stranded.insert(S);
@@ -798,10 +798,10 @@ fn a_wait_on_a_stranded_sync_id_fails_spec_sync_status_3() {
     assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![u]), |s| t.g.shared.contains(s)), Waiting::Pending, "not stranded: unconnected");
 }
 
-/// Work for one source's report on one own commit, at `n` sync IDs each with a source and an
+/// Work for one source's report on one own commit, at `n` units each with a source and an
 /// own commit not held.
 fn work_for_one_report(n: u32) -> (u64, u64) {
-    let ids: Vec<(SyncId, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
+    let ids: Vec<(Tid, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
     let mut t = T::new(&ids);
     for (i, (s, _)) in ids.iter().enumerate() {
         let mut r = [0x50; 16];
@@ -812,7 +812,7 @@ fn work_for_one_report(n: u32) -> (u64, u64) {
     let before = t.st.work();
     let reads = t.g.stamped_reads;
     t.at(50);
-    assert_eq!(t.st.work(), before, "nothing per sync ID while idle");
+    assert_eq!(t.st.work(), before, "nothing per unit while idle");
     t.g.reported.insert((ConnId(100), sid(0)), 9);
     t.settle();
     let after = t.st.work();
@@ -820,7 +820,7 @@ fn work_for_one_report(n: u32) -> (u64, u64) {
 }
 
 // spec/sync-status.md §2: work follows change: one report judges the commits that read it, at n
-// and at 10n sync IDs alike, and nothing moves while idle.
+// and at 10n units alike, and nothing moves while idle.
 #[test]
 fn work_follows_change() {
     let (c1, l1) = work_for_one_report(10);
@@ -859,7 +859,7 @@ fn a_source_flip_judges_only_the_unheld() {
 }
 
 /// A node reading `ids` with self-removal `c` under each, logged as blob 1 at position 1.
-fn removal_under(ids: &[SyncId], c: CommitId) -> T {
+fn removal_under(ids: &[Tid], c: CommitId) -> T {
     let mut t = T::new(&ids.iter().map(|s| (*s, Holding::Read)).collect::<Vec<_>>());
     t.g.removals.insert((), Arc::new([c].into()));
     for s in ids {
@@ -882,9 +882,9 @@ fn self_removal_no_peer_shares_done_at_once_spec_perm_3() {
 }
 
 // spec/permissions.md §3 (Lost access): a self-removal with a body under
-// no read sync ID here is done at once: nothing here could hand it to a peer.
+// no read unit here is done at once: nothing here could hand it to a peer.
 #[test]
-fn self_removal_under_no_sync_id_done_at_once_spec_perm_3() {
+fn self_removal_under_no_unit_done_at_once_spec_perm_3() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.shared.insert(S);
     t.g.removals.insert((), Arc::new([cid(1)].into()));
@@ -917,9 +917,9 @@ fn self_removal_waits_while_a_peer_shares_spec_perm_3() {
 }
 
 // spec/permissions.md §3 (Lost access): done once, under each, it is
-// held elsewhere or no peer shares that sync ID; one shared and not held keeps it waiting.
+// held elsewhere or no peer shares that unit; one shared and not held keeps it waiting.
 #[test]
-fn self_removal_judged_per_sync_id_spec_perm_3() {
+fn self_removal_judged_per_unit_spec_perm_3() {
     let u = sid(2);
     let mut t = removal_under(&[S, u], cid(1));
     t.g.shared.insert(S);
@@ -959,7 +959,7 @@ fn stranding() -> Arc<Stranding> {
 // there), and a wait on it fails so; a secret arriving ends it, and a kept-unread S is never
 // judged so.
 #[test]
-fn a_read_sync_id_is_stranded_once_heard_out_spec_permissions_4() {
+fn a_read_unit_is_stranded_once_heard_out_spec_permissions_4() {
     let u = sid(2);
     let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread)]);
     t.g.strandings.insert(S, stranding());
@@ -975,10 +975,10 @@ fn a_read_sync_id_is_stranded_once_heard_out_spec_permissions_4() {
     assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "a current secret held");
 }
 
-/// What one reconnect of a record holding `n` sync IDs moves in status: members moved (the
+/// What one reconnect of a record holding `n` units moves in status: members moved (the
 /// named counter) and lacking counts taken again.
 fn reconnect_of(n: u32) -> (u64, u64) {
-    let ids: Vec<(SyncId, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
+    let ids: Vec<(Tid, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
     let mut t = T::new(&ids);
     for (s, _) in &ids {
         t.g.stamped.insert(*s, vec![blob(1)]);
@@ -1003,7 +1003,7 @@ fn reconnect_of(n: u32) -> (u64, u64) {
 // spec/sync-status.md §1 (sources: the peers with S open on a connection up now), spec/sync.md §2
 // (work in proportion to change): a kept record's members are followed per record; a connection
 // taking it makes each a source on that connection by one fact (the record's connection), moving
-// no member and counting no lacking again, at n and 10n sync IDs.
+// no member and counting no lacking again, at n and 10n units.
 #[test]
 fn a_reconnect_moves_no_member_spec_sync_status_1() {
     assert_eq!(reconnect_of(3), (0, 0));

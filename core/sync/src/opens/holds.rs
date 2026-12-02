@@ -1,4 +1,4 @@
-//! What opens reads of its own node (spec/sync-opens.md §4): per sync ID the credentials it
+//! What opens reads of its own node (spec/sync-opens.md §4): per unit the credentials it
 //! holds now. `Holds` is the one seam: the product reads it from the engine's facade and `unread`
 //! (`NodeHolds`); a test from a table.
 
@@ -6,7 +6,7 @@ use super::cred::{Shown, Tested};
 use crate::session::Proven;
 use crate::types::{Credential, Cursor, Cx, Holding, Position};
 use crate::unread::{Unread, UnreadCredentials};
-use osis_base::SyncId;
+use osis_base::Tid;
 use osis_engine::sync::ReadCredentials;
 use osis_proto::{Code, DepositItem};
 use osis_base::memo::Effects;
@@ -18,7 +18,7 @@ pub fn named(proven: &Proven) -> Named {
     proven.named.clone()
 }
 
-/// One sync ID's credentials at this node (spec/sync-opens.md §4 Admissible).
+/// One unit's credentials at this node (spec/sync-opens.md §4 Admissible).
 #[derive(Clone, Debug, Default)]
 pub struct Creds {
     /// How the node holds S: read, as a stub, or kept unread.
@@ -107,11 +107,11 @@ impl Creds {
 pub trait Holds {
     /// The node's generator (nonces, record ids).
     fn rng(&mut self) -> &mut dyn osis_crypto::NodeRng;
-    /// The sync IDs whose `Creds` may have moved since the last call (each settled again; the
+    /// The units whose `Creds` may have moved since the last call (each settled again; the
     /// product's is the memo effects' `due`).
-    fn due(&mut self) -> Vec<SyncId>;
+    fn due(&mut self) -> Vec<Tid>;
     /// S's credentials, `None` when this node does not sync S.
-    fn creds(&mut self, s: &SyncId) -> Option<Arc<Creds>>;
+    fn creds(&mut self, s: &Tid) -> Option<Arc<Creds>>;
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
@@ -119,26 +119,26 @@ pub trait Holds {
     /// of its head's event; at a reader the highest position at which an entry in S of a rotation
     /// superseding `by`'s sync epoch, or of a role commit the recorded step past `by`'s sync key
     /// waits on, was first logged, else the node log's end.
-    fn until(&mut self, s: &SyncId, by: &Credential) -> Position;
+    fn until(&mut self, s: &Tid, by: &Credential) -> Position;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
     /// A verified path of S a Head answer gave (`Engine::hear_path`).
-    fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>);
+    fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>);
     /// Whether a peer proving `proven` is answered Head of S not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
-    fn answers_head(&mut self, s: &SyncId, proven: &Proven) -> bool;
+    fn answers_head(&mut self, s: &Tid, proven: &Proven) -> bool;
 }
 
-/// The memo effects opens follows (notes/sync-facade.md, Effects): the sync IDs this node syncs,
-/// and per sync ID of it the digest of its credentials. A step settles only the keys whose reads
+/// The memo effects opens follows (notes/sync-facade.md, Effects): the units this node syncs,
+/// and per unit of it the digest of its credentials. A step settles only the keys whose reads
 /// moved.
 #[derive(Clone)]
 pub struct Fx {
     set: crate::set::SyncsFollow,
-    creds: Effects<SyncId, Option<[u8; 32]>>,
+    creds: Effects<Tid, Option<[u8; 32]>>,
 }
 
 impl Default for Fx {
@@ -153,7 +153,7 @@ impl std::fmt::Debug for Fx {
     }
 }
 
-/// The product's `Holds`: the engine's facade for sync IDs read here, `unread` for those kept
+/// The product's `Holds`: the engine's facade for units read here, `unread` for those kept
 /// unread. Every engine call not built answers as if the node held nothing.
 pub struct NodeHolds<'a, 'c> {
     pub cx: &'a mut Cx<'c>,
@@ -162,7 +162,7 @@ pub struct NodeHolds<'a, 'c> {
 }
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
-fn node_creds(cx: &mut Cx, unread: &Unread, s: &SyncId) -> Option<Arc<Creds>> {
+fn node_creds(cx: &mut Cx, unread: &Unread, s: &Tid) -> Option<Arc<Creds>> {
     let (_, holding) = cx.store.synced(s)?;
     let c = match holding {
         // held as a stub it opens as a reader does
@@ -188,7 +188,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &SyncId) -> Option<Arc<Creds>> {
 /// one it supersedes (`Engine::certificate_blobs_ranked`), or of a role commit the recorded step
 /// past that sync key waits on, was first logged (a store takes that step only holding those);
 /// else (or none such) the log's end.
-pub(crate) fn member_until(cx: &mut Cx, s: &SyncId, by: &Credential) -> crate::types::Result<Position> {
+pub(crate) fn member_until(cx: &mut Cx, s: &Tid, by: &Credential) -> crate::types::Result<Position> {
     let end = cx.store.log_bounds()?.0;
     match (cx.store.synced(s), by) {
         (Some((_, Holding::Unread)), _) => Ok(cx.store.head_at(s)?.unwrap_or(end)),
@@ -216,7 +216,7 @@ pub(crate) fn member_until(cx: &mut Cx, s: &SyncId, by: &Credential) -> crate::t
 
 /// The role commits the recorded step of S moving past sync key `k` waits on (`Engine::step_needs`):
 /// the first recorded step not bearing `k` after the last bearing it.
-fn step_past_needs(cx: &mut Cx, s: &SyncId, k: &[u8; 32]) -> crate::types::Result<Vec<osis_base::CommitId>> {
+fn step_past_needs(cx: &mut Cx, s: &Tid, k: &[u8; 32]) -> crate::types::Result<Vec<osis_base::CommitId>> {
     let Some(path) = cx.store.path(s)? else { return Ok(Vec::new()) };
     let Some(last) = path.steps.iter().rposition(|st| st.keys.sync.to_bytes() == *k) else { return Ok(Vec::new()) };
     let Some(past) = path.steps.get(last + 1) else { return Ok(Vec::new()) };
@@ -228,9 +228,9 @@ impl Holds for NodeHolds<'_, '_> {
         &mut *self.cx.rng
     }
 
-    fn due(&mut self) -> Vec<SyncId> {
+    fn due(&mut self) -> Vec<Tid> {
         let mut out = Vec::new();
-        // the sync IDs this node syncs: what moved of them alone
+        // the units this node syncs: what moved of them alone
         for (s, _, now) in self.fx.set.settle(self.cx.store) {
             match now {
                 Some(_) => self.fx.creds.want(s),
@@ -249,7 +249,7 @@ impl Holds for NodeHolds<'_, '_> {
         out
     }
 
-    fn creds(&mut self, s: &SyncId) -> Option<Arc<Creds>> {
+    fn creds(&mut self, s: &Tid) -> Option<Arc<Creds>> {
         node_creds(self.cx, self.unread, s)
     }
 
@@ -257,7 +257,7 @@ impl Holds for NodeHolds<'_, '_> {
         named(proven)
     }
 
-    fn until(&mut self, s: &SyncId, by: &Credential) -> Position {
+    fn until(&mut self, s: &Tid, by: &Credential) -> Position {
         // a store failure ends the member at the log's end read before it (0: nothing served)
         member_until(self.cx, s, by).unwrap_or(0)
     }
@@ -271,13 +271,13 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.store.take_deposit(item, Some(src)).unwrap_or(Code::RATE_LIMITED)
     }
 
-    fn answers_head(&mut self, s: &SyncId, proven: &Proven) -> bool {
+    fn answers_head(&mut self, s: &Tid, proven: &Proven) -> bool {
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
         self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.answers_head(s, &p)).unwrap_or(false)
     }
 
-    fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>) {
+    fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>) {
         // the longest path heard stands: a shorter answer is a peer behind
         let known = self.cx.engine.heard_len(s);
         let Some(head) = steps.last().map(|st| st.keys.sync.to_bytes()) else { return };
@@ -286,7 +286,7 @@ impl Holds for NodeHolds<'_, '_> {
         }
         self.cx.engine.hear_path(s, steps);
         // held as a stub: its entries bound to the heard head, come before the step was known,
-        // are taken now (spec/sync-ids.md §3 Taking a claim), as a store's at a head move
+        // are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
         if self.cx.store.synced(s).is_some_and(|(_, h)| h == Holding::Stub) {
             for b in self.cx.store.entries_bound_to(s, &head).unwrap_or_default() {
                 let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };

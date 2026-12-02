@@ -1,22 +1,22 @@
 //! Destruction and mintings end to end (spec/commits.md §5 Destruction, A thing's mintings travel
 //! with its record; spec/commits.md §5 Destruction: purging or expiring a thing's creation destroys
-//! it at every node): node 0 makes thing t with its sync ID S, node 1's account syncs it (kept
+//! it at every node): node 0 makes thing t with its unit S, node 1's account syncs it (kept
 //! unread), node 2's writes it; node 0 destroys it. The engine's judgement of a destroyed thing is
 //! the engine's and held-model's; these check what crosses nodes: the destruction reaches every
 //! node, holds over a restart, a write after it counts nowhere, a node away past the purge's
-//! floor learns it, and the copies of a thing's mintings under a sync ID lacking it converge.
+//! floor learns it, and the copies of a thing's mintings under a unit lacking it converge.
 
 use crate::harness::World;
 use crate::harness::history::{self, Gives, value_ak};
 use osis_base::format::ROLE_KEEP_MS;
-use osis_base::{CommitId, SyncId, Tid, Value};
+use osis_base::{CommitId, Tid, Value};
 use osis_commit::PurgeItem;
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
-/// Node 0 makes thing 0 (a value, held from its D) and gives it a sync ID of its own, granting
+/// Node 0 makes thing 0 (a value, held from its D) and gives it a unit of its own, granting
 /// node 1's account sync and node 2's write; both hold it (after the first run) and sync.
-fn three() -> (World, Tid, SyncId) {
+fn three() -> (World, Tid, Tid) {
     let (mut w, t, s) = history::three(Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
     assert!(w.engine(2).knows(&t) && w.engine(2).get(&t, &value_ak()).unwrap().is_some(), "node 2 reads t");

@@ -1,4 +1,4 @@
-//! osis-blob: what every node knows of blobs and sync IDs, read or not: blob framing and
+//! osis-blob: what every node knows of blobs and units, read or not: blob framing and
 //! wraps, chunk trees and blob-backed pages, large values, registration steps,
 //! stamp/deposit/delete signatures, delete-key checks, the `sync.0` types,
 //! addresses, links (spec/sync.md, spec/wire.md §5, §6, §8-§10, spec/crypto.md §5-§7). Pure
@@ -13,7 +13,7 @@ mod cbor;
 pub mod chunks;
 pub mod claim;
 mod error;
-pub mod sync_ids;
+pub mod sync_steps;
 pub mod certificates;
 pub mod link;
 pub mod step;
@@ -25,7 +25,7 @@ pub use blob::{Class, Group, Level, Prefix, blob_id, check_size, frame, frame_un
 pub use chunks::{LargeParams, chunk_value, read_value, string_head};
 pub use claim::{CLAIM_LEN, CLAIM_PAGE, Claim, ClaimBlock, PageFrame, Paged, frame_page, is_claim_page, padded_count, read_page};
 pub use error::Error;
-pub use sync_ids::{StepRecord, SyncSteps, parse_record, step_record, sync_steps};
+pub use sync_steps::{StepRecord, SyncSteps, parse_record, step_record, sync_steps};
 pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
 pub use step::{Step, StepId, StepKeys, is_path};

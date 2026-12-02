@@ -1,6 +1,6 @@
 //! What each source holds (spec/sync-judgement.md §3 `known`: its stream showed it, or its
 //! Applied reported a message carrying it), with what else a source told on its stream: its head
-//! per sync ID, full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
+//! per unit, full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
 //!
 //! A refusal stands only while its ground does: it goes when the entry is offered again to that
 //! source (`Op::Lift`, from serving), when the source's stream shows the entry present, with
@@ -16,7 +16,7 @@
 //! holds only while an ephemeral entry does (they have no log position and are lost at a restart
 //! without an event) is in the memory part whatever the source: presence under `Source::Conn`,
 //! a refusal under the source that sent it. The store stamps every row, so a memo or `Effects`
-//! reading it is moved by exactly the source, sync ID and entry that changed.
+//! reading it is moved by exactly the source, unit and entry that changed.
 //!
 //! A read the store fails answers as if nothing were shown, which only ever holds back an act
 //! (nothing is judged held elsewhere, left or registered on it); the one read whose absence
@@ -28,7 +28,7 @@ use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
-use osis_base::{BlobId, SyncId};
+use osis_base::{BlobId, Tid};
 use osis_blob::StepId;
 use osis_proto::Code;
 use osis_store::Transaction;
@@ -37,23 +37,23 @@ use std::collections::{BTreeMap, BTreeSet};
 /// A change of what a source showed of S.
 #[derive(Clone, Debug)]
 pub(super) enum Op {
-    Add(SyncId, BlobId),
-    Remove(SyncId, BlobId),
-    Head(SyncId, StepId),
+    Add(Tid, BlobId),
+    Remove(Tid, BlobId),
+    Head(Tid, StepId),
     /// The source joined S keeping it unread (a store source, spec/sync-opens.md §4) or not.
-    Kept(SyncId, bool),
+    Kept(Tid, bool),
     /// Told on a connection (under `Source::Conn` only).
-    Full(SyncId, bool),
-    Refused(SyncId, BlobId, Code),
+    Full(Tid, bool),
+    Refused(Tid, BlobId, Code),
     /// The source's refusal of one entry of S, or of every entry of S, ends: offered to it again.
-    Lift(SyncId, Option<BlobId>),
+    Lift(Tid, Option<BlobId>),
     /// Everything shown of S goes.
-    Forget(SyncId),
+    Forget(Tid),
 }
 
 /// Writes `op` into `src`'s rows in `t`'s part.
 pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(), osis_store::Error> {
-    let lift_all = |t: &mut Transaction<'_>, s: &SyncId| -> Result<(), osis_store::Error> {
+    let lift_all = |t: &mut Transaction<'_>, s: &Tid| -> Result<(), osis_store::Error> {
         for (k, _) in source::rows(t, src, REFUSED, s, usize::MAX)? {
             source::remove(t, src, REFUSED, s, &k)?;
         }
@@ -116,19 +116,19 @@ pub(super) fn memory_lift(op: &Op, moved: bool) -> Option<Op> {
 pub struct Known {
     store: Store,
     /// The store's entries changed: a memory refusal of an entry no longer held goes (`settle`).
-    entries: Feed<(SyncId, BlobId)>,
+    entries: Feed<(Tid, BlobId)>,
     /// `in_hand` per (S, blob).
     stamps: Stamps,
     /// Entries a message in hand shows present, per (S, blob) the number of such messages:
     /// shown, not recorded until the message applies (`shown`).
-    in_hand: BTreeMap<(SyncId, BlobId), usize>,
+    in_hand: BTreeMap<(Tid, BlobId), usize>,
     /// Every presence row written (shown present or removed, any source): `feed` readers take
     /// each (read, judging what a source showed of a commit).
     log: Stamps,
 }
 
 /// A presence row as `Known::feed` names it.
-pub type Row = (Source, SyncId, BlobId);
+pub type Row = (Source, Tid, BlobId);
 
 impl Known {
     pub(super) fn new(store: Store) -> Known {
@@ -193,13 +193,13 @@ impl Known {
     }
 
     /// Whether `src` holds `b` present under S.
-    pub fn knows(&self, src: Source, s: &SyncId, b: &BlobId) -> bool {
+    pub fn knows(&self, src: Source, s: &Tid, b: &BlobId) -> bool {
         self.read(home(src), |t| Ok(source::get(t, src, PRESENT, s, &b.0)?.is_some()))
     }
 
     /// A message in hand showing `b` present under S was held (`true`) or applied or dropped
     /// (`false`).
-    pub(super) fn hand(&mut self, s: &SyncId, b: &BlobId, held: bool) {
+    pub(super) fn hand(&mut self, s: &Tid, b: &BlobId, held: bool) {
         let k = (*s, *b);
         let was = self.in_hand.get(&k).copied().unwrap_or(0);
         let n = if held { was + 1 } else { was.saturating_sub(1) };
@@ -216,13 +216,13 @@ impl Known {
     /// Whether some source shows `b` present under S: `present`, or a message in hand showing it
     /// (spec/permissions.md §4 Logging certificates: a record blob counts while one is; a body
     /// taken for it is opened before the message applies).
-    pub fn shown(&self, s: &SyncId, b: &BlobId) -> bool {
+    pub fn shown(&self, s: &Tid, b: &BlobId) -> bool {
         self.stamps.read(&(*s, *b));
         self.present(s, b) || self.in_hand.contains_key(&(*s, *b))
     }
 
     /// Whether any source's stream showed `b` present under S.
-    pub fn present(&self, s: &SyncId, b: &BlobId) -> bool {
+    pub fn present(&self, s: &Tid, b: &BlobId) -> bool {
         [true, false].into_iter().any(|m| self.read(m, |t| source::any_row(t, s, PRESENT, &b.0)))
     }
 
@@ -237,42 +237,42 @@ impl Known {
     }
 
     /// The sources whose stream showed `b` present under S.
-    pub fn shown_at(&self, s: &SyncId, b: &BlobId) -> BTreeSet<Source> {
+    pub fn shown_at(&self, s: &Tid, b: &BlobId) -> BTreeSet<Source> {
         [true, false].into_iter().flat_map(|m| self.read(m, |t| source::with_row(t, s, PRESENT, &b.0, usize::MAX))).collect()
     }
 
     /// What `src`'s stream showed present under S, or the store's failure: a listing replacing
     /// presence reads it, and a list read as empty would keep presence the listing proved gone.
-    pub fn list(&self, src: Source, s: &SyncId) -> Result<Vec<BlobId>, osis_store::Error> {
+    pub fn list(&self, src: Source, s: &Tid) -> Result<Vec<BlobId>, osis_store::Error> {
         let rows = self.store.with_read_in(home(src), |t| source::rows(t, src, PRESENT, s, usize::MAX)).map_err(|e| e.into_store("streams: known"))?;
         Ok(rows.into_iter().filter_map(|(k, _)| Some(BlobId(k.try_into().ok()?))).collect())
     }
 
     /// The source's step for S: the head its stream last named.
-    pub fn head(&self, src: Source, s: &SyncId) -> Option<StepId> {
+    pub fn head(&self, src: Source, s: &Tid) -> Option<StepId> {
         self.read(home(src), |t| Ok(source::get(t, src, HEAD, s, b"")?.and_then(|v| Some(StepId(v.try_into().ok()?)))))
     }
 
     /// Whether the source keeps S unread, as it last joined S (`Op::Kept`): kept with what its
     /// stream showed, so it reads alike while the source is away and after a restart.
-    pub fn kept(&self, src: Source, s: &SyncId) -> bool {
+    pub fn kept(&self, src: Source, s: &Tid) -> bool {
         self.read(home(src), |t| Ok(source::get(t, src, KEPT, s, b"")? == Some(vec![1])))
     }
 
     /// Whether the peer on `conn` told on it that it is full for S.
-    pub fn full(&self, conn: ConnId, s: &SyncId) -> bool {
+    pub fn full(&self, conn: ConnId, s: &Tid) -> bool {
         let src = Source::Conn(conn);
         self.read(home(src), |t| Ok(source::get(t, src, FULL, s, b"")?.is_some()))
     }
 
     /// Whether a refusal the source sent of some entry of S stands (spec/sync-streams.md §4
     /// Refused): status names it among those that do not take S.
-    pub fn refusing(&self, src: Source, s: &SyncId) -> bool {
+    pub fn refusing(&self, src: Source, s: &Tid) -> bool {
         parts(src).iter().any(|m| self.read(*m, |t| Ok(!source::rows(t, src, REFUSED, s, 1)?.is_empty())))
     }
 
     /// The code of the source's standing refusal of entry `b` of S.
-    pub fn refusal(&self, src: Source, s: &SyncId, b: &BlobId) -> Option<Code> {
+    pub fn refusal(&self, src: Source, s: &Tid, b: &BlobId) -> Option<Code> {
         parts(src).iter().find_map(|m| self.read(*m, |t| Ok(source::get(t, src, REFUSED, s, &b.0)?.and_then(|v| Some(Code(u64::from_be_bytes(v.try_into().ok()?)))))))
     }
 }

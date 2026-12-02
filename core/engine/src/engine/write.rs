@@ -946,7 +946,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
     // the epoch each content part was made under, where it has a floor (spec/crypto.md §5
     // Passing on)
-    crate::sync_ids::opened::note_own(tx, &built.commit)?;
+    crate::per_unit::opened::note_own(tx, &built.commit)?;
     Ok(id)
 }
 
@@ -1253,7 +1253,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 // node granted without history after it lists the edit nowhere, as it holds no
                 // version of the original (spec/commits.md §5 Signals, spec/crypto.md §4)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
-                    Some(oai) => crate::sync_ids::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
+                    Some(oai) => crate::per_unit::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
                     None => 0,
                 };
                 #[cfg(test)]
@@ -1435,7 +1435,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     if deltas.is_empty() && plan.purge.is_empty() {
         return Ok(None);
     }
-    // a request is placed under its thing's sync IDs by a delta on the thing (spec/commits.md §5
+    // a request is placed under its thing's units by a delta on the thing (spec/commits.md §5
     // Purge): in a commit that expires, one of its own writes there (`place_requests`), which may
     // write nothing
     if plan.expires.is_some()

@@ -220,7 +220,7 @@ impl DiskFault {
     }
 }
 
-/// Each blob a node fetched from one peer: how it held the sync ID it asked it under, per fetch.
+/// Each blob a node fetched from one peer: how it held the unit it asked it under, per fetch.
 pub type Fetches = BTreeMap<osis_base::BlobId, Vec<Option<osis_engine::sync::Holding>>>;
 
 /// The network: links between world nodes, the inputs in flight (queued now, or held back to a
@@ -253,11 +253,11 @@ pub struct Net {
     /// (count, bytes with the length prefix). `census` prints it.
     pub frames: BTreeMap<(usize, usize, &'static str), (u64, u64)>,
     /// Set: each blob each node was sent with its entry in a FetchReply by each other node, with
-    /// how the receiver held the sync ID it asked it under when it asked, once per fetch
+    /// how the receiver held the unit it asked it under when it asked, once per fetch
     /// (`fetched`); off, no frame is decoded for it.
     pub count_fetched: bool,
     pub fetched: BTreeMap<(usize, usize), Fetches>,
-    /// Each Fetch out, by its asker's end and id: per blob, how the asker held the sync ID it
+    /// Each Fetch out, by its asker's end and id: per blob, how the asker held the unit it
     /// asked it under (`fetched`).
     asks: BTreeMap<(usize, ConnId, u32), BTreeMap<osis_base::BlobId, Option<osis_engine::sync::Holding>>>,
     /// Each end's sent bytes split into frames for `frames`, and whether its Hello went by.
@@ -768,7 +768,7 @@ impl World {
 
     /// Node `i`'s locator of `target` (`Engine::locator`, as the product's `locator`
     /// makes it: the node's dialable key and where it is reached, as first-contact hints); `None`
-    /// while `target`'s independent owns no sync ID at node `i`.
+    /// while `target`'s independent owns no unit at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
         let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
         self.write(i, |e| e.locator(&target, peers)).expect("a locator").map(osis_blob::Link::Locator)
@@ -896,21 +896,21 @@ impl World {
         self.engine(i).why_role(t)
     }
 
-    /// Debug: per node, how it syncs thing `t`, one line each: the sync IDs its sync store syncs
+    /// Debug: per node, how it syncs thing `t`, one line each: the units its sync store syncs
     /// with `t` among their things and how (`Store::syncs`), those `t` owns by its held `sync.0`
-    /// (`Engine::sync_ids`, `hint` marked) and those carrying it (`Engine::carrying`). Sync IDs as
-    /// the trace prints them, so a reader syncing another sync ID than its writers shows at once.
-    pub fn sync_ids_of(&mut self, t: &Tid) -> String {
+    /// (`Engine::unit_tids`, `hint` marked) and those carrying it (`Engine::carrying`). Units as
+    /// the trace prints them, so a reader syncing another unit than its writers shows at once.
+    pub fn unit_tids_of(&mut self, t: &Tid) -> String {
         (0..self.nodes.len()).map(|i| self.sync_line(i, t)).collect::<Vec<_>>().join("\n")
     }
 
-    /// Node `i`'s line of `sync_ids_of`.
+    /// Node `i`'s line of `unit_tids_of`.
     fn sync_line(&mut self, i: usize, t: &Tid) -> String {
         let s = trace::short;
         let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, (_, h))| format!("{} {h:?}", s(&x))).collect();
         let e = self.engine(i);
         osis_base::costs::paused(|| {
-            let owned: Vec<String> = e.sync_ids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&o.id), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
+            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&o.id), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             let carrying: Vec<String> = e.carrying(t).map(|v| v.iter().map(s).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             format!("n{i}: syncs [{}]; owns [{}]; carrying [{}]", synced.join(", "), owned.join(", "), carrying.join(", "))
         })
@@ -918,8 +918,8 @@ impl World {
 
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
     /// prints across engine and osis-sync: the roster it reads, each held commit writing `t`
-    /// (`describe_commit`), how it syncs `t` (`sync_ids_of`'s line) and its open members of
-    /// `t`'s sync IDs (`members_of`'s lines). Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
+    /// (`describe_commit`), how it syncs `t` (`unit_tids_of`'s line) and its open members of
+    /// `t`'s units (`members_of`'s lines). Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
     #[cfg(debug_assertions)]
     pub fn view(&mut self, i: usize, t: &Tid) -> String {
         let mut names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).tid().to_string(), format!("n{j}"))).collect();
@@ -941,15 +941,15 @@ impl World {
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
         out.push(format!("  {}", self.sync_line(i, t)));
-        let ss: BTreeSet<osis_base::SyncId> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+        let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
         out.extend(members.into_iter().map(|l| format!("    {l}")));
         out.join("\n")
     }
 
-    /// Debug builds: per node, each open member of a sync ID its sync store syncs with `t` among its
-    /// things, one line each: the connection (as the trace prints it) and its peer, the sync ID,
+    /// Debug builds: per node, each open member of a unit its sync store syncs with `t` among its
+    /// things, one line each: the connection (as the trace prints it) and its peer, the unit,
     /// and the member as `osis_sync::opens::Member` shows it (its class and own, what opened it,
     /// `until`), so what each serving side holds open is seen at once beside
     /// `why_role`; `n<i>: no open member` for a node with none.
@@ -957,7 +957,7 @@ impl World {
     pub fn members_of(&self, t: &Tid) -> String {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {
-            let ss: BTreeSet<osis_base::SyncId> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+            let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
             let lines = self.open_members(i, &ss);
             if lines.is_empty() {
                 out.push(format!("n{i}: no open member"));
@@ -969,7 +969,7 @@ impl World {
 
     /// Node `i`'s open members of `ss`, a line each (`members_of`).
     #[cfg(debug_assertions)]
-    fn open_members(&self, i: usize, ss: &BTreeSet<osis_base::SyncId>) -> Vec<String> {
+    fn open_members(&self, i: usize, ss: &BTreeSet<osis_base::Tid>) -> Vec<String> {
         let mut out = Vec::new();
         for (&(_, conn), &(peer, _)) in self.net.links.range((i, ConnId(0))..).take_while(|((n, _), _)| *n == i) {
             for (s, m) in self.node(i).node.opens().members(conn) {
@@ -1029,7 +1029,7 @@ impl World {
         t
     }
 
-    pub fn status(&self, i: usize) -> std::collections::BTreeMap<osis_base::SyncId, osis_sync::status::SyncStatus> {
+    pub fn status(&self, i: usize) -> std::collections::BTreeMap<osis_base::Tid, osis_sync::status::SyncStatus> {
         self.node(i).node.status()
     }
 
@@ -1168,11 +1168,9 @@ impl World {
         t.applied(i, entries, commits);
         let mut things = Vec::new();
         for k in t.things() {
-            let Some((tid, minting)) = self.history.things.get(k).copied() else { continue };
+            let Some((tid, _)) = self.history.things.get(k).copied() else { continue };
             things.push(tid.to_string());
-            for s in self.engine(minting).sync_ids(&tid).map(|v| v.iter().map(|o| trace::short(&o.id)).collect::<Vec<_>>()).unwrap_or_default() {
-                things.push(s);
-            }
+            things.push(trace::short(&tid));
         }
         t.flush(self.id, self.deliveries, self.now().0.saturating_sub(START.0), &things);
         self.tracer = Some(t);
@@ -1366,7 +1364,7 @@ impl World {
 
     /// The bodies of commits node `i` holds that its read judges must-hold, under `s` or every S
     /// (each a body `Engine::sync_bodies` names): read's verdicts, not every held commit's bodies.
-    fn musts(&mut self, i: usize, s: Option<&osis_base::SyncId>) -> Vec<(osis_base::SyncId, osis_engine::sync::BodyId)> {
+    fn musts(&mut self, i: usize, s: Option<&osis_base::Tid>) -> Vec<(osis_base::Tid, osis_engine::sync::BodyId)> {
         let held: BTreeSet<osis_base::CommitId> = self.engine(i).commit_ids().into_iter().collect();
         let musts = self.node(i).node.read().must_bodies();
         musts
@@ -1388,7 +1386,7 @@ impl World {
     }
 
     /// The blobs of body `id` under `s` as node `i` opened or sealed them (`Engine::blob_body`).
-    fn body_blobs(&mut self, i: usize, s: &osis_base::SyncId, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
+    fn body_blobs(&mut self, i: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
         let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
         blobs.iter().copied().filter(|b| self.engine(i).blob_body(s, b).unwrap() == Some(*id)).collect()
     }
@@ -1448,7 +1446,7 @@ impl World {
     }
 
     /// At quiet, no commit waits at a node for a blob in its reach: one its own sync store holds
-    /// the bytes of, or one a source connected to it holds an entry of under a sync ID the node
+    /// the bytes of, or one a source connected to it holds an entry of under a unit the node
     /// pulls from that source, which waits on neither full nor refusing (spec/sync-streams.md §5: a waiting commit's blobs are
     /// fetched from the sources showing them). Not while a node lies (it may withhold).
     fn wanted_blobs_in_reach(&mut self) {
@@ -1488,7 +1486,7 @@ impl World {
     /// What holder `i` and reader `j` each hold of commit `c` under `s`, for a failing must-hold
     /// check: the reader's verdict and read facts, the commit's missing parts, and per blob each
     /// side's entry and whether the engine holds the body.
-    fn lost_body(&mut self, i: usize, j: usize, s: &osis_base::SyncId, id: &osis_engine::sync::BodyId) -> String {
+    fn lost_body(&mut self, i: usize, j: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> String {
         let c = &id.commit;
         let mut out = format!("\n  body {id:?}");
         if let Some(h) = self.engine(i).header(c) {

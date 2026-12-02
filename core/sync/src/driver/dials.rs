@@ -2,7 +2,7 @@
 //! timeout, One connection per pair).
 //!
 //! A **candidate** is a dialable key with the reasons it is one (`Why`), each with the address
-//! it is known by: the dial peers of a sync ID it syncs (`Engine::dial_peers`: the nodes the
+//! it is known by: the dial peers of a unit it syncs (`Engine::dial_peers`: the nodes the
 //! `dial.0` lists of S's things name), redeem's hints (sharer nodes of links and locators
 //! being redeemed: `Redemptions::dial_hints`), configured addresses, discovered nodes. Reasons are priorities, never a filter on what opens: they order the dials,
 //! nothing else.
@@ -27,7 +27,7 @@
 
 use crate::types::ConnId;
 use osis_base::memo::Effects;
-use osis_base::{Mono, SyncId};
+use osis_base::{Mono, Tid};
 use osis_engine::Engine;
 use osis_blob::Address;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -53,8 +53,8 @@ pub const DISCOVERED_KEEP: usize = 1024;
 /// Why a key is a candidate, best first: its priority among due dials.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Why {
-    /// A dial peer of a sync ID this node syncs (`Engine::dial_peers`).
-    Sync(SyncId),
+    /// A dial peer of a unit this node syncs (`Engine::dial_peers`).
+    Sync(Tid),
     /// A dial hint of redeem (`Redemptions::dial_hints`): a granting or link-sharing node.
     Hint,
     /// A configured address (`SyncConfig::dial`).
@@ -157,21 +157,21 @@ impl Cand {
     }
 }
 
-/// What the node may dial for each sync ID it syncs: the product's reads `Engine::dial_peers`
+/// What the node may dial for each unit it syncs: the product's reads `Engine::dial_peers`
 /// through memo effects (`NodePeers`); a test's a table.
 pub trait Peers {
-    /// The sync IDs whose dial peers may have moved since the last call, those that left the
+    /// The units whose dial peers may have moved since the last call, those that left the
     /// sync set included.
-    fn due(&mut self) -> Vec<SyncId>;
+    fn due(&mut self) -> Vec<Tid>;
     /// S's dial peers now (empty: S is not synced).
-    fn peers(&mut self, s: &SyncId) -> Arc<Vec<Address>>;
+    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>>;
 }
 
-/// The memo effects the product's `Peers` settles: the sync set, and per sync ID its dial peers.
+/// The memo effects the product's `Peers` settles: the sync set, and per unit its dial peers.
 #[derive(Clone)]
 pub struct PeersFx {
     set: crate::set::SyncsFollow,
-    peers: Effects<SyncId, Arc<Vec<Address>>>,
+    peers: Effects<Tid, Arc<Vec<Address>>>,
     /// Redeem's dial hints (`Redemptions::dial_hints`), read again only as they move.
     hints: Effects<(), Arc<Vec<Address>>>,
 }
@@ -200,7 +200,7 @@ impl std::fmt::Debug for PeersFx {
     }
 }
 
-/// The product's `Peers`: the engine's facade over the sync IDs this node syncs (the store's). A
+/// The product's `Peers`: the engine's facade over the units this node syncs (the store's). A
 /// part not built answers as if nothing were.
 pub struct NodePeers<'a> {
     pub engine: &'a mut Engine,
@@ -208,12 +208,12 @@ pub struct NodePeers<'a> {
     pub fx: &'a mut PeersFx,
 }
 
-fn dial_peers(engine: &mut Engine, s: &SyncId) -> Arc<Vec<Address>> {
+fn dial_peers(engine: &mut Engine, s: &Tid) -> Arc<Vec<Address>> {
     engine.dial_peers(s).unwrap_or_default()
 }
 
 impl Peers for NodePeers<'_> {
-    fn due(&mut self) -> Vec<SyncId> {
+    fn due(&mut self) -> Vec<Tid> {
         let mut out = Vec::new();
         for (s, _, now) in self.fx.set.settle(self.store) {
             match now {
@@ -233,7 +233,7 @@ impl Peers for NodePeers<'_> {
         out
     }
 
-    fn peers(&mut self, s: &SyncId) -> Arc<Vec<Address>> {
+    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>> {
         if !self.fx.peers.wants(s) {
             return Arc::default();
         }
@@ -265,8 +265,8 @@ pub struct Dials {
     sharing: BTreeSet<ConnId>,
     /// Quiet candidates: due after the next change.
     quiet: BTreeSet<[u8; 32]>,
-    /// Each sync ID's dial peers as last applied.
-    by_sync: BTreeMap<SyncId, Arc<Vec<Address>>>,
+    /// Each unit's dial peers as last applied.
+    by_sync: BTreeMap<Tid, Arc<Vec<Address>>>,
     configured: Vec<Address>,
     hinted: Vec<Address>,
     discovered: VecDeque<[u8; 32]>,
@@ -373,7 +373,7 @@ impl Dials {
         self.readdress(Why::Hint, &old, addrs, now);
     }
 
-    /// Applies the sync IDs whose dial peers moved.
+    /// Applies the units whose dial peers moved.
     pub fn settle_peers(&mut self, src: &mut impl Peers, now: Mono) {
         for s in src.due() {
             let new = src.peers(&s);

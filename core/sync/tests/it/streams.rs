@@ -5,7 +5,7 @@
 //! 10n.
 
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
-use osis_base::{BlobId, SyncId, Time};
+use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{RoleKey, Secret32, SeededRng, WRAP_LEN, role_key};
 use osis_engine::sync::{Holding, SyncSet};
 use osis_blob::{Class, Prefix};
@@ -37,8 +37,8 @@ type Log = Rc<RefCell<Vec<(&'static str, u64)>>>;
 #[derive(Default)]
 struct Table {
     opened: Vec<BlobId>,
-    /// The same, each with the sync ID it opened under.
-    opened_under: Vec<(SyncId, BlobId)>,
+    /// The same, each with the unit it opened under.
+    opened_under: Vec<(Tid, BlobId)>,
     rank: BTreeMap<BlobId, Rank>,
     log: Log,
     /// Every body opens to a commit that pends here.
@@ -51,11 +51,11 @@ struct Table {
     unkept: Vec<BlobId>,
     /// What opening a relay-only blob gives (none: it does not open).
     relay: Option<osis_engine::sync::RelayOpened>,
-    /// The next open under this sync ID fails (a store failure in the engine), once.
-    fail_under: Option<SyncId>,
+    /// The next open under this unit fails (a store failure in the engine), once.
+    fail_under: Option<Tid>,
     /// Record or list blobs counted here (opened before): `Ground::counted`.
     counted: std::collections::BTreeSet<BlobId>,
-    /// Bodies held with no entry under any sync ID, by commit (`Ground::want`), and how many
+    /// Bodies held with no entry under any unit, by commit (`Ground::want`), and how many
     /// times one was asked for.
     bodies: BTreeMap<osis_base::CommitId, Vec<u8>>,
     asked: usize,
@@ -64,7 +64,7 @@ struct Table {
 }
 
 impl Ground for Table {
-    fn open(&mut self, s: &SyncId, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
+    fn open(&mut self, s: &Tid, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
         if self.fail_under == Some(*s) {
             self.fail_under = None;
             return Err(osis_sync::types::Error::Store(osis_store::Error::Corrupt("test: open fails")));
@@ -85,19 +85,19 @@ impl Ground for Table {
         self.unkept.push(*b);
         Ok(())
     }
-    fn rank(&mut self, _s: &SyncId, b: &BlobId, _w: &[u8; WRAP_LEN]) -> Rank {
+    fn rank(&mut self, _s: &Tid, b: &BlobId, _w: &[u8; WRAP_LEN]) -> Rank {
         self.rank.get(b).copied().unwrap_or(Rank::Unopened)
     }
-    fn counted(&mut self, _s: &SyncId, b: &BlobId) -> bool {
+    fn counted(&mut self, _s: &Tid, b: &BlobId) -> bool {
         self.counted.contains(b)
     }
-    fn role_entry(&mut self, _s: &SyncId, b: &BlobId) -> bool {
+    fn role_entry(&mut self, _s: &Tid, b: &BlobId) -> bool {
         self.role.contains(b)
     }
-    fn open_relay(&mut self, _s: &SyncId, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
+    fn open_relay(&mut self, _s: &Tid, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
         Ok(self.relay.unwrap_or(osis_engine::sync::RelayOpened::NotOpen))
     }
-    fn want(&mut self, _store: &Store, _s: &SyncId, c: &osis_base::CommitId) -> Result<Option<osis_sync::streams::Given>> {
+    fn want(&mut self, _store: &Store, _s: &Tid, c: &osis_base::CommitId) -> Result<Option<osis_sync::streams::Given>> {
         self.asked += 1;
         Ok(self.bodies.get(c).map(|b| (b.clone(), [7; WRAP_LEN], None)))
     }
@@ -159,7 +159,7 @@ impl Wire for Pipe {
 /// The shared set as opens would hold it, and the reported positions it folds.
 #[derive(Default)]
 struct Open {
-    members: BTreeMap<ConnId, BTreeMap<SyncId, Member>>,
+    members: BTreeMap<ConnId, BTreeMap<Tid, Member>>,
     record: Option<RecordId>,
     /// Connections whose peer has a record of its own (another source than `record`).
     records: BTreeMap<ConnId, RecordId>,
@@ -168,10 +168,10 @@ struct Open {
     unagreed: BTreeSet<ConnId>,
 }
 
-static NONE: BTreeMap<SyncId, Member> = BTreeMap::new();
+static NONE: BTreeMap<Tid, Member> = BTreeMap::new();
 
 impl Shared for Open {
-    fn members(&self, c: ConnId) -> &BTreeMap<SyncId, Member> {
+    fn members(&self, c: ConnId) -> &BTreeMap<Tid, Member> {
         self.members.get(&c).unwrap_or(&NONE)
     }
     fn agreed(&self, c: ConnId) -> bool {
@@ -180,7 +180,7 @@ impl Shared for Open {
     fn record(&self, c: ConnId) -> Option<RecordId> {
         self.records.get(&c).copied().or(self.record)
     }
-    fn reported(&self, c: ConnId, s: &SyncId) -> Option<osis_sync::types::Position> {
+    fn reported(&self, c: ConnId, s: &Tid) -> Option<osis_sync::types::Position> {
         self.members(c).get(s)?;
         self.positions.get(&c)?.get(s).map(|(p, _)| *p)
     }
@@ -223,7 +223,7 @@ impl Side {
         self.store.with_tx(|t| t.record_create([r; 32], &osis_store::Named::default())).unwrap()
     }
 
-    fn hold(&mut self, s: SyncId, h: Holding) {
+    fn hold(&mut self, s: Tid, h: Holding) {
         self.set.ids.insert(s, ([THING].into(), h));
         self.store.set_sync_set(&self.set).unwrap();
     }
@@ -262,21 +262,21 @@ impl Side {
         out
     }
 
-    fn join(&mut self, now: u64, s: SyncId) {
+    fn join(&mut self, now: u64, s: Tid) {
         self.join_on(now, C, s, Rejoin::Held);
     }
 
-    fn join_on(&mut self, now: u64, c: ConnId, s: SyncId, rejoin: Rejoin) {
+    fn join_on(&mut self, now: u64, c: ConnId, s: Tid, rejoin: Rejoin) {
         self.open.members.entry(c).or_default().insert(s, member());
         self.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(c, s, rejoin)));
     }
 
-    fn leave(&mut self, now: u64, s: SyncId) {
+    fn leave(&mut self, now: u64, s: Tid) {
         self.leave_as(now, s, Leaving::Kept);
     }
 
     /// Member S leaves C as opens says (`how`, spec/sync-opens.md §6 Where it stopped).
-    fn leave_as(&mut self, now: u64, s: SyncId, how: Leaving) {
+    fn leave_as(&mut self, now: u64, s: Tid, how: Leaving) {
         if let Some(m) = self.open.members.get_mut(&C) {
             m.remove(&s);
         }
@@ -287,17 +287,17 @@ impl Side {
     }
 
     /// Member S's reported position on C.
-    fn reported_at(&self, s: SyncId) -> Option<osis_sync::types::Position> {
+    fn reported_at(&self, s: Tid) -> Option<osis_sync::types::Position> {
         Shared::reported(&self.open, C, &s)
     }
 
     /// A durable entry of its own logged under a read S.
-    fn log(&mut self, s: SyncId, n: usize) -> BlobId {
+    fn log(&mut self, s: Tid, n: usize) -> BlobId {
         self.log_as(s, n, Class::Durable)
     }
 
     /// An entry of its own of `class` logged under a read S.
-    fn log_as(&mut self, s: SyncId, n: usize, class: Class) -> BlobId {
+    fn log_as(&mut self, s: Tid, n: usize, class: Class) -> BlobId {
         let (b, bytes) = blob(n, class);
         let e = Entry { blob: b, wrap: [n as u8; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: None };
         assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
@@ -326,7 +326,7 @@ impl Pair {
     }
 
     /// `a` logs one entry of `sid(1)`, which both read and share; run: the pair, S and the entry.
-    fn read_one() -> (Pair, SyncId, BlobId) {
+    fn read_one() -> (Pair, Tid, BlobId) {
         let mut p = Pair::new();
         let s = sid(1);
         let x = p.a.log(s, 100);
@@ -345,7 +345,7 @@ impl Pair {
     }
 
     /// A pair with each of `ids` read at both, a member both ways (`shared_read`).
-    fn sharing(ids: &[SyncId]) -> Pair {
+    fn sharing(ids: &[Tid]) -> Pair {
         let mut p = Pair::new();
         for s in ids {
             p.shared_read(*s);
@@ -354,14 +354,14 @@ impl Pair {
     }
 
     /// S read at both, a member both ways.
-    fn shared_read(&mut self, s: SyncId) {
+    fn shared_read(&mut self, s: Tid) {
         self.a.hold(s, Holding::Read);
         self.b.hold(s, Holding::Read);
         self.join(s);
     }
 
     /// S a member both ways.
-    fn join(&mut self, s: SyncId) {
+    fn join(&mut self, s: Tid) {
         self.a.join(self.now, s);
         self.b.join(self.now, s);
     }
@@ -450,8 +450,8 @@ impl Pair {
     }
 }
 
-fn sid(b: u8) -> SyncId {
-    SyncId([b; 15])
+fn sid(b: u8) -> Tid {
+    Tid::from_bytes([b; 15])
 }
 
 /// A blob of `class` with `n` bytes of payload.
@@ -462,7 +462,7 @@ fn blob(n: usize, class: Class) -> (BlobId, Vec<u8>) {
     (osis_blob::blob_id(&bytes), bytes)
 }
 
-fn knows(side: &Side, from: Source, s: SyncId, b: BlobId) -> bool {
+fn knows(side: &Side, from: Source, s: Tid, b: BlobId) -> bool {
     side.streams.knows(from, Some(C), &s, &b)
 }
 
@@ -499,18 +499,18 @@ fn pull_at(side: &mut Side, now: u64, p: Pull) -> osis_proto::PullReply {
     }
 }
 
-fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(SyncId, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
+fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(Tid, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
     let cur = |c: Option<Vec<u8>>| c.map(|c| osis_proto::Cursor::new(c).unwrap());
     Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (s, cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false, anchor: None }
 }
 
-fn added(r: &[(SyncId, Event)]) -> Vec<BlobId> {
+fn added(r: &[(Tid, Event)]) -> Vec<BlobId> {
     r.iter().filter_map(|(_, e)| if let Event::Added { blob_id, .. } = e { Some(*blob_id) } else { None }).collect()
 }
 
-// ---- kept unread: a sync ID's steps and stamps ----
+// ---- kept unread: a unit's steps and stamps ----
 
-/// What a side does with a sync ID kept unread.
+/// What a side does with a unit kept unread.
 trait OnSide {
     fn keep(&self, side: &mut Side);
     fn stamped(&self, side: &mut Side, n: usize, good: bool) -> BlobId;
@@ -518,7 +518,7 @@ trait OnSide {
 }
 
 impl OnSide for Sid {
-    /// A side keeping this sync ID unread, its root registered.
+    /// A side keeping this unit unread, its root registered.
     fn keep(&self, side: &mut Side) {
         side.hold(self.id, Holding::Unread);
         side.store.serve(self, std::slice::from_ref(self.root()));
@@ -1098,7 +1098,7 @@ fn bodies_one_source_at_a_time_spec_sync_streams_4() {
 }
 
 // spec/sync-streams.md §4 (Bodies: a message in hand applies once every body it owes is settled,
-// one no longer wanted, its sync ID no member here, among them, and a listing owes what it
+// one no longer wanted, its unit no member here, among them, and a listing owes what it
 // lists): a reply in hand owes y and w under s and z under t, z asked first (order 0). s leaves
 // while z is out, its queued y and w dropped as no longer wanted; a drops y and s joins again from
 // the start, its listing showing w alone. z's reply arrives: both messages apply, the connection caught up,
@@ -1204,13 +1204,13 @@ fn a_message_in_hand_shows_each_entry_it_lists_spec_permissions_4() {
     }
 }
 
-// spec/wire.md §11.2 (Fetch: blob IDs grouped by sync ID, each a member of the connection's
-// shared set, an ID of a sync ID it does not share there answered with none, items in request
-// order): one Fetch asks bodies of several sync IDs; the source answers each ID under its own
-// sync ID. Under u, which a holds and does not share with b, the blob a holds is answered as a
+// spec/wire.md §11.2 (Fetch: blob IDs grouped by unit, each a member of the connection's
+// shared set, an ID of a unit it does not share there answered with none, items in request
+// order): one Fetch asks bodies of several units; the source answers each ID under its own
+// unit. Under u, which a holds and does not share with b, the blob a holds is answered as a
 // made-up one is: none, telling nothing of what a holds there; so is w, held under t, asked under s.
 #[test]
-fn one_fetch_asks_the_bodies_of_several_sync_ids_spec_wire_11_2() {
+fn one_fetch_asks_the_bodies_of_several_sync_store_spec_wire_11_2() {
     let mut p = Pair::new();
     let (s, t, u) = (sid(1), sid(2), sid(3));
     let (x, y, z) = (p.a.log(s, 40_001), p.a.log(t, 40_002), p.a.log(u, 40_003));
@@ -1231,12 +1231,12 @@ fn one_fetch_asks_the_bodies_of_several_sync_ids_spec_wire_11_2() {
     assert_eq!(got, [(y, true), (z, false), (made_up, false), (x, true), (w, false)], "u not shared, w not under s: none");
 }
 
-// spec/sync-streams.md §4 (Bodies: an entry whose blob's bytes it holds under another sync ID is
-// taken with them): a reader holding a blob's bytes under another sync ID (a certificate copy is
-// one blob wrapped under each sync ID needing it, spec/sync-judgement.md §1) takes the entry
+// spec/sync-streams.md §4 (Bodies: an entry whose blob's bytes it holds under another unit is
+// taken with them): a reader holding a blob's bytes under another unit (a certificate copy is
+// one blob wrapped under each unit needing it, spec/sync-judgement.md §1) takes the entry
 // announced under S with them, under the source's wrap for S, and fetches nothing.
 #[test]
-fn a_body_held_under_another_sync_id_is_taken_spec_sync_streams_4() {
+fn a_body_held_under_another_unit_is_taken_spec_sync_streams_4() {
     let mut p = Pair::new();
     let (s, other) = (sid(1), sid(2));
     let x = p.a.log(s, 40_001);
@@ -1258,11 +1258,11 @@ fn a_body_held_under_another_sync_id_is_taken_spec_sync_streams_4() {
 }
 
 // spec/sync-streams.md §4 (Flow control: an entry announced without bytes is applied once its
-// entry is taken under its sync ID; Reports): bytes that arrive under another sync ID settle the
+// entry is taken under its unit; Reports): bytes that arrive under another unit settle the
 // entry under S only once it is taken there, so a failure taking it stores no cursor past it and
 // the source's stream offers it again after a restart.
 #[test]
-fn an_owed_body_settles_only_once_taken_under_its_sync_id_spec_sync_streams_4() {
+fn an_owed_body_settles_only_once_taken_under_its_unit_spec_sync_streams_4() {
     let mut p = Pair::new();
     let (s, other) = (sid(1), sid(2));
     let x = p.a.log(s, 40_000);
@@ -1897,7 +1897,7 @@ fn a_held_stamp_under_another_wrap_is_judged_spec_sync_streams_4() {
 }
 
 // spec/commits.md §4 (Pending storage: what pends from unvouched input is kept only while an entry
-// carries it, within the bounds per source), spec/sync-ids.md §5 (Peer budget): a reader takes
+// carries it, within the bounds per source), spec/sync-store.md §5 (Peer budget): a reader takes
 // unstamped bodies from one peer that open to pending commits, each kept as its commit's carrier
 // charged to that peer, until the peer's budget is spent; past it the body is not kept and what
 // pends from it is let go (`unkept`). Another peer's carrier, charged to it, stays.
@@ -1923,13 +1923,13 @@ fn a_flood_of_pending_commits_is_bounded_per_peer_spec_commits_4() {
     assert!(p.a.store.entry(&s, &theirs).unwrap().is_some(), "the other peer's carrier stays");
 }
 
-// spec/sync-judgement.md §3 (Own store: a held blob goes on verbatim), spec/sync-ids.md §5 (Peer
+// spec/sync-judgement.md §3 (Own store: a held blob goes on verbatim), spec/sync-store.md §5 (Peer
 // budget: an entry giving nothing held is charged unless stamped): a reader keeps each pulled body
 // opening to a held commit as it came; one that brought something is charged to no one, but
 // unstamped duplicates of what it holds (a peer's fresh encryptions) fill that peer's budget
 // alone: past it they are not kept.
 #[test]
-fn duplicates_of_held_commits_are_bounded_per_peer_spec_sync_ids_5() {
+fn duplicates_of_held_commits_are_bounded_per_peer_spec_sync_store_5() {
     for gave in [true, false] {
         let mut p = Pair::new();
         let s = sid(1);
@@ -2018,7 +2018,7 @@ fn the_rest_of_a_fetch_is_asked_before_applying_spec_sync_streams_4() {
     assert!(!p.sent_by_b(44).is_empty());
 }
 
-// spec/sync-streams.md §4 (Bodies: from one source at a time, the next source sharing the sync ID
+// spec/sync-streams.md §4 (Bodies: from one source at a time, the next source sharing the unit
 // only when one fails): a source that lists a body and answers its Fetch with none hands it to the
 // next source, which alone is asked then.
 #[test]
@@ -2066,7 +2066,7 @@ fn the_next_source_takes_over_when_one_fails_spec_sync_streams_4() {
 // x and leaves z for later. x stays failed under s1 there when the same blob is announced under s2
 // and taken there while both messages are in hand, so s1's message applies once s3's does.
 #[test]
-fn a_failed_body_stays_failed_when_announced_under_another_sync_id_spec_sync_streams_4() {
+fn a_failed_body_stays_failed_when_announced_under_another_unit_spec_sync_streams_4() {
     let mut p = Pair::new();
     let (s1, s2, s3) = (sid(1), sid(2), sid(3));
     // b joins s3 first: its listing, owing z, is in hand before s1's, owing x
@@ -2126,7 +2126,7 @@ fn a_lying_source_leaves_nothing_held_spec_sync_streams_4() {
     assert!(x.iter().all(|b| !knows(&p.b, p.b.src(), s, *b)), "no presence of what it never gave");
     assert_eq!(p.b.streams.holding(C), 0, "nothing kept for it");
     // refusals of entries b never held: nothing kept
-    let junk: Vec<(SyncId, Event)> = (0..50u8).map(|i| (s, Event::Refused(BlobId([i; 32]), Code::REFUSED))).collect();
+    let junk: Vec<(Tid, Event)> = (0..50u8).map(|i| (s, Event::Refused(BlobId([i; 32]), Code::REFUSED))).collect();
     let st = osis_proto::Stream { events: junk, cursor: None, report: false, seq: 0 };
     p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     let src = p.b.src();
@@ -2157,7 +2157,7 @@ fn a_source_listing_what_it_never_gives_grows_nothing_spec_sync_judgement_3() {
             p.a.store.drop_entry(&s, b, Vec::new()).unwrap();
         }
         p.run();
-        let refusals: Vec<(SyncId, Event)> = x.iter().map(|b| (s, Event::Refused(*b, Code::TOMBSTONED))).collect();
+        let refusals: Vec<(Tid, Event)> = x.iter().map(|b| (s, Event::Refused(*b, Code::TOMBSTONED))).collect();
         let st = osis_proto::Stream { events: refusals, cursor: None, report: false, seq: 0 };
         p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
         p.run();
@@ -2197,9 +2197,9 @@ fn a_body_is_not_sent_back_to_the_peer_that_showed_it_spec_sync_streams_4() {
 }
 
 // spec/sync-streams.md §4 (Bodies), spec/wire.md §11.2 Pull: a blob the requester holds under one
-// sync ID goes inline under no other: its entry there is taken with the bytes held.
+// unit goes inline under no other: its entry there is taken with the bytes held.
 #[test]
-fn a_blob_held_under_one_sync_id_goes_inline_under_no_other_spec_sync_streams_4() {
+fn a_blob_held_under_one_unit_goes_inline_under_no_other_spec_sync_streams_4() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2220,7 +2220,7 @@ fn a_blob_held_under_one_sync_id_goes_inline_under_no_other_spec_sync_streams_4(
 }
 
 /// The events of `m` (a reply or a push) adding blob `x`, and whether each carried its bytes.
-fn adds_of(m: &Msg, x: BlobId) -> Vec<(SyncId, bool, [u8; WRAP_LEN])> {
+fn adds_of(m: &Msg, x: BlobId) -> Vec<(Tid, bool, [u8; WRAP_LEN])> {
     let evs = match m {
         Msg::PullReply(r) => &r.events,
         Msg::Stream(st) => &st.events,
@@ -2232,8 +2232,8 @@ fn adds_of(m: &Msg, x: BlobId) -> Vec<(SyncId, bool, [u8; WRAP_LEN])> {
     }).collect()
 }
 
-// spec/sync-streams.md §4 (Bodies): bytes are shared between sync IDs, wraps are not: the entry
-// taken under the second sync ID with the bytes held under the first keeps its own wrap.
+// spec/sync-streams.md §4 (Bodies): bytes are shared between units, wraps are not: the entry
+// taken under the second unit with the bytes held under the first keeps its own wrap.
 #[test]
 fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap_spec_sync_streams_4() {
     let (s1, s2) = (sid(1), sid(2));
@@ -2253,7 +2253,7 @@ fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap_spec_sync_streams_4
 // spec/sync-streams.md §4 (Bodies): the requester's copy gone by the time an entry of the blob
 // arrives without bytes (a's view of b's stream still shows it): b fetches it, nothing lost.
 #[test]
-fn a_blob_dropped_under_one_sync_id_before_another_announces_it_is_fetched_spec_sync_streams_4() {
+fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched_spec_sync_streams_4() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2315,7 +2315,7 @@ fn push_work_follows_the_events_not_the_log_spec_sync_streams_4() {
 }
 
 // spec/sync.md §2 (Work in proportion to change), spec/sync-streams.md §4 (Pushes): an ephemeral
-// write pushes the memory part of the sync ID it moved alone: as many members listed at n as at
+// write pushes the memory part of the unit it moved alone: as many members listed at n as at
 // 10n members shared.
 #[test]
 fn an_ephemeral_push_lists_only_what_moved_spec_sync_streams_4() {
@@ -2386,11 +2386,11 @@ fn caught_up_needs_the_peers_applied_spec_sync_status_1() {
     assert!(p.a.streams.caught_up(C, &s), "a later Applied covers it");
 }
 
-// spec/sync-status.md §1 (caught up: another sync ID's traffic on the connection
+// spec/sync-status.md §1 (caught up: another unit's traffic on the connection
 // moves nothing of S's): a push of T not reported applied leaves S caught up at the server, and
 // at the requester one of T in hand awaiting its body leaves S caught up there.
 #[test]
-fn another_sync_ids_traffic_leaves_s_caught_up_spec_sync_status_1() {
+fn another_units_traffic_leaves_s_caught_up_spec_sync_status_1() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.run();
@@ -2931,15 +2931,15 @@ fn caught_since_moves_with_a_fresh_pull_spec_sync_status_1() {
 
 /// The durable entries of S a side holds (the ground truth caught up speaks of): its own logged,
 /// and those the engine took (a reader's engine logs what it keeps itself).
-fn held(side: &Side, s: SyncId) -> std::collections::BTreeSet<BlobId> {
+fn held(side: &Side, s: Tid) -> std::collections::BTreeSet<BlobId> {
     side.store.entries(&s).unwrap().into_iter().map(|e| e.blob).chain(side.table.opened_under.iter().filter(|(x, _)| *x == s).map(|(_, b)| *b)).collect()
 }
 
-/// One random history over two sync IDs: logs at either side under either and frames delivered in a random order (each direction in order, as a
+/// One random history over two units: logs at either side under either and frames delivered in a random order (each direction in order, as a
 /// connection keeps it), both sides settling after each. After every step a side that says its
-/// source caught up on a sync ID holds what the source holds of it and the source holds what it
-/// holds of it, whatever the other sync ID's traffic. `logs`: how many entries each side writes
-/// in all. The (step, sync ID) at which a side said caught up.
+/// source caught up on a unit holds what the source holds of it and the source holds what it
+/// holds of it, whatever the other unit's traffic. `logs`: how many entries each side writes
+/// in all. The (step, unit) at which a side said caught up.
 fn caught_up_history(seed: u64, logs: usize) -> usize {
     let mut said = 0;
     let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
@@ -2959,13 +2959,13 @@ fn caught_up_history(seed: u64, logs: usize) -> usize {
     let mut joined = 0;
     let (mut na, mut nb) = (0, 0);
     // a node logs an ephemeral entry only once its log names a position (a real node's holds
-    // its sync IDs' heads first)
+    // its units' heads first)
     let (mut durable_a, mut durable_b) = (false, false);
     for step in 0..400 {
         let now = p.now;
         let pick = next(10);
         match pick {
-            // each sync ID becomes a member at both sides (opens agreed it) before either Pull of
+            // each unit becomes a member at both sides (opens agreed it) before either Pull of
             // it lands, the second whenever drawn (after the first's Pulls were answered, or not)
             0 | 1 if joined < ids.len() => {
                 let s = ids[joined];
@@ -3038,8 +3038,8 @@ fn deliver(to: &mut Side, now: u64, f: Frame) {
     to.with(now, |st, c| st.message(c, C, inc));
 }
 
-// spec/sync-status.md §1 (caught up: another sync ID's traffic on the connection moves nothing of S's caught up): differential over random histories on two
-// sync IDs: a source said caught up on one holds exactly what this node holds of it (both halves: this side read its stream to the end, it
+// spec/sync-status.md §1 (caught up: another unit's traffic on the connection moves nothing of S's caught up): differential over random histories on two
+// units: a source said caught up on one holds exactly what this node holds of it (both halves: this side read its stream to the end, it
 // applied every message served to it), whatever order the frames arrive in. A seed runner, so a
 // property: `OSIS_CAUGHT_START`/`OSIS_CAUGHT_SEEDS` (100 seeds at small size, 1000 under `OSIS_FULL=1`).
 #[test]
@@ -3601,7 +3601,7 @@ fn a_restart_at_any_write_of_a_pull_loses_nothing_spec_sync_streams_3() {
     }
 }
 
-/// Both sides read `n` sync IDs with an entry each and are synced; `b` restarts and both take
+/// Both sides read `n` units with an entry each and are synced; `b` restarts and both take
 /// their records again over a new connection, every member kept. The bytes and the Pulls of the reconnect's streams.
 fn restart_reconnect_streams(n: u8) -> (usize, usize, u64) {
     let mut p = Pair::new();
@@ -3622,9 +3622,9 @@ fn restart_reconnect_streams(n: u8) -> (usize, usize, u64) {
 }
 
 // spec/sync-streams.md §4 (Costs: an idle reconnect costs a few round trips, and bytes that do
-// not grow with the number of sync IDs shared), after a restart: opens' reconnect (Resume,
+// not grow with the number of units shared), after a restart: opens' reconnect (Resume,
 // Digest, an empty filter generation; tests/it/opens.rs) and the streams' (a Pull each way from
-// the stored cursors, a cursor write each side and no member row), at n and 10n shared sync IDs
+// the stored cursors, a cursor write each side and no member row), at n and 10n shared units
 // (but for the widths of the integers they name). The session's Hello and proofs cost the same
 // whatever is shared.
 #[test]
@@ -3643,7 +3643,7 @@ fn a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4() {
 
 // ---- relay-only entries ----
 
-/// A side holding sync ID `x` as `h` (kept unread: its root registered) as a member on C and on
+/// A side holding unit `x` as `h` (kept unread: its root registered) as a member on C and on
 /// a second connection D, quiet.
 fn relay_side(x: &Sid, h: Holding) -> (Side, ConnId) {
     let mut a = Side::new(1);
@@ -3676,11 +3676,11 @@ fn relayed(side: &Side, c: ConnId, b: BlobId) -> usize {
     side.pipe.out.iter().filter(|(x, f)| *x == c && matches!(f.msg(), Msg::Stream(st) if st.cursor.is_none() && st.events.iter().any(|(_, e)| matches!(e, Event::Added { blob_id, .. } if *blob_id == b)))).count()
 }
 
-// spec/sync-ids.md §6 (Taken once), spec/sync-streams.md §4 (Relay-only entries): a node keeping
+// spec/sync-store.md §6 (Taken once), spec/sync-streams.md §4 (Relay-only entries): a node keeping
 // S unread passes a relay-only entry on to every other peer sharing S, never back to the one it
 // came from, and drops a repeat; one past its expiry it drops.
 #[test]
-fn a_relay_only_entry_is_passed_on_once_to_the_other_peers_spec_sync_ids_6() {
+fn a_relay_only_entry_is_passed_on_once_to_the_other_peers_spec_sync_store_6() {
     let x = Sid::new(0x60);
     let (mut a, d) = relay_side(&x, Holding::Unread);
     let (b, st) = relay_stream(&x, 40, 61_000, Some(&x.write));
@@ -3694,11 +3694,11 @@ fn a_relay_only_entry_is_passed_on_once_to_the_other_peers_spec_sync_ids_6() {
     assert_eq!(relayed(&a, d, late), 0, "at its expiry: dropped");
 }
 
-// spec/sync-ids.md §6 (Relay-only): a node keeping S unread passes on only a relay-only entry
+// spec/sync-store.md §6 (Relay-only): a node keeping S unread passes on only a relay-only entry
 // stamped under its head's write key, so only S's writers make it pass anything on: one
 // unstamped or stamped under another key goes no further; a writer's does.
 #[test]
-fn a_node_keeping_s_unread_passes_on_only_a_writers_relay_spec_sync_ids_6() {
+fn a_node_keeping_s_unread_passes_on_only_a_writers_relay_spec_sync_store_6() {
     let x = Sid::new(0x60);
     let other = Secret32::from_bytes([0xee; 32]);
     for (n, stamp, passed) in [(40, None, 0), (41, Some(&other), 0), (42, Some(&x.write), 1)] {

@@ -9,7 +9,7 @@
 
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};
-use osis_base::{BlobId, Role, SyncId, Tid};
+use osis_base::{BlobId, Role, Tid};
 use osis_commit::SyncOnlyCut;
 use osis_crypto::{Epoch, Secret32};
 use osis_store::Shred;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 /// `su/` + blob ID: a sync-only cut taken here: the thing it came under (15 bytes), then its
 /// `SyncOnlyCut` bytes.
-/// Invariant (bounds; spec/sync-ids.md §5 Peer budget): a row lives exactly as long as the store
+/// Invariant (bounds; spec/sync-store.md §5 Peer budget): a row lives exactly as long as the store
 /// holds an entry of its blob (`Engine::unnamed_cut`), and that entry is charged to its bringer
 /// unless stamped (`Opened::SyncOnlyCut`), so what a party makes this node keep is bounded by its
 /// budget, a writer's stamp aside.
@@ -37,7 +37,7 @@ pub fn content_key(cut: &SyncOnlyCut) -> ContentKey {
     osis_base::hash::hash(&[b"osis sync-only cut".as_slice(), &cut.encode()].concat())
 }
 
-/// The sync-only cuts a sync ID carries, by content: the thing reading it each is under, and the
+/// The sync-only cuts a unit carries, by content: the thing reading it each is under, and the
 /// cut (`Engine::sync_cuts_carried`).
 pub type Carried = BTreeMap<ContentKey, (Tid, SyncOnlyCut)>;
 
@@ -126,24 +126,24 @@ impl Unread {
     }
 }
 
-/// The sync key of sync secret `s` (spec/sync-ids.md §2).
+/// The sync key of sync secret `s` (spec/sync-store.md §2).
 pub(crate) fn sync_key(s: &Secret32) -> [u8; 32] {
     osis_crypto::role_key(osis_crypto::RoleKey::Sync, s).verifying_key().to_bytes()
 }
 
 impl Core {
-    /// `t` as this node keeps it unread (`Unread`; `memo`: every sync ID judgement of it asks).
+    /// `t` as this node keeps it unread (`Unread`; `memo`: every unit judgement of it asks).
     pub(crate) fn unread(&self, t: &Tid) -> Arc<Unread> {
         self.unread_of.get(t, || Arc::new(self.unread_derived(t)))
     }
 
     fn unread_derived(&self, t: &Tid) -> Unread {
         // what role commits gave (a box applied, a lowering) and claims gave (a sync holder's,
-        // spec/sync-ids.md §3 Taking a claim): `t`'s own sync secrets, never derived ones
+        // spec/sync-store.md §3 Taking a claim): `t`'s own sync secrets, never derived ones
         let candidates: BTreeMap<Epoch, Secret32> = self.ix.secrets.get(t).map(|e| e.role(Role::Sync).held().map(|(e, s)| (e, s.secret().clone())).collect()).unwrap_or_default();
-        // borne by a step of its `sync.0`, or of the path heard of its sync ID, its tid
+        // borne by a step of its `sync.0`, or of the path heard of its unit, its tid
         let recorded = self.ix.steps.get(t);
-        let heard: Vec<[u8; 32]> = self.heard.get(&SyncId::from(*t)).into_iter().flat_map(|p| p.iter().map(|st| st.keys.sync.to_bytes()).collect::<Vec<_>>()).collect();
+        let heard: Vec<[u8; 32]> = self.heard.get(t).into_iter().flat_map(|p| p.iter().map(|st| st.keys.sync.to_bytes()).collect::<Vec<_>>()).collect();
         let bears = |k: &[u8; 32]| recorded.as_ref().is_some_and(|r| r.bears_sync(k)) || heard.contains(k);
         let secrets = candidates.iter().filter(|(_, s)| bears(&sync_key(s))).map(|(e, s)| (*e, s.clone())).collect();
         Unread { secrets, candidates }
@@ -195,20 +195,20 @@ impl crate::engine::Engine {
         self.core.ix.sync_cuts.keys().copied().collect()
     }
 
-    /// The sync-only cuts read sync ID `s` carries (spec/permissions.md §4 Stub, Logging
+    /// The sync-only cuts read unit `s` carries (spec/permissions.md §4 Stub, Logging
     /// certificates), by content, each with the thing reading `s` it is under: per stub its
     /// read things' certificates carry as sync-only (`Certs::sync_cuts`), the stub's thing, the
-    /// chain holders those certificates name, where this node holds a sync ID for it, and each cut
+    /// chain holders those certificates name, where this node holds a unit for it, and each cut
     /// taken under one of them whose stub they carry so, of a thing they name none for (a cut of
     /// the same thing naming other holders is an older word, dropped).
-    pub fn sync_cuts_carried(&mut self, s: &SyncId) -> Result<Arc<Carried>> {
+    pub fn sync_cuts_carried(&mut self, s: &Tid) -> Result<Arc<Carried>> {
         self.follow_certificates()?;
         let mut out = BTreeMap::new();
         for t in self.read_things_of(s)? {
             let stubs: Vec<(Tid, BTreeSet<Tid>)> = self.core.certified.sync_cuts.get(&t).into_iter().flat_map(|x| x.iter().map(|(x, hs)| (*x, hs.clone())).collect::<Vec<_>>()).collect();
             let mut named = BTreeSet::new();
             for (x, hs) in &stubs {
-                if self.sync_ids(x)?.iter().any(|o| !o.hint) {
+                if self.unit_tids(x)?.iter().any(|o| !o.hint) {
                     let cut = SyncOnlyCut { thing: *x, holders: hs.iter().copied().collect() };
                     named.insert(*x);
                     out.insert(content_key(&cut), (t, cut));
@@ -226,7 +226,7 @@ impl crate::engine::Engine {
     }
 
     /// The sync-only cut rows taken under the things reading `s`: per blob, its content.
-    pub fn sync_cut_rows(&mut self, s: &SyncId) -> BTreeMap<BlobId, ContentKey> {
+    pub fn sync_cut_rows(&mut self, s: &Tid) -> BTreeMap<BlobId, ContentKey> {
         let mut out = BTreeMap::new();
         for t in self.read_things_of(s).unwrap_or_default() {
             for k in self.core.ix.sync_cuts_under.get(&t).into_iter().flatten() {
@@ -242,10 +242,10 @@ impl crate::engine::Engine {
     /// (`sync_cuts_carried`), framed as a record blob is (spec/wire.md §3, §4: committing to a
     /// writer delete key of the thing it is under), its row taken as this node's: `None` where
     /// `s` carries none such or nothing may be wrapped for it now.
-    pub fn seal_sync_cut(&mut self, s: &SyncId, key: &ContentKey, rng: &mut dyn osis_crypto::NodeRng) -> Result<Option<(BlobId, Vec<u8>, crate::sync::Wrap)>> {
+    pub fn seal_sync_cut(&mut self, s: &Tid, key: &ContentKey, rng: &mut dyn osis_crypto::NodeRng) -> Result<Option<(BlobId, Vec<u8>, crate::sync::Wrap)>> {
         let carried = self.sync_cuts_carried(s)?;
         let Some((t, cut)) = carried.get(key).cloned() else { return Ok(None) };
-        let Some(w) = self.cert_wrap_secret(&t, None, crate::sync_ids::Cert::SyncCut)? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(&t, None, crate::per_unit::Cert::SyncCut)? else { return Ok(None) };
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let (id, blob, wrap, _) = crate::sync::certblobs::seal_cert_blob(&w, &dk, &cut.encode(), BTreeSet::new(), rng)?;
         let c = HeldCut { under: t, cut };

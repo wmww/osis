@@ -661,7 +661,7 @@ impl Tx<'_> {
         crate::sync::bodies::unseal_record(self, id, Some(blob))?;
         let v = [index::record_head(meta), blob.encode()].concat();
         self.txn.put_local(&records::commit_key(id), &v, shred)?;
-        crate::sync_ids::opened::prune(self, id, meta)?;
+        crate::per_unit::opened::prune(self, id, meta)?;
         if meta.header.kind.is_role() {
             // perm's reading of it, persisted beside the record (an open decodes no body)
             match grants {
@@ -685,7 +685,7 @@ impl Tx<'_> {
         crate::sync::bodies::unseal_record(self, id, None)?;
         self.txn.remove_local(&records::commit_key(id), Shred::Yes)?;
         crate::apply::remove_page_index(self, id, None)?;
-        crate::sync_ids::opened::forget(self, id)?;
+        crate::per_unit::opened::forget(self, id)?;
         index::remove_perm(self, id)?;
         index::remove_addenda(self, id)
     }

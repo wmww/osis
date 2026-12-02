@@ -1,4 +1,4 @@
-//! Sync IDs (spec/sync-judgement.md §1): which blobs go under which sync ID (closure,
+//! Units (spec/sync-judgement.md §1): which blobs go under which unit (closure,
 //! entitlement), sections per independent, wraps, stamps and deposits, the keys a peer's head
 //! calls for, delete keys, certificate blobs. Synchronous functions over the `Engine`.
 

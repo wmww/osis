@@ -1,4 +1,4 @@
-//! `proto/`: frames, Hello, one message of every kind on a fixed sync ID, and rejections of every
+//! `proto/`: frames, Hello, one message of every kind on a fixed unit, and rejections of every
 //! kind (spec/wire.md §11.1, §11.2, §12). Generated.
 
 use super::{case, generated_header};
@@ -47,8 +47,8 @@ pub fn messages() -> VecFile {
     let f = Fixture::new(0x10);
     cases.push(
         case("fixture", "spec/wire.md §8, §11.2")
-            .with("about", "the sync ID of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., the child's step key from 14.., the root's from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
-            .with("sync-id", hex(&f.sync_id.0))
+            .with("about", "the unit of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., the child's step key from 14.., the root's from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
+            .with("unit", hex(f.unit_tid.as_bytes()))
             .with("root", hex(&f.root.to_bytes()))
             .with("child", hex(&f.child.to_bytes()))
             .with("challenge", hex(&CHALLENGE))
@@ -61,18 +61,18 @@ pub fn messages() -> VecFile {
     }
     // Rejections: `reject` names the broken rule, `answer` the Error code sent back to a request
     // (a reply or push is dropped instead).
-    let sync_id = bytes(15, 0x0a);
+    let unit_tid = bytes(15, 0x0a);
     let id = bytes(32, 0x01);
     let item = Value::List(vec![bytes(32, 1), Value::List(vec![]), bytes(64, 3)]);
     let list = |v: &Value, n: usize| Value::List(vec![v.clone(); n]);
     let fetched = Value::List(vec![id.clone(), Value::List(vec![])]);
     let top = i64::from(osis_proto::limits::TOP_BIT);
     let caps: Vec<(&str, Value, Value, usize, Vec<Value>)> = vec![
-        ("delete of 1025 items", Value::List(vec![int(14), int(1), sync_id.clone(), list(&item, 1025)]), item.clone(), 1025, vec![]),
-        ("fetch of 1025 ids", Value::List(vec![int(19), int(top | 1), int(16_384), Value::List(vec![Value::List(vec![sync_id.clone(), list(&id, 1025)])])]), id.clone(), 1025, vec![]),
+        ("delete of 1025 items", Value::List(vec![int(14), int(1), unit_tid.clone(), list(&item, 1025)]), item.clone(), 1025, vec![]),
+        ("fetch of 1025 ids", Value::List(vec![int(19), int(top | 1), int(16_384), Value::List(vec![Value::List(vec![unit_tid.clone(), list(&id, 1025)])])]), id.clone(), 1025, vec![]),
         ("fetch reply of 1025 items", Value::List(vec![int(20), int(top | 1), list(&fetched, 1025)]), fetched.clone(), 1025, vec![]),
-        ("members of 4097 sync IDs", Value::List(vec![int(46), int(0), list(&sync_id, 4097), Value::Bool(false)]), sync_id.clone(), 4097, vec![Value::Bool(false)]),
-        ("lost of 1025 items", Value::List(vec![int(38), int(top | 1), list(&Value::List(vec![sync_id.clone(), Value::List(vec![])]), 1025)]), Value::List(vec![sync_id.clone(), Value::List(vec![])]), 1025, vec![]),
+        ("members of 4097 units", Value::List(vec![int(46), int(0), list(&unit_tid, 4097), Value::Bool(false)]), unit_tid.clone(), 4097, vec![Value::Bool(false)]),
+        ("lost of 1025 items", Value::List(vec![int(38), int(top | 1), list(&Value::List(vec![unit_tid.clone(), Value::List(vec![])]), 1025)]), Value::List(vec![unit_tid.clone(), Value::List(vec![])]), 1025, vec![]),
     ];
     for (name, full, item, n, tail) in caps {
         cases.push(repeated(name, "cap", full, item, n, &tail));
@@ -84,7 +84,7 @@ pub fn messages() -> VecFile {
     }
     // retired kinds are unknown
     for kind in [4, 5, 6, 8, 9, 10, 12, 13, 15, 16, 17, 18, 21, 22, 23] {
-        let enc = cbor::encode(&Value::List(vec![int(kind), int(7), sync_id.clone()]));
+        let enc = cbor::encode(&Value::List(vec![int(kind), int(7), unit_tid.clone()]));
         let r = Msg::decode(&enc).expect_err("retired kind");
         assert_eq!(r.error, osis_proto::Error::UnknownKind(kind as u64));
         cases.push(case(&format!("retired kind {kind}"), SPEC).with("hex", hex(&enc)).with("reject", "unknown-kind").with("answer", r.code().0.to_string()));

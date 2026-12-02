@@ -15,7 +15,7 @@
 
 use crate::engine::Core;
 use osis_base::format::{DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER};
-use osis_base::{CommitId, SyncId, Tid, Ts, Value};
+use osis_base::{CommitId, Tid, Ts, Value};
 use osis_blob::SyncSteps;
 use osis_commit::Header;
 use osis_blob::{Step, StepId};
@@ -86,7 +86,7 @@ impl Recorded {
     /// The steps `f`, thing `t`'s `sync.0` state, places.
     pub(crate) fn of(t: &Tid, f: &Fragment) -> Recorded {
         let records = f.read().and_then(|v| ct::SYNC.decode(&v).ok()).unwrap_or_default();
-        let steps = osis_blob::sync_steps(&SyncId::from(*t), &records);
+        let steps = osis_blob::sync_steps(t, &records);
         let mut depths: Vec<(u32, StepId)> = placed_depths(&steps).into_iter().map(|(k, d)| (d, k)).collect();
         // parents first, each `since` its own write's stamp or its parent's, the later
         depths.sort();
@@ -145,7 +145,7 @@ impl Recorded {
 }
 
 /// The depth of each of `steps`, one thing's recorded ones, on a path from a root
-/// (spec/sync-ids.md §3), from the roots down: a step whose `prev` is not recorded counts for
+/// (spec/sync-store.md §3), from the roots down: a step whose `prev` is not recorded counts for
 /// nothing.
 pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>) -> BTreeMap<StepId, u32> {
     let mut children: BTreeMap<StepId, Vec<StepId>> = BTreeMap::new();
@@ -166,7 +166,7 @@ pub(crate) fn placed_depths(steps: &BTreeMap<StepId, Step>) -> BTreeMap<StepId, 
     out
 }
 
-/// The head among a thing's placed steps, each with its depth (spec/sync-ids.md §3): the deepest,
+/// The head among a thing's placed steps, each with its depth (spec/sync-store.md §3): the deepest,
 /// equal depths (two admins stepping or promoting at once) by lowest step ID.
 pub(crate) fn head(placed: impl IntoIterator<Item = (StepId, u32)>) -> Option<StepId> {
     placed.into_iter().min_by_key(|(k, d)| (std::cmp::Reverse(*d), *k)).map(|(k, _)| k)
@@ -343,7 +343,7 @@ mod tests {
     use crate::local_peer::LocalPeer;
     use osis_base::{Role, Time};
 
-    /// Alice's thing `g`, made independent with its sync ID by a grant to bob, and `t`
+    /// Alice's thing `g`, made independent with its unit by a grant to bob, and `t`
     /// minted with admin `g` (dependent: `g` is its delete base).
     fn world() -> (LocalPeer, Tid, Tid) {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
@@ -362,7 +362,7 @@ mod tests {
         (lp, g, t)
     }
 
-    // spec/crypto.md §7 (Header list; Checked keys), spec/sync-ids.md §2: a write lists the
+    // spec/crypto.md §7 (Header list; Checked keys), spec/sync-store.md §2: a write lists the
     // delete and write keys of the newest step its base's `sync.0` records, which are the step
     // keys of the base's admin and write secrets; a reader takes a key as right only from the
     // stamp its step is recorded at, for a thing whose record chain holds the base, at its own

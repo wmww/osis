@@ -1600,14 +1600,14 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     for (_, pk) in &access {
         reader.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
-    // the nodes under test are sent what the sync IDs they come to sync carry, as each author
+    // the nodes under test are sent what the units they come to sync carry, as each author
     // sees it (`LocalPeer::trimmed`), never another thing's content, which would wait there
     // (spec/commits.md §4 Outside the node closure): what they sync at any point while given
     // everything (twice over: a pack taken before what it waits on comes again), so a thing
     // read only for a while is sent too; the probe as it took the
     // setup's packs the first time kept for a written history
     let setup = written.then(|| format!("{seed}/{addenda}/{}/{tops:?}/{:?}/{:?}", now.0, access.iter().map(|(t, pk)| (*t, pk.id)).collect::<Vec<_>>(), packs[..base].iter().map(|pk| pk.id).collect::<Vec<_>>()));
-    let synced: BTreeSet<osis_base::SyncId> = {
+    let synced: BTreeSet<osis_base::Tid> = {
         let mut build = || {
             let mut probe = under_test(reader.copy().unwrap(), now);
             for pk in &packs[..base] {
@@ -1619,7 +1619,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             None => build(),
             Some(key) => kept(&format!("order::probe/{key}"), build),
         };
-        let mut ever: BTreeSet<osis_base::SyncId> = probe.engine.sync_set().unwrap().ids.keys().copied().collect();
+        let mut ever: BTreeSet<osis_base::Tid> = probe.engine.sync_set().unwrap().ids.keys().copied().collect();
         for pk in packs[base..].iter().chain(&packs) {
             let _ = probe.receive(&pk.bytes, pk.blobs.clone());
             ever.extend(probe.engine.sync_set().unwrap().ids.keys().copied());
@@ -1772,7 +1772,7 @@ fn later_than(played: &Played) -> Time {
 
 /// The sync exchange, as a node's sync makes it: every held
 /// commit the node itself counts a part of missing is fetched again from the peer (the history's
-/// packs, which a peer holding the sync ID keeps), until none is or a round changes nothing; then
+/// packs, which a peer holding the unit keeps), until none is or a round changes nothing; then
 /// the pass ends (`Engine::settle_needs`: a copy may bring back what nothing held needs). Only the
 /// node's own count and pulls (`give`) decide: a node that fails to count a body missing never
 /// gets it back.
@@ -1808,8 +1808,8 @@ fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
     pass_end(p);
 }
 
-/// The sync IDs node `p` syncs (`Engine::sync_set`).
-fn synced(p: &mut Peer) -> BTreeSet<osis_base::SyncId> {
+/// The units node `p` syncs (`Engine::sync_set`).
+fn synced(p: &mut Peer) -> BTreeSet<osis_base::Tid> {
     p.engine.sync_set().map(|s| s.ids.keys().copied().collect()).unwrap_or_default()
 }
 
@@ -1822,16 +1822,16 @@ fn received(p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::BlobId, Vec<u8>)>
     }
 }
 
-/// Node `p` receives a package, as node-sync gives it: then each sync ID it pulled anew
+/// Node `p` receives a package, as node-sync gives it: then each unit it pulled anew
 /// (spec/sync-judgement.md §3 Dropped bodies: a strong newly reaching a thing whose content it
 /// does not hold) or that joined its sync set (spec/sync-streams.md §4 Joining: from the start, a
-/// sync ID it stopped included, spec/sync-set.md §3 Stopping) lists again every entry its sources
+/// unit it stopped included, spec/sync-set.md §3 Stopping) lists again every entry its sources
 /// hold: here every pack of the history the node was given (`Peer::given`; later ones arrive in
 /// their turn), again until no pull from the start is left.
 fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::BlobId, Vec<u8>)>) {
     let mut before = synced(p);
     received(p, bytes, blobs);
-    // each round pulls only for a sync ID newly synced or a strong newly in the node closure,
+    // each round pulls only for a unit newly synced or a strong newly in the node closure,
     // brought by the round before: at most a round per pack given and one more
     for _ in 0..=played.packs.len() {
         let now = synced(p);
@@ -2634,7 +2634,7 @@ fn dump_order(played: &Played, order: &[usize]) {
     let p = deliver(played, order);
     for (i, pk) in played.packs.iter().enumerate() {
         let who = played.authors.get(i).map_or("?".into(), |a| a.to_string());
-        // held-model's messages number commits by sync ID (`#N`)
+        // held-model's messages number commits by unit (`#N`)
         let model = played.model.as_ref().and_then(|m| m.0.number(&pk.id)).map_or(String::new(), |n| format!(" (model #{n})"));
         match p.engine.header(&pk.id) {
             Some(h) => {
@@ -2822,7 +2822,7 @@ fn orders(played: &Played, held: &[usize], cfg: Cfg, rng: &mut Rng) -> Vec<Vec<u
 /// `held` as a first sync fetches it (spec/sync-judgement.md §2): what judging needs, then newest first.
 fn fill_order(played: &Played, held: &[usize]) -> Vec<usize> {
     let mut o = held.to_vec();
-    let rank = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| osis_engine::sync_ids::fetch_order(&b.header));
+    let rank = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| osis_engine::per_unit::fetch_order(&b.header));
     o.sort_by_cached_key(|&i| {
         let r = rank(i);
         (r != 0, std::cmp::Reverse(r))

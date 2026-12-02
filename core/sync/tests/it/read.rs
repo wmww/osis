@@ -1,4 +1,4 @@
-//! Judgement for read sync IDs (spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1) on a
+//! Judgement for read units (spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1) on a
 //! fake ground: the engine's facts and the own store as stamped values, and one source K keeping
 //! S unread that judges nothing (it pulls a writer's store, refuses a tombstoned blob ID, takes
 //! Deletes; a test may delete there as a hostile writer). `Read` runs as in a node over this
@@ -7,15 +7,14 @@
 //! fails without its rule, and each judgement scenario from the old sync's issues one.
 
 use osis_base::memo::Stamped;
-use osis_base::{BlobId, CommitId, SyncId, Time};
+use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
-use osis_engine::sync_ids::HeadKeys;
+use osis_engine::per_unit::HeadKeys;
 use osis_engine::retention::{End, Minting, Standing};
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, Strip};
 use osis_blob::{Class, Step, StepId, StepKeys};
 use osis_sync::read::{BlobInfo, Facts, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
 use osis_engine::sync::PieceLink;
-use osis_base::Tid;
 use osis_sync::deposits::Promotion;
 use osis_sync::store::{Source, Stand};
 use osis_sync::types::{ConnId, Entry};
@@ -23,8 +22,8 @@ use osis_sync::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: SyncId = SyncId([1; 15]);
-const S2: SyncId = SyncId([2; 15]);
+const S: Tid = Tid::from_bytes([1; 15]);
+const S2: Tid = Tid::from_bytes([2; 15]);
 const KC: ConnId = ConnId(1);
 const K: Source = Source::Conn(KC);
 const RC: ConnId = ConnId(2);
@@ -49,7 +48,7 @@ fn key(role: RoleKey, e: u64) -> SigningSecret {
 fn step(e: u64) -> Step {
     let vk = |r| key(r, e).verifying_key();
     Step {
-        sync_id: S,
+        unit_tid: S,
         prev: None,
         keys: StepKeys { sync: vk(RoleKey::Sync), write: vk(RoleKey::Write), delete: vk(RoleKey::Delete), deposit: vk(RoleKey::Write) },
         step_key: [e as u8; 32],
@@ -136,9 +135,9 @@ enum Sent {
 /// refused as deleted), takes Deletes, and judges nothing.
 #[derive(Default)]
 struct Kstore {
-    held: BTreeMap<(SyncId, BlobId), CommitId>,
-    tomb: BTreeSet<(SyncId, BlobId)>,
-    refused: BTreeSet<(SyncId, BlobId)>,
+    held: BTreeMap<(Tid, BlobId), CommitId>,
+    tomb: BTreeSet<(Tid, BlobId)>,
+    refused: BTreeSet<(Tid, BlobId)>,
     full: bool,
 }
 
@@ -148,44 +147,44 @@ struct Fake {
     now: u64,
     added: Vec<CommitId>,
     /// Own entries of held commits added (`Ground::entries_added`).
-    entries_feed: Vec<(SyncId, CommitId)>,
+    entries_feed: Vec<(Tid, CommitId)>,
     /// The pass place now, and per S the place the last complete pass began at (none: every
     /// pass wanted has ended).
     place: u64,
-    done: Stamped<SyncId, u64>,
+    done: Stamped<Tid, u64>,
     /// Entries dropped with no tombstone (`Ground::unlog`).
-    unlogged: Vec<(SyncId, BlobId)>,
-    bodies: Stamped<CommitId, Arc<BTreeMap<SyncId, BodyMeta>>>,
+    unlogged: Vec<(Tid, BlobId)>,
+    bodies: Stamped<CommitId, Arc<BTreeMap<Tid, BodyMeta>>>,
     /// Something else `Ground::bodies` reads, written without changing what it gives.
     bodies_read: Stamped<CommitId, u64>,
-    facts: Stamped<(SyncId, CommitId), Fx>,
-    marks: Stamped<(SyncId, CommitId), u64>,
-    creds: Stamped<SyncId, Arc<ReadCredentials>>,
-    own: Stamped<(SyncId, CommitId), Vec<Entry>>,
-    tombs: Stamped<(SyncId, CommitId), Vec<BlobId>>,
+    facts: Stamped<(Tid, CommitId), Fx>,
+    marks: Stamped<(Tid, CommitId), u64>,
+    creds: Stamped<Tid, Arc<ReadCredentials>>,
+    own: Stamped<(Tid, CommitId), Vec<Entry>>,
+    tombs: Stamped<(Tid, CommitId), Vec<BlobId>>,
     /// Own entries naming no commit held here (a commit forgotten with a released thing).
-    orphans: Stamped<SyncId, BTreeSet<BlobId>>,
-    sources: Stamped<SyncId, Arc<Vec<SrcView>>>,
-    srcs: Stamped<(SyncId, Source), SrcView>,
+    orphans: Stamped<Tid, BTreeSet<BlobId>>,
+    sources: Stamped<Tid, Arc<Vec<SrcView>>>,
+    srcs: Stamped<(Tid, Source), SrcView>,
     /// The connection each source's record is on (digests agreed), and those told full per S.
     conns: Stamped<Source, ConnId>,
-    told_full: Stamped<(ConnId, SyncId), ()>,
+    told_full: Stamped<(ConnId, Tid), ()>,
     /// Requests sent, numbered.
     requests: osis_proto::msg::Id,
-    src_feed: Vec<(SyncId, Source)>,
-    seen: Stamped<(Source, SyncId, CommitId), Seen>,
-    seen_feed: Vec<(Source, SyncId, CommitId)>,
-    anywhere: Stamped<(SyncId, CommitId), bool>,
+    src_feed: Vec<(Tid, Source)>,
+    seen: Stamped<(Source, Tid, CommitId), Seen>,
+    seen_feed: Vec<(Source, Tid, CommitId)>,
+    anywhere: Stamped<(Tid, CommitId), bool>,
     /// S not read here, its closure not settled, or no reader can pull it.
-    unread: Stamped<SyncId, ()>,
-    /// Sync IDs whose holding moved (`unread` written through `Fake::set_reads`).
-    holdings_feed: Vec<SyncId>,
-    unsettled: Stamped<SyncId, ()>,
-    unpullable: Stamped<SyncId, ()>,
-    /// Sync IDs whose first sync here has not ended (`Ground::first_synced`).
-    first_syncing: Stamped<SyncId, ()>,
-    /// Bodies this node may not log under their sync ID (`Ground::may_log`).
-    unloggable: Stamped<(SyncId, CommitId), ()>,
+    unread: Stamped<Tid, ()>,
+    /// Units whose holding moved (`unread` written through `Fake::set_reads`).
+    holdings_feed: Vec<Tid>,
+    unsettled: Stamped<Tid, ()>,
+    unpullable: Stamped<Tid, ()>,
+    /// Units whose first sync here has not ended (`Ground::first_synced`).
+    first_syncing: Stamped<Tid, ()>,
+    /// Bodies this node may not log under their unit (`Ground::may_log`).
+    unloggable: Stamped<(Tid, CommitId), ()>,
     /// Blobs held with other parts than `{0}`, as a copy, or without bytes (`None`).
     blobs: Stamped<BlobId, Option<BlobInfo>>,
     /// Blobs holding a part dropped here for good (a purge).
@@ -196,47 +195,47 @@ struct Fake {
     gives: Stamped<BlobId, ()>,
     /// Whether each logging was a fresh encryption.
     fresh: Vec<bool>,
-    all: Stamped<(Source, SyncId), BTreeSet<BlobId>>,
-    stands: Stamped<(Source, SyncId, CommitId), Stand>,
-    heard: Stamped<SyncId, bool>,
+    all: Stamped<(Source, Tid), BTreeSet<BlobId>>,
+    stands: Stamped<(Source, Tid, CommitId), Stand>,
+    heard: Stamped<Tid, bool>,
     next: u32,
     sent: Vec<Sent>,
-    logged: Vec<(SyncId, CommitId, BlobId)>,
+    logged: Vec<(Tid, CommitId, BlobId)>,
     /// Each held commit's `ts` (`Ground::ts`; none: unknown).
     made: BTreeMap<CommitId, osis_base::Ts>,
     /// Entries stamped in place.
-    restamped: Vec<(SyncId, CommitId, BlobId)>,
+    restamped: Vec<(Tid, CommitId, BlobId)>,
     /// Peers' deposits not promoted (`Ground::promotion`; every other one is).
     promotions: Stamped<BlobId, Promotion>,
     /// Per (S, kind), the records or a rotation's lists it carries that no own certificate blob
     /// does, and own certificate blobs gone.
-    records: Stamped<SyncId, CertBlobsMissing>,
+    records: Stamped<Tid, CertBlobsMissing>,
     /// Per S, the records it carries as certificates (`Ground::certificate_records`).
-    carried: Stamped<SyncId, Arc<BTreeSet<osis_base::Tid>>>,
+    carried: Stamped<Tid, Arc<BTreeSet<osis_base::Tid>>>,
     /// Certificate blobs logged, and rows of gone ones forgotten.
     record_logs: CertLogs,
-    records_forgotten: Vec<(SyncId, BlobId)>,
+    records_forgotten: Vec<(Tid, BlobId)>,
     k: Kstore,
     /// Roots per body, what lies below each held piece, what the own store has of each, what
     /// each source shows of each.
     roots: Stamped<CommitId, Arc<Vec<PieceLink>>>,
     below: Stamped<PieceLink, Arc<Vec<PieceLink>>>,
-    piece_at: Stamped<(SyncId, BlobId), PieceAt>,
-    piece_seen: Stamped<(Source, SyncId, BlobId), (bool, bool)>,
-    /// Freed links in the set (and a feed of those added), the sync IDs carrying each thing.
+    piece_at: Stamped<(Tid, BlobId), PieceAt>,
+    piece_seen: Stamped<(Source, Tid, BlobId), (bool, bool)>,
+    /// Freed links in the set (and a feed of those added), the units carrying each thing.
     freed: Stamped<(BlobId, Tid), ()>,
     freed_feed: Vec<(BlobId, Tid)>,
-    carrying: Stamped<Tid, BTreeSet<SyncId>>,
+    carrying: Stamped<Tid, BTreeSet<Tid>>,
     /// Each thing's held mintings.
     mintings: Stamped<Tid, Arc<Vec<Minting>>>,
     /// Commits the engine would forget once no entry of them is known, and those forgotten.
     forgettable: Stamped<CommitId, ()>,
     forgotten: Vec<CommitId>,
-    /// Per commit, sync IDs holding an entry or tombstone of a blob of it (`known_under`).
-    known: Stamped<CommitId, BTreeSet<SyncId>>,
+    /// Per commit, units holding an entry or tombstone of a blob of it (`known_under`).
+    known: Stamped<CommitId, BTreeSet<Tid>>,
     /// Per S, whether its step may be issued (`step_ready`), and the steps issued.
-    step: Stamped<SyncId, bool>,
-    issued: Vec<SyncId>,
+    step: Stamped<Tid, bool>,
+    issued: Vec<Tid>,
 }
 
 impl Ground for Fake {
@@ -249,33 +248,33 @@ impl Ground for Fake {
     fn piece_below(&mut self, p: &PieceLink) -> Result<Option<Arc<Vec<PieceLink>>>> {
         Ok(self.below.get(p).cloned())
     }
-    fn piece(&mut self, s: &SyncId, b: &BlobId) -> Result<PieceAt> {
+    fn piece(&mut self, s: &Tid, b: &BlobId) -> Result<PieceAt> {
         Ok(self.piece_at.get(&(*s, *b)).copied().unwrap_or(PieceAt::Absent))
     }
-    fn blob_shown(&mut self, at: &Source, s: &SyncId, b: &BlobId) -> bool {
+    fn blob_shown(&mut self, at: &Source, s: &Tid, b: &BlobId) -> bool {
         self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.0)
     }
-    fn blob_deleted(&mut self, at: &Source, s: &SyncId, b: &BlobId) -> Result<bool> {
+    fn blob_deleted(&mut self, at: &Source, s: &Tid, b: &BlobId) -> Result<bool> {
         Ok(self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.1))
     }
-    fn log_piece(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn log_piece(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::LogPiece(*b));
         self.piece_at.insert((*s, *b), PieceAt::Own);
         Ok(())
     }
-    fn take(&mut self, _s: &SyncId, b: &BlobId) -> Result<()> {
+    fn take(&mut self, _s: &Tid, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::Take(*b));
         Ok(())
     }
-    fn stands(&mut self, s: &SyncId, _c: &BodyId, e: &Entry) -> Result<bool> {
+    fn stands(&mut self, s: &Tid, _c: &BodyId, e: &Entry) -> Result<bool> {
         Ok(self.head_stamp(s).is_none_or(|h| e.stamp == Some(h)))
     }
-    fn promotion(&mut self, _s: &SyncId, _c: &BodyId, b: &BlobId) -> Result<Promotion> {
+    fn promotion(&mut self, _s: &Tid, _c: &BodyId, b: &BlobId) -> Result<Promotion> {
         Ok(self.promotions.get(b).copied().unwrap_or(Promotion::Yes))
     }
-    fn restamp(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn restamp(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         let Some(h) = self.head_stamp(s) else { return Ok(()) };
-        let keys: Vec<(SyncId, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             let mut v = self.own.get(&k).cloned().unwrap_or_default();
             if let Some(e) = v.iter_mut().find(|e| e.blob == *b) {
@@ -286,7 +285,7 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn take_piece(&mut self, _s: &SyncId, b: &BlobId) -> Result<()> {
+    fn take_piece(&mut self, _s: &Tid, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::TakePiece(*b));
         Ok(())
     }
@@ -300,17 +299,17 @@ impl Ground for Fake {
     fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
         self.freed.contains_key(&(*b, *t))
     }
-    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<SyncId>> {
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
         Ok(self.carrying.get(t).cloned().unwrap_or_default())
     }
-    fn drop_blob(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn drop_blob(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::DropBlob(*b));
         self.piece_at.insert((*s, *b), PieceAt::Tombstoned);
         if let Some(mut o) = self.orphans.get(s).cloned().filter(|o| o.contains(b)) {
             o.remove(b);
             self.orphans.insert(*s, o);
         }
-        let keys: Vec<(SyncId, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             if let Some(v) = self.own.get(&k).filter(|v| v.iter().any(|e| e.blob == *b)) {
                 let v: Vec<Entry> = v.iter().filter(|e| e.blob != *b).cloned().collect();
@@ -319,7 +318,7 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, _s: &SyncId, _head: &osis_blob::StepId, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete_freed(&mut self, conn: ConnId, _s: &Tid, _head: &osis_blob::StepId, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
         self.sent.push(Sent::DeleteFreed(conn, *b));
         self.requests += 1;
         Ok(Some(self.requests))
@@ -335,7 +334,7 @@ impl Ground for Fake {
     fn forgettable(&mut self, c: &CommitId) -> Result<Option<bool>> {
         Ok(self.bodies.contains_key(c).then(|| self.forgettable.contains_key(c)))
     }
-    fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<SyncId>) -> Result<BTreeSet<(SyncId, BodyId)>> {
+    fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<Tid>) -> Result<BTreeSet<(Tid, BodyId)>> {
         Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::unit(*c))).collect())
     }
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
@@ -349,12 +348,12 @@ impl Ground for Fake {
     fn place(&mut self) -> u64 {
         self.place
     }
-    fn passed(&mut self, s: &SyncId, since: u64) -> bool {
+    fn passed(&mut self, s: &Tid, since: u64) -> bool {
         self.done.get(s).is_none_or(|d| *d > since)
     }
-    fn unlog(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn unlog(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
         self.unlogged.push((*s, *b));
-        let keys: Vec<(SyncId, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             if let Some(v) = self.own.get(&k).filter(|v| v.iter().any(|e| e.blob == *b)) {
                 let v: Vec<Entry> = v.iter().filter(|e| e.blob != *b).cloned().collect();
@@ -363,61 +362,61 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn entries_added(&mut self) -> Result<Vec<(SyncId, BodyId)>> {
+    fn entries_added(&mut self) -> Result<Vec<(Tid, BodyId)>> {
         Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c))).collect())
     }
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
         let _ = self.bodies_read.get(c);
         Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.iter()).map(|(s, m)| ((*s, None), m.clone())).collect()))
     }
-    fn facts(&mut self, s: &SyncId, c: &BodyId) -> Result<Facts> {
+    fn facts(&mut self, s: &Tid, c: &BodyId) -> Result<Facts> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).cloned().unwrap_or_else(uncovered).facts)
     }
-    fn carriers(&mut self, s: &SyncId, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    fn carriers(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).map(|f| f.carriers.clone()).unwrap_or_default())
     }
-    fn fall_mark(&mut self, s: &SyncId, c: &BodyId) -> u64 {
+    fn fall_mark(&mut self, s: &Tid, c: &BodyId) -> u64 {
         let c = &c.commit;
         self.marks.get(&(*s, *c)).copied().unwrap_or(0)
     }
-    fn credentials(&mut self, s: &SyncId) -> Result<Option<Arc<ReadCredentials>>> {
+    fn credentials(&mut self, s: &Tid) -> Result<Option<Arc<ReadCredentials>>> {
         Ok(self.creds.get(s).cloned())
     }
-    fn reads(&mut self, s: &SyncId) -> bool {
+    fn reads(&mut self, s: &Tid) -> bool {
         !self.unread.contains_key(s)
     }
-    fn holdings_moved(&mut self) -> Vec<SyncId> {
+    fn holdings_moved(&mut self) -> Vec<Tid> {
         std::mem::take(&mut self.holdings_feed)
     }
-    fn unit_settled(&mut self, s: &SyncId) -> Result<bool> {
+    fn unit_settled(&mut self, s: &Tid) -> Result<bool> {
         Ok(!self.unsettled.contains_key(s))
     }
-    fn first_synced(&mut self, s: &SyncId) -> Result<bool> {
+    fn first_synced(&mut self, s: &Tid) -> Result<bool> {
         Ok(!self.first_syncing.contains_key(s))
     }
-    fn pullable(&mut self, s: &SyncId) -> Result<bool> {
+    fn pullable(&mut self, s: &Tid) -> Result<bool> {
         Ok(!self.unpullable.contains_key(s))
     }
-    fn may_log(&mut self, s: &SyncId, c: &BodyId) -> Result<bool> {
+    fn may_log(&mut self, s: &Tid, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
         Ok(!self.unloggable.contains_key(&(*s, *c)))
     }
-    fn certificate_records(&mut self, s: &SyncId) -> Result<Arc<BTreeSet<osis_base::Tid>>> {
+    fn certificate_records(&mut self, s: &Tid) -> Result<Arc<BTreeSet<osis_base::Tid>>> {
         Ok(self.carried.get(s).cloned().unwrap_or_default())
     }
-    fn cert_blobs_missing(&mut self, s: &SyncId) -> Result<CertBlobsMissing> {
+    fn cert_blobs_missing(&mut self, s: &Tid) -> Result<CertBlobsMissing> {
         Ok(self.records.get(s).cloned().unwrap_or_default())
     }
-    fn forget_cert_blobs(&mut self, s: &SyncId, gone: &BTreeSet<BlobId>) -> Result<()> {
+    fn forget_cert_blobs(&mut self, s: &Tid, gone: &BTreeSet<BlobId>) -> Result<()> {
         self.records_forgotten.extend(gone.iter().map(|b| (*s, *b)));
         let mut x = self.records.get(s).cloned().unwrap_or_default();
         x.gone.clear();
         self.records.insert(*s, x);
         Ok(())
     }
-    fn log_cert_blob(&mut self, s: &SyncId, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
+    fn log_cert_blob(&mut self, s: &Tid, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
         self.record_logs.push((*s, tids.clone()));
         let mut x = self.records.get(s).cloned().unwrap_or_default();
         x.missing.retain(|m| m != tids);
@@ -435,81 +434,81 @@ impl Ground for Fake {
     }
     // every entry of a commit carries its whole body here: none loses to another but as `spare`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
-    fn loses(&mut self, _s: &SyncId, b: &BlobId, o: &BlobId, _stands: (bool, bool)) -> Result<Option<Loss>> {
+    fn loses(&mut self, _s: &Tid, b: &BlobId, o: &BlobId, _stands: (bool, bool)) -> Result<Option<Loss>> {
         Ok(self.spare.get(&(*b, *o)).map(|_| Loss::Spare))
     }
     fn gives_missing(&mut self, b: &BlobId) -> bool {
         self.gives.get(b).is_some()
     }
-    fn neither(&mut self, _s: &SyncId, _c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
+    fn neither(&mut self, _s: &Tid, _c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
         Ok(!there.is_empty())
     }
-    fn own(&mut self, s: &SyncId, c: &BodyId) -> Result<Vec<Entry>> {
+    fn own(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<Entry>> {
         let c = &c.commit;
         Ok(self.own.get(&(*s, *c)).cloned().unwrap_or_default())
     }
-    fn own_tombstones(&mut self, s: &SyncId, c: &BodyId) -> Result<Vec<BlobId>> {
+    fn own_tombstones(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BlobId>> {
         let c = &c.commit;
         Ok(self.tombs.get(&(*s, *c)).cloned().unwrap_or_default())
     }
-    fn sources(&mut self, s: &SyncId) -> Arc<Vec<SrcView>> {
+    fn sources(&mut self, s: &Tid) -> Arc<Vec<SrcView>> {
         self.sources.get(s).cloned().unwrap_or_default()
     }
-    fn source(&mut self, s: &SyncId, at: &Source) -> Option<SrcView> {
+    fn source(&mut self, s: &Tid, at: &Source) -> Option<SrcView> {
         self.srcs.get(&(*s, *at)).cloned()
     }
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.conns.get(at).copied()
     }
-    fn told_full(&mut self, conn: ConnId, s: &SyncId) -> bool {
+    fn told_full(&mut self, conn: ConnId, s: &Tid) -> bool {
         self.told_full.contains_key(&(conn, *s))
     }
     fn holds(&mut self, c: &CommitId) -> bool {
         self.bodies.get(c).is_some()
     }
-    fn kept_at(&mut self, s: &SyncId, at: &Source) -> bool {
+    fn kept_at(&mut self, s: &Tid, at: &Source) -> bool {
         self.srcs.get(&(*s, *at)).is_some_and(|v| v.store)
     }
-    fn head_at(&mut self, s: &SyncId, at: &Source) -> Option<StepId> {
+    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<StepId> {
         self.srcs.get(&(*s, *at)).and_then(|v| v.head)
     }
-    fn shown_at(&mut self, s: &SyncId, c: &BodyId) -> Result<BTreeSet<Source>> {
+    fn shown_at(&mut self, s: &Tid, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
         Ok(self.seen.iter().filter(|((_, x, y), v)| x == s && y == c && !v.present.is_empty()).map(|((at, ..), _)| *at).collect())
     }
-    fn sources_added(&mut self) -> Vec<(SyncId, Source)> {
+    fn sources_added(&mut self) -> Vec<(Tid, Source)> {
         std::mem::take(&mut self.src_feed)
     }
-    fn seen(&mut self, at: &Source, s: &SyncId, c: &BodyId) -> Result<Seen> {
+    fn seen(&mut self, at: &Source, s: &Tid, c: &BodyId) -> Result<Seen> {
         let c = &c.commit;
         Ok(self.seen.get(&(*at, *s, *c)).cloned().unwrap_or_default())
     }
-    fn seen_added(&mut self) -> Result<Vec<(Source, SyncId, BodyId)>> {
+    fn seen_added(&mut self) -> Result<Vec<(Source, Tid, BodyId)>> {
         Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::unit(c))).collect())
     }
-    fn present_anywhere(&mut self, s: &SyncId, c: &BodyId) -> Result<bool> {
+    fn present_anywhere(&mut self, s: &Tid, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
         Ok(self.anywhere.get(&(*s, *c)).copied().unwrap_or(false))
     }
-    fn heard_out(&mut self, s: &SyncId) -> Result<bool> {
+    fn heard_out(&mut self, s: &Tid) -> Result<bool> {
         Ok(self.heard.get(s).copied().unwrap_or(false))
     }
-    fn step_ready(&mut self, s: &SyncId) -> Result<bool> {
+    fn step_ready(&mut self, s: &Tid) -> Result<bool> {
         Ok(self.step.get(s).copied().unwrap_or_default())
     }
-    fn issue_step(&mut self, s: &SyncId) -> Result<bool> {
+    fn issue_step(&mut self, s: &Tid) -> Result<bool> {
         self.issued.push(*s);
         self.step.remove(s);
         Ok(true)
     }
-    fn stand(&mut self, at: &Source, s: &SyncId, c: &BodyId) -> Result<Option<Stand>> {
+    fn stand(&mut self, at: &Source, s: &Tid, c: &BodyId) -> Result<Option<Stand>> {
         let c = &c.commit;
         Ok(self.stands.get(&(*at, *s, *c)).cloned())
     }
     fn ts(&mut self, c: &CommitId) -> Option<osis_base::Ts> {
         self.made.get(c).copied()
     }
-    fn log_own(&mut self, s: &SyncId, c: &BodyId, fresh: bool, _skip: &[BlobId]) -> Result<Option<BlobId>> {
+    fn log_own(&mut self, s: &Tid, c: &BodyId, fresh: bool, _skip: &[BlobId]) -> Result<Option<BlobId>> {
         let c = &c.commit;
         self.fresh.push(fresh);
         self.next += 1;
@@ -524,7 +523,7 @@ impl Ground for Fake {
         self.logged.push((*s, *c, blob));
         Ok(Some(blob))
     }
-    fn drop_own(&mut self, s: &SyncId, b: &BlobId, c: &BodyId) -> Result<()> {
+    fn drop_own(&mut self, s: &Tid, b: &BlobId, c: &BodyId) -> Result<()> {
         let c = &c.commit;
         let v: Vec<Entry> = self.own(s, &osis_engine::sync::BodyId::unit(*c))?.into_iter().filter(|e| e.blob != *b).collect();
         self.own.insert((*s, *c), v);
@@ -533,8 +532,8 @@ impl Ground for Fake {
         self.tombs.insert((*s, *c), t);
         Ok(())
     }
-    fn lift(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
-        let keys: Vec<(SyncId, CommitId)> = self.tombs.keys().filter(|(x, _)| x == s).copied().collect();
+    fn lift(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+        let keys: Vec<(Tid, CommitId)> = self.tombs.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             let t = self.tombs.get(&k).cloned().unwrap_or_default();
             if t.contains(b) {
@@ -543,21 +542,21 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn fetch(&mut self, conn: ConnId, s: &SyncId, b: &BlobId) -> Result<()> {
+    fn fetch(&mut self, conn: ConnId, s: &Tid, b: &BlobId) -> Result<()> {
         let _ = s;
         self.sent.push(Sent::Fetch(conn, *b));
         Ok(())
     }
-    fn want(&mut self, conn: ConnId, s: &SyncId, c: &CommitId) -> Result<()> {
+    fn want(&mut self, conn: ConnId, s: &Tid, c: &CommitId) -> Result<()> {
         let _ = s;
         self.sent.push(Sent::Want(conn, *c));
         Ok(())
     }
     /// By the head's delete key alone (levels: the World tests, `deletes::`).
-    fn delete_item(&mut self, s: &SyncId, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
+    fn delete_item(&mut self, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
         Ok(self.creds.get(s).and_then(|c| c.keys.get(head)?.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, s, *b))))
     }
-    fn delete(&mut self, conn: ConnId, s: &SyncId, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete(&mut self, conn: ConnId, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
         if self.delete_item(s, head, b)?.is_none() {
             return Ok(None);
         }
@@ -565,7 +564,7 @@ impl Ground for Fake {
         self.requests += 1;
         Ok(Some(self.requests))
     }
-    fn deposit(&mut self, conn: ConnId, s: &SyncId, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
+    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
         // stamped under the source's head (this node's): pulled as it is
         let ours = self.creds.get(s).and_then(|x| x.head.as_ref()).map(|h| h.id());
         let stamp = self.own.get(&(*s, c.commit)).and_then(|v| v.iter().find(|e| e.blob == *b)).and_then(|e| e.stamp);
@@ -575,7 +574,7 @@ impl Ground for Fake {
         self.sent.push(Sent::Deposit(conn, *b));
         Ok(false)
     }
-    fn set_stand(&mut self, at: &Source, s: &SyncId, c: &BodyId, stand: &Stand) -> Result<()> {
+    fn set_stand(&mut self, at: &Source, s: &Tid, c: &BodyId, stand: &Stand) -> Result<()> {
         let c = &c.commit;
         self.stands.insert((*at, *s, *c), stand.clone());
         Ok(())
@@ -585,7 +584,7 @@ impl Ground for Fake {
 impl Fake {
     /// The stamp this node signs under S's head write key, where it holds it: step `e`'s is
     /// `stamp_at(e)`.
-    fn head_stamp(&self, s: &SyncId) -> Option<Signature> {
+    fn head_stamp(&self, s: &Tid) -> Option<Signature> {
         let c = self.creds.get(s)?;
         let head = c.head.as_ref()?;
         c.keys.get(&head.id())?.write.as_ref()?;
@@ -593,7 +592,7 @@ impl Fake {
     }
 
     /// A `known` row written: the feed and the per-commit presence follow it.
-    fn put_seen(&mut self, k: (Source, SyncId, CommitId), v: Seen) {
+    fn put_seen(&mut self, k: (Source, Tid, CommitId), v: Seen) {
         if self.seen.get(&k) == Some(&v) {
             return;
         }
@@ -607,7 +606,7 @@ impl Fake {
     }
 
     /// Whether this node holds S read (`Store::holding`): the holdings feed follows it.
-    fn set_reads(&mut self, s: SyncId, reads: bool) {
+    fn set_reads(&mut self, s: Tid, reads: bool) {
         match reads {
             true => self.unread.remove(&s),
             false => self.unread.insert(s, ()),
@@ -615,7 +614,7 @@ impl Fake {
         self.holdings_feed.push(s);
     }
 
-    fn set_sources(&mut self, s: SyncId, v: Vec<SrcView>) {
+    fn set_sources(&mut self, s: Tid, v: Vec<SrcView>) {
         let old = self.sources.get(&s).cloned().unwrap_or_default();
         for x in old.iter().filter(|x| !v.iter().any(|y| y.at == x.at)) {
             self.srcs.remove(&(s, x.at));
@@ -652,7 +651,7 @@ impl W {
         w
     }
 
-    fn source(&mut self, s: SyncId, at: Source, conn: ConnId, store: bool) {
+    fn source(&mut self, s: Tid, at: Source, conn: ConnId, store: bool) {
         let mut v = (*self.g.sources(&s)).clone();
         v.retain(|x| x.at != at);
         v.push(SrcView { at, store, head: Some(step(0).id()), role_unheld: false });
@@ -670,7 +669,7 @@ impl W {
     }
 
     /// The engine holds `c` with a body under each of `ids`, judged `f`.
-    fn hold(&mut self, c: CommitId, ids: &[SyncId], f: Fx) {
+    fn hold(&mut self, c: CommitId, ids: &[Tid], f: Fx) {
         for s in ids {
             self.g.facts.insert((*s, c), f.clone());
         }
@@ -679,7 +678,7 @@ impl W {
         self.settle();
     }
 
-    fn judge(&mut self, s: SyncId, c: CommitId, f: Fx) {
+    fn judge(&mut self, s: Tid, c: CommitId, f: Fx) {
         self.g.facts.insert((s, c), f);
         self.settle();
     }
@@ -714,7 +713,7 @@ impl W {
             }
         }
         if self.pulls {
-            let own: Vec<((SyncId, CommitId), Vec<Entry>)> = self.g.own.iter().map(|(k, v)| (*k, v.clone())).collect();
+            let own: Vec<((Tid, CommitId), Vec<Entry>)> = self.g.own.iter().map(|(k, v)| (*k, v.clone())).collect();
             for ((s, c), es) in own {
                 for e in es {
                     if self.g.k.tomb.contains(&(s, e.blob)) {
@@ -739,7 +738,7 @@ impl W {
 
     /// A hostile writer deletes every entry of `c` at K.
     fn k_delete(&mut self, c: CommitId) {
-        let blobs: Vec<(SyncId, BlobId)> = self.g.k.held.iter().filter(|(_, x)| **x == c).map(|(k, _)| *k).collect();
+        let blobs: Vec<(Tid, BlobId)> = self.g.k.held.iter().filter(|(_, x)| **x == c).map(|(k, _)| *k).collect();
         for k in blobs {
             self.g.k.held.remove(&k);
             self.g.k.tomb.insert(k);
@@ -751,7 +750,7 @@ impl W {
     /// K's stream read to its end: what is present there, and what was deleted or refused as
     /// tombstoned.
     fn stream(&mut self) {
-        let mut seen: BTreeMap<(Source, SyncId, CommitId), Seen> = BTreeMap::new();
+        let mut seen: BTreeMap<(Source, Tid, CommitId), Seen> = BTreeMap::new();
         let commit_of: BTreeMap<BlobId, CommitId> = self.g.logged.iter().map(|(_, c, b)| (*b, *c)).collect();
         for ((s, b), c) in &self.g.k.held {
             seen.entry((K, *s, *c)).or_default().present.insert(*b);
@@ -761,7 +760,7 @@ impl W {
                 seen.entry((K, *s, *c)).or_default().deleted.insert(*b);
             }
         }
-        let keys: BTreeSet<(Source, SyncId, CommitId)> = seen.keys().chain(self.g.seen.keys().filter(|(a, _, _)| *a == K)).copied().collect();
+        let keys: BTreeSet<(Source, Tid, CommitId)> = seen.keys().chain(self.g.seen.keys().filter(|(a, _, _)| *a == K)).copied().collect();
         for k in keys {
             let mut now = seen.remove(&k).unwrap_or_default();
             // deletes seen are kept within the tombstone lifetime
@@ -785,11 +784,11 @@ impl W {
         }
     }
 
-    fn at_k(&self, s: SyncId, c: CommitId) -> usize {
+    fn at_k(&self, s: Tid, c: CommitId) -> usize {
         self.g.k.held.values().filter(|x| **x == c).count() * usize::from(self.g.k.held.keys().any(|(x, _)| *x == s))
     }
 
-    fn own_blobs(&mut self, s: SyncId, c: CommitId) -> Vec<BlobId> {
+    fn own_blobs(&mut self, s: Tid, c: CommitId) -> Vec<BlobId> {
         self.g.own(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().into_iter().map(|e| e.blob).collect()
     }
 
@@ -803,7 +802,7 @@ impl W {
     }
 
     /// Times `c` was logged under `s` (its first logging included).
-    fn logs(&self, s: SyncId, c: CommitId) -> usize {
+    fn logs(&self, s: Tid, c: CommitId) -> usize {
         self.g.logged.iter().filter(|(x, y, _)| *x == s && *y == c).count()
     }
 }
@@ -823,7 +822,7 @@ fn must_hold_is_logged_once_and_pulled() {
 
 // spec/sync-judgement.md §3 (own store: what is logged together goes in `ts` order): two own
 // commits held at once, the one made
-// later with the smaller commit ID, are logged in the order made under each sync ID.
+// later with the smaller commit ID, are logged in the order made under each unit.
 #[test]
 fn what_is_logged_together_goes_in_the_order_made_spec_sync_judgement_3() {
     let mut w = W::new();
@@ -1067,7 +1066,7 @@ fn nothing_goes_to_a_source_no_longer_a_member_spec_sync_opens_4() {
 }
 
 // spec/sync-judgement.md §3 (Deletes: a delete owed stays owed while `known` lists the entry
-// there, and is sent once the source is connected), spec/sync-ids.md §6 (refused for now: code 4):
+// there, and is sent once the source is connected), spec/sync-store.md §6 (refused for now: code 4):
 // a Delete K refuses is not sent again on that connection and goes again on the next; one K takes
 // is done. Fails with a refused Delete marked done (K keeps the entry until this node restarts).
 #[test]
@@ -1172,7 +1171,7 @@ fn a_delete_owed_only_while_full_goes_where_told_full_spec_sync_judgement_3() {
 // a source's acts go (`read: owed`) reads by stamp which of its acts are owed only while full: a
 // Delete owed only while K is full, sent and taken, then read settling with every key compared
 // (`memo::check_effects`). Failed with that set read from the acts unstamped: the comparison
-// found the Delete's sync ID still kept where a settle gives none.
+// found the Delete's unit still kept where a settle gives none.
 #[test]
 fn where_acts_go_reads_the_full_only_acts_by_stamp() {
     let mut w = W::new();
@@ -1274,21 +1273,21 @@ fn fall_allows_one_more() {
 }
 
 // spec/sync-judgement.md §4 (fresh encryption) (deposit-storm): logged again as a fresh blob ID
-// under that sync ID alone, never the deleted one and never one logged under another sync ID
+// under that unit alone, never the deleted one and never one logged under another unit
 // (HN_fresh). spec/sync-judgement.md §3 (own store): the first logging is of a held blob
 // verbatim where one is (not fresh).
 #[test]
-fn again_is_fresh_per_sync_id() {
+fn again_is_fresh_per_unit() {
     let mut w = W::new();
     w.hold(cid(1), &[S, S2], uncovered());
     w.exchange();
     let first: BTreeSet<BlobId> = w.g.logged.iter().map(|(_, _, b)| *b).collect();
     w.k_delete(cid(1));
     w.exchange();
-    let again: Vec<(SyncId, BlobId)> = w.g.logged.iter().filter(|(_, _, b)| !first.contains(b)).map(|(s, _, b)| (*s, *b)).collect();
-    assert_eq!(again.len(), 2, "one logging again per sync ID");
+    let again: Vec<(Tid, BlobId)> = w.g.logged.iter().filter(|(_, _, b)| !first.contains(b)).map(|(s, _, b)| (*s, *b)).collect();
+    assert_eq!(again.len(), 2, "one logging again per unit");
     assert_ne!(again[0].1, again[1].1);
-    assert_eq!(w.at_k(S, cid(1)), 2, "K holds a fresh entry under each sync ID");
+    assert_eq!(w.at_k(S, cid(1)), 2, "K holds a fresh entry under each unit");
     assert_eq!(w.g.fresh, vec![false, false, true, true], "verbatim first, fresh again");
 }
 
@@ -1677,7 +1676,7 @@ fn head_moved(n: u8) -> W {
     w
 }
 
-// spec/sync-judgement.md §3 (Own store: stamped when it writes S, in place on a head move), spec/sync-ids.md
+// spec/sync-judgement.md §3 (Own store: stamped when it writes S, in place on a head move), spec/sync-store.md
 // §6 (a stamp under a superseded write key is refused): at a writer, an own entry stands as its
 // log only stamped under S's head write key, so a head move stamps each own entry of a must-hold
 // body in place once (no fresh encryption, nothing deposited), judging each body once more and
@@ -1746,7 +1745,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
 }
 
 // spec/sync-judgement.md §3 (giving a body: nothing but role commits given at a source on an
-// earlier step of its recorded path), spec/sync-ids.md §6 (Steps): a non-writer whose `sync.0`
+// earlier step of its recorded path), spec/sync-store.md §6 (Steps): a non-writer whose `sync.0`
 // records step 1 gives K, standing at step 0, nothing until K stands at step 1.
 #[test]
 fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement_3() {
@@ -1761,12 +1760,12 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
-// spec/sync-ids.md §6 (Steps: registering waits on the source holding the role commits the step
+// spec/sync-store.md §6 (Steps: registering waits on the source holding the role commits the step
 // depends on; Taking a stamped entry: one under a superseded write key goes as a deposit): a
 // non-writer at step 1 gives K, standing at step 0, a role commit it holds unstamped, so the
 // registration it waits on can pass.
 #[test]
-fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head_spec_sync_ids_6() {
+fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head_spec_sync_store_6() {
     let mut w = W::new();
     w.pulls = false;
     w.g.creds.insert(S, creds(1, false, false));
@@ -1972,7 +1971,7 @@ fn what_s_carries_is_logged_once_s_comes_to_be_read_spec_sync_judgement_3() {
 
 // spec/permissions.md §4 (Logging certificates: the records missing go as one record blob of the
 // logging node's, while held in its own store), spec/sync-judgement.md §3 (own store: logged only while a reader can
-// pull it): a sync ID's missing records are logged once as one record blob once a reader can pull
+// pull it): a unit's missing records are logged once as one record blob once a reader can pull
 // S, again only for what goes missing later; a sealed record blob's row whose own entry went is
 // forgotten.
 #[test]
@@ -2013,9 +2012,9 @@ fn a_stale_certificate_blob_is_stamped_once_a_reader_can_pull() {
 
 // spec/sync-judgement.md §2 (outside the required set): while a thing of the sync unit holds part
 // of its `holds.0` only as a header, a body outside the sync unit is not judged, so nothing of it
-// is deleted at K; nor is anything judged under a sync ID this node does not read.
+// is deleted at K; nor is anything judged under a unit this node does not read.
 #[test]
-fn nothing_judged_outside_an_unsettled_closure_or_an_unread_sync_id() {
+fn nothing_judged_outside_an_unsettled_closure_or_an_unread_unit() {
     let mut w = at_k_must_hold();
     w.g.unsettled.insert(S, ());
     w.g.bodies.insert(cid(1), Arc::new(BTreeMap::new()));
@@ -2025,17 +2024,17 @@ fn nothing_judged_outside_an_unsettled_closure_or_an_unread_sync_id() {
     assert_eq!(w.deletes(), 0);
     w.g.unsettled.remove(&S);
     w.exchange();
-    assert_eq!(w.deletes(), 1, "retag: outside the required set, deleted under the old sync ID");
-    // under a sync ID it does not read, nothing is judged
+    assert_eq!(w.deletes(), 1, "retag: outside the required set, deleted under the old unit");
+    // under a unit it does not read, nothing is judged
     let mut w = at_k_must_hold();
     w.g.unread.insert(S, ());
     w.g.bodies.insert(cid(1), Arc::new(BTreeMap::new()));
     w.exchange();
-    assert_eq!(w.deletes(), 0, "deleted under a sync ID it left");
+    assert_eq!(w.deletes(), 0, "deleted under a unit it left");
 }
 
 // spec/sync-compaction.md §1 (duplicates): only entries of one commit with the same delta set are
-// duplicates, and one whose bytes are not held is none; where S's body is a per-sync-ID copy a
+// duplicates, and one whose bytes are not held is none; where S's body is a per-unit copy a
 // shared blob beside the copy goes whatever its ID.
 #[test]
 fn duplicates_by_delta_set_and_copy() {
@@ -2155,7 +2154,7 @@ fn a_delivery_judges_what_it_moved_at_n_and_10n_bodies() {
 }
 
 /// The judgements (`read: judged`, `read: toward` settles) node 0 and node 1 make for a write and
-/// a grant on thing 0, after `n` writes on each of 3 other things node 0 made (other sync IDs),
+/// a grant on thing 0, after `n` writes on each of 3 other things node 0 made (other units),
 /// each run to quiet: through the product's sync over the real engine.
 fn judged_per_event(n: usize) -> [u64; 2] {
     use crate::harness::Step::*;
@@ -2175,8 +2174,8 @@ fn judged_per_event(n: usize) -> [u64; 2] {
 
 /// The judgements (`read: judged`) and those giving the value held (`read: judged unchanged`)
 /// node 0 and node 1 make for a thing node 0 makes, writes and grants node 1 read on, after `n`
-/// such things (each its own sync ID, carrying the accounts' certificates as copies), run to quiet.
-fn judged_per_sync_id(n: usize) -> [u64; 2] {
+/// such things (each its own unit, carrying the accounts' certificates as copies), run to quiet.
+fn judged_per_unit(n: usize) -> [u64; 2] {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 2, 2);
@@ -2193,32 +2192,32 @@ fn judged_per_sync_id(n: usize) -> [u64; 2] {
     taken(["read: judged", "read: judged unchanged"])
 }
 
-// spec/sync.md §2 (work in proportion to change): a sync ID coming to be read re-judges nothing
+// spec/sync.md §2 (work in proportion to change): a unit coming to be read re-judges nothing
 // under the others, though a commit has a body under each (an account's certificates go as a
-// copy under every sync ID): the same judgements, and the same judgements giving the value
-// already held, after n and 10n other sync IDs. A judgement reading what decides another sync
-// ID's body (the commit's bodies whole, its blobs under every sync ID) grows with them.
+// copy under every unit): the same judgements, and the same judgements giving the value
+// already held, after n and 10n other units. A judgement reading what decides another sync
+// ID's body (the commit's bodies whole, its blobs under every unit) grows with them.
 #[test]
-#[ignore = "issues/new-sync-id-judgements-vary.md: the judgements vary with the run, not with n"]
-fn a_new_sync_id_judges_nothing_again_under_the_others() {
-    let (a, b) = (judged_per_sync_id(1), judged_per_sync_id(10));
-    assert_eq!(a, b, "(judgements, unchanged) for a new sync ID grow with the sync IDs read");
+#[ignore = "issues/new-unit-judgements-vary.md: the judgements vary with the run, not with n"]
+fn a_new_unit_judges_nothing_again_under_the_others() {
+    let (a, b) = (judged_per_unit(1), judged_per_unit(10));
+    assert_eq!(a, b, "(judgements, unchanged) for a new unit grow with the units read");
 }
 
 // spec/sync.md §2 (work in proportion to change): over the real engine, a write and a role
-// change on one thing re-judge the (sync ID, commit) pairs they moved, never every pair held: the
-// same judgements after n and 10n commits under other sync IDs (the engine's values kept per key
+// change on one thing re-judge the (unit, commit) pairs they moved, never every pair held: the
+// same judgements after n and 10n commits under other units (the engine's values kept per key
 // are brought up to date by `Engine::follow`), up to `REJUDGED`: a pair the events moved is judged
 // again when a row it read (its certificates, `Certified::naming`) lands in a later follow than
 // its first judgement, which turns on how the commit IDs of that run sort, not on n. Growth with
-// n would judge some of the 54 more commits under other sync IDs at the larger size.
+// n would judge some of the 54 more commits under other units at the larger size.
 #[test]
-fn an_event_on_one_sync_id_judges_what_it_moved() {
-    // the grant commit judged once more at each of its 4 (sync ID, commit) pairs, twice over
+fn an_event_on_one_unit_judges_what_it_moved() {
+    // the grant commit judged once more at each of its 4 (unit, commit) pairs, twice over
     const REJUDGED: u64 = 8;
     let (a, b) = (judged_per_event(2), judged_per_event(20));
-    assert!(b[0] <= a[0] + REJUDGED && a[0] <= b[0] + REJUDGED, "judgements per event grow with the commits under other sync IDs: {a:?} {b:?}");
-    assert_eq!(a[1], b[1], "toward judgements per event grow with the commits under other sync IDs");
+    assert!(b[0] <= a[0] + REJUDGED && a[0] <= b[0] + REJUDGED, "judgements per event grow with the commits under other units: {a:?} {b:?}");
+    assert_eq!(a[1], b[1], "toward judgements per event grow with the commits under other units");
 }
 
 fn bid(i: u8) -> BlobId {
@@ -2283,11 +2282,11 @@ fn a_missing_piece_is_taken_or_fetched_spec_sync_judgement_1() {
     assert_eq!(sent_of(&w, |m| matches!(m, Sent::TakePiece(_) | Sent::Fetch(..))), 2, "nothing for one no source shows");
 }
 
-// spec/sync-ids.md §1 (Repair): a held piece of an own body that every source showing it deleted
+// spec/sync-store.md §1 (Repair): a held piece of an own body that every source showing it deleted
 // (none present) is repaired once, judged with S's sources heard out; not while one shows it
 // present (a body not this node's own: `a_lost_piece_an_own_body_comes_to_link_is_repaired`).
 #[test]
-fn a_piece_every_source_deleted_is_repaired_once_spec_sync_ids_1() {
+fn a_piece_every_source_deleted_is_repaired_once_spec_sync_store_1() {
     let mut w = with_pieces(&[10], &[]);
     w.g.heard.insert(S, true);
     w.source(S, Source::Conn(RC), RC, false);
@@ -2305,12 +2304,12 @@ fn a_piece_every_source_deleted_is_repaired_once_spec_sync_ids_1() {
     assert_eq!(w.g.sent.iter().filter(|m| **m == Sent::Repair(cid(1), bid(10))).count(), 1, "{:?}", w.g.sent);
 }
 
-// spec/sync-ids.md §1 (Repair): what a repair encrypted afresh is never repaired by way of it: a
+// spec/sync-store.md §1 (Repair): what a repair encrypted afresh is never repaired by way of it: a
 // source deleting it is refusing, not a purger that missed a reuse, so a store refusing each
 // re-encryption makes this node write one repair per piece its other own commits link, not one
 // per refusal; a chunk the repair reused is repaired through it like any own commit's.
 #[test]
-fn a_repair_repairs_what_it_reused_not_what_it_wrote_afresh_spec_sync_ids_1() {
+fn a_repair_repairs_what_it_reused_not_what_it_wrote_afresh_spec_sync_store_1() {
     let mut w = with_pieces(&[10, 11], &[]);
     let mut f = uncovered();
     f.repair_fresh = Arc::new([bid(10)].into());
@@ -2400,10 +2399,10 @@ fn a_piece_no_must_hold_body_links_acts_again_once_linked_spec_sync_judgement_1(
     assert_eq!(w.g.sent.iter().filter(|m| **m == Sent::LogPiece(bid(31))).count(), 1, "{:?}", w.g.sent);
 }
 
-// spec/sync-ids.md §1 (Repair): a piece already lost when an own body comes to link it is
+// spec/sync-store.md §1 (Repair): a piece already lost when an own body comes to link it is
 // repaired in that body.
 #[test]
-fn a_lost_piece_an_own_body_comes_to_link_is_repaired_spec_sync_ids_1() {
+fn a_lost_piece_an_own_body_comes_to_link_is_repaired_spec_sync_store_1() {
     let mut w = W::new();
     w.g.below.insert(pl(10, true), Arc::default());
     w.g.below.insert(pl(30, false), Arc::new(vec![pl(10, true)]));
@@ -2514,7 +2513,7 @@ impl W {
 }
 
 // spec/commits.md §5 (A thing's mintings travel with its record: logged only where no entry there
-// holds a minting of the same standing, the copies under a sync ID are its witness and its ties):
+// holds a minting of the same standing, the copies under a unit are its witness and its ties):
 // two durable mintings of T tie; one held there keeps the witness (the lower commit ID) unlogged
 // and both are kept; once it leaves, the witness is logged.
 #[test]
@@ -2534,7 +2533,7 @@ fn a_tie_held_keeps_the_witness_unlogged_spec_commits_5() {
 }
 
 // spec/commits.md §5 (A thing's mintings travel with its record: a copy of a destroyed thing's
-// witness a node logged before and that went is logged again while the sync ID needs the thing):
+// witness a node logged before and that went is logged again while the unit needs the thing):
 // T destroyed (its one minting gone), its witness's own entry gone, is logged again.
 #[test]
 fn a_destroyed_things_witness_that_went_is_logged_again_spec_commits_5() {
@@ -2565,12 +2564,12 @@ fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked_spec_commits_5(
 }
 
 /// The record blobs logged.
-type CertLogs = Vec<(SyncId, BTreeSet<Tid>)>;
+type CertLogs = Vec<(Tid, BTreeSet<Tid>)>;
 
 // spec/commits.md §5 (Forgetting: once every part dropped as covered, no entry of a blob of it
 // known and no delete of one within `TOMBSTONE_LIFETIME`): a commit the engine would forget is
 // kept while an own entry, an own tombstone or a source showing an entry of it is known under a
-// sync ID carrying it, and forgotten once none is, once.
+// unit carrying it, and forgotten once none is, once.
 #[test]
 fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known_spec_commits_5() {
     let mut w = W::new();
@@ -2593,7 +2592,7 @@ fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known_spec_commits_5() {
 }
 
 // spec/commits.md §5 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): a
-// tombstone under a sync ID that no longer carries a body of the commit (its body moved to S2)
+// tombstone under a unit that no longer carries a body of the commit (its body moved to S2)
 // keeps it until the tombstone ends.
 #[test]
 fn a_tombstone_where_the_body_no_longer_goes_keeps_the_commit_spec_commits_5() {
@@ -2614,7 +2613,7 @@ fn a_tombstone_where_the_body_no_longer_goes_keeps_the_commit_spec_commits_5() {
 impl W {
     /// Commit `c` held with its body under `ids` alone, and a peer's entry `b` of it pulled into
     /// the own store of S at pass place `place`.
-    fn pulled(&mut self, c: CommitId, ids: &[SyncId], b: u8, place: u64) {
+    fn pulled(&mut self, c: CommitId, ids: &[Tid], b: u8, place: u64) {
         self.g.place = place;
         self.g.bodies.insert(c, Arc::new(ids.iter().map(|s| (*s, meta())).collect()));
         self.g.added.push(c);
@@ -2706,7 +2705,7 @@ fn a_body_read_again_unchanged_holds_back_no_log_spec_sync_judgement_3() {
 // spec/sync-judgement.md §3 (Own store: a record blob, another's certificate, is logged before
 // S's first sync here ends only once a complete pass of S begun after what decides it last moved
 // did), spec/permissions.md §4 (Logging certificates): S's record blobs first followed at place
-// 5, the records S carries move at place 7 (a commit under another sync ID names one more); a
+// 5, the records S carries move at place 7 (a commit under another unit names one more); a
 // pass begun at 6 logs nothing, one begun at 8 logs the record blob of what S carries then.
 // Fails with the wait counted from where S's record blobs were first followed: a new reader logs
 // a record blob of the records it has learned so far, which loses to its source's once the rest
@@ -2824,16 +2823,16 @@ type Commits = (u64, u64);
 
 /// Per node of `starts`: its first start's commits, the bodies it logged there that the session
 /// did not, its quiet start's commits.
-type Start = (Commits, BTreeSet<(SyncId, BlobId)>, Commits);
+type Start = (Commits, BTreeSet<(Tid, BlobId)>, Commits);
 
 /// `history::shared(n)`, then every node restarts cut off from the others (its first start after
 /// the session), run to quiet; then healed and run, every node restarts cut off again (a quiet
 /// start), run to quiet. Per node a `Start` (bodies: the entries naming a commit and the own
-/// entries, certificate blobs too, per sync ID read).
+/// entries, certificate blobs too, per unit read).
 fn starts(n: usize) -> Vec<Start> {
     let mut w = crate::harness::history::shared(n);
     w.cap = crate::harness::WIDE_CAP;
-    let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(SyncId, BlobId)> {
+    let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(Tid, BlobId)> {
         let mut out = BTreeSet::new();
         for (s, _) in w.store(i).syncs().into_iter().filter(|(_, (_, h))| *h == osis_engine::sync::Holding::Read) {
             for e in w.store(i).entries(&s).unwrap() {
@@ -2937,10 +2936,10 @@ fn a_copy_holding_no_named_delta_leaves_for_a_header_copy_spec_sync_judgement_2(
     assert!(!w.sent().any(|m| *m == Sent::Delete(KC, new)), "the header-only copy deleted at K");
 }
 
-// spec/sync-ids.md §6 Steps: a step due with the rotations it registers logged is issued at once,
+// spec/sync-store.md §6 Steps: a step due with the rotations it registers logged is issued at once,
 // whatever connections are open.
 #[test]
-fn a_ready_step_is_issued_at_once_spec_sync_ids_6() {
+fn a_ready_step_is_issued_at_once_spec_sync_store_6() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     w.g.step.insert(S, true);

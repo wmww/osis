@@ -77,9 +77,9 @@ impl Core {
         None
     }
 
-    /// A thing whose keyset came under another sync ID (spec/permissions.md §4) before any secret of
+    /// A thing whose keyset came under another unit (spec/permissions.md §4) before any secret of
     /// it: the read epochs the next actor up its record chain derives, reading only. That actor's
-    /// nodes open its sync ID with them; the rotation boxing it is wrapped under them (spec/crypto.md
+    /// nodes open its unit with them; the rotation boxing it is wrapped under them (spec/crypto.md
     /// §5).
     fn unboxed_epochs(&self, tid: &Tid) -> Option<ActorEpochs> {
         if !self.ix.independent.contains(tid) || self.ix.secrets.get(tid).is_some() {
@@ -155,7 +155,7 @@ impl Core {
     /// with role secrets of its own has boxes, and a grantee's box arrives before the rotation
     /// that made its epoch.
     ///
-    /// Invariant: a box is any writer's word, a step an admin's (`sync_ids::steps`: placed from
+    /// Invariant: a box is any writer's word, a step an admin's (`per_unit::steps`: placed from
     /// valid `sync.0` writes alone, verified to their root), and the step binds this very
     /// secret. So no writer below admin makes a dependent thing count independent anywhere by a
     /// box of its choosing (`tests_planted::box_on_a_dependent_thing_splits_nobody`), nor one
@@ -418,7 +418,7 @@ impl Core {
     /// A thing made independent keeps its earlier derived epochs (by history box):
     /// those derived from an established epoch of the next actor up its record chain are
     /// established (spec/crypto.md §4), so the rotation from them establishes
-    /// and sync IDs registered under them can be stepped, and supersede what they derive from the
+    /// and units registered under them can be stepped, and supersede what they derive from the
     /// mint admin's (spec/crypto.md §3). A derived epoch's ID names its secret, so only a base
     /// actor epoch whose secret is held matches. Computed whenever the view is (`own_epochs`),
     /// never stored: the mint admin's epochs change with what is held. The derived epochs it
@@ -511,7 +511,7 @@ impl NamesHeld<'_> {
 
 impl osis_keys::Held for NamesHeld<'_> {
     /// Applied: the commit held with its `roles.0` part on the actor, if it has one (a copy of
-    /// some of it, a certificate copy or another sync ID's parts, may lack the write), and
+    /// some of it, a certificate copy or another unit's parts, may lack the write), and
     /// `resolved`; then judged as its rotator judged it: an applied name only while its write
     /// on its holder's grant stands here (`GrantWrite::stands`: applies, or would over some grant
     /// before it: a finalize of a grant renewed since is met), a void name only while that
@@ -640,7 +640,7 @@ pub(crate) fn holds_listed_keys(core: &Core, created: &crate::engine::write::Cre
     osis_commit::Secrets::admin_key(&s, tid).is_some() && osis_commit::Secrets::write_key(&s, tid).is_some()
 }
 
-/// The level-3 delete key a certificate blob of `t`'s sync ID commits to (spec/crypto.md §7):
+/// The level-3 delete key a certificate blob of `t`'s unit commits to (spec/crypto.md §7):
 /// what a header lists at that level for `t` (`CommitSecrets::key`).
 pub(crate) fn writer_delete_key_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result<Option<VerifyingKey>> {
     let (created, minted) = Default::default();
@@ -650,7 +650,7 @@ pub(crate) fn writer_delete_key_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> R
 
 /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
 /// header lists a valid part there not received yet (a record that came as a certificate with its
-/// creating commit as a header only), and no complete pass of `t`'s sync IDs begun after this
+/// creating commit as a header only), and no complete pass of `t`'s units begun after this
 /// node started waiting ended without it (`sync::setting`). What it writes is written under the
 /// setting (expiry, a fire's keep, a removal's `retain`, spec/commits.md §5 The setting, Waiting
 /// for it), so it waits for it rather than judge the setting absent, until such a pass.
@@ -784,7 +784,7 @@ impl<'c> CommitSecrets<'c> {
     ///
     /// Invariant: every key listed for a base outside the commit is one a step recorded before
     /// the commit bears (spec/crypto.md §7 Checked keys): a recorded step is, and so is the
-    /// published one, which `keys.0` takes in the commit recording it (`flows::sync_ids::put_step`).
+    /// published one, which `keys.0` takes in the commit recording it (`flows::steps::put_step`).
     /// No held secret is read for it: a step key a held secret derives may be one no step bears
     /// yet (a rotation's epoch before its step).
     fn key(&self, tid: &Tid, r: Role) -> Option<VerifyingKey> {

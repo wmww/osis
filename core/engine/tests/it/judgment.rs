@@ -1,5 +1,5 @@
 //! Judgment conformance vectors (core/test/vectors/README.md, `judgment/`): histories played by
-//! the order harness (`order::play`), delivered as a peer holding the sync IDs holds them, judged
+//! the order harness (`order::play`), delivered as a peer holding the units holds them, judged
 //! by a fresh node in a given arrival order; the expected verdicts are what this engine judges.
 //! `judgment_vectors_<file>_*`, one test per file, replay every generated case (its inputs only)
 //! through a fresh engine and compare; `judgment_vectors_can_fail` (ignored) checks a changed verdict
@@ -57,11 +57,11 @@ struct Laid {
     setup: usize,
 }
 
-/// A played history's entries as a peer holding its sync IDs holds them: per commit the blobs it
+/// A played history's entries as a peer holding its units holds them: per commit the blobs it
 /// references, each under a filler wrap (left out where the case needs no bytes of them: the
-/// chunks of `t:blob.0`, which nothing waits for), then its one blob (sections per sync ID, each
-/// under that sync ID's read secret, spec/wire.md §4) once per sync ID with a part of it, wrapped
-/// under that sync ID's read secret. Every thing is under one sync ID (read secret `0a`); with
+/// chunks of `t:blob.0`, which nothing waits for), then its one blob (sections per unit, each
+/// under that unit's read secret, spec/wire.md §4) once per unit with a part of it, wrapped
+/// under that unit's read secret. Every thing is under one unit (read secret `0a`); with
 /// `second`, every thing but G under a second one (read secret `1a`).
 fn lay(played: &Played, second: bool) -> Laid {
     let mut rng = SeededRng::from_u64(0);
@@ -93,7 +93,7 @@ fn lay(played: &Played, second: bool) -> Laid {
         }
         if !cb.parts.is_empty() {
             let env = osis_commit::seal_commit(&cb, &cb.header, |ai| (cb.header.aspects[ai].tid, under(ai)), |r, _| Some((read_of(r.1).clone(), vec![])), &[], &mut rng).unwrap();
-            let sealed = osis_engine::sync_ids::frame_envelope(&env, &cb.header, osis_blob::Class::Durable, &mut rng, &cb).unwrap();
+            let sealed = osis_engine::per_unit::frame_envelope(&env, &cb.header, osis_blob::Class::Durable, &mut rng, &cb).unwrap();
             for r in readers {
                 ents.push((osis_crypto::wrap(read_of(r), &sealed.id, &sealed.key, 1).unwrap(), sealed.blob.clone()));
                 of.push(ci);
@@ -161,8 +161,8 @@ fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
     let ents = entries(bytes);
     let mut ids = BTreeSet::new();
     // a filler wrap opens under no read secret (spec/crypto.md §5)
-    // an entry delivers its sync ID's section: the one sealed under the read secret its wrap
-    // opened with (a node holding one sync ID's secret reads that sync ID's parts)
+    // an entry delivers its unit's section: the one sealed under the read secret its wrap
+    // opened with (a node holding one unit's secret reads that unit's parts)
     // (each entry opened once)
     let opened: Vec<Option<(Vec<u8>, osis_commit::CommitBlob)>> = ents.iter().map(|(id, wrap, blob)| {
         osis_blob::unwrap_any(reads, id, wrap).map(|(ri, key)| {
@@ -173,7 +173,7 @@ fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
         })
     }).collect();
     let open = |i: usize| opened[i].as_ref();
-    // it holds every thing an entry it opens writes on, as a node holding the sync IDs does: only
+    // it holds every thing an entry it opens writes on, as a node holding the units does: only
     // content of a thing in the node closure applies (spec/commits.md §4 Outside the node closure)
     let mut held = BTreeSet::new();
     for i in 0..ents.len() {
@@ -181,7 +181,7 @@ fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
             held.extend(cb.header.aspects.iter().map(|a| a.tid));
         }
     }
-    // it syncs those things' sync IDs: it follows each held thing's locator once its sync ID is
+    // it syncs those things' units: it follows each held thing's locator once its unit is
     // known (a link it redeems, spec/sync-set.md §2 First entry), as a node handed them would
     let follow = |p: &mut osis_engine::local_peer::Peer| {
         for t in &held {
@@ -336,7 +336,7 @@ fn read_secrets(second: bool) -> Vec<Secret32> {
     r
 }
 
-/// `second`: every thing but G under a second sync ID (`lay`).
+/// `second`: every thing but G under a second unit (`lay`).
 fn generate(spec: &str, scenarios: Vec<Scenario>, second: bool) -> VecFile {
     let mut setup: Option<Vec<u8>> = None;
     let mut cases = Vec::new();
@@ -372,7 +372,7 @@ fn generate(spec: &str, scenarios: Vec<Scenario>, second: bool) -> VecFile {
 }
 
 /// The judgment files (`judgment/<name>.vec`, never written out): their names, one test each.
-const FILES: [&str; 6] = ["models", "rules", "grants", "bounds", "sync IDs", "blobs"];
+const FILES: [&str; 6] = ["models", "rules", "grants", "bounds", "units", "blobs"];
 
 /// The judgment file `judgment/<name>.vec`, generated in memory: its path and text.
 fn file(name: &str) -> (String, String) {
@@ -381,7 +381,7 @@ fn file(name: &str) -> (String, String) {
         "rules" => ("spec/permissions.md §3, §5, spec/commits.md §5, spec/crdt.md §4", rules(), false),
         "grants" => ("spec/permissions.md §2, §5, §7", grants().into_iter().chain(may_grants()).collect(), false),
         "bounds" => ("spec/permissions.md §5, spec/commits.md §5, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
-        "sync IDs" => ("spec/commits.md §4, spec/sync-judgement.md §1", sync_ids(), true),
+        "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
         "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/permissions.md §5.1", blobs(), false),
         _ => unreachable!("no judgment file {name}"),
     };
@@ -640,24 +640,24 @@ fn remerges() -> Vec<Scenario> {
     }]
 }
 
-/// One history over two sync IDs (`lay`'s `second`): one commit, a part under each. H's mint admin
+/// One history over two units (`lay`'s `second`): one commit, a part under each. H's mint admin
 /// is 0, so only H's own grant gives 1 a role on it.
-fn sync_ids() -> Vec<Scenario> {
+fn unit_tids() -> Vec<Scenario> {
     use Step::*;
     let tick = Advance { who: None, ms: 1000 };
-    /// The entries before the last commit (its parts span both sync IDs, `two`) that come after
+    /// The entries before the last commit (its parts span both units, `two`) that come after
     /// the setup, and the setup.
     fn entries(played: &Played, of: &[usize]) -> (Vec<usize>, Vec<Tok>, Vec<usize>) {
         let b = played.base;
         let two: Vec<usize> = (0..of.len()).filter(|e| of[*e] == played.packs.len() - 1).collect();
-        assert_eq!(two.len(), 2, "a part under each sync ID");
+        assert_eq!(two.len(), 2, "a part under each unit");
         let k = of.iter().position(|x| *x == b).unwrap();
         ((k..two[0]).collect(), (0..k).map(Tok::In).collect(), two)
     }
     fn orders(played: &Played, of: &[usize], _: &BTreeSet<usize>) -> Vec<(&'static str, Vec<Tok>)> {
         let (c, setup, two) = entries(played, of);
         let list = |post: &[usize]| setup.iter().copied().chain(c.iter().chain(post).map(|e| Tok::In(*e))).collect();
-        vec![("both sync IDs", list(&two)), ("one sync ID", list(&two[..1]))]
+        vec![("both units", list(&two)), ("one unit", list(&two[..1]))]
     }
     /// The two parts in both orders, before or after the rest, and the withheld grant last.
     fn chainless(played: &Played, of: &[usize], _: &BTreeSet<usize>) -> Vec<(&'static str, Vec<Tok>)> {
@@ -678,14 +678,14 @@ fn sync_ids() -> Vec<Scenario> {
     }
     vec![
         Scenario {
-            name: "content commit over two sync IDs",
+            name: "content commit over two units",
             spec: "spec/commits.md §4, spec/sync-judgement.md §1",
             source: "hand-built: 1 writes both G (it holds write) and H (it holds read) in one commit: each delta judged alone; nothing waits for a part",
             steps: vec![NewTop { by: 0 }, tick.clone(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Two { by: 1, a: 0, b: 1, v: 1 }],
             orders: Some(orders),
         },
         Scenario {
-            name: "role commit over two sync IDs",
+            name: "role commit over two units",
             spec: "spec/commits.md §4, spec/permissions.md §5.1",
             source: "hand-built: 0 grants 1 read on both G and H in one role commit: a role commit never waits for its other deltas",
             steps: vec![NewTop { by: 0 }, tick.clone(), TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Read }],
@@ -709,14 +709,14 @@ fn sync_ids() -> Vec<Scenario> {
 }
 
 /// A history whose commit after the setup is the grant giving the last commit's author its path to
-/// H, and whose last commit has a part under each sync ID: (the entries of every other commit,
+/// H, and whose last commit has a part under each unit: (the entries of every other commit,
 /// the last commit's two, the grant's).
 fn chainless_entries(played: &Played, of: &[usize]) -> (Vec<usize>, [usize; 2], Vec<usize>) {
     let (grant, last) = (played.base + 1, played.packs.len() - 1);
     let rest = (0..of.len()).filter(|e| of[*e] != grant && of[*e] != last).collect();
     let two: Vec<usize> = (0..of.len()).filter(|e| of[*e] == last).collect();
     let grants = (0..of.len()).filter(|e| of[*e] == grant).collect();
-    (rest, two.try_into().expect("a part under each sync ID"), grants)
+    (rest, two.try_into().expect("a part under each unit"), grants)
 }
 
 /// Referenced blobs: as made, and the setup first with the rest reversed (blobs after what names
@@ -915,10 +915,10 @@ fn judgment_vectors_bounds_spec_commits_5() {
 }
 
 // spec/commits.md §4, spec/sync-judgement.md §1, spec/permissions.md §5.1: the judgment vectors
-// of sync IDs.vec, commits with bodies under two sync IDs (`vectors`).
+// of units.vec, commits with bodies under two units (`vectors`).
 #[test]
-fn judgment_vectors_sync_ids_spec_commits_4() {
-    vectors("sync IDs");
+fn judgment_vectors_sync_store_spec_commits_4() {
+    vectors("units");
 }
 
 // spec/commits.md §4, spec/crdt.md §8, spec/data-model.md §6, spec/wire.md §4, spec/permissions.md

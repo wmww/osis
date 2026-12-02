@@ -166,7 +166,7 @@ codec_struct! {
     pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch> }
 }
 codec_struct! {
-    /// The delete and write keys of a step (spec/sync-ids.md §2), as `keys.0` publishes them.
+    /// The delete and write keys of a step (spec/sync-store.md §2), as `keys.0` publishes them.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct StepKeys { 0 delete: SigningKey, 1 write: SigningKey }
 }
@@ -230,7 +230,7 @@ codec_struct! {
 }
 codec_struct! {
     /// A node's entry in `caps^.0` (spec/data-model.md §9): what peers may make the node store of
-    /// the sync IDs it keeps unread; per-thing limits apply to each sync ID the thing owns.
+    /// the units it keeps unread; per-thing limits apply to each unit the thing owns.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Caps { 0 policy: BTreeMap<String, u64>, 1 things: BTreeMap<Weak, ThingCaps> }
 }
@@ -343,7 +343,7 @@ codec_struct! {
 }
 
 pub type Holders = BTreeMap<Weak, Grant>;
-/// `sync.0`: a thing's steps by step ID (spec/sync-ids.md §4).
+/// `sync.0`: a thing's steps by step ID (spec/sync-store.md §4).
 pub type SyncSteps = BTreeMap<[u8; 32], StepRecord>;
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);

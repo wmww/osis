@@ -8,7 +8,7 @@
 //! The waits follow the held headers: placed and dropped at the end of the transaction that
 //! moved a part of `retention^.0` in `Indexes::missing` (`judge_due`); whether each has ended is
 //! judged again after every transaction while any is held (`Engine::rejudge_setting_waits`), so a
-//! thing that comes to be carried by a sync ID waits for that one's pass too. Rows `sw/` keep
+//! thing that comes to be carried by a unit waits for that one's pass too. Rows `sw/` keep
 //! each wait's place across a restart; an open judges them again.
 
 use crate::engine::{Core, Engine, Tx};
@@ -25,7 +25,7 @@ const ROWS: &[u8] = b"sw/";
 pub struct Wait {
     /// The pass place it began at: a pass counts only begun above it.
     pub at: u64,
-    /// A complete pass of each read sync ID carrying the thing, begun after it, is noted (none:
+    /// A complete pass of each read unit carrying the thing, begun after it, is noted (none:
     /// at once), as last judged (`Engine::rejudge_setting_waits`).
     pub ended: bool,
 }
@@ -96,8 +96,8 @@ pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 impl Engine {
-    /// The open setting waits (`judge_due`), each with the read sync IDs carrying its thing.
-    pub(crate) fn setting_wait_ids(&mut self) -> Result<Vec<(u64, BTreeSet<osis_base::SyncId>)>> {
+    /// The open setting waits (`judge_due`), each with the read units carrying its thing.
+    pub(crate) fn setting_wait_ids(&mut self) -> Result<Vec<(u64, BTreeSet<osis_base::Tid>)>> {
         let open: Vec<(Tid, u64)> = self.core.ix.setting_waits.iter().filter(|(_, w)| !w.ended).map(|((t, _), w)| (*t, w.at)).collect();
         let mut out = Vec::with_capacity(open.len());
         for (t, at) in open {
@@ -107,7 +107,7 @@ impl Engine {
     }
 
     /// Judges again whether each setting wait has ended (`Wait::ended`): a complete pass of
-    /// every read sync ID carrying its thing now, begun after it, is noted (none: ended). After
+    /// every read unit carrying its thing now, begun after it, is noted (none: ended). After
     /// every transaction while any wait is held, and at an open: O(waits held), none in the
     /// common case.
     pub(crate) fn rejudge_setting_waits(&mut self) -> Result<()> {

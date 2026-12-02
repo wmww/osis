@@ -23,7 +23,7 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check_spec_permissions
     }
 }
 
-// spec/permissions.md §4 Evidence of a sync ID, notes/principles.md (each change does work in
+// spec/permissions.md §4 Evidence of a unit, notes/principles.md (each change does work in
 // proportion to what changed): a write on one of the things a node reads has the certificate
 // follow derive the same read things' certificates whether the node reads 3 such things or 30,
 // at the writer and at a reader; and what each keeps is what deriving every read thing's gives.
@@ -48,7 +48,7 @@ fn a_write_in_one_of_n_read_things_costs_the_certificate_follow_the_same_at_n_an
         among(&mut lp, 2);
         let mut out = Vec::new();
         for (p, b) in lp.peers.iter_mut().zip(before) {
-            assert!(!p.engine.sync_bodies(&c).unwrap().is_empty(), "the write is a body under its thing's sync ID");
+            assert!(!p.engine.sync_bodies(&c).unwrap().is_empty(), "the write is a body under its thing's unit");
             out.push(p.engine.certificates_derived().unwrap() - b);
         }
         for (i, p) in lp.peers.iter_mut().enumerate() {
@@ -217,7 +217,7 @@ fn a_write_listing_an_old_step_after_sync_is_compacted_requires_the_snapshot_spe
     assert!(matches!(req.get(&(snap, g)), Some(Reason::Step(b, _)) if *b == g), "{req:?}");
 }
 
-// spec/permissions.md §4 Evidence of a sync ID (a function of the held commits and the unit,
+// spec/permissions.md §4 Evidence of a unit (a function of the held commits and the unit,
 // computed again at every change of either), notes/principles.md (each change does work in
 // proportion to what changed): one more write on a granted thing costs the derivation the engine
 // keeps the commits it moved, the same after 10 and 100 held writes, at the writer and at a reader
@@ -242,7 +242,7 @@ fn a_write_costs_the_kept_derivation_what_it_moved_at_n_and_10n_spec_permissions
         among(&mut lp, 2);
         let mut out = Vec::new();
         for (p, b) in lp.peers.iter_mut().zip(before) {
-            assert!(!p.engine.sync_bodies(&c).unwrap().is_empty(), "the write is a body under the thing's sync ID");
+            assert!(!p.engine.sync_bodies(&c).unwrap().is_empty(), "the write is a body under the thing's unit");
             let (counts, read) = p.engine.evidence_counts().unwrap();
             out.push((counts - b.0, read - b.1));
         }

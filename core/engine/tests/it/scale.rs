@@ -2186,7 +2186,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
     out
 }
 
-// spec/permissions.md §4 (Evidence of a commit; Evidence of a sync ID), spec/permissions.md §4
+// spec/permissions.md §4 (Evidence of a commit; Evidence of a unit), spec/permissions.md §4
 // (Public key record): an independent thing of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
 // thing's record), and A's public key record: A's current `keys.0` commits, which no grant
@@ -2204,7 +2204,7 @@ fn evidence_per_unit_spec_permissions_4() {
 }
 
 /// What `k` things T_i, each minted independent with admin A (an account of `n` nodes, peer 0
-/// minting), carry of A under their sync IDs (`Engine::certificates` at peer 0): per unit, the
+/// minting), carry of A under their units (`Engine::certificates` at peer 0): per unit, the
 /// copies on A (A's public key record and its evidence on A: spec/permissions.md §4) and their
 /// bytes; over all units, the distinct (commit, parts) among them, each one blob however many
 /// units log it (spec/permissions.md §4 Copies: one blob per distinct cut), and its bytes. After

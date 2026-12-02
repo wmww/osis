@@ -5,7 +5,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{self, Gives, world_of};
 use crate::harness::{World, play};
-use osis_base::{Ak, BlobId, CommitId, SyncId, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, Tid, Value};
 use osis_engine::Mutation;
 use std::collections::BTreeSet;
 
@@ -21,7 +21,7 @@ fn big(seed: u64) -> Vec<u8> {
 }
 
 /// `history::three(gives, 1)` with room for large values.
-fn three(gives: Gives) -> (World, Tid, SyncId) {
+fn three(gives: Gives) -> (World, Tid, Tid) {
     let (mut w, t, s) = history::three(gives, 1);
     w.cap = crate::harness::WIDE_CAP;
     (w, t, s)
@@ -58,7 +58,7 @@ fn live(w: &mut World, i: usize, t: &Tid) -> BTreeSet<BlobId> {
     w.engine(i).live_trees(t).unwrap().blobs
 }
 
-fn entries(w: &World, i: usize, s: &SyncId) -> BTreeSet<BlobId> {
+fn entries(w: &World, i: usize, s: &Tid) -> BTreeSet<BlobId> {
     w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect()
 }
 
@@ -90,12 +90,12 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_delete
     assert!(pieces.iter().all(|b| w.bytes(0, b).is_none()), "their bytes gone at the purger");
 }
 
-// spec/sync-ids.md §1 (Repair): node 2 edits node 0's large value, reusing most of its chunks,
+// spec/sync-store.md §1 (Repair): node 2 edits node 0's large value, reusing most of its chunks,
 // while cut off; node 0, not having seen the reuse, purges its write, freeing those chunks, and
 // deletes them at node 1. Node 2 comes back, finds the reused chunks deleted at every source, and
 // writes the value again with them re-encrypted; node 0, reaching only node 1, reads it whole.
 #[test]
-fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_ids_1() {
+fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_store_1() {
     let (mut w, t, s) = three(Gives::Writes);
     let mut v = big(3);
     let c = write_big(&mut w, 0, t, v.clone());
@@ -218,7 +218,7 @@ fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     // the framed blob logged newest at node 0, so the reader fetches it first (spec/sync-streams.md
     // §4 Fill order), before it knows the lists
     w.partition(0, 1);

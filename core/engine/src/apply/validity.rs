@@ -727,7 +727,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin
     // (spec/crypto.md §3: by an admin). Invariant:
     // the step keys a writer holding no `sync.0` lists (`secrets::published_keys`) are an
-    // admin's, written with the step (`flows::sync_ids::put_step`), never a writer's.
+    // admin's, written with the step (`flows::steps::put_step`), never a writer's.
     if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }

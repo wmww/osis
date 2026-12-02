@@ -25,7 +25,7 @@ pub type T = usize;
 pub enum Share {
     /// The node's closure reaches the thing and it reads it: it judges keepers.
     Reads,
-    /// The node keeps the thing's sync ID unread: it cannot read the keepers.
+    /// The node keeps the thing's unit unread: it cannot read the keepers.
     Unread,
     No,
 }
@@ -37,7 +37,7 @@ pub enum Blind {
     Keeps,
     /// Holds nothing: passes a copy on to the connections sharing the thing, as a relay-only signal.
     Relays,
-    /// Judges keepers like a reader (keepers readable to it, e.g. as opaque tokens per sync ID).
+    /// Judges keepers like a reader (keepers readable to it, e.g. as opaque tokens per unit).
     Judges,
 }
 

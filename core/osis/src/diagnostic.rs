@@ -38,7 +38,7 @@ pub enum Diagnostic {
     /// A clock far behind holds back others' writes here; one far ahead has this node's writes
     /// held back elsewhere. Fix the device's clock if it is this one.
     ClockSkew { detail: String },
-    /// Other nodes sent more unverified data under a sync ID than this node keeps: what came past
+    /// Other nodes sent more unverified data under a unit than this node keeps: what came past
     /// the bound was dropped. Real data among it arrives again from the nodes that hold it; a
     /// lasting flood means another node misbehaves.
     InputCapped { detail: String },

@@ -73,7 +73,7 @@ pub const DELETE_AUTHOR: u8 = 2;
 /// See `DELETE_ADMIN`. fixed.
 pub const DELETE_WRITER: u8 = 3;
 
-/// Largest relay-only blob, prefix included (spec/wire.md §2, spec/sync-ids.md §6, spec/sync-compaction.md §2). fixed.
+/// Largest relay-only blob, prefix included (spec/wire.md §2, spec/sync-store.md §6, spec/sync-compaction.md §2). fixed.
 /// Resource bound: each relay goes to every subscriber, so it bounds the traffic one relay
 /// causes (0: no ephemeral signals; `MAX_BLOB`: 8 MiB pushed per relay per subscriber).
 pub const MAX_RELAY_BLOB: usize = 64 * KIB;
@@ -84,7 +84,7 @@ pub const MAX_DRIFT_MS: u64 = HOUR_MS;
 /// Role-class deltas are kept at least this long after replaced (spec/wire.md §2,
 /// spec/commits.md §5). fixed.
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
-/// Deposits an admin leaves waiting under a sync ID per peer (spec/wire.md §2, spec/sync-deposits.md §2
+/// Deposits an admin leaves waiting under a unit per peer (spec/wire.md §2, spec/sync-deposits.md §2
 /// Clearing deposits): half the recommended minimum budget, so the rest stays free. Resource bound
 /// against a fill by a reader; past it those with no expiry go first, then earliest to expire. 0: a
 /// reader's deposit not judged yet may go; infinity: a filler holds the budget for good.

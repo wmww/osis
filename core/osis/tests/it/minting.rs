@@ -15,7 +15,7 @@ fn pumped() -> Osis {
 }
 
 /// Makes one thing, held where it lives: dependent, in the account's sync unit, else minted with the
-/// account as admin (independent, a sync ID of its own).
+/// account as admin (independent, a unit of its own).
 fn mint(db: &Osis, dependent: bool) {
     let mut w = db.write();
     match dependent {
@@ -73,7 +73,7 @@ fn minting_a_dependent_thing_costs_what_it_changed_spec_sync_set_2() {
     assert_eq!(grown(&small, &big), [], "work of the next dependent thing grew with the things held");
 }
 
-// spec/sync-set.md §2 (Cost; Minting a thing): one more independent thing moves no other sync ID's dial peers, lost access,
+// spec/sync-set.md §2 (Cost; Minting a thing): one more independent thing moves no other unit's dial peers, lost access,
 // role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
 #[test]
 fn minting_an_independent_thing_costs_what_it_changed_spec_sync_set_2() {

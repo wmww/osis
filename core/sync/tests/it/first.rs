@@ -1,4 +1,4 @@
-//! A first sync of many sync IDs (spec/sync-streams.md §4 Costs, Joining; spec/sync.md §2): node 0
+//! A first sync of many units (spec/sync-streams.md §4 Costs, Joining; spec/sync.md §2): node 0
 //! makes a root with `n` independent members (each minted with the root as admin, then made
 //! independent), node 1's account keeps the root unread; node 2's account is granted read on the root and
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
@@ -40,20 +40,20 @@ fn exact() {
 }
 
 /// What node 2's first sync of the closure costs: deliveries, the frames each node sent each other
-/// node per kind (count, bytes), each blob fetched per node pair (how the fetcher held the sync ID
+/// node per kind (count, bytes), each blob fetched per node pair (how the fetcher held the unit
 /// it asked it under, once per fetch: `Net::fetched`), and the named counters.
 #[derive(Clone)]
 struct Cost {
     deliveries: u64,
     frames: BTreeMap<(usize, usize, &'static str), (u64, u64)>,
     fetched: BTreeMap<(usize, usize), Fetches>,
-    /// Blobs a node fetched and holds no entry of at the end (under any sync ID), per fetcher.
+    /// Blobs a node fetched and holds no entry of at the end (under any unit), per fetcher.
     unkept: BTreeMap<usize, Vec<BlobId>>,
     /// Blobs fetched that the minting node (node 0) holds no entry of at the end: its record blob
     /// that the grant made lose, which a reader fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
-    /// Per node, the sync IDs it holds entries of, and those of them with no head logged.
-    heads: Vec<(usize, Vec<osis_base::SyncId>)>,
+    /// Per node, the units it holds entries of, and those of them with no head logged.
+    heads: Vec<(usize, Vec<osis_base::Tid>)>,
     costs: Vec<(&'static str, u64)>,
 }
 
@@ -112,8 +112,8 @@ fn cost(n: usize) -> Cost {
 // spec/sync-judgement.md §3 (Own store: an entry of the body under S it pulled stands as that
 // log, another's body or certificate logged only once S's first sync here ended or a complete
 // pass of S did), spec/permissions.md §4 (Logging certificates: except what an entry under the
-// sync ID already holds): a new reader syncing a closure from the node that minted it logs no copy
-// of what that node holds under each member's sync ID, so it fetches nothing back from the reader:
+// unit already holds): a new reader syncing a closure from the node that minted it logs no copy
+// of what that node holds under each member's unit, so it fetches nothing back from the reader:
 // as many bodies at 5n members as at n.
 #[test]
 fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
@@ -125,14 +125,14 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
 
 // spec/sync-streams.md §4 (Joining: opens from one Offer batch join in one Pull; Bodies: a
 // requester fetches every body announced without bytes), spec/wire.md §11.2 (Fetch: blob IDs
-// grouped by sync ID): the members' opens go in one Offer, their joins in one Pull, their bodies
-// in Fetches of up to `MAX_FETCH_IDS` whatever sync IDs they are under, so a first sync's round
+// grouped by unit): the members' opens go in one Offer, their joins in one Pull, their bodies
+// in Fetches of up to `MAX_FETCH_IDS` whatever units they are under, so a first sync's round
 // trips do not grow per member: 159 deliveries at 2 members, 157 at 5 and 10, 161 at 20
-// (`probe_first`). Counted from 2 members: with one, no blob is carried under two members' sync IDs, so
-// none waits on its fetch under another (Bodies: not asked while asked under another sync ID),
+// (`probe_first`). Counted from 2 members: with one, no blob is carried under two members' units, so
+// none waits on its fetch under another (Bodies: not asked while asked under another unit),
 // and the first sync takes two Fetch round trips fewer (133 deliveries).
 #[test]
-fn a_first_sync_of_n_sync_ids_takes_the_same_round_trips_spec_sync_streams_4() {
+fn a_first_sync_of_n_units_takes_the_same_round_trips_spec_sync_streams_4() {
     const MEMBERS: u64 = (LARGE - 2) as u64;
     let (small, large) = (cost(2), cost(LARGE));
     assert!(large.deliveries <= small.deliveries + 2 * MEMBERS, "{} deliveries at 2 members, {} at {LARGE}", small.deliveries, large.deliveries);
@@ -146,15 +146,15 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 }
 
 // spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched; an entry whose
-// blob's bytes it holds under another sync ID is taken with them, under the entry's wrap; a
+// blob's bytes it holds under another unit is taken with them, under the entry's wrap; a
 // blob counts as asked while a fetch of it from some source is unanswered): a blob carried under
-// every member's sync ID (a certificate copy of the root's roles) is fetched once per holding,
-// whatever the number of sync IDs announcing it. Once per holding, as spec/sync-judgement.md §6
+// every member's unit (a certificate copy of the root's roles) is fetched once per holding,
+// whatever the number of units announcing it. Once per holding, as spec/sync-judgement.md §6
 // (Read and unread move: a stub raised to read pulls S anew) has it: the reader follows its grant
 // signal as the root's stub first, and what the stub's sources showed goes with that member, so
 // a record blob it fetched and dropped as a stub it may fetch again as a reader.
 #[test]
-fn a_blob_is_fetched_once_per_holding_whatever_sync_ids_carry_it_spec_sync_streams_4() {
+fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4() {
     let large = cost(LARGE);
     for ((a, b), blobs) in &large.fetched {
         let again = again(blobs);
@@ -168,7 +168,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_sync_ids_carry_it_spec_sync_strea
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,
 // which the store keeping the root unread still lists until that node's Delete reaches it, left
-// out of the count: `Cost::lost`), once per holding of the sync ID it is under
+// out of the count: `Cost::lost`), once per holding of the unit it is under
 // (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
 // as at n.
 #[test]
@@ -209,7 +209,7 @@ fn cut_off() -> (World, osis_base::Tid) {
 }
 
 /// Node 2's bodies are must-hold under S at node 0, and node 0 logs each.
-fn must_hold_logged(w: &mut World, s: &osis_base::SyncId) {
+fn must_hold_logged(w: &mut World, s: &osis_base::Tid) {
     let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, c) == Some(osis_sync::read::Verdict::Must)).collect();
     assert!(!must.is_empty(), "node 2's bodies must-hold under S");
     assert!(must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some())), "logged");
@@ -218,7 +218,7 @@ fn must_hold_logged(w: &mut World, s: &osis_base::SyncId) {
 // spec/sync-judgement.md §3 (Own store: another's body logged only once S's first sync here ended
 // or a complete pass of S did), spec/sync-status.md §1 (PASS_WAIT_MS: a complete pass with no
 // source waits for a peer to be waited for): node 0, cut off from both peers, gives node 1's
-// account sync on node 2's thing, a new sync ID S. Its log of node 2's bodies under S waits for
+// account sync on node 2's thing, a new unit S. Its log of node 2's bodies under S waits for
 // the pass, still under way when a run's horizon, shorter than `PASS_WAIT_MS`, is reached (as at
 // a pass begun late in a run, after a failed step restarted the node); quiet waits it out, so
 // every must-hold body is logged (`World::run`'s quiet check).
@@ -227,14 +227,14 @@ fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
     let (mut w, t) = cut_off();
     w.horizon_ms = osis_proto::limits::PASS_WAIT_MS / 2;
     let _ = play(&mut w, &[Give(0, 0, Holder::Node(1), Gives::Syncs), Run], String::new());
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
     must_hold_logged(&mut w, &s);
 }
 
 // spec/sync-status.md §1 (PASS_WAIT_MS: a pass's start is dated durably), spec/sync-streams.md §1
 // (Waits: a pass's start outlives a restart): node 0, cut off from both peers, gives node 1's
-// account sync on node 2's thing (a new sync ID S, its log of node 2's bodies held back for the
+// account sync on node 2's thing (a new unit S, its log of node 2's bodies held back for the
 // pass) and restarts every quarter of `PASS_WAIT_MS`; the pass ends `PASS_WAIT_MS` after it first
 // began all the same, and the bodies are logged. Fails with a pass's wait counted from each start.
 #[test]
@@ -242,7 +242,7 @@ fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
     use osis_proto::limits::PASS_WAIT_MS;
     let (mut w, t) = cut_off();
     let _ = play(&mut w, &[Give(0, 0, Holder::Node(1), Gives::Syncs)], String::new());
-    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     for _ in 0..3 {
         w.advance(PASS_WAIT_MS / 4);
         assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_some()), "under way");
@@ -255,7 +255,7 @@ fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
 }
 
 /// By hand: every counter and the frame census of the first sync at n and 10n members
-/// (`--ignored --nocapture`). What issues/many-sync-ids-cost.md counts.
+/// (`--ignored --nocapture`). What issues/many-units-cost.md counts.
 #[test]
 #[ignore = "by hand: prints counts"]
 fn probe_first() {

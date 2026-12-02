@@ -8,7 +8,7 @@
 //! the root is a dependent of the node thing, read by that node alone). What a unit `u` carries
 //! (`carry`, rule 2), judged from `u`'s own data alone: the grants it teaches (`Know`) tell `u`'s
 //! keys and roles (its owner's effective role over those grants, the public's read and sync on a
-//! thing whose sync ID it holds, never through holders): the role entries of what it carries whole
+//! thing whose unit it holds, never through holders): the role entries of what it carries whole
 //! or opens, its owner's own grants (its entries) on what it names, and the chain grants the cuts
 //! readers of the target's role entries logged name, as each held them when it logged
 //! (`Net::named`); a thing logged by entries alone teaches only the owner's grant.
@@ -23,10 +23,10 @@
 //!
 //! A node reads its node thing, its local part, and every thing a unit it reads carries whole
 //! (and that thing's own unit); it holds every stub those units carry. A locator it follows
-//! (spec/sync-set.md §4: its target, sync ID and peer hints, followed for a holder; handed over
+//! (spec/sync-set.md §4: its target, unit and peer hints, followed for a holder; handed over
 //! as pairing does) gives its target's stub while followed, whatever the node holds of its
 //! holder; where the node reads the holder (a thing it reads, or one its units' keys open), the
-//! holder's entry in the commit granting it opens X's sync ID and gives the secrets to read X's
+//! holder's entry in the commit granting it opens X's unit and gives the secrets to read X's
 //! role entries.
 //!
 //! The model checks the rule's step at a fixpoint: `settle` logs what every node holding role
@@ -35,7 +35,7 @@
 //! self-supporting control).
 //!
 //! Abstracted: a reference to a dependent of another independent thing counts as one to that
-//! thing (its data is under that thing's sync ID; bridges are left out); every node follows the
+//! thing (its data is under that thing's unit; bridges are left out); every node follows the
 //! stubs it holds, so the grants it can learn of a thing are the world's current ones, but for a
 //! logged cut, which names what its logger held then (a later grant on a chain is learned only
 //! from a cut a roster reader logs after it); the key-access graph has
@@ -129,7 +129,7 @@ impl Rule {
 /// The grants a judge can learn (spec/sync-set.md §2: a thing's grants count where its role
 /// entries are held; spec/permissions.md §4 Stub): every grant on a thing of `full` (its roster
 /// read), each grant of `edges` (an entry of its holder taken, or a sync-only cut naming its holder
-/// on the judge's chain), and on a thing of `ids` (its sync ID held) the public's (its entry is at
+/// on the judge's chain), and on a thing of `ids` (its unit held) the public's (its entry is at
 /// the head) and the record grant (in the thing's record, held with anything of it).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Know {
@@ -233,7 +233,7 @@ impl Net {
     }
 
     /// `from`'s role on each thing over the grants `known` learns (keyed, best chain, lowest
-    /// hop), then the public's read and sync on the things whose sync IDs it holds. A dependent
+    /// hop), then the public's read and sync on the things whose units it holds. A dependent
     /// thing's role entries are its independent's data: known with it (a chain through a
     /// dependent admin, such as a thing minted with a dependent, is read where its independent is).
     pub fn roles(&self, from: T, known: &Know) -> BTreeMap<T, Role> {
@@ -345,7 +345,7 @@ impl Net {
                             c.named.insert(x);
                         }
                         // by role only by a strong naming X: one to a dependent of X tells
-                        // `u`'s readers nothing of X (spec/sync-ids.md §2 What a sync holder learns)
+                        // `u`'s readers nothing of X (spec/sync-store.md §2 What a sync holder learns)
                         if strong && y == x {
                             c.strong.insert(x);
                         }

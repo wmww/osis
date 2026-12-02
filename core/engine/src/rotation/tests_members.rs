@@ -718,7 +718,7 @@ fn forged_keyset_invalid_where_removal_arrived_spec_crypto_4() {
 }
 
 // spec/crypto.md §4 (Carried), model `Carry`: a node learning an epoch learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk and places kk's
-// commit under A's sync ID with its rotation. W (peer 4, A's other admin) gets peer 0's commits
+// commit under A's unit with its rotation. W (peer 4, A's other admin) gets peer 0's commits
 // but not kk's (a peer withholding the carried commit): kk is no anchor there (not held), so W's
 // next rotation of A seals M at k0, which D opens (spec/crypto.md §4 Carried: a node holding a
 // box's keyset without its body seals at the older keyset it holds). Peer 0 finds that box stale and moves A back to kk; once kk's commit reaches W, W
@@ -1280,7 +1280,7 @@ fn own_removal_from_holder_keeps_sealing_it_spec_crypto_4() {
     assert_eq!(sealed_at(&mut lp, 2, x, t), Some(t1), "T sealed at the keyset C holds");
     lp.sync(2, 1).unwrap();
     assert_eq!(newest_read(&lp, 1, x), newest_read(&lp, 2, x), "B reads X's new epoch");
-    // T's new keyset reaches B, and C (as a certificate under X's sync IDs): the box is stale
+    // T's new keyset reaches B, and C (as a certificate under X's units): the box is stale
     lp.sync(0, 1).unwrap();
     deliver_without_secrets(&mut lp, 0, 2, t);
     let t2 = newest_read(&lp, 0, t).unwrap();
@@ -1853,7 +1853,7 @@ fn grants_leave_the_current_keys_as_they_were_spec_permissions_4() {
 
 /// What osis-sync's driver runs at peer `i` with nothing written: the role commits owed on each
 /// held actor (`Life`, when `role_duty_due`), the lost-access drop (when `role_duties_due`), then
-/// a complete pass of each sync ID it wants one of, its end deciding (`pass_end`, as status calls
+/// a complete pass of each unit it wants one of, its end deciding (`pass_end`, as status calls
 /// it).
 pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
     let e = &mut lp.peers[i].engine;
@@ -1880,13 +1880,13 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
 // `writer_rotates_past_a_stale_box_below_before_writing_spec_crypto_4`, but with only what
 // osis-sync's driver runs (the role duties and pass ends), not `ensure_rotated` by hand. M's
 // rotation is a role commit on M alone, so nothing lists G (nor A) for the duties, and no pass
-// of G's sync IDs is wanted (no role commit on G arrived): the derived duty (`role_duty_due`, per
+// of G's units is wanted (no role commit on G arrived): the derived duty (`role_duty_due`, per
 // held actor) is what rotates A and G, else every write under them waits for good.
 #[test]
 fn the_driver_rotates_past_a_stale_box_below_spec_crypto_4() {
     let (mut lp, m, a, g) = co_writer_world();
     let e = lp.peers[3].engine.tid();
-    // every sync ID read had its complete pass: nothing is owed before the removal
+    // every unit read had its complete pass: nothing is owed before the removal
     for i in 0..5 {
         driver_duties(&mut lp, i);
     }

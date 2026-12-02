@@ -60,7 +60,7 @@ fn a_filter_page_is_counted_not_built_spec_wire_11_2() {
 }
 
 // spec/wire.md §11.2 (Per-message caps: Fetch 1024 IDs in all its groups): a Fetch's IDs count
-// across its sync IDs' groups, so groups of the cap each are refused as one past it
+// across its units' groups, so groups of the cap each are refused as one past it
 #[test]
 fn a_fetchs_ids_are_capped_across_its_groups_spec_wire_12() {
     let cap = osis_proto::limits::MAX_FETCH_IDS;
@@ -78,7 +78,7 @@ fn a_fetchs_ids_are_capped_across_its_groups_spec_wire_12() {
 fn the_step_cap_is_a_steps_greatest_encoding_spec_wire_8() {
     let a = osis_crypto::Secret32::from_bytes([1; 32]);
     let keys = osis_blob::StepKeys::derive(&a, &a, &a);
-    let root = osis_blob::Step::root(osis_base::SyncId([1; 15]), keys, [1; 32]);
+    let root = osis_blob::Step::root(osis_base::Tid::from_bytes([1; 15]), keys, [1; 32]);
     let child = osis_blob::Step::child(&root, keys, [2; 32]);
     assert_eq!(child.to_bytes().len(), osis_proto::limits::MAX_STEP_BYTES);
     assert_eq!(cbor::encode(&Value::Bytes(child.to_bytes())).len(), osis_proto::limits::MAX_STEP_WIRE);
