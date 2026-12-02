@@ -757,8 +757,8 @@ fn drop_source(from: &mut BTreeSet<Unchecked>, commit: &CommitId) -> Option<bool
 /// The n of the epochs derived from a base epoch at `n` (spec/crypto.md §3): the mint admin's, capped
 /// so that a thing's own chain starts at most at `MAX_FREE_N` and a holder holding no secret of
 /// the mint admin establishes it within headroom, whatever n a writer of the mint admin jumped to. Derived
-/// epochs still order as the mint admin's (`EpochInfo::order`): a re-registrar steps a dependent's
-/// sync IDs on each mint admin rotation, a writer picks the mint admin's newest fork.
+/// epochs still order as the mint admin's (`EpochInfo::order`): a writer picks the mint admin's
+/// newest fork.
 fn derived_n(n: u64) -> u64 {
     n.min(MAX_FREE_N - 1)
 }

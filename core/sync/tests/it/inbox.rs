@@ -793,3 +793,80 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
     w.run();
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
+
+// spec/sync-ids.md §3 (Steps: a step counts by a valid `sync.0` write recording it), §6: node 0
+// makes T and gives node 2's account admin and node 1's sync (node 1 keeps S unread). Apart from
+// node 0, node 2 steps S twice (rotating sync), the second time after node 0 removed it. Joined
+// to node 1 alone, which holds the removal, node 2's steps count there for nothing: node 1 stays
+// on node 0's head. Without the removal (the control), node 1 is moved to node 2's deeper step.
+#[test]
+fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_ids_6() {
+    use crate::harness::history::world_of;
+    use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
+    use osis_base::Role;
+    for removed in [true, false] {
+        let mut w = world_of(0, 3, 3);
+        let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
+        let t = w.history.things[0].0;
+        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let c = w.node(2).account.unwrap();
+        w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
+        w.run();
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        w.partition(0, 2);
+        w.partition(1, 2);
+        w.flush();
+        // node 2 steps once while still admin
+        w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+        w.run();
+        if removed {
+            w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
+        }
+        w.run();
+        let ours = w.store(0).head(&s).unwrap().map(|h| h.id());
+        assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), ours, "node 1 on node 0's head");
+        // node 2, unaware, steps again: two deeper than the head node 1 shares with node 0
+        w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+        w.run();
+        let theirs = w.store(2).head(&s).unwrap().map(|h| h.id());
+        assert_ne!(theirs, ours);
+        w.rejoin(1, 2);
+        w.run();
+        let head = w.store(1).head(&s).unwrap().map(|h| h.id());
+        if removed {
+            assert_eq!(head, ours, "a removed admin's steps move no store holding the removal");
+        } else {
+            assert_eq!(head, theirs, "control: an admin's deeper step moves the store");
+        }
+    }
+}
+
+// spec/sync-ids.md §3 (a holder's head follows its `sync.0`), §6 (Role entries: taken on their own
+// signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
+// S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
+// the later steps, or a store takes role entries on a stamp alone).
+#[test]
+fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_ids_6() {
+    use crate::harness::history::world_of;
+    use crate::harness::script::{Grant, New, Run, Syncs, Write};
+    use osis_base::Role;
+    let mut w = world_of(0, 3, 3);
+    let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Syncs), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    for i in [1, 2] {
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
+    }
+    let before = w.store(0).head(&s).unwrap().map(|h| h.id());
+    assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), before);
+    w.power_off(2);
+    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+    w.run();
+    let after = w.store(0).head(&s).unwrap().map(|h| h.id());
+    assert_ne!(after, before, "node 0 stepped");
+    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), after, "node 1 moved");
+    w.power_off(0);
+    w.power_on(2);
+    w.run();
+    assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), after, "node 2 moved by node 1");
+}

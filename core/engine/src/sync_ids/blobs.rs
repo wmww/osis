@@ -1201,8 +1201,9 @@ mod tests {
 
     // spec/crypto.md §4 Roles secrets, §5 Wrap: a role commit's role section and wrap go under
     // the sync roles secret, so a node holding only sync secrets of the thing opens them, and
-    // the read secret does not. The promotion gives sync epochs: it goes under the derived sync
-    // epoch it supersedes. Fails while role parts go under a read epoch.
+    // the read secret does not: the promotion (giving sync epochs: under the derived sync epoch
+    // it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
+    // role parts go under a read epoch, or a key grant goes in a read section.
     #[test]
     fn role_parts_open_by_the_sync_secret_alone_spec_crypto_4() {
         use crate::Mutation;
@@ -1213,23 +1214,29 @@ mod tests {
         let t = e.new_thing(&mut m, me);
         e.commit(m).unwrap().unwrap();
         let derived = e.core.epochs(&t).unwrap();
-        let c = *e.make_independent(&t).unwrap().commits.last().unwrap();
-        let body = e.body(&c).unwrap().unwrap();
-        let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();
-        let w = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().unwrap();
-        let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, 0).unwrap();
-        let sync: Vec<Secret32> = derived.sync.held().map(|(_, s)| osis_crypto::roles_secret(s.secret())).collect();
-        let read: Vec<Secret32> = derived.read.held().flat_map(|(_, s)| [s.secret().clone(), osis_crypto::roles_secret(s.secret())]).collect();
-        assert!(osis_blob::unwrap_any(read.iter(), &sealed.id, &wrap).is_none(), "a read secret opens the wrap");
-        let key = osis_blob::unwrap_any(sync.iter(), &sealed.id, &wrap).expect("the sync roles secret opens the wrap").1;
-        let (_, pt) = osis_blob::open_commit(&sealed.blob, &key).unwrap();
-        let env = Envelope::decode(&pt).unwrap();
-        let h = e.header(&c).unwrap();
-        let roles: Vec<&Section> = env.sections.iter().filter(|s| s.ais.first().and_then(|ai| h.aspects.get(*ai)).is_some_and(|a| osis_schema::core_types::under_roles(a.ak.as_str()))).collect();
-        assert!(!roles.is_empty());
-        for s in roles {
-            assert!(s.open(&c, false, &sync).unwrap().is_some(), "the sync roles secret opens the role section");
-            assert!(s.open(&c, false, &read).unwrap().is_none(), "a read secret opens the role section");
+        let promoted = *e.make_independent(&t).unwrap().commits.last().unwrap();
+        let own = e.core.epochs(&t).unwrap();
+        let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
+        let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
+        for (c, epochs, ak) in [(promoted, derived, "keys.0"), (keyed, own, "signers.0")] {
+            let body = e.body(&c).unwrap().unwrap();
+            let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();
+            let w = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().unwrap();
+            let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, 0).unwrap();
+            let sync: Vec<Secret32> = epochs.sync.held().map(|(_, s)| osis_crypto::roles_secret(s.secret())).collect();
+            let read: Vec<Secret32> = epochs.read.held().flat_map(|(_, s)| [s.secret().clone(), osis_crypto::roles_secret(s.secret())]).collect();
+            assert!(osis_blob::unwrap_any(read.iter(), &sealed.id, &wrap).is_none(), "a read secret opens the wrap ({ak})");
+            let key = osis_blob::unwrap_any(sync.iter(), &sealed.id, &wrap).expect("the sync roles secret opens the wrap").1;
+            let (_, pt) = osis_blob::open_commit(&sealed.blob, &key).unwrap();
+            let env = Envelope::decode(&pt).unwrap();
+            let h = e.header(&c).unwrap();
+            let on = |s: &&Section| s.ais.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid == t && a.ak.as_str() == ak));
+            let sections: Vec<&Section> = env.sections.iter().filter(on).collect();
+            assert_eq!(sections.len(), 1, "one section holds {ak}");
+            for s in sections {
+                assert!(s.open(&c, false, &sync).unwrap().is_some(), "the sync roles secret opens the section of {ak}");
+                assert!(s.open(&c, false, &read).unwrap().is_none(), "a read secret opens the section of {ak}");
+            }
         }
     }
 

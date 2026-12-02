@@ -101,7 +101,7 @@ pub enum To {
     Streams,
     /// Answers to read's requests (Delete, deposits, stamps).
     Read,
-    /// Register, Delete, Stranded.
+    /// Delete, Stranded.
     Inbox,
     /// The client port (spec/wire.md §11.2 kinds 24-29), the node's owner's (`Node::port`): the
     /// peer's Auth, Call, Sub and Unsub to answer; on a client connection (`Session::client`)
