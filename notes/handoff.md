@@ -2,12 +2,14 @@
 > Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
 
 ## In flight
-- **Entry rows** (slim-design F): landed (0274d4e958), review `cleat-entry-rows-review` running. Optimization is off the path now (notes/priorities.md); nothing follows it.
-- **Deposits rename** (osis-sync `deposits`, `redeem`, `stranded`; notes/sync-deposits.md): landed, no review.
-- **Sync ID tail** (issues/sync-id-is-tid.md): the "sync ID" → tid rename and the sync-only cut's sync ID field, after the above land (they share files).
+- **Sync rules that lose data or break convergence** (`cleat-sync-unbuilt`, issues/sync-unbuilt.md): building row by row; review owed after it lands.
+- **Forks trial** (`cleat-forks-try`): the trimmed design (below) modelled, then built on its own branch, never landed; findings go to issues/forks.md, Trial build.
+- **Dependent/independent audit** (`cleat-dep-audit`): behaviour that differs by dependence; Tess suspects serious ones remain.
+- **Sync ID tail** (issues/sync-id-is-tid.md): the "sync ID" → tid rename and the cut's field, after `cleat-sync-unbuilt` lands (same files).
 
 ## Waiting on Tess
-- **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; no answer yet. Nothing built or modelled.
+- **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.
+- issues/readers-see-readers.md: proposal; question: writers always see every reader?
 - Every other question is an issue tagged `tess-call`.
 
 ## Not to build
