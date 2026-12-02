@@ -7,7 +7,7 @@
 - T's sync ID carries the public key record of every holder on T's roster (spec/permissions.md §4 Public key record), with its evidence and carried lowerings. Only direct holders: B holding through K travels under K's sync ID, not T's.
 - A node reading T that holds a holder's newer `keys.0` logs it under T. When holder M rotates, the rotator also re-keys what M holds write or admin on (spec/crypto.md §4 Encrypting under).
 - **References decide what syncs, not roles**: a node with read on P but no reference to P in anything it syncs gets nothing, and `grant` refuses P's holders. A weak to P brings P's stub, whose sync ID the node follows, so P's holders' keys stay current there too.
-- Every keyset of a thing holding a role carries a KEM key (spec/crypto.md §3 Published KEM keys), so a granter can seal to any role of a holder whose keys it holds.
+- A thing holding a role for keys publishes a KEM key in every keyset (spec/crypto.md §3 Published KEM keys), so a granter can seal to any role of a holder whose keys it holds; one granted its first role by a granter that may not rotate it is left out until one of its rotators syncs (KEM key due).
 
 ## When keys are current
 - H's keys under T are current only while some node reading T holds H's newer `keys.0`: one of H's own nodes that syncs T, or a **bridge** (a reader of T that syncs another thing H holds a role on). Otherwise T's next epochs are sealed to H's old keys, and a node removed from H opens them. So **a removal reaches what the holder's remaining nodes hold or a bridge connects**; it misses things no node of H syncs: an untold grantee, a sync-only holder (its nodes keep T unread and cannot log there), a contact who released the thing shared with H while its grant stays.
