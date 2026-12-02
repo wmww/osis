@@ -302,8 +302,8 @@ fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet
     for (ai, es) in &parts.grants {
         let (Some(a), Some(own)) = (h.aspects.get(*ai), Owned::of_view(h, id, *ai)) else { continue };
         let Some(g) = Grants::of(a.ak.as_str()) else { continue };
-        let live_put = |k: &Holder| es.iter().any(|(d, m, v)| m == &Some(*k) && own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain()));
-        for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(live_put)) {
+        let live_puts: BTreeSet<&Holder> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
+        for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(|k| live_puts.contains(k))) {
             if let Some((_, by)) = core.ix.holder_keys.get(&(a.tid, g, d.clone())).filter(|(_, by)| by != id) {
                 out.insert(*by);
             }
@@ -319,13 +319,12 @@ fn note_reads(core: &mut Core, id: &CommitId, from: BTreeSet<CommitId>) {
     for x in old.difference(&from) {
         core.ix.reads_from.remove(id, x);
         core.ix.read_by.remove(x, id);
-        core.judge_gives(x);
     }
     for x in from.difference(&old) {
         core.ix.reads_from.insert(*id, *x);
         core.ix.read_by.insert(*x, *id);
-        core.judge_gives(x);
     }
+    core.judge_gives(old.symmetric_difference(&from).copied().collect::<Vec<_>>());
 }
 
 /// Held role commit `id` leaves: what it read through no longer gives by it.

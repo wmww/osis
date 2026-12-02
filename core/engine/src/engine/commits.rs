@@ -151,8 +151,16 @@ impl Meta {
         self.gives_raw()
     }
     fn gives_raw(&self) -> bool {
+        self.grants_give || self.parts_give_raw()
+    }
+    /// Whether it gives by its parts other than grant parts: a valid one, or none to judge.
+    pub(crate) fn parts_give(&self) -> bool {
+        self.rec.read(Facet::Parts);
+        self.parts_give_raw()
+    }
+    fn parts_give_raw(&self) -> bool {
         let grant = |ai: usize| self.view.aspects.get(ai).is_some_and(|a| crate::apply::validity::grant_ak(a.ak.as_str()));
-        self.valid.is_empty() || self.grants_give || self.valid.iter().enumerate().any(|(ai, v)| *v && !grant(ai))
+        self.valid.is_empty() || self.valid.iter().enumerate().any(|(ai, v)| *v && !grant(ai))
     }
     pub(crate) fn grants_give(&self) -> bool {
         self.rec.read(Facet::Parts);

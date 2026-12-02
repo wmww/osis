@@ -1378,31 +1378,45 @@ impl Core {
         run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
     }
 
-    /// Sets whether held commit `id` gives by its grant writes (`Meta::gives`): the walk applies
-    /// one, one is the contested write of a dispute told here (`sides`), kept on either side so
-    /// the node can list the dispute and offer the choice (spec/permissions.md §5.1 Sides), or a
-    /// held role commit that gives reads its grant writes through an entry `id` created
-    /// (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
+    /// Sets whether the held commits `ids`, and what they read through, give by their grant
+    /// writes (`Meta::gives`): the walk applies one, one is the contested write of a dispute told
+    /// here (`sides`), kept on either side so the node can list the dispute and offer the choice
+    /// (spec/permissions.md §5.1 Sides), or a held role commit that gives reads its grant writes
+    /// through an entry it created (`Indexes::read_by`). Every other grant write of the other side
+    /// gives nothing here.
     ///
-    /// Invariant: what a node keeps is closed under what its kept grant writes are read through,
-    /// so letting go of a commit giving nothing moves no grant write held (spec/permissions.md
-    /// §5.1 What a node keeps). Another's role commit giving nothing is held only while a store
-    /// entry of it is, charged to its bringer (sync's `release`), so what anyone brings that no
-    /// side here applies is bounded by its budget. Its inputs: the walk over held signed commits,
-    /// the entries held role commits create and reset, and the sides, local and carried by nothing
-    /// on the wire.
-    pub(crate) fn judge_gives(&mut self, id: &CommitId) {
-        let Some(was) = self.ix.commits.get(id).map(|m| m.gives()) else { return };
-        let read = self.ix.read_by.get(id).is_some_and(|by| by.iter().any(|y| self.ix.commits.get(y).is_some_and(|m| m.gives())));
-        let gives = read || self.sides.names(id) || self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| self.timelines.is_applied(&osis_perm::WriteId(*id, i as u32))));
-        self.ix.commits.update(id, |m| m.set_grants_give(gives));
-        // what it reads through gives while it does (acyclic: a reset names an entry of a commit
-        // whose ID its writer knew)
-        if self.ix.commits.get(id).is_some_and(|m| m.gives()) != was {
-            let from: Vec<CommitId> = self.ix.reads_from.get(id).into_iter().flatten().copied().collect();
-            for x in from {
-                self.judge_gives(&x);
+    /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
+    /// read through, so letting go of a commit giving nothing moves no grant write held
+    /// (spec/permissions.md §5.1 What a node keeps), and reads naming each other keep nothing of
+    /// themselves (a session writer can reset an entry of its own it has yet to write). Another's
+    /// role commit giving nothing is held only while a store entry of it is, charged to its
+    /// bringer (sync's `release`), so what anyone brings that no side here applies is bounded by
+    /// its budget. Its inputs: the walk over held signed commits, the entries held role commits
+    /// create and reset, and the sides, local and carried by nothing on the wire. Its cost: what
+    /// `ids` read through, transitively, and their readers.
+    pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
+        // only a commit `ids` read through can move with them: a reader outside stays as it is
+        let mut down = BTreeSet::new();
+        let mut todo: Vec<CommitId> = ids.into_iter().collect();
+        while let Some(c) = todo.pop() {
+            if self.ix.commits.get(&c).is_some() && down.insert(c) {
+                todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().copied());
             }
+        }
+        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
+        let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
+        let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
+        // the least fixed point over `down`, from what gives there by itself or by a reader outside
+        let mut gives = BTreeSet::new();
+        let mut todo: Vec<CommitId> = down.iter().filter(|c| self.ix.commits.get(c).is_some_and(|m| m.parts_give()) || own(self, c) || readers(self, c).iter().any(|y| outside(self, y))).copied().collect();
+        while let Some(c) = todo.pop() {
+            if gives.insert(c) {
+                todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().filter(|x| down.contains(*x)).copied());
+            }
+        }
+        for c in &down {
+            let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
+            self.ix.commits.update(c, |m| m.set_grants_give(g));
         }
     }
 
@@ -1415,9 +1429,7 @@ impl Core {
         // may-grant grant's boxes rest on how it applies (`validity::Judge::by_path`)
         crate::flows::addenda::note_changed(self, &c);
         let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        for id in &commits {
-            self.judge_gives(id);
-        }
+        self.judge_gives(commits.iter().copied());
         self.stale_commits.extend(commits);
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
         self.stale_commits.extend(c.reached.iter().map(|w| w.0));
@@ -2465,7 +2477,13 @@ impl Core {
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.note_forgotten_due(&m);
         self.ix.held.touch_commit(id);
+        // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
+        let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         self.ix.commits.insert(id, m);
+        if parts_moved {
+            let from: Vec<CommitId> = self.ix.reads_from.get(&id).into_iter().flatten().copied().collect();
+            self.judge_gives(from);
+        }
         self.addenda_moved(&id, &addenda);
         for t in gone_settings {
             crate::apply::validity::setting_moved(self, &t);

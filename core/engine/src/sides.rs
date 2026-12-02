@@ -167,7 +167,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         let told = core.sides.told(op, holder);
         if trust || !told {
             core.sides.set(op, holder, trust.then_some(Side { trust, chosen: false }));
-            core.judge_gives(&op.0);
+            core.judge_gives([op.0]);
         }
         trusts |= trust;
         if !told {
@@ -286,7 +286,7 @@ impl crate::engine::Engine {
         };
         self.run(|tx| {
             tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
-            tx.core.judge_gives(&commit);
+            tx.core.judge_gives([commit]);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
             for t in tx.core.ix.held.reach(&std::iter::once(target).collect()) {
@@ -359,5 +359,59 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.disputes(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // spec/permissions.md §5.1 What a node keeps: what a node keeps is the least set closed under
+    // what its kept grant writes are read through. A session writer can reset an entry of its own
+    // it has yet to write, so two of its role commits can each read through the other's entry
+    // (stood in for here by their index rows). Kept while one is the contested write of a
+    // dispute, neither keeps the other once that ends. Fails where a commit gives while a reader
+    // gives, judged one at a time.
+    #[test]
+    fn reads_naming_each_other_keep_nothing_of_themselves_spec_permissions_5_1() {
+        let (mut lp, g, tids) = removed_h();
+        // removed, H grants two things of its own anyway (no boxes): peer 0 applies neither
+        lp.advance(1_000);
+        let mut cs = Vec::new();
+        for _ in 0..2 {
+            let x = target_thing(&mut lp, 1);
+            let mut m = crate::Mutation::new();
+            crate::flows::put_grant(&mut m, g, x, &grant(Role::Read)).unwrap();
+            m.unchecked();
+            lp.peers[1].engine.core.skip_writer_rules = true;
+            cs.push(lp.peers[1].commit(m).unwrap().unwrap());
+            lp.peers[1].engine.core.skip_writer_rules = false;
+        }
+        lp.sync_all().unwrap();
+        let [a, b] = cs[..] else { panic!("two grants: {cs:?}") };
+        let e = &mut lp.peers[0].engine;
+        assert!(!e.gives(&a) && !e.gives(&b), "neither applies at peer 0");
+        let w = osis_perm::WriteId(a, 0);
+        e.run(|tx| {
+            for (y, x) in [(a, b), (b, a)] {
+                tx.core.ix.reads_from.insert(y, x);
+                tx.core.ix.read_by.insert(x, y);
+            }
+            tx.core.sides.set(w, osis_base::Holder::Thing(tids[1]), None);
+            tx.core.judge_gives([a]);
+            Ok(())
+        })
+        .unwrap();
+        assert!(e.gives(&a) && e.gives(&b), "a told, b read through by a");
+        e.run(|tx| {
+            tx.core.sides.map.remove(&(w, osis_base::Holder::Thing(tids[1])));
+            tx.core.judge_gives([a]);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!e.gives(&a) && !e.gives(&b), "nothing outside the pair gives");
+        e.run(|tx| {
+            for (y, x) in [(a, b), (b, a)] {
+                tx.core.ix.reads_from.remove(&y, &x);
+                tx.core.ix.read_by.remove(&x, &y);
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 }
