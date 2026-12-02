@@ -105,6 +105,9 @@ pub struct Node {
     pub faults: Faults,
     pub clock: ClockSpec,
     pub up: bool,
+    /// The locators it redeems, kept as a node's redemptions are (durable, followed again at a
+    /// start) until its node closure holds the target (`settle_told`).
+    told: Vec<osis_blob::Locator>,
 }
 
 struct Msg {
@@ -237,7 +240,7 @@ impl Sim {
             let clock = s.cfg.clocks.get(i).copied().unwrap_or_default();
             let (mut peer, faults) = boot(s.dice.u64(), Time(wall_of(clock, 0))).map_err(|e| s.fail(format!("node {i} create: {e}")))?;
             let made = osis_engine::local_peer::make_account(&mut peer.engine).map_err(|e| s.fail(format!("node {i} account: {e}")))?;
-            s.nodes.push(Node { peer, account: made.thing, profile: made.profile, faults, clock, up: true });
+            s.nodes.push(Node { peer, account: made.thing, profile: made.profile, faults, clock, up: true, told: Vec::new() });
         }
         // each pair of accounts is a contact pair (notes/key-holding.md): the first makes a
         // single-use read link to its profile, a node of the second follows it until the link's
@@ -394,6 +397,7 @@ impl Sim {
         if let Some(l) = told {
             let r = self.engine(j)?.follow_locator(&l);
             r.map_err(|e| self.fail(format!("node {j} follow: {e}")))?;
+            self.node(j)?.told.push(l);
         }
         self.drain(i)?;
         self.history.roles.insert((thing, j), Some(role));
@@ -432,8 +436,24 @@ impl Sim {
             if let Err(e) = r {
                 self.engine_err(i, "tick", e)?;
             }
+            self.settle_told(i)?;
         }
         self.drain_all()
+    }
+
+    /// Node `i` stops following each locator whose target its node closure holds, the link
+    /// having reached it (spec/sync-set.md §4), as a node's redemption ends.
+    fn settle_told(&mut self, i: usize) -> Res<()> {
+        let n = self.node(i)?;
+        let e = &mut n.peer.engine;
+        let (done, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut n.told).into_iter().partition(|l| e.closure_holds(&l.target) && e.reaches(&l.target));
+        n.told = kept;
+        for l in done {
+            if !n.told.iter().any(|o| o.followed() == l.followed()) {
+                n.peer.engine.unfollow_link(&l.followed());
+            }
+        }
+        Ok(())
     }
 
     /// Changes node `i`'s clock (a jump, then the new skew and drift).
@@ -734,6 +754,10 @@ impl Sim {
         n.faults.revive();
         let r = n.peer.restart(seed);
         r.map_err(|e| self.fail(format!("node {i} restart: {e}")))?;
+        // its redemptions are followed again
+        let n = self.node(i)?;
+        let r = n.told.iter().try_for_each(|l| n.peer.engine.follow_locator(l));
+        r.map_err(|e| self.fail(format!("node {i} follow: {e}")))?;
         self.node(i)?.up = true;
         self.report.restarts = self.report.restarts.saturating_add(1);
         self.note(format!("node {i} restarted"));
@@ -815,9 +839,13 @@ impl Sim {
                 let theirs = check::held(&self.node(b)?.peer.engine);
                 // a sync ID in the stub class carries its thing's role entries alone (spec/sync-set.md §2 Holding a stub)
                 let set = self.engine(b)?.sync_set().map_err(|e| self.fail(format!("node {b} sync set: {e}")))?;
-                let stub = |h: &osis_engine::sync::Held| h.1 == osis_engine::sync::Holding::Stub;
-                let stubs: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|(_, h)| stub(h)).map(|(s, _)| *s).collect();
-                let whole: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|(_, h)| !stub(h)).map(|(s, _)| *s).collect();
+                // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
+                // §4: it opens the sync ID by claims its role, none, gives nothing)
+                let n = self.node(b)?;
+                let redeeming: BTreeSet<osis_base::SyncId> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.sync_id).collect();
+                let stub = |(s, h): (&osis_base::SyncId, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(s);
+                let stubs: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
+                let whole: BTreeSet<osis_base::SyncId> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
                 for p in self.missing(a, b)? {
                     let e = self.engine(a)?;
                     let roles: BTreeSet<usize> = e.header(&p.id).map(|h| h.aspects.iter().enumerate().filter(|(_, x)| ct::is_role_class(x.ak.as_str())).map(|(ai, _)| ai).collect()).unwrap_or_default();

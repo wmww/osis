@@ -147,10 +147,13 @@ pub struct Made {
     /// The stubs logged so far (`entry::Net::logged`): `(u, x)`, the stub of `x`'s independent
     /// thing under `u`'s sync ID (both as the model counts them, `Model::of`): by the model at
     /// each quiet run (`model_now`), and by a node writing a strong from `u` to `x` holding `x`
-    /// (`make`, `strong`, `redeem`: the redeeming node holds `x`'s role entries by the link as it
-    /// writes the strong). A logged stub stays while rule 2 carries it: carriage outlives its
+    /// (`make`, `strong`). A logged stub stays while rule 2 carries it: carriage outlives its
     /// carrier.
     logged: BTreeSet<(Tid, Tid)>,
+    /// The locators redeemed since the last quiet run, as (account, target): each followed for
+    /// its account (`entry::Locator`) in the model's first settling (`Model::of`), so what its
+    /// node logged while following it stays logged though the link has since reached its target.
+    told: BTreeSet<(Tid, Tid)>,
     /// Per entry of `logged`, the chain holders its cuts name (`entry::Net::named`): kept from
     /// the model at each quiet run, as a cut stays as logged.
     named: BTreeMap<(Tid, Tid), BTreeSet<Tid>>,
@@ -386,6 +389,7 @@ fn model_now(w: &mut World) -> Option<Model> {
     w.history.logged = m.logged_of(w);
     w.history.named = m.named_of(w);
     w.history.rostered.clear();
+    w.history.told.clear();
     w.history.logged.extend(unjudged);
     w.history.quiet = Some(qr);
     Some(m)
@@ -467,7 +471,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
                 if let Some(t) = thing(w, *k)
                     && let Some(l) = w.locator(i, t)
                 {
-                    w.redeem_any(*j, &l);
+                    redeem_locator(w, *j, t, &l);
                 }
                 let _ = strong(w, *j, None, *k, true);
             }
@@ -564,14 +568,18 @@ fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
     let minting = w.history.things[k].1;
     let at = std::iter::once(minting).chain(0..w.len()).find(|&m| m < w.len() && w.online(m) && w.engine(m).public_reads(&t));
     let Some(link) = at.and_then(|m| w.locator(m, t)) else { return Ok("skipped: the public reads it at no online node".into()) };
-    let done = w.redeem_any(i, &link);
-    // done, or following the link until it writes the strong
-    if matches!(done, osis_sync::types::Waiting::Done | osis_sync::types::Waiting::Pending)
-        && let Some(a) = w.node(i).account
-    {
-        w.history.logged.insert((a, t));
-    }
+    let done = redeem_locator(w, i, t, &link);
     Ok(format!("{done:?}"))
+}
+
+/// Node `i` redeems `link`, a locator of `t`, for its account; the history keeps it as followed
+/// (`Made::told`).
+fn redeem_locator(w: &mut World, i: usize, t: Tid, link: &osis_blob::Link) -> osis_sync::types::Waiting {
+    let done = w.redeem_any(i, link);
+    if let Some(a) = w.node(i).account {
+        w.history.told.insert((a, t));
+    }
+    done
 }
 
 /// Node `i` mints a thing with its account (`None`) or thing `k` as admin, held there by a
@@ -1049,6 +1057,18 @@ impl Model {
             let names = net.chain_holders(u, x);
             net.named.entry((u, x)).or_default().extend(names);
         }
+        // the locators followed now (spec/sync-set.md §4: until the link reaches its target and
+        // the node closure holds it), each for its node's account; first with those redeemed
+        // since the last quiet run, whose nodes logged what following them gave
+        let locator = |a: &Tid, t: &Tid| Some(entry::Locator { node: accounts.iter().position(|x| x == a)?, holder: accounts.iter().position(|x| x == a)?, target: na + things.iter().position(|x| x == t)? });
+        let mut now = BTreeSet::new();
+        for j in 0..w.len() {
+            let Some(a) = w.node(j).account else { continue };
+            now.extend(things.iter().filter(|t| w.node(j).node.redeeming(t)).filter_map(|t| locator(&a, t)));
+        }
+        net.locators = now.iter().copied().chain(w.history.told.iter().filter_map(|(a, t)| locator(a, t))).collect();
+        net.settle(entry::Rule::SPEC);
+        net.locators = now;
         net.settle(entry::Rule::SPEC);
         Model { accounts, world, edges, net }
     }

@@ -9,10 +9,3 @@ osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_p
 osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=347698118767 issues/purge-by-id-forgetting.md purges through a name: 0 over \d+ seeds
 osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
 held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/held-model-late-commit-read-lost.md seed \d+: late Commit
-osis-sync/sims::a_peer_refusing_role_entries_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
-osis-sync/sims::store_failures_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
-osis-sync/sims::lost_and_repeated_messages_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
-osis-sync/sims::crashes_and_restarts_in_place_plain OSIS_SYNC_START=440346376009,OSIS_SYNC_SEEDS=1 issues/holding-sims-fail.md panicked: node \d+ reads thing \d+: .*, the model does not
-sim-sweep:crash_restart 440346376010 issues/holding-sims-fail.md at quiescence node \d+ lacks node \d+'s write .*, which it reads by the history
-sim-sweep:crash_restart 440346376010 issues/holding-sims-fail.md rebuilt from the commit records \(want: this node's live index, got: its store loaded afresh\), the index Commit
-sim-sweep:remove_while_writing rate:440346376017 issues/holding-sims-fail.md at quiescence node \d+ lacks what node \d+ sends it of .* \(parts
