@@ -108,14 +108,23 @@ pub(crate) struct Judged {
     /// (`fresh`; spec/sync-ids.md §1).
     pub repairs: bool,
     pub fresh: Arc<BTreeSet<BlobId>>,
-    /// Outside S's required set as judged now, but not past a complete pass of S begun after this
-    /// pass place (`outside`): unjudged until one ends.
+    /// A complete pass of S begun after this pass place is waited for: outside S's required set
+    /// as judged now (`outside`, unjudged until one ends), or a promotion resting on a verdict
+    /// (`verdict_since`).
     pub wait: Option<u64>,
+    /// What the body's verdicts of validity read here (`Grounds`): `Read` dates its moves
+    /// (`Mine::decided`).
+    pub grounds: Grounds,
 }
+
+/// The inputs of a body's verdicts of validity at S (spec/commits.md §4 Provisional): its facts
+/// and which of its entries known here strip. A delete at a peer or a promotion resting on them
+/// waits for a complete pass of S begun after they last moved.
+pub(crate) type Grounds = Option<(Facts, Vec<BlobId>)>;
 
 impl Default for Judged {
     fn default() -> Self {
-        Judged { verdict: Verdict::Unjudged, role: false, held_role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None }
+        Judged { verdict: Verdict::Unjudged, role: false, held_role: false, acts: BTreeSet::new(), idle: false, roots: Arc::default(), repairs: false, fresh: Arc::default(), wait: None, grounds: None }
     }
 }
 
@@ -134,6 +143,9 @@ pub(crate) struct Toward {
     pub acts: BTreeSet<Act>,
     /// Nothing to do there and nothing of it shown there: no longer followed.
     pub idle: bool,
+    /// A delete resting on a verdict waits for a complete pass of S begun after this pass place
+    /// (`verdict_since`).
+    pub wait: Option<u64>,
 }
 
 /// What a judgement reads of read's own state.
@@ -151,6 +163,8 @@ pub(crate) struct Mine<'a> {
     pub arrived: &'a Stamped<(SyncId, BodyId), u64>,
     /// Per commit, the pass place what its bodies read (`Ground::bodies`) last moved.
     pub moved: &'a Stamped<CommitId, u64>,
+    /// Per (S, body), the pass place its `Grounds` last moved.
+    pub decided: &'a Stamped<(SyncId, BodyId), u64>,
 }
 
 /// A header-only copy of a minting under S whose closure lacks its thing, by its place among the
@@ -215,6 +229,14 @@ impl Mine<'_> {
     fn reached(&self, t: u64) -> bool {
         self.clock.reached(t)
     }
+}
+
+/// The pass place a complete pass of S must begin after for an act resting on body `c`'s
+/// verdicts at S to be taken (spec/commits.md §4 Provisional: a verdict on partial evidence may
+/// turn once the rest arrives; a pass of S begun after its inputs last moved brings what S's
+/// sources held of them): the later of its bodies and its grounds moving.
+fn verdict_since(mine: &Mine, s: &SyncId, c: &BodyId) -> u64 {
+    mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0))
 }
 
 /// Outside S's required set as this node judges it now (spec/sync-judgement.md §2): final only
@@ -429,6 +451,15 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
     WHY.with(|x| x.set(why));
     #[cfg(not(debug_assertions))]
     let _ = why;
+    if let Some(f) = &f {
+        let mut strips: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
+        for b in g.own_tombstones(s, c)? {
+            if g.gone(&b).is_some() {
+                strips.push(b);
+            }
+        }
+        j.grounds = Some((f.clone(), strips));
+    }
     j.verdict = verdict.clone();
     j.role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.own && f.role);
     j.held_role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.role);
@@ -509,7 +540,17 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId) -> 
             }
             if e.deposited && !e.own {
                 match g.promotion(s, c, &e.blob)? {
-                    Promotion::Yes => promoted = promoted.or(Some(e.blob)),
+                    // only past a complete pass of S begun after the deposit arrived and what its
+                    // verdict reads last moved (spec/sync-deposits.md §2)
+                    Promotion::Yes => {
+                        let since = verdict_since(mine, s, c).max(mine.arrived.get(&(*s, *c)).copied().unwrap_or(0));
+                        if g.passed(s, since) {
+                            promoted = promoted.or(Some(e.blob));
+                        } else {
+                            waits = true;
+                            j.wait = j.wait.max(Some(since));
+                        }
+                    }
                     Promotion::Wait => waits = true,
                     Promotion::No => {}
                 }
@@ -726,6 +767,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &SyncId, c: &BodyId, a
     // the source's membership
     let mut owed = Toward::default();
     calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head), role_unheld: false }, true)?;
+    t.wait = owed.wait;
     if owed.acts.is_empty() {
         return Ok(t);
     }
@@ -791,7 +833,14 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     if f.is_some_and(|f| f.body.invalid || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
+    // the deletes resting on a verdict (§3 Deletes: a cover, a purge, a strip or a loss as needed
+    // reading which snapshots are valid), as against a duplicate or a judgement outside S's
+    // required set (`outside` waits a pass of its own)
+    let mut resting = BTreeSet::new();
     let blobs: Vec<BlobId> = if why {
+        if *verdict != Verdict::MustNot(Why::OutsideRequired) {
+            resting.extend(seen.present.iter().copied());
+        }
         seen.present.iter().copied().collect()
     } else {
         let copy = mine.meta(s, c).is_some_and(|m| m.copy);
@@ -817,6 +866,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             for o in present.iter().filter(|o| *o != b) {
                 if g.loses(s, b, o, (true, true))? == Some(Loss::Needed) {
                     out.push(*b);
+                    resting.insert(*b);
                     break;
                 }
             }
@@ -855,10 +905,22 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             }
             if carried {
                 out.push(*b);
+                resting.insert(*b);
             }
         }
         out
     };
+    // invariant (spec/commits.md §4 Provisional): a delete resting on a verdict goes only once a
+    // complete pass of S begun after the verdict's inputs last moved has ended, so no evidence
+    // S's sources held when it was formed can still turn it
+    let mut blobs = blobs;
+    if !resting.is_empty() {
+        let since = verdict_since(mine, s, c);
+        if !g.passed(s, since) {
+            t.wait = t.wait.max(Some(since));
+            blobs.retain(|b| !resting.contains(b));
+        }
+    }
     if blobs.is_empty() || src.role_unheld || role_wait(g, mine, src, full, s, c, creds, false)? {
         return Ok(());
     }

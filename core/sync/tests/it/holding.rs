@@ -620,7 +620,9 @@ fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it_spec_sync_se
     strong(&mut w, 2, Some(y), x, true);
     w.power_off(2);
     strong(&mut w, 0, Some(t), x, false);
-    w.advance(osis_proto::limits::PASS_WAIT_MS + 1);
+    // the release waits a pass, the delete of what it covered another (spec/commits.md §4
+    // Provisional), each ending at `PASS_WAIT_MS` with node 2 away
+    w.advance(2 * (osis_proto::limits::PASS_WAIT_MS + 1));
     assert_eq!(value(&mut w, 0, &x), None, "released at node 0");
     assert_eq!(of_x(&mut w), 0, "node 0 deleted X's value at node 1");
     w.partition(0, 1);

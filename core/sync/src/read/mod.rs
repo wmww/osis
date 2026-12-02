@@ -118,11 +118,13 @@ pub struct Read {
     /// a logging again waits for); read only where one is due.
     held_roles: Stamped<SyncId, BTreeSet<BodyId>>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S; per
-    /// commit, the pass place what its bodies read last moved; per S, the newest place a
-    /// judgement outside S's required set waits a complete pass after (`judge::outside`, status
-    /// runs it: `passes_wanted`).
+    /// commit, the pass place what its bodies read last moved; per (S, body), the pass place its
+    /// verdicts' grounds last moved (`judge::Grounds`); per S, the newest place a judgement waits
+    /// a complete pass after (outside S's required set, an act resting on a verdict; status runs
+    /// it: `passes_wanted`).
     arrived: Stamped<(SyncId, BodyId), u64>,
     moved: Stamped<CommitId, u64>,
+    decided: Stamped<(SyncId, BodyId), u64>,
     waits: Stamped<SyncId, u64>,
     /// Per S whose certificate blobs are followed, the pass place they were first followed at:
     /// what a new reader logs of them waits for a complete pass begun after it, unless S's
@@ -163,6 +165,7 @@ impl Default for Read {
             held_roles: Stamped::default(),
             arrived: Stamped::default(),
             moved: Stamped::default(),
+            decided: Stamped::default(),
             waits: Stamped::default(),
             cert_since: Stamped::default(),
             records_moved: Stamped::default(),
@@ -461,7 +464,7 @@ impl Read {
                 }
                 for k in due {
                     let (s, c) = k;
-                    let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved };
+                    let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
                     let Some((was, now)) = self.judged.try_settle(&k, || judge::body(g, &mine, &s, &c))? else { continue };
                     if self.verdicts.get(&k) != Some(&now.verdict) {
                         #[cfg(debug_assertions)]
@@ -479,6 +482,15 @@ impl Read {
                             }
                         }
                     }
+                    // its grounds moved: an act resting on its verdicts waits a pass begun after
+                    // now, at each source too
+                    if was.as_ref().is_none_or(|w| w.grounds != now.grounds) {
+                        self.decided.insert(k, place);
+                        self.judged.want(k);
+                        for at in g.shown_at(&s, &c)? {
+                            self.toward.want((s, c, at));
+                        }
+                    }
                     set_in(&mut self.roles, &s, &c, now.role && !now.idle);
                     set_in(&mut self.held_roles, &s, &c, now.held_role && !now.idle);
                     if let Some(w) = now.wait {
@@ -492,6 +504,7 @@ impl Read {
                         g.unfollow_facts(&s, &c);
                         self.verdicts.remove(&k);
                         self.arrived.remove(&k);
+                        self.decided.remove(&k);
                     }
                     let links = |j: &Judged| (j.roots.to_vec(), j.repairs);
                     let (old, new) = (was.as_ref().map(links).unwrap_or_default(), links(&now));
@@ -564,10 +577,13 @@ impl Read {
             }
             for k in due {
                 let (s, c, at) = k;
-                let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved };
+                let mine = Mine { verdicts: &self.verdicts, roles: &self.roles, held_roles: &self.held_roles, clock: &self.clock, metas: &self.metas, mints: &self.mints, arrived: &self.arrived, moved: &self.moved, decided: &self.decided };
                 let Some((was, now)) = self.toward.try_settle(&k, || judge::toward(g, &mine, &s, &c, &at))? else { continue };
                 if now.idle {
                     self.toward.unwant(&k);
+                }
+                if let Some(w) = now.wait {
+                    wait_pass(&mut self.waits, s, w);
                 }
                 note(&mut toward, k, was, now);
             }
