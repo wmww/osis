@@ -18,7 +18,7 @@ pub(crate) mod rows;
 pub use rows::Held;
 pub(crate) mod pieces;
 pub(crate) mod proofs;
-pub use proofs::{Asker, Claim, ProvenThing, Prover, Proving};
+pub use proofs::{Claim, ProvenThing, Prover, Proving};
 pub use pieces::PieceLink;
 pub(crate) mod certblobs;
 pub use certblobs::{CertBlob, CertBlobs};

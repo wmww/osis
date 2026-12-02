@@ -31,7 +31,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Credential, Cursor, Cx, Position, RecordId, Result, SourceClass};
 use crate::unread::Unread;
 use cred::{Bind, Shown, Tested, beacon_of};
-use holds::{Asker, Creds, Holds, NodeHolds};
+use holds::{Creds, Holds, NodeHolds};
 pub use holds::named;
 use osis_store::Named;
 use osis_base::{Mono, SyncId};
@@ -332,10 +332,6 @@ struct Conn {
     /// Per S, the `changed_at` position at which this side last asked the peer Head: asked once
     /// per change of S, and again after the peer's HeadMoved of S (spec/sync-opens.md §5 Testing).
     asked_head: BTreeMap<SyncId, u64>,
-    /// The sync IDs this node syncs whose Head the peer asked here since their head last moved:
-    /// each is told the next move by a HeadMoved where its Head is answered then
-    /// (spec/sync-opens.md §5 HeadMoved).
-    asked_here: BTreeSet<SyncId>,
     /// The beacons of this side's tested credentials of each S, by beacon, as last tested here:
     /// what a filter arrival's new entries are looked up in (spec/sync-opens.md §5 Testing).
     /// Built at the first arrival that needs it, then kept by each test of S.
@@ -1378,7 +1374,6 @@ impl Opens {
             lost_to: None,
             served: BTreeMap::new(),
             asked_head: BTreeMap::new(),
-            asked_here: BTreeSet::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
         };
@@ -1627,34 +1622,27 @@ impl Opens {
         }
     }
 
-    /// Who the peer on `conn` is to S for a request naming S (spec/sync-opens.md §4 What a request
-    /// is answered): `None` where S is open there (answered as held); else who its proofs make
-    /// it, by the rosters here. The one judge of every answer naming S that needs no open.
-    /// Invariant (security): toward a peer with S not open, a stranger, every answer naming S is
-    /// the one an unknown sync ID gets, so knowing S's tid teaches nothing. What it reads: S, the
-    /// peer's word (it names, never proves); the member, opened only on a credential; the proofs,
-    /// judged by the engine on this node's rosters, which only S's admins write.
-    fn asker(&self, ctx: &mut Ctx, conn: ConnId, s: &SyncId) -> Option<Asker> {
+    /// Whether the peer on `conn` is answered Head of S (spec/sync-opens.md §4 What a request is
+    /// answered): S open there, or its proofs or the public holding a role on S's thing by the
+    /// rosters here. Every other answer naming S needs S open. Invariant (security): toward a
+    /// peer this refuses, every answer naming S is the one an unknown sync ID gets, so knowing
+    /// S's tid teaches nothing. What it reads: S, the peer's word (it names, never proves); the
+    /// member, opened only on a credential; the proofs, judged by the engine on this node's
+    /// rosters, which only S's admins write.
+    fn answers_head(&self, ctx: &mut Ctx, conn: ConnId, s: &SyncId) -> bool {
         if self.member(conn, s).is_some() {
-            return None;
+            return true;
         }
         let proven = ctx.wire.bind(conn).map(|(_, p)| p).unwrap_or_default();
-        Some(ctx.holds.asker(s, &proven))
+        ctx.holds.answers_head(s, &proven)
     }
 
     /// Answers a Head (spec/sync-ids.md §6 Head): the steps of this node's path of S after `after`
     /// (none: from its root) through its head, at most `MAX_HEAD_STEPS`, where S is open on
-    /// `conn` or the peer is answered Head there (`asker`: a role on S, or the public's); else, or
-    /// for a step not on its path, 13, as for an S it does not hold. A Head of an S synced here
-    /// is kept for a HeadMoved at its next move (`asked_here`).
+    /// the peer is answered Head there (`answers_head`); else, or for a step not on its path, 13,
+    /// as for an S it does not hold.
     fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &SyncId, after: Option<&osis_blob::StepId>) {
-        let answered = self.asker(ctx, conn, s).is_none_or(|a| a != Asker::Stranger);
-        if self.changed.at.contains_key(s)
-            && let Some(c) = self.conns.get_mut(&conn)
-        {
-            c.asked_here.insert(*s);
-        }
-        let path = if answered { ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
+        let path = if self.answers_head(ctx, conn, s) { ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
         let start = path.as_ref().and_then(|p| match after {
             None => Some(0),
             Some(a) => p.steps.iter().position(|st| st.id() == *a).map(|i| i + 1),
@@ -1667,16 +1655,13 @@ impl Opens {
     }
 
     /// S's head here moved to another step key (its first included): each connection where S
-    /// is not open and the peer is answered Head is told by a HeadMoved, where it proves a role
-    /// on S or asked Head of S there since the last move (spec/sync-opens.md §5 HeadMoved).
+    /// is not open and the peer is answered Head is told by a HeadMoved (spec/sync-opens.md §5
+    /// HeadMoved). It tells nothing a Head there would not.
     fn tell_moved(&mut self, ctx: &mut Ctx, s: SyncId) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.phase == Phase::Running).map(|(k, _)| *k).collect();
         for conn in conns {
-            let asked = self.conns.get_mut(&conn).is_some_and(|c| c.asked_here.remove(&s));
-            match self.asker(ctx, conn, &s) {
-                Some(Asker::Role) => {}
-                Some(Asker::Public) if asked => {}
-                _ => continue,
+            if self.member(conn, &s).is_some() || !self.answers_head(ctx, conn, &s) {
+                continue;
             }
             osis_base::costs::count("opens: HeadMoved sent", 1);
             ctx.wire.push(conn, Msg::HeadMoved { sync_id: s });

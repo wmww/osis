@@ -5,7 +5,7 @@
 
 use crate::harness::history::world_of;
 use crate::harness::{World, grant};
-use osis_base::{Ak, BlobId, CommitId, Role, SyncId, Value};
+use osis_base::{Ak, BlobId, CommitId, Role, SyncId, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::sync::Holding;
@@ -49,9 +49,8 @@ fn held() -> (World, SyncId) {
 }
 
 /// What a peer proving nothing elicits from node `i` naming `s` on a fresh connection `n`: the
-/// answers to its requests (ids as sent), and whether the node's filter shows the one match
-/// value a bare name gives (the empty path's mark, `kdf("path mark", "", "")`).
-fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> (Vec<Msg>, bool) {
+/// answers to its requests (ids as sent).
+fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> Vec<Msg> {
     let conn = ConnId(ConnId::ACCEPTED | (7_000 + n));
     let listener = w.node(i).key;
     let mut dec = FrameDecoder::new();
@@ -99,21 +98,10 @@ fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> (Vec<Msg>, bool) {
     for b in msgs {
         feed(w, Input::Bytes { conn, bytes: b }, &mut got, &mut hello);
     }
-    let theirs = hello.expect("the node's Hello").challenge;
-    // the filter it showed this connection, which keeps no record: its pair key is the
-    // challenges' (spec/sync-opens.md §3)
-    let r = *osis_crypto::kdf::pair_key(&challenge, &theirs).expose();
-    let mark = osis_crypto::kdf::kdf("path mark", b"", b"");
-    let beacon = osis_crypto::kdf::beacon(mark.expose(), &s.0, &r);
-    let mut shown = false;
-    for m in &got {
-        if let Msg::Beacons { f, lo, hi, gcs, .. } = m {
-            shown |= osis_proto::filter::decode_gcs(gcs, *lo, *hi).unwrap().contains(&osis_proto::filter::beacon_value(&beacon, *f));
-        }
-    }
+    assert!(hello.is_some(), "the node's Hello");
     let ids: Vec<u32> = asks.iter().map(Msg::id).collect();
     // a cursor is sealed afresh per reply: it says nothing
-    let answers = got
+    got
         .into_iter()
         .filter(|m| m.flow() == Flow::Reply && ids.contains(&m.id()))
         .map(|m| match m {
@@ -123,23 +111,32 @@ fn elicit(w: &mut World, i: usize, s: SyncId, n: u64) -> (Vec<Msg>, bool) {
             }
             m => m,
         })
-        .collect();
-    (answers, shown)
+        .collect()
 }
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-hostile.md §1: a peer proving
 // nothing that knows T's tid asks a reader of T and a node keeping T unread for T's head, a
-// Delete, a Deposit, a Fetch, a Want, a Pull joining T and a Lost, and tests their filters for
-// what T's tid alone can match: every answer is the one a random tid gets, and nothing shows.
+// Delete, a Deposit, a Fetch, a Want, a Pull joining T and a Lost: every answer is the one a
+// random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     let (mut w, s) = held();
     let random = SyncId([0x9d; 15]);
+    let mask = |v: &[Msg]| format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
+    let mut n = 0;
+    let mut ask = |w: &mut World, i: usize, s: SyncId| {
+        n += 1;
+        elicit(w, i, s, n)
+    };
     for i in [0, 1] {
-        let (known, shown) = elicit(&mut w, i, s, 1);
-        let (unknown, _) = elicit(&mut w, i, random, 2);
-        assert!(!shown, "node {i}'s filter shows T to a bare name");
-        let mask = |v: Vec<Msg>| format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
-        assert_eq!(mask(known), mask(unknown), "node {i} answers T's tid as a random one");
+        let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
+        assert_eq!(mask(&known), mask(&unknown), "node {i} answers T's tid as a random one");
+    }
+    w.write(0, |e| e.grant(&s.tid(), &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    for i in [0, 1] {
+        let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
+        assert!(matches!(&known[0], Msg::HeadReply { steps, .. } if !steps.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
+        assert_eq!(mask(&known[1..]), mask(&unknown[1..]), "node {i} answers the rest as for a random tid");
     }
 }

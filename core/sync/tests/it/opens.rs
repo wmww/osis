@@ -6,7 +6,6 @@
 use crate::harness::scripted::*;
 use osis_base::SyncId;
 use osis_proto::{Code, Msg, OfferItem};
-use osis_sync::opens::holds::Asker;
 use osis_sync::opens::{Leaving, Moved, Peer, Rejoin};
 use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
@@ -1918,17 +1917,19 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again_spec_sync_opens_5()
 }
 
 /// A claimant waiting at step 0 of S (its claim keys there, none shown) beside `n` sync IDs it
-/// shares with a reader at one step, to which it is `asker`; the reader's head of S then moves
+/// shares with a reader at one step, which answers it Head of S or not (`answered`); the reader's head of S then moves
 /// past step 0. Returns the Head asks of S before and after the move, the sync IDs the claimant
 /// tested for the move, and the HeadMoveds the reader sent.
-fn waiting_claimant(n: u8, asker: Asker) -> (usize, usize, u64, usize) {
+fn waiting_claimant(n: u8, answered: bool) -> (usize, usize, u64, usize) {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
     let mut g = Side::new(1);
     let mut k = Side::new(2);
     g.table.set(S, Some(claimant(&s0, &claim)));
     k.table.set(S, Some(reader(&s0, &[])));
-    k.table.askers.insert(S, asker);
+    if answered {
+        k.table.heads_answered.insert(S);
+    }
     for i in 0..n {
         let (st, id) = (StepKeys::new(2, i), SyncId([0xa0, i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         g.table.set(id, Some(reader(&st, &[])));
@@ -1950,37 +1951,28 @@ fn waiting_claimant(n: u8, asker: Asker) -> (usize, usize, u64, usize) {
 // holds changed.
 #[test]
 fn a_waiting_claimant_asks_head_again_once_the_peers_head_moves_spec_sync_opens_5() {
-    let (before, after, _, told) = waiting_claimant(0, Asker::Role);
+    let (before, after, _, told) = waiting_claimant(0, true);
     assert_eq!(before, 1, "asked Head once while S stands");
     assert_eq!(told, 1, "told of the move");
     assert_eq!(after, 2, "asked again once the peer's head moved");
 }
 
-// spec/sync-opens.md §5 (HeadMoved), §4 (What a request is answered): a HeadMoved goes to a peer
-// proving a role on S, or to one the public's role answers that asked Head of S since the last
-// move; never to a stranger, whose Head is answered as for an unknown sync ID.
+// spec/sync-opens.md §5 (HeadMoved), §4 (What a request is answered): a HeadMoved goes only to a
+// peer answered Head of S, never to one whose Head is answered as for an unknown sync ID.
 #[test]
 fn a_head_moved_goes_only_where_head_is_answered_spec_sync_opens_5() {
-    for (asker, told) in [(Asker::Role, 1), (Asker::Public, 1), (Asker::Stranger, 0)] {
-        let (before, _, _, sent) = waiting_claimant(0, asker);
-        assert_eq!((before, sent), (1, told), "{asker:?}");
+    for (answered, told) in [(true, 1), (false, 0)] {
+        let (before, _, _, sent) = waiting_claimant(0, answered);
+        assert_eq!((before, sent), (1, told), "answered Head: {answered}");
     }
-    // the public's role: told only after asking
-    let mut k = Side::new(2);
-    k.table.set(S, Some(reader(&StepKeys::new(1, 0), &[])));
-    k.table.askers.insert(S, Asker::Public);
-    let (_, _) = Adv::dials(&mut k, Proven::default(), [0x21; 32]);
-    k.table.set(S, Some(reader(&StepKeys::new(1, 1), &[])));
-    k.settle();
-    assert!(of_kind(&k.sent(), 51).is_empty(), "no HeadMoved to a public party that asked nothing");
 }
 
 // spec/sync-opens.md §5 (HeadMoved): the move is found by the HeadMoved alone: the claimant tests
 // the one sync ID it names and asks one Head, at n and 10n sync IDs shared.
 #[test]
 fn a_head_moved_tests_what_moved_alone_at_n_and_10n_spec_sync_opens_5() {
-    let small = waiting_claimant(10, Asker::Role);
-    let large = waiting_claimant(100, Asker::Role);
+    let small = waiting_claimant(10, true);
+    let large = waiting_claimant(100, true);
     assert_eq!((small.1 - small.0, large.1 - large.0), (1, 1), "one Head asked for the move");
     assert_eq!(small.2, large.2, "the sync IDs tested for the move do not grow with those shared");
     assert!(small.2 <= 2, "tested {}", small.2);

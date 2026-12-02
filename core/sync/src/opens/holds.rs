@@ -8,7 +8,6 @@ use crate::types::{Credential, Cursor, Cx, Holding, Position};
 use crate::unread::{Unread, UnreadCredentials};
 use osis_base::SyncId;
 use osis_engine::sync::ReadCredentials;
-pub use osis_engine::sync::Asker;
 use osis_proto::{Code, DepositItem};
 use osis_base::memo::Effects;
 use osis_store::Named;
@@ -128,9 +127,9 @@ pub trait Holds {
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
     /// A verified path of S a Head answer gave (`Engine::hear_path`).
     fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>);
-    /// Who a peer proving `proven` is to S, by the rosters here (spec/sync-opens.md §4 What a
-    /// request is answered; `Engine::asker`).
-    fn asker(&mut self, s: &SyncId, proven: &Proven) -> Asker;
+    /// Whether a peer proving `proven` is answered Head of S not open on its connection, by the
+    /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
+    fn answers_head(&mut self, s: &SyncId, proven: &Proven) -> bool;
 }
 
 /// The memo effects opens follows (notes/sync-facade.md, Effects): the sync IDs this node syncs,
@@ -272,10 +271,10 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.store.take_deposit(item, Some(src)).unwrap_or(Code::RATE_LIMITED)
     }
 
-    fn asker(&mut self, s: &SyncId, proven: &Proven) -> Asker {
+    fn answers_head(&mut self, s: &SyncId, proven: &Proven) -> bool {
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
-        self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.asker(s, &p)).unwrap_or(Asker::Stranger)
+        self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.answers_head(s, &p)).unwrap_or(false)
     }
 
     fn hear_path(&mut self, s: &SyncId, steps: Vec<osis_blob::Step>) {
