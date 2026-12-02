@@ -2,10 +2,10 @@
 > Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
 
 ## In flight
-Nothing running; Cleat stopped for Tess's answers. Last state:
-- **Sync rules that lose data or break convergence**: two rows built and reviewed (a831b5168c, bf8ef2d612); 12 convergence rows left in issues/sync-unbuilt.md, not started (missing rules, not design).
-- **Forks trial**: done, stopped at the model (issues/forks.md, Trial build; model core/test/tla/rotation/ForkCarry.tla). Rules 2-4 hold; dropping rule 6 leaks; a write naming its read epoch fixes it in the model. Open for Tess: a side with no admin of a thing has no step or sync rotation of its own there.
-- **Dependent/independent audit**: done (issues/behaviour-depends-on-own-keys.md); two divergences need design, filed `tess-call`: issues/dependent-carriage.md, issues/public-read-through-holders.md.
+Nothing running. Tonight's findings, for Tess:
+- **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
+- **Dependent things**: notes/thing-sync-study.md: an address for every thing (keys still derived) at ~50-100 B per thing fixes the carriage faces; keys for every thing fail on removal fan-out. Tess decides what a node keeping data unread may learn, and boxing to a dependent holder.
+- **Forks**: issues/forks.md, Trial build (model core/test/tla/rotation/ForkCarry.tla).
 
 ## Waiting on Tess
 - **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.
