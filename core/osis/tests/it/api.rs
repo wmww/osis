@@ -794,7 +794,7 @@ fn edit_text_by_position() {
     assert!(matches!(db.at(t, osis::DynamicAspectKey::untyped(k)).path(osis::p![]).edit_text(), Err(Error::Invalid(_))), "the whole aspect is no string");
 }
 
-// spec: none (API surface); notes/api.md Rules: what waits can go on any runtime's spawn
+// spec: none (API surface); notes/api.md Futures: what waits can go on any runtime's spawn
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
