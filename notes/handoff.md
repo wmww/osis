@@ -3,11 +3,8 @@
 
 ## In flight
 - **Keys through holding**: tern-holding-1 landed and reviewed (7ed993231b to e84d406a7c). tern-holding-2: sims fixed, told-grant tests done (5 bugs filed as issues), issues/inbox-names.md next, then issues/inbox-names.md. Later: the dogfood cut-over (tools/dogfood-member.sh still calls removed contact commands), KEM keys on every holder keyset (KemKeys.tla still describes cards), then stranded notices with external signals.
-- **Sync ID = tid**: model passes (scratchpad, being moved to core/test/tla); tern-syncid-1 running (steps under the tid, then every holder holds the stub).
+- **Sync ID = tid**: model passes (scratchpad, being moved to core/test/tla); tern-syncid-1 landed and reviewed (125512d3e0, ec9e685764: sync ID = tid, no genesis; model in core/test/tla/syncid). tern-syncid-2 running: every holder holds the stub, then no bare-name answers.
 - **Cleanup**: status notes, process docs, issue triage, studies, decision layering and large-note slimming landed and reviewed. Next: a terms sweep (after the holding review), keys notes, spec slimming after the design lands.
-
-## Reviews owed (from the previous coordinator)
-- sheave-p19-reach (3b33d1d2a6, fae31dd86e, 79abf02df6): its grant-without-keys path is superseded by `UnknownKeys`; check nothing of it remains when reviewing tern-holding-2.
 
 ## Waiting on Tess
 - spec/requirements.md wording for keys through holding and for sync ID = tid (the plans list the lines).
