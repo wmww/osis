@@ -173,24 +173,46 @@ fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, keep: u32) -
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_sub(freed))
 }
 
-/// S's served path: replaced whole by what its `sync.0` records, at a reader and a node keeping
-/// S unread alike (spec/sync-ids.md §3), the head event logged when the head moved. A head moved
-/// over a refusal told to a record's source marks S anew (`rows::ANEW_SOME`) unless a mark
-/// stands: refusals told under the old head are shown again (spec/sync-streams.md §4 Refused).
-/// Whether the head moved.
-pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, path: &Path) -> Result<bool> {
-    if kept(t, env, s)?.is_some_and(|k| k.path.steps == path.steps) {
-        return Ok(false);
+/// What `serve` did to S's path.
+pub(crate) struct Served {
+    /// The head moved.
+    pub moved: bool,
+    /// Steps from this index on left the path: the stamp verdicts naming them were dropped from
+    /// the durable part's entries (`entries::unvouch_from`), the memory part's are the caller's.
+    pub cut: Option<u32>,
+}
+
+/// S's served path: made what its `sync.0` records, at a reader and a node keeping S unread
+/// alike (spec/sync-ids.md §3), the steps it shares with the path held kept, the head event
+/// logged when the head moved. A head moved over a refusal told to a record's source marks S
+/// anew (`rows::ANEW_SOME`) unless a mark stands: refusals told under the old head are shown
+/// again (spec/sync-streams.md §4 Refused).
+pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, path: &Path) -> Result<Served> {
+    let old = kept(t, env, s)?.map(|k| k.path.steps.clone()).unwrap_or_default();
+    if old == path.steps {
+        return Ok(Served { moved: false, cut: None });
     }
-    erase(t, env, s)?;
-    for st in &path.steps {
+    let same = old.iter().zip(&path.steps).take_while(|(a, b)| a == b).count();
+    let keep = u32::try_from(same).unwrap_or(u32::MAX);
+    let cut = (same < old.len()).then_some(keep);
+    truncate(t, env, s, keep)?;
+    if cut.is_some() {
+        super::entries::unvouch_from(t, env, s, keep)?;
+    }
+    for st in path.steps.iter().skip(same) {
         append(t, env, s, st)?;
+    }
+    // cut back to a step held: that step is the head now
+    if same == path.steps.len()
+        && let Some(head) = path.steps.last()
+    {
+        t.log_head(*s, &head.id().0)?;
     }
     let mark = rows::anew_key(s);
     if t.get_local(&mark)?.is_none() && t.records_any_row(s, rows::tag::TOLD, b"")? {
         t.put_local(&mark, rows::ANEW_SOME, Shred::No)?;
     }
-    Ok(true)
+    Ok(Served { moved: true, cut })
 }
 
 /// Whether `ok` holds of a step on S's path before its head: a stamp or Delete verifying under

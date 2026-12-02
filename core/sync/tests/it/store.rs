@@ -779,8 +779,10 @@ fn bytes_once_per_node_spec_sync_ids_5() {
     assert!(events_of(&st, &s2.id).is_empty(), "no bytes: not servable");
     assert_eq!(st.log(&s1.id, e.clone(), Some(x.clone()), None).unwrap(), Code::OK);
     assert_eq!(events_of(&st, &s2.id), [NodeEvent::Added(s2.id, b)], "taken under the other sync ID naming it");
-    st.drop_entry(&s1.id, &b, Vec::new()).unwrap();
-    assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), x, "still named under s2");
+    // s2 named it first: its name goes, s1's stays
+    st.drop_entry(&s2.id, &b, Vec::new()).unwrap();
+    assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), x, "still named under s1");
+    assert_eq!(st.naming(&b).unwrap(), [s1.id]);
     // the engine holds it too
     let door = st.cipher();
     {
@@ -788,7 +790,7 @@ fn bytes_once_per_node_spec_sync_ids_5() {
         tx.hold(&b, x.clone(), false).unwrap();
         tx.commit().unwrap();
     }
-    st.drop_entry(&s2.id, &b, Vec::new()).unwrap();
+    st.drop_entry(&s1.id, &b, Vec::new()).unwrap();
     assert!(st.kept_bytes(&b).unwrap().is_some(), "the engine still holds it");
     {
         let mut tx = door.begin();
@@ -796,6 +798,48 @@ fn bytes_once_per_node_spec_sync_ids_5() {
         tx.commit().unwrap();
     }
     assert!(st.kept_bytes(&b).unwrap().is_none());
+}
+
+// notes/engine.md (Signature verdicts): a stamp's kept verdict names the step of S's path it
+// verified under; once that step leaves the path, the verdict leaves every entry of S (durable
+// and in memory), so a step put in its place with another write key is never answered by it.
+#[test]
+fn a_stamp_verdict_leaves_with_its_step() {
+    let (_dev, s, mut st) = one_unread();
+    let first = s.child(s.root(), 1, 60);
+    st.serve(&s, std::slice::from_ref(&first));
+    let under = Sid { write: osis_crypto::Secret32::from_bytes([60; 32]), ..s.clone() };
+    let (d, dx) = blob(100, Class::Durable, None, &[]);
+    let (e, ex) = blob(101, Class::Ephemeral, Some(10 * MAX_DRIFT_MS), &[]);
+    assert_eq!(st.take_stamped(&s.id, &stamped(&under, d, false), dx, &[]).unwrap(), Code::OK);
+    let eph = Entry { class: Class::Ephemeral, expires: Some(Time(10 * MAX_DRIFT_MS)), ..stamped(&under, e, false) };
+    assert_eq!(st.take_stamped(&s.id, &eph, ex, &[]).unwrap(), Code::OK);
+    for b in [d, e] {
+        assert!(st.stamp_under(&s.id, &b, &[first.keys.write]).unwrap());
+    }
+    // the path forks at that step: another step 1, another write key
+    let other = s.child(s.root(), 1, 61);
+    st.serve(&s, std::slice::from_ref(&other));
+    for b in [d, e] {
+        assert!(!st.stamp_under(&s.id, &b, &[other.keys.write]).unwrap(), "a verdict under a step gone answers for the step in its place");
+    }
+}
+
+// notes/engine.md (Signature verdicts): a verdict answers only for the wrap and stamp it was
+// made on: a held stamp kept beside a new wrap a peer's unvouched copy brings is checked anew.
+#[test]
+fn a_stamp_verdict_stays_with_its_wrap() {
+    let s = Sid::new(10);
+    let mut st = reader(&s, 1 << 20);
+    let rec = record(&mut st, 1);
+    let (b, x) = blob(100, Class::Durable, None, &[]);
+    assert_eq!(st.log(&s.id, stamped(&s, b, false), Some(x), Some(rec)).unwrap(), Code::OK);
+    assert!(st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap());
+    let forged = Entry { wrap: wrap(2), stamp: Some(osis_crypto::Signature([7; 64])), ..stamped(&s, b, false) };
+    assert_eq!(st.log(&s.id, forged, None, Some(rec)).unwrap(), Code::OK);
+    let held = st.entry(&s.id, &b).unwrap().unwrap();
+    assert_eq!((held.wrap, held.stamp), (wrap(2), stamped(&s, b, false).stamp), "the held stamp stays beside the new wrap");
+    assert!(!st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap(), "its verdict over the old wrap answers for the new one");
 }
 
 // spec/sync-ids.md §5 (Across sync IDs): ephemeral entries and their tombstones are held in memory
@@ -1337,6 +1381,8 @@ fn held_elsewhere_kept_while_the_entry_is() {
     assert!(st.elsewhere(&s.id, &b).unwrap(), "durable");
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), bytes, &[]).unwrap(), Code::OK);
     assert!(st.elsewhere(&s.id, &b).unwrap(), "taking it again keeps the record");
+    assert_eq!(st.log(&s.id, Entry { own: true, ..stamped(&s, b, false) }, None, None).unwrap(), Code::OK);
+    assert!(st.entry(&s.id, &b).unwrap().unwrap().own && st.elsewhere(&s.id, &b).unwrap(), "relogging it keeps the record");
     assert!(st.drop_entry(&s.id, &b, Vec::new()).unwrap());
     assert!(!st.elsewhere(&s.id, &b).unwrap(), "gone with the entry");
 }

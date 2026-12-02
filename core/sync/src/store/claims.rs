@@ -4,7 +4,8 @@
 //!
 //! - `Q/ s pk b` the claim keys (32 bytes each) of entry `b`'s blocks bound to sync key `pk` under S,
 //!   those of its claim pages included (spec/wire.md §5 Claim pages).
-//! - `q/ s b` the sync keys entry `b` has rows of under S (what its removal drops).
+//! - `q/ s b` the sync keys entry `b` has rows of under S (what its removal drops), for an entry
+//!   whose blob carries claim blocks: it marks the entry indexed, so each block is verified once.
 //! - `J/ s b` the claim pages entry `b`'s blocks verifying under S name (32 bytes each): what goes
 //!   with it (`pages_of`).
 //! - `j/ p s b` page `p` of entry `b` under S whose bytes were not here when `b` was indexed,
@@ -48,7 +49,7 @@ fn awaited_key(p: &BlobId, s: &SyncId, b: &BlobId) -> Vec<u8> {
 
 /// Indexes entry `b` of S from its bytes `blob`: per block verifying under S, its claim keys under its
 /// sync key, a paged block's from each of its pages held here (one not here noted as awaited).
-/// Once per entry: an entry indexed already is left as it is. A claim page's bytes index none of
+/// Once per entry carrying blocks: an entry indexed already is left as it is. A claim page's bytes index none of
 /// its own: they fill the claim keys of each entry awaiting them.
 pub(crate) fn index(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId, blob: &[u8]) -> Result<()> {
     if t.is_memory() {
@@ -61,6 +62,10 @@ pub(crate) fn index(t: &mut Transaction<'_>, s: &SyncId, b: &BlobId, blob: &[u8]
         return Ok(());
     }
     let Ok(Some(prefix)) = osis_blob::clear_prefix(blob) else { return Ok(()) };
+    // a blob carrying no block has nothing to index, whenever it is asked
+    if prefix.blocks().is_empty() {
+        return Ok(());
+    }
     let mut by: BTreeMap<[u8; 32], Vec<u8>> = BTreeMap::new();
     let mut pages = Vec::new();
     for block in prefix.blocks().iter().filter(|x| x.verifies(s, prefix.salt())) {

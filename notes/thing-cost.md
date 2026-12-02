@@ -66,12 +66,12 @@ Every figure is marked: **[M]** measured, **[C]** computed from spec/wire.md, **
 
 | row | minting node | second | what | per |
 |---|---|---|---|---|
-| sync store blob | 0 | 0 | none: made again from its seal in `bp/` (`M/` 42 B marks it, notes/slim-design.md B), for good: once a compaction covers its `holds.0` part, that part's section stays in the seal as ciphertext | blob |
+| sync store blob | 0 | 0 | none: made again from its seal in `bp/` (its length in the blob's `M/` row, notes/slim-design.md B), for good: once a compaction covers its `holds.0` part, that part's section stays in the seal as ciphertext | blob |
 | `c/` | 637 | 637 | key 34, record head, the opened commit | commit |
 | `node/metas` | 39 | 39 | key 32, part count 4, a judgment byte per part (the view is the header's, decoded at open) | commit, part |
 | `bp/` | 117 | 117 | key commit ID and blob ID; the prefix salt again, the aspects its sections list, the parts held | commit |
-| `E/` | 224 | 224 | key sync ID, blob ID; wrap 57, stamp 64, flags, class, expiry 8 and size 8 (both in the prefix), sources, stamp verdict 33 | entry |
-| `X/`, `S/` | 100 | 50 | blob to its sync IDs 50; a peer showed holding it 50 (minting node) | entry; entry per peer |
+| `E/` | 177 | 193 | key 49 (sync ID, blob ID); flags 1 (held elsewhere among them), wrap 57, stamp 64, stamp verdict 4 (its step's index), sources 2 (17 more for a peer that brought it, with its `B/` row 66 at the second node); class, size and an absent expiry cost nothing (notes/sync-store.md, Entry rows) | entry |
+| `M/` | 57 | 57 | the blob's row: key 34, the first sync ID naming it 15, its length 8 (made by the engine); a further sync ID takes an `X/` row 49 | blob |
 | `ou/` | – | 480 | 4 rows of 120: per part and one per header opening, keyed commit ID, ai, tid, epoch (n, nonce 32), the delta hash 32 again | part |
 | aspect states | 134 | 134 | `created.0` 69, `u:v.0` 65: each `[2, commit ID]` naming the body holding a 28-88 B delta | aspect |
 | A's `holds.0` | 217 | 217 | the strong to t: state growth while whole, a 74 B table row per element once paged | reference |
@@ -80,7 +80,7 @@ Every figure is marked: **[M]** measured, **[C]** computed from spec/wire.md, **
 | `dw/` | 59 | – | the derived epoch t was sealed under while dependent | dependent thing |
 | counters | 102 | – | 51 per (aspect, session); memory rows, the census counts them | aspect per session |
 
-Totals as surveyed, with the blob stored: minting node 1557 engine + 324 sync store + 846 blob = 2727 B logical; second node 1876 + 274 + 846 = 2996 logical. The blob is its seal in `bp/` (about 370 B there once A's `holds.0` section is verbatim) and `M/` 42 B: 1775 and 2057 measured (notes/slim-design.md, Today).
+Totals as surveyed, with the blob stored: minting node 1557 engine + 324 sync store + 846 blob = 2727 B logical; second node 1876 + 274 + 846 = 2996 logical. The blob is its seal in `bp/` (about 370 B there once A's `holds.0` section is verbatim), and the entry rows are 234 B (minting node) and 250 B (second) where they were 412 and 379: 1592 and 2006 measured (notes/slim-design.md, Today).
 
 ### Marginal units [M]
 Wire is minting node to second node (back in brackets); stored is logical, engine rows + sync store rows + sealed blob. The engine rows are the sync-world measurement less what slim design D deleted (notes/slim-design.md; `a/`, `node/metas` down to its part bytes), each measured in the engine census (`thing_cost::`); the 100-commit row's estimate is marked.
@@ -94,10 +94,10 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
 | a 1-byte change, steady over 30 (compactions included) | 923 (383) | net about 0 | 601 + 282 | 642 + 278 |
 | an independent thing (marginal, 10 averaged) | 13,220 (3,297) | 4 new, 9.4 KB | 10.4 KB + 3.0 KB + 9.4 KB | 11.2 KB + 3.0 KB + 9.4 KB |
 
-- A 1-byte change at the second node: `c/` 361, `node/metas` 37, `bp/` 101, `ou/` 224 (2 rows), `E/` 224, `X/` 50.
+- A 1-byte change at the second node: `c/` 361, `node/metas` 37, `bp/` 101, `ou/` 224 (2 rows), `E/` 193, `M/` 57.
 - Batched, per thing: states 134, `node/refs` 178, `t/` 74, the holder's `holds.0` element 74, `c/` 283 and `node/metas` 3 shared, `dw/` 59 and counters 102 at the minting node, `ou/` 258 at the second node.
 - A replaced value: the old body's entry goes at the next compaction, leaving tombstone rows `T/` 91, `Y/` 50, `t/` 58, `w/` 79 (278 B per deleted entry at every node, for `TOMBSTONE_LIFETIME`); the minting node keeps `node/snapshots`, `fn/`, `cv/`, `f/` for the snapshot.
-- **An independent thing** (`mint_independent` with admin A, held by A's `holds.0`), the third and later: to the second node 7,268 B of Stream under A's sync ID (its rotation as a per-sync-ID copy 4,046, its content commit 752, a snapshot of A's `holds.0` 880, a 590 B blob) and its own sync ID's first sync, its new blobs inline (a record blob 286, its rotation 4,174): the account-constant 1,070 B blob, A's key record cut 8,782 and the content commit, which the second node holds under other sync IDs, go without bytes (notes/slim-design.md C); A's unit is not pulled anew (its rotation mints it in the pass the strong arrives in; about 6.9 KB of PullReply a minting at 13 things, and 0.26 KB of the second node's sync store, while it was). Stored at each node: `c/` 5.0 KB (three commits), `k/` 1,443, `node/keysets` 704, `boxed` 448, `sealed` 448, `epoch intro` 408, `boxes to` 400, `node/metas` 591, `bp/` 476, refs 354, `E/` 1,568 (seven entries), `X/` 350, `P/` 319 (its root), states 5 of about 67, small rows; blobs 9.4 KB. Work (both nodes): 13 signs, 3 commit verifications, 18 stamp, 12 role entry and 12 sync-step verifications.
+- **An independent thing** (`mint_independent` with admin A, held by A's `holds.0`), the third and later: to the second node 7,268 B of Stream under A's sync ID (its rotation as a per-sync-ID copy 4,046, its content commit 752, a snapshot of A's `holds.0` 880, a 590 B blob) and its own sync ID's first sync, its new blobs inline (a record blob 286, its rotation 4,174): the account-constant 1,070 B blob, A's key record cut 8,782 and the content commit, which the second node holds under other sync IDs, go without bytes (notes/slim-design.md C); A's unit is not pulled anew (its rotation mints it in the pass the strong arrives in; about 6.9 KB of PullReply a minting at 13 things, and 0.26 KB of the second node's sync store, while it was). Stored at each node: `c/` 5.0 KB (three commits), `k/` 1,443, `node/keysets` 704, `boxed` 448, `sealed` 448, `epoch intro` 408, `boxes to` 400, `node/metas` 591, `bp/` 476, refs 354, `E/` 1,416 to 1,544 (eight entries), `M/` 269, `X/` 147 (blobs under a second sync ID), `q/` 81 (blobs with claim blocks), `P/` 319 (its root), states 5 of about 67, small rows; blobs 9.4 KB. Work (both nodes): 13 signs, 3 commit verifications, 18 stamp, 12 role entry and 12 sync-step verifications.
 
 ### CPU and memory
 - **Signatures [M]**: a small commit is 2 signs (commit at the minting node, its stamp), 1 commit verify at the second node and 1 stamp verification (the second node's of the minting node's entry); no KEM. A new dependent thing adds none: its unit is not pulled anew.
@@ -109,8 +109,8 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
 ### What each cost is
 (a) a job nothing else does, (b) a second copy or a pointer bigger than its data, (c) a job something present could do, (d) removed by a decided change.
 - (a) Load-bearing, keep: `blind` (unlinks a commit's commitments across blobs, spec/crypto.md §7; one per commit, so a delete-key holder computes every encryption's commitments: notes/slim-design.md, Ruled out); the record's 32 B nonce (the dedup secret's only entropy: notes/slim-design.md, Ruled out); the delete key and its prefix commitment (Delete and shredding by level); the delta hash per aspect (a part dropped or purged alone leaves a header that still verifies, spec/commits.md §5); the delta nonce of a sealed part (readers of the commit's other sections must not confirm a guessed small value from its hash); padding (size leakage); the stamp (a node keeping the sync ID unread checks a write came from a writer without learning who); the blob wrap (one ciphertext serves several sync IDs); the section chain (derivation without the record); the prefix salt; signatures; `t/`, `refs from` and `dw/` (each the only fast way to answer its reads: notes/slim-design.md D).
-- (b) `ou/`'s delta hash; `bp/`'s salt; `E/`'s expiry and class; a state row naming a body smaller than itself; the blob ID beside an inline blob.
-- (c) `X/` for a blob under one sync ID; the 33 B stamp verdict; the `created.0` delta nonce (the record carries its own).
+- (b) `ou/`'s delta hash; `bp/`'s salt; a state row naming a body smaller than itself; the blob ID beside an inline blob.
+- (c) the `created.0` delta nonce (the record carries its own).
 - (d) Stated paths cost 2 B (`[0]`) plus 16 B per listed thing for a commit whose things are all written along one path, whatever their number (none for what the node minting A writes on A's dependents, its record grants descending to them; `[0, A]` for a paired node's, 16 B more), and in the split form (notes/path-form.md, Bytes) 3 B plus 115 B per thing in the header (32 B of it the entry's key commitment) and 38 B per section (its thing's path key) only where one path does not serve; their evidence is not counted here.
 
 ### Floors
@@ -132,7 +132,7 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
   - Not wanted: one ML-KEM key per thing with an X25519 key per role. It saves about 3.5 KB and leaves the separation of roles inside the thing resting on the classical key alone: a wrinkle in the security posture for bytes.
 - **CPU: sync-step verifications** (14 per independent minting at the minting node, 15 at the second node, constant in what is held): the new sync ID's steps verified again at each read. A verified-step memo keyed by step ID would make it one; about half a millisecond per minting.
 
-- **Per entry, per sync ID a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (measured in the Survey: the `E/` row is 224 B, the entry in a frame about 260 B). Candidates: notes/slim-design.md, Candidates (C, F); one stamp over many entries does not pay (notes/slim-design.md, Ruled out).
+- **Per entry, per sync ID a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (measured in the Survey: the `E/` row is 177 B, the entry in a frame about 260 B). Candidates: notes/slim-design.md, Candidates (C, F); one stamp over many entries does not pay (notes/slim-design.md, Ruled out).
 
 - **Tess, for the slimming work**:
   - A small commit should be one signed chunk of bytes per sync unit. Today it is one blob (header, the commit's signature, sections) plus an entry with a second signature, the stamp. The two serve different readers: the commit's signature is inside the ciphertext for readers; the stamp is for nodes keeping the sync ID unread, which must not learn who wrote. Neither one signature for both nor one stamp a batch works (notes/slim-design.md, Ruled out).

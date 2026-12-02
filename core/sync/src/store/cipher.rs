@@ -62,11 +62,15 @@ impl osis_store::CipherStore for Inner {
             return Ok(false);
         }
         let hold = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| {
+            let fresh = super::entries::stored_len(t, id)?.is_none();
             if t.blob_len(id)?.is_none() {
                 t.put_blob(id, blob)?;
             }
             t.put_local(&rows::engine_key(id), &[], Shred::No)?;
-            bytes_arrived(t, env, id)
+            if fresh {
+                bytes_arrived(t, env, id)?;
+            }
+            Ok(())
         };
         match memory {
             true => self.write_in(true, hold).map_err(to_store)?,

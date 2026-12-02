@@ -685,9 +685,16 @@ impl Store {
     /// (`rows::Vouch`) answers when it is one of these checks'; else the stamp is checked, and
     /// nothing is kept (a read writes nothing, so moves no reader).
     pub fn stamp_under(&self, s: &SyncId, b: &BlobId, keys: &[osis_crypto::VerifyingKey]) -> Result<bool> {
-        let Some((_, row)) = self.lock().find(s, b)? else { return Ok(false) };
+        let mut g = self.lock();
+        let Some((_, row)) = g.find(s, b)? else { return Ok(false) };
         let Some(stamp) = row.stamp else { return Ok(false) };
-        Ok(keys.iter().any(|k| rows::kept_answers(k, s, b, &row.wrap, &stamp, row.vouch)) || keys.iter().any(|k| rows::check_stamp(k, s, b, &row.wrap, &stamp, None).is_some()))
+        if row.vouch.is_some() {
+            let path = g.read(|t, env| path::read(t, env, s))?;
+            if keys.iter().any(|k| rows::answers(path.as_deref(), row.vouch, k)) {
+                return Ok(true);
+            }
+        }
+        Ok(keys.iter().any(|k| osis_blob::verify_stamp(k, s, b, &row.wrap, &stamp).is_ok()))
     }
 
     /// Every entry of S, durable then ephemeral (stamped reads: memo-safe). O(entries of S).
@@ -696,7 +703,7 @@ impl Store {
             let mut out = Vec::new();
             for (k, v) in t.scan_local(&[rows::ENTRY, &s.0].concat(), b"", usize::MAX)? {
                 let (_, b) = rows::tail_ids(&k)?;
-                out.push(entries::to_entry(b, &EntryRow::decode(&v)?));
+                out.push(entries::to_entry(b, &EntryRow::decode(&v, entries::class_of(t))?));
             }
             Ok(out)
         })?;
@@ -976,12 +983,13 @@ impl Store {
         }
         let at_head = match head {
             Some(k) if e.stamp.is_some() && self.stamp_under(s, b, &[k])? => return Ok(()),
-            Some(k) => rows::check_stamp(&k, s, b, wrap, stamp, None),
-            None => None,
+            // its verdict where `head` is on the served path already
+            Some(k) if osis_blob::verify_stamp(&k, s, b, wrap, stamp).is_ok() => Some(self.lock().read(|t, env| Ok(rows::vouch_of(path::read(t, env, s)?.as_deref(), &k)))?),
+            _ => None,
         };
         let e = Entry { stamp: Some(*stamp), deposited: false, ..e };
         match at_head {
-            Some(v) => self.log_checked(s, e, None, None, Some(Some(v)), false).map(drop),
+            Some(v) => self.log_checked(s, e, None, None, Some(v), false).map(drop),
             // a held stamp stays (`log`: one that does not vouch replaces none)
             None => {
                 // checked under the served head as any peer's stamp: once, where that is `head`
@@ -1008,11 +1016,11 @@ impl Store {
         // a peer's stamp vouches only under S's head write key (spec/sync-ids.md §5 Peer budget):
         // one that does not verify there is charged as unstamped, and replaces no stamp held
         // checked once where it enters, its verdict kept with the entry: one kept with a held copy
-        // of exactly these bytes answers (`Vouch`)
+        // of exactly this wrap and stamp answers (`Vouch`)
         let vouch = match (&e.stamp, from, checked) {
             (_, _, Some(v)) => v,
             (Some(stamp), _, None) => {
-                let kept = g.find(s, &b)?.and_then(|(_, r)| r.vouch);
+                let kept = g.find(s, &b)?.filter(|(_, r)| (r.wrap, r.stamp) == (e.wrap, e.stamp)).and_then(|(_, r)| r.vouch);
                 g.read(|t, env| head_vouch(t, env, s, &b, &e.wrap, stamp, kept))?
             }
             _ => None,
@@ -1024,13 +1032,20 @@ impl Store {
         };
         let free = vouched || given;
         let charged = if free { None } else { from };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, class, expires, size: 0, charged, brought: if free { from } else { None }, vouch };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, elsewhere: false, class, expires, size: 0, charged, brought: if free { from } else { None }, vouch };
         // a vouched or giving copy of a held one: off any charge, its bringer kept for when it
         // neither vouches nor gives
         let brought = |old: &EntryRow| if free { from.or(old.charged).or(old.brought) } else { old.brought };
         let stamp = |old: &EntryRow| if vouched || old.stamp.is_none() { e.stamp } else { old.stamp };
-        // a held one keeps its size and gains what this copy brings
-        let merged = |old: &EntryRow| EntryRow { size: old.size, stamp: stamp(old), charged: if free { None } else { old.charged }, brought: brought(old), own: old.own || e.own, role: old.role || e.role, vouch: row.vouch.or(old.vouch), ..row.clone() };
+        // a verdict stays only with the wrap and stamp it was made on
+        let kept = |old: &EntryRow, st: Option<osis_crypto::Signature>| if (old.wrap, old.stamp) == (e.wrap, st) { old.vouch } else { None };
+        let vouch = |old: &EntryRow| {
+            let st = stamp(old);
+            if st == e.stamp { row.vouch.or(kept(old, st)) } else { kept(old, st) }
+        };
+        // a held one keeps its size and record of being held elsewhere, and gains what this copy
+        // brings
+        let merged = |old: &EntryRow| EntryRow { size: old.size, elsewhere: old.elsewhere, stamp: stamp(old), charged: if free { None } else { old.charged }, brought: brought(old), own: old.own || e.own, role: old.role || e.role, vouch: vouch(old), ..row.clone() };
         let memory = class == Class::Ephemeral;
         let durable = match charged {
             Some(src) => g.read(|t, _| source_charge(t, src))?,
@@ -1126,23 +1141,26 @@ impl Store {
 
     /// Whether a source was recorded holding entry `b` of S (`set_elsewhere`).
     pub fn elsewhere(&self, s: &SyncId, b: &BlobId) -> Result<bool> {
-        let [d, m] = self.lock().each(|t, _| Ok(t.get_local(&rows::elsewhere_key(s, b))?.is_some()))?;
-        Ok(d || m)
+        Ok(self.lock().find(s, b)?.is_some_and(|(_, r)| r.elsewhere))
     }
 
     /// Records that a source holds entry `b` of S (spec/sync-status.md §2: kept while the entry
-    /// is), in a row of its own: no reader of the entry moves. Nothing for an entry not held.
+    /// is), in the entry's row. Nothing for an entry not held.
     pub fn set_elsewhere(&mut self, s: &SyncId, b: &BlobId) -> Result<()> {
         let mut g = self.lock();
-        let Some((memory, _)) = g.find(s, b)? else { return Ok(()) };
-        g.write_in(memory, |t, _| Ok(t.put_local(&rows::elsewhere_key(s, b), &[], Shred::No)?))
+        let Some((memory, old)) = g.find(s, b)? else { return Ok(()) };
+        g.write_in(memory, |t, env| entries::change(t, env, s, b, &old, EntryRow { elsewhere: true, ..old.clone() }))
     }
 
     /// S's served path, as its `sync.0` records it; a head move logs a head event.
     pub fn serve_path(&mut self, s: &SyncId, p: &Path) -> Result<()> {
         let mut g = self.lock();
+        let served = g.write(|t, env| path::serve(t, env, s, p))?;
+        if let Some(from) = served.cut {
+            g.write_in(true, |t, env| entries::unvouch_from(t, env, s, from))?;
+        }
         // refusals told under the old head are shown again (`anew_feed`)
-        if g.write(|t, env| path::serve(t, env, s, p))? {
+        if served.moved {
             g.mem.anew.wrote_added(s, true, true);
         }
         Ok(())
@@ -1180,25 +1198,25 @@ impl Store {
                 return Ok(Err(Code::TOMBSTONED));
             }
             let Some(stamp) = e.stamp else { return Ok(Err(Code::REFUSED)) };
-            let Some((_, head)) = path::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
-            match rows::verify_stamp(&head.keys.write, s, &b, &e.wrap, &stamp) {
-                Some((signed, vouch)) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, vouch))),
-                None if path::earlier(t, env, s, |st| osis_blob::verify_stamp(&st.keys.write, s, &b, &e.wrap, &stamp).is_ok())? => Ok(Err(Code::NOT_HEAD_KEY)),
-                None => Ok(Err(Code::REFUSED)),
+            let Some((i, head)) = path::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
+            match osis_blob::verify_stamp(&head.keys.write, s, &b, &e.wrap, &stamp) {
+                Ok(signed) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Vouch(i)))),
+                Err(_) if path::earlier(t, env, s, |st| osis_blob::verify_stamp(&st.keys.write, s, &b, &e.wrap, &stamp).is_ok())? => Ok(Err(Code::NOT_HEAD_KEY)),
+                Err(_) => Ok(Err(Code::REFUSED)),
             }
         })?;
         let (role, vouch) = match verdict {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, class, expires, size: 0, charged: None, brought: None, vouch: Some(vouch) };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, elsewhere: false, class, expires, size: 0, charged: None, brought: None, vouch: Some(vouch) };
         let short = g.write_in(class == Class::Ephemeral, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
                 return Ok(Ok(Code::TOMBSTONED));
             }
             if let Some(old) = entries::get(t, s, &b)? {
                 if old.stamp.is_none() {
-                    entries::change(t, env, s, &b, &old.clone(), EntryRow { size: old.size, own: old.own, ..row })?;
+                    entries::change(t, env, s, &b, &old.clone(), EntryRow { size: old.size, own: old.own, elsewhere: old.elsewhere, ..row })?;
                 }
                 return Ok(Ok(Code::OK));
             }
@@ -1299,7 +1317,7 @@ impl Store {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, class, expires, size: 0, charged: from, brought: None, vouch: None };
+        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, charged: from, brought: None, vouch: None };
         let caps = holding == Holding::Unread && !role;
         g.write_in(memory, |t, env| {
             if caps && make_room(t, env, &s, size + entries::overhead(t.is_memory(), &row))?.is_some() {
@@ -1913,10 +1931,15 @@ fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> 
 }
 
 /// The verdict on `stamp` of entry `b` of S under `wrap` by S's head write key, in either domain
-/// (`kept` answering when it is this check's, `rows::check_stamp`): none when it does not verify.
+/// (`kept`, a verdict on exactly this wrap and stamp, answering when it is that key's): none
+/// when it does not verify.
 fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &osis_crypto::Signature, kept: Option<Vouch>) -> Result<Option<Vouch>> {
-    let Some((_, head)) = path::head(t, env, s)? else { return Ok(None) };
-    Ok(rows::check_stamp(&head.keys.write, s, b, wrap, stamp, kept))
+    let Some(k) = path::kept(t, env, s)? else { return Ok(None) };
+    let Some((i, head)) = k.head() else { return Ok(None) };
+    if rows::answers(Some(&k.path), kept, &head.keys.write) {
+        return Ok(kept);
+    }
+    Ok(osis_blob::verify_stamp(&head.keys.write, s, b, wrap, stamp).is_ok().then_some(Vouch(i)))
 }
 
 /// Removes every entry of S in `t`'s part, as expired (no event). O(S's entries).

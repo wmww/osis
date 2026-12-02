@@ -1,18 +1,19 @@
 //! The store's rows: their keys and their bytes. Every row is a local record of the node's
 //! ciphertext store (`osis_store::Transaction::put_local`), keyed by a two-byte tag so each kind is
 //! its own stamp family; a memo reading one row moves only when that row (or a scan's prefix)
-//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M W B T t Y x U u S`)
+//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M W B T t Y x U u`)
 //! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`) with
 //! their aging rows (`w`); the rest are the durable store's alone.
 //!
 //! - `E/ s b` an entry (`EntryRow`).
-//! - `X/ b s` the sync IDs whose entries name blob `b`: its bytes go once none does and the
-//!   engine holds it no more.
+//! - `M/ b` blob `b`'s row (`BlobRow`), while an entry names it or the engine makes it: the first
+//!   sync ID whose entry names it, and its length where the engine makes it again whenever asked
+//!   (`osis_store::CipherStore::made`: a commit blob from its seal; no bytes of it are kept but
+//!   those the engine holds; read through `store::blob_bytes`).
+//! - `X/ b s` each further sync ID whose entry names blob `b`: its bytes go once none does and
+//!   the engine holds it no more.
 //! - `G/ b` the engine holds blob `b` (`osis_store::CipherStore::hold`; in the memory part, held in
 //!   memory).
-//! - `M/ b` the engine makes blob `b` again whenever asked (`osis_store::CipherStore::made`: a
-//!   commit blob from its seal), value its length (u64): no bytes of it are kept but those the
-//!   engine holds; read through `store::blob_bytes`.
 //! - `W/ src s b` an entry charged to a source (`source_bytes`): a connection's go when it closes
 //!   or at a start, a record's when the record is dropped; `V/ conn` the bytes charged to a
 //!   connection in all (a record's total is in the record).
@@ -26,8 +27,6 @@
 //!   part of the row (`store::source`).
 //! - `C/ src s tag key` a source's row in the memory part, `K/ s tag len key src` its index
 //!   (`store::source`; a record's durable rows are its record's).
-//! - `S/ s b` a source showed holding entry `b` of S (spec/sync-status.md §2 Held elsewhere),
-//!   kept while the entry is; a row of its own so recording it moves no reader of the entry.
 //! - `N/ s` S is owed a pull from the start, gone once streams set the sources' places of S
 //!   back to the start (`Store::reset_anew`): value empty, its copy was dropped kept
 //!   unread (`Store::set_unheld`, written with the drop; it takes nothing until judged again);
@@ -56,7 +55,7 @@ use osis_store::RecordId;
 pub(crate) const ENTRY: &[u8] = b"E/";
 pub(crate) const BY_BLOB: &[u8] = b"X/";
 pub(crate) const ENGINE: &[u8] = b"G/";
-pub(crate) const MADE: &[u8] = b"M/";
+pub(crate) const BLOB: &[u8] = b"M/";
 pub(crate) const CHARGED: &[u8] = b"W/";
 pub(crate) const BROUGHT: &[u8] = b"B/";
 pub(crate) const CONN_TOTAL: &[u8] = b"V/";
@@ -71,7 +70,6 @@ pub(crate) const AGING: &[u8] = b"w/";
 pub(crate) const HEAD: &[u8] = b"H/";
 /// Deposited (unstamped) entries per sync ID: what promotion, clearing and offering read.
 pub(crate) const DEPOSITED: &[u8] = b"D/";
-pub(crate) const ELSEWHERE: &[u8] = b"S/";
 pub(crate) const ANEW: &[u8] = b"N/";
 /// `ANEW`'s value for a raise to read (empty: a dropped copy).
 pub(crate) const ANEW_RAISED: &[u8] = &[1];
@@ -133,17 +131,14 @@ pub(crate) fn entry_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
 pub(crate) fn deposited_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
     [DEPOSITED, &s.0, &b.0].concat()
 }
-pub(crate) fn elsewhere_key(s: &SyncId, b: &BlobId) -> Vec<u8> {
-    [ELSEWHERE, &s.0, &b.0].concat()
-}
 pub(crate) fn by_blob_key(b: &BlobId, s: &SyncId) -> Vec<u8> {
     [BY_BLOB, &b.0, &s.0].concat()
 }
 pub(crate) fn engine_key(b: &BlobId) -> Vec<u8> {
     [ENGINE, &b.0].concat()
 }
-pub(crate) fn made_key(b: &BlobId) -> Vec<u8> {
-    [MADE, &b.0].concat()
+pub(crate) fn blob_key(b: &BlobId) -> Vec<u8> {
+    [BLOB, &b.0].concat()
 }
 /// A source as a key or row part (`R::source` reads it): 1 and a record, or `CONN` and a
 /// connection.
@@ -288,7 +283,8 @@ pub enum Source {
     Conn(crate::types::ConnId),
 }
 
-/// An entry as stored.
+/// An entry as stored. Its class is its part's (the memory part holds the ephemeral ones) and
+/// its size its blob's (`entries::stored_len`): neither is in the row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EntryRow {
     pub wrap: [u8; WRAP_LEN],
@@ -297,100 +293,137 @@ pub(crate) struct EntryRow {
     pub own: bool,
     /// Its stamp or deposit signature is a role entry's: outside the caps.
     pub role: bool,
-    pub class: Class,
+    /// A source was recorded holding it (spec/sync-status.md §2 Held elsewhere), kept while it is.
+    pub elsewhere: bool,
+    /// Its blob's prefix expiry, as it was logged.
     pub expires: Option<Time>,
-    /// The blob's size, 0 until its bytes are held.
-    pub size: u64,
     /// Charged to this source (spec/sync-ids.md §5 Peer budget) while it gives nothing held.
     pub charged: Option<Source>,
     /// The peer that brought it while uncharged (its stamp vouched, or it gave something held):
     /// charged to it once its stamp no longer vouches (`Store::charge_unvouched`); cleared when
     /// that peer goes.
     pub brought: Option<Source>,
-    /// The verdict on its stamp kept where it entered (`Vouch`), under S's head write key then.
+    /// The verdict on its stamp over its wrap (`Vouch`).
     pub vouch: Option<Vouch>,
+    /// Its part's class; not stored.
+    pub class: Class,
+    /// Its blob's length here (`entries::stored_len`), 0 until its bytes are held; not stored.
+    pub size: u64,
 }
 
-/// A stamp verdict kept with its entry (notes/engine.md, Signature verdicts): the hash of the key
-/// a stamp verified under with what it signs (S, the blob, the wrap) and the stamp. A check is a
-/// function of those bytes alone, so it runs once where the entry enters and its verdict answers
-/// every later check of exactly those bytes and that key (`Store::stamp_under`); another key,
-/// wrap or stamp is checked anew. Made only by a check (`check_stamp`, `verify_stamp`), read
-/// back only from this node's rows.
+/// A stamp verdict kept with its entry (notes/engine.md, Signature verdicts): the entry's stamp,
+/// over its wrap, verified under the write key of step `.0` of S's served path. A check is a
+/// function of those bytes and that key alone, so it runs once where the entry enters and its
+/// verdict answers every later check under that key (`answers`); another key is checked anew. It
+/// is kept only with the wrap and stamp it was made on, and leaves every entry of S when its
+/// step leaves S's path (`path::serve`). Made only by a check, read back only from this node's
+/// rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Vouch([u8; 32]);
+pub(crate) struct Vouch(pub u32);
 
-impl Vouch {
-    fn of(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Vouch {
-        let mut v = Vec::with_capacity(32 + 32 + 64);
-        v.extend_from_slice(key.as_bytes());
-        v.extend_from_slice(&osis_blob::entry_digest(s, b, wrap));
-        v.extend_from_slice(&stamp.0);
-        Vouch(osis_base::hash::hash(&v))
-    }
+/// The verdict that a stamp verifying under `key` keeps: the latest step of `path` with that
+/// write key, none where no step has it (`key` not on the served path yet).
+pub(crate) fn vouch_of(path: Option<&osis_engine::sync::Path>, key: &osis_crypto::VerifyingKey) -> Option<Vouch> {
+    let i = path?.steps.iter().rposition(|st| st.keys.write == *key)?;
+    Some(Vouch(u32::try_from(i).ok()?))
 }
 
-/// Checks `stamp` on entry `b` of S under `wrap` against `key` (either domain): the domain it
-/// verified under, and the verdict to keep with the entry, when it verifies.
-pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<(osis_blob::Signed, Vouch)> {
-    let signed = osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()?;
-    Some((signed, Vouch::of(key, s, b, wrap, stamp)))
+/// Whether `kept` says a stamp verifies under `key`: its step of `path` has that write key.
+pub(crate) fn answers(path: Option<&osis_engine::sync::Path>, kept: Option<Vouch>, key: &osis_crypto::VerifyingKey) -> bool {
+    let (Some(path), Some(Vouch(i))) = (path, kept) else { return false };
+    path.steps.get(i as usize).is_some_and(|st| st.keys.write == *key)
 }
 
-/// Whether `stamp` on entry `b` of S under `wrap` verifies under `key`: `kept` answers when it is
-/// this check's verdict, else it is checked (`verify_stamp`). The verdict when it verifies.
-pub(crate) fn check_stamp(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature, kept: Option<Vouch>) -> Option<Vouch> {
-    if kept_answers(key, s, b, wrap, stamp, kept) {
-        return kept;
-    }
-    verify_stamp(key, s, b, wrap, stamp).map(|(_, v)| v)
-}
-
-/// Whether `kept` is the verdict that `stamp` on entry `b` of S under `wrap` verifies under `key`.
-pub(crate) fn kept_answers(key: &osis_crypto::VerifyingKey, s: &SyncId, b: &BlobId, wrap: &[u8], stamp: &Signature, kept: Option<Vouch>) -> bool {
-    kept.is_some_and(|k| k == Vouch::of(key, s, b, wrap, stamp))
-}
+const STAMPED: u8 = 1;
+const DEPOSITED_FLAG: u8 = 2;
+const OWN: u8 = 4;
+const ROLE: u8 = 8;
+const ELSEWHERE_FLAG: u8 = 16;
+const EXPIRES: u8 = 32;
+const VOUCHED: u8 = 64;
 
 impl EntryRow {
+    /// Flags, wrap, then each optional part present: stamp, expiry, verdict; then its two sources
+    /// (`source_bytes`, or 0).
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let flags = u8::from(self.stamp.is_some()) | u8::from(self.deposited) << 1 | u8::from(self.own) << 2 | u8::from(self.role) << 3;
-        let mut w = W::default().raw(&self.wrap).u8(flags);
+        let bit = |on: bool, f: u8| if on { f } else { 0 };
+        let flags = bit(self.stamp.is_some(), STAMPED)
+            | bit(self.deposited, DEPOSITED_FLAG)
+            | bit(self.own, OWN)
+            | bit(self.role, ROLE)
+            | bit(self.elsewhere, ELSEWHERE_FLAG)
+            | bit(self.expires.is_some(), EXPIRES)
+            | bit(self.vouch.is_some(), VOUCHED);
+        let mut w = W::default().u8(flags).raw(&self.wrap);
         if let Some(st) = &self.stamp {
             w = w.raw(&st.0);
         }
-        w = w.u8(self.class as u8).u64(self.expires.map_or(0, |t| t.0)).u64(self.size);
+        if let Some(t) = self.expires {
+            w = w.u64(t.0);
+        }
+        if let Some(v) = self.vouch {
+            w = w.u32(v.0);
+        }
         let src = |w: W, x: Option<Source>| match x {
             None => w.u8(0),
             Some(x) => w.raw(&source_bytes(x)),
         };
-        let w = src(src(w, self.charged), self.brought);
-        match &self.vouch {
-            Some(v) => w.u8(1).raw(&v.0),
-            None => w.u8(0),
-        }
-        .take()
+        src(src(w, self.charged), self.brought).take()
     }
 
-    pub(crate) fn decode(v: &[u8]) -> Result<EntryRow> {
+    /// The row `v` of an entry in the part holding `class` (its size 0: `entries::get` fills it).
+    pub(crate) fn decode(v: &[u8], class: Class) -> Result<EntryRow> {
         let mut r = R::new(v);
-        let wrap = r.array()?;
         let flags = r.u8()?;
-        let stamp = if flags & 1 != 0 { Some(Signature(r.array()?)) } else { None };
-        let class = match r.u8()? {
-            0 => Class::Durable,
-            1 => Class::Ephemeral,
-            _ => return Err(corrupt()),
-        };
-        let t = r.u64()?;
-        let size = r.u64()?;
+        let wrap = r.array()?;
+        let stamp = if flags & STAMPED != 0 { Some(Signature(r.array()?)) } else { None };
+        let expires = if flags & EXPIRES != 0 { Some(Time(r.u64()?)) } else { None };
+        let vouch = if flags & VOUCHED != 0 { Some(Vouch(r.u32()?)) } else { None };
         let (charged, brought) = (r.source()?, r.source()?);
-        let vouch = match r.u8()? {
-            0 => None,
-            1 => Some(Vouch(r.array()?)),
-            _ => return Err(corrupt()),
-        };
         r.end()?;
-        Ok(EntryRow { wrap, stamp, deposited: flags & 2 != 0, own: flags & 4 != 0, role: flags & 8 != 0, class, expires: (t != 0).then_some(Time(t)), size, charged, brought, vouch })
+        Ok(EntryRow {
+            wrap,
+            stamp,
+            deposited: flags & DEPOSITED_FLAG != 0,
+            own: flags & OWN != 0,
+            role: flags & ROLE != 0,
+            elsewhere: flags & ELSEWHERE_FLAG != 0,
+            expires,
+            charged,
+            brought,
+            vouch,
+            class,
+            size: 0,
+        })
+    }
+}
+
+/// A blob's row (`BLOB`): the first sync ID whose entry names it (the others in `X/`), and its
+/// length where the engine makes it. Either part present or not: value the sync ID (16 bytes),
+/// then the length (8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BlobRow {
+    pub first: Option<SyncId>,
+    pub made: Option<u64>,
+}
+
+impl BlobRow {
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut w = W::default();
+        if let Some(s) = &self.first {
+            w = w.raw(&s.0);
+        }
+        if let Some(n) = self.made {
+            w = w.u64(n);
+        }
+        w.take()
+    }
+    pub(crate) fn decode(v: &[u8]) -> Result<BlobRow> {
+        let mut r = R::new(v);
+        let first = if v.len() == TID_LEN || v.len() == TID_LEN + 8 { Some(SyncId(r.array()?)) } else { None };
+        let made = if r.0.is_empty() { None } else { Some(r.u64()?) };
+        r.end()?;
+        Ok(BlobRow { first, made })
     }
 }
 
