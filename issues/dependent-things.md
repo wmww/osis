@@ -24,6 +24,8 @@ D has no address: no unit and no keyset of its own. Whatever must find, carry, s
 - What behaves alike for D and D' (issues/dependent-carriage.md lists them under Not cases; issues/behaviour-depends-on-own-keys.md, No difference).
 - Promotion as an internal event, where nothing a user sees changes with it.
 
-## What deciding needs
-- Where D's address comes from, within the near-zero cost. notes/thing-addresses.md studies separating "has an address" from "has secrets of its own" and leaves two questions for Tess: what a node keeping data unread may learn, and sealing to a dependent holder.
-- Each face rechecked against that choice; the locally fixable ones wait on it only where it changes them.
+## The design on branch `cleat-addresses`
+notes/thing-addresses.md (spec rewritten on that branch, not built): every thing syncs among its readers under an address of its own; keys stay derived; stores keep bags as today; a dependent holder is sealed to through its independent's keysets; the public's role reaches through holders.
+- **Fixed by it**: carriage (every case of dependent-carriage), the public's read, a dependent no reader of its unit can bridge, a dependent holder, a strong from a sync-only holder, a weak to D (weaks bring nothing), M's grant gone (opens cover only while the role stands), the stub by the record.
+- **Left**: promotion needs an admin (a may-grant writer is refused a grant on D; a due promotion waits), grants without history through the mint admin, `Osis::keys`, delete keys up the record chain, chain depth, the record naming the mint admin. One new difference toward keepers only: a kept unit gets stamps only through a writer meeting some keeper of it (notes/thing-addresses.md, What is left).
+- Deciding needs Tess's word on the branch, then phase 2 (its build plan).

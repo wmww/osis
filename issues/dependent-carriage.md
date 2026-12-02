@@ -40,3 +40,5 @@ Not cases (alike for D and D', or fixable locally): a grant on D (promotes it fi
 
 ## What decides
 Case 1. It arises from ordinary writes by non-admins and from releases, no node can see it, and often no one may promote. That rules out (b) as a general answer and leaves (a), (c) at near-zero cost (method unknown), or (d). Cases 2 to 5 follow from whichever is chosen. Root: D has no address of its own (notes/sync-unit-scope.md, One root). A study of giving every thing an address apart from keys: notes/thing-addresses.md.
+
+On branch `cleat-addresses` (notes/thing-addresses.md) every case above is fixed by giving every thing an address apart from keys; case 5 by sealing to a dependent holder through its independent's keysets. Delete this issue once that is built.
