@@ -7,7 +7,7 @@
 //! Invariant (security; spec/sync.md §3 "only a step on the node's own path bearing the sync key
 //! of a held secret keeps S's entries"): a sync-only cut is anyone's word who may log under a
 //! sync ID (a writer, or a depositor); it names a sync ID to follow and gives no secret, step or
-//! role. A cut naming a sync ID another thing owns here gives nothing (`actors::followed`).
+//! role. A cut naming another sync ID than its thing's tid gives nothing (`actors::followed`).
 
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};

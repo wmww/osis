@@ -16,7 +16,7 @@ pub mod msg;
 pub mod prove;
 pub mod relay;
 
-/// A sync ID: 16 bytes (spec/wire.md §1, §8).
+/// A sync ID: its thing's 15-byte tid (spec/wire.md §1, §8).
 pub use osis_base::SyncId;
 
 pub use api::{ApiCode, Outcome, Payload};

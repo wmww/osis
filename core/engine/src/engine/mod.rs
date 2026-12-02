@@ -1141,8 +1141,8 @@ pub struct Core {
     /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
     /// bearer use).
     pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// Links this node redeems (`Engine::follow_link`): K to its sync ID from the link text and
-    /// the link key L, held in `link_keys`. K's sync ID is in the sync set while followed
+    /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
+    /// `link_keys`. K's sync ID, its tid, is in the sync set while followed
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
     /// at a start.
     pub(crate) followed_links: crate::sync_ids::actors::FollowedLinks,

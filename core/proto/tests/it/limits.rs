@@ -70,3 +70,18 @@ fn a_fetchs_ids_are_capped_across_its_groups_spec_wire_12() {
     assert!(Msg::decode(&fetch(vec![group(1, cap / 2), group(2, cap / 2)])).is_ok(), "the cap in all");
     assert!(matches!(Msg::decode(&fetch(vec![group(1, cap / 2), group(2, cap / 2 + 1)])).unwrap_err().error, Error::Cap(_)), "one past it");
 }
+
+// spec/wire.md §8 (Step), §11.2 (Head: 291 bytes a step's greatest encoding as a byte string):
+// the step cap is a step's greatest encoding exactly, so a HeadReply's step count is as large as
+// the budget allows and no step that verifies is refused for size
+#[test]
+fn the_step_cap_is_a_steps_greatest_encoding_spec_wire_8() {
+    use osis_crypto::{RoleKey, Secret32, role_key};
+    let a = Secret32::from_bytes([1; 32]);
+    let keys = osis_blob::StepKeys::derive(&a, &a, &a, &a, &osis_base::SyncId([1; 15]));
+    let d = role_key(RoleKey::Delete, &a);
+    let root = osis_blob::root(osis_base::SyncId([1; 15]), &d, keys, [1; 32]).unwrap();
+    let child = osis_blob::register(&root, &d, keys, [2; 32]).unwrap();
+    assert_eq!(child.to_bytes().len(), osis_proto::limits::MAX_STEP_BYTES);
+    assert_eq!(cbor::encode(&Value::Bytes(child.to_bytes())).len(), osis_proto::limits::MAX_STEP_WIRE);
+}
