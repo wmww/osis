@@ -66,7 +66,7 @@ fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() 
 
 // spec/permissions.md §8, §1: a node paired to an account pairs another
 // (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
-// added the second by the creating node's card.
+// added the second.
 #[test]
 fn a_paired_node_pairs_another_spec_permissions_8() {
     let mut w = crate::harness::siblings();
@@ -77,7 +77,7 @@ fn a_paired_node_pairs_another_spec_permissions_8() {
 
 // spec/crypto.md §4 (State at a cut), §5 (Passing on: floors), notes/history-less-grant.md (From
 // now means current state): node 0 writes t twice, then grants node 1's account read without
-// history (told by a grant signal); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
+// history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
 #[test]
 fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4() {
@@ -138,7 +138,7 @@ fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
 // spec/crypto.md §4 (State at a cut: a record whose minting lies below the cut goes as a
 // certificate), spec/commits.md §4 (Records: a held strong awaits its target's record): a dependent
 // thing p under t (carried under t's sync ID, as a chat's messages are) written before node 1's
-// grant without history on t (told by a grant signal): node 1 reads p's current value through t's sync ID, and no earlier
+// grant without history on t (told by a locator): node 1 reads p's current value through t's sync ID, and no earlier
 // write of it. Its record rides in p's minting, below the cut, so it reaches node 1 only by a
 // record blob, which node 1 learns for t's strong to p. A thing q made after the cut is minted
 // above it: its record goes in its minting alone.

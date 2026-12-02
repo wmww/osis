@@ -357,7 +357,7 @@ impl Engine {
     /// opened or not) copied verbatim where none of their parts is held stripped or dropped; the
     /// prefix commits to the delete-key groups of every section's aspects. A part neither covers
     /// is left out (one another wrote that this node read only under an epoch not established
-    /// here; a thing's own record or card, whose current secret it lacks, which travels as a
+    /// here; a thing's own record, whose current secret it lacks, which travels as a
     /// certificate copy), unless the body needs it (`b.parts`): then `None`, nothing is sealed
     /// now. A dependent thing's derived epoch sealed under is noted (`note_sealed`, spec/crypto.md
     /// §4 Current).

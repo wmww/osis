@@ -50,7 +50,7 @@ fn deliver(played: &Played, order: &[Tok]) -> Peer {
     assert_eq!(mine.iter().filter(|(_, pk)| grants(pk)).count(), played.things.len() - 1, "a grant to the node under test per thing outside G");
     crate::order::take_fires(&mut p, &played.fires);
     for l in &played.told {
-        p.engine.follow_locator(l);
+        p.engine.follow_locator(l).unwrap();
     }
     for (_, pk) in mine {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();

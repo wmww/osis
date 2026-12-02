@@ -1055,7 +1055,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
         }
     };
     let xc = creation_of(&mut lp, 0, 2, x);
-    // 2 takes its grant on y; x's grant fire carries x's record: held back with it
+    // 2 is told of its grant on y (`pass_fires`)
     lp.pass_fires(2).unwrap();
     lp.hold_fires(true);
     lp.peers[0].engine.grant(&x, &r, &Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();

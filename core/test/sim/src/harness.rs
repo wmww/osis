@@ -392,7 +392,8 @@ impl Sim {
         let r = e.grant(&thing, &holder, &grant).and_then(|d| Ok((d, e.locator(&thing, Vec::new())?)));
         let (done, told) = r.map_err(|e| self.fail(format!("node {i} grant: {e}")))?;
         if let Some(l) = told {
-            self.engine(j)?.follow_locator(&l);
+            let r = self.engine(j)?.follow_locator(&l);
+            r.map_err(|e| self.fail(format!("node {j} follow: {e}")))?;
         }
         self.drain(i)?;
         self.history.roles.insert((thing, j), Some(role));

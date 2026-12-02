@@ -477,7 +477,7 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
 // may be under purge on replace), spec/commits.md §5 (Covered): node 1 makes a thing with a value
 // (the minting commit also holds its record and the strong from its account), replaces the
 // value, and with its sibling node 2 replaces it again at once, after node 2 grants node 0's
-// account read (told by a grant signal); node 0 holds the thing. The minting commit's value part is dropped as covered, its cover
+// account read (told by a locator); node 0 holds the thing. The minting commit's value part is dropped as covered, its cover
 // covered in turn by a snapshot whose tables no longer name the part's session (no write of it
 // is left). A blob stripped of it would leave node 0 counting it never received with no source
 // for it; unstripped, node 0 receives the minting commit whole (the harness checks every must-hold

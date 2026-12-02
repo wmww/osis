@@ -138,7 +138,7 @@ fn a_keyset_carries_a_kem_key_where_the_one_it_supersedes_did_spec_crypto_3() {
     assert!(named.contains(&k), "A boxes M at its newest keyset: {named:?}, {k:?}");
 }
 
-// A reader of H, neither writer nor holding a card, holds H's current `keys.0` (the newest it
+// A reader of H, not a writer, holds H's current `keys.0` (the newest it
 // holds, carrying KEM keys: H reads X): its grant to H stands, sealed at H's newest read keyset
 // there, and rotates nothing of H (it may not).
 #[test]

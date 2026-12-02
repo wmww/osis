@@ -308,7 +308,7 @@ pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gr
 /// handed one does (spec/sync-set.md §4).
 pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
     let link = lp.peers[from].engine.locator(&t, Vec::new()).unwrap().expect("a locator");
-    lp.peers[to].engine.follow_locator(&link);
+    lp.peers[to].engine.follow_locator(&link).unwrap();
 }
 
 /// A fresh observer of `t`: a node of its own account (`Peer::new` at peer `admin`'s time) holding

@@ -187,7 +187,7 @@ impl Redemptions {
             let Some(k) = k.get(ROWS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
             match decode_row(&v) {
                 Some((Link::Share(link), since, joiner, joined)) => self.follow(h, k, Pending { link, since, joiner, joined })?,
-                Some((Link::Locator(link), since, joiner, None)) => self.follow_locator(h, LocatorPending { link, since, joiner }),
+                Some((Link::Locator(link), since, joiner, None)) => self.follow_locator(h, LocatorPending { link, since, joiner })?,
                 _ => {}
             }
         }
@@ -247,17 +247,18 @@ impl Redemptions {
             let p = LocatorPending { link: link.clone(), since: h.now, joiner };
             let row = p.encode()?;
             h.store.with_tx(|x| x.put_local(&row_key(&t), &row, Shred::No))?;
-            self.follow_locator(h, p);
+            self.follow_locator(h, p)?;
         }
         Ok(Waiting::Pending)
     }
 
-    fn follow_locator(&mut self, h: &mut Here<'_>, p: LocatorPending) {
+    fn follow_locator(&mut self, h: &mut Here<'_>, p: LocatorPending) -> Result<()> {
         let t = p.link.target;
-        h.engine.follow_locator(&p.link);
+        h.engine.follow_locator(&p.link)?;
         self.hints.insert(t, p.link.peers.clone());
         self.locators.insert(t, p);
         self.locators_ready.want(t);
+        Ok(())
     }
 
     pub(super) fn settle(&mut self, h: &mut Here<'_>) -> Result<bool> {

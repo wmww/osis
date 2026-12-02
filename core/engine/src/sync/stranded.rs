@@ -176,7 +176,7 @@ impl Engine {
         holders.into_iter().find(|h| self.core.role_now(&me, h).is_some()).unwrap_or(me)
     }
 
-    /// `holder`'s holder keys (spec/wire.md §9; a stranded report's, a card entry's): its current
+    /// `holder`'s holder keys (spec/wire.md §9; a stranded report's): its current
     /// `keys.0` commits each cut to keys on it (spec/permissions.md §4 Copies), with their
     /// evidence (cut to evidence), the lowerings their keysets carry (spec/crypto.md §4 Carried
     /// lowerings: a receiver holds those keysets only with them, and so the lowered party's later
@@ -261,7 +261,7 @@ impl Engine {
     /// what is on the holder's authority chain as judged while taking them (the holder, then
     /// each one's mint admin and current holders, transitively, judged again as what is taken
     /// extends it): records of chain things, `keys.0` deltas on the holder and on the authors of
-    /// the holder's `keys.0` commits carried (their cards), `sync.0` deltas on chain things (the
+    /// the holder's `keys.0` commits carried, `sync.0` deltas on chain things (the
     /// steps placing the keys those commits list), `roles.0` deltas on chain things; each
     /// commit, projected to those deltas, kept only if judged valid with every grant write it makes
     /// applied (`ingest_valid`), carried by `from` while it pends, one not kept judged again while
@@ -270,8 +270,8 @@ impl Engine {
     pub fn take_holder_keys(&mut self, holder: &Tid, keys: &Certificates, from: Option<Carrier>) -> Result<usize> {
         let blobs: Vec<CommitBlob> = keys.commits.iter().filter_map(|v| CommitBlob::decode(&osis_base::encode(v)).ok()).collect();
         let records: BTreeMap<Tid, CreationRecord> = keys.records.iter().map(|r| (r.tid(), r.clone())).collect();
-        // the authors of the holder's `keys.0` deltas carried: their cards are on the chain
-        let cards: BTreeSet<Tid> = blobs.iter().filter(|b| b.parts.iter().any(|p| b.header.aspects.get(p.ai).is_some_and(|a| a.tid == *holder && a.ak.as_str() == "keys.0"))).map(|b| b.header.signer).collect();
+        // the authors of the holder's `keys.0` deltas carried: their `keys.0` is on the chain
+        let authors: BTreeSet<Tid> = blobs.iter().filter(|b| b.parts.iter().any(|p| b.header.aspects.get(p.ai).is_some_and(|a| a.tid == *holder && a.ak.as_str() == "keys.0"))).map(|b| b.header.signer).collect();
         let mut done: BTreeSet<usize> = BTreeSet::new();
         let mut learned: BTreeSet<Tid> = BTreeSet::new();
         let mut taken = 0;
@@ -293,7 +293,7 @@ impl Engine {
                 }
                 let on = |ai: usize| {
                     b.header.aspects.get(ai).is_some_and(|a| match a.ak.as_str() {
-                        "keys.0" => a.tid == *holder || chain.contains(&a.tid) && cards.contains(&a.tid),
+                        "keys.0" => a.tid == *holder || chain.contains(&a.tid) && authors.contains(&a.tid),
                         // the steps placing the keys a chain commit lists (the holder's, its
                         // signers'): without them those keys are miskeyed
                         "sync.0" => chain.contains(&a.tid),

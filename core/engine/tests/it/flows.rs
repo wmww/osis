@@ -1358,16 +1358,16 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
 // head at the newest epochs.
 #[test]
 fn registration_step_after_rotation_spec_sync_5() {
-    let (mut lp, p, _pa, card) = nodes_and_alice();
+    let (mut lp, p, _pa, sid) = nodes_and_alice();
     let d1 = lp.peers[0].engine.tid();
-    let parent = head_step(&mut lp, 1, &p, &card);
-    let had = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap().get(&card).unwrap().steps.len();
-    assert!(lp.peers[1].engine.issue_step(&p, &card).unwrap().is_none(), "nothing newer");
+    let parent = head_step(&mut lp, 1, &p, &sid);
+    let had = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap().get(&sid).unwrap().steps.len();
+    assert!(lp.peers[1].engine.issue_step(&p, &sid).unwrap().is_none(), "nothing newer");
     lp.peers[1].engine.lower(&p, &Lowering { holder: d1, new: None, retain: None }).unwrap();
-    let step = lp.peers[1].engine.issue_step(&p, &card).unwrap().unwrap();
+    let step = lp.peers[1].engine.issue_step(&p, &sid).unwrap().unwrap();
     step.verify_child(&parent).unwrap();
     let now = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap();
-    assert_eq!(now.get(&card).unwrap().steps.len(), had + 1);
+    assert_eq!(now.get(&sid).unwrap().steps.len(), had + 1);
 }
 
 // spec/crypto.md §3 (fresh deposit seed), spec/sync-ids.md §6: an admin's removal that rotates read writes a fresh
@@ -1380,7 +1380,7 @@ fn removal_refreshes_deposit_seed_spec_crypto_3() {
     let t = thing_of(&mut lp, 2, pa);
     lp.peers[2].engine.grant(&t, &pp, &grant_of(Role::Read)).unwrap();
     lp.peers[2].engine.make_independent(&t).unwrap();
-    let card = lp.peers[2].engine.sync_id_of(&t).unwrap().unwrap();
+    let sid = lp.peers[2].engine.sync_id_of(&t).unwrap().unwrap();
     spread(&mut lp);
     assert_ne!(pp, p);
     let old = lp.peers[2].engine.deposit_seed(&t).unwrap().unwrap();
@@ -1390,25 +1390,25 @@ fn removal_refreshes_deposit_seed_spec_crypto_3() {
     let removal = *done.commits.last().unwrap();
     let h = lp.peers[2].engine.header(&removal).unwrap();
     assert!(h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0") && h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "keys.0"), "in the removal's rotation commit");
-    let step = lp.peers[2].engine.issue_step(&t, &card).unwrap().unwrap();
-    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &card).verifying_key());
+    let step = lp.peers[2].engine.issue_step(&t, &sid).unwrap().unwrap();
+    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &sid).verifying_key());
 }
 
 // spec/sync-ids.md §6: a refreshed deposit seed alone (no rotation) is registered by the next step
 // an admin issues: a child at the same role keys with the new deposit key; then nothing is due.
 #[test]
 fn refreshed_deposit_seed_issues_step_spec_sync_5() {
-    let (mut lp, p, _pa, card) = nodes_and_alice();
-    let parent = head_step(&mut lp, 1, &p, &card);
-    assert!(lp.peers[1].engine.issue_step(&p, &card).unwrap().is_none(), "nothing newer");
+    let (mut lp, p, _pa, sid) = nodes_and_alice();
+    let parent = head_step(&mut lp, 1, &p, &sid);
+    assert!(lp.peers[1].engine.issue_step(&p, &sid).unwrap().is_none(), "nothing newer");
     lp.peers[1].engine.refresh_deposit_seed(&p).unwrap();
     let new = lp.peers[1].engine.deposit_seed(&p).unwrap().unwrap();
-    let step = lp.peers[1].engine.issue_step(&p, &card).unwrap().unwrap();
+    let step = lp.peers[1].engine.issue_step(&p, &sid).unwrap().unwrap();
     step.verify_child(&parent).unwrap();
-    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &card).verifying_key());
+    assert_eq!(step.keys.deposit, osis_crypto::deposit_key(&new, &sid).verifying_key());
     assert_ne!(step.keys.deposit, parent.keys.deposit);
     assert_eq!((step.keys.sync, step.keys.write, step.keys.delete), (parent.keys.sync, parent.keys.write, parent.keys.delete));
-    assert!(lp.peers[1].engine.issue_step(&p, &card).unwrap().is_none(), "registered: nothing due");
+    assert!(lp.peers[1].engine.issue_step(&p, &sid).unwrap().is_none(), "registered: nothing due");
 }
 
 // spec/crypto.md §4 (forks): two admins removing different holders concurrently fork the read
@@ -2657,4 +2657,29 @@ fn a_fork_by_two_siblings_ends_quiet_spec_crypto_4() {
     let cur = |lp: &LocalPeer, i: usize| lp.peers[i].engine.epochs(&t).unwrap().read.current();
     assert_eq!(cur(&lp, 0).len(), 2, "the fork stands");
     assert_eq!(cur(&lp, 0), cur(&lp, 1));
+}
+
+// spec/sync-set.md §2 (a thing's grants count where the node syncs it: a link it follows), §4: a
+// node handed D's grant to it, and D's commits, before it follows D's locator takes D's read
+// secrets once it follows, as a node that followed first does (the engine's index check, at its
+// end, compares it with its store opened afresh).
+#[test]
+fn a_locator_followed_after_the_grant_arrived_enters_spec_sync_set_4() {
+    let mut lp = net(1, 0);
+    let a = lp.peers[0].engine.tid();
+    let mut m = Mutation::new();
+    let d = lp.peers[0].engine.new_thing(&mut m, a);
+    lp.peers[0].commit(m).unwrap().unwrap();
+    lp.hold(d);
+    let mut p = osis_engine::local_peer::Peer::new(4, T0).unwrap();
+    lp.meet(0, &mut p).unwrap();
+    set_grant(&mut lp.peers[0].engine, d, p.engine.tid(), Some(grant(Role::Read)), None);
+    p.engine.hold(osis_base::Strong(d)).unwrap();
+    for pk in lp.packages_of(0, &d).unwrap() {
+        p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
+    }
+    assert!(!p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "not told: D's grants count for nothing here");
+    let link = lp.peers[0].engine.locator(&d, Vec::new()).unwrap().unwrap();
+    p.engine.follow_locator(&link).unwrap();
+    assert!(p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "told: D's read secret taken");
 }

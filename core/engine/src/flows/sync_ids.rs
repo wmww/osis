@@ -18,7 +18,7 @@ use osis_schema::{RawKey, Codec};
 
 /// The deposit seed `t`'s sync IDs derive from (spec/sync-ids.md §2): its secret actor's
 /// `keys.0` state held here. The one derivation (`Engine::deposit_seed`, `step_due`). A valid
-/// `keys.0` part known but not held (a superseded step commit a card or stub carries cut to its
+/// `keys.0` part known but not held (a superseded step commit a stub or public key record carries cut to its
 /// `sync.0` part, a rotation taken header-only) holds no read back: a party outside the thing
 /// never fetches such a part, and only a deposit-only step waits for it (`step_due`,
 /// `rotation::keys_write_unapplied`; spec/permissions.md §3).

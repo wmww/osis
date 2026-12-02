@@ -167,7 +167,7 @@ pub(crate) fn independent_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     g
 }
 
-/// `independent_thing` taking stranded notices, no card of it.
+/// `independent_thing` taking stranded notices.
 pub(crate) fn target_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
@@ -394,7 +394,6 @@ fn regrant_after_tag_removal_spec_crypto_4() {
 // out); then G. N holds R's epoch as it does receiving them in order. Fails when only a box
 // giving a secret not held even for reading counts as kept out (the pending read hid it).
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn box_applied_before_its_grant_is_taken_after_a_pending_read_spec_permissions_3() {
     for late in [false, true] {
         let mut lp = synced(2);

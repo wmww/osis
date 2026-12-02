@@ -89,8 +89,8 @@ pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 pub const STRANDED_LIFETIME_MS: u64 = 90 * DAY_MS;
 /// Deposits an admin leaves waiting under a sync ID per peer (spec/wire.md §2, spec/sync-deposits.md §3
 /// Clearing deposits): half the recommended minimum budget, so the rest stays free. Resource bound
-/// against a fill by a stranger (an inbox) or a reader; past it those with no expiry go first,
-/// then earliest to expire. 0: nobody unconnected can fire on an inbox, and a reader's deposit
+/// against a fill by a sealed fire's sender or a reader; past it those with no expiry go first,
+/// then earliest to expire. 0: nobody unconnected can fire on a thing, and a reader's deposit
 /// not judged yet may go; infinity: a filler holds the budget for good.
 pub const DEPOSITS_WAITING: usize = 32;
 /// See `DEPOSITS_WAITING`, in bytes: that many recommended budget entries of 32 KiB.

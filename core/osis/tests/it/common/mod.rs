@@ -245,7 +245,7 @@ pub fn home(db: &Osis) -> Tid {
 /// grant to a node thing with no inbox tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
     let link = from.engine(|e| e.locator(&t, Vec::new())).unwrap().expect("a sync ID");
-    to.engine(|e| e.follow_locator(&link));
+    to.engine(|e| e.follow_locator(&link)).unwrap();
 }
 
 /// `db` keeps thing `who` (a peer it grants): a strong in its home's `holds.0`, so `who`'s chain
@@ -314,7 +314,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     // A hands B G's locator, which B redeems (spec/sync-set.md §2 First entry: a grant handed over
     // is no entry)
     let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap().unwrap();
-    b.engine(|e| e.follow_locator(&link));
+    b.engine(|e| e.follow_locator(&link)).unwrap();
     { let mut w = b.write(); w.hold(b.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
     settle_on(&b);
     (a, b, c)

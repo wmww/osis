@@ -287,7 +287,7 @@ fn what_a_small_commit_costs() {
     assert!(by_minting[0] < 420 && by_minting[4] < 520, "{by_minting:?}");
 }
 
-/// Per independent thing nobody seals to (`an_independent`: holding no role, no card, no
+/// Per independent thing nobody seals to (`an_independent`: holding no role, no
 /// signal): what `n` of them cost the minting node, averaged: (stored bytes, bytes its commits
 /// download as, ML-KEM keygens).
 fn independent_each(n: usize) -> (i64, usize, u64) {

@@ -707,7 +707,7 @@ fn fresh_early(played: &Played) -> Peer {
     let p = played.reader.lock().unwrap_or_else(|e| e.into_inner()).fork(FRESH).unwrap();
     let mut p = under_test(p, played.now);
     for l in &played.told {
-        p.engine.follow_locator(l);
+        p.engine.follow_locator(l).unwrap();
     }
     p
 }
@@ -726,7 +726,7 @@ fn made(played: &Played) -> Peer {
 fn fresh_holding(now: Time, g: Tid, told: &osis_blob::Locator) -> Peer {
     let mut p = under_test(fresh_base().fork(FRESH).unwrap(), now);
     p.engine.hold(osis_base::Strong(g)).unwrap();
-    p.engine.follow_locator(told);
+    p.engine.follow_locator(told).unwrap();
     p
 }
 
@@ -771,8 +771,8 @@ fn fresh_base() -> std::sync::MutexGuard<'static, Peer> {
 }
 
 /// Peer `by`, an admin of `g`, grants the fresh nodes under test read on it (`fresh`), their
-/// account's chain delivered to every peer first, every peer keeping their account and inbox (as
-/// a card gives them: each grant's signal is sealed to it): the grant's commits.
+/// account's chain delivered to every peer first, every peer keeping their account: the grant's
+/// commits.
 fn grant_fresh(lp: &mut LocalPeer, by: usize, g: Tid) -> Vec<CommitId> {
     let (reader, pks) = {
         let mut b = fresh_base();
@@ -832,7 +832,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
     // record, which the history brings)
     let mut reader = under_test(fresh_base().fork(FRESH).unwrap(), ACCOUNT_AT);
     reader.engine.hold(osis_base::Strong(g)).unwrap();
-    reader.engine.follow_locator(&lp.peers[0].engine.locator(&g, Vec::new()).unwrap().expect("G's locator"));
+    reader.engine.follow_locator(&lp.peers[0].engine.locator(&g, Vec::new()).unwrap().expect("G's locator")).unwrap();
     for id in &grant {
         let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
         reader.receive(&pk.bytes, pk.blobs.clone()).unwrap();
@@ -1651,7 +1651,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
         reader.engine.hold(osis_base::Strong(*t)).unwrap();
     }
     for l in &told {
-        reader.engine.follow_locator(l);
+        reader.engine.follow_locator(l).unwrap();
     }
     access.fire((0..3).flat_map(|i| owed_fires(&mut lp.peers[i].engine)).collect());
     let Access { grants: access, fires } = access;

@@ -400,7 +400,7 @@ impl FollowedLinks {
 }
 
 /// The sync IDs followed for thing `k` (a link being redeemed, a locator: `FollowedLinks`; a
-/// sync-only cut, a held grant signal's among them), each a hint with no recorded path while followed values are all this node
+/// sync-only cut), each a hint with no recorded path while followed values are all this node
 /// has of it (spec/sync-set.md §2), where `k` may be followed here (`followable`).
 ///
 /// The sync IDs `k` is followed by here: those of a link or locator (`FollowedLinks`), where `k` may be followed here (`followable`), and those the sync-only
@@ -408,12 +408,11 @@ impl FollowedLinks {
 /// (spec/sync-set.md §2).
 ///
 /// Invariant: a followed sync ID counts for `k` unless another thing owns it here by the owner
-/// rule (`held_sync_ids`, not as a hint), and nothing else displaces it: a link text, signal or
+/// rule (`held_sync_ids`, not as a hint), and nothing else displaces it: a link text or
 /// cut naming a sync ID another thing proves its own changes nothing of that thing (it moves no
-/// kept-unread store to read), and a forged `sync.0` or cut (a grant signal's among them) naming `k`'s sync ID for
+/// kept-unread store to read), and a forged `sync.0` or cut naming `k`'s sync ID for
 /// another thing takes nothing from `k`. Who writes each input: the followed values are a link's
-/// sharer's; a cut is anyone's who may log under a sync ID of a holder, or a grant signal's
-/// sender's (anyone holding the holder's card); another thing's `keys.0` is its admins'; the keys judged are
+/// sharer's; a cut is anyone's who may log under a sync ID of a holder; another thing's `keys.0` is its admins'; the keys judged are
 /// this node's.
 fn followed(tx: &mut Tx<'_>, k: &Tid) -> Result<Vec<OwnedSyncId>> {
     let mut ids = tx.core.cut_sync_ids(k);

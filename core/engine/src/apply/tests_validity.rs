@@ -319,7 +319,7 @@ mod tests {
     }
     // spec/permissions.md §3 (A `keys.0` delta needs write), §4 (Current `keys.0` commits): a
     // `keys.0` delta's box records ride with the keysets of their roles: a writer recording boxes in `keys.0` without
-    // rotating is judged as admin, so its records never become current and every card, holder
+    // rotating is judged as admin, so its records never become current and every holder
     // keys and public key record carrying the thing's keys stays at its rotations, whatever a
     // writer writes. Failed when a bare record needed write: each one a current commit more.
     #[test]

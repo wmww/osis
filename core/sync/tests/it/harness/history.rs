@@ -467,7 +467,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
                 if let Some(t) = thing(w, *k)
                     && let Some(osis_blob::Link::Locator(l)) = w.locator(i, t)
                 {
-                    w.write(*j, |e| e.follow_locator(&l));
+                    w.write(*j, |e| e.follow_locator(&l)).unwrap();
                 }
                 let _ = strong(w, *j, None, *k, true);
             }

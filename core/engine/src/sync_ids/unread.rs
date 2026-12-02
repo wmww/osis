@@ -206,7 +206,7 @@ impl Core {
 
     /// The holders a sync-only cut of `x` was taken under (spec/permissions.md §4 Stub: the unit of
     /// each holds only sync on `x`, as a reader of it holding `x`'s role entries logged it), each
-    /// once or more. A grant signal's cut is its sender's word and gives no role: it is none.
+    /// once or more.
     pub(crate) fn cut_holders(&self, x: &Tid) -> impl Iterator<Item = Tid> + '_ {
         let cuts = self.logged_cuts(x).map(|c| c.under);
         cuts.chain(self.ix.claim_syncs.get(x).into_iter().flatten().map(|(h, _)| *h))

@@ -373,9 +373,15 @@ impl Engine {
     /// target's independent (`Locator::followed`) from the link text in the sync set, read,
     /// until `unfollow_link` of that thing. The
     /// link text is untrusted: its sync ID counts only where nothing held records another's
-    /// (`sync_ids::actors::followed`).
-    pub fn follow_locator(&mut self, link: &osis_blob::Locator) {
+    /// (`sync_ids::actors::followed`). Following counts the target's grants here
+    /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
+    /// (`retake`), as they would be by its store opened afresh.
+    pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
         self.core.followed_links.insert(link.followed(), link.sync_id, None);
+        if let Some(ch) = &mut self.core.wakes {
+            ch.reopen_awaits = true;
+        }
+        self.run(|tx| retake(tx).map(drop))
     }
 
     /// Stops following link K (its join is held elsewhere), or a locator's target; a share

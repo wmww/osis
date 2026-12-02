@@ -471,8 +471,8 @@ impl Engine {
     /// with its header, with the author's records and its chain's commits it carries as
     /// certificates, all or nothing: `Bad` unless the fire applies valid. `NotOpen` when no
     /// held key opens it.
-    /// Invariant (security): anyone holding a keyset of `t`'s (its card, or old keys of a reader
-    /// removed since) seals one; what it carries counts only as judged valid here
+    /// Invariant (security): anyone holding a keyset of `t`'s (its public key record, or old keys
+    /// of a reader removed since) seals one; what it carries counts only as judged valid here
     /// (`ingest_sealed_fire`), so a forged copy gives no role, box or sync ID, and a replayed one
     /// is the old commit it was, held as any commit (spec/commits.md §5).
     pub(crate) fn open_sealed_fire(&mut self, t: &Tid, b: &osis_base::BlobId, bytes: &[u8]) -> Result<crate::sync::Opened> {

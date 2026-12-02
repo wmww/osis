@@ -99,7 +99,7 @@ pub(crate) fn within<T>(limit: Option<Duration>, f: impl Future<Output = osis::R
     race(limit, f).unwrap_or_else(|| Err(Error::Network("timed out".into())))
 }
 
-/// `wait` of a call judging a link or card: nothing says it never will, so past `--timeout` it says
+/// `wait` of a call judging a link: nothing says it never will, so past `--timeout` it says
 /// what is known, and that nothing was left half done.
 pub(crate) fn confirm<T>(ctx: &Ctx<'_>, f: impl Future<Output = osis::Result<T>>) -> anyhow::Result<T> {
     race(ctx.timeout()?, f).unwrap_or_else(|| Err(Error::Network("could not confirm this link yet; trying again is safe".into()))).map_err(Into::into)

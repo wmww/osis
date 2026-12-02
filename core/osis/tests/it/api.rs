@@ -56,7 +56,7 @@ fn titles(db: &Osis, t: osis::Tid) -> Vec<String> {
 }
 
 // spec/data-model.md §9: no op writes what the engine alone writes (core's `engine_written`: grants,
-// rotations, addenda, the creation record, cards) nor a synthetic aspect: each is refused at the
+// rotations, addenda, the creation record) nor a synthetic aspect: each is refused at the
 // op, as `Invalid` naming it, before anything is written.
 #[test]
 fn ops_never_write_engine_aspects_spec_data_model_9() {

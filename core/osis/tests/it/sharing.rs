@@ -11,7 +11,7 @@ fn commits(db: &osis::Osis) -> usize {
     db.engine(|e| e.commit_ids().len())
 }
 
-/// Alice, and Bob whose card she holds (`deliver`): Alice can grant him.
+/// Alice, and Bob whose current keys she holds (`deliver`): Alice can grant him.
 fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
     let (alice, bob) = (db(1), db(2));
     deliver(&bob, &alice);

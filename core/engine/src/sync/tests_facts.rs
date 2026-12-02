@@ -1,4 +1,4 @@
-//! The judgement facts per blob and per card (spec/sync-judgement.md §2-§3), each against a
+//! The judgement facts per blob (spec/sync-judgement.md §2-§3), each against a
 //! party that would make an honest node drop data: what a blob carries is what this node opened
 //! or sealed of it (`note_blob`, here standing in for an entry opened), never a peer's word.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]

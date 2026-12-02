@@ -601,7 +601,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let meta = Meta::of(view.clone(), h.clone(), received, origin, None, parts.signed, valid.clone(), hold);
     tx.core.put_meta(id, meta.clone());
     tx.core.index_validity(&id);
-    validity::note_grant_fire(tx.core, &id, &h, &valid);
+    validity::note_fire(tx.core, &id, &h, &valid);
     crate::retention::note_requests(tx, &id, &h)?;
 
     let pend = super::keys::before_join(tx, &h, &id, &read, &valid)?;

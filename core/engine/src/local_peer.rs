@@ -200,7 +200,7 @@ impl Peer {
         let mut guard = osis_base::loop_guard::LoopGuard::new("LocalPeer::wake (redelivering kept carriers and copies)");
         loop {
             self.engine.reexamine()?;
-            // a grant fire that came as a commit: what it carries is taken, as sync's follow does
+            // a fire that came as a commit: what it carries is taken, as sync's does
             self.engine.take_carried()?;
             let w = self.engine.take_wakes();
             self.pulled_anew.extend(w.pulled_anew.iter().copied());
@@ -816,7 +816,7 @@ impl LocalPeer {
         self.peers[by].engine.pair(&a, &node, &keys, osis_base::Role::Admin)?;
         // `by` hands over A's locator, which `p` redeems for its node root
         let link = self.peers[by].engine.locator(&a, Vec::new())?.ok_or(crate::error::Error::Misuse("the account has no sync ID"))?;
-        p.engine.follow_locator(&link);
+        p.engine.follow_locator(&link)?;
         p.engine.take_pairing(&a)?;
         Ok(a)
     }
@@ -843,7 +843,7 @@ impl LocalPeer {
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a peer index past the net panics
     pub fn tell(&mut self, by: usize, p: &mut Peer, t: Tid) {
         let link = self.peers[by].engine.locator(&t, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("no locator of {t:?} at peer {by}"));
-        p.engine.follow_locator(&link);
+        p.engine.follow_locator(&link).unwrap_or_else(|e| panic!("follow {t:?}: {e}"));
     }
 
     /// Each peer is told of the grants made to it (`tell_peer`). Whether any peer wrote.
@@ -876,7 +876,7 @@ impl LocalPeer {
                 if let Some(link) = self.peers[i].engine.locator(&t, Vec::new())? {
                     // a link already followed for it (one being redeemed) stays as it is
                     if self.peers[j].engine.core.followed_links.get(&link.followed()).is_none() {
-                        self.peers[j].engine.follow_locator(&link);
+                        self.peers[j].engine.follow_locator(&link)?;
                     }
                     if !referred.contains(&t) {
                         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Weak(t)) })?;
@@ -1192,7 +1192,7 @@ impl LocalPeer {
                     crate::sync::Opened::NotOpen => {}
                     _ => {
                         self.memo.fired.insert((from, id, to));
-                        // what it carries is taken (a grant signal followed), as sync's follow does
+                        // what it carries is taken, as sync's does
                         if let Some(p) = self.peers.get_mut(to) {
                             p.wake()?;
                         }
@@ -1249,7 +1249,7 @@ impl LocalPeer {
             if let Some(link) = self.peers[from].engine.locator(&t, Vec::new())?
                 && p.engine.core.followed_links.get(&link.followed()).is_none()
             {
-                p.engine.follow_locator(&link);
+                p.engine.follow_locator(&link)?;
             }
         }
         for id in self.peers[from].engine.fires_owed() {

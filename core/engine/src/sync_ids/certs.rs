@@ -609,8 +609,8 @@ mod tests {
     use osis_base::{Ak, Role, Tid, Value, Time};
     use osis_schema::core_types as ct;
 
-    // spec/permissions.md §4 (current `keys.0` commits): certificates and cards are the current valid writes, §5.2: a
-    // later write by a node without the role (here a reader; anyone's on another node's card)
+    // spec/permissions.md §4 (current `keys.0` commits): certificates are the current valid writes, §5.2: a
+    // later write by a node without the role (here a reader)
     // is invalid and never stands for the newest commit on the aspect: admins would otherwise
     // delete the real one as superseded.
     #[test]

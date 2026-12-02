@@ -22,7 +22,7 @@ use super::Why;
 pub struct Facts {
     pub body: BodyFacts,
     /// A must-not-hold condition only the engine judges (purged, a superseded
-    /// or ended card), if any.
+    /// write), if any.
     pub must_not: Option<Why>,
     /// This node's own commit (`own_commits`).
     pub own: bool,

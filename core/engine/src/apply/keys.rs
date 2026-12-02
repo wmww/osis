@@ -1074,8 +1074,7 @@ mod tests {
     // A genuine grant past the cap reads its boxes once an applied one frees a place, or it waits
     // for good on the sync ID those secrets open.
     #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
-    fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
+fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let (mut lp, ps) = LocalPeer::accounts(2, 0, Time(1_700_000_000_000)).unwrap();
         let (me, b) = (ps[0], ps[1]);
         let thing = |lp: &mut LocalPeer| {
@@ -1162,7 +1161,7 @@ mod tests {
     fn grantee_build(n: usize) -> (LocalPeer, Tid) {
         let mut lp = LocalPeer::fresh(n, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
-        // the granter holds the grantee's keys, then its inbox's (named by them): to signal it
+        // the granter holds the grantee's keys
         lp.sync(1, 0).unwrap();
         lp.sync(1, 0).unwrap();
         let mut m = Mutation::new();

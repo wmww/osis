@@ -74,8 +74,8 @@ fn pack(lp: &mut LocalPeer, i: usize, c: &CommitId) -> Package {
     lp.peers[i].engine.package(c).unwrap().unwrap()
 }
 
-/// What every node holds before the writes under test: the thing and its roles, and the fires
-/// peer 0 owes (the fresh account's grant reaches it as its `grant@~0` fire).
+/// What every node holds before the writes under test: the thing and its roles, the fires peer
+/// 0 owes, and the locators the fresh account is told its grant by.
 struct Base {
     packs: Vec<Package>,
     fires: Vec<(CommitId, Time, osis_engine::sync::SealedFireOut)>,
@@ -111,7 +111,7 @@ fn fresh(d: Tid, base: &Base, order: &[&Package], at: Time) -> Peer {
     let mut p = fresh_account();
     p.engine.hold(osis_base::Strong(d)).unwrap();
     for l in &base.told {
-        p.engine.follow_locator(l);
+        p.engine.follow_locator(l).unwrap();
     }
     p.clock.set(at);
     for x in &base.packs {

@@ -363,7 +363,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // a current read epoch a holder's floor bars it from (spec/crypto.md §4, Floors)
         due = due || matches!(mode, Due::PassEnd(_)) && r == Role::Read && floors::low_floor_due(tx, who, a)?;
         // a current keyset of `a` lacks a KEM key the rule now gives (spec/crypto.md §3, KEM key
-        // due): it came to hold a role, a card or a signal after the keyset was written, and a
+        // due): it came to hold a role or a signal after the keyset was written, and a
         // granter that sealed to an older keyset of it finds that one stale; nothing else ever
         // rotates it (KemKeys.tla `KK_written`)
         due = due || matches!(mode, Due::PassEnd(_)) && kem::due(tx, a, r)?;

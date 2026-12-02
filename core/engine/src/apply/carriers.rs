@@ -15,8 +15,8 @@
 //! forgets its pending copy (`settle`): its parts count as never received.
 //!
 //! Who supplies a carrier: an entry, any peer, within its unvouched budget (spec/sync-ids.md §5);
-//! a fire, anyone holding the inbox's public key record (a stranger), within the inbox's deposit
-//! budget while unpromoted and the inbox's history setting once held; a report, anyone, but it
+//! a fire, anyone holding the thing's public key record, within its deposit
+//! budget while unpromoted and its history setting once held; a report, anyone, but it
 //! carries only what `take_holder_keys` takes along a current holder's chain, one report per
 //! sync ID. Each carried commit is bytes of its carrier, so what pends for fires and reports is
 //! bounded by the fires and reports held.
