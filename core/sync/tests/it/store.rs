@@ -481,8 +481,8 @@ fn deposit_budget_spec_sync_deposits_1() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::OK, "a stamp freed one");
 }
 
-// spec/sync-deposits.md §1 (deposit from anyone): a Deposit item is taken by its signature and the
-// budgets alone, whatever the connection proved and whoever offers it: a peer with a record, a
+// spec/sync-deposits.md §1 (deposit from anyone): a Deposit item on a connection where S is open is
+// taken by its signature and the budgets alone, whoever offers it: a peer with a record, a
 // connection without one, or none.
 #[test]
 fn deposits_from_anyone_spec_sync_deposits_1() {

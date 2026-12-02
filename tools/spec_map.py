@@ -166,7 +166,7 @@ RULES = [
     ("spec/sync-streams.md", "1", "flow control", "MUST NOT close a connection over unwritten bytes below"),
     ("spec/sync-judgement.md", "3", "between readers", "no Delete or Deposit item is sent between readers"),
     ("spec/sync-deposits.md", "1", "deposit budget", "one per sync ID, shared by its durable and ephemeral deposits"),
-    ("spec/sync-deposits.md", "1", "deposit from anyone", "whatever the connection proved and whoever offers it"),
+    ("spec/sync-deposits.md", "1", "deposit from anyone", "on a connection where S is open (spec/sync-opens.md §4 What a request is answered), whoever offers it"),
     ("spec/sync-transport.md", "1", "node key check", "a client MUST check the node's key"),
     ("spec/sync-transport.md", "2", "no 0-rtt", "0-RTT MUST NOT be used"),
     ("spec/sync-transport.md", "2", "mutual auth", "Both sides MUST authenticate"),
