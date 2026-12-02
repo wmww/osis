@@ -1,5 +1,5 @@
 //! osis-keys: per-role epochs with forks, `keys.0` and `secrets.0` writes, box production and
-//! opening, history boxes, derived secrets, the covers rule, holder actors (sealing, staleness, key
+//! opening, history boxes, derived secrets, the covers rule, holders (sealing, staleness, key
 //! access), the things a removal reaches, wrap epoch
 //! choice, sync ID epochs and delete keys (spec/crypto.md §3–§5, §7; spec/permissions.md §3).
 //! Layer 3 (notes/architecture.md). Notes: notes/keys-impl.md.

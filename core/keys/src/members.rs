@@ -1,7 +1,7 @@
-//! Holder actors (spec/crypto.md §4): the keyset a box to a holder actor is sealed to (Seal),
-//! when such a box is stale (Stale), and key access over actor grants (no key cycles; tainted
+//! Holders (spec/crypto.md §4): the keyset a box to a holder is sealed to (Seal),
+//! when such a box is stale (Stale), and key access over grants for keys (no key cycles; tainted
 //! keysets and the knowing re-key). Pure functions of what a node holds; the engine gathers
-//! their inputs. Nothing here looks at departures from a holder actor or below it: those reach
+//! their inputs. Nothing here looks at departures from a holder or below it: those reach
 //! its boxers only as its new keysets.
 
 use crate::epoch::newest_of;
@@ -9,7 +9,7 @@ use osis_base::Tid;
 use osis_crypto::Epoch;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The keysets of one role of a holder actor that a node holds (spec/crypto.md §4, held keyset).
+/// The keysets of one role of a holder that a node holds (spec/crypto.md §4, held keyset).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keysets {
     /// Each held valid keyset, with the epochs its supersedes list names.
@@ -52,7 +52,7 @@ fn joins<'a, N: Ord + Copy + 'a, I: IntoIterator<Item = N>>(k: N, anchors: impl 
     anchors.into_iter().all(|a| *a == k || up.contains(a))
 }
 
-/// What Seal (rule 1) gives for one role of holder actor M (`seal_keyset`).
+/// What Seal (rule 1) gives for one role of holder M (`seal_keyset`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seal {
     /// Box M at these keysets: one, or, jointly (a box opening only for a holder of each), one
@@ -62,7 +62,7 @@ pub enum Seal {
     Out,
 }
 
-/// Seal (rule 1): the keysets a rotation, grant or re-seal of A seals holder actor M to, for one
+/// Seal (rule 1): the keysets a rotation, grant or re-seal of A seals holder M to, for one
 /// role. A candidate is a held valid keyset of M that is not `tainted`. The anchors are the
 /// epochs of M the boxes to M at A's current epochs name, those held valid counting. M is sealed
 /// at the newest candidate that is or descends from each anchor; with none, jointly at, per
@@ -98,7 +98,7 @@ pub fn seal_keyset(keysets: &Keysets, anchors: &BTreeSet<Epoch>, tainted: &BTree
     if top.is_empty() { Seal::Out } else { Seal::At(top) }
 }
 
-/// Stale (rule 2): whether a box of A to holder actor M naming M's epoch `k` is stale: `k` is
+/// Stale (rule 2): whether a box of A to holder M naming M's epoch `k` is stale: `k` is
 /// held invalid, `tainted`, or named by the supersedes list of a held valid keyset of M. A node
 /// that may rotate A does not encrypt under an epoch of A with a stale box; it rotates first.
 ///
@@ -113,7 +113,7 @@ pub fn stale(k: &Epoch, keysets: &Keysets, tainted: &BTreeSet<Epoch>) -> bool {
 }
 
 /// The epochs at which `boxes` (an actor's held box keys of one role, as (holder, epoch)) box a
-/// holder whose grant on it is keyless (`no_access`): for a holder actor M, its tainted keysets
+/// holder whose grant on it is keyless (`no_access`): for a holder M, its tainted keysets
 /// (rule 4b); for the actor A a node may rotate, the current epochs it re-keys (the knowing
 /// re-key, rule 4).
 ///
@@ -127,7 +127,7 @@ pub fn boxing_keyless(boxes: impl IntoIterator<Item = (Tid, Epoch)>, no_access: 
     boxes.into_iter().filter(|(h, _)| no_access(h)).map(|(_, e)| e).collect()
 }
 
-/// An actor grant (spec/crypto.md §4, key access): `holder`'s standing on `target`, at `order`
+/// A grant for keys (spec/crypto.md §4, key access): `holder`'s standing on `target`, at `order`
 /// in the agreed order (ties go by target, then holder).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant<K> {

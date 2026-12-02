@@ -518,7 +518,7 @@ impl Held {
 pub struct Timelines {
     of: osis_perm::Timeline,
     stamps: TlStamps,
-    /// The keyless actor grants (target, holder) (`rotation::members::keyless_in`, spec/crypto.md
+    /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/crypto.md
     /// §4 Key access).
     keyless: Arc<BTreeSet<(Tid, Tid)>>,
     /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since the grants last
@@ -798,7 +798,7 @@ impl Timelines {
         self.roles_on(thing, at, &BTreeSet::new()).get(node).copied()
     }
 
-    /// The keyless actor grants held, (target, holder) (`rotation::members::key_access`).
+    /// The keyless grants held, (target, holder) (`rotation::members::key_access`).
     pub fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
         self.stamps.read(&Read::Keyless);
         self.keyless.clone()
@@ -838,7 +838,7 @@ impl Timelines {
         if !c.known.is_empty() {
             self.stamps.wrote(&Read::Things, true);
         }
-        // a keyless grant closes a cycle of actor grants (spec/crypto.md §4 Key access): judged
+        // a keyless grant closes a cycle of grants (spec/crypto.md §4 Key access): judged
         // anew where an actor's grant moved or a record came or went other than a new leaf's
         // (its record grant is in no cycle: it holds nothing)
         let records = self.of.records();
@@ -1030,7 +1030,7 @@ mod tests {
     // spec: none (internal: notes/engine.md, Derived values). Each read of the timelines moves
     // with what it can see: a thing's grants (`on`) and the roles on it with the grants on what
     // reaches it, the writes held on a thing with them, the keyless grants with their value; a memo of each keeps the answer a fresh read
-    // gives through grants, a write applying nothing, removals, records, a cycle of actor grants
+    // gives through grants, a write applying nothing, removals, records, a cycle of grants
     // and an undo, and a grant on one actor reads nothing of another again.
     #[test]
     fn timeline_reads_move_with_what_they_read() {
@@ -1087,7 +1087,7 @@ mod tests {
         h.add_commit(grant(5, at[3], g1.tid(), at[3], Role::Admin));
         update(&mut h, &mut tl);
         check(&tl);
-        // a cycle of actor grants: one of them is keyless
+        // a cycle of grants: one of them is keyless
         h.add_commit(grant(3, at[0], y.tid(), x.tid(), Role::Read));
         update(&mut h, &mut tl);
         check(&tl);
@@ -1119,7 +1119,7 @@ mod tests {
     // things minted with keys and things minted with them or each other as admin, records created and forgotten,
     // commits removed, and undos; after each update a memo of every read through
     // the timelines answers as a fresh read, and the keyless grants kept per component are those
-    // of one evaluation of everything (`osis_keys::key_access` over all actor grants).
+    // of one evaluation of everything (`osis_keys::key_access` over all grants for keys).
     #[test]
     fn timeline_reads_match_a_fresh_read_through_random_writes() {
         use osis_base::memo::Memo;

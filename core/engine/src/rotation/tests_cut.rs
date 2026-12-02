@@ -572,13 +572,13 @@ fn reaches_via(lp: &mut LocalPeer, i: usize, actors: &[Tid], g: Tid, x: Tid) -> 
     own.into_iter().chain(opened).collect()
 }
 
-// spec/crypto.md §4 (Floors: a party's floor through holder actors): holder T (admin X, member M)
+// spec/crypto.md §4 (Floors: a party's floor through holders): holder T (admin X, member M)
 // is granted read on `g` without history. M, reading `g` only through T, reaches nothing before
 // T's cut, by T's boxes or its own node, after co-holders' adds and re-seals. Granted read on
 // `g` directly with history too, M's floor is the least over its paths: its own nodes count every
 // epoch current and it comes to open them all.
 #[test]
-fn cut_through_a_holder_actor_spec_crypto_4() {
+fn cut_through_a_holder_spec_crypto_4() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Read)]);
     let t = independent_thing(&mut lp, 2);
     lp.peers[2].engine.grant(&t, &tids[3], &grant(Role::Read)).unwrap();

@@ -890,7 +890,7 @@ impl Engine {
 
     /// Whether read of `a` is blocked here for a wrap of commit `c` (spec/crypto.md §4 Encrypting
     /// under): a role commit, which goes as a certificate or as this node's own, by the logging
-    /// walk (`Walk::Log`: through holder actors this node may rotate only, so a node that may
+    /// walk (`Walk::Log`: through holders this node may rotate only, so a node that may
     /// not still logs what tells their rotators); anything else by the encrypting walk, and also
     /// while this node holds a grant on `a` it may finalize (spec/permissions.md §2 Finalize: the
     /// finalize goes before its next commit encrypting under `a`; the driver's role duties write

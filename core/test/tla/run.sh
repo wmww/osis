@@ -53,7 +53,7 @@ instances=(
   "reseal rotation Reseal RS_closed_live.cfg pass" # ... and live
   "reseal rotation Reseal RS_exempt.cfg fail"      # negative control: w with no opening passed as V's own leaks (a sealed fire did, before it noted its keyset)
   "reseal rotation Reseal RS_exempt_lost.cfg fail" # negative control: openings lost by a restart counted as none (kept in memory only)
-  "joint rotation JointMC J_gone.cfg pass"        # a forked holder actor sealed jointly: A's rotation needs nobody of M (spec/crypto.md §4 Seal)
+  "joint rotation JointMC J_gone.cfg pass"        # a forked holder sealed jointly: A's rotation needs nobody of M (spec/crypto.md §4 Seal)
   "joint rotation JointMC J_stay.cfg pass"        # ... every member no fork removes reads A, with one admin of M staying
   "joint rotation JointMC J_wait_gone.cfg fail"   # negative control: waiting for M's merge stalls A's rotation
   "joint rotation JointMC J_newest.cfg fail"      # negative control: M sealed at its newest keyset leaks
@@ -64,16 +64,16 @@ instances=(
   "depth0 rotation Depth0MC D0_nc3.cfg pass"
   "depth0 rotation Depth0MC D0_fa_flip.cfg pass" # mint admin removed: a keyless grant turns keyed
   "depth0 rotation Depth0MC D0_fa_dmerge.cfg pass" # liveness: a derived write is merged
-  "depth0 rotation Depth0MC D0_rm_np_travel.cfg pass" # a removed writer below a holder actor: its removal travels with the knowing keyset (spec/crypto.md §4, Carried lowerings)
+  "depth0 rotation Depth0MC D0_rm_np_travel.cfg pass" # a removed writer below a holder: its removal travels with the knowing keyset (spec/crypto.md §4, Carried lowerings)
   "depth0 rotation Depth0MC D0_rm_np.cfg fail"    # negative control: without travel W seals the knowing keyset it cannot open
   "depth0 rotation Depth0MC D0_rs_blind.cfg pass" # a node holding G's keysets but none of its boxes judges by order: the requirement holds (grants and re-seals record nothing, spec/crypto.md §4 Box records)
   "depth0 rotation Depth0MC D0_readers.cfg fail" # negative control: Walk "rotator" leaks above (README)
   "depth0 rotation Depth0MC D0_gone_live.cfg pass" # a node's own departure blocks nothing (spec/crypto.md §4)
-  "depth0 rotation Depth0MC D0_gone_role.cfg fail" # negative control: judging a holder actor only while in it re-seals into a leave-out
+  "depth0 rotation Depth0MC D0_gone_role.cfg fail" # negative control: judging a holder only while in it re-seals into a leave-out
   "depth0 rotation Depth0MC D0_order.cfg pass"   # a keyset whose secret the node lacks is judged by order (spec/crypto.md §4)
-  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder actor reads what is written after (spec/crypto.md §4 Destroyed)
+  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/crypto.md §4 Destroyed)
   "depth0 rotation Depth0MC D0_destroyed_rec.cfg pass"  # ... two destroyed, one below the other
-  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder actor: one rotation without it, no lockout (spec/crypto.md §4 Destroyed)
+  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/crypto.md §4 Destroyed)
   "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed actor boxed as any other keeps reading through it
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
@@ -126,7 +126,7 @@ instances=(
   "leftout rotation LeftOut LO_anyrec.cfg fail:HostileEnds" # negative control: M re-keyed for a record whatever keyset it names
   "leftout rotation LeftOut LO_nofact.cfg fail:NoUndo"    # negative control: no record, a co-writer undoes the leave-out (churn)
   "leftout rotation LeftOut LO_nodue.cfg fail:Live"     # negative control: no rotation of M for a counting record
-  "forkrot rotation ForkRot FR_m.cfg pass"          # a permanent fork on holder actor M, A valid on both sides: rotations stop (Quiet) with an epoch resting on a keyset held invalid foreign (spec/crypto.md §4 Foreign)
+  "forkrot rotation ForkRot FR_m.cfg pass"          # a permanent fork on holder M, A valid on both sides: rotations stop (Quiet) with an epoch resting on a keyset held invalid foreign (spec/crypto.md §4 Foreign)
   "forkrot rotation ForkRot FR_m_norec.cfg pass"    # ... without left-out records
   "forkrot rotation ForkRot FR_a.cfg pass"          # the fork on A: the other side's epochs invalid, nothing due by them (so under the rule as written too)
   "forkrot rotation ForkRot FR_am.cfg pass"         # the fork on A and M alike
@@ -171,7 +171,7 @@ instances=(
   "kemkeys rotation KemKeys KK_untold.cfg fail:temporal"  # finding: "due" with M's rotator never told of the grant (no stub of A): a KEM-less keyset leaves M out of A for good
   "kemkeys rotation KemKeys KK_sticky_untold.cfg pass"    # ... a keyset carrying a KEM key wherever the one it supersedes does: M boxed for good, untold
   "kemkeys rotation KemKeys KK_sticky_stale.cfg pass"     # ... from a stale keyset
-  "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder actor by its step path: the store rule plus evidence on a sibling
+  "stepkeys rotation StepKeys SK_evid.cfg pass"            # an outsider seals a holder by its step path: the store rule plus evidence on a sibling
   "stepkeys rotation StepKeys SK_writer.cfg pass"          # ... a writer's removal, bound once an admin steps
   "stepkeys rotation StepKeys SK_writer_all.cfg fail:NoLeakAll" # cost: an outsider lags a writer's rotation until an admin steps
   "stepkeys rotation StepKeys SK_store.cfg fail:temporal"  # negative control: the store rule alone: bootstrapped by a removed admin's branch, stuck there

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// `p`'s floor on `a` (spec/crypto.md §4, A party's floor): its grant in force there (its floor,
 /// at least its author's: a party hands no history it was not given) and its floor through each
-/// holder actor of `a` it reads for keys, the least of them; 0 holding `a` by none.
+/// holder of `a` it reads for keys, the least of them; 0 holding `a` by none.
 pub(crate) fn party_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
     if !any_floor(core, a) {
         return 0;

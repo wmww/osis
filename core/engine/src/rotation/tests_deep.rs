@@ -1,10 +1,10 @@
-//! A departure below a holder actor, judged by a writer above it (spec/crypto.md §4, Encrypting
+//! A departure below a holder, judged by a writer above it (spec/crypto.md §4, Encrypting
 //! under: the box clause, stale boxes at any epoch it follows; spec/requirements.md Permissions,
-//! model Depth0 `NoLeakKnowing`). G holds a chain of holder actors (X1 in G, X2 in X1, maybe X3
+//! model Depth0 `NoLeakKnowing`). G holds a chain of holders (X1 in G, X2 in X1, maybe X3
 //! in X2), each with its own admin and readers; V reads X1 or X2 only and is removed from it.
 //! Peers then act in a random order on partial knowledge (pairwise syncs, rotations due,
 //! re-seals). Invariant (the requirement as written): a writer of G holding every commit any peer
-//! holds (so a knowing keyset of each holder actor above the removal, and every box of the
+//! holds (so a knowing keyset of each holder above the removal, and every box of the
 //! chain) writes, after rotating what is due, under no epoch V opens from the secrets it kept and
 //! every box written. Liveness: once every peer but V settles, no epoch is blocked at G's admin
 //! and every holder with key access is boxed.
@@ -43,12 +43,12 @@ fn world(seed: u64) -> World {
     lp.sync_all().unwrap();
     let at = 1 + rng.next(2) as usize;
     let mut log = vec![format!("depth {depth}, admins {adm:?}, V reads X{at}")];
-    // readers of each actor below G, V of X`at` only; the actor grants before or after them
+    // readers of each thing below G, V of X`at` only; the grants for keys before or after them
     let mut members: Vec<(usize, usize)> = (1..=depth).flat_map(|k| (0..V).filter(|p| *p != adm[k]).map(|p| (k, p)).collect::<Vec<_>>()).collect();
     members.retain(|_| rng.next(3) == 0);
     members.push((at, V));
     let grants_first = rng.next(2) == 0;
-    let actor_grants = |lp: &mut LocalPeer| {
+    let holder_grants = |lp: &mut LocalPeer| {
         for k in (1..=depth).rev() {
             // X(k) refers to X(k-1): its readers find the chain by references
             lp.grant_through(adm[k - 1], xs[k - 1], xs[k], &grant(Role::Read));
@@ -56,14 +56,14 @@ fn world(seed: u64) -> World {
         }
     };
     if grants_first {
-        actor_grants(&mut lp);
+        holder_grants(&mut lp);
     }
     for &(k, p) in &members {
         lp.peers[adm[k]].engine.grant(&xs[k], &tids[p], &grant(Role::Read)).unwrap();
     }
     lp.sync_all().unwrap();
     if !grants_first {
-        actor_grants(&mut lp);
+        holder_grants(&mut lp);
     }
     let mut writers = vec![adm[0]];
     for p in (0..V).filter(|p| *p != adm[0]) {
@@ -162,7 +162,7 @@ fn replay(s: u64) -> String {
     format!("OSIS_DEEP_START={s} OSIS_DEEP_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_deep::deep_departure_holds_large_spec_crypto_4")
 }
 
-// spec/crypto.md §4 (encrypting under; holder actors: stale), spec/requirements.md Permissions: module doc. The quick size (a property): seeds
+// spec/crypto.md §4 (encrypting under; holders: stale), spec/requirements.md Permissions: module doc. The quick size (a property): seeds
 // 0..4.
 #[test]
 #[ignore = "property"]

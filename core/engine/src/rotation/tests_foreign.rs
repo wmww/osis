@@ -1,5 +1,5 @@
-//! Foreign keysets (spec/crypto.md §4 Holder actors, Foreign; notes/disputes.md, Rotations under
-//! a fork): a permanent fork on a holder actor M of A, A's admins holding A directly. Shapes from
+//! Foreign keysets (spec/crypto.md §4 Holders, Foreign; notes/disputes.md, Rotations under
+//! a fork): a permanent fork on a holder M of A, A's admins holding A directly. Shapes from
 //! core/test/tla/rotation/ForkRot.tla.
 
 #![allow(clippy::unwrap_used)]
@@ -75,12 +75,12 @@ fn held_valid(lp: &LocalPeer, i: usize, m: Tid, k: Epoch) -> bool {
 }
 
 // spec/crypto.md §4 (Foreign), model `FR_m` (and `FR_m_now`, its negative control): under a
-// permanent fork on holder actor M, each side holding the other's keysets of M invalid, the
+// permanent fork on holder M, each side holding the other's keysets of M invalid, the
 // rotations of A stop: each side's epoch of A boxing M at its own keyset is foreign at the other,
 // supersedes nothing there and makes nothing due there. As built (every valid rotation
 // superseding, a box naming a keyset held invalid due), the sides rotate A in turn for good.
 #[test]
-fn fork_on_a_holder_actor_stops_rotating_spec_crypto_4() {
+fn fork_on_a_holder_stops_rotating_spec_crypto_4() {
     let (mut lp, m, a, kp, kq) = fork_on_m();
     assert!(held_valid(&lp, P, m, kp) && !held_valid(&lp, P, m, kq), "P holds kQ invalid");
     assert!(held_valid(&lp, Q, m, kq) && !held_valid(&lp, Q, m, kp), "Q holds kP invalid");

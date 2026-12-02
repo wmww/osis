@@ -1554,7 +1554,7 @@ pub(super) fn send_skipping(lp: &mut LocalPeer, from: usize, to: usize, skip: &B
     }
 }
 
-/// What a party holding `epochs` of holder actor `m` opens of `a`'s epochs from peer `i`'s
+/// What a party holding `epochs` of holder `m` opens of `a`'s epochs from peer `i`'s
 /// `secrets.0` state of `a`: its boxes to `m`, then the history boxes they open.
 pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs: &osis_keys::ActorEpochs) -> osis_keys::ActorEpochs {
     let state = lp.peers[i].engine.run(|tx| crate::flows::secrets_in(tx, &a)).unwrap();
@@ -2338,14 +2338,14 @@ fn raise_by_author_removed_since_lowers_spec_crypto_4() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 3), "A encrypts under R's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Met; void): a void name only where its write applies nothing; a raise void here through a holder actor's lowering: P
+// spec/crypto.md §4 (Met; void): a void name only where its write applies nothing; a raise void here through a holder's lowering: P
 // is admin of g through holder k (k admin on g). A removes M (L); Q removes P from k (D: a
 // writer of k would still add M by k's admin on g, spec/permissions.md §2 Path's may-grant).
 // P, holding L but not D, re-grants M on g (R); at A, R applies nothing (P writes g through k)
 // and A rotates g, naming R as a raise of M. A's names hold nothing on k: P, still lacking D,
 // re-seals M at A's epoch, and A must not then encrypt under an epoch M opens.
 #[test]
-fn raise_invalid_through_holder_actor_resealed_spec_crypto_4() {
+fn raise_invalid_through_holder_resealed_spec_crypto_4() {
     let mut lp = synced(4);
     let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
     let g = independent_thing(&mut lp, 0);
@@ -2569,8 +2569,8 @@ fn removal_by_lowered_admin_pins_nothing_spec_crypto_4() {
 // is a reader. L named applied must not be met there by its commit alone: V would establish
 // A's epoch and re-seal M at it.
 #[test]
-fn applied_name_void_elsewhere_through_holder_actor_spec_crypto_4() {
-    let (mut lp, tids, g, dem) = through_holder_actor();
+fn applied_name_void_elsewhere_through_holder_spec_crypto_4() {
+    let (mut lp, tids, g, dem) = through_holder();
     lp.peers[3].clock.advance(5_000);
     lp.peers[3].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
     lp.peers[1].clock.advance(10_000);
@@ -2592,9 +2592,9 @@ fn applied_name_void_elsewhere_through_holder_actor_spec_crypto_4() {
     assert!(!(opens && removed_reader_reads(&mut lp, g, &tids, 4)), "A encrypts under its epoch, which V re-sealed to M");
 }
 
-/// The holder-actor world of `applied_name_void_elsewhere_through_holder_actor`: Q (3) admin
+/// The holder world of `applied_name_void_elsewhere_through_holder`: Q (3) admin
 /// of g through k, O2 (5) lowering Q to write on k (D, returned), D at A (0) alone.
-fn through_holder_actor() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::CommitId>) {
+fn through_holder() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::CommitId>) {
     let mut lp = synced(6);
     let tids: Vec<Tid> = (0..6).map(|i| lp.peers[i].engine.tid()).collect();
     let g = target_thing(&mut lp, 0);
@@ -2614,13 +2614,13 @@ fn through_holder_actor() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::Comm
 }
 
 // spec/crypto.md §4 (Met: a departs mark only where its commit's writes take): as
-// `applied_name_void_elsewhere_through_holder_actor`, Q (lacking D) lowers P to write (Dp)
+// `applied_name_void_elsewhere_through_holder`, Q (lacking D) lowers P to write (Dp)
 // instead, and P's removal of M (L) carries its rotation, which names L by its departs mark. V,
 // holding Dp, not D, judges L void (P a writer at its point) while P's rotation stands (a
 // writer rotates read): the mark must not be met there by its commit alone.
 #[test]
-fn departs_mark_void_elsewhere_through_holder_actor_spec_crypto_4() {
-    let (mut lp, tids, g, dem) = through_holder_actor();
+fn departs_mark_void_elsewhere_through_holder_spec_crypto_4() {
+    let (mut lp, tids, g, dem) = through_holder();
     lp.peers[3].clock.advance(5_000);
     lp.peers[3].engine.lower(&g, &Lowering { holder: tids[1], new: Some(grant(Role::Write)), retain: None }).unwrap();
     lp.peers[1].clock.advance(10_000);
@@ -2682,7 +2682,7 @@ fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
 // spec/crypto.md §4 (orphaned): a rotation due only because an epoch is orphaned is made only
 // when its new epoch boxes a holder that may rotate the role, so orphaned rotations do not trade
 // back and forth. D's admin is T, a thing of holder H with no keyset (granted past the writer
-// rules: a dependent holder actor, as a thing whose only keyset part turned invalid is), so every
+// rules: a dependent holder, as a thing whose only keyset part turned invalid is), so every
 // rotation leaves T out; H's writers W1, W2 read D directly and write it through T. D's rotator
 // leaves: W1 rotates (its departure), a write epoch boxed to nobody that may rotate write, so
 // orphaned at W2, whose rotation would be orphaned at W1 again.

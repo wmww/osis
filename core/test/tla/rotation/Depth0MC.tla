@@ -2,7 +2,7 @@
 (* Instance constants for Depth0.tla (a .cfg cannot write tuples).           *)
 EXTENDS Depth0
 
-\* holder actor M of A; m1 removes node D (an admin of M) from M; m2 may
+\* holder M of A; m1 removes node D (an admin of M) from M; m2 may
 \* fork M and a1 (the one admin of A) may rotate A once unprompted
 mActs == <<"A", "M">>
 mMem == {<<"A", "a1">>, <<"A", "M">>, <<"M", "m1">>, <<"M", "m2">>, <<"M", "D">>}
@@ -99,7 +99,7 @@ gLearners == {"a1", "b", "p1"}
 gHide == {<<"p1", <<"G", "X1">> >>}
 \* ... the grant first, then the removal (as the osis repro): a grant made after
 \* it by a1, which never learns X2's keysets, boxes X1 where W reads it (the
-\* departure two levels down reaches a1 only as X1's keyset: spec/crypto.md §4 Holder actors)
+\* departure two levels down reaches a1 only as X1's keyset: spec/crypto.md §4 Holders)
 gGrantFirst == done' = done \/ rs # {}
 \* blind box in a cycle (D0_box_ok): 3-cycle,
 \* B in A, C in B, A in C; p the admin of A and B (so p holds a role on C
@@ -115,7 +115,7 @@ bDeps == {<<"D", "A", "p">>}
 bG == << <<"A", "B">>, <<"C", "A">>, <<"B", "C">> >>
 bHide == {<<"p", <<"C", "A">> >>}
 fTrue == TRUE
-\* holder actor M of A; m1 and m2, members of M only, write A through M (Via)
+\* holder M of A; m1 and m2, members of M only, write A through M (Via)
 \* and may rotate M and A; a1 the admin of A; no removal: forks by eager
 \* rotations, keysets learned late (D0_via_*)
 viActs == <<"A", "M">>
@@ -206,7 +206,7 @@ faUnaware == {<<"f1", "T">>}
 \* derivation alone: no grant of T on F
 fdMem == faMem \ {<<"F", "T">>}
 fdG == << <<"T", "F">> >>
-\* a holder actor's admin removed from it (gone): T holds X's role; c, X's
+\* a holder's admin removed from it (gone): T holds X's role; c, X's
 \* one admin, reads T and is removed from it by a1, T's admin (alone or with
 \* T's rotation); with lDeps2, d too. c may rotate X once unprompted and
 \* writes X. Under Follow c syncs T only while it reads
@@ -223,14 +223,14 @@ lG == << <<"X", "T">> >>
 lSecret == "secret"
 lRole == "role"
 lFollow == TRUE
-\* a departure from a holder actor whose secrets the admin never held
+\* a departure from a holder whose secrets the admin never held
 \* (Order): as lActs, c not in T; a1
 \* removes d (alone or with T's rotation); c learns the removal from T's
 \* logged copies, T's keysets as T's readers log them under X or report them
 \* stranded
 oMem == {<<"X", "c">>, <<"X", "T">>, <<"T", "a1">>, <<"T", "d">>}
 oDeps == {<<"d", "T", "a1">>}
-\* a destroyed holder actor (spec/crypto.md \S 4 Holder actors, Destroyed): X {x1, T},
+\* a destroyed holder (spec/crypto.md \S 4 Holders, Destroyed): X {x1, T},
 \* T {t1, G, E}, G {g1, d}: x1 is X's one admin and writes X; t1 removes E
 \* from T (alone or with T's rotation) and T may be destroyed at any time; d, a reader
 \* of X through G and T, lacks T's epochs at first. Once T is destroyed nobody

@@ -883,7 +883,7 @@ fn head_step(lp: &mut LocalPeer, k: usize, a: &Tid) -> osis_blob::Step {
     steps.iter().find(|x| !steps.iter().any(|y| y.prev == Some(x.id()))).unwrap().clone()
 }
 
-// spec/permissions.md §3, spec/crypto.md §4 (Holder actors; Stale): the cascade: node d1
+// spec/permissions.md §3, spec/crypto.md §4 (Holders; Stale): the cascade: node d1
 // removed from account P, P a writer of holder T, T a writer of doc U. No departure is U's; before
 // P's other node encrypts under U it rotates T (its box to P stale), then U (its box to T
 // stale); d1 holds neither new secret.
@@ -1282,7 +1282,7 @@ fn spread_hiding(lp: &mut LocalPeer, to: usize, hidden: Tid) {
     }
 }
 
-// spec/crypto.md §4 (holder actors: a box is stale only by M's keysets), spec/permissions.md §3:
+// spec/crypto.md §4 (holders: a box is stale only by M's keysets), spec/permissions.md §3:
 // after alice removes o0 from K1 and rotates K1 and C, a writer of C that never read K1 knows no
 // departure from C and finds C's box to K1 at K1's newest keyset: it rotates nothing.
 #[test]
@@ -1298,8 +1298,8 @@ fn unheld_holder_judged_by_keyset_spec_crypto_4() {
     assert!(rot.commits.is_empty() && still.is_empty(), "late rotates nothing: {still:?}");
 }
 
-// spec/permissions.md §3 (holder actors; carries no rotation), spec/crypto.md §4
-// (Encrypting under: an epoch boxing a holder actor at a blocked keyset; Seal): o0 leaves K1 by
+// spec/permissions.md §3 (holders; carries no rotation), spec/crypto.md §4
+// (Encrypting under: an epoch boxing a holder at a blocked keyset; Seal): o0 leaves K1 by
 // self-removal (no rotation). late, a reader of K1 and a writer of C through K2, may not rotate
 // K1 and nothing departed from C, but C's read epoch boxes K1 at a keyset missing o0's departure:
 // late rotates C once, leaving K1 out, to an epoch o0 does not hold. Its write too: late lacks
@@ -2071,11 +2071,11 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// spec/permissions.md §3, spec/crypto.md §4 (Holder actors; Seal): a holder actor holding
+// spec/permissions.md §3, spec/crypto.md §4 (Holders; Seal): a holder holding
 // read on `d` is locked out with the rest; the re-key's rotation seals it again, so the
 // holder's mint admin reads the new epoch through it.
 #[test]
-fn rekey_reseals_holder_actor_spec_perm_3() {
+fn rekey_reseals_holder_spec_perm_3() {
     let (mut lp, ps) = people(4);
     let t = thing_of(&mut lp, 3, ps[3]);
     lp.peers[3].engine.make_independent(&t).unwrap();
@@ -2186,7 +2186,7 @@ fn rotation_missing_admin_recovered_spec_perm_3() {
     assert!(lp.peers[3].engine.epochs(&d).unwrap().read.reading_secret(&ev).is_some(), "the joiner reads ev after the member's add");
 }
 
-// spec/permissions.md §3 (required rotation; holder actors), spec/crypto.md §4 (Stale; rotating needs only the role to rotate): the vandal locks `d`, then rotates `t` (on which `d` holds write)
+// spec/permissions.md §3 (required rotation; holders), spec/crypto.md §4 (Stale; rotating needs only the role to rotate): the vandal locks `d`, then rotates `t` (on which `d` holds write)
 // boxing `d` at its own epoch of `d`. The admin's removal of it from `d` recovers `d`; `t`'s box
 // to `d` at the vandal's keyset is then stale, so the admin rotates `t` before encrypting under
 // it, lacking its current secret: the member reads both.

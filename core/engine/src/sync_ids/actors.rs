@@ -165,7 +165,7 @@ impl Core {
     }
 
     /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md
-    /// §4 Holds, Key access, Destroyed: a keyless grant, one closing a cycle of actor grants, and
+    /// §4 Holds, Key access, Destroyed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
     /// Read on the memo clock (`role_now`).
     pub(crate) fn keyed_role_now(&self, x: &Tid, a: &Tid) -> Option<Role> {
@@ -193,7 +193,7 @@ impl Core {
 }
 
 impl Engine {
-    /// The keyless actor grants held here, each (target, holder) (spec/crypto.md §4 Key access):
+    /// The keyless grants held here, each (target, holder) (spec/crypto.md §4 Key access):
     /// for tests modelling what reads through grants.
     #[doc(hidden)]
     pub fn keyless_grants(&self) -> BTreeSet<(Tid, Tid)> {

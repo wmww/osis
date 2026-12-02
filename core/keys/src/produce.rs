@@ -84,7 +84,7 @@ fn box_items(actor: &Tid, rcpt: &Recipient, items: &[Item], rng: &mut dyn Crypto
     for i in items {
         let slot = BoxSlot { actor: *actor, holder, role: i.role, epoch: i.epoch };
         let key = box_key(holder, i.role, &i.epoch);
-        // the public: the secret in clear, and no record (it is no holder actor, spec/crypto.md
+        // the public: the secret in clear, and no record (it holds no keys, spec/crypto.md
         // §4 Boxes). Invariant: the open form is written only to the zero tid, so a secret is
         // in clear only where its thing's grants give the public that role
         if holder.is_public() {
@@ -159,7 +159,7 @@ pub struct Carried {
     pub lowers: bool,
 }
 
-/// Per rotated role, the holder actors a rotation leaves out of it, each with the keysets of it
+/// Per rotated role, the holders a rotation leaves out of it, each with the keysets of it
 /// of that role its keyset records, each with its causes' commit IDs (spec/crypto.md §4, Left
 /// out): every node holding a cause that stands leaves that holder out at that keyset.
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
@@ -232,13 +232,13 @@ fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -
 /// secret is held. No current secret is needed: an epoch the rotator cannot open is superseded
 /// unread, and a holder of its secret adds it to the new epoch's history (`history_adds`).
 /// `held` is the rotator's established view of the actor (a dependent thing's derived epochs for its
-/// making independent); `held_secrets` the actor's `secrets.0`. Records no holder actor
+/// making independent); `held_secrets` the actor's `secrets.0`. Records no holder
 /// left out (`rotate_leaving_out`).
 pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], names: &Names, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
     rotate_leaving_out(actor, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), names, false, None, rng)
 }
 
-/// `rotate`, each rotated role's keyset recording `left_out` (the holder actors the rotation
+/// `rotate`, each rotated role's keyset recording `left_out` (the holders the rotation
 /// leaves out of it, with the keysets of each it was left out at and their causes: `LeftOut`; a
 /// keyset with no cause left unrecorded) and carrying
 /// `carried` (`Carried`). `cut`: a grant without history (spec/crypto.md §4, Floors): the read
@@ -302,7 +302,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, actor, r, &epoch, &entry)?);
         // the keyset lists its current epochs but derived ones (held only where the mint admin's
         // secret is: superseded through the history box) and foreign ones (spec/crypto.md §4
-        // Holder actors, Foreign: its history box carries them; listed, the other side of a fork
+        // Holders, Foreign: its history box carries them; listed, the other side of a fork
         // below would find its own keysets stale, ForkDepth `FD_fork_list`)
         let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
         let mut ks = keyset(&epoch, &secret, &listed, names, !bare.contains(&r));
@@ -341,7 +341,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
             box_items(actor, m, &items, rng, &mut secrets)?;
         }
     }
-    // each box to a holder actor recorded beside its keyset, naming the keysets the box names
+    // each box to a holder recorded beside its keyset, naming the keysets the box names
     // (spec/crypto.md §4 Box records): what makes the new epoch foreign where one is held
     // invalid or foreign
     keys.sealed = secrets.boxes.iter().filter(|(k, _)| !k.holder.0.is_public()).map(|(k, b)| (k.clone(), box_keysets(b).into_iter().collect())).collect();

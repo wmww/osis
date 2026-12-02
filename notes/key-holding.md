@@ -17,7 +17,7 @@
 - **Only direct holders are carried**: B, holding through K, travels under K's sync ID, not T's.
 - **References decide what syncs, not roles**: a node with read on P but no reference to P in anything it syncs gets nothing, and `grant` refuses P's holders. A weak to P gives P's stub, whose sync ID the node follows like P's readers, so P's holders' keys stay current there too (checked for a public P).
 - **KEM keys**: every keyset of a thing holding a role carries a KEM key (spec/crypto.md §3 Published KEM keys), so a granter seals to any role of a holder it holds current keys of. A thing granted its first role by a granter that may not rotate it is left out until one of its rotators syncs and rotates (KEM key due).
-- **Left out by a block**: the holder's readers lack T's current epoch, so they cannot log there; the Stranded message and stranded notice carry the keys instead (notes/holder-actors.md).
+- **Left out by a block**: the holder's readers lack T's current epoch, so they cannot log there; the Stranded message and stranded notice carry the keys instead (notes/keys-holders.md).
 - **Holder forks** (open): Seal picks the greatest epoch number among candidates, so under a fork of H a reader's re-key or re-seal of T goes to whichever side has the higher n, which a thief can choose. Sealing on the sealer's side is the fix; dependent holders (spec/permissions.md §3) are in the same open design.
 
 ## Contacts (account library)

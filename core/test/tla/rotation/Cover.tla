@@ -22,7 +22,7 @@
 (* at its current epochs (P acts so even when not a writer, from what it     *)
 (* holds: PKnows at the start); both are ordered after Dp, so they apply     *)
 (* nothing where Dp is held (invalid, not audited). Else: Dp takes P's role *)
-(* through a holder actor, so no rotation of this actor names it, and honest *)
+(* through a holder, so no rotation of this actor names it, and honest *)
 (* writers re-seal holders they see unboxed at a current epoch they hold.    *)
 (* KeylessHolds (negative control): L, gone, still counts as holding the     *)
 (* role (spec/crypto.md §4 Holds counting a keyless grant's path).          *)

@@ -60,7 +60,7 @@ pub struct World {
     pub records: BTreeSet<(T, T)>,
 }
 
-/// The keyless grants among actor grants `(g, t)` (holder `g` on target `t`) taken in `order`
+/// The keyless grants among grants for keys `(g, t)` (holder `g` on target `t`) taken in `order`
 /// (record grants first, then by the write starting each standing; spec/crypto.md §4 Key access):
 /// a grant is keyless when `t`'s key already yields `g`'s over the grants given key access before
 /// it (`t` holds, through such grants, one on `g`), so it would close a cycle.

@@ -1,5 +1,5 @@
-# An asked re-seal rewriting a holder actor's box can be refused
-> Summary: a stranded report's asked re-seal (`Reseal::Asked`, where a box differs) rewrites every current box of the holder; a rewrite is a removal judged by Authority (spec/crypto.md §4), so a re-sealer holding its role on A only through holder actor M, re-sealing M without showing M, gets its own commit refused (`Permission`). The trigger's re-seal puts only missing boxes and is not affected.
+# An asked re-seal rewriting a holder's box can be refused
+> Summary: a stranded report's asked re-seal (`Reseal::Asked`, where a box differs) rewrites every current box of the holder; a rewrite is a removal judged by Authority (spec/crypto.md §4), so a re-sealer holding its role on A only through holder M, re-sealing M without showing M, gets its own commit refused (`Permission`). The trigger's re-seal puts only missing boxes and is not affected.
 > Priority: low
 > Tags: engine, keys
 

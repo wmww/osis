@@ -1,6 +1,6 @@
 //! Departures from an actor and the covers rule (spec/crypto.md §4), rotations due (a current epoch that
 //! does not cover), re-seal triggers (spec/permissions.md §3). A departure is
-//! from the actor itself: what departs inside a holder actor reaches the actor only as that
+//! from the actor itself: what departs inside a holder reaches the actor only as that
 //! holder's new keyset (`members`).
 
 use crate::aspects::box_key;

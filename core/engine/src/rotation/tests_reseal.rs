@@ -852,7 +852,7 @@ fn roles_at_now_move_at_an_until_spec_permissions_2() {
 }
 
 // spec/permissions.md §2 (Finalize), spec/sync.md §2 (Work in proportion to change): a role duty
-// on g owed through a chain of holder actors (m1 holds g, m2 holds m1, the reader holds m2 until
+// on g owed through a chain of holders (m1 holds g, m2 holds m1, the reader holds m2 until
 // a time) falls due when the clock passes that `until`, nothing else moving: a follower of g's
 // duty alone is due then.
 #[test]
@@ -880,7 +880,7 @@ fn a_duty_down_a_holder_chain_is_due_at_its_until_spec_permissions_2() {
 }
 
 // spec/permissions.md §2 (An `until` passing), spec/sync.md §2: a reader
-// holding g only through a chain of holder actors whose far end has an `until` loses g at it: a
+// holding g only through a chain of holders whose far end has an `until` loses g at it: a
 // follower of its lost access alone is due when the clock passes it, nothing else moving, and
 // reads a loss by the `until` alone (`lost_timed`, not `lost_due`).
 #[test]

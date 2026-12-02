@@ -46,7 +46,7 @@ struct Made {
     held: BTreeSet<CommitId>,
     /// The peers below the epoch's role in its view, for keys.
     below: BTreeSet<usize>,
-    /// The holder actors the epoch boxes at a keyset whose secret the rotator lacked, each with
+    /// The holders the epoch boxes at a keyset whose secret the rotator lacked, each with
     /// that keyset.
     blind: BTreeSet<(Tid, Epoch)>,
     /// The earlier established secrets of the role it held: what its history box carries.
@@ -76,15 +76,15 @@ struct Run {
     /// The secrets each peer was handed by a grant, each with the grant (`Handed`): the
     /// epochs the grant boxed it that its granter held before it, and the earlier secrets of
     /// their roles the granter held (its history boxes), and what those open through boxes to
-    /// the granted thing as a holder actor, none the grantee held yet. Any holder
+    /// the granted thing as a holder, none the grantee held yet. Any holder
     /// of a key may hand it on (spec/requirements.md Permissions), and a grant judged invalid
     /// (its author lowered concurrently) still opens (spec/crypto.md §4, Boxes).
     handed: Vec<BTreeMap<Key, Handed>>,
     made: BTreeMap<Key, Made>,
-    /// Boxes a re-seal wrote to a holder actor at a keyset whose secret its writer lacked: the
-    /// box (actor, role, epoch, holder actor), the keyset, and the commits the writer held.
+    /// Boxes a re-seal wrote to a holder at a keyset whose secret its writer lacked: the
+    /// box (actor, role, epoch, holder), the keyset, and the commits the writer held.
     resealed: Vec<(BoxAt, Epoch, BTreeSet<CommitId>)>,
-    /// The holder actors (no peers) each rotation commit boxes, per role, each with the keyset
+    /// The holders (no peers) each rotation commit boxes, per role, each with the keyset
     /// its box names, as its rotator's state read just after it (`record`).
     boxed: BTreeMap<(CommitId, Role), BTreeSet<(Tid, Epoch)>>,
     rng: Rng,
@@ -99,7 +99,7 @@ struct Run {
     states: Vec<(Tid, ct::Secrets)>,
     /// The step (index into `log`) each of `states` was first met at.
     state_step: Vec<usize>,
-    /// The boxes to a holder actor at a keyset the first node holding them held superseded (a
+    /// The boxes to a holder at a keyset the first node holding them held superseded (a
     /// stale box, spec/crypto.md §4 Stale): no honest node writes one, so none is a hand-on.
     stale: BTreeSet<BoxAt>,
     secrets: BTreeMap<Key, osis_crypto::Secret32>,
@@ -225,7 +225,7 @@ impl Run {
         }
     }
 
-    /// The boxes new in state `s` of actor `a` (in no state of it met before) to a holder actor
+    /// The boxes new in state `s` of actor `a` (in no state of it met before) to a holder
     /// at a keyset peer `p`, the first node holding them, holds superseded.
     fn stale_boxes(&self, p: usize, a: Tid, s: &ct::Secrets) -> Vec<BoxAt> {
         use osis_keys::aspects::from_schema;
@@ -241,7 +241,7 @@ impl Run {
     }
 
     /// Peer `i` granted peer `j` role `r` on `t`: notes what that handed `j` (`handed`), on `t`
-    /// and, through boxes to `t` as a holder actor, on the actors `t` holds a role on. A grant's
+    /// and, through boxes to `t` as a holder, on the actors `t` holds a role on. A grant's
     /// box carries what its author held when writing it (spec/crypto.md §4, Boxes), so the
     /// epochs a rotation the grant made first count too.
     fn grant(&mut self, i: usize, j: usize, t: Tid, r: Role) {
@@ -311,7 +311,7 @@ impl Run {
 
     /// Records the epochs peer `i` made since `before`, each with the peers below its role as
     /// the history stood just after its rotation commit (`access_at`): a step may remove a peer
-    /// from a holder actor after its cascade rotated an actor boxing that holder, when the peer
+    /// from a holder after its cascade rotated an actor boxing that holder, when the peer
     /// still read through it.
     fn record(&mut self, i: usize, (known, held): &(BTreeSet<Key>, BTreeSet<CommitId>)) {
         for t in self.all() {
@@ -321,7 +321,7 @@ impl Run {
                     if info.checked().is_some() && !known.contains(&(t, r, *x)) {
                         let own = self.lp.peers[i].engine.core.ix.epoch_intro.get(&(t, r, *x)).map(|v| v.1);
                         let after = own.and_then(|c| self.after(i, &c));
-                        // a peer reading a holder actor the epoch boxes reads it rightly
+                        // a peer reading a holder the epoch boxes reads it rightly
                         let via = self.boxed_actors(i, t, r, x);
                         if let Some(c) = own {
                             self.boxed.insert((c, r), via.clone());
@@ -350,7 +350,7 @@ impl Run {
         Some(osis_perm::Point { ts: h.ts, node: h.signer, commit: CommitId([0xff; 32]) })
     }
 
-    /// The holder actors (no peers) epoch `e` of role `r` of actor `a` boxes in peer `i`'s
+    /// The holders (no peers) epoch `e` of role `r` of actor `a` boxes in peer `i`'s
     /// `secrets.0` state, each with the keyset its box names (each, for a joint box).
     fn boxed_actors(&mut self, i: usize, a: Tid, r: Role, e: &Epoch) -> BTreeSet<(Tid, Epoch)> {
         let s = self.lp.peers[i].engine.get_typed(&a, &ct::SECRETS).ok().flatten().unwrap_or_default();
@@ -358,7 +358,7 @@ impl Run {
         s.boxes.iter().filter(|(k, _)| at(k) && !self.tids.contains(&k.holder.0)).flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(move |x| (k.holder.0, x))).collect()
     }
 
-    /// Whether keyset `k` of role `r` of holder actor `m` is superseded where the commits `held`
+    /// Whether keyset `k` of role `r` of holder `m` is superseded where the commits `held`
     /// are: the supersedes list of a keyset of `m` written by a held rotation commit, valid as
     /// peer `o` judges it settled, names it (spec/crypto.md §4, Stale).
     fn superseded(&self, o: usize, held: &BTreeSet<CommitId>, m: Tid, r: Role, k: &Epoch) -> bool {
@@ -366,12 +366,12 @@ impl Run {
         ep.role(r).epochs().any(|(_, info)| info.rotations.iter().any(|(c, list)| held.contains(c) && list.contains(k)))
     }
 
-    /// Whether a box to holder actor `m` at keyset `k` of role `r`, sealed by a rotator lacking
+    /// Whether a box to holder `m` at keyset `k` of role `r`, sealed by a rotator lacking
     /// `k`'s secret and holding the commits `held`, is one departed peer `d` may open by spec/crypto.md
     /// §4, read from the history at `o`. Seal leaves `m` out where `k`'s
-    /// rotation boxes a keyset of a holder actor of `m` that a keyset the rotator held
+    /// rotation boxes a keyset of a holder of `m` that a keyset the rotator held
     /// supersedes (Stale), so a departure below `m` reaches the box only until such a keyset
-    /// does (Holder actors: a departure from a holder actor of M reaches M's sealing only by
+    /// does (Holders: a departure from a holder of M reaches M's sealing only by
     /// stale boxes). A departure from `m` itself is judged by order alone (Encrypting under: an
     /// epoch whose secret the node lacks), so `d` may open the box
     /// unless the rotator held `d`'s departure from `m` (`tail_departure_point`: the write a covering epoch must name)
@@ -449,7 +449,7 @@ fn rotation_history(seed: u64) -> Reached {
     let mut lp = LocalPeer::new(N, seed, Time(1_700_000_000_000)).unwrap();
     lp.sync_all().unwrap();
     let tids: Vec<Tid> = (0..N).map(|i| lp.peers[i].engine.tid()).collect();
-    // actors: G (peer 0's); with holder actors, one or two more, some of peer 2's, granted
+    // actors: G (peer 0's); with holders, one or two more, some of peer 2's, granted
     // roles on each other around a cycle
     let mut actors = vec![(independent_thing(&mut lp, 0), 0)];
     let cycle = emphasis == 3 || rng.next(6) == 0;
@@ -477,7 +477,7 @@ fn rotation_history(seed: u64) -> Reached {
             }
         }
     }
-    // every peer on G, and some on each other actor; with holder actors, in half the seeds a
+    // every peer on G, and some on each other actor; with holders, in half the seeds a
     // deep peer instead on the last actor alone: it reads G only through the chain of holder
     // actors, so departs below G
     let deep = (cycle && rng.next(2) == 0).then(|| 1 + rng.next(N as u64 - 1) as usize).filter(|p| actors.iter().all(|a| a.1 != *p));
@@ -612,7 +612,7 @@ fn rotation_history(seed: u64) -> Reached {
     // X: an honest admin of G that stays one at peer 0, given everything but some departing
     // commits (and, rarely, others), re-seals and rotates
     let g = run.actors[0].0;
-    // a hostile node acts no more (a hostile admin of a holder actor boxing a departed peer is
+    // a hostile node acts no more (a hostile admin of a holder boxing a departed peer is
     // no rule's to stop): with no honest admin of G (its mint admin a forger), no X
     if let Some(x) = (1..N).chain([0]).find(|p| !run.hostile.contains(p) && run.lp.peers[0].engine.core.role_now(&run.tids[*p], &g) == Some(Role::Admin)) {
         let mut all = Vec::new();
@@ -651,7 +651,7 @@ fn rotation_history(seed: u64) -> Reached {
         }
     }
     // the re-key after a hostile node's lockout (notes/keys.md, Lockouts): an honest admin
-    // removes each hostile peer still holding a grant on an actor, and each holder actor whose
+    // removes each hostile peer still holding a grant on an actor, and each holder whose
     // mint admin is hostile (no keyset of it may ever know a departure from it)
     run.lp.sync_all().unwrap();
     for (t, o) in run.actors.clone() {
@@ -675,7 +675,7 @@ fn rotation_history(seed: u64) -> Reached {
         run.note();
     }
     // without departures, re-seals alone reach a fixpoint where every holder reads everything
-    // (nobody writing, nobody rotates), unless a holder actor rotated: an epoch boxing or proving
+    // (nobody writing, nobody rotates), unless a holder rotated: an epoch boxing or proving
     // its old keyset is stale, so blocked, and takes no history add until its due rotation;
     // then the due rotations too
     if departing.is_empty() && !run.holder_rotated {
@@ -751,7 +751,7 @@ fn walk_sides(run: &mut Run) -> usize {
 }
 
 /// Whether peer `d` may read role `r` of actor `t` in peer `at`'s rosters: a holder of it for
-/// keys, itself or through a holder actor it may read at `r` whose grant has key access there (a
+/// keys, itself or through a holder it may read at `r` whose grant has key access there (a
 /// keyless grant, closing a cycle, gives no read access through it: spec/requirements.md
 /// Permissions, spec/crypto.md §4 Key access).
 fn access(run: &Run, at: usize, d: usize, t: Tid, r: Role) -> bool {
@@ -759,7 +759,7 @@ fn access(run: &Run, at: usize, d: usize, t: Tid, r: Role) -> bool {
 }
 
 /// `access` as the rosters stood just before `point` (`None`: now), key access judged over the
-/// actor grants standing there (a grant keyless then, its cycle's earlier grant standing, reads
+/// grants for keys standing there (a grant keyless then, its cycle's earlier grant standing, reads
 /// nothing then, whatever a later removal gave it).
 fn access_at(run: &Run, at: usize, d: usize, t: Tid, r: Role, point: Option<osis_perm::Point>) -> bool {
     let core = &run.lp.peers[at].engine.core;
@@ -841,10 +841,10 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
             // nor does any epoch made by a rotator that saw the peer lose access (it held the
             // commit that cost the peer the thing, directly or below, and the peer reads it in
             // none of the rotator's rosters, nor in the settled ones while it was current: `holder_at`),
-            // unless a grant (on the thing or on a holder actor of it) handed it on (its author's
+            // unless a grant (on the thing or on a holder of it) handed it on (its author's
             // own departure, or the grant counting, then rotates the role, so the first holds), the
             // history of a later epoch the peer held as a holder (in its rotator's view or the
-            // settled one) carried it (access regained, here or through a holder actor, reads earlier
+            // settled one) carried it (access regained, here or through a holder, reads earlier
             // content), or it opens only through boxes within the limits (`excused`)
             let gone: Vec<usize> = (0..N).filter(|d| !access(run, o, *d, t, r)).collect();
             for &d in &gone {
@@ -861,7 +861,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                     }
                 }
                 // the commits that cost it `r` of `t`: its departure from `r` on `t` itself, and
-                // the one that cut its last path to `t` (through holder actors too)
+                // the one that cut its last path to `t` (through holders too)
                 let lost: Vec<CommitId> = departure(run, o, t, d, r).into_iter().chain(path_loss(run, o, d, t, r)).collect();
                 // the epochs it held access to `r` of `t` at while current in the settled order
                 // (`held_while_current`): a current holder is entitled to every current epoch and to
@@ -869,13 +869,13 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                 // §4 Boxes: a re-seal boxes every current holder at every current epoch, a grant with
                 // history carries what lies below), and the requirement ends its reading only at a
                 // rotation knowing a removal after that (spec/requirements.md Permissions); a holder
-                // then by a grant concurrent with the rotation, here or on a holder actor the epoch
+                // then by a grant concurrent with the rotation, here or on a holder the epoch
                 // boxes, its rotator unaware, is one. Every grant drawn here goes with history: a
                 // cut's floor would bar the epoch (spec/crypto.md §4 Floors)
                 let holder_at: BTreeSet<Epoch> = run.made.keys().filter(|(t2, r2, e2)| *t2 == t && *r2 == r && held_while_current(run, o, d, t, r, e2)).map(|k| k.2).collect();
                 let regained = |e: &Epoch| run.made.iter().any(|((t2, r2, e2), m)| *t2 == t && *r2 == r && (!m.below.contains(&d) || holder_at.contains(e2)) && m.carried.contains(e) && run.ever[d].contains(&(t, r, *e2)));
                 // the boxes within the limit for `d` (`excused`), in any epoch of the history: a
-                // cascade seals a holder actor blind in an epoch of an actor `t`'s epoch boxes
+                // cascade seals a holder blind in an epoch of an actor `t`'s epoch boxes
                 let made = run.made.iter().flat_map(|((t2, r2, e2), m)| m.blind.iter().map(move |(bm, k)| ((*t2, *r2, *e2, *bm), *k, &m.held)));
                 let resealed = run.resealed.iter().map(|(b, k, held)| (*b, *k, held));
                 let limit: BTreeSet<BoxAt> = made.chain(resealed).filter(|(b, k, held)| run.excused(o, held, b.3, b.1, k, d)).map(|x| x.0).collect();
@@ -1024,7 +1024,7 @@ fn path_loss_point(run: &Run, o: usize, d: usize, t: Tid, r: Role) -> Option<osi
     points.iter().zip(reads.windows(2)).filter(|(_, w)| w[0] && !w[1]).map(|(p, _)| *p).next_back()
 }
 
-/// Where peer `d`'s departure from role `r` of holder actor `m` is ordered for a keyset of `m`
+/// Where peer `d`'s departure from role `r` of holder `m` is ordered for a keyset of `m`
 /// whose secret a sealer lacks, in peer `o`'s settled timeline (spec/crypto.md §4, Encrypting
 /// under: the newest write a covering epoch must name, `Departure::newest_needed` over the grant
 /// writes as `o` holds them: the earliest tail write taking it below `r`, when one is needed, and
@@ -1108,7 +1108,7 @@ fn step(run: &mut Run, i: usize, f: impl FnOnce(&mut Run)) {
     run.note();
 }
 
-// The checker's hand-on through a holder actor (spec/crypto.md §4, Boxes; seed 636429853021):
+// The checker's hand-on through a holder (spec/crypto.md §4, Boxes; seed 636429853021):
 // M admin of G, A (peer 1) admin of M, D (peer 2) admin of G. The owner lowers D to reader,
 // rotating G's admin to e1 boxed to M at keyset k, and removes A from M. A, having received
 // neither, grants D admin of M, boxing k; D, not yet holding A's removal, opens e1 through the

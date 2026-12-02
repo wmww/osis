@@ -175,7 +175,7 @@ impl Core {
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
-    /// no keys and nobody stands in for it (spec/crypto.md §4, Holder actors, Destroyed).
+    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Destroyed).
     pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
         self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m)).collect()
     }
@@ -321,7 +321,7 @@ fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
 /// The open's sweep (`Engine::load`), O(the held actors) as an open is: re-opens every
 /// held `secrets.0` to a fixpoint, listing again the boxes the node's roles keep out
 /// (`Waits::untaken`, in memory). What an actor learns reopens its dependents at once
-/// (`reopen_dependents`, so a holder-actor chain opens in one sweep whatever its tid order);
+/// (`reopen_dependents`, so a holder chain opens in one sweep whatever its tid order);
 /// sweeps repeat until one learns nothing (held epochs only grow, so no round cap is needed).
 pub(crate) fn reopen_all(tx: &mut Tx<'_>) -> Result<()> {
     let secrets_ak = ak("secrets.0")?;

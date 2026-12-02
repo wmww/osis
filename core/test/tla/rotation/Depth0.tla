@@ -1,6 +1,6 @@
 -------------------------------- MODULE Depth0 --------------------------------
-(* Depth-0 sealing (notes/holder-actors.md): a     *)
-(* rotation, re-seal or write of actor a never looks inside a holder actor h  *)
+(* Depth-0 sealing (notes/keys-holders.md): a     *)
+(* rotation, re-seal or write of actor a never looks inside a holder h  *)
 (* past what the node itself holds: an epoch of h whose secret it holds and  *)
 (* that misses a departure from h it knows, not its own, is blocked          *)
 (* (Blocked), as is one whose secret it lacks made before such a departure   *)
@@ -22,11 +22,11 @@
 (* earlier secret that no history entry of a current epoch it holds lists    *)
 (* adds one (HistAdd), unless that epoch is blocked at it.                   *)
 (* Every rule judges the boxes a node holds valid. Role cycles (rule 4,      *)
-(* notes/holder-actors.md):                                                   *)
-(* no key cycles: actor grants in an agreed order, one closing a cycle over  *)
+(* notes/keys-holders.md):                                                   *)
+(* no key cycles: grants for keys in an agreed order, one closing a cycle over  *)
 (* the earlier ones gives no key access, judged over the grants a node     *)
 (* holds; a keyset boxing a holder without key access is stale (taint).     *)
-(* A writer through holder actors rotates only sealing a holder actor at a   *)
+(* A writer through holders rotates only sealing a holder at a   *)
 (* keyset whose secret it holds (possession); a writer that wrote a        *)
 (* dependent thing under a derived secret no current epoch's history carries merges   *)
 (* it.                                                                       *)
@@ -52,7 +52,7 @@ CONSTANTS ActSeq,     \* actor names; initial epoch i is ActSeq[i]'s
           WriteTo,    \* actors content is written to
           Writes,     \* bound on content writes
           MaxE,       \* bound on epochs, initial ones included
-          Grants,     \* rule 4: the actor grants of Mem in the agreed order
+          Grants,     \* rule 4: the grants for keys of Mem in the agreed order
           Hidden,     \* rule 4: {<<node, grant>>}: grants a node does not
                       \* hold at first (it learns them later); a node's
                       \* grant listed in Grants is held the same way (a
@@ -62,7 +62,7 @@ CONSTANTS ActSeq,     \* actor names; initial epoch i is ActSeq[i]'s
                       \* key access, sealed by a node missing a grant): the
                       \* ignorance window, as one-shot adversary steps
           Via,        \* {<<node, actor>>}: writers of the actor through
-                      \* holder actors (rotate, re-seal, write while they do
+                      \* holders (rotate, re-seal, write while they do
                       \* not know a removal of theirs from an actor holding it)
           NoSync,     \* {<<node, actor>>}: sync IDs a node does not sync; it
                       \* learns an actor's commits under its own sync ID or a
@@ -102,7 +102,7 @@ CONSTANTS ActSeq,     \* actor names; initial epoch i is ActSeq[i]'s
 Acts == {ActSeq[i] : i \in 1..Len(ActSeq)}
 DepActs == {q[1] : q \in Dependent}
 MintAdmOf(t) == CHOOSE f \in Acts : <<t, f>> \in Dependent
-\* an actor grant removal: <<holder actor, target, remover>> in Deps
+\* a grant removal: <<holder, target, remover>> in Deps
 ActDep(dp) == dp[1] \in Acts
 Holders(a) == {m[2] : m \in {q \in Mem : q[1] = a}}
 ActHolders(a) == Holders(a) \cap Acts
@@ -139,17 +139,17 @@ KeyMap == [G \in SUBSET GAll |-> LET E == KeyedTo(G, Len(Grants)) IN
 KeyIn(G, a) == KeyMap[G][a]
 GNow(dn) == GAll \ {<<dp[2], dp[1]>> : dp \in {q \in dn : ActDep(q)}}
 
-\* spec/crypto.md §4 Holder actors, Carried: a rotation may be learned before
+\* spec/crypto.md §4 Holders, Carried: a rotation may be learned before
 \* the keysets its boxes name (carried as separate blobs), and the next
 \* sealing of that actor takes the older keyset held, which a party removed
 \* from it may open; FALSE: they come along
 Late == FALSE
-\* pf: the keysets a rotation seals each holder actor at, read only by the
+\* pf: the keysets a rotation seals each holder at, read only by the
 \* rejected AsOf rule below (Stale reads boxes alone, spec/crypto.md \S 4)
-\* a writer through holder actors whose proofs are not judged (under the
+\* a writer through holders whose proofs are not judged (under the
 \* rejected Possession rule, a keyset the node holds no valid body of before
 \* the commit shows its holder there): Bogus {<<node, actor, how>>} (Eager
-\* pairs), its unprompted rotation instead seals and proves each holder actor
+\* pairs), its unprompted rotation instead seals and proves each holder
 \* it boxes at a keyset no node holds (how "made": a fresh epoch of the holder
 \* made by the node, learned by nobody), or (how "back") at the holder's
 \* newest valid keyset it knows, whose secret it need not hold, its rotation
@@ -162,7 +162,7 @@ Bogus == {}
 \* FALSE: not judged, the leak of a Bogus rotation without Travel
 AsOf == FALSE
 \* lowerings travel with keys (spec/crypto.md \S 4, Carried lowerings; built):
-\* a keyset carries the removals of writers through holder actors (Via
+\* a keyset carries the removals of writers through holders (Via
 \* nodes) and of admins from its actor or an actor below it that its
 \* rotator held (kw), and a node holds a keyset only with what it carries;
 \* FALSE (negative control): a keyset carries only its own thing's names,
@@ -172,12 +172,12 @@ Travel == TRUE
 \* actors rotates only sealing one at a keyset whose secret it holds; FALSE
 \* (built): no possession rule
 Possession == FALSE
-\* Rogue {<<node, holder actor h, actor a>>}: the node, a writer of h and
-\* of a through holder actors, acting whatever it knows (it ignores its
+\* Rogue {<<node, holder h, actor a>>}: the node, a writer of h and
+\* of a through holders, acting whatever it knows (it ignores its
 \* removal), once: it rotates h listing every honest keyset of h made so far
-\* (a keyset descending from h's knowing one), sealing h's holder actors at
+\* (a keyset descending from h's knowing one), sealing h's holders at
 \* the newest keyset it holds the secret of, then rotates a sealing h at that
-\* keyset (notes/holder-actors.md, Carried lowerings, the first leak)
+\* keyset (notes/keys-holders.md, Carried lowerings, the first leak)
 Rogue == {}
 \* a node that holds an actor's keysets (certificates under a target's sync
 \* ID) and none of its boxes: BoxBlind {<<node, actor>>}; it judges that
@@ -198,13 +198,13 @@ CarryFree == TRUE
 \* left h out while a member re-seals it at the same keyset once gone)
 Judge == "own"
 \* TRUE: a node follows an actor only while it holds a role on it (it syncs
-\* its sync ID), and learns an epoch of holder actor h under a target l's sync ID
+\* its sync ID), and learns an epoch of holder h under a target l's sync ID
 \* only once a node reading h and holding l's newest epoch logged it there
 \* (h's keysets go under l as evidence, wrapped under l's newest epoch); FALSE:
 \* learning is as Vis says
 Follow == FALSE
 \* spec/permissions.md \S 4 Stranded: a node stranded on l (no current epoch
-\* of l whose secret it holds) reading l through holder actor h reports it
+\* of l whose secret it holds) reading l through holder h reports it
 \* with h's current keysets (its keys.0 commits), so l's writers learn them
 \* (with Follow); FALSE: the report carries none
 Notice == TRUE
@@ -212,7 +212,7 @@ Notice == TRUE
 \* and whose bodies all precede a departure it knows is blocked (Before);
 \* FALSE: an epoch whose secret the node lacks is not judged (the limit)
 Order == TRUE
-\* spec/crypto.md \S 4 Holder actors, Destroyed: a destroyed actor holds no
+\* spec/crypto.md \S 4 Holders, Destroyed: a destroyed actor holds no
 \* keys and nobody stands in its place: no node boxes it, and a box to it at a
 \* current epoch is a departure (a rotation follows, as at a removal); FALSE: a
 \* destroyed actor is boxed as any other (the negative control: its holders
@@ -242,7 +242,7 @@ VARIABLES ep,     \* epochs: [act, n, par, by, bx, hist, knows, forged, race, ou
           evd,    \* Eager pairs, Forgers, Bogus and Rogue used
           nw
 vars == <<ep, rs, ha, kn, krs, wr, kg, pl, kpl, done, evd, nw, dst>>
-\* the true key holders (every grant held; removed actor grants end theirs; a
+\* the true key holders (every grant held; removed grants end theirs; a
 \* destroyed actor none), for the properties
 KeyAct(a) == (KeyIn(GNow(done), a) \cap Acts) \ dst
 KClos(h) == Fix(LAMBDA S : S \cup UNION {KeyAct(b) : b \in S}, KeyAct(h))
@@ -256,7 +256,7 @@ RECURSIVE AncH(_)
 AncH(e) == LET ps == {p \in ep[e].par : Honest(p)} IN ps \cup UNION {AncH(p) : p \in ps}
 
 \* (Travel) the removals keyset e carries: of a writer of e's actor through
-\* holder actors, or of an admin, from e's actor or below it, that e's
+\* holders, or of an admin, from e's actor or below it, that e's
 \* rotator held
 WDep(dp) == (\E v \in Via : v[1] = dp[1]) \/ <<dp[2], dp[1]>> \in Adm
 Carried(e) == IF ~Travel THEN {} ELSE
@@ -270,13 +270,13 @@ RoleSet(x) == Fix(LAMBDA S : S \cup {a \in Acts : \E g \in S \cap ActHolders(a) 
 Syncs(x, l) == <<x, l>> \notin NoSync
 Vis(x, c) == Syncs(x, c) \/ \E l \in Acts : Syncs(x, l) /\ c \in ActHolders(l)
 Through(w, a) == <<w, a>> \in Via
-\* a Rogue node writes its holder actor through holder actors too
+\* a Rogue node writes its holder through holders too
 ThroughV(w, a) == Through(w, a) \/ \E q \in Rogue : q[1] = w /\ q[2] = a
 \* x knows w (or an actor w holds directly) left a or an actor holding a
 OffPath(x, w, a) == \E dp \in Known(x) : (dp[1] = w \/ (ActDep(dp) /\ w \in Holders(dp[1])))
                                          /\ dp[2] \in HClos(a) \cup {a}
 \* a forged keyset is invalid where its forger's removal is known; a rotation
-\* by a writer through holder actors where its removal from one is known
+\* by a writer through holders where its removal from one is known
 Valid(x, k) == /\ ~ep[k].forged \/ ~\E dp \in Known(x) : dp[1] = ep[k].by /\ dp[2] = ep[k].act
                /\ ~(ThroughV(ep[k].by, ep[k].act) /\ OffPath(x, ep[k].by, ep[k].act))
 \* what k lists, transitively, through keysets valid at x only (a forged
@@ -292,7 +292,7 @@ Cur(x, a) == {e \in Est(x, a) : ~\E f \in Est(x, a) : e \in AncV(x, f)}
 Newer(e, f) == ep[e].n > ep[f].n \/ (ep[e].n = ep[f].n /\ e > f)
 Newest(S) == CHOOSE e \in S : \A f \in S \ {e} : Newer(e, f)
 NewestV(x, a) == Newest(Cur(x, a))
-\* key access over the grants x holds, less actor grants x knows removed
+\* key access over the grants x holds, less grants for keys x knows removed
 KH(x, a) == KeyIn(kg[x] \ {<<dp[2], dp[1]>> : dp \in {q \in Known(x) : ActDep(q)}}, a)
 MemD(x, a, extra) == KH(x, a) \ {dp[1] : dp \in {q \in Known(x) \cup extra : q[2] = a}}
 \* the holders x boxes for a: no destroyed one (NoKeys)
@@ -351,7 +351,7 @@ Before(x, k) == \E dp \in Known(x) : /\ dp[2] = ep[k].act /\ dp \notin ep[k].at
 \* departure it knows; for an admin, stale or keyless; boxing an actor at
 \* one (sealing there was encrypting under it), any depth: for an admin
 \* (Walk "rotator") or for any holder of the secret; one rule for sealing a
-\* holder actor at a keyset (Rotate, Reseal) and for encrypting under an epoch
+\* holder at a keyset (Rotate, Reseal) and for encrypting under an epoch
 \* (Write, a rotation due, a history add)
 Blocked(x) ==
   LET sx == Sec(x)
@@ -444,7 +444,7 @@ Init ==
   /\ nw = 0
 
 Writer(x, a) == IsAdm(x, a) \/ (x \in Learners /\ Through(x, a) /\ ~OffPath(x, x, a))
-\* possession: a writer through holder actors seals one at a keyset it opens
+\* possession: a writer through holders seals one at a keyset it opens
 Possess(x, a) == ~Possession \/ IsAdm(x, a) \/
                  \E h \in ActHolders(a) : SealK(x, a, h) \in Sec(x)
 
@@ -527,9 +527,9 @@ BogusRot(q) ==
      /\ evd' = evd \cup {q}
      /\ UNCHANGED <<kg, rs, krs, ha, wr, done, nw, dst, pl, kpl>>
 
-\* q = <<d, h, a>> in Rogue (the removed member rotating the holder actor
+\* q = <<d, h, a>> in Rogue (the removed member rotating the holder
 \* itself): d rotates h past every honest keyset of h made so far, sealing
-\* h's holder actors at the newest keyset it opens, then rotates a sealing h
+\* h's holders at the newest keyset it opens, then rotates a sealing h
 \* there; acting whatever d knows, its rotations valid where its removal is
 \* not known
 RogueRot(q) ==
@@ -693,9 +693,9 @@ NotIn(x, a) == {dp \in Known(x) : dp[2] = a \/ dp[2] \notin KClos(a)}
 \* the actors on key paths from h up to a, h included
 Chain(a, h) == {c \in KClos(a) : c = h \/ h \in KClos(c)}
 
-\* a departure below a holder actor reaches a's sealing only through that
-\* actor's keysets, at any depth (spec/crypto.md §4 Holder actors): x holds,
-\* for every holder actor h of a, a
+\* a departure below a holder reaches a's sealing only through that
+\* actor's keysets, at any depth (spec/crypto.md §4 Holders): x holds,
+\* for every holder h of a, a
 \* keyset of h the removed node does not open that lists every honest
 \* keyset of h it opens (M's knowing keyset reached x, through h's)
 Beaten(x, a, dp) ==
@@ -790,7 +790,7 @@ CurMem(a) == Holders(a) \ {dp[1] : dp \in {q \in done : q[2] = a}}
 CurNodes(a) == UNION {CurMem(b) \ Acts : b \in {a} \cup KClos(a)}
 \* the reach, for content of a, of removed party p: its nodes' (an actor's:
 \* its direct nodes) that do not read a now (an actor's nodes still read
-\* the actor itself and what it holds; a node removed from a holder actor
+\* the actor itself and what it holds; a node removed from a holder
 \* of a may read a another way, as its admin)
 RD(p, a) == UNION {ReachD(d) : d \in NodesOf(p) \ CurNodes(a)}
 GCur(a) == {e \in Ids : ep[e].act = a /\ Honest(e) /\
@@ -798,15 +798,15 @@ GCur(a) == {e \in Ids : ep[e].act = a /\ Honest(e) /\
 
 \* a directly removed holder reads no content written by a writer that knew
 NoLeakDirect == \A c \in wr : \A dp \in c.p1 : ~Opens(RD(dp[1], c.a), c)
-\* a node removed from a holder actor M of a reads no content of a written
+\* a node removed from a holder M of a reads no content of a written
 \* by a writer holding M's knowing keyset over every ignorant one
 NoLeakMember == \A c \in wr : \A dp \in c.p2 : ~Opens(RD(dp[1], c.a), c)
 \* ... where every admin of a held it (the study's "the group's writers")
 \* and the writer held every re-seal box of the epoch (an ignorant boxer's
-\* box it has not seen is the residual of notes/holder-actors.md, as today)
+\* box it has not seen is the residual of notes/keys-holders.md, as today)
 NoLeakMemberAll == \A c \in wr : \A dp \in c.p3 : ~Opens(RD(dp[1], c.a), c)
 \* rule 4 with a hidden grant (a node lacking a cycle's earlier grant may
-\* seal into it: spec/crypto.md §4 Holder actors): a node removed from a or
+\* seal into it: spec/crypto.md §4 Holders): a node removed from a or
 \* from an actor with no key path to a reads no content written knowing the
 \* removal once every node holds
 \* every grant (p4), and the writer also holds every keyset and re-seal (p5)
@@ -820,7 +820,7 @@ NoLeakLimit == \A c \in wr : \A dp \in c.p6 : ~Opens(RD(dp[1], c.a), c)
 NoLeakSettled == \A c \in wr : \A dp \in c.p7 : ~Opens(RD(dp[1], c.a), c)
 \* the requirement as written (spec/requirements.md Permissions): a node
 \* removed from an actor below a reads no content of a written by a writer
-\* holding, for each holder actor of a above the removal, a keyset whose
+\* holding, for each holder of a above the removal, a keyset whose
 \* rotator knew it (and every re-seal box of its epoch); unlike NoLeakLimit,
 \* a keyset descending from the knowing one counts for nothing
 NoLeakKnowing == \A c \in wr : \A dp \in c.p11 : ~Opens(RD(dp[1], c.a), c)
@@ -835,13 +835,13 @@ ProbeKnowingWrite == ~\E c \in wr : c.p11 # {}
 \* box of its epoch, whether or not they have rotated since (Blocked)
 NoLeakAbove == \A c \in wr : \A dp \in c.p8 : ~Opens(RD(dp[1], c.a), c)
 
-\* a node removed from a holder actor h of a reads no content of a written
+\* a node removed from a holder h of a reads no content of a written
 \* by a writer that knew the removal, whatever secrets of h it holds, unless
 \* a keyset of h made after the removal does not know it (a concurrent
 \* ignorant rotation: the limit; Order)
 NoLeakOrder == \A c \in wr : \A dp \in c.p9 : ~Opens(RD(dp[1], c.a), c)
 
-\* a node below a destroyed holder actor t of a (any depth, removed or not)
+\* a node below a destroyed holder t of a (any depth, removed or not)
 \* that no longer reads a another way reads no content of a written after t's
 \* destruction: access through t ends (NoKeys); one below a destroyed actor
 \* deeper (below a live one) is the depth-0 limit, as at a removal there
@@ -858,8 +858,8 @@ Excludes == <>[](\A dp \in done : \A a \in Acts \ dst : \A x \in Learners : \A d
 CurrentOpens == <>[](\A a \in Acts \ dst : \A v \in CurNodes(a) \cap Learners :
                        Syncs(v, a) => GCur(a) \subseteq Sec(v))
 ReadsAll == <>[](\A c \in wr : \A v \in CurNodes(c.a) \cap Learners : Syncs(v, c.a) => Opens(Sec(v), c))
-\* no lockout of a holder actor: every admin of a eventually has a keyset to
-\* seal each holder actor with key access at (a rotation of another role
+\* no lockout of a holder: every admin of a eventually has a keyset to
+\* seal each holder with key access at (a rotation of another role
 \* would leave it out otherwise: cycle harness seed 1838)
 SealsAll == <>[](\A a \in Acts \ dst : \A h \in KeyAct(a) \ dst : \A x \in Learners :
                    IsAdm(x, a) => SealK(x, a, h) # 0)

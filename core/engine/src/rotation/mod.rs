@@ -1,12 +1,12 @@
 //! Rotations (spec/permissions.md §3, spec/crypto.md §4): when one is due (`rotation_due`:
 //! departures from the actor not covered, by any current epoch; stale
-//! boxes to holder actors; holders boxed through a keyless grant; an epoch no rotator can
+//! boxes to holders; holders boxed through a keyless grant; an epoch no rotator can
 //! re-seal), the cascade
-//! (`ensure_rotated`: the holder actors this node may rotate first, then the actor), making a
+//! (`ensure_rotated`: the holders this node may rotate first, then the actor), making a
 //! thing independent, re-seals and history adds. Rotating needs only the role to rotate,
 //! never a prior secret: a rotation supersedes every current epoch, held or not, and any holder
 //! of a superseded secret adds it to the new epoch's history (`add_history`). Departures from an
-//! actor: `departures`; holder actors (key access, keysets, sealing, staleness): `members`;
+//! actor: `departures`; holders (key access, keysets, sealing, staleness): `members`;
 //! dropping what this node lost read access to: `lost`.
 
 pub(crate) mod departures;
@@ -34,15 +34,15 @@ pub(crate) use departures::{departures, key_role, own_self_removal};
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
 pub(crate) use lost::{boxes_kept, load_lost, may_take_role, role_here, keys_write_unapplied, sync_kept, touch_held};
 
-/// How far `blocked_epoch` follows boxes to holder actors (spec/crypto.md §4, Encrypting under).
+/// How far `blocked_epoch` follows boxes to holders (spec/crypto.md §4, Encrypting under).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Walk {
-    /// For encrypting under, sealing a holder actor at a keyset included: through every holder
+    /// For encrypting under, sealing a holder at a keyset included: through every holder
     /// actor whose boxes this node holds, roles aside (what a departed party opens does not
     /// depend on who may rotate), a stale box at any epoch walked blocking.
     Encrypt,
     /// For logging role commits and certificates under sync IDs (spec/sync-judgement.md §1): through the
-    /// holder actors this node may rotate only, so a node that may not rotate an actor still
+    /// holders this node may rotate only, so a node that may not rotate an actor still
     /// logs the keysets and removals that tell that actor's rotators (node-sync's pass).
     Log,
 }
@@ -79,13 +79,13 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 }
 
 /// Whether `who` may not encrypt under epoch `e` of role `r` of `a` (spec/crypto.md §4,
-/// encrypting under; sealing a holder actor at keyset `e` is encrypting under it), `deps` the
+/// encrypting under; sealing a holder at keyset `e` is encrypting under it), `deps` the
 /// departures from `a` counted: `e` does not cover one of them (`uncovered`); or `e`, or an
-/// epoch the walk follows from it, has a stale box to a holder actor (rule 2), whoever may rotate
+/// epoch the walk follows from it, has a stale box to a holder (rule 2), whoever may rotate
 /// it and whether or not its secret is held; or `who` may rotate `r` and `e` boxes a holder past
-/// its key access to `a` (rule 4); or `e` boxes a holder actor M at a keyset of M under which
+/// its key access to `a` (rule 4); or `e` boxes a holder M at a keyset of M under which
 /// `who` may not encrypt, by this same rule with every departure from M this node knows (sealing
-/// at that keyset was encrypting under it). A stale box names a keyset its own holder actor has
+/// at that keyset was encrypting under it). A stale box names a keyset its own holder has
 /// moved past: what that keyset's departed party opens, the epoch boxing it hands on, and past an
 /// epoch whose secret this node lacks it is all the node can judge (a writer of G holding M's
 /// new keyset but none of A's secrets would otherwise write under G's epoch boxing A at an epoch
@@ -94,7 +94,7 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 /// holds (`Walk::Encrypt`: what a departed party opens does not depend on who may rotate), or for
 /// logging only those of actors it may rotate, stale boxes binding only those rotators
 /// (`Walk::Log`): a node that may not rotate logs its certificates (and removals) under
-/// the actor's sync IDs meanwhile, the holder actors' new `keys.0` among them, which is how the
+/// the actor's sync IDs meanwhile, the holders' new `keys.0` among them, which is how the
 /// rotators learn of the staleness. Only epochs whose secret this node holds are
 /// walked past (it reads that actor's sync IDs, so it learns the actor's next keyset and re-seals
 /// it), and only other parties' departures count (`others`); an epoch whose secret it lacks is
@@ -261,7 +261,7 @@ pub(crate) fn uncovered_by<'d>(tx: &mut Tx<'_>, x: &Tid, r: Role, k: &osis_crypt
 
 /// `deps` from `x` less this node's own departures (its node thing's): the departed party
 /// is the node itself, which holds the epoch already, so its own removal holds back none of its
-/// encrypting (spec/crypto.md §4, Encrypting under). Counted, a node removed from holder actor M
+/// encrypting (spec/crypto.md §4, Encrypting under). Counted, a node removed from holder M
 /// before M's new keyset reached it left M out of what it rotated and, gone from M, could never
 /// re-seal it. Also less a departure made by this node's own self-removal of another holder (an
 /// actor it administers, a link key) while sync waits on it (`held_wait`, spec/crypto.md §4
@@ -294,7 +294,7 @@ pub(crate) enum Due {
     /// Only what encrypting under the actor waits for (`ensure_rotated`).
     Encrypt,
     /// Also withdraws and the like, at the end of a complete pass of this actor's sync IDs
-    /// (`pass_end_rotations`), for it and the holder actors below it.
+    /// (`pass_end_rotations`), for it and the holders below it.
     PassEnd(Tid),
 }
 
@@ -307,7 +307,7 @@ pub(crate) enum Due {
 /// for current epochs whose secret this node lacks, where its new epoch boxes a rotator
 /// (`boxes_rotator`). With `Due::PassEnd` also when an unsuperseded epoch is not current here
 /// and `who` withdraws it, when a current read epoch's floor is below a holder's
-/// (`floors::low_floor_due`), or when the pass's actor leaves holder actor `a` out at a current
+/// (`floors::low_floor_due`), or when the pass's actor leaves holder `a` out at a current
 /// keyset of `a` (`members::rekey_due`), or when a current keyset lacks a KEM key the rule gives
 /// (`kem::due`). A fork alone is due nothing else: it stands until the role next
 /// rotates (spec/crypto.md §4). No secret of the role is needed; the commit must be
@@ -333,15 +333,15 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         let held = tx.core.names_held(a);
         let mut due = blocked.contains(&r);
         // any current epoch, not only the newest, missing a known departure: a fork made unaware
-        // of it stays current otherwise and may win the (n, nonce) order, and a holder actor
+        // of it stays current otherwise and may win the (n, nonce) order, and a holder
         // anchored on it never moves to the knowing one. One whose secret this node lacks is
         // judged by order (`uncovered`): ordered after the departure, its rotator may have known
         // it, and the rotators boxed at it judge it. A rotation due only for current epochs whose
         // secret this node lacks (so judged, or orphaned: no re-sealer) is made where its new
         // epoch reaches a rotator (`boxes_rotator`)
-        // a foreign epoch makes none of these due (spec/crypto.md §4 Holder actors, Foreign: it
+        // a foreign epoch makes none of these due (spec/crypto.md §4 Holders, Foreign: it
         // rests on what this node's side does not apply; blocked by its own box, nobody here
-        // encrypts under it): else each side of a fork on a holder actor rotates for the other's
+        // encrypts under it): else each side of a fork on a holder rotates for the other's
         // epoch in turn, for good (ForkRot `FR_m_now`)
         let current: Vec<(osis_crypto::Epoch, Option<bool>)> = epochs.role(r).current().into_iter().filter(|e| !epochs.role(r).is_foreign(e)).map(|e| (e, epochs.role(r).secret(&e).map(|_| !osis_keys::uncovered(&epochs, r, &e, &deps, &held).is_empty()))).collect();
         let mut unread = false;
@@ -393,7 +393,7 @@ fn orphaned(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Result
 /// that rotator reads its new epoch (spec/crypto.md §4, Encrypting under). A rotation due only
 /// for current epochs whose secret this node lacks (ordered before a departure, or orphaned) is
 /// made only then: else its epoch is one every other rotator lacks alike, which rotates again,
-/// for good (a rotator holding `r` only through a holder actor with no keyset to seal to, which
+/// for good (a rotator holding `r` only through a holder with no keyset to seal to, which
 /// every rotation leaves out: `orphaned_rotations_do_not_trade_spec_crypto_4`).
 fn boxes_rotator(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role) -> Result<bool> {
     let boxing = recipients(tx, who, a, &[])?;
@@ -618,7 +618,7 @@ pub(crate) fn ensure_rotated(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done)
 }
 
 /// What the cascade before a commit leaves alone on the actor `on` the commit writes, wherever
-/// it meets `on` (below, or upward from a holder actor it rotated): it finalizes no grant of a
+/// it meets `on` (below, or upward from a holder it rotated): it finalizes no grant of a
 /// holder in `rewriting` (the commit writes those grants anew: a removal, which is their
 /// departure, or a renewal) and no rotation of it, a finalize's included, rotates any of
 /// `leaving` (the roles the removal's holders leave, which its own rotation rotates: so none
@@ -679,7 +679,7 @@ fn secret_actor_up(core: &Core, a: &Tid) -> Option<Tid> {
     None
 }
 
-/// The rotations due on `a` and the holder actors below it (`ensure_rotated`, the downward
+/// The rotations due on `a` and the holders below it (`ensure_rotated`, the downward
 /// cascade): the actors rotated. On `keep.on`, what `keep` says.
 fn rotate_below(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, mode: Due, done: &mut Done) -> Result<Vec<Tid>> {
     let mut rotated = Vec::new();
@@ -710,7 +710,7 @@ fn rotate_below(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, mode:
     Ok(rotated)
 }
 
-/// The holder actors of `x` the downward cascade enters (`rotate_below`): keyed ones with secrets
+/// The holders of `x` the downward cascade enters (`rotate_below`): keyed ones with secrets
 /// of their own that `who` may rotate, held here (a node writes only what it holds, spec/sync-set.md
 /// §2 Writing: one it holds secrets of and not the thing waits until it does), in the order the
 /// walk pops them.
@@ -738,7 +738,7 @@ fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
     Ok(false)
 }
 
-/// The rotations nothing waits for, on `a` and the holder actors below it (`rotate_below`) by
+/// The rotations nothing waits for, on `a` and the holders below it (`rotate_below`) by
 /// `who`, with the other rotations due there: withdraws of unsuperseded epochs not current here.
 /// Decided at the end of a complete pass of `a`'s sync IDs (`Engine::pass_end`), as re-seals and
 /// history adds are, never by `ensure_rotated`: no epoch they supersede is one this node would
@@ -819,7 +819,7 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
         return Err(Error::Misuse("the keysets of a thing minted with a key are not held here"));
     }
     let who = if key { t } else { tx.core.tid() };
-    // its boxes make its mint admin a holder actor of `t`, which is made independent first, as
+    // its boxes make its mint admin a holder of `t`, which is made independent first, as
     // a grant's holder does (spec/permissions.md §3): a dependent one has no keyset to be sealed at, so
     // it is left out and its holders lose `t` (where this node administers it). Up the record
     // chain only, so the recursion ends (holders may form cycles, record chains do not).
@@ -865,7 +865,7 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
 /// current holder other than its mint admin, or holding a role with key access on an independent
 /// thing (spec/permissions.md §3: such a thing is left by its only keyset part
 /// turning invalid, spec/crypto.md §3); each is made independent again at the end of a complete
-/// pass of `a`'s sync IDs (`Engine::pass_end`). A dependent holder actor has no keyset to
+/// pass of `a`'s sync IDs (`Engine::pass_end`). A dependent holder has no keyset to
 /// be sealed at, so no rotation of what it holds a role on boxes it: its members read nothing new
 /// there, and rotators reaching it only through it hold no epoch there (`boxes_rotator`).
 pub(crate) fn own_secrets_candidates(core: &Core, a: &Tid) -> Vec<Tid> {
@@ -935,7 +935,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         if keep.is_empty() {
             continue;
         }
-        // as `reseal_one` boxes it: a holder actor left out of a role is left out of the roles above
+        // as `reseal_one` boxes it: a holder left out of a role is left out of the roles above
         let Sealed::Boxed(rc) = members::sealed(tx, &me, a, &m, role)? else { continue };
         keep.retain(|r| *r <= rc.role);
         if !keep.is_empty() {
@@ -978,7 +978,7 @@ pub(crate) fn reseal_one(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<
 pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal, done: &mut Done) -> Result<()> {
     // rotate first where due; then re-seal, blocked roles included: a box carrying a secret is
     // encrypted under its recipient's key (`members::sealed` leaves out a blocked keyset of a
-    // holder actor), not under the epoch it carries (spec/crypto.md §4, Encrypting under), so
+    // holder), not under the epoch it carries (spec/crypto.md §4, Encrypting under), so
     // nobody new reads under a blocked epoch
     let me = tx.core.tid();
     let before = done.commits.len();
@@ -1201,7 +1201,7 @@ impl Engine {
     /// Required rotation; spec/crypto.md §4 Encrypting under), judged without a transaction
     /// (`owed_below`; debug builds check it against `rotated_already`): `ensure_rotated` would write
     /// something (the finalize of a grant past its `until`, a rotation a departure, a stale or
-    /// keyless box or a blocked epoch makes due, on `actor` or a holder actor below it). Derived
+    /// keyless box or a blocked epoch makes due, on `actor` or a holder below it). Derived
     /// from the state alone, whatever made it due (an own commit, one received, a keyset or
     /// record arriving, a restart), so a follower (sync's `Life`, one `Effects` key per held
     /// actor) runs `ensure_rotated` when it settles true; its reads are stamped, and the memo

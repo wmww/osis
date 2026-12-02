@@ -405,7 +405,7 @@ fn judge(tx: &mut Tx<'_>, cands: Vec<Tid>) -> Result<Vec<Tid>> {
 
 /// This node's own self-removals (`departures_with_own`) from `a` or from an actor holding a role
 /// on it, transitively over the grants (`grant_holders`: a destroyed actor it left before the destruction
-/// included): what made it lose `a` (a node that left a holder actor loses what that actor reads).
+/// included): what made it lose `a` (a node that left a holder loses what that actor reads).
 fn own_leaving(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<osis_base::CommitId>> {
     let mut out = BTreeSet::new();
     let mut seen = BTreeSet::from([*a]);

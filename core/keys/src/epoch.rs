@@ -100,8 +100,8 @@ pub struct EpochInfo {
     /// `derived_n`). It orders (`RoleEpochs::is_newer`) by this, so derived epochs order as the
     /// mint admin's (spec/crypto.md §3, §4).
     pub order: Option<u64>,
-    /// Foreign at this node (spec/crypto.md §4 Holder actors, Foreign): its rotation commit boxes
-    /// a holder actor at a keyset held invalid or foreign here. Set on the view
+    /// Foreign at this node (spec/crypto.md §4 Holders, Foreign): its rotation commit boxes
+    /// a holder at a keyset held invalid or foreign here. Set on the view
     /// (`RoleEpochs::set_foreign`), never stored. It supersedes nothing here (`superseding`) and
     /// is never the newest (nobody here encrypts under it), but stays current where nothing
     /// else supersedes it.
@@ -680,7 +680,7 @@ impl RoleEpochs {
         self.current().into_iter().filter(|e| !self.is_foreign(e)).max_by_key(|e| self.by_order(e))
     }
 
-    /// Marks `e` foreign at this node (spec/crypto.md §4 Holder actors, Foreign; on the view).
+    /// Marks `e` foreign at this node (spec/crypto.md §4 Holders, Foreign; on the view).
     pub fn set_foreign(&mut self, e: &Epoch) {
         if let Some(i) = self.map.get_mut(e) {
             i.foreign = true;

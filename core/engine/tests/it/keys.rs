@@ -185,7 +185,7 @@ fn a_link_keys_keysets_are_its_seeds_spec_permissions_7() {
 }
 
 // spec/crypto.md §3, §4: a link key taken up (a link's L) opens every box reachable from it,
-// however deep the chain of holder actors (each box opens with the secrets of the holder below
+// however deep the chain of holders (each box opens with the secrets of the holder below
 // it). Tids descend along the chain, so a bare sweep over actors in tid order opens one level per sweep.
 #[test]
 fn link_key_opens_deep_holder_chain_spec_crypto_4() {

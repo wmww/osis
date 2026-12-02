@@ -86,7 +86,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 /// Role commit `c`, applied from elsewhere in this transaction (or late parts of it), arrived:
 /// each thing whose `roles.0`, `secrets.0` or `keys.0` it writes, each thing whose re-seal
 /// trigger names a holder whose `keys.0` it writes (its keysets are what Seal boxes that holder
-/// at: a holder actor left out is re-sealed once one exists, spec/crypto.md §4 Seal; a holder's
+/// at: a holder left out is re-sealed once one exists, spec/crypto.md §4 Seal; a holder's
 /// routine re-key makes no pass of the things it is named on due), and each dependent thing
 /// it writes a grant to (a holder that may be due secrets of its own, spec/permissions.md §3),
 /// its record held, gives its actor (`reader_of`: a dependent thing's sync IDs are its

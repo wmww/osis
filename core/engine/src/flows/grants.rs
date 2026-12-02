@@ -113,7 +113,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         }
         rotation::own_secrets(tx, target, &mut done)?;
     }
-    // rotate first where due (a holder actor's own epochs too, by this node where it may), then
+    // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
     // is encrypted under its recipient's key, not under that epoch (spec/crypto.md §4,
     // Encrypting under; `rotation::reseal_one` alike)
@@ -128,7 +128,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     rotation::ensure_rotated_but(tx, who, target, &[holder], &BTreeSet::new(), &mut done)?;
     let epochs = tx.core.epochs(&target).ok_or(Error::Misuse("no secrets held for the target"))?;
     let keyless = rotation::grant_keyless(tx.core, &target, &holder);
-    // a holder actor is boxed at the keyset Seal gives, per role (spec/crypto.md §4); one whose
+    // a holder is boxed at the keyset Seal gives, per role (spec/crypto.md §4); one whose
     // grant would close a key cycle is keyless and boxed nothing; one this node can seal to no
     // keyset is left out, and re-sealed once its keys are reported (spec/crypto.md §4 Reported)
     let rcpt = match keyless {
@@ -629,7 +629,7 @@ pub enum Removal {
 
 impl Engine {
     /// How this node may remove `holder`'s grant on `target` now, if at all: a self-removal
-    /// (admin on the holder actor its only authority for it, spec/permissions.md §2), or an
+    /// (admin on the holder its only authority for it, spec/permissions.md §2), or an
     /// explicit lowering (admin on the target, `usable_role`). Reads the clock up to the next
     /// `until` or role commit of the target's and the holder's components (an authority ending by
     /// time alone moves it).

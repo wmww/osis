@@ -139,7 +139,7 @@ type keyset = struct {
     supersedes 3: set<epoch>,
     /// 32-byte digest of the names this change of secrets records.
     names 4: blob,
-    /// Per holder actor this change of secrets left out of the role, the keysets of it it was
+    /// Per holder this change of secrets left out of the role, the keysets of it it was
     /// left out at, each with the 32-byte IDs of its causes' commits: it stays left out at a
     /// keyset while a cause stands (spec/crypto.md §4, Left out).
     left_out 5: map<weak, map<epoch, set<blob>>>,
@@ -179,7 +179,7 @@ aspect keys.0: struct {
     /// (spec/sync-ids.md §2).
     deposit_seed 5: option<blob>,
     sync 7: option<keyset>,
-    /// Per box of the actor's secrets to a holder actor, keyed as that box, the keysets of the
+    /// Per box of the actor's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
     /// The keys of the step its `sync.0` records in the same write: what a writer holding no

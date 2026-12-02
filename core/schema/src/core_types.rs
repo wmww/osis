@@ -162,7 +162,7 @@ codec_struct! {
 }
 codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
-    /// supersedes, names digest, the keysets of each holder actor its rotation left out at, and
+    /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, and a sync
     /// keyset's claim epoch (spec/crypto.md §3, §4, §8).
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,7 +221,7 @@ codec_struct! {
 }
 codec_struct! {
     /// `keys.0`: keysets per role, 32-byte deposit seed,
-    /// per box to a holder actor, keyed as that box, the holder's keysets it names (spec/crypto.md
+    /// per box to a holder, keyed as that box, the holder's keysets it names (spec/crypto.md
     /// §4, Stale), and the keys of the step its `sync.0` records in the same write (§7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {

@@ -266,7 +266,7 @@ pub(crate) fn note_sealed(core: &mut Core, actor: &Tid, recs: &[SealedRec]) {
     }
 }
 
-/// Notes the boxes to holder actors a valid `secrets.0` body of `actor` puts: what Stale reads at
+/// Notes the boxes to holders a valid `secrets.0` body of `actor` puts: what Stale reads at
 /// the epochs they key, kept whatever later bodies write at their keys (a rotation foreign here
 /// removes boxes at epochs it does not supersede here; spec/crypto.md §4 Stale).
 fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
@@ -559,7 +559,7 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
     w
 }
 
-/// A `keys.0` delta writing a keyset that records a holder actor left out at a keyset with no
+/// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
 /// cause (spec/wire.md §7 Left out: nonempty), a sync keyset without its claim epoch or another
 /// keyset with one (spec/wire.md §7 Claim epoch) is bad input (spec/commits.md §4): judged from
 /// the delta alone.
@@ -1631,7 +1631,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
 
     // spec/crypto.md §4 (Reading-only secrets: a pending commit's boxes are read for reading
     // only), notes/engine-roles.md Ingestion (what a node holds is what reading every input whole
-    // afterwards gives, whatever order they came in): O's grant of holder actor H on A, boxing H
+    // afterwards gives, whatever order they came in): O's grant of holder H on A, boxing H
     // at A's read epoch, reaches N before A's record (pending); only then does N learn H's read
     // secret by a grant on H. The pending box opens then, for reading, as it would had the grant on
     // H come first; its store opened afresh says the same (`check_index`). Fails when a pending

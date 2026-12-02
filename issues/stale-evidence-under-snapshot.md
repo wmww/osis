@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: security, keys, engine
 
-A fix would make the snapshot carry what Stale reads (the boxes its covered bodies put at epochs still current), or judge Stale from the state with foreign rotations' removals not applied (rejected: notes/holder-actors.md, Stale boxes, box records and carried commits). Needs a hand world first: a foreign rotation strips a box, a snapshot covers the putting body, a writer then encrypts.
+A fix would make the snapshot carry what Stale reads (the boxes its covered bodies put at epochs still current), or judge Stale from the state with foreign rotations' removals not applied (rejected: notes/keys-holders.md, Stale boxes, box records and carried commits). Needs a hand world first: a foreign rotation strips a box, a snapshot covers the putting body, a writer then encrypts.

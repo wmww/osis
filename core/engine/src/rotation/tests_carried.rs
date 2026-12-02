@@ -1,7 +1,7 @@
 //! Carried lowerings (spec/crypto.md §4, Carried lowerings; model core/test/tla/rotation
-//! Depth0.tla `Travel`, `D0_rm_*_travel*`): a keyset of a holder actor carries the lowerings of
+//! Depth0.tla `Travel`, `D0_rm_*_travel*`): a keyset of a holder carries the lowerings of
 //! writers and admins of it and below it that its rotator held, a node holds the keyset only
-//! with them, and so a parent's node learns a removal below its holder actor exactly when the
+//! with them, and so a parent's node learns a removal below its holder exactly when the
 //! keyset that excludes it arrives. Shape: G <- X1 <- .. <- Xd <- {W (write), R (read)}; A
 //! administers G and syncs only G, B administers every X and syncs no G. B removes W from Xd and
 //! rotates up to X1; W never learns it.
@@ -53,7 +53,7 @@ impl Shape {
     }
 }
 
-/// The shape at depth `d` (`d` holder actors between G and W), all synced (built once, a copy
+/// The shape at depth `d` (`d` holders between G and W), all synced (built once, a copy
 /// each call).
 fn shape(d: usize) -> Shape {
     let (lp, (g, xs)) = LocalPeer::cached(&format!("rotation::tests_carried::shape/{d}"), || {
@@ -244,7 +244,7 @@ enum Attack {
 const ATTACKS: [Attack; 5] = [Attack::Plain, Attack::Rogue, Attack::MadeUp, Attack::Backdated, Attack::Reseal];
 
 /// W rotates `a`'s read and write as a party removed where it does not know it may: boxing every
-/// holder its engine would, holder actor `m` at `to` (its keyset) instead, signed past its own
+/// holder its engine would, holder `m` at `to` (its keyset) instead, signed past its own
 /// writer rules, stamped `ts` when given. The commit and the epochs it made.
 fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<(Epoch, osis_crypto::KemPublicKey)>, ts: Option<Ts>) -> (CommitId, BTreeSet<Key>) {
     let w = s.node(W);

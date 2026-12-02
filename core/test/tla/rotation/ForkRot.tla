@@ -1,13 +1,13 @@
 ---- MODULE ForkRot ----
 \* Rotations under a permanent fork (spec/crypto.md \S 4; notes/disputes.md).
-\* Thing A, holder actor M of A,
+\* Thing A, holder M of A,
 \* read role. Two sides p, q: at the start each side's admin removed the
 \* other's, each node trusts its own removal for good (forks are permanent),
 \* and each side rotates A and M by its own rules. ForkM: each side holds the
 \* other's keysets of M invalid (the fight is on M) and knows a departure from
 \* M its own keysets cover; ForkA: alike for A's epochs and re-seals. ForkM
 \* without ForkA is a thing whose writers' roles do not flow through the
-\* forked holder actor (the fight on M, or on a holder actor A of a thing above
+\* forked holder (the fight on M, or on a holder A of a thing above
 \* it, the admins of A writing it directly): A's epochs are valid on both sides
 \* and box M at keysets valid on one. One node per side, holding M's secrets
 \* (judging M's keysets by names); content writes always pending, so a
@@ -17,7 +17,7 @@
 \* Rule: "now" (spec/crypto.md \S 4 as written: a box naming a keyset held
 \* invalid is stale, its epoch blocked, a rotation due for it; every valid
 \* rotation supersedes what it lists); "exclude" (an epoch whose rotation
-\* commit boxes a holder actor at a keyset held invalid is not established
+\* commit boxes a holder at a keyset held invalid is not established
 \* there); "foreign" (such an epoch is foreign there: it supersedes nothing
 \* there and makes no rotation due there; a box naming a keyset held invalid
 \* still blocks it); "supsonly" (a foreign epoch supersedes nothing, but makes

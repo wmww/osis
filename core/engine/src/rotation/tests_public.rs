@@ -19,7 +19,7 @@ fn open_boxes(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<(Role, osis_cryp
         assert_eq!(k.holder.0.is_public(), matches!(b, ct::SecretBox::Open(_)), "the open form is the public's alone");
     }
     let k = lp.peers[i].engine.get_typed(&g, &ct::KEYS).unwrap().unwrap();
-    assert!(k.sealed.keys().all(|x| !x.holder.0.is_public()), "the public is no holder actor: no box record");
+    assert!(k.sealed.keys().all(|x| !x.holder.0.is_public()), "the public holds no keys: no box record");
     s.boxes.keys().filter(|k| k.holder.0.is_public()).map(|k| (k.role, osis_keys::aspects::from_schema(&k.epoch).unwrap())).collect()
 }
 

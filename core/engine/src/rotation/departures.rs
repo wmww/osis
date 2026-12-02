@@ -3,8 +3,8 @@
 //! it, `GrantLog`: a holder holding less now than its grant gave it) and from the `secrets.0`
 //! state (box holders at a current epoch that hold less than that role now), and the rotators of
 //! current epochs that hold less than that role now by any path with key access; the names rotations write
-//! (`names`), read from the same grants. A departure from a holder actor of `a` is none of `a`'s
-//! (spec/crypto.md §4, Holder actors), but a rotator whose role ran through one holds the epoch
+//! (`names`), read from the same grants. A departure from a holder of `a` is none of `a`'s
+//! (spec/crypto.md §4, Holders), but a rotator whose role ran through one holds the epoch
 //! it made: its lowering departs `a`. Departures are recomputed on demand (O(grant history)) and
 //! cached per actor (`departures`), never stored. Keys read no clock: a grant counts by its role
 //! with its `until` disregarded (`key_role`), so a grant past its `until` departs only by its
@@ -148,7 +148,7 @@ pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
 
 /// Departures from `a` itself (spec/crypto.md §4): each holder whose grant (`grant_logs`) gave it
 /// more than the grant holds it at now and than it holds now (`Core::key_holders`), shown by that
-/// grant (a destroyed holder actor's grant stands, and its departure is its box's); and, shown by nothing (no
+/// grant (a destroyed holder's grant stands, and its departure is its box's); and, shown by nothing (no
 /// epoch covers them until a rotation supersedes the epoch), each holder with a box of the
 /// `secrets.0` state at a current epoch of a role it holds less than now, and each rotator of a
 /// current epoch holding less than its role now (`members::role_for_keys`: through holder
@@ -189,7 +189,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
         }
         // the rotator of a current epoch holds its secret whatever the boxes say: one holding
         // less than that role now, for keys, by any path with key access (its role may have run
-        // through a holder actor, whose departures are none of `a`'s; a keyless grant reads
+        // through a holder, whose departures are none of `a`'s; a keyless grant reads
         // nothing), departed it
         for r in osis_keys::ROLES {
             for e in epochs.role(r).current() {
@@ -237,7 +237,7 @@ pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.departures, a, |tx| Ok(direct_departures(tx, a)?.into_iter().collect()))
 }
 
-/// The roles of `a` that `who` (its node thing, a link key it signs as, or a holder actor) may
+/// The roles of `a` that `who` (its node thing, a link key it signs as, or a holder) may
 /// rotate now (spec/permissions.md §3, Who rotates): write and above rotates its role and below,
 /// over grants with key access only (`members::key_skip`). A role through a keyless grant or a
 /// destroyed thing is a role (a write by it is valid), but its holder never gets the secrets

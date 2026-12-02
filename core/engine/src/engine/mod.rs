@@ -182,7 +182,7 @@ pub struct KeysetRec {
     pub kem: Option<osis_crypto::KemPublicKey>,
     /// The digest of the rotation's names it publishes (spec/crypto.md §4).
     pub names: osis_keys::NamesDigest,
-    /// The keysets of holder actors it records its rotation left them out at, each with its
+    /// The keysets of holders it records its rotation left them out at, each with its
     /// causes' commits (spec/crypto.md §4, Left out).
     pub left_out: Vec<(Tid, osis_crypto::Epoch, Vec<CommitId>)>,
     /// The commits whose lowerings it carries: those it lists, and its rotation commit where it
@@ -218,7 +218,7 @@ pub struct HeldKeyset {
 }
 
 /// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
-/// records): the actor's box of `role` at `epoch` to holder actor `holder` names `keysets` of it.
+/// records): the actor's box of `role` at `epoch` to holder `holder` names `keysets` of it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SealedRec {
     pub role: osis_base::Role,
@@ -228,7 +228,7 @@ pub struct SealedRec {
 }
 
 /// The box records of one epoch of an actor noted from its valid `keys.0` bodies
-/// (`Indexes::sealed`): per holder actor the keysets they name, joined (what makes the epoch
+/// (`Indexes::sealed`): per holder the keysets they name, joined (what makes the epoch
 /// foreign, spec/crypto.md §4 Foreign).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SealedAt {
@@ -735,7 +735,7 @@ indexes! {
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
     pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
-    /// The boxes of each epoch to holder actors (spec/crypto.md §4 Stale): (actor, role, epoch)
+    /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (actor, role, epoch)
     /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
     /// snapshot) puts a box at, per holder the keysets they name, whatever later bodies write
     /// at its key.

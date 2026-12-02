@@ -1,7 +1,7 @@
 ------------------------------ MODULE StepKeys ------------------------------
-(* Holder-actor sealing over step-bound keysets (notes/reachability-design: *)
-(* spec/crypto.md §4 Holder actors, spec/sync-ids.md §3 Steps, §6 Head).    *)
-(* M is a holder actor of A, read role. g, a writer of A holding no role on *)
+(* Holder sealing over step-bound keysets (notes/reachability-design: *)
+(* spec/crypto.md §4 Holders, spec/sync-ids.md §3 Steps, §6 Head).    *)
+(* M is a holder of A, read role. g, a writer of A holding no role on *)
 (* M, grants M with no keys held (no check) and seals M by the keysets M's *)
 (* step path binds, learnt by Head: a held keyset is one bound by a step on *)
 (* g's path; one descends from another bound at an ancestor step; a box is *)

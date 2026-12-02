@@ -190,7 +190,7 @@ pub fn unvouched(s: &Secrets, epochs: &ActorEpochs) -> Result<Unvouched, Error> 
 }
 
 /// A write to `keys.0` by a rotation: the rotated roles' keysets (spec/crypto.md §3), and the
-/// records of its boxes to holder actors, keyed as each box, naming the holder's keysets it
+/// records of its boxes to holders, keyed as each box, naming the holder's keysets it
 /// names (`sealed`, spec/crypto.md §4 Box records: what makes a keyset foreign).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeysWrite {

@@ -309,7 +309,7 @@ impl Core {
         // a node holds no secret of an actor it cannot read (spec/permissions.md §3): an applied
         // box gives a role's secrets only where the node's roles give them now
         // (`may_take_role`: reading, every role's; only sync, the sync secret), whatever the box
-        // (a forgotten part rejoining, a late rotation, a holder actor's chain); a pending one's
+        // (a forgotten part rejoining, a late rotation, a holder's chain); a pending one's
         // are a grant's still to be judged, read until it is (`keys::forget_unchecked`). The role
         // keeps the secrets it held, and is read again once the node's roles give it
         // (`flows::retake`) wherever the state says otherwise: a box may apply before the grant
@@ -477,7 +477,7 @@ pub(crate) struct NamesHeld<'c> {
 
 impl NamesHeld<'_> {
     /// Whether `who` holds `r` on the actor now, for keys (`rotation::members::role_for_keys`:
-    /// every `until` disregarded, through holder actors with key access).
+    /// every `until` disregarded, through holders with key access).
     fn holder(&self, who: &Tid, r: Role) -> bool {
         crate::rotation::members::role_for_keys(self.core, who, &self.actor) >= Some(r)
     }
@@ -521,7 +521,7 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// never holds a holder above what the rotator held it at on the word of a write judged
     /// otherwise (a re-seal included): the rotator's names hold every write they pin, but not
     /// what voided one, or what voided the write voiding a lowering (a lowering of its author
-    /// on a holder actor it wrote through, an audit).
+    /// on a holder it wrote through, an audit).
     fn met(&self, n: &Name) -> bool {
         let applied = self.core.ix.commits.get(&n.key.commit).is_some_and(|m| {
             m.header.aspect_index(&self.actor, "roles.0").is_none_or(|ai| !m.missing(ai))
@@ -533,7 +533,7 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// Invariant: what covers a departure is its rotator's word, and a rotator's word counts
     /// only while it holds the role (spec/crypto.md §4, covers). A rotator lowered below `r`
     /// after rotating has a departure of its own that its epochs of `r` do not name (directly,
-    /// or as the rotator of a current epoch when its role ran through a holder actor,
+    /// or as the rotator of a current epoch when its role ran through a holder,
     /// `rotation::departures`), so `r` is due for rotation anyway: this costs honest flows
     /// nothing. A leaver's rotation (backdated,
     /// or in its self-removal) and its entries at others' epochs cover nothing, and an entry

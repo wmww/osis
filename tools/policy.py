@@ -520,6 +520,9 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "direct edge": r"(?i)\bdirect[ _-]edges?\b",
     "EdgeWrite": r"\bEdge(Write|Op|Log)\b",
     "Reason::Edge": r"\bReason::Edge\b",
+    # a holder is a holder (notes/terms.md, Actor); "actor" is a part in a commit
+    "holder actor": r"(?i)\bholder[ _-]?actors?\b",
+    "actor grant": r"(?i)\bactor[ _-]grants?\b",
 }.items()}
 
 # a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there, and the
