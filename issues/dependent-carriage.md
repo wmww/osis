@@ -1,5 +1,5 @@
 # A dependent thing is carried unlike an independent one
-> Summary: A dependent thing has no unit, so it travels only under the units that hold it and by Dependent entry; held from two units with no common reader, writes on it never cross, while a strong to it from another unit brings its independent's whole unit. The same thing independent behaves neither way. Direction: a dependent is carried by its own tid as an independent is; its keys alone differ.
+> Summary: A dependent thing has no unit, so it travels only under the units that hold it and by Dependent entry; held from two units with no common reader, writes on it never cross, while a strong to it from another unit brings its independent's whole unit. The same thing independent behaves neither way. Direction: carried alike, at near-zero per-thing cost (to design).
 > Priority: normal
 > Tags: tess-call, sync, spec, engine
 
@@ -12,4 +12,6 @@ Rule broken: issues/behaviour-depends-on-own-keys.md. D a dependent of independe
 
 Root: D has no address of its own (notes/sync-unit-scope.md, One root), so what reaches it depends on which units happen to hold it. Keeping is not the problem: a node keeps D, dependent or not, while its own strong references reach D (vision/abstract-model.md, Reference graph); nothing is kept or synced for having an admin.
 
-Direction: dependence decides only where keys come from; carriage does not depend on it. D is synced by its own tid, kept by references, exactly as an independent thing, its keys still derived from its mint admin's. Open: what the per-thing sync state of a dependent must hold (head, steps, role entries, the credential to open it, all derivable from its independent's?), so that it costs close to its content (Tess: a minimal thing should be about 50 bytes; notes/priorities.md, Later, for the cost work).
+Constraint (Tess): a dependent thing's overhead is a design property, not later optimization. Millions of things churning under one admin, with no grants or granular sync, must cost close to their content (a minimal thing about 50 bytes); today's ~1.4 KB is far off, and no per-thing head, steps, role entries or sync state of its own is affordable.
+
+Direction, to design: dependence decides where keys come from and what per-thing state a thing has; it never decides who holds it (strong references) or whether its writes reach the other nodes holding it. Candidate: a dependent's writes travel under its independent's tid as a channel, sharing that unit's head, steps and keys, while each node keeps only the dependents its own references reach and peers exchange only those (selective sync within a unit, no keeping by admin). Open: how peers learn which of X's dependents each other holds without per-dependent state, and the cases in the list above (a strong from a sync holder, node roots).
