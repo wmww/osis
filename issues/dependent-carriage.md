@@ -1,5 +1,5 @@
 # A dependent thing is carried unlike an independent one
-> Summary: A dependent thing has no unit, so it travels only under the units that hold it and by Dependent entry; held from two units with no common reader, writes on it never cross, while a strong to it from another unit brings its independent's whole unit. The same thing independent behaves neither way. Direction: carried alike, at near-zero per-thing cost (to design).
+> Summary: A dependent thing has no unit, so it travels only under the units that hold it and by Dependent entry; held from two units with no common reader, writes on it never cross, while a strong to it from another unit brings its independent's whole unit. The same thing independent behaves neither way. Open: carrying it alike at near-zero per-thing cost; no candidate yet.
 > Priority: normal
 > Tags: tess-call, sync, spec, engine
 
@@ -14,4 +14,4 @@ Root: D has no address of its own (notes/sync-unit-scope.md, One root), so what 
 
 Constraint (Tess): a dependent thing's overhead is a design property, not later optimization. Millions of things churning under one admin, with no grants or granular sync, must cost close to their content (a minimal thing about 50 bytes); today's ~1.4 KB is far off, and no per-thing head, steps, role entries or sync state of its own is affordable.
 
-Direction, to design: dependence decides where keys come from and what per-thing state a thing has; it never decides who holds it (strong references) or whether its writes reach the other nodes holding it. Candidate: a dependent's writes travel under its independent's tid as a channel, sharing that unit's head, steps and keys, while each node keeps only the dependents its own references reach and peers exchange only those (selective sync within a unit, no keeping by admin). Open: how peers learn which of X's dependents each other holds without per-dependent state, and the cases in the list above (a strong from a sync holder, node roots).
+Open: how a dependent's writes reach every other node holding it, with sync and keeping decided by strong references alone (never by adminship or the mint admin's unit), at near-zero per-thing cost. No candidate yet; if none exists, which property gives way is Tess's call.
