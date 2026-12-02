@@ -897,6 +897,81 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_ids
     assert_eq!(held, kept, "node 3 holds no commit of node 2's that only its own entries kept");
 }
 
+// spec/sync-ids.md §6 (Taking a stamped entry: a stamp counts while its step counts), §3 (Steps: a
+// step whose recording write loses validity stops counting): node 0 makes T, gives node 1 sync (it
+// keeps S unread) and node 2's account admin. Apart from node 0, node 2 steps S, node 1 moves to
+// that step and takes node 2's data entries stamped under it, past node 1's peer budget. Node 0
+// removes node 2; with node 2 off, node 1 meets node 0 and takes the removal: node 2's step stops
+// counting there, so its stamps are charged to node 2, kept within its budget. Without the
+// removal (the control) node 2's step stays node 1's head and every entry stays.
+#[test]
+fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_ids_6() {
+    use crate::harness::history::world_of;
+    use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
+    use osis_base::{Role, Value, Weak};
+    use osis_crdt::{Op, PathOp, PathSeg};
+    use osis_schema::Codec;
+    use osis_schema::core_types as ct;
+    const BUDGET: u64 = 4_000;
+    for removed in [false, true] {
+        let mut w = world_of(0, 3, 3);
+        w.cap = crate::harness::WIDE_CAP;
+        let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
+        let t = w.history.things[0].0;
+        let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+        let c = w.node(2).account.unwrap();
+        w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
+        let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
+        w.write(1, |e| {
+            let caps = ct::Caps { policy: [("peer_bytes".to_string(), BUDGET)].into(), things: Default::default() };
+            let mut m = osis_engine::Mutation::new();
+            m.op(a, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
+            e.commit(m).unwrap();
+        });
+        w.run();
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        w.partition(0, 1);
+        w.partition(0, 2);
+        w.flush();
+        let ours = w.store(0).head(&s).unwrap().map(|h| h.id());
+        w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
+        w.run();
+        let theirs = w.store(2).head(&s).unwrap().map(|h| h.id());
+        assert_ne!(theirs, ours, "node 2 stepped");
+        assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), theirs, "node 1 moved to node 2's step");
+        let held: BTreeSet<BlobId> = w.store(1).entries(&s).unwrap().into_iter().map(|e| e.blob).collect();
+        for i in 0..8 {
+            w.write(2, |e| {
+                let mut m = osis_engine::Mutation::new();
+                m.set(t, &osis_base::Ak::new(format!("u:v{i}.0")).unwrap(), &Value::Str("x".repeat(1500))).unwrap();
+                e.commit(m).unwrap().expect("a commit")
+            });
+            w.run();
+        }
+        let new: Vec<_> = w.store(1).entries(&s).unwrap().into_iter().filter(|e| !held.contains(&e.blob)).collect();
+        assert!(new.iter().all(|e| e.stamp.is_some() && !e.own), "node 1 holds node 2's entries stamped");
+        let size = |w: &crate::harness::World| -> u64 { new.iter().filter(|e| w.store(1).entry(&s, &e.blob).unwrap().is_some()).map(|e| w.store(1).blob_len(&e.blob).unwrap().unwrap_or(0)).sum() };
+        assert!(size(&w) > 2 * BUDGET, "node 1 holds node 2's entries past its budget: vouched");
+        if removed {
+            w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
+            w.run();
+        }
+        w.power_off(2);
+        w.rejoin(0, 1);
+        w.run();
+        let head = w.store(1).head(&s).unwrap().map(|h| h.id());
+        let at1 = size(&w);
+        if removed {
+            assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
+            assert_ne!(head, theirs, "node 2's step counts no more at node 1");
+            assert!(at1 <= BUDGET, "node 1 keeps node 2's entries, their step counting no more, within node 2's budget: {at1} bytes");
+        } else {
+            assert_eq!(head, theirs, "control: node 2's step stays node 1's head");
+            assert!(at1 > 2 * BUDGET, "control: node 1 keeps node 2's entries: {at1} bytes");
+        }
+    }
+}
+
 // spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side),
 // spec/sync-ids.md §5 Peer budget: node 1 reads node 0's T; node 2 is T's admin. Split from both,
 // node 0 removes node 2; node 2, unaware, floods T with role commits, which node 1 takes as valid.
