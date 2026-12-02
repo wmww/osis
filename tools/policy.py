@@ -542,7 +542,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
-DEAD_WORDS_OK = {"grant signal": ("spec/requirements.md", "notes/dogfood.md", "issues/requirements-wording.md")}
+DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",)}
 
 # a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there, and the
 # revocation lines Tess has not reworded stay (issues/deprecated-terms.md, Still in the repo)

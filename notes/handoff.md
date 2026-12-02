@@ -8,7 +8,6 @@
 - **Readers keep only what is valid on their side**: tern-readers-valid landed, reviewer owed.
 
 ## Waiting on Tess
-- spec/requirements.md wording for keys through holding and sync ID = tid: issues/requirements-wording.md.
 - Two proposed CLAUDE.md Notes lines: a note states the design and git records who decided it; state, owed and open lists live in issues.
 - Every other question is an issue tagged `tess-call`.
 

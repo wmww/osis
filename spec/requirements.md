@@ -12,7 +12,7 @@ Each item is a property that must hold, hard unless its section says goal. A pro
 - **Role**: sync, read, write or admin, held on a thing by a thing, a signing key or the public. A **holder** is whatever holds a role on something. However it is held, a role can be changed or removed by those with the right to. Sync stores and serves data without reading it.
 - **The public**: every party. A thing granted to the public is readable by anyone it reaches, and is carried along by whatever references it.
 - **Node**: a running osis instance with its own key and store. It reads what it holds keys for and stores and serves the rest encrypted, in any mix; nothing else separates nodes. A node is **untrusted** for data it cannot read.
-- **Account**: the identity a person's (or anything else's) nodes act as, and where others reach it: an ordinary thing its nodes hold roles on.
+- **Account**: the identity a person's (or anything else's) nodes act as: an ordinary thing its nodes hold roles on.
 - **Actor**: a thing a write is made through: the thing whose key signs it, then each thing whose role it uses, in order (a node, its account, a thing the account holds a role on). Being an actor is a part played in a write, not a kind of thing.
 - **Peer**: another node a node syncs with directly. **Relay**: forwards a connection's encrypted bytes and stores nothing; not a node. **Client**: anything using the osis client protocol to reach a node out of process, on the same machine or another. Which accounts a client may act as is the node's policy, not a property of where the client runs.
 
@@ -46,7 +46,8 @@ Each item is a property that must hold, hard unless its section says goal. A pro
 - Nothing is special-cased by how much of a store is readable: a normal store holds some data it can read and some it cannot.
 - No dependence on one transport. Sync works over any ordered byte stream, including files carried by hand.
 - Which nodes a node connects to, identifies itself to and syncs with is its account's (and node's) choice.
-- A node holds exactly what its own references reach. Nothing syncs for having been created with some admin, and a thing is shared only by granting a role; the grantee's node syncs it once a strong reference it holds reaches it and it has learned where the thing is, from a grant signal or from something it already syncs. A grant is the granted thing's own: its holder may be unable to reach the thing, or not know of the grant.
+- A node holds exactly what its own references reach. Nothing syncs for having been created with some admin, and a thing is shared only by granting a role; the grantee's node syncs it once a strong reference it holds reaches it and it has learned where the thing is, by being told or from something it already syncs. A grant is the granted thing's own: its holder may be unable to reach the thing, or not know of the grant.
+- One can grant a role to a thing only after reading something it holds a role on, or being handed its keys. Readers of a thing see its holders, their key changes and their nodes' removals.
 
 ## Cost (goal)
 - Bytes transferred and stored are close to the size of what changed. A small commit carries a small fixed overhead; a thing that was never shared directly costs little more than its content.
@@ -59,10 +60,10 @@ Each item is a property that must hold, hard unless its section says goal. A pro
 
 ## Data a node cannot read
 - Holding and serving data it cannot read is a first-class feature of every node; one node may read some things and not others. One protocol for all nodes: peers differ only in which keys they hold.
-- For such data a node learns only what storing and selective sync need: volume, which opaque sync units each blob is in and how they overlap, padded sizes, timing, addresses, and what it must act on (a blob's expiry, whether it is durable, which kinds of right may delete it, whether someone without write left it). It may learn that units it keeps share a writer, about how many holders a thing has (a padded count), and may know the account it keeps data for. A node granted sync on a thing learns that thing's identifier and who granted it. Never keys, values, what a thing is, or whom its role grants name.
+- For such data a node learns only what storing and selective sync need: volume, which opaque sync units each blob is in and how they overlap, padded sizes, timing, addresses, and what it must act on (a blob's expiry, whether it is durable, which kinds of right may delete it, whether someone without write left it). It may learn that units it keeps share a writer, and may know the account it keeps data for. A node granted sync on a thing learns its identifier, how it was created and who holds roles on it. Never keys or values.
 - What a connection reveals (its address, the sync units it opens) is network metadata, hidden only by routing through a relay or an anonymity network.
-- A node that cannot read data may hold its only copy, knows none of its role holders and never waits on their liveness.
-- Reading never allows deleting data, forcing it to be sent again, or storing arbitrary content at a node that cannot read it. Such a node stores content only with a writer's signature, beyond a small bounded budget per thing for parties that must reach the thing's readers without write (a grant from outside, a reader leaving). The budget is best effort: it can be used up, and what needs it then waits.
+- A node that cannot read data may hold its only copy and never waits on its role holders' liveness.
+- Reading never allows deleting data, forcing it to be sent again, or storing arbitrary content at a node that cannot read it. Such a node stores content only with a writer's signature, beyond a small bounded budget per thing for parties that must reach the thing's readers without write (a reader leaving). The budget is best effort: it can be used up, and what needs it then waits.
 - A node can limit abuse (storage, rate) of data it cannot read, knowing at most the accounts it keeps data for.
 
 ## Confidentiality between readers
@@ -130,7 +131,7 @@ Binds released formats only; until a stable release formats change in place.
 - Roles held on things, by things, signing keys or the public, and nothing else. A role M holds on A reaches the parties holding roles on M; A never depends on who they are.
 - A thing's mint admin is fixed in its identity and is an ordinary admin, removable like any other. Sharing a thing, or changing its admins, never changes its identity or how it behaves, only what it costs.
 - Referencing a thing grants no rights, and removing a reference revokes none. A grant lasts until it expires or someone who may remove it does.
-- Readers only read. A thing's writers may grant roles to it; a grant to it from anyone reaches it by what it already syncs.
+- Readers only read. A thing's writers may grant roles to it; a grantee learns of a grant by being told or by what it already syncs.
 - Every write states its actors, from the key that signs it to a holder of the role it uses on what it writes, and is judged along them alone. Anyone who may read the write can verify each step.
 - Rights held by different parties never combine into a right neither has alone.
 - When a writer is removed, those of its edits the remover or another remaining writer vouches for having received by then are kept; the rest are discarded, since nothing shows they were made before the removal. Its changes to roles are kept only where the remover's own removal names them. Removing a node from an account works the same way.
