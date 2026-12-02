@@ -512,3 +512,99 @@ fn a_told_sync_grantee_keeps_the_thing_unread_spec_sync_set_4() {
     assert!(w.engine(1).get_typed(&bob, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))), "the redemption wrote the strong");
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
 }
+
+/// Bob's account (nodes 1 and 3) reads Alice's T; Carol (node 2) keeps T unread and is the
+/// only node Alice (node 0) meets. Alice took Bob's and Carol's keys shown by hand, so nothing
+/// she reads carries Bob's keys but T. Built once per process: the world, T, Bob, node 3.
+fn reader_account() -> (World, (Tid, Tid, usize)) {
+    fixture_with("grants reader account", || {
+        let mut w = World::new(0);
+        for _ in 0..3 {
+            w.add_node();
+        }
+        let n3 = w.pair(1);
+        w.run();
+        let (bob, carol) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
+        let t = make(&mut w, 0, "hi");
+        for (i, h, role) in [(1, bob, Role::Read), (2, carol, Role::Sync)] {
+            let keys = w.engine(i).holder_keys(&h).unwrap();
+            w.write(0, |e| e.take_holder_keys(&h, &keys, None).and_then(|_| e.grant(&t, &h, &grant(role)))).unwrap();
+        }
+        w.run();
+        w.tell(0, t, bob);
+        w.tell(0, t, carol);
+        for i in [1, 2] {
+            root_strong(&mut w, i, t, true);
+        }
+        w.discover(1, 2);
+        w.discover(2, 1);
+        w.run();
+        assert_eq!(w.engine(n3).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob's second node reads T");
+        w.partition(0, 1);
+        w.partition(0, n3);
+        (w, (t, bob, n3))
+    })
+}
+
+fn set(w: &mut World, i: usize, t: Tid, v: &str) {
+    w.write(i, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &ak(), &Value::Str(v.into())).unwrap();
+        e.commit(m).unwrap();
+    });
+}
+
+fn newest_read(w: &mut World, i: usize, t: &Tid) -> osis_crypto::Epoch {
+    w.engine(i).epochs(t).unwrap().read.newest().unwrap()
+}
+
+// spec/permissions.md §3 (Required rotation: a removal and its rotation are one role commit),
+// spec/crypto.md §4 (Reported): Bob's node 1 removes node 3 from Bob's account. The removal
+// is Bob's new keyset, which node 1 logs under T; Alice, meeting only Carol's store, takes it
+// with the removal, rotates T before she writes and boxes Bob at the new keyset: Bob reads
+// what she writes, node 3 holds none of T's epochs since, and Bob is never stranded.
+#[test]
+fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissions_3() {
+    let (mut w, (t, bob, n3)) = reader_account();
+    let before = newest_read(&mut w, 0, &t);
+    let node3 = w.engine(n3).tid();
+    let removal = *w.write(1, |e| e.remove_node(&bob, &node3, false, &[])).unwrap().commits.first().unwrap();
+    for i in [0, 1, 2] {
+        w.partition(i, n3);
+    }
+    w.run();
+    assert!(w.engine(0).header(&removal).is_some(), "Alice holds the removal, Bob's new keyset");
+    set(&mut w, 0, t, "after");
+    w.run();
+    assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("after".into())), "Bob reads what came after");
+    let newest = newest_read(&mut w, 0, &t);
+    assert_ne!(newest, before, "Alice rotated T");
+    assert!(w.engine(n3).epochs(&t).is_none_or(|e| e.read.secret(&newest).is_none()), "node 3 opens nothing new");
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
+}
+
+// spec/permissions.md §3 (a self-removal carries no rotation; the next node that may rotate
+// does so at the end of its next complete pass), spec/crypto.md §4 (Holders: a departure from
+// M reaches A only as M's new keyset): node 3 leaves Bob's account itself, meeting only node 1.
+// Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
+// reads what she writes, under an epoch node 3 never held, and is never stranded.
+#[test]
+fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset_spec_permissions_3() {
+    let (mut w, (t, bob, n3)) = reader_account();
+    let before = newest_read(&mut w, 0, &t);
+    w.partition(2, n3);
+    let node3 = w.engine(n3).tid();
+    w.write(n3, |e| e.lower(&bob, &osis_engine::flows::Lowering { holder: node3, new: None, retain: None })).unwrap();
+    w.run();
+    w.partition(1, n3);
+    w.run();
+    set(&mut w, 0, t, "after");
+    w.run();
+    assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("after".into())), "Bob reads what came after");
+    let newest = newest_read(&mut w, 0, &t);
+    assert_ne!(newest, before, "Alice rotated T");
+    assert!(w.engine(n3).epochs(&t).is_none_or(|e| e.read.secret(&newest).is_none()), "node 3 opens nothing new");
+    let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
+    assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
+}
