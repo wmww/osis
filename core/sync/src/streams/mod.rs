@@ -77,8 +77,8 @@ pub enum Opening {
     Taken,
     /// It opened to a commit held here, or a certificate blob: the entry is kept as it came, the
     /// reader's own store's copy of the body (spec/sync-judgement.md §3 Own store: a held blob goes on verbatim);
-    /// `gave`: it brought something new, else it stays charged to its bringer unless stamped
-    /// (spec/sync-ids.md §5 Peer budget: it gives nothing held).
+    /// `gave`: it brought something new and valid, else it stays charged to its bringer unless
+    /// stamped (spec/sync-ids.md §5 Peer budget: it gives nothing held).
     Held { gave: bool },
     NotOpen,
     /// It opened to a commit that pends here (spec/commits.md §4 Pending storage): the entry is
@@ -613,7 +613,10 @@ fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Resu
         Ok(o) if crate::store::pends(engine, e, &o) => Ok(Opening::Pends),
         Ok(Opened::Commit(c, _)) if engine.holds_memory(&c) => Ok(Opening::Memory(engine.memory_charge(&c)?)),
         Ok(Opened::Commit(_, osis_engine::Ingested::TooLarge(_, need))) => Ok(Opening::NoRoom(need)),
-        Ok(Opened::Commit(_, i)) => Ok(Opening::Held { gave: !matches!(i, osis_engine::Ingested::Duplicate(_)) }),
+        // it gives something held where it is new here and a part of it is valid: one known
+        // only for parts judged invalid (a forged role commit included) gives nothing
+        // (spec/sync-ids.md §5 Peer budget)
+        Ok(Opened::Commit(c, i)) => Ok(Opening::Held { gave: !matches!(i, osis_engine::Ingested::Duplicate(_)) && engine.gives(&c) }),
         // a certificate blob is kept as it came, counted as the own store's and charged to no
         // one, as a start's open of it does (spec/permissions.md §4 Logging certificates: one
         // logged by any node counts; read keeps one per set of certificates, `cert_blobs`)

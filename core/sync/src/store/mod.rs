@@ -953,7 +953,14 @@ impl Store {
     /// blob ID (never logged again under it), an expired or malformed blob, a relay-only one
     /// (never held).
     pub fn log(&mut self, s: &SyncId, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
-        self.log_checked(s, e, bytes, from, None)
+        self.log_checked(s, e, bytes, from, None, false)
+    }
+
+    /// `log` of an entry that gives this node something held (spec/sync-ids.md §5 Peer budget):
+    /// charged to no one, `from` kept as the peer that brought it, charged to it once the entry
+    /// neither gives nor vouches (`charge_unvouched`).
+    pub fn log_given(&mut self, s: &SyncId, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
+        self.log_checked(s, e, bytes, from, None, true)
     }
 
     /// A peer's stamp `stamp` for held entry `b` of S under the same wrap, applied in stream
@@ -974,20 +981,20 @@ impl Store {
         };
         let e = Entry { stamp: Some(*stamp), deposited: false, ..e };
         match at_head {
-            Some(v) => self.log_checked(s, e, None, None, Some(Some(v))).map(drop),
+            Some(v) => self.log_checked(s, e, None, None, Some(Some(v)), false).map(drop),
             // a held stamp stays (`log`: one that does not vouch replaces none)
             None => {
                 // checked under the served head as any peer's stamp: once, where that is `head`
                 let served = self.lock().read(|t, env| path::head(t, env, s))?.map(|(_, st)| st.keys.write);
                 let checked = (head.is_some() && served == head).then_some(None);
-                self.log_checked(s, e, None, Some(from), checked).map(drop)
+                self.log_checked(s, e, None, Some(from), checked, false).map(drop)
             }
         }
     }
 
     /// `log`, with the verdict on `e`'s stamp under S's head already checked (`checked`), else
-    /// checked here for a peer's stamp.
-    fn log_checked(&mut self, s: &SyncId, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>, checked: Option<Option<Vouch>>) -> Result<Code> {
+    /// checked here for a peer's stamp; `given`: it gives something held (`log_given`).
+    fn log_checked(&mut self, s: &SyncId, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>, checked: Option<Option<Vouch>>, given: bool) -> Result<Code> {
         let mut g = self.lock();
         let b = e.blob;
         let found = match &bytes {
@@ -1015,13 +1022,15 @@ impl Store {
             (Some(_), None) => true,
             (Some(_), Some(_)) => vouch.is_some(),
         };
-        let charged = if vouched { None } else { from };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, class, expires, size: 0, charged, brought: if vouched { from } else { None }, vouch };
-        // a vouched copy of a held one: off any charge, its bringer kept for when it stops vouching
-        let brought = |old: &EntryRow| if vouched { from.or(old.charged).or(old.brought) } else { old.brought };
+        let free = vouched || given;
+        let charged = if free { None } else { from };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, class, expires, size: 0, charged, brought: if free { from } else { None }, vouch };
+        // a vouched or giving copy of a held one: off any charge, its bringer kept for when it
+        // neither vouches nor gives
+        let brought = |old: &EntryRow| if free { from.or(old.charged).or(old.brought) } else { old.brought };
         let stamp = |old: &EntryRow| if vouched || old.stamp.is_none() { e.stamp } else { old.stamp };
         // a held one keeps its size and gains what this copy brings
-        let merged = |old: &EntryRow| EntryRow { size: old.size, stamp: stamp(old), charged: if vouched { None } else { old.charged }, brought: brought(old), own: old.own || e.own, role: old.role || e.role, vouch: row.vouch.or(old.vouch), ..row.clone() };
+        let merged = |old: &EntryRow| EntryRow { size: old.size, stamp: stamp(old), charged: if free { None } else { old.charged }, brought: brought(old), own: old.own || e.own, role: old.role || e.role, vouch: row.vouch.or(old.vouch), ..row.clone() };
         let memory = class == Class::Ephemeral;
         let durable = match charged {
             Some(src) => g.read(|t, _| source_charge(t, src))?,
@@ -1084,10 +1093,11 @@ impl Store {
         Ok(g.write_in(true, |t, env| entries::lift(t, env, s, b))? | g.write(|t, env| entries::lift(t, env, s, b))?)
     }
 
-    /// Entry `b` of S, a peer's kept uncharged, whose stamp no longer vouches (it does not verify
-    /// under S's head write key, spec/sync-ids.md §5 Peer budget): charged to the peer that
-    /// brought it, as an unstamped one. Past that peer's budget, or with its peer gone, it is not
-    /// kept (no tombstone: fetched again where present). Whether it was kept.
+    /// Entry `b` of S, a peer's kept uncharged, that gives nothing held now (or never did, kept
+    /// for its stamp): unless its stamp vouches (verifies under S's head write key,
+    /// spec/sync-ids.md §5 Peer budget), charged to the peer that brought it, as an unstamped
+    /// one. Past that peer's budget, or with its peer gone, it is not kept (no tombstone: fetched
+    /// again where present). Whether it was kept.
     pub fn charge_unvouched(&mut self, s: &SyncId, b: &BlobId) -> Result<bool> {
         let mut g = self.lock();
         let Some((memory, old)) = g.find(s, b)? else { return Ok(false) };
@@ -1937,14 +1947,16 @@ fn heir(t: &mut Transaction<'_>, env: &Env<'_>, src: Source, s: &SyncId, b: &Blo
     Ok(None)
 }
 
-/// Whether `size` more bytes charged to `src` pass its peer budget (spec/sync-ids.md §5 Peer
-/// budget): what its durable and ephemeral entries giving nothing held are charged so far.
 /// What `Store::charge_unvouched` makes of entry row `old`: kept as it is (`Some(None)`: its own,
-/// charged, unstamped or still vouching), kept charged to the peer that brought it
-/// (`Some(Some(row))`), or not kept (`None`).
+/// charged or still vouching), kept charged to the peer that brought it (`Some(Some(row))`), or
+/// not kept (`None`).
 fn unvouched(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId, old: &EntryRow) -> Result<Option<Option<EntryRow>>> {
-    let Some(stamp) = old.stamp.filter(|_| !old.own && old.charged.is_none()) else { return Ok(Some(None)) };
-    if head_vouch(t, env, s, b, &old.wrap, &stamp, old.vouch)?.is_some() {
+    if old.own || old.charged.is_some() {
+        return Ok(Some(None));
+    }
+    if let Some(stamp) = old.stamp
+        && head_vouch(t, env, s, b, &old.wrap, &stamp, old.vouch)?.is_some()
+    {
         return Ok(Some(None));
     }
     Ok(match old.brought {
@@ -1953,6 +1965,8 @@ fn unvouched(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &SyncId, b: &BlobId,
     })
 }
 
+/// Whether `size` more bytes charged to `src` pass its peer budget (spec/sync-ids.md §5 Peer
+/// budget): what its durable and ephemeral entries giving nothing held are charged so far.
 /// `durable`: what it is charged durably (`source_charge`, read in the durable store).
 fn over_peer_budget(env: &Env<'_>, src: Source, size: u64, durable: u64) -> bool {
     let mem = env.mem.charges.get(&src).copied().unwrap_or(0);

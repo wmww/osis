@@ -9,7 +9,7 @@ pub use acting::MintAdmin;
 pub(crate) mod blobs;
 pub(crate) mod clock;
 pub(crate) mod commits;
-pub use commits::{Commits, Meta};
+pub use commits::{Commits, GivesFeed, Meta};
 pub(crate) mod decoded;
 pub(crate) mod edits;
 pub(crate) mod held;
@@ -1394,6 +1394,16 @@ impl Core {
         // may-grant grant's boxes rest on how it applies (`validity::Judge::by_path`)
         crate::flows::addenda::note_changed(self, &c);
         let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
+        // whether the walk applies a grant write of each or holds one in question (a lowering
+        // dropped it: a side of a dispute may take it), what its giving anything held reads
+        // (`Meta::gives`)
+        for id in &commits {
+            let applies = self.timelines.role_commit(id).is_some_and(|rc| (0..rc.ops.len()).any(|i| {
+                use osis_perm::paths::Status;
+                matches!(self.timelines.status(&osis_perm::WriteId(*id, i as u32)), Some(Status::Applied | Status::MayGrant | Status::Dropped))
+            }));
+            self.ix.commits.update(id, |m| m.set_applies(applies));
+        }
         self.stale_commits.extend(commits);
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
         self.stale_commits.extend(c.reached.iter().map(|w| w.0));
@@ -2408,7 +2418,11 @@ impl Core {
 
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
     /// the indexes derived from it stay exact.
-    pub(crate) fn put_meta(&mut self, id: CommitId, m: Meta) {
+    pub(crate) fn put_meta(&mut self, id: CommitId, mut m: Meta) {
+        // whether a grant write of it applies is the walk's (`timelines_changed`)
+        if let Some(o) = self.ix.commits.get(&id) {
+            m.set_applies(o.applies());
+        }
         self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);

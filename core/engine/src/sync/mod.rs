@@ -614,6 +614,19 @@ impl Engine {
         self.core.ix.commits.feed()
     }
 
+    /// Whether held commit `c` gives anything held: a part valid here (spec/sync-ids.md §5 Peer
+    /// budget). An entry of one that does not is charged to the peer that brought it unless
+    /// stamped, whoever signed it (a role entry taken on its own signature included).
+    pub fn gives(&mut self, c: &CommitId) -> bool {
+        self.core.ix.commits.get(c).is_some_and(|m| m.gives())
+    }
+
+    /// A cursor over the held commits whose `gives` moves from now on (a role commit judged
+    /// again as the timeline moves).
+    pub fn gives_feed(&self) -> crate::engine::GivesFeed {
+        self.core.ix.commits.gives_feed()
+    }
+
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):
     /// forgotten whole, or unindexed to be held again.
     pub fn unheld_feed(&self) -> osis_base::memo::Removals<CommitId> {

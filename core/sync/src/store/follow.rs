@@ -142,6 +142,8 @@ struct Carriers {
     unnamed: Option<Feed<BlobId>>,
     /// Commits held, and held commits that pended no more (their waiting parts joined).
     commits: Option<(Feed<CommitId>, Feed<CommitId>)>,
+    /// Held commits whose giving moved (`Engine::gives_feed`).
+    gives: Option<osis_engine::engine::GivesFeed>,
     /// Record blobs whose loose records were all learned (`Engine::loose_feed`).
     loose: Option<Feed<BlobId>>,
     /// Waiting memory commits woken (`Engine::memory_woken_feed`).
@@ -242,18 +244,32 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
 
 /// Commit `c`'s entry carrier goes when no entry in the store names a blob of it (spec/commits.md
 /// §4 Pending storage: kept only while something carries it; `Engine::release_entry`, whose
-/// other carriers, fires and reports, the engine follows itself).
+/// other carriers, fires and reports, the engine follows itself), and so does a held commit
+/// giving nothing held (spec/permissions.md §6 Invalid deltas).
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
-    if !engine.pends(c) {
+    let pends = engine.pends(c);
+    if !pends && !(engine.holds_commit(c) && !engine.gives(c)) {
         return Ok(());
     }
-    for b in engine.commit_blobs(c)?.iter() {
+    let blobs = engine.commit_blobs(c)?;
+    // a held commit no entry ever carried came by no store; one a read sync ID carries is
+    // forgotten by read's judgement, once no entry of it is known (`read::judge::local`)
+    if !pends && (blobs.is_empty() || read_here(engine, store, c)) {
+        return Ok(());
+    }
+    for b in blobs.iter() {
         if store.named(b)? {
             return Ok(());
         }
     }
     engine.release_entry(c)?;
     Ok(())
+}
+
+/// Whether a thing commit `c` writes is read here (its sync ID held `Read`).
+fn read_here(engine: &mut Engine, store: &Store, c: &CommitId) -> bool {
+    let things: BTreeSet<Tid> = engine.header(c).map(|h| h.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
+    things.iter().any(|t| engine.sync_id_of(t).ok().flatten().is_some_and(|s| store.holding(&s) == Some(Holding::Read)))
 }
 
 impl Carriers {
@@ -309,10 +325,35 @@ impl Carriers {
         };
         let mut given: Vec<BlobId> = Vec::new();
         for c in held {
-            if !engine.holds_commit(&c) || engine.pends(&c) {
+            if !engine.holds_commit(&c) || engine.pends(&c) || !engine.gives(&c) {
                 continue;
             }
             given.extend(engine.commit_blobs(&c)?.iter().copied());
+        }
+        // a held commit judged again (a role commit as the timeline moves): one that gives
+        // something now takes its entries off their peers' budgets; one that gives nothing any
+        // more charges them to the peers that brought them, unless stamped (spec/sync-ids.md §5
+        // Peer budget), and is let go once none is kept (`release`)
+        match self.gives.as_mut() {
+            Some(f) => {
+                for c in f.added() {
+                    if !engine.holds_commit(&c) || engine.pends(&c) {
+                        continue;
+                    }
+                    if engine.gives(&c) {
+                        given.extend(engine.commit_blobs(&c)?.iter().copied());
+                        continue;
+                    }
+                    for b in engine.commit_blobs(&c)?.iter() {
+                        for s in store.naming(b)? {
+                            store.charge_unvouched(&s, b)?;
+                            acted = true;
+                        }
+                    }
+                    release(engine, store, &c)?;
+                }
+            }
+            None => self.gives = Some(engine.gives_feed()),
         }
         // a record blob whose records were all learned (spec/commits.md §4 Pending storage)
         match self.loose.as_mut() {

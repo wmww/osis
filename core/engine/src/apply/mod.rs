@@ -2088,10 +2088,31 @@ impl Engine {
 
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
-    /// last carrier its pending copy (`carriers`). Whether the copy went.
+    /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
+    /// (`Meta::gives`: its walk applies none of its grant writes in any pass) goes as never
+    /// received, fetched again where present once needed, so what one peer brings of it is
+    /// bounded by that peer's budget alone. Sync asks this only where no read sync ID carries it
+    /// (a node keeping its things unread): a reader keeps it, a side it may take in a dispute
+    /// (spec/permissions.md §5.1 Sides). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
-            return Ok(false);
+            let me = self.core.tid();
+            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me) || self.core.ix.unresolved.contains(id) {
+                return Ok(false);
+            }
+            let id = *id;
+            self.run(|tx| {
+                let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.commits.get(&id).map(|m| m.header.aspects.iter().map(|a| (a.tid, a.ak.clone())).collect()).unwrap_or_default();
+                unindex_unreceived(tx, &id)?;
+                crate::sync::bodies::forget(tx, &id)?;
+                for (t, ak) in aspects {
+                    rebuild(tx, &t, &ak)?;
+                }
+                tx.core.update_timelines();
+                Ok(())
+            })?;
+            self.reexamine()?;
+            return Ok(true);
         }
         let id = *id;
         self.run(|tx| carriers::entry_gone(tx, &id))?;

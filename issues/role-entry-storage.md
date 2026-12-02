@@ -1,12 +1,10 @@
-# Role entries opened on their own signature are stored uncharged, whoever signed them
-> Summary: A node keeping S unread takes any entry it opens under a held sync roles secret on its own signature, outside the caps, charged to no one when the engine holds it; the engine holds role commits of any validity. So any party holding any earlier sync roles secret of a thing (every current or removed holder, sync holders included) can store unbounded bytes at its stores and readers. Breaks spec/requirements.md (a node that cannot read stores content only with a writer's signature, beyond a small budget).
-> Priority: normal
-> Tags: security, sync, engine
+# Readers keep every role commit they take, whoever signed it
+> Summary: Entries of role commits giving nothing held are charged to their bringer at stores and readers, and a store forgets such a commit once it keeps no entry of it; a reader keeps every held role commit (a side it may take in a dispute), so a holder of a key grant on T can grow T's readers' engines with role commits no pass applies. The re-charge on a flip to giving nothing is untested.
+> Priority: low
+> Tags: security, engine, sync, tests
 
-How (read from the code, no hostile-peer test yet):
-- osis-sync `streams::pull` `take_body`, `Holding::Unread`: `Ground::take_unread` (`Engine::take_unread_entry`) opens an entry whose wrap a held sync roles secret opens, any epoch (`opening_secrets_of`: sync has no floors, so every holder holds every earlier one); `Opening::Held { gave: true }` is logged `role: true` with no charge (`entries::count`: role entries count toward no cap).
-- The engine holds a role commit whatever its validity (the timeline reads every held grant-class part, spec/permissions.md §6; osis-engine `receive` tests hold a forged removal), so a forged role commit is always `gave: true`.
-- Readers log a held commit uncharged the same way, so the same holds at readers, by anyone with a sync roles secret where it was a read one before.
-- spec/sync-ids.md §6 Role entries says "one it opens on its own signature ... outside the caps", with no rule on who signed it or whether it is valid.
+Built: `Meta::gives` (a part valid, or a grant write the walk applies or holds in question); `Opening::Held { gave }` reads it, so such an entry is charged (spec/sync-ids.md §5 Peer budget); `Engine::release_entry` forgets another's non-giving role commit once no entry names it, asked by sync only where no read sync ID carries it (`store::follow::release`). Test: osis-sync `inbox::invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_ids_5`.
 
-Wanted: a role entry taken on its own signature counts as free storage only while it gives something valid (or by an author holding a role on the thing at its point); else it is charged to the peer that brought it (spec/sync-ids.md §5 Peer budget), at stores and readers alike. A focused test: a peer serving forged role commits (signed by a non-admin, wrapped under an old sync roles secret) fills only its own budget at a store.
+Left:
+- A reader holds a role commit whatever its validity: `Unapplied` in the walk does not mean no side takes it (sharing `disputes_listed_told_and_chosen_spec_permissions_5_1`: the side not chosen is `Unapplied`). A role commit by an actor or key that holds no admin path on any side (a key granted read signing as T) gives nothing on every side, but nothing tells it apart yet; its store entries are charged, its engine rows stay.
+- A held role commit flipping to giving nothing (`Engine::gives_feed`) charges its uncharged unvouched entries to their bringers (`Store::charge_unvouched`): no test reaches it (a store's entries of a removed writer's commits are stamped, and stay vouched).

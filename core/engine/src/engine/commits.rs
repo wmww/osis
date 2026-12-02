@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 /// A key of a commit's mutable state in the index's stamps (the commit ID itself stands for its
 /// presence and fixed facts).
-#[derive(Hash)]
+#[derive(Clone, Hash)]
 enum Facet {
     /// Part `ai`'s hold and validity.
     Part(CommitId, usize),
@@ -26,6 +26,21 @@ enum Facet {
     Parts(CommitId),
     /// The signature verdict and the repair mark.
     Rest(CommitId),
+    /// Whether it gives anything held (`Meta::gives`), logged with itself as it moves while held
+    /// (`GivesFeed`).
+    Gives(CommitId),
+}
+
+/// A cursor over the held commits whose `Meta::gives` moved from now on (`Commits::gives_feed`).
+#[derive(Clone)]
+pub struct GivesFeed(osis_base::memo::Feed<Facet>);
+
+impl GivesFeed {
+    /// The commits whose verdict moved since the last call, each once.
+    pub fn added(&mut self) -> Vec<CommitId> {
+        let out: BTreeSet<CommitId> = self.0.added().into_iter().filter_map(|f| if let Facet::Gives(c) = f { Some(c) } else { None }).collect();
+        out.into_iter().collect()
+    }
 }
 
 /// An indexed meta's reader of the index's stamps (`None` for a meta outside it: a copy, one
@@ -72,6 +87,9 @@ pub struct Meta {
     valid: Vec<bool>,
     /// What this node holds of each part, by part index (`Hold`).
     hold: Vec<Hold>,
+    /// A grant write of it applies in the settled walk (`Core::timelines_changed`): its grant
+    /// parts' validity, which `valid` leaves to the walk.
+    applies: bool,
     rec: Rec,
 }
 
@@ -85,7 +103,7 @@ impl Meta {
     /// A meta of its fields.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn of(view: Arc<View>, header: Arc<Header>, received: Time, origin: Origin, repair: Option<Arc<BTreeSet<BlobId>>>, signed: osis_commit::Signed, valid: Vec<bool>, hold: Vec<Hold>) -> Meta {
-        Meta { view, header, received, origin, repair, signed, valid, hold, rec: Rec::default() }
+        Meta { view, header, received, origin, repair, signed, valid, hold, applies: false, rec: Rec::default() }
     }
     /// How many parts the commit has (fixed by its header).
     pub fn parts(&self) -> usize {
@@ -124,6 +142,24 @@ impl Meta {
     pub fn signed(&self) -> osis_commit::Signed {
         self.rec.read(Facet::Rest);
         self.signed
+    }
+    /// Whether it gives anything held (spec/sync-ids.md §5 Peer budget: a commit known only for
+    /// parts judged invalid gives nothing): a part valid here, a grant part by a write of it the
+    /// walk applies; or no part to judge.
+    pub fn gives(&self) -> bool {
+        self.rec.read(Facet::Parts);
+        self.gives_raw()
+    }
+    fn gives_raw(&self) -> bool {
+        let grant = |ai: usize| self.view.aspects.get(ai).is_some_and(|a| crate::apply::validity::grant_ak(a.ak.as_str()));
+        self.valid.is_empty() || self.applies || self.valid.iter().enumerate().any(|(ai, v)| *v && !grant(ai))
+    }
+    pub(crate) fn applies(&self) -> bool {
+        self.rec.read(Facet::Parts);
+        self.applies
+    }
+    pub(crate) fn set_applies(&mut self, a: bool) {
+        self.applies = a;
     }
     /// Validity per aspect, every part read.
     pub fn valid(&self) -> &[bool] {
@@ -312,8 +348,11 @@ impl Commits {
                         any = true;
                     }
                 }
-                if any {
+                if any || o.applies != n.applies {
                     self.stamps.wrote(&Facet::Parts(*c), true);
+                }
+                if o.gives_raw() != n.gives_raw() {
+                    self.stamps.wrote_added(&Facet::Gives(*c), true, true);
                 }
             }
             (o, n) => {
@@ -374,6 +413,10 @@ impl Commits {
     pub fn feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.stamps.feed()
     }
+    /// A reader's cursor over the held commits whose `Meta::gives` moves from now on.
+    pub fn gives_feed(&self) -> GivesFeed {
+        GivesFeed(self.stamps.feed())
+    }
     /// A reader's cursor over the commits removed from now on (`memo::Removals`).
     pub fn removals(&self) -> osis_base::memo::Removals<CommitId> {
         self.stamps.removals()
@@ -420,7 +463,7 @@ impl Commits {
 impl Meta {
     /// A copy outside the index, reading nothing (the index's own upkeep).
     fn clone_raw(&self) -> Meta {
-        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), hold: self.hold.clone(), rec: Rec::default() }
+        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), hold: self.hold.clone(), applies: self.applies, rec: Rec::default() }
     }
 }
 
@@ -467,6 +510,10 @@ impl Journaled for Commits {
                     }
                 }
                 self.stamp(&c, self.map.get(&c), old.as_ref());
+                // what moved and moved back since the mark stamps no difference: its parts and
+                // its giving are written again whatever they are now
+                self.stamps.wrote(&Facet::Parts(c), old.is_some());
+                self.stamps.wrote_added(&Facet::Gives(c), old.is_some(), true);
                 match old {
                     Some(mut v) => {
                         self.attach(&c, &mut v);

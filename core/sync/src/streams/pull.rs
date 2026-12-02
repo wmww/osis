@@ -1288,7 +1288,9 @@ impl Streams {
             // refused for room, a room mark at each source whose place passes it once settled
             // a role entry it opens (its wrap under a held sync secret, or a claim of its holder)
             // is taken on its own signature, as a reader takes it (spec/sync-ids.md §6 Role
-            // entries); anything else on its stamp alone
+            // entries): charged to no one while it gives something held, else to its bringer
+            // unless stamped (§5 Peer budget), so one no admin signed validly fills its bringer's
+            // budget alone; anything else on its stamp alone
             Some(Holding::Unread) => match ctx.ground.take_unread(ctx.store, &s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
@@ -1297,9 +1299,20 @@ impl Streams {
                     return;
                 }
                 Ok(o @ (Opening::Held { .. } | Opening::Pends)) => {
-                    let from = if o == (Opening::Held { gave: true }) { None } else { src };
-                    if let Err(e) = ctx.store.log(&s, Entry { role: true, ..e }, Some(bytes.to_vec()), from) {
-                        return self.failed(Err(e));
+                    let e = Entry { role: true, ..e };
+                    let logged = match o == (Opening::Held { gave: true }) {
+                        true => ctx.store.log_given(&s, e, Some(bytes.to_vec()), src),
+                        false => ctx.store.log(&s, e, Some(bytes.to_vec()), src),
+                    };
+                    match logged {
+                        Ok(Code::OK) => {}
+                        // not kept past its bringer's budget: what it gave the engine goes too
+                        Ok(_) => {
+                            if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
+                                return self.failed(Err(e));
+                            }
+                        }
+                        Err(e) => return self.failed(Err(e)),
                     }
                 }
                 Ok(_) if stamp.is_some() => match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &self.settling_at(s, conn)) {
@@ -1336,12 +1349,22 @@ impl Streams {
                 // an ephemeral commit held: its entry is kept, off the peer's budget, counted at
                 // what the commit costs held
                 // a commit held: its entry is kept as it came, read judges it as any entry of the
-                // body under S; charged to no one when it gave something held, else (a duplicate)
-                // charged to its bringer unless stamped, so a peer's fresh encryptions of held
-                // commits fill its own budget alone
+                // body under S; charged to no one when it gave something held, else (a duplicate,
+                // or one known only for invalid parts) charged to its bringer unless stamped, so a
+                // peer's fresh encryptions of held commits fill its own budget alone
                 Ok(Opening::Held { gave }) => {
-                    if let Err(e) = ctx.store.log(&s, e, Some(bytes.to_vec()), src.filter(|_| !gave)) {
-                        return self.failed(Err(e));
+                    let logged = match gave {
+                        true => ctx.store.log_given(&s, e, Some(bytes.to_vec()), src),
+                        false => ctx.store.log(&s, e, Some(bytes.to_vec()), src),
+                    };
+                    match logged {
+                        Ok(Code::OK) => {}
+                        Ok(_) => {
+                            if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
+                                return self.failed(Err(e));
+                            }
+                        }
+                        Err(e) => return self.failed(Err(e)),
                     }
                 }
                 // refused for room: not held, a room mark at each source whose place passes it
