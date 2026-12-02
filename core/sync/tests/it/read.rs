@@ -2093,7 +2093,7 @@ fn judged_per_sync_id(n: usize) -> [u64; 2] {
 // already held, after n and 10n other sync IDs. A judgement reading what decides another sync
 // ID's body (the commit's bodies whole, its blobs under every sync ID) grows with them.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/new-sync-id-judgements-vary.md: the judgements vary with the run, not with n"]
 fn a_new_sync_id_judges_nothing_again_under_the_others() {
     let (a, b) = (judged_per_sync_id(1), judged_per_sync_id(10));
     assert_eq!(a, b, "(judgements, unchanged) for a new sync ID grow with the sync IDs read");

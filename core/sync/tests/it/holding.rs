@@ -1142,15 +1142,14 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "nothing carries T1 to Alice");
 }
 
-// spec/sync-set.md §2 Carriers: as above with U, Alice's thing Bob reads and holds, granted write
+// spec/sync-set.md §2 Carriers: as above with U, Alice's thing Bob reads (told) and holds, granted write
 // on T0 (U holding write on Alice's T3 first, so its keysets carry the KEM keys a granter seals to), and U -> T1 written by Alice before she holds anything of T1. Bob reads U and holds T1
 // through T0: a bridge, logging T1 under U's sync ID, from which Alice reads it.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_bridge_carries_a_dependent_into_another_unit_spec_sync_set_2() {
     use crate::harness::script::*;
     let mut w = contacts();
-    let steps = [New(0), NewIn(0, 0), New(1), Give(1, 2, Holder::Node(0), Reads), Strong(0, None, 2), New(1), Give(1, 3, Holder::Thing(2), Writes), Run, Give(0, 0, Holder::Thing(2), Writes), Strong(1, Some(2), 1), Run];
+    let steps = [New(0), NewIn(0, 0), New(1), Grant(1, 2, 0, Reads), New(1), Give(1, 3, Holder::Thing(2), Writes), Run, Give(0, 0, Holder::Thing(2), Writes), Strong(1, Some(2), 1), Run];
     let _ = crate::harness::play(&mut w, &steps, String::new());
     let t1 = w.history.things[1].0;
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_some(), "Alice reads T1 through Bob's bridge");
@@ -1162,7 +1161,7 @@ fn a_bridge_carries_a_dependent_into_another_unit_spec_sync_set_2() {
 // Alice holds no evidence of, removes her. She judges the removal from what T0's sync ID serves
 // her: the rotation and its evidence open under the epoch she held.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/removal-by-new-signer-pends.md: the removal pends, its signer's chain missing"]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1177,12 +1176,11 @@ fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
 
-// Bob grants Alice read on T0 and sync on T1 (T0 its mint admin): she reads T1 through T0, holding
-// T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
+// Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a
+// weak: she reads T1 through T0, holding T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's sync ID up to her removal and judges it.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1192,6 +1190,14 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.told(1, t1, alice, &grant(Role::Sync)).unwrap();
     strong(&mut w, 0, None, t1, true);
+    w.run();
+    // she keeps T0 by a weak alone, its stub logged under her account
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Weak(t0)) }).unwrap();
+        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Remove(Value::Strong(t0)) }).unwrap();
+        e.commit(m).unwrap();
+    });
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())), "Alice reads T1 through T0");
     assert_eq!(holding(&mut w, 0, &t0), Some(Holding::Stub), "she holds T0 as a stub");

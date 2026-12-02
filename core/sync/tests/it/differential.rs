@@ -140,16 +140,15 @@ fn an_entry_whose_commit_another_sync_id_holds_is_parked_for_what_it_awaits_now_
 
 // spec/sync-set.md §2 (Sync unit: the independent things a unit's keys open are in it; Sync set:
 // each independent thing in the node closure, read, by its sync ID): node 1 makes thing 0, gives
-// node 0's account write and lowers node 0's account to read; node
-// 0's account holds it by a strong from the start, before any of it arrives. Held whole in the
+// node 0's account write, telling it, and lowers node 0's account to read; node 0's account holds
+// it by a strong from the start, before any of it arrives. Held whole in the
 // account's unit before its box arrives, it is synced read under its own sync ID, which brings the
 // box (failed: synced under no sync ID until a read secret was held, node 0 never got the box,
 // reading nothing at quiet).
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2() {
     use crate::harness::script::*;
-    let mut w = holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Writes), Strong(0, None, 0), Lower(1, 0, Holder::Node(0), Reads)], String::new(), false);
+    let mut w = holds_on(0, 2, 3, &[New(1), Grant(1, 0, 0, Writes), Lower(1, 0, Holder::Node(0), Reads)], String::new(), false);
     let t = w.history.things[0].0;
     let set = w.engine(0).sync_set().expect("sync set");
     assert!(set.ids.values().any(|(ts, h)| ts.contains(&t) && *h == osis_engine::sync::Holding::Read), "node 0 syncs thing 0 read");
@@ -199,16 +198,16 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
 
 // spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`):
 // node 3 of node 0's account, cut off from node 1 and never linked to its paired node 4, grants
-// node 1 sync on thing 0; node 4 writes thing 0; node 3 is cut off from node
+// node 1 sync on thing 0, telling it; node 4 writes thing 0; node 3 is cut off from node
 // 0. Node 3's pass under thing 0's sync ID waits for peers it cannot reach, and a pass begun while
 // quiet waits it out waits too: quiet waits that one out as well (`World::run`), ending with no
 // pass under way.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grants-in-tests.md: no pass begins while quiet waits, the grant's fire gone"]
 fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
     use crate::harness::script::*;
     let mut w = world_of(0, 3, 4);
-    crate::harness::play(&mut w, &[New(0), Pair(3), Partition(3, 1), Run, Give(3, 0, Holder::Node(1), Syncs), Write(4, 0), Partition(3, 0), Run], String::new());
+    crate::harness::play(&mut w, &[New(0), Pair(3), Partition(3, 1), Run, Grant(3, 0, 1, Syncs), Write(4, 0), Partition(3, 0), Run], String::new());
     assert!(w.pass_waits >= 2, "quiet waited for a pass begun while it waited ({} waits)", w.pass_waits);
     assert!(!w.passes_under_way(), "a pass under way at quiet");
 }

@@ -868,7 +868,9 @@ impl LocalPeer {
         let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         for i in (0..self.peers.len()).filter(|i| *i != j) {
-            let due: BTreeSet<Tid> = holders.iter().flat_map(|h| self.peers[i].engine.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public()).collect();
+            // a grant is on an independent thing (a dependent one shows its independent's roster)
+            let e = &self.peers[i].engine;
+            let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.is_independent(t)).collect();
             for t in due {
                 if self.peers[j].engine.closure_holds(&t) {
                     continue;
@@ -1244,7 +1246,8 @@ impl LocalPeer {
     pub fn pass_fires_to(&mut self, from: usize, p: &mut Peer) -> Result<()> {
         // told of what `from` granted it: `from`'s locators, followed
         let holders: Vec<Tid> = std::iter::once(p.engine.tid()).chain(p.engine.settings_thing()?).collect();
-        let due: BTreeSet<Tid> = holders.iter().flat_map(|h| self.peers[from].engine.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public()).collect();
+        let e = &self.peers[from].engine;
+        let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.is_independent(t)).collect();
         for t in due {
             if let Some(link) = self.peers[from].engine.locator(&t, Vec::new())?
                 && p.engine.core.followed_links.get(&link.followed()).is_none()

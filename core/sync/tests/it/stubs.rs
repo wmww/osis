@@ -41,6 +41,16 @@ fn hold(w: &mut World, t: Tid) {
 }
 
 /// Node 0 grants `to` `r` on `t` and tells it (`told`).
+/// Node 1's account holds `t` by a weak.
+fn weak(w: &mut World, t: Tid) {
+    let b = w.node(1).account.expect("an account");
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        m.op(b, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(t)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+}
+
 fn tell(w: &mut World, t: Tid, to: Tid, r: Role) {
     w.told(0, t, to, &grant(r)).unwrap();
 }
@@ -317,17 +327,16 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // spec/permissions.md §4 Stub (a sync-only cut names the holders on its unit's chains): node 0
 // makes H0 (public, granting node 1's account A sync), H2 and X minted with H0, X granting A sync
 // and H2 sync. A holds sync on X directly and through H0 and H2, the hop from H0 to H2 being H2's
-// record grant; node 1, told of X and H0 by their signals, holds both as stubs but nothing of H2: it
+// record grant; node 1, holding X and H0 by weaks, told of X, holds both as stubs but nothing of H2: it
 // knows of that hop only from evidence (H2 named holder on X), which no logger of A's unit holds
 // as H2's role entries (fails with a sync chain judged from every grant held: H2 a chain stub).
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_chain_hop_only_evidence_shows_is_no_chain_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let h0 = make(&mut w, "h0");
-    let tell = |w: &mut World, t: Tid, to: Tid, r: Role| w.told(0, t, to, &grant(r)).unwrap();
-    tell(&mut w, h0, a, Role::Sync);
+    set_role(&mut w, h0, a, Some(Role::Sync));
+    weak(&mut w, h0);
     set_role(&mut w, h0, Tid::PUBLIC, Some(Role::Read));
     let made_in = |w: &mut World, v: &str| {
         w.write(0, |e| {
@@ -340,10 +349,12 @@ fn a_chain_hop_only_evidence_shows_is_no_chain_spec_sync_set_2() {
         })
     };
     let (h2, x) = (made_in(&mut w, "h2"), made_in(&mut w, "x"));
-    tell(&mut w, x, a, Role::Sync);
+    set_role(&mut w, x, a, Some(Role::Sync));
+    weak(&mut w, x);
+    w.tell(0, x, a);
     set_role(&mut w, x, h2, Some(Role::Sync));
     w.run();
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub, by its signal");
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub, by its weak");
     assert_eq!(holding(&mut w, 1, &h2), None, "nothing of H2");
 }
 
@@ -373,26 +384,26 @@ fn a_sync_only_chain_is_entered_by_the_holders_its_cut_names_spec_permissions_4(
 }
 
 // spec/requirements.md (a grant's holder may not know of it), spec/sync-set.md §2 (Stubs: a chain
-// holder only as some reader of the unit holding the target's role entries logs it): node 0 tells
-// node 1's account A of sync on T1 and on T0, which node 1 holds; T0 grants T1 sync, untold, and
-// removes A; node 1 holds T1. A holds sync on T0 through T1, but no reader of A's things reads
-// T0's roster, so nothing names T1 to node 1 as a holder it reaches T0 through: it keeps T1
-// unread and holds T0 by the signal's stub alone.
+// holder only as some reader of the unit holding the target's role entries logs it): node 0 grants
+// node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1 sync,
+// untold, and removes A. A holds sync on T0 through T1, but no reader of A's things reads T0's
+// roster, so nothing names T1 to node 1 as a holder it reaches T0 through: it keeps T1 unread
+// and holds nothing of T0.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let (t1, t0) = (make(&mut w, "t1"), make(&mut w, "t0"));
-    tell(&mut w, t1, a, Role::Sync);
-    tell(&mut w, t0, a, Role::Sync);
-    hold(&mut w, t0);
+    for t in [t1, t0] {
+        set_role(&mut w, t, a, Some(Role::Sync));
+        hold(&mut w, t);
+        w.tell(0, t, a);
+    }
     set_role(&mut w, t0, t1, Some(Role::Sync));
     set_role(&mut w, t0, a, None);
-    hold(&mut w, t1);
     w.run();
     assert_eq!(holding(&mut w, 1, &t1), Some(Holding::Unread), "T1 kept unread");
-    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Stub), "T0 a stub, by its signal");
+    assert_eq!(holding(&mut w, 1, &t0), None, "nothing of T0");
 }
 
 // spec/sync-set.md §2 (Stubs: a chain holder only as some reader of the unit holding the target's

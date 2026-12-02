@@ -1041,7 +1041,7 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
 // lifetime, the role keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
 // redeem and nine grants).
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds_spec_sync_set_3() {
     grants_as_fresh(true, true, 4);
 }
@@ -1065,7 +1065,7 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 // writes thing 0, replaces the write and purges it; node 1's account reads it and holds it; then
 // both let it go: each node as a fresh world's, the purge request gone with its thing.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5() {
     use osis_schema::core_types as ct;
     let mut w = world_of(0, 2, 2);
@@ -1094,7 +1094,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5() {
 // accounts each admin of thing 0, each remove the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions_3() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
@@ -1113,7 +1113,7 @@ fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grantee-storage.md: the erased copy's thing stays held"]
 fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_3() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
@@ -1134,7 +1134,7 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_
 // which node 1's account reads and holds; thing 0 lets U go: at node 1 no row names U while
 // thing 0's sync ID stays; then both let thing 0 go, each node as a fresh world's.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
+#[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn a_dependent_thing_leaving_goes_while_its_sync_id_stays_spec_sync_set_3() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());

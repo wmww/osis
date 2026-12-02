@@ -929,7 +929,6 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_2()
 // registers the branch there, so the grantee follows its grant by the steps registered with it:
 // moved past its keys, it holds nothing of S.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_ids_6() {
     losing_sibling(false);
 }
@@ -940,20 +939,19 @@ fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_ids_6() {
 // node 0, holding that key, endorses the recorded head, and a reader registers the branch with
 // the endorsement.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_store_on_a_losing_sibling_under_a_new_admin_secret_is_moved_on_spec_sync_ids_6() {
     losing_sibling(true);
 }
 
 /// The losing-sibling setup: node 2 has made thing t (sync ID S) and node 1's account holds sync
-/// on it, node 1 keeping S unread; then nodes 0 and 1 are apart from node 2. Built once per
+/// on it, told, node 1 keeping S unread; then nodes 0 and 1 are apart from node 2. Built once per
 /// process (`fixture_with`).
 fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::SyncId)) {
-    use crate::harness::history::{Holder, world_of};
-    use crate::harness::script::{Give, New, Run, Strong, Syncs, Write};
+    use crate::harness::history::world_of;
+    use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
     crate::harness::fixture_with("inbox losing sibling", || {
         let mut w = world_of(0, 2, 3);
-        let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Give(0, 0, Holder::Node(1), Syncs), Run], String::new());
+        let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
         let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
         assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
@@ -971,7 +969,6 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::SyncId
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it is
 // registered the step, moved past its keys, and holds nothing of S.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
     let (mut w, (t, s)) = sibling_world();
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };

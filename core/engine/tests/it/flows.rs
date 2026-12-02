@@ -536,31 +536,30 @@ fn dropped_pending_grant_drops_reading_secrets_spec_crypto_4() {
 }
 
 // spec/crypto.md §4 (Reading-only secrets), notes/engine-store.md Rebuild: a pending grant's
-// boxes read while its signer is unknown, then again once a fire taught the node the signer's
-// record (the open's sweep reads every pending commit's boxes), give the secret the same
-// sources: one per pending commit, so a store opened afresh equals the live node.
+// boxes read while its signer is unknown, then again once the signer's record arrives (the open's
+// sweep reads every pending commit's boxes), give the secret the same sources: one per pending
+// commit, so a store opened afresh equals the live node.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source_spec_crypto_4() {
-    // bob's clock two days behind alice's: the grant's fire waits there, stamped ahead
-    let early = osis_base::Time(crate::common::T0.0 - 2 * 86_400_000);
-    let mut lp = LocalPeer::apart(vec![osis_engine::local_peer::Peer::new(1, crate::common::T0).unwrap(), osis_engine::local_peer::Peer::new(2, early).unwrap()], 0);
+    let mut lp = LocalPeer::new(2, 0, crate::common::T0).unwrap();
     let pa = lp.peers[0].engine.tid();
     let pb = lp.peers[1].engine.tid();
     lp.peers[0].know(&[pb]).unwrap();
     let bobs: Vec<CommitId> = lp.peers[1].engine.commit_ids();
     send_carried(&mut lp, 1, 0, &bobs);
+    let alices: Vec<CommitId> = lp.peers[0].engine.commit_ids();
     let g = thing_of(&mut lp, 0, pa);
     let grant = *lp.peers[0].engine.grant(&g, &pb, &grant_of(Role::Read)).unwrap().commits.last().unwrap();
-    lp.hold_fires(true);
-    let fires = crate::order::owed_fires(&mut lp.peers[0].engine);
     // the grant alone, its signer unknown: its boxes read for reading only
     let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
     lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
     assert!(lp.peers[1].engine.core.created(&pa).is_none());
     assert!(lp.peers[1].engine.epochs(&g).is_some_and(|e| e.read.holds_any()), "read from the pending box");
-    // the fire brings alice's record
-    crate::order::take_fires(&mut lp.peers[1], &fires);
+    // then alice's record
+    for id in alices {
+        let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
+        lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
+    }
     assert!(lp.peers[1].engine.core.created(&pa).is_some(), "alice's record is known");
     lp.peers[1].engine.check_index();
 }

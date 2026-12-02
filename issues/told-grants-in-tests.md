@@ -1,16 +1,8 @@
-# Tests ignored until their setups tell grantees
-> Summary: 35 engine, osis-sync and osis-chat tests are ignored (`holding: told by a locator ...`): they entered granted things by the grant signal core no longer sends, and their setups do not yet tell the grantee by a locator; the held-model differential has no locators either, and the chat relay test's host finds no holder to answer its locators.
-> Priority: normal
-> Tags: tests, engine, sync
+# Tests still shaped by grant signals
+> Summary: Two tests keep a setup the removed grant signals made (osis-sync `differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1`, osis-chat's relay test), and some passing tests' comments still describe grant fires or signal stubs.
+> Priority: low
+> Tags: tests, sync, engine
 
-Core tells no grantee of a grant (notes/key-holding.md): a grantee enters by being told (a locator it redeems or follows) or by a reference it already syncs. The harnesses stand in for the telling:
-- engine `LocalPeer::tell_peer` (from `know_all` and `pass_fires`): the grantee follows the granter's locator and refers to the thing by a weak from its node root, which gives its stub as the grant signal's held weak did; `pass_fires_to` follows only.
-- osis-sync `World::told`/`tell` (redeems node `i`'s locator at each node of the holder) and the history step `Grant` (follows, then holds by a strong). `give` tells nobody.
-- held-model's first entry has `Locator` steps, but `history::Model::of` fills no `net.locators`: a node following a locator is not in the model, so a differential history where a node follows one disagrees.
-
-Ignored, by cause (run with `tools/ignores.py holding`):
-- Setups that deliver commits by hand without telling the grantee (engine `apply::keys`, `rotation::{tests, tests_cut, tests_members}`, `flows`, `write`): fixed as in `order.rs` (`Played::told`) and `setting.rs` (`Base::told`), each following the granter's locator (before or after the grant arrives: `follow_locator` takes what the target's grants give at once).
-- `copies::a_copied_world_goes_on_as_the_original`: a copy's memo work differs from the original's (followed locators are in memory: `Engine::test_copy` copies them, an open does not).
-- `thing_cost::what_a_thing_costs`: the dependent reader stores 1749 rows, over its 1500 bound; re-measure. Its grant-to-another-account case still measures a `grant@~0` offer: drop that measure.
-- osis-sync `grants`, `growth` (storage returns to a fresh world's), `holding`, `inbox` (stores moved on), `keep`, `opens`, `read`, `retention`, `stubs`, `flows`, `differential`: told by `World::told` (a strong at once) where they expected a stub before the strong, or not told at all. Their comments and steps still describe grant signals (`opens::s_shredded_while_its_reader_is_away` waits out their expiry): rewrite them with the setup.
-- osis-chat `a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root_spec_sync_set_2`: the relay host redeems Alice's locators of the chat and K and gets `Network("link: no holder answered")`; plan job 2 (dogfood cut-over) owns the host's entry.
+- osis-sync `differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1` (ignored): with the grantee told (`Grant` step) no pass begins while `World::run`'s quiet waits (`0 waits`); the grant's fire was what began one. It needs another event that starts a pass on node 3 while it waits for peers it cannot reach, or goes if `World::run`'s pass waiting is covered elsewhere.
+- osis-chat `a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root_spec_sync_set_2` (ignored): the relay host redeems Alice's locators of the chat and K and gets `Network("link: no holder answered")`; the dogfood cut-over owns the host's entry.
+- Comments describing grant fires or signal stubs in passing tests: engine `retention/mod.rs` (`his grant's fire comes with the last`), `rotation/tests_cut.rs` (`N is told of its grant by its signal`), `tests/it/{receive.rs, scale.rs (twice), flows.rs, closure.rs}`. Each says what the setup does now, or the test goes if it checked the fire.

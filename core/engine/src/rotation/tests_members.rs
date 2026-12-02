@@ -1103,7 +1103,6 @@ fn second_admin_ignorant_fork_in_cycle_spec_crypto_4() {
 // so P rotates read and write, superseding it unread, wrapped under the read secret it holds;
 // A's mint admin, holding it, adds it to P's epoch's history.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn rotator_lacking_read_rotates_read_too_spec_permissions_3() {
     let mut lp = synced(5);
     let [p, e] = [1, 4].map(|i| lp.peers[i].engine.tid());
@@ -1115,6 +1114,8 @@ fn rotator_lacking_read_rotates_read_too_spec_permissions_3() {
     lp.grant_through(0, a, m, &grant(Role::Write));
     lp.grant_through(0, a, e, &grant(Role::Write));
     lp.sync_all().unwrap();
+    // M's keysets gain KEM keys at its admin's pass end (KEM key due), then A re-seals to M
+    settle(&mut lp, &[2, 0], &[m, a]);
     assert!(newest_read(&lp, 1, a).is_some(), "P reads A through M");
     rotate_skipping(&mut lp, 0, a, &BTreeSet::from([Role::Read]), &[m]);
     lp.sync_all().unwrap();
@@ -1154,6 +1155,7 @@ fn lacking_write() -> (LocalPeer, Tid, Tid) {
         lp.refer(2, m, a);
         lp.peers[0].engine.grant(&a, &f, &grant(Role::Admin)).unwrap();
         lp.sync_all().unwrap();
+        settle(&mut lp, &[2, 0], &[m, a]);
         rotate_skipping(&mut lp, 0, a, &BTreeSet::from([Role::Write]), &[m]);
         lp.sync_all().unwrap();
         let ep = lp.peers[1].engine.epochs(&a).unwrap();
@@ -1168,7 +1170,6 @@ fn lacking_write() -> (LocalPeer, Tid, Tid) {
 // of A, leaves by itself. P rotates all three roles of A, the write epoch it lacks superseded
 // unread; A's mint admin, holding it, adds it to P's write epoch's history.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn rotator_lacking_write_rotates_history_added_spec_permissions_3() {
     let (mut lp, a, m) = lacking_write();
     let f = lp.peers[5].engine.tid();
@@ -1195,7 +1196,6 @@ fn rotator_lacking_write_rotates_history_added_spec_permissions_3() {
 // (spec/crypto.md §4: rotating needs no secret): F is out and the removal's epoch alone is
 // current.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn removal_lacking_rotated_secret_rotates_spec_permissions_3() {
     let (mut lp, a, _) = lacking_write();
     let f = lp.peers[5].engine.tid();
@@ -1595,13 +1595,12 @@ fn removal_alone_left_out_stays_out_at_co_writer_spec_crypto_4() {
 // on M comes first and carries M's rotation (sealing H to its keyset's KEM key), so the pass
 // re-seals M at that new keyset, never at the one Y reads.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn reseal_candidates_follow_the_finalize_before_them_spec_permissions_3() {
     let mut lp = synced(3);
     let [_, x, y] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let (g, m, h) = (independent_thing(&mut lp, 0), independent_thing(&mut lp, 0), independent_thing(&mut lp, 0));
     lp.peers[0].engine.grant(&h, &x, &grant(Role::Write)).unwrap();
-    lp.peers[0].engine.grant(&m, &h, &grant(Role::Write)).unwrap();
+    lp.grant_through(0, m, h, &grant(Role::Write));
     let until = Time(lp.peers[0].engine.core.now().0 + 100);
     lp.peers[0].engine.grant(&m, &y, &ct::Grant { until: Some(until), ..grant(Role::Read) }).unwrap();
     lp.peers[0].engine.grant(&g, &m, &grant(Role::Read)).unwrap();

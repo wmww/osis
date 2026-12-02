@@ -113,7 +113,6 @@ fn commit_form_spec_commits_3() {
 
 // spec/permissions.md §1: writing a thing needs write on it; an unknown thing is refused.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn authority_checked_before_signing_spec_perm_1() {
     let mut a = peer(0);
     let mut b = peer(1);
@@ -128,21 +127,20 @@ fn authority_checked_before_signing_spec_perm_1() {
     let mut m = Mutation::new();
     m.set(ta, &ak("app:x.0"), &Value::Int(2)).unwrap();
     assert!(matches!(b.commit(m), Err(osis_engine::Error::UnknownThing(_))));
-    // b, granted read and holding it (content of a thing outside its node closure waits,
-    // spec/commits.md §4), receives the thing: it still holds no write role on it
+    // b, granted read, told (a's locator) and holding it (content of a thing outside its node
+    // closure waits, spec/commits.md §4), receives the thing: it still holds no write role on it
     for id in b.engine.commit_ids() {
         let pk = b.engine.package(&id).unwrap().unwrap();
         a.engine.ingest(&pk.bytes, pk.blobs).unwrap();
     }
     a.know(&[b.engine.tid()]).unwrap();
     a.engine.grant(&ta, &b.engine.tid(), &crate::common::grant(osis_base::Role::Read)).unwrap();
+    b.engine.follow_locator(&a.engine.locator(&ta, Vec::new()).unwrap().unwrap()).unwrap();
     b.engine.hold(osis_base::Strong(ta)).unwrap();
     for id in a.engine.commit_ids() {
         let pk = a.engine.package(&id).unwrap().unwrap();
         b.engine.ingest(&pk.bytes, pk.blobs).unwrap();
     }
-    // and its grant's fire
-    crate::order::take_fires(&mut b, &crate::order::owed_fires(&mut a.engine));
     assert_eq!(b.engine.get(&ta, &ak("app:x.0")).unwrap(), Some(Value::Int(1)));
     let mut m = Mutation::new();
     m.set(ta, &ak("app:x.0"), &Value::Int(2)).unwrap();

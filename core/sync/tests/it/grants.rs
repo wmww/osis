@@ -108,29 +108,29 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
     }
 }
 
-// spec/sync-set.md §2, spec/sync-ids.md §5: a granted thing is entered at a strong, and the store
-// is the truth after a crash. Bob's node loses power at the durable write of its strong to
-// a granted thing (the write's outcome unknown) and restarts in place. With its strong, as the
-// store holds it or written again, it enters the thing and reads it.
+// spec/sync-set.md §4, spec/sync-ids.md §5: a locator's redemption is durable, and the store is
+// the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
+// locator it loses power at one of its next durable writes (its strong among them) and restarts
+// in place. It redeems on from what its store holds and reads T, whichever write the crash took.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
-fn a_crash_after_holding_keeps_the_thing_entered_spec_sync_set_2() {
-    let (mut w, t) = granted();
-    w.disk_fault(1, 1, crate::harness::DiskFault::Crash);
-    let d = w.node(1).account.unwrap();
-    let r = w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).map(|_| ())
-    });
-    assert!(r.is_err() && w.crashes == 1, "the strong's write crashed, its outcome unknown");
-    w.run();
-    // the store is the truth: a strong it lost is written again
-    let d = w.node(1).account.unwrap();
-    if !w.engine(1).get_typed(&d, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))) {
-        root_strong(&mut w, 1, t, true);
+fn a_crash_while_redeeming_still_enters_the_thing_spec_sync_set_4() {
+    let (base, t) = {
+        let mut w = contacts();
+        let t = make(&mut w, 0, "hi");
+        give_bob(&mut w, t, Role::Read);
+        w.run();
+        let bob = w.node(1).account.unwrap();
+        w.tell(0, t, bob);
+        assert!(w.node(1).node.redeeming(&t) && !w.engine(1).closure_holds(&t), "redeeming");
+        (w, t)
+    };
+    for n in 0..8 {
+        let mut w = base.copy();
+        w.disk_fault(1, n, crate::harness::DiskFault::Crash);
+        w.run();
+        assert_eq!(w.crashes, 1, "crashed at write {n}");
+        assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T (crash at write {n})");
     }
-    assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
 }
 
 /// Node 0 makes T and gives node 1's account `role` on it; node 1 holds it by a strong; run.
@@ -385,10 +385,19 @@ fn remove_bob(w: &mut World, t: Tid) {
     w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: None, retain: None })).unwrap();
 }
 
-/// Node 0 grants node 1's account `role` on `t`, told.
+/// Node 0 grants node 1's account `role` on `t`, telling nobody.
 fn give_bob(w: &mut World, t: Tid, role: Role) {
     let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &grant(role)).unwrap();
+    w.write(0, |e| e.grant(&t, &bob, &grant(role))).unwrap();
+}
+
+/// Run, then node 0 tells node 1 of `t` (its locator, which writes the strong once it reaches
+/// `t`); run.
+fn tell_bob(w: &mut World, t: Tid) {
+    w.run();
+    let bob = w.node(1).account.unwrap();
+    w.tell(0, t, bob);
+    w.run();
 }
 
 /// What node 1 holds of `t`'s sync ID.
@@ -399,18 +408,16 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 
 // spec/sync-ids.md §4 (Owner: kept unread, the sync ID of its own reading is a hint while no step
 // bears a held key), spec/permissions.md §3 (Lost access): Alice grants Bob read on T, removes
-// him and grants him sync; Bob holds T by a strong. His sync secret comes by the grant's claim
-// alone, which no step his `keys.0` (of his reading) records bears: he keeps T unread, and never
-// drops the claim's secret for lost access.
+// him and grants him sync, and tells him; Bob holds T by a strong. His sync secret comes by the
+// grant's claim alone, which no step his `keys.0` (of his reading) records bears: he keeps T
+// unread, and never drops the claim's secret for lost access.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
     let (mut w, t) = granted();
     osis_base::costs::take();
     remove_bob(&mut w, t);
     give_bob(&mut w, t, Role::Sync);
-    w.run();
-    root_strong(&mut w, 1, t, true);
+    tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
     let dropped = osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "lost access: sync secrets alone dropped").count();
     assert_eq!(dropped, 0, "a node holding sync secrets alone dropped them for lost access");
@@ -418,10 +425,9 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_ids_4() {
 
 // spec/permissions.md §3 (Lost access: a sync secret whose epoch covers every departure of its own
 // things stays, a claim's, after a grant it cannot read): in one go, Alice grants Bob sync on T, removes him,
-// grants him read, removes him and grants him sync again; Bob then holds T by a strong. Losing
+// grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
@@ -431,8 +437,8 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
             None => remove_bob(&mut w, t),
         }
     }
-    w.run();
     root_strong(&mut w, 1, t, true);
+    tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
     let s = w.engine(0).sync_id_of(&t).unwrap().expect("T's sync ID");
     let head = w.store(0).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
@@ -440,11 +446,10 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
 }
 
 // spec/sync-ids.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed
-// and granted sync again, holds pending role commits of T whose history boxes the last grant's
+// and granted sync again, holding T by a strong and told, holds pending role commits of T whose history boxes the last grant's
 // claim opens. The transaction taking that claim's secret opens them too: every transaction of
 // Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_ids_3() {
     let mut w = contacts();
     w.engine(1).check_every_tx(true);
@@ -455,8 +460,8 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_s
             None => remove_bob(&mut w, t),
         }
     }
-    w.run();
     root_strong(&mut w, 1, t, true);
+    tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
 }
 
@@ -492,4 +497,19 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permission
     w.write(1, |e| e.grant(&t0, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(w.engine(0).get(&t1, &ak()).unwrap(), Some(Value::Str("t1".into())), "Alice reads T1 by her grant");
+}
+
+// spec/sync-set.md §4 (Redeeming: a locator reaches its target once the node holds a role on it
+// by its grants as held): Alice grants Bob sync on T and tells him. His redemption takes the claim's
+// sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T unread.
+#[test]
+#[ignore = "issues/told-sync-grantee-never-reaches.md: a sync grantee's locator never reaches"]
+fn a_told_sync_grantee_keeps_the_thing_unread_spec_sync_set_4() {
+    let mut w = contacts();
+    let t = make(&mut w, 0, "hi");
+    give_bob(&mut w, t, Role::Sync);
+    tell_bob(&mut w, t);
+    let bob = w.node(1).account.unwrap();
+    assert!(w.engine(1).get_typed(&bob, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))), "the redemption wrote the strong");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
 }

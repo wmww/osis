@@ -111,7 +111,7 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
     }
     costs::take();
     for pk in &pks {
-        lp.deliver(1, pk).unwrap();
+        lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
     lp.peers[1].engine.settle_needs().unwrap();
     cost.reader_ops = ops();
@@ -133,7 +133,6 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
 // neither pays a first write's rows; the second is measured. Bounds are the measured figures
 // rounded up: a change that grows a thing's cost fails here and says by how much.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn what_a_thing_costs() {
     let (mut lp, a) = account_two_nodes();
     make(&mut lp, a, a_dependent, "dependent warm-up", false);
@@ -193,39 +192,22 @@ fn what_a_reader_costs() {
         lp.hold_at(1, t);
         crate::flows::spread(&mut lp);
         let reader_ops = ops();
-        let (mg, offered) = (grown(&c0, &lp.peers[0].engine.census().unwrap()), grown(&r0, &lp.peers[1].engine.census().unwrap()));
+        let (mg, rg) = (grown(&c0, &lp.peers[0].engine.census().unwrap()), grown(&r0, &lp.peers[1].engine.census().unwrap()));
         assert!(lp.peers[1].engine.epochs(&t).is_some_and(|x| x.read.held().next().is_some()), "the reader holds t's secrets");
-        // the grant's offer (its fire, with the copy's evidence and records) is held its keep
-        // only: past the inbox lifetime the reader holds what syncing t costs
-        lp.advance(osis_base::format::STRANDED_LIFETIME_MS + 3_600_000);
-        lp.peers[1].tick().unwrap();
-        // a fire out of history is forgotten, as sync forgets it once no source holds it
-        let e = &mut lp.peers[1].engine;
-        let fires: Vec<CommitId> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.ak.as_str() == "grant@~0"))).collect();
-        for f in fires {
-            assert!(e.forgettable(&f).unwrap(), "the offer is out of history");
-            e.forget_commits(&[f]).unwrap();
-        }
-        e.settle_needs().unwrap();
-        let rg = grown(&r0, &lp.peers[1].engine.census().unwrap());
-        assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Read), "the reader reads t past its offer");
-        rows = format!("  granter rows: {mg:?}\n  reader rows with the offer: {offered:?}\n  reader rows: {rg:?}");
+        rows = format!("  granter rows: {mg:?}\n  reader rows: {rg:?}");
         if show && i == 1 {
             eprintln!("{rows}");
         }
         let sum = |x: &[(String, i64, i64)]| x.iter().map(|x| x.2).sum::<i64>();
-        each.push((done.commits.len(), download, sum(&mg), sum(&rg), sum(&offered), minting_ops, reader_ops));
+        each.push((done.commits.len(), download, sum(&mg), sum(&rg), minting_ops, reader_ops));
     }
-    eprintln!("grant read to another account: (commits, grant bytes, granter rows, reader rows, reader rows with the offer, granter ops, reader ops) {:?}", each[1]);
-    let (commits, bytes, _, reader, offered, _, _) = &each[1];
+    eprintln!("grant read to another account: (commits, grant bytes, granter rows, reader rows, granter ops, reader ops) {:?}", each[1]);
+    let (commits, bytes, _, reader, _, _) = &each[1];
     // the grant replaces writes of the thing's `secrets.0`: its first death, so the reader (and
     // the granter) keeps its held writes from here on, 4,460 B for its 50 writes (89 B a write,
     // notes/thing-cost.md): what dating replaced role bodies costs (spec/commits.md §5 Fixed
-    // retention: a replaced one is kept `ROLE_KEEP` after replaced). The reader is measured past
-    // the inbox lifetime, the offer's fire forgotten (37,900 B, a history cursor of t the passing
-    // time writes among it, `hf/`: its last place out; `keys.0` carries the step's read KEM key), and before (37,860 B: a node thing takes
-    // no grant fire, so no offer is held; offers reach a node through its account's inbox)
-    assert!(*commits == 1 && *bytes < 4_000 && *reader < 38_400 && *offered < 59_200, "{:?}, rows by table:\n{rows}", each[1]);
+    // retention: a replaced one is kept `ROLE_KEEP` after replaced)
+    assert!(*commits == 1 && *bytes < 4_000 && *reader < 24_000, "{:?}, rows by table:\n{rows}", each[1]);
 }
 
 /// A one-value commit on `t` by peer `i` (signed as `as_` where given, by a key granted on it):

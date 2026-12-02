@@ -409,27 +409,46 @@ fn a_register_lost_with_its_connection_goes_again_at_the_reconnect_spec_sync_ids
 }
 
 // spec/sync-status.md §3, spec/sync-deposits.md §1 (delivery): a wait on all waits until each
-// sealed fire this node sends is delivered. Node 1 grants node 0's account (a contact it
-// cannot reach) read on a thing its sibling, node 2, syncs: the wait on all at node 1 stays pending
-// while the grant's fire is owed, though the thing itself is synced; it ends once node 0 is back and
+// sealed fire this node sends is delivered. Node 0 makes t, taking signal `x:f@~0`, and P, which t
+// reads; node 1's account reads P (told), so nodes 1 and 2 (siblings) hold t's keys and sync P.
+// Apart from node 0, node 1 fires on t: the wait on all at node 1 stays pending while the fire,
+// sealed to t's read key, is owed, though P is synced with node 2; it ends once node 0 is back and
 // takes the fire.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_wait_on_all_waits_for_a_sealed_fire_owed_spec_sync_status_3() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder};
+    use osis_schema::core_types as ct;
     use osis_sync::types::{Scope, Waiting};
     let mut w = crate::harness::siblings();
+    let me = w.node(0).account.unwrap();
+    let bob = w.node(1).account.unwrap();
+    let f = Ak::new("x:f@~0").unwrap();
+    let keep = ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() };
+    let setting = ct::RetentionSetting::from(std::collections::BTreeMap::from([(f.clone(), keep)]));
+    let [t, p] = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let ts = [m.create(e.thing_record(me, None)), m.create(e.thing_record(me, None))];
+        for x in ts {
+            m.op(me, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
+        }
+        m.set(ts[0], &ct::RETENTION, &setting).unwrap();
+        e.commit(m).unwrap();
+        for x in ts {
+            e.make_independent(&x).unwrap();
+        }
+        e.grant(&ts[1], &ts[0], &crate::harness::grant(Role::Read)).unwrap();
+        ts
+    });
+    w.told(0, p, bob, &crate::harness::grant(Role::Read)).unwrap();
+    w.run();
     w.partition(0, 1);
     w.partition(0, 2);
-    let _ = crate::harness::play(&mut w, &[New(1), Run], String::new());
-    let t = w.history.things[0].0;
-    assert_eq!(w.wait(1, Scope::Thing(t)), Waiting::Done, "the thing is synced with node 2");
     assert_eq!(w.wait(1, Scope::All), Waiting::Done, "nothing owed yet");
-    let _ = crate::harness::play(&mut w, &[Give(1, 0, Holder::Node(0), Gives::Reads), Run], String::new());
-    assert!(!w.engine(1).fires_owed().is_empty(), "the grant's fire is owed");
-    assert_eq!(w.wait(1, Scope::Thing(t)), Waiting::Done, "the thing is synced with node 2");
-    assert_eq!(w.wait(1, Scope::All), Waiting::Pending, "the grant is held nowhere else");
+    w.write(1, |e| e.fire_open(&t, f.as_str(), Value::Int(1))).unwrap();
+    w.run();
+    let id = *w.engine(1).fires_owed().first().expect("the fire is owed");
+    assert!(w.engine(1).sealed_fire(&id).unwrap().is_some(), "sealed to t's read key");
+    assert_eq!(w.wait(1, Scope::Thing(p)), Waiting::Done, "P is synced with node 2");
+    assert_eq!(w.wait(1, Scope::All), Waiting::Pending, "the fire is held nowhere else");
     w.heal();
     w.advance(60_000);
     assert!(w.engine(1).fires_owed().is_empty(), "node 0 took the fire");
@@ -490,16 +509,24 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_open
 
 // spec/sync-set.md §2 (Holding a stub: a sync holder's stub is the sync-only cut and what its
 // entries give it; Sync set: a stub's sync ID, followed in the stub class): node 1's account is
-// granted sync on t and told, holding no strong: node 1 holds t as a stub, follows S, and takes
+// granted sync on t and holds it by a weak, told: node 1 holds t as a stub, follows S, and takes
 // the sync secret each rotation's entry gives it.
 #[test]
-#[ignore = "holding: told by a locator, not a grant signal; this setup is not told yet (issues/told-grants-in-tests.md)"]
 fn a_sync_only_stub_holder_follows_the_stubs_sync_id_spec_sync_set_2() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
+    use osis_schema::core_types as ct;
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Give(0, 0, Holder::Node(1), Gives::Syncs), Run], String::new());
     let t = w.history.things[0].0;
+    let bob = w.node(1).account.unwrap();
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        m.op(bob, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Weak(t)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.tell(0, t, bob);
+    w.run();
     let s = w.engine(0).sync_id_of(&t).unwrap().unwrap();
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Stub)), "held as a stub");
     let kept = w.engine(1).kept_sync_secrets(&s).len();
