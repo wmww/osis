@@ -58,8 +58,8 @@ Blocked ==
 
 \* a departed node opens the joint box
 NoLeak == ~Blocked => ~\E d \in Departed : \A f \in Forks : Opens(d, f)
-\* departed nodes pooling what they hold open it (spec/requirements.md: rights held by
-\* different parties never combine into a right neither has alone)
+\* departed nodes pooling what they hold open it (spec/requirements.md: roles held by
+\* different parties never combine into a role neither holds alone)
 NoPooledLeak == ~Blocked => ~\A f \in Forks : \E d \in Departed : Opens(d, f)
 \* a fork covering every departure the node knows is enough to seal M (the issue)
 Seals == (\E f \in Forks : Miss(f) = {}) => ~Blocked

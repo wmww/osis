@@ -4,7 +4,7 @@
 > Tags: api, app, kit, spec, tess-call
 
 ## Principle
-A setting is an aspect on a thing only the account's nodes read. Privacy and sync come from where the thing sits; there is no settings protocol, store or merge rule. Per-node settings sync among the account's nodes by default (Tess), so a node's siblings can read and change them.
+A setting is an aspect on a thing only the account's nodes read. Privacy and sync come from where the thing sits; there is no settings protocol, store or merge rule. Per-node settings sync among the account's nodes by default, so a node's siblings can read and change them.
 
 ## Built (core)
 A node's settings are its node thing's entries, keyed by it, on the thing its node root's `settings^.0` names (the account A; spec/sync-set.md §1, `schema/core.osis`): `caps^.0` is `map<weak, caps>` there, written by A's admins, read by `Engine::caps`. They are not on the node thing N: A's write grant on N would close a key cycle (N holds admin on A).

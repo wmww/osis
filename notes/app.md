@@ -1,7 +1,7 @@
 # The first-party app
 > Summary: The first-party app over osis and schema/ (decided with Tess). Start here before any change to app/ or libs/kit/: the rule that the app is divided by view and never by feature, with its tests; the model (things, facets, pages, entries, sources, arrangements, views as data); the code shape; the look; state in osis; the kit/app split; Masonry without Xilem; platform work; text input (one model for every platform's input methods); how to run it; the app as built.
 
-## Direction (Tess)
+## Direction
 - Fresh and timeless, not a bundle of generic apps over osis types. Bright colours, flatish but not distinctly flat, its own look rather than the native aesthetic.
 - Oriented around data, not functionality: no "tab for notes, tab for calendar". Views show whatever combination of things they can meaningfully place.
 - Responsive and lightweight on every device; no webview. Native first, web later.
@@ -55,7 +55,7 @@ Used exactly, in code and notes.
 - **Everything held** (`things()`) is what home reaches by strongs in `holds.0` at any depth (home left out), but things carrying only the system's aspects (kit `store::system`: core aspects, but `name.0`, `body.0`, `tag.0`), which are machinery: a link's thing. Windows are held by `ui:windows.0`, not `holds.0`, so they are not in it. A thing another app made shows once something here holds it (a redeemed link is held by home).
 - **Create** is an empty thing plus what the chosen facet offers; the default-view rule then opens it in the view that now fits. **Add** on any thing offers the same list, so a note gains a time and a chat gains a body by the path that made them.
 - Every search hit, list and favorite goes through the same summary. Placing into a shared tag should confirm the reach (notes/tags.md guideline; unbuilt).
-- Tagging never shares: tagging a tag nests it (a reference in its `holds.0`); sharing through a tag grants the tag a role on what it holds (notes/tags.md, Sharing a tag). Backlinks from markdown (`body.0` has no tid reference syntax) are a library-side question (Tess).
+- Tagging never shares: tagging a tag nests it (a reference in its `holds.0`); sharing through a tag grants the tag a role on what it holds (notes/tags.md, Sharing a tag). Backlinks from markdown (`body.0` has no tid reference syntax) are a library-side question.
 
 ## Code shape
 Kit owns the view system, so a small app gets all of it; the app is a registry and its own facets.

@@ -4,8 +4,9 @@
 osis is a decentralized data layer: apps manage small-to-large interconnected data across users and their machines, shared by many apps and agents like a file format. It handles sync, sharing, encryption and simple data APIs.
 
 ## Where things live
+- `vision/`: the abstract model (vision/abstract-model.md) and core's own terms (vision/implementation.md). Tess's, with README.md and CLAUDE.md (CLAUDE.md, Ownership).
 - `spec/`: what a compatible implementation needs; start at spec/overview.md. spec/requirements.md holds the properties the design must have.
-- `notes/`: why the spec is what it is, how the code is built, rejected alternatives a fresh session would reach for, and how work is run (notes/agents/, notes/build.md, notes/testing.md). A note states the current design plainly; git records who decided what and when.
+- `notes/`: why the spec is what it is, how the code is built, rejected alternatives a fresh session would reach for, and how work is run (notes/agents/, notes/build.md, notes/testing.md).
 - `issues/`: open problems and questions for Tess (tag `tess-call`).
 - `docs/explainer/`: a slide-deck site (notes/explainer.md), updated only on request.
 

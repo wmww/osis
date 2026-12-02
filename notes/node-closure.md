@@ -5,7 +5,7 @@ Spec: spec/sync-set.md. Model: notes/reference-models.md (held-model `closure`).
 
 **Principle:** a node holds exactly what its node root reaches by strongs, sync unit by sync unit; the structure is kept by edits, each costing what it changed.
 
-## Design rules (Tess)
+## Design rules
 - **A strong grants nothing.** It says the target belongs to this closure; anyone knowing a tid may write one. Permission is a separate act by someone who may grant, and removing a reference removes nothing.
 - **A thing goes when its last reference goes** (spec/sync-set.md §3). That is the intended result, never a risk to design around: nothing is kept because a release might be a mistake.
 - **Core holds only what cannot be built correctly on top of it.** Home (the account, a schema-level realm: notes/realms.md), which offers to act on, contact lists and "what is on my other nodes" are built above it.

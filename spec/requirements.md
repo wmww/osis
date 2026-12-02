@@ -1,15 +1,16 @@
 # Requirements
-> Summary: The basic concepts of osis and the properties any build of it must have, as users and app developers observe them. Mechanism-free; the precise rules are in the subsystem specs.
+> Summary: The properties any build of osis must have, as users and app developers observe them, and the precise form of the concepts they use. Mechanism-free; the precise rules are in the subsystem specs.
 
 Each item is a property that must hold, hard unless its section says goal. A property that holds only in a weaker form is stated in that form. Where a build falls short of an item, that is an issue to fix, never an exception written here; what is acceptable is already inside the items as stated. Nothing here describes how osis is built, and nothing is promised that nobody needs.
 
 ## Concepts
+The concepts are the abstract model's (vision/abstract-model.md); these are the forms the items below rely on.
 - **Thing**: anything with an identity. **Aspect**: one typed datum of a thing. Every datum is an aspect of a thing.
 - **Reference**: a value pointing at a thing. A **strong** reference says its target belongs with the thing holding it; a **weak** one only points. Holding a reference grants nothing.
 - **Closure** of a thing: it and everything it references strongly, directly or through other things. Its **sync unit**: the part of its closure it can itself read, which is what syncs as one.
 - **Commit**: one signed, atomic edit. **Part**: what a commit writes on one aspect.
 - A thing is **created** by its creation record, which names its mint admin, and **destroyed** when its creation is purged or expires. A node **releases** a thing when nothing it holds references it strongly any more; a released thing is not destroyed.
-- **Role**: sync, read, write or admin, held on a thing by a thing, a signing key or the public. A **holder** is whatever holds a role on something. However it is held, a role can be changed or removed by those with the right to. Sync stores and serves data without reading it.
+- **Role**: sync, read, write or admin, held on a thing by a thing, a signing key or the public. A **holder** is whatever holds a role on something. However it is held, a role can be changed or removed by those whose roles allow it. Sync stores and serves data without reading it.
 - **The public**: every party. A thing granted to the public is readable by anyone it reaches, and is carried along by whatever references it.
 - **Node**: a running osis instance with its own key and store. It reads what it holds keys for and stores and serves the rest encrypted, in any mix; nothing else separates nodes. A node is **untrusted** for data it cannot read.
 - **Account**: the identity a person's (or anything else's) nodes act as: an ordinary thing its nodes hold roles on.
@@ -35,7 +36,7 @@ Each item is a property that must hold, hard unless its section says goal. A pro
 - Deterministic: what a node reads and which writes it counts as valid are functions of the data it holds and its trust set (Permissions). A node missing some data reads as if it never had it until it arrives.
 - Convergence: nodes that exchange what they hold come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. No ordered delivery.
 - A commit may touch thousands of things, of any reader sets, with values of any size; a write too large for one commit is refused whole, never split. A node applies all the parts of a commit it may read on things it holds at once, or none; a part on a thing it starts holding later joins then.
-- Each part of a commit is authorized on its own thing. Revoking the author on one thing removes only that part.
+- Each part of a commit is authorized on its own thing. Removing the author from one thing invalidates only that part.
 - A wrong local clock harms only that node's own writes.
 
 ## Offline and network
@@ -94,7 +95,7 @@ Each item is a property that must hold, hard unless its section says goal. A pro
 - Ephemeral state lives in memory, converges among the nodes holding it like any state, outlives contact with its author, and may be lost when no node holds it. A node that restarts gets it back from those that still do.
 - A value that should live only while its author is there (a cursor, a selection) is ephemeral with an expiry its author renews by rewriting it; once the author is gone it is gone everywhere by its last write's expiry, with no departure seen by anyone.
 - A signal has no current value, only entries; an entry's author can replace it, and readers see the newest version in the original's place. An ephemeral signal is held by nobody: it reaches the nodes connected at the time, once, with no delivery guarantee. Otherwise its entries are kept as long as its thing's settings say.
-- Ephemeral writes need the rights the durable write would need and are verified like it. Memory spent on others' ephemeral data is bounded per thing, with a defined outcome past the bound.
+- Ephemeral writes need the roles the durable write would need and are verified like it. Memory spent on others' ephemeral data is bounded per thing, with a defined outcome past the bound.
 - Determinism and convergence bind ephemeral data too.
 - Nothing is kept "until everyone has seen it". Whether others are alive is never a protocol condition.
 
@@ -130,17 +131,17 @@ Binds released formats only; until a stable release formats change in place.
 ## Permissions
 - Roles held on things, by things, signing keys or the public, and nothing else. A role M holds on A reaches the parties holding roles on M; A never depends on who they are.
 - A thing's mint admin is fixed in its identity and is an ordinary admin, removable like any other. Sharing a thing, or changing its admins, never changes its identity or how it behaves, only what it costs.
-- Referencing a thing grants no rights, and removing a reference revokes none. A grant lasts until it expires or someone who may remove it does.
+- Referencing a thing grants no role, and removing a reference removes none. A grant lasts until it expires or someone who may remove it does.
 - Readers only read. A thing's writers may grant roles to it; a grantee learns of a grant by being told or by what it already syncs.
 - Every write states its actors, from the key that signs it to a holder of the role it uses on what it writes, and is judged along them alone. Anyone who may read the write can verify each step.
-- Rights held by different parties never combine into a right neither has alone.
+- Roles held by different parties never combine into a role neither holds alone.
 - When a writer is removed, those of its edits the remover or another remaining writer vouches for having received by then are kept; the rest are discarded, since nothing shows they were made before the removal. Its changes to roles are kept only where the remover's own removal names them. Removing a node from an account works the same way.
 - Admins are equals, and a fight between them has no right answer inside osis: both sides go on working, each node sides by a trust set that is an input to its judgment, reports the dispute, and lets its user switch. Sides are never merged and no winner is picked for everyone; a side changes nothing outside what the disputed thing reaches. The same holds between the nodes of an account.
 - A removal nobody states (a timed grant ending, a self-removal, a link expiring) cuts off by the removed party's own timestamps until another holder states it.
-- A share link is a bearer secret. One joiner is revoked only together with the link.
-- A secret once shared cannot be un-shared: a party that held a key keeps everything it opens and may hand it on. Removing a holder never re-encrypts existing content. The holder stops reading new content once a party with the right to change the keys has done so knowing of the removal and a writer has written since; readers never change keys.
+- A share link is a bearer secret. One joiner is removed only together with the link.
+- A secret once shared cannot be un-shared: a party that held a key keeps everything it opens and may hand it on. Removing a holder never re-encrypts existing content. The holder stops reading new content once a party with the role to change the keys has done so knowing of the removal and a writer has written since; readers never change keys.
 - Things may hold roles on each other in a cycle; the grant that would close a cycle of read access gives no read access through it.
-- A holder that missed key changes for long, or was granted its role while keys were changing, may be unable to read until a current holder with the right to change keys acts for it.
+- A holder that missed key changes for long, or was granted its role while keys were changing, may be unable to read until a current holder with the role to change keys acts for it.
 
 ## API
 - Plain values and listeners. No CRDT concepts, no conflict UI, no correctness that depends on "surfacing it to the user". Diagnostics are informational.

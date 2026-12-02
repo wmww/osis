@@ -14,4 +14,4 @@ Options:
 - **Symmetric W where the writer holds the holder's secret** (the writer's own admin): no encapsulation and still post-quantum, but claims then come in two lengths, telling a store how many boxed holders the writer holds secrets of; padding each length apart only shrinks that leak.
 - Keep two seals per read holder (as built).
 
-Perf, after behaviour is right (Tess); then whichever is simplest and best, regardless of churn.
+Perf, after behaviour is right; then whichever is simplest and best, regardless of churn.

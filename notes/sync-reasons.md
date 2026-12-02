@@ -1,11 +1,11 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md is shaped as it is at its core: one kind of node (Tess), one blob per commit, sync IDs per thing and their role keys, entitlement, sections, certificate blobs, self-certifying sync IDs, the blob prefix, stamps and first-stamped-wins, delete keys and their levels, purge-by on the wire; rejected designs at that level, policy defaults, open abuse limits. Not here: sync-key gating, claims and re-seal (notes/sync-access.md), deletion and convergence (notes/sync-convergence.md), deposits and fires (notes/sync-inbox.md), what a node keeping S unread learns (notes/unreadable-data.md), the code (notes/sync.md and the module notes it lists).
+> Summary: Why spec/sync*.md is shaped as it is at its core: one kind of node, one blob per commit, sync IDs per thing and their role keys, entitlement, sections, certificate blobs, self-certifying sync IDs, the blob prefix, stamps and first-stamped-wins, delete keys and their levels, purge-by on the wire; rejected designs at that level, policy defaults, open abuse limits. Not here: sync-key gating, claims and re-seal (notes/sync-access.md), deletion and convergence (notes/sync-convergence.md), deposits and fires (notes/sync-inbox.md), what a node keeping S unread learns (notes/unreadable-data.md), the code (notes/sync.md and the module notes it lists).
 
-**Principle:** one kind of node (Tess); reading is a property of the pair (node, sync ID), and everything a node keeping S unread can check (stamps, delete keys, steps) is fixed by bytes it holds, never by trust in a peer.
+**Principle:** one kind of node; reading is a property of the pair (node, sync ID), and everything a node keeping S unread can check (stamps, delete keys, steps) is fixed by bytes it holds, never by trust in a peer.
 
 The requirements behind sync: spec/requirements.md, Data a node cannot read and Deletion. The rules: spec/sync.md and the files it maps. Byte layouts: spec/wire.md.
 
-## Nodes (Tess)
+## Nodes
 - **One kind of node**: same binary, run the same way, on a laptop or a rented machine, with any mix of data it reads and data it keeps unread. Reading is per sync ID (a read secret held or not, spec/sync.md §3), so a machine that reads its own configuration and keeps everything else unread is one osis instance.
 - **No separate program**: keeping data for others is part of the node, started by the one long-running command (`osis serve`), configured by osis data (its `caps^.0` entry on its account, which any admin node of the account writes, so a sibling changes an offline node's: spec/sync-set.md §1) and what its node closure holds.
 - **The store of ciphertext is a shredding `Store`**: a node keeping S unread may read other sync IDs on the same machine, so wraps and blobs surviving a delete in freed pages would break spec/requirements.md Deletion (notes/local-store.md).

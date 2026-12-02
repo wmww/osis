@@ -16,4 +16,4 @@
 - The "add a default to a formerly required field unless explicitly marked" escape of spec/versioning.md §4 needs a marking: an argument, or a line in the file.
 
 ## Not yet
-Not run on schema/*.osis, nor by the merge gate, until formats are stable (CLAUDE.md: no backward compatibility before the stability discussion).
+Not run on schema/*.osis, nor by the merge gate, until formats are stable (CLAUDE.md: no backward compatibility before stability).

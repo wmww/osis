@@ -8,8 +8,7 @@
 - **Readers keep only what is valid on their side**: tern-readers-valid landed with its fix (what a node keeps is closed under the entry creations its kept removals wait for); the fix's review owed.
 
 ## Waiting on Tess
-- Two proposed CLAUDE.md Notes lines: a note states the design and git records who decided it; state, owed and open lists live in issues.
-- Every other question is an issue tagged `tess-call`.
+- Every question is an issue tagged `tess-call`.
 
 ## Not to build
 - A role or relation giving one thing standing to find another, and a request/accept exchange for first contact: both dropped.

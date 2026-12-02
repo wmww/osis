@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: cli
 
-Write `osis help values`, `osis help json`, `osis help exit-codes` (or the clap equivalent) from notes/cli.md's sections, then drop those sections from the note and point the tests in cli/tests/it/syntax.rs at the help topics. No second copy kept in step by a test (Tess).
+Write `osis help values`, `osis help json`, `osis help exit-codes` (or the clap equivalent) from notes/cli.md's sections, then drop those sections from the note and point the tests in cli/tests/it/syntax.rs at the help topics. No second copy kept in step by a test.

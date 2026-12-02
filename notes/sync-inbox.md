@@ -30,7 +30,7 @@ The deposit key derives from the sync secret (spec/sync-ids.md §2), so the thin
 - Past the bound, flood or not, what goes may be real: a reader's deposited linked blob or record blob (a promoter lacking it logs its own), or a commit still pending here. A node holding the head's read epoch holds its history, so readers' valid commits open and never count.
 
 ## Delivery
-- **No placement order** (Tess): projections of a node's own commit go at once. A receiver holding any part of a role commit applies it and joins the rest on arrival (spec/commits.md §4), so nobody waits for a body that never reaches K's sync ID; copies waiting for the full commit would need a timeout, and receivers would still wait forever past it. Accepted cost: a K-syncer may see a grant before its boxes (an admin may re-seal needlessly).
+- **No placement order**: projections of a node's own commit go at once. A receiver holding any part of a role commit applies it and joins the rest on arrival (spec/commits.md §4), so nobody waits for a body that never reaches K's sync ID; copies waiting for the full commit would need a timeout, and receivers would still wait forever past it. Accepted cost: a K-syncer may see a grant before its boxes (an admin may re-seal needlessly).
 - **A copy is never judged by its author's standing**: that moves after a copy (the granter's grant lowered, his node's key changed), so copies of a settled grant would be deleted for good, and a judge cannot tell evidence that will not come from evidence on its way. Promotion completes the evidence; duplicates logged concurrently by two writers are may-hold.
 
 ## The module's parts: beyond their docs

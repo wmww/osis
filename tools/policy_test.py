@@ -117,11 +117,11 @@ PLANTS = [
     # a dead word in a file its DEAD_WORDS_OK entry does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
     ("notes/dogfood.md", None, "\nBy a grant sig" "nal.\n"),
-    # role words: a CamelCase compound; crdt keeps its cycle-break sense; a line Tess has not reworded
-    # is exempt for the role words alone
+    # role words: a CamelCase compound; crdt keeps its cycle-break sense; Tess's files are not read
     ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
     ("spec/requirements.md", None, "\n- Rev" "oking the author on one thing, by a min" "ter.\n"),
+    ("vision/abstract-model.md", None, "\n- Rev" "oking the author.\n"),
     # bookkeeping
     ("notes/planted-nosummary.md", None, "# Planted\n\nNo summary.\n"),
     ("issues/planted-tags.md", None, "# Planted\n> Summary: planted.\n> Priority: normal\n> Tags: engine, perf\n"),
@@ -190,6 +190,7 @@ EXPECT = [  # regexes the output must hold
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
     r'core/base/src/format\.rs:\d+: uses "rev' 'oke"',
     r'spec/requirements\.md:\d+: uses "min' 'ter"',
+    r'spec/requirements\.md:\d+: uses "rev' 'oke"',
     r"notes/planted-nosummary\.md: no `> Summary",
     r"issues/planted-tags\.md: tag `perf` is not in",
     r"issues/planted-noprio\.md: no `> Priority",
@@ -209,7 +210,7 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"registry item 1 after 5",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
     r'notes/dogfood\.md:\d+: uses "grant sig' 'nal"',
-    r'spec/requirements\.md:\d+: uses "rev' 'oke"',
+    r'vision/abstract-model\.md:\d+: uses "rev' 'oke"',
     r"engine-lost-access\.md:\d+: heading",
     r"issues/planted-tags\.md: tag `engine`",
 ]

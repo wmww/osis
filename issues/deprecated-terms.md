@@ -1,5 +1,5 @@
 # Deprecated terms and concepts
-> Summary: The one registry of old words and concepts (Tess: each is gone or listed here): a table of those still in the repo (where, why, what removing takes), and one line per retired sense with what stands in its place.
+> Summary: The one registry of old words and concepts (each is gone or listed here): a table of those still in the repo (where, why, what removing takes), and one line per retired sense with what stands in its place.
 > Priority: low
 > Tags: naming
 
@@ -8,8 +8,7 @@ Everything below is **deprecated**: never build on it, never add a use. Where a 
 ## Still in the repo
 | Term or concept | New word | Where it remains | Why | Removing takes |
 |---|---|---|---|---|
-| Rule words where a role is meant in Tess's files: **revocation** (revoke), **rights** | **removal** (remove; spec/permissions.md, notes/terms.md); **role** (notes/terms.md, Right) | spec/requirements.md (revocation: "Revoking the author on one thing", "removing a reference revokes none", "One joiner is revoked only together with the link"; rights: "removed by those with the right to", "need the rights the durable write would need", "grants no rights", "Rights held by different parties never combine", "a party with the right to change the keys", "a current holder with the right to change keys") and README.md ("granted and revoked", "grants the holder rights"), and the notes, models and tests quoting them; the revocation lines exempt in `tools/policy.py` `ROLE_WORDS_PENDING` | spec/requirements.md and README.md change only with Tess | Tess's wording for those lines, then drop `ROLE_WORDS_PENDING` and update the quotes |
-| **stated limit** (a fact that weakens a property, stated beside it); a model's named **limit** ("the ignorant-rotation limit", "the Carried limit") | the weaker property itself, as the spec states it | notes/principles.md (Cut tentacles and cruft: "a stated limit"); the named limits in core/test/tla/rotation (README, Depth0.tla, Withdrawn.tla, D0_above_g2_mark.cfg, D0_via_late.cfg) and net/NetStream.tla | principles.md is Tess's wording; the named limits predate the rule | principles.md's wording to Tess; each named limit rewritten as the property it weakens (spec/crypto.md §4 Holders, Carried), as the "stated limit" uses were; `tools/policy.py` refuses "stated limit" outside principles.md |
+| A model's named **limit** ("the ignorant-rotation limit", "the Carried limit") | the weaker property itself, as the spec states it | core/test/tla/rotation (README, Depth0.tla, Withdrawn.tla, D0_above_g2_mark.cfg, D0_via_late.cfg) and net/NetStream.tla | the named limits predate the rule | each rewritten as the property it weakens (spec/crypto.md §4 Holders, Carried); `tools/policy.py` refuses "stated limit" everywhere |
 | **host** for the shared dogfood node: `tools/dogfood-member.sh host`, its unit names (`osis-dogfood-host-*`) and store dirs (`host-<short>`); notes/dogfood.md's commands of the pinned build (`group add`, `accept` taking up tickets) | the shared **node**; grants (notes/dogfood.md) | tools/dogfood-member.sh, notes/dogfood.md | the running deployment is that build | the next dogfood rebuild (notes/dogfood.md) |
 | **Per-thing leaves** of a lowering's list | whole commits (notes/whole-commits.md) | roles-model `paths` (`View::leaves`, `Rules::evidence_leaves`), held-model's `Lists::Unit` control, osis-perm `List` and its tests | a lowering's list names each commit whole; making the models whole moves verdicts | issues/models-read-list-leaves.md |
 | **signer** in prose for the thing a commit is signed as ("its signer", "the signer") | its **author** (notes/terms.md, Signed as) | code comments (about 190) | the header field and code fields are named `signer` | a code-comment sweep, then a policy pattern for the prose forms |
@@ -74,7 +73,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **accepted** leak or limit (refused): **a violation of the strict model**, a low issue (notes/terms.md, Accept).
 - **external signal** (`@` keys), **external fire**, **sealed fire**, the **read key in force**, **stranded notice** (`stranded@~0`), `STRANDED_LIFETIME` (refused): none; only a thing's writers fire its signals, and a stranded node reports itself by a Stranded message (spec/permissions.md §4 Stranded).
 
-## Writing rules for any pass (Tess)
+## Writing rules for any pass
 - Not word replacement: read each use and rewrite what carries the wrong implication or is plain confusing, e.g. wherever "actor or not" is treated as a property a thing has outside any commit, a mint admin as special to an app, or a team as a kind of thing.
 - **Never call an old concept by a new name.** Where the built thing is still the old concept, keep its word and make only the edits that are right looking forward. A section may be marked for deletion or rewriting once a named change lands; that is allowed, not required.
 

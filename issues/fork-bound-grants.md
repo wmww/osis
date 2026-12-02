@@ -12,4 +12,4 @@ What was tried:
 
 Decide together with storage under a fork (notes/disputes.md).
 
-To propose with this (Tess): take box records out of `keys.0`, so a holder's public key record carries only its keys. Readers and sync holders of things it holds a role on then see that its keys changed, not which or how many of its holders were boxed (an account's node count). The Foreign rule (spec/crypto.md §4) reads box records written with their keyset by one commit, so it is restated with it.
+To propose with this: take box records out of `keys.0`, so a holder's public key record carries only its keys. Readers and sync holders of things it holds a role on then see that its keys changed, not which or how many of its holders were boxed (an account's node count). The Foreign rule (spec/crypto.md §4) reads box records written with their keyset by one commit, so it is restated with it.

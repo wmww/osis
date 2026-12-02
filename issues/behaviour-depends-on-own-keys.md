@@ -1,9 +1,9 @@
 # Behaviour depends on whether a thing is independent
-> Summary: Whether a thing derives its keys from its mint admin (dependent) or has its own (independent) may change cost, never behaviour (Tess); promotion is implicit, and once independent the mint admin is an admin like any other. Open: sharing what a tag holds, a dependent of a destroyed mint admin, and two ways the mint admin stays special.
+> Summary: Whether a thing derives its keys from its mint admin (dependent) or has its own (independent) may change cost, never behaviour; promotion is implicit, and once independent the mint admin is an admin like any other. Open: sharing what a tag holds, a dependent of a destroyed mint admin, and two ways the mint admin stays special.
 > Priority: normal
 > Tags: api, cli, perm, engine
 
-The rule (Tess): no API behaviour depends on it. Docs may state the cost difference where it matters, hedged and without the internal terms (notes/api-design.md, Public docs); notes/api.md and notes/chat.md quote byte figures for app-facing choices. The mint admin of an independent thing has no significance: any trick treating it specially must be unobservable.
+The rule: no API behaviour depends on it. Docs may state the cost difference where it matters, hedged and without the internal terms (notes/api-design.md, Public docs); notes/api.md and notes/chat.md quote byte figures for app-facing choices. The mint admin of an independent thing has no significance: any trick treating it specially must be unobservable.
 
 - **Sharing what a tag holds**: a strong grants nothing, so an app sharing a tag of n things makes n grants itself (issues/many-sync-ids-cost.md). To check whether that counts.
 - **A dependent of a destroyed mint admin**: D minted with T keeps its epochs derived from T's after T is destroyed, so every node holding T's secrets at the destruction still reads D, while nobody holds D for keys through T (`members::key_skip`), so nobody rotates D or makes it independent; a write to D fails (`NotHeld`). An independent D would instead lose only the access that went through T. Behaving alike means D's other holders keep it and access through T ends: needs a way to re-key D without a holder for keys through T.

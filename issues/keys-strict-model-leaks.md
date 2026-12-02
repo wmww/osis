@@ -1,5 +1,5 @@
 # Small key leaks accepted as strict-model violations
-> Summary: Two shapes where a removed party reads new content until something else rotates: a concurrently lowered admin's void re-grant, and a remover sealing a holder at a keyset made without knowing its own removal. Accepted (Tess); fix if a way without significant trade-offs appears.
+> Summary: Two shapes where a removed party reads new content until something else rotates: a concurrently lowered admin's void re-grant, and a remover sealing a holder at a keyset made without knowing its own removal. Accepted; fix if a way without significant trade-offs appears.
 > Priority: low
 > Tags: security, keys
 

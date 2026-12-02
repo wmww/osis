@@ -1,5 +1,5 @@
 # Test design
-> Summary: Decided (Tess): one property test per stated property per component, examples and minimal reproducers beside it, sizes as a knob, selection derived from what a branch touched. The kinds of test, the rules every test change follows, what has found bugs, and the open test-system work. What runs when: notes/testing.md.
+> Summary: Decided: one property test per stated property per component, examples and minimal reproducers beside it, sizes as a knob, selection derived from what a branch touched. The kinds of test, the rules every test change follows, what has found bugs, and the open test-system work. What runs when: notes/testing.md.
 
 ## Principle
 Each component states its few properties (crdt: the join equals the model's lawful join; engine: what a node reads is a function of the commits it holds; perm: the incremental walk equals the walk from scratch and the walk equals roles-model; rotation: no departed holder reads later content, every holder ends reading everything; sync: everything settles and must-hold bodies reach a peer that keeps them). A rule that needs a picture gets a small hand-written example. A test that names no property or rule goes.

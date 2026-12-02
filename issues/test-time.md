@@ -1,5 +1,5 @@
 # Test and gate time
-> Summary: Targets (Tess): the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. Both are missed (gates over the 598 s cap at the median; default tests about 0.9x the reference). Where the cost goes, the ranked levers, the levers that need Tess, and the method.
+> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. Both are missed (gates over the 598 s cap at the median; default tests about 0.9x the reference). Where the cost goes, the ranked levers, the levers that need Tess, and the method.
 > Priority: normal
 > Tags: tests, performance, sync, engine, tess-call
 
@@ -28,7 +28,7 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 - **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured. For test binaries only, every build, or not at all?
 - **The drop's index check** sampled, or whole at a cadence and incremental between (10-20% of every engine property; keeps some bug classes only at the cadence). Allowed?
 - held-model judged after a sample of a clocked order's ingests, not every one (a quarter to a third of the two order properties).
-- Default tests of only the crates a branch's paths select, as properties are (changes CLAUDE.md's gate).
+- Default tests of only the crates a branch's paths select, as properties are (changes the gate in notes/agents/common.md).
 
 ## Properties and builds
 - **The engine compiles twice** (library, then with its 600-odd lib tests): the build's critical path on every engine edit. Moving the lib tests into `it` saves at most about 15 s of wall per edit and is not mechanical (about 1,500 `pub(crate)` items reached, `cfg(test)` code in the library); count what they reach before deciding.

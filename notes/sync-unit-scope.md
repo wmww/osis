@@ -37,6 +37,6 @@ A flat list at the root (every inner unit carries its own list, so the tree can 
 - The cost defects of many sync IDs: issues/many-sync-ids-cost.md.
 - Attaching a thing costs in the size of what it is attached to: issues/attach-pulls-unit-anew.md.
 - The cost per enclosing unit per commit beyond its entry: issues/enclosing-unit-commit-cost.md.
-- A reference from a thing holding only sync on its target should bring it (Tess): issues/sync-only-reference.md.
+- A reference from a thing holding only sync on its target should bring it: issues/sync-only-reference.md.
 - What a node keeping data unread may know (its account; that units share a writer): spec/requirements.md, Data a node cannot read; issues/sync-units-linked-at-rest.md.
 - One delete-key commitment per author within a unit: notes/thing-cost.md, Delete keys per commit.

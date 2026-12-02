@@ -543,9 +543,10 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",)}
+# Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
+HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 
-# a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there, and the
-# revocation lines Tess has not reworded stay (issues/deprecated-terms.md, Still in the repo)
+# a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there
 ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
     "demote": r"(?i)demot(e|ing)",
     "demotion": r"(?i)demotions?",
@@ -553,10 +554,6 @@ ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
     "revocation": r"(?i)revocations?",
 }.items()}
 DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
-ROLE_WORDS_PENDING = {
-    "README.md": ("may be granted and revoked",),
-    "spec/requirements.md": ("Revoking the author on one thing", "removing a reference revokes none", "One joiner is revoked only together"),
-}
 
 # Words of what the stub design replaced (notes/stubs.md; issues/deprecated-terms.md, Gone): refused
 # as DEAD_WORDS are, but Entry.tla, the checked rejected alternative, keeps them.
@@ -610,18 +607,18 @@ def prefilter(pat):
 
 
 # No Limit items (notes/terms.md, Writing about them): a weakened property is stated in its weaker
-# form; notes/principles.md keeps the phrase until Tess rewords it (issues/deprecated-terms.md).
+# form.
 STATED_LIMIT = re.compile(r"(?i)stated[ _-]?limit", re.A)  # inside identifiers too
 
 DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.items()] + \
     [(w, p, prefilter(p), STUB_DEAD_WORDS_OK) for w, p in STUB_DEAD_WORDS.items()] + \
-    [("stated limit", STATED_LIMIT, prefilter(STATED_LIMIT), ("notes/principles.md",))] + \
+    [("stated limit", STATED_LIMIT, prefilter(STATED_LIMIT), ())] + \
     [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]
 
 
 def dead_words():
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py")
+    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py") + HUMAN_OWNED
     for rel in tracked:
         if not rel or rel.startswith(skip) or not os.path.exists(os.path.join(ROOT, rel)):
             continue
@@ -631,7 +628,7 @@ def dead_words():
         pats = [(w, p) for w, p, pre, ok in DEAD if not rel.startswith(ok) and (pre is None or pre.search(low))]
         for n, line in enumerate(text.split("\n") if pats else [], 1):
             for word, pat in pats:
-                if pat.search(line) and not (word in ROLE_WORDS and any(k in line for k in ROLE_WORDS_PENDING.get(rel, ()))):
+                if pat.search(line):
                     yield f"{rel}:{n}: uses \"{word}\", a removed concept (issues/deprecated-terms.md, Gone)"
 
 

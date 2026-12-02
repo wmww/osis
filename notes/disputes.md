@@ -3,7 +3,7 @@
 
 Principle: a side is an ordinary view. A node runs the ordinary rules over held data plus its trust set (its local choices), so state is a function of both; forks are permanent and no rule waits for one to settle. Rules: spec/permissions.md §5.1 Trust set.
 
-## Ground rules (Tess)
+## Ground rules
 - No top authority above the admins, nothing hidden, nothing users may want to change baked into a thing. A tid and the mint admin it names stay; the mint admin is history, with no power once removed.
 - Admins fight: every node has a default side (first received), warns if it can, and can be overridden. Convergence is given up only there. Switching back and forth must work and may be slow.
 - Not prevented: a thief with an unlocked device taking control; a wrong default sealing keys to the attacker; a current admin Q that Y left in place voiding Y's removal silently (Y should have removed Q too); a removed node erasing and re-syncing if that turns around, with data lost if no copy is left; role history growing; a kicked admin raising a warning; a new node taking the walk's side (Defaults below).
@@ -42,7 +42,7 @@ The rules (spec/permissions.md §5.1 Sides): held first, no order no side, a low
   - A node takes its own side only through its own writes: another node of the account, or a node granted after the fight that got the backdated removal first, takes held first; `choose_side` fixes these.
   - Pairing hands over no trust records: each node sides by its own trust set.
   - Non-interactive nodes keep the default. Following the account's published choice (except on a dispute about that account or the choice's author) is not built. The app warning is out of scope (CLI `disputes ls`, `disputes choose`).
-- **Hole: an accomplice that is a current admin raises nothing.** Y removes X listing X's grant of Q; Q removes Y stamped earlier. Y's removal is void, X is back, nobody is warned. Y can answer with a new removal of Q omitting that write, which raises one. Widening detection to it cost 10-12% false alarms on removal-rank histories against 0.07-0.16% (measured). Accepted (Tess): Y should have removed Q too.
+- **Hole: an accomplice that is a current admin raises nothing.** Y removes X listing X's grant of Q; Q removes Y stamped earlier. Y's removal is void, X is back, nobody is warned. Y can answer with a new removal of Q omitting that write, which raises one. Widening detection to it cost 10-12% false alarms on removal-rank histories against 0.07-0.16% (measured). Accepted: Y should have removed Q too.
 
 ## Scan bound
 No plain filter on the settled walk is exact (measured against a model of the walk, 100k histories per shape): skipping a candidate in D hid a dispute (an R dropped by a later write's audit whose authority rests on a seed of R), and skipping one none of whose seeds the settled walk applied hid one too (drops are sticky across passes). Grouping candidates by author with the union of their seeds is a different rule. So the bound is on where the probes happen, not which: each candidate costs an update of its component, and the listing is capped and counts the rest (issues/dispute-scan-cost.md).

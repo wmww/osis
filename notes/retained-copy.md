@@ -1,5 +1,5 @@
 # Retained copy
-> Summary: Why a removed holder's copy is kept or erased by the `retain` field of `retention^.0` and the removal's stated value (spec/permissions.md §3): why an `until` 0 grant over a header bit, which removal decides, filling, node removals and any-path keeping, costs, and the rare corners accepted (Tess).
+> Summary: Why a removed holder's copy is kept or erased by the `retain` field of `retention^.0` and the removal's stated value (spec/permissions.md §3): why an `until` 0 grant over a header bit, which removal decides, filling, node removals and any-path keeping, costs, and the rare corners accepted.
 
 Principle (Tess: keep the rules simple and consistent, state rare corners): **the write states the value**; a plain reset is erase, reset plus a grant with `until` 0 is retain, and a timed grant carries what its `until` passing says (`retain`); only the writer reads the thing's current default.
 

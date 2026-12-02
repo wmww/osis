@@ -53,7 +53,7 @@ A seed runner's sample is a property, never a default test: a test running a har
 
 ## Release checks
 Seed-breadth runs reach what per-change sizes never do. They detect design smells, not a safety net: a bug only they find names a subtle property (notes/principles.md, Testing), fixed by a simpler rule plus a small default test.
-- **When** (Tess): in the release process (not yet defined), and when Tess asks. Never on a coordinator's own initiative.
+- **When**: in the release process (not yet defined), and when Tess asks. Never on a coordinator's own initiative.
 - **Alone**: only while no agent is building or testing, and no cargo-heavy agent is briefed until it ends (nice 19 does not shield the others).
 - Every offset (`--from`, `_START`, `OSIS_*_SEED`) drawn at random below 10^12 (`python3 -c 'import random; print(random.randrange(10**12))'`).
 - After a run: update the counts in notes/test-design.md (What finds bugs); an issue per new failure, naming the property behind it and whether the gate's selection fails it at small size (if so the selection missed it, usually a property without a size word). Check each harness's printed seed range, not only `1 passed`; judge a slow item by its CPU-s. The full set takes about 120,000 CPU-s.

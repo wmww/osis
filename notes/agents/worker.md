@@ -1,7 +1,7 @@
 # Worker
 > Summary: The worker's prompt: setup, what the work must do, tests, landing, the report. A brief names this file and adds only the task.
 
-A worker does one job from its brief and lands it on main. Read CLAUDE.md and notes/principles.md first, then what the brief names.
+A worker does one job from its brief and lands it on main. Read notes/agents/common.md first, then what the brief names.
 
 ## Setup
 - Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees); work only there and touch nothing in the main checkout. A helper you spawn gets its own claimed worktree.
@@ -31,4 +31,4 @@ This list stays short: a new rule replaces one here or goes into a tool.
 - Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
 
 ## Report
-At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read. What a later session needs goes in the repo (notes, issues), never only in Claude's local memory, which is per machine and per account.
+At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read. What a later session needs goes in the repo (notes, issues).

@@ -7,16 +7,16 @@
 - Update it when an item finishes (delete it), when a finding reshapes the order (say why in the commit), or when Tess sets direction. Keep each item to a few lines with pointers; detail lives in its issues and notes.
 - Cleanup and workflow jobs (Job mix) run beside this list, not from it.
 
-**Structure first (Tess).** Get the code to the right shape as soon as possible; bugs and polish after. A fix in an area a structural piece will rewrite may be re-broken or fixed by it: leave it, or record it. Main need not work between pieces. Tests need not match what was there 1:1: a piece that reaches old tests or harnesses rewrites them slimmer. Combine or reshuffle work when it saves effort; non-colliding structural pieces run in parallel (two agents on the primary line).
+**Structure first.** Get the code to the right shape as soon as possible; bugs and polish after. A fix in an area a structural piece will rewrite may be re-broken or fixed by it: leave it, or record it. Main need not work between pieces. Tests need not match what was there 1:1: a piece that reaches old tests or harnesses rewrites them slimmer. Combine or reshuffle work when it saves effort; non-colliding structural pieces run in parallel (two agents on the primary line).
 
-## First (Tess)
+## First
 1. **Keys through holding.** A party grants to A by reading something A holds a role on (A's keys are carried there); contacts are share links to a non-public profile; nothing looks up an outsider's keys (notes/key-holding.md). No role or relation gives one thing standing to find another, and first contact needs no request/accept exchange: both were considered and dropped.
 2. **Sync ID = tid** (issues/sync-id-is-tid.md): built at readers (no genesis, roots, the clock-free head; model core/test/tla/syncid). Left: every holder judges steps by admin writes.
 3. **Workspace cleanup** beside both (Tess: a priority): notes state the design plainly, issues current, terms consistent, spec slimmed once the design lands.
 Next after these (Tess: soon): forks as one piece: grants bound to a fork side (issues/fork-bound-grants.md) and storage under a fork (notes/disputes.md). Kept for now: a removal reaches what the holder's remaining nodes hold or a reader bridges; a thing only the removed node held keeps feeding it.
 
 ## Failing on main
-Tests failing on main wait for the structural work (Tess); each has its issue and a line in tools/known_failures.txt.
+Tests failing on main wait for the structural work; each has its issue and a line in tools/known_failures.txt.
 
 ## Core, in order
 0. **The stub rewrite's tail.** Reference-driven stubs and opening by claims are built (notes/stubs.md, notes/sync-opens.md); what is owed and open: issues/behaviour-depends-on-own-keys.md, issues/unit-readers-learn-chain-holders.md.

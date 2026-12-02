@@ -3,9 +3,9 @@
 
 Applies to any change to what the `osis` crate exports, and to whatever else apps or the CLI's users see of it.
 
-**The core API exposes osis (Tess).** It is not a grab bag of common ways to use osis: a convenience that encodes one way of arranging things (what an account is, what a home holds, how a chat is laid out) belongs in a library above core, and only where the logic really is reusable. Cruft of that kind in the `osis` crate is removed when met, ahead of Tess's in-depth API review.
+**The core API exposes osis.** It is not a grab bag of common ways to use osis: a convenience that encodes one way of arranging things (what an account is, what a home holds, how a chat is laid out) belongs in a library above core, and only where the logic really is reusable. Cruft of that kind in the `osis` crate is removed when met, ahead of Tess's in-depth API review.
 
-## Goals (Tess)
+## Goals
 - **Simple**: an absolute bare minimum of concepts exposed.
 - **Complete**: everything an app could reasonably want to do is possible. It need not be sleek or compact; a few more lines beat another concept or another function.
 - **Consistent**: one concept has one word and one shape everywhere. Having used part of the API, you can guess the rest.
@@ -27,7 +27,7 @@ What `cargo doc` shows is for someone who has never seen this project.
 - No lists of undefined terms: they tell a new reader nothing.
 - Rendered docs never cite notes/ or issues/; ordinary comments may. API users mostly need not care how things are implemented, so a spec reference is rarely wanted; where one really helps, link it if possible.
 - Less is more. Don't define every word; often the fix is to say less. Judge each case.
-- Performance (Tess): state a cost only in the few places where it matters to the choice the reader is making, in what they can see ("a thing shared directly or given another admin"), with no internal term or concept beyond what the cost needs. Hedge and compare ("may be up to ten times lighter"), never measured figures ("1.9 KB instead of 18 KB"): the docs stay true while the implementation is tuned.
+- Performance: state a cost only in the few places where it matters to the choice the reader is making, in what they can see ("a thing shared directly or given another admin"), with no internal term or concept beyond what the cost needs. Hedge and compare ("may be up to ten times lighter"), never measured figures ("1.9 KB instead of 18 KB"): the docs stay true while the implementation is tuned.
 
 ## Patterns to flag and fix
 - `do_x()` beside `do_y()`, where Y is a superset of X: remove `do_x()`.

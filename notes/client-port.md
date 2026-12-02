@@ -72,7 +72,7 @@ Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `por
 - **Offline**: a call on a remotely sourced thing while its connection is down fails `Network` at once, writes included. No stale reads: the bounded, labelled form is the cache below.
 - **Client cache (not built)**: per (tid, ak) the last delivered value, valid only while its subscription is live; never offline, no write-through, bounded in bytes.
 - **A thin client** stands on a scratch node: an in-memory store no call reads, whose sync carries its client connections and whose dispatcher runs its watches. Every call not sent to a node is `Unsupported`, never the scratch engine's answer.
-- **No-store profile (not built)**: `osis` with `default-features = false` drops `store` and everything below it, keeping `Source::Node`. Every workspace member keeps `store` on, so feature unification stays selection-invariant (notes/build.md). One API type, not an `osis-client` crate with a second one (Tess): it would duplicate the surface.
+- **No-store profile (not built)**: `osis` with `default-features = false` drops `store` and everything below it, keeping `Source::Node`. Every workspace member keeps `store` on, so feature unification stays selection-invariant (notes/build.md). One API type, not an `osis-client` crate with a second one: it would duplicate the surface.
 
 ## 7. Consequences
 - **Queries** (issues/api-deferred.md) become required: a thin client cannot read a closure thing by thing. A page of at most `QUERY_PAGE` hits plus a watch (one Sub, Notify on a change in the visible range), evaluated once on Sub and then incrementally, never re-evaluated per change (`MAX_QUERY_SUBS` × `MAX_CLIENTS` × O(items)).

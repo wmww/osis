@@ -1,5 +1,5 @@
 # Addenda: a removed writer's honest purges are lost, and three gaps
-> Summary: An addendum vouches for content but not for a purge request, so a delete a removed node made before its removal, received by a witness, is undone (spec/permissions.md §6 "An addendum vouches for no purge request"; notes/principles.md, Deleting has no safe side). Also: the remover's leaving out is not in the spec, held-model and the order harness play no addenda, and whose addendum counts as "of its own" when each node signs as its node thing is unsettled.
+> Summary: An addendum vouches for content but not for a purge request, so a delete a removed node made before its removal, received by a witness, is undone (spec/permissions.md §6 "An addendum vouches for no purge request"; CLAUDE.md, Antipatterns: no "safer" option). Also: the remover's leaving out is not in the spec, held-model and the order harness play no addenda, and whose addendum counts as "of its own" when each node signs as its node thing is unsettled.
 > Priority: normal
 > Tags: perm, engine, spec, tests
 

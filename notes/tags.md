@@ -3,7 +3,7 @@
 
 > In discussion: tags and realms may become one concept, or realms the user face of things that are mint admins while tags collect; see notes/realms.md "Status of the discussion".
 
-## Direction (Tess)
+## Direction
 - Generic aspects go toplevel in the core schema (single-segment AKs are the core schema, spec/data-model.md §2), not under a `common:` first segment.
 - No `kind` aspect: what a thing is, is defined by its aspects, and a thing may be several kinds (ECS).
 - No directory or folder concept (the tree was always too inflexible) except for interfacing with real filesystems. User-facing organization is **tags**: nestable as a graph, any thing can be in any tag, a thing with `holds.0` and `tag.0` (spec/data-model.md §8). Not every `holds.0` is a tag; internal application containers carry no `tag.0` and are never shown.
@@ -12,8 +12,8 @@
 
 ## Core aspects
 `name.0`, `body.0`, `tag.0`: schema/core.osis.
-- No `icon.0` for now (Tess): added when an app needs it. Typed keys `osis::core::{NAME, BODY, TAG, Tag}`. Writers may rename a shared tag (Tess).
-- No order or position inside a tag in core (Tess): apps keep their own, since one wants a list, another a 2D canvas position.
+- No `icon.0` for now: added when an app needs it. Typed keys `osis::core::{NAME, BODY, TAG, Tag}`. Writers may rename a shared tag.
+- No order or position inside a tag in core: apps keep their own, since one wants a list, another a 2D canvas position.
 
 ## Tags
 - A tag is a thing with `holds.0` and `tag.0`, and usually `name.0`: what it tags is what its `holds.0` references (spec/data-model.md §8), nesting is a tag referencing a tag. Graph, cycles allowed, a thing or tag may be in many tags.
@@ -28,7 +28,7 @@
 - **Only what you may share**: granting T a role on a sub-tag or thing needs admin on it (or `may_grant`). A tag or thing someone shared with me read-only, added to my tag T, is not shared on when I share T; the client shows the tag's reach and what is excluded. This is the honest property the grant model gives over inherited folder ACLs; keep it.
 - Cost: a few KB of secrets per thing and sub-tag once, one lazy rotation per thing below the tag per roster change (Tess accepted for tags of thousands of things). A removal of one of my nodes also rotates every shared thing my account reaches (notes/keys.md, Who rotates).
 
-## Guideline for first-party apps (Tess)
+## Guideline for first-party apps
 Adding a thing or a tag to a shared tag has significant privacy implications and gets a **confirmation** showing who will see it (as Drive does for moving into a shared folder). Same when sharing a tag that already has contents: show the reach. Not an API-level rule: the `osis` crate is used by apps and agents that know what they are doing.
 
 ## Logical documents

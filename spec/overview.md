@@ -4,7 +4,7 @@
 osis (Open Structured Information System) is a decentralized, reactive data layer: typed data on things, merged by CRDTs, synced as encrypted blobs between nodes, including nodes that cannot read them.
 
 ## Documents
-- spec/requirements.md: the concepts, and the properties any build must have: hard requirements, goals, threat model.
+- spec/requirements.md: the properties any build must have (hard requirements, goals, threat model), over the concepts of the abstract model (vision/abstract-model.md).
 - spec/data-model.md: things, tids, aspects, types, values and their canonical CBOR encoding, large values, references, `holds.0` and tags, core aspects.
 - spec/versioning.md: format version, extension points, the parking rule, schemas as local knowledge, evolution rules.
 - spec/crdt.md: merge encodings: state, delta grammar, join, read, ops, slots, paging, structural diff.

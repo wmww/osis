@@ -1,10 +1,10 @@
 # Theming
 > Summary: The app's theming system (Tess's direction, a first draft that will change before stability): a theme is a fixed set of parameters (colours, sliders, a few enums) that every platform implements once; enough knobs for very different designs, harder to get wrong than CSS but not foolproof. No CSS, no per-theme code. Parameter list and design rules.
 
-## Goals (Tess)
+## Goals
 - **Diverse**: the knobs reach designs as different as the six defaults (Clarity, Glass, Project, Memphis, Slate, Velocity), and users can make equally distinct themes of their own. The defaults are only defaults.
 - **Implementable everywhere**: every value of every parameter is implemented once per platform or widget set (the kit's Masonry widgets, a later web build, anything else). Each must be practical to draw with plain 2D primitives (fills, gradients, rounded rects, skews, shadows, masks, an optional backdrop blur) and must not depend on how a particular widget is built.
-- **Hard to get wrong, not impossible**: no arbitrary CSS, which ties themes to one implementation's structure and breaks layouts easily. Parameters can still make a bad theme (white text on white, a zero alpha where it matters); nothing guards against that (Tess).
+- **Hard to get wrong, not impossible**: no arbitrary CSS, which ties themes to one implementation's structure and breaks layouts easily. Parameters can still make a bad theme (white text on white, a zero alpha where it matters); nothing guards against that.
 - Light and dark are not separate themes: one theme gives both, and mode (light, dark, auto) is a user setting outside the theme. Other user settings stay out too: there is no blur switch, panelBlur 0 is the cheap theme.
 - Themes are data: stored in osis as a thing (sync, sharing) once built.
 
