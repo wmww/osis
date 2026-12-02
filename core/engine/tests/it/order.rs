@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! `held_set_decides` (spec/requirements.md Deterministic: what a node shows is a function of
+//! `held_set_decides` (spec/overview.md Determinism: what a node shows is a function of
 //! the commits it holds, never of the order they came in). One generator (`generate`) plays
 //! random histories over three writers: content writes on every encoding (typed and untyped,
 //! inside map entries, struct fields and nested texts), grants, lowerings with frontiers before,
@@ -105,7 +105,7 @@ pub(crate) enum Step {
     Advance { who: Option<usize>, ms: u64 },
     /// Every peer takes the walk's side in each admin dispute it detected (`disputes::walk_sides`),
     /// as every judged node does: `settled`'s compactions are then made under the judged nodes'
-    /// trust set (spec/requirements.md Deterministic: reads are a function of the data and the
+    /// trust set (spec/overview.md Determinism: reads are a function of the data and the
     /// trust set).
     WalkSides,
     /// No commit: the commits made so far are a held set of their own (`held_sets`), a node that
@@ -1867,7 +1867,7 @@ fn pass_end(p: &mut Peer) {
 }
 
 /// P3: no value of a delta past its expiry, or that a held purge request drops, is left in
-/// the state or in a held body (spec/requirements.md Purge, spec/commits.md §5, §6).
+/// the state or in a held body (spec/commits.md §5 Final, §6).
 fn value_past_end(p: &mut Peer, played: &Played, now: Time) -> Option<String> {
     let e = &mut p.engine;
     let mut ids = e.commit_ids();
@@ -1914,7 +1914,7 @@ fn model_differs(p: &mut Peer, played: &Played, drops: Option<&mut crate::held::
 /// - after the sync exchange (`fetch_missing`), it shows what `o` shows, but on an aspect a part
 ///   Before the exchange a node may rightly show less: a body dropped under a
 ///   snapshot that later fell, an edit dropped while it did not count, a purge that fell, each
-///   missing until a copy arrives or a writer next compacts (spec/requirements.md Deterministic),
+///   missing until a copy arrives or a writer next compacts (spec/overview.md Determinism),
 ///   so in a `settled` history (every writer compacts last) it shows what `o` does before too, but
 ///   on an aspect no writer is left to compact;
 /// - P3 `value_past_end`, before and after the exchange: no purged or expired value is held.
@@ -2051,7 +2051,7 @@ const FRESH: u64 = 0x5eed_f00d;
 /// `away` or `every_seed`) half of the commits with parts on several aspects held in part for good
 /// (the first such commit always when `away`). As made when `settled`: a part a node never got is
 /// not held before the sync exchange, so no compaction settles it there (a `required^.0` body,
-/// never snapshotted, changes validity on its own), spec/requirements.md Deterministic: the node
+/// never snapshotted, changes validity on its own), spec/overview.md Determinism: the node
 /// reads as if it never had it until it arrives.
 fn withhold(mut played: Played, seed: u64, cfg: Cfg) -> Played {
     let Cfg { settled, away, every_seed, .. } = cfg;
@@ -3850,7 +3850,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
     }
 }
 
-// spec/requirements.md Decentralization (Deterministic: a node's state and its judgment of every
+// spec/overview.md Determinism (: a node's state and its judgment of every
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, §5 (purge; keep at least; the setting; for a duration D after replaced), §6; spec/crdt.md §4.6, §4.7, §4.8,
 // §5.7; spec/permissions.md §1, §2, §3, §4, §5, §5.1, §5.2 (addenda), §6: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
@@ -3957,8 +3957,8 @@ fn chainless_part_creation_missing_spec_commits_4() {
 /// judged nodes do), fetches again what it dropped while invalid on its first side (a snapshot
 /// written without it would not carry it) and compacts every aspect of every thing it may write
 /// (`holds.0` first: a thing a strong dropped while invalid brings in is in no node closure, so
-/// nothing on it counts until the strong comes back): spec/commits.md §5's waiting part past its expiry and spec/requirements.md
-/// Deterministic's limits last until a writer next compacts or writes, so a node given the
+/// nothing on it counts until the strong comes back): spec/commits.md §5's waiting part past its expiry and spec/overview.md
+/// Determinism's limits last until a writer next compacts or writes, so a node given the
 /// compactions last (each counting when it arrives: one dropped while it did not count repairs
 /// nothing, spec/commits.md §5 Invalid) shows what the keep-everything node does before its sync
 /// exchange too.

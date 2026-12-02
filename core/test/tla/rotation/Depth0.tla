@@ -818,7 +818,7 @@ NoLeakKnownAll == \A c \in wr : \A dp \in c.p5 : ~Opens(RD(dp[1], c.a), c)
 NoLeakLimit == \A c \in wr : \A dp \in c.p6 : ~Opens(RD(dp[1], c.a), c)
 \* ... or at least once every node has settled (the window ends at all)
 NoLeakSettled == \A c \in wr : \A dp \in c.p7 : ~Opens(RD(dp[1], c.a), c)
-\* the requirement as written (spec/requirements.md Permissions): a node
+\* the property as written (spec/permissions.md, No taking back): a node
 \* removed from an actor below a reads no content of a written by a writer
 \* holding, for each holder of a above the removal, a keyset whose
 \* rotator knew it (and every re-seal box of its epoch); unlike NoLeakLimit,

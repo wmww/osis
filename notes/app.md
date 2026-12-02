@@ -27,7 +27,7 @@ Tests for a change (apply before writing it, and in review):
 
 ## Terms
 Used exactly, in code and notes.
-- **Thing**, **aspect**: as in spec/requirements.md. A thing has no kind.
+- **Thing**, **aspect**: as in vision/abstract-model.md. A thing has no kind.
 - **Facet**: the app's knowledge of one aspect family (Model). Draws nothing on its own terms: it supplies parts a view places.
 - **View**: a node of the view tree: a *view type* (code), a *subject* and a *config*. Its output is `Block`s, some of which are child views.
 - **View spec**: the data naming a view: type, subject, config. Plain, comparable, storable.

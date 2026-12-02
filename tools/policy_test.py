@@ -120,7 +120,7 @@ PLANTS = [
     # role words: a CamelCase compound; crdt keeps its cycle-break sense; Tess's files are not read
     ("core/base/src/format.rs", None, "\nenum Rev" "okeLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
-    ("spec/requirements.md", None, "\n- Rev" "oking the author on one thing, by a min" "ter.\n"),
+    ("spec/overview.md", None, "\n- Rev" "oking the author on one thing, by a min" "ter.\n"),
     ("vision/abstract-model.md", None, "\n- Rev" "oking the author.\n"),
     # bookkeeping
     ("notes/planted-nosummary.md", None, "# Planted\n\nNo summary.\n"),
@@ -189,8 +189,8 @@ EXPECT = [  # regexes the output must hold
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
     r'core/base/src/format\.rs:\d+: uses "rev' 'oke"',
-    r'spec/requirements\.md:\d+: uses "min' 'ter"',
-    r'spec/requirements\.md:\d+: uses "rev' 'oke"',
+    r'spec/overview\.md:\d+: uses "min' 'ter"',
+    r'spec/overview\.md:\d+: uses "rev' 'oke"',
     r"notes/planted-nosummary\.md: no `> Summary",
     r"issues/planted-tags\.md: tag `perf` is not in",
     r"issues/planted-noprio\.md: no `> Priority",

@@ -8,7 +8,7 @@ Tess decided the shape (local writes, history a run-time fact, `Signal<T>`, the 
 - A **value** (has a "now"): called once with the current value, then with the value when it differs. Calls coalesce; equal values are skipped.
 - A **list of commits** (no "now"): called once per commit whose listed form reads otherwise. No initial call (read a page after subscribing). Commits never coalesce.
 
-**Values are written, signals are fired.** A value aspect has a current value and a list of the commits that wrote it; a signal has no current value (spec/requirements.md), only the commits that fired it. Same wire, distinct API words, enforced by key type. Granularity comes from the address: to hear one map entry, listen at that entry's path.
+**Values are written, signals are fired.** A value aspect has a current value and a list of the commits that wrote it; a signal has no current value (vision/abstract-model.md), only the commits that fired it. Same wire, distinct API words, enforced by key type. Granularity comes from the address: to hear one map entry, listen at that entry's path.
 
 ## What you can listen to
 | Read | Listener | Kind |

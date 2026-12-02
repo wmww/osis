@@ -23,7 +23,7 @@ fn world() -> (World, Tid) {
     (w, t)
 }
 
-// spec: none (measurement: spec/requirements.md Scale; issues/memory-per-commit.md).
+// spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
 /// By hand (`MEM_N` commits, default 50): node 0 writes a small value on a dependent of A
 /// `MEM_N` times, each synced to node 1 and a second apart; the world is left live at exit, so
 /// `tools/memprof` records what both nodes keep.
@@ -112,7 +112,7 @@ fn write_values(w: &mut World, t: Tid, from: u64, n: u64) {
     }
 }
 
-// spec: none (measurement: spec/requirements.md Scale; issues/memory-per-commit.md).
+// spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
 /// What a held commit's followers keep is its own facts: per commit, a node's rows and sync
 /// read hold the reads of that commit's bodies, facts and judgements, each reading one row per
 /// thing for what is the thing's (how it syncs, its secret actor, whether its keys open it, the

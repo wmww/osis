@@ -3,7 +3,7 @@
 //! holding the device (every key the current root yields) and every row ever written (freed
 //! pages, old versions) recovers nothing of the dropped body (spec/commits.md §5: dropping a
 //! body destroys every local copy so that later compromise of the node recovers nothing;
-//! spec/requirements.md, Deletion: forward secure).
+//! spec/crypto.md, Deleted stays deleted).
 
 use crate::common;
 use common::*;
@@ -160,7 +160,7 @@ fn purged_expired_or_replaced_body_unrecoverable_spec_commits_5() {
     }
 }
 
-// spec/commits.md §5 (purge on replace), spec/requirements.md (Scale: O(change)): in a paged map
+// spec/commits.md §5 (purge on replace), notes/test-scale.md (Scale: O(change)): in a paged map
 // state, the dropped body's pages are rewritten shredded (not the whole state); no copy of the
 // superseded entry value survives
 #[test]
@@ -184,7 +184,7 @@ fn purged_on_replace_paged_unrecoverable_spec_commits_5() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &ak("t:gonemap.0"), &[osis_crdt::PathSeg::Key(s("k047"))]).unwrap(), Some(s("final")));
 }
 
-// spec/commits.md §6, spec/crdt.md §4.7 (expiry), spec/requirements.md (Scale: O(change)): an
+// spec/commits.md §6, spec/crdt.md §4.7 (expiry), notes/test-scale.md (Scale: O(change)): an
 // expiring entry of a paged map goes in its page (rewritten shredded with its key
 // index row), not by rewriting the whole state; no copy of its value survives
 #[test]
@@ -282,7 +282,7 @@ fn purged_large_value_unrecoverable_spec_commits_5() {
 // spec/commits.md §5 (purge on replace: the writer covers what its edit replaced in that
 // transaction): an erasing edit of a big record (compacted, or an ordinary commit) drops the
 // replaced body in the edit's transaction, and no local copy of the erased entry survives. The
-// cost is a snapshot of the record (spec/requirements.md Scale, the cost the app chooses).
+// cost is a snapshot of the record (notes/test-scale.md Scale, the cost the app chooses).
 #[test]
 fn erasing_edit_drops_replaced_body_unrecoverable_spec_commits_5() {
     for compact in [true, false] {
@@ -310,7 +310,7 @@ fn erasing_edit_drops_replaced_body_unrecoverable_spec_commits_5() {
     }
 }
 
-// spec/requirements.md Deletion (purge is prompt, no fingerprint), spec/crdt.md §5.6: an app
+// spec/commits.md §5 Prompt, spec/crypto.md Nothing guessable, spec/crdt.md §5.6: an app
 // map's key is user content; once its entry is removed and the creation purged, neither the
 // removal's body nor a later snapshot's tombstone keeps it, at the writer or a receiver
 #[test]
@@ -395,7 +395,7 @@ fn partless_commit_applies_as_its_header_spec_commits_4() {
     assert_eq!(lp.peers[1].engine.get_typed(&t, &BRIEF).unwrap(), None);
 }
 
-// spec/commits.md §5, spec/requirements.md (Deterministic): a commit, its thing's record and a purge
+// spec/commits.md §5, spec/overview.md (Determinism): a commit, its thing's record and a purge
 // request naming its parts on a register, a list and a map (resetting nothing), in every order: the node
 // holds each aspect as its author does (the parts gone, what they replaced back), whether the parts
 // waited when the request came or not, and keeps no purged value.
@@ -469,7 +469,7 @@ fn purge_of_a_waiting_part_reads_alike_spec_commits_5() {
     assert!(reads.iter().all(|r| *r == reads[0]), "{reads:?}");
 }
 
-// spec/commits.md §5, spec/requirements.md (Deterministic): commit `c` writes `t` (reg, list) and `t2`;
+// spec/commits.md §5, spec/overview.md (Determinism): commit `c` writes `t` (reg, list) and `t2`;
 // node 1 gets `c` as two copies (one without the list part, one of it alone, as blobs of two purge-by
 // classes would bring it), each applying at once. A purge request naming the reg part, in every
 // order: the node holds `t` as its author does. (A part waiting aside when its purge
@@ -1214,7 +1214,7 @@ fn undelete_chars_are_their_own_values_spec_crdt_4_7() {
     }
 }
 
-// spec/requirements.md Deletion (undo never brings back what another party purged), spec/crdt.md
+// spec/commits.md §5 Prompt (undo never brings back what another party purged), spec/crdt.md
 // §4.6 (undo revives nothing): a value is set, removed, and its set
 // purged; undoing the removal (the node's own recent commit) writes none of it back, here or at
 // the other node. Every write keeps history, so the undo is not refused for replacing unkept
@@ -1252,7 +1252,7 @@ fn undo_revives_no_purged_value_spec_crdt_4_6() {
     }
 }
 
-// spec/requirements.md Deletion (granularity is one edit of one aspect; who may purge it):
+// spec/commits.md §5 (Edits, not values; who may purge it):
 // 1 writes message `e`; 0 (the mint admin) reacts to `e` and posts message `m2` in one delta `d`, then
 // edits `m2` in `c`. 1, `e`'s author, purges `e`. Only `e`'s writes go: `d` and `c` are 0's edits,
 // which 1 has no right to purge; `d`'s reaction stays held but goes from the read with `e`'s
@@ -1294,7 +1294,7 @@ fn purge_spares_other_values_of_a_carrier_spec_commits_5() {
     }
 }
 
-// spec/requirements.md Data model, spec/crdt.md §4.7: 0 reacts to an expiring message `e` and posts a
+// spec/crdt.md §1, §4.7: 0 reacts to an expiring message `e` and posts a
 // lasting message `m2` in one write: the commit takes no expiry, the reaction its own. Past `e`'s T
 // `e` is gone and the reaction with it (it reads as at a node that never held `e`); `m2` and its
 // edit, written by the same commit, stay.

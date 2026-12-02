@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: sync, engine, keys
 
-1. **Every box to every reader.** A rotation's boxes page (spec/crdt.md §8), and a commit applies only once every page is fetched. Nesting (spec/requirements.md Generality) cuts m per level and leaves the top level's rotation to every member.
+1. **Every box to every reader.** A rotation's boxes page (spec/crdt.md §8), and a commit applies only once every page is fetched. Nesting (notes/principles.md Core permits) cuts m per level and leaves the top level's rotation to every member.
 
 Directions (design work, model first):
 - A node that may not rotate a thing applies its rotation with only the pages holding its boxes (unfetched pages are a may-hold state, spec/sync-judgement.md §2); what rotators, re-sealers and the stale-box rules read of the other boxes decides how far this goes.
@@ -20,4 +20,4 @@ Measured in the engine (the commits of `grant`, `lower` and `ensure_rotated` pac
 
 So with m members and k independent things below H, one removal costs, by design and before any change here:
 - **H's rotation, in m**: 52 KB at 10 members, 4.9 MB at 1,000 (2.7 MB if they only read), downloaded by each member: m times that across the network. Claims page (spec/wire.md §5 Claim pages), so nothing caps direct members; nested three deep at fan-out 47 a removal costs every member the top rotation (about 230 KB), and the members of the two holders below it theirs.
-- **A rotation of every thing below H, in k**: lazy (stale boxes, spec/crypto.md §4), 11.7 KB or more each, required for confidentiality (spec/requirements.md Cost: "in proportion to the rosters of what it could read"). Fundamental; candidates are judged against it.
+- **A rotation of every thing below H, in k**: lazy (stale boxes, spec/crypto.md §4), 11.7 KB or more each, required for confidentiality (notes/test-scale.md Cost goals: "in proportion to the rosters of what it could read"). Fundamental; candidates are judged against it.

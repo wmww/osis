@@ -1335,7 +1335,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     }
 
     // spec/permissions.md §3 (drop lost secrets),
-    // spec/requirements.md Deletion: a pending commit boxing the removed node, by an author with
+    // spec/permissions.md §3 Lost access: a pending commit boxing the removed node, by an author with
     // no role to grant on the thing, keeps nothing: it is held until it applies, so it would
     // keep the secrets for good.
     #[test]

@@ -173,7 +173,7 @@ fn restart_keeps_state() {
 
 // spec/crdt.md §4.1, §8 (paging is mandatory above the threshold; pages are joined independently); notes/local-store.md,
 // Units: a large state is kept as pages and an edit rewrites only the pages
-// it touched; spec/requirements.md, Scale (a change inside a huge value costs O(change)). Seeded
+// it touched; notes/test-scale.md, Scale (a change inside a huge value costs O(change)). Seeded
 // random puts, removals and bulk inserts (page splits) into a paged map and a paged set, checked
 // against a model across restarts, plus an undo of an edit inside the paged map.
 #[test]
@@ -281,7 +281,7 @@ fn new_chunk_bytes(old: &[u8], new: &[u8]) -> usize {
     cuts(new).into_iter().filter(|c| !have.contains(c)).map(|c| c.len()).sum()
 }
 
-// spec/requirements.md (Scale: a change inside a huge value costs O(change)); spec/sync-ids.md §1
+// notes/test-scale.md (Scale: a change inside a huge value costs O(change)); spec/sync-ids.md §1
 // (a chunk reused by a later delta keeps its blob and prefix): editing a value of many chunks
 // writes, and logs, only the chunks the edit changed plus the tree's root node.
 #[test]

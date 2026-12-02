@@ -16,6 +16,6 @@ The same hole at level 1: a former admin lowered to read keeps its admin-era ste
 Options:
 1. Every Delete by levels needs the head's write key (level 2 as level 3 does; level 1 too); the lowering's write rotation then ends it. One rule (spec/sync-ids.md §6, `osis_blob::key_for_levels`). A lowered author's honest request made before its lowering then reaches stores only through a current writer's or admin's node.
 2. Re-log the lowered writer's blobs at each lowering under keys it lacks: work in its whole history per lowering, and level 2 stops meaning the author's right.
-3. Accept: availability, not erasure; the requirements' "Malicious readers can only waste storage" then needs "or, having written, delete their own earlier writes at stores".
+3. Accept: availability, not erasure; spec/overview.md, Threat model's "Malicious readers can only waste storage" then needs "or, having written, delete their own earlier writes at stores".
 
 Chunks a writer framed itself (chunk links are not checked against their delta, notes/delete-keys.md, Links) are covered by option 1 for any lowering below write: every level then needs the head's write key. What stays is a current writer deleting chunks it framed for itself, its own bytes, as a link to a never-stored blob is.

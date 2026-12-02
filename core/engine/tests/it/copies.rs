@@ -85,7 +85,7 @@ fn runs() -> Vec<(&'static str, u64)> {
 }
 
 // spec: none (internal: notes/test-harnesses.md, Copied worlds and Skips that miss;
-// spec/requirements.md: what a node reads and holds is a function of its data). A copied world
+// spec/overview.md, Determinism: what a node reads and holds is a function of its data). A copied world
 // goes on exactly as the original: the same further steps make the same commits, reads, indexes,
 // timelines, events, stored bytes and memo runs. So does a copy whose skips on process-wide
 // writes miss at random (`memo::missing_skips`, as other threads' writes make them): a skip

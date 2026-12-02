@@ -1,4 +1,4 @@
-//! Paged large aspect state (notes/local-store.md, Units; spec/requirements.md, Scale: a change
+//! Paged large aspect state (notes/local-store.md, Units; notes/test-scale.md, Scale: a change
 //! inside a huge value costs O(change); large values stream).
 
 use crate::common::*;
@@ -28,7 +28,7 @@ fn fill(s: &mut Store, rng: &mut SeededRng, n: u32, batch: u32) {
     }
 }
 
-// spec/crdt.md §8: large states page; spec/requirements.md, Scale: large values stream; no API materializes a whole state.
+// spec/crdt.md §8: large states page; notes/test-scale.md, Scale: large values stream; no API materializes a whole state.
 #[test]
 fn stream_and_positions() {
     let (dev, mut rng, mut s) = fresh(cfg());
@@ -83,7 +83,7 @@ fn table_edit(n: u32) -> (usize, u64, u64) {
     (changed_units(&before, &b.dump()), w.writes, w.written_bytes)
 }
 
-// spec/crdt.md §8: large states page; spec/requirements.md, Scale: maps with millions of keys; one
+// spec/crdt.md §8: large states page; notes/test-scale.md, Scale: maps with millions of keys; one
 // edit touches O(1) pages. One edit of a table of n and 10n keys and its index rewrites a page
 // per table plus the index path (at most 8 unit rows); rows written stay flat, and bytes within a
 // few pages (a B-tree level more at 10n rewrites one more node).

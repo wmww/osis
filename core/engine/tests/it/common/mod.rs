@@ -444,7 +444,7 @@ pub fn states(e: &mut Engine, tids: &[Tid]) -> Vec<(Tid, Ak, Option<Value>)> {
     out
 }
 
-// Forensic attack (spec/commits.md §5, spec/requirements.md Deletion: forward secure): peers
+// Forensic attack (spec/commits.md §5, spec/crypto.md Deleted stays deleted): peers
 // whose backend records every row written.
 
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {

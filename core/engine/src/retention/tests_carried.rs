@@ -286,7 +286,7 @@ fn a_dead_write_keeps_no_name_spec_commits_5() {
     assert_eq!(names_on(&lp, 1, t, &reg()), 1, "only the live write's");
 }
 
-// Security invariant (spec/requirements.md Deletion, spec/commits.md §5 Purge): a purge naming a
+// Security invariant (spec/commits.md §5 Purge, Final): a purge naming a
 // write by ID reaches its value wherever held, and only that write's, whether or not its node
 // forgot the commit. Differential: two runs of the same random writes, compactions and purges by
 // ID, each dropping every covered body, one forgetting every covered commit at once and one

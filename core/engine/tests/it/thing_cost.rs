@@ -1,4 +1,4 @@
-//! What one thing costs (notes/thing-cost.md; spec/requirements.md Cost, spec/sync-set.md §2 Cost): a dependent thing minted with the account as admin and an
+//! What one thing costs (notes/thing-cost.md; notes/test-scale.md Cost goals, spec/sync-set.md §2 Cost): a dependent thing minted with the account as admin and an
 //! independent thing minted with the account as admin, for the minting node and for the account's second
 //! node: commits, store rows by family, bytes a peer downloads, KEM and signature operations.
 

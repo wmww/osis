@@ -150,11 +150,11 @@ mod file {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // spec/requirements.md Deletion (forward secure: nothing on the device yields what it may no
+    // spec/crypto.md, Deleted stays deleted (nothing on the device yields what it may no
     // longer read): existing store files open to group or others become owner-only on open.
     #[cfg(unix)]
     #[test]
-    fn existing_store_files_become_owner_only_spec_requirements_deletion() {
+    fn existing_store_files_become_owner_only() {
         use osis_store::{FileRoot, RootStorage};
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_dir("modes");

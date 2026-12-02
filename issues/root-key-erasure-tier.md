@@ -1,5 +1,5 @@
 # Forward-secure deletion rests on an in-place file overwrite; the hardware root tier is unimplemented
-> Summary: spec/requirements.md Deletion requires, where the platform offers erasable key storage, that a node that deleted honestly and is compromised later yields nothing. The local store erases unit keys through a key tree whose root is the one thing that must really be erased; the only root storage built is `FileRoot` (two slots overwritten in place with fsync), which SSD remapping, copy-on-write filesystems and cloud disks keep recoverable. Build the hardware tiers.
+> Summary: spec/crypto.md, Deleted stays deleted requires, where the platform offers erasable key storage, that a node that deleted honestly and is compromised later yields nothing. The local store erases unit keys through a key tree whose root is the one thing that must really be erased; the only root storage built is `FileRoot` (two slots overwritten in place with fsync), which SSD remapping, copy-on-write filesystems and cloud disks keep recoverable. Build the hardware tiers.
 > Priority: normal
 > Tags: security, store
 

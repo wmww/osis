@@ -1,6 +1,6 @@
 //! Shredding: after a shredded drop, an attacker holding the device (every key the current root
 //! yields) and every byte ever written (freed pages, old versions) recovers nothing
-//! (spec/commits.md §5; spec/requirements.md, Deletion: forward secure).
+//! (spec/commits.md §5; spec/crypto.md, Deleted stays deleted).
 
 use crate::common::*;
 use osis_base::{BlobId, CommitId};
@@ -198,7 +198,7 @@ fn unshredded_large_overwrite_is_unrecoverable_after_a_later_shred() {
     assert!(!recoverable(&mut s, &dev, b"old-BIG-MARK"), "an earlier version of a large value survived the shred");
 }
 
-// spec/requirements.md, Deletion: the file backend holds ciphertext only.
+// spec/crypto.md, Deleted stays deleted: the file backend holds ciphertext only.
 #[test]
 fn file_backend_holds_no_plaintext() {
     let dev = FileDevice::new("shred");
@@ -226,7 +226,7 @@ const CIPHERS: osis_store::Ciphers = osis_store::Ciphers {
     sections: |_| Vec::new(),
 };
 
-// spec/requirements.md, Deletion (forward secure): a blob's ciphertext outlives its deletion in
+// spec/crypto.md, Deleted stays deleted: a blob's ciphertext outlives its deletion in
 // freed storage, so its key must not: the attack opens a blob through a recorded key or a wrap
 // under a read secret the device still yields, and through neither once both are dropped
 // shredded (the read secret still held)
@@ -275,7 +275,7 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     assert_eq!(dev.backend.blob_history().iter().filter(|(_, b)| b.is_some()).count(), 3);
 }
 
-// spec/requirements.md, Deletion: the attack reads what the store keeps in clear (pointer and
+// spec/crypto.md, Deleted stays deleted: the attack reads what the store keeps in clear (pointer and
 // journal rows) and blobs as stored
 #[test]
 fn attack_reads_clear_rows_and_raw_blobs() {
@@ -286,7 +286,7 @@ fn attack_reads_clear_rows_and_raw_blobs() {
     assert!(all.iter().any(|r| r.from == osis_store::Source::Row(b"r".to_vec())), "the clear pointer row");
 }
 
-// spec/requirements.md, Deletion (no confirmation of a guess): around a shredded drop of a small
+// spec/crypto.md, Nothing guessable (no confirmation of a guess): around a shredded drop of a small
 // entry, every slot's rewritten unit keeps its padded length or moves one Padmé class step
 // (notes/local-store.md, Row padding), so freed versions do not show the entry's length
 #[test]

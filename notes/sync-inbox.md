@@ -23,7 +23,7 @@ Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10.
 - Never an entry whose bytes the writer dropped: shredding cleared its stamp, and promoting it would bring back a destroyed thing's record for a newcomer to read.
 - **Bytes-only promotion** is one per commit while it stands: promoting every byte variant would let a depositor move unbounded variants off the deposit budget onto S's caps. A forger holding the slot starves the genuine deposit only until a writer that opens the forged section promotes it by its delta; a junk section opens nowhere (not Bad, just unopened), so no reader deletes a forgery and nothing else frees the slot.
 
-## What a deposit-key holder can still do (a violation of the strict model: spec/requirements.md, Data a node cannot read)
+## What a deposit-key holder can still do (a violation of the strict model: spec/sync.md §2 Unread data)
 The deposit key derives from the sync secret (spec/sync-ids.md §2), so the thing's holders, and a removed one until its removal's step counts at a store (spec/sync-deposits.md §1 Removed holder), sign Deposit items under its sync ID. It is not a key of its own beside the roles: a seed in `keys.0` reached every reader of a thing the holder holds a role on, and a refresh needed its own step, waiting on co-admins' `keys.0` writes.
 - Fill the budget while no delete-key holder of the thing is online.
 - Flood without pause: no deposit rate limit is built (spec/sync-ids.md §6 allows one, code 4), so slots go as they free, an honest deposit races the flood, and each junk blob costs the node its bytes until it stops.

@@ -313,7 +313,7 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &x), None, "X's sync ID not synced");
 }
 
-// spec/requirements.md (a grant's holder may not know of it), spec/sync-set.md §2 (Stubs: a chain
+// spec/permissions.md §2 (Granting to a thing: the grantee learns of it only from what it syncs or by being told), spec/sync-set.md §2 (Stubs: a chain
 // holder only as some reader of the unit holding the target's role entries logs it): node 0 grants
 // node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1 sync,
 // untold, and removes A. A holds sync on T0 through T1, but no reader of A's things reads T0's

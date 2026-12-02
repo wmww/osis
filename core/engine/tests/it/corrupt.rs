@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Stored bytes corrupted (a bit flip in any row, key or value, or the root): opening and
 //! reading the node fails with an error or reads what was written, never panics
-//! (notes/architecture.md §3: no panics on data; spec/requirements.md, Deletion relies on AEAD
+//! (notes/architecture.md §3: no panics on data; spec/crypto.md, Deleted stays deleted relies on AEAD
 //! units, which also authenticate).
 
 use crate::common;

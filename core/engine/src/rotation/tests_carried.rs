@@ -6,7 +6,7 @@
 //! administers G and syncs only G, B administers every X and syncs no G. B removes W from Xd and
 //! rotates up to X1; W never learns it.
 //!
-//! Invariant (the requirement as written, spec/requirements.md Permissions; model
+//! Invariant (the property as written, spec/permissions.md, No taking back; model
 //! `NoLeakKnowing`): once A holds a keyset of X1 made knowing W's removal, nothing A writes on G
 //! from then on is under an epoch W opens, whatever W writes with what it holds (a rotation of
 //! X1 past the knowing keyset, a box at a keyset nobody holds, a backdated rotation of G).
@@ -356,7 +356,7 @@ fn a_writes_opened(s: &mut Shape, known: BTreeSet<Key>) -> bool {
     opened.contains(&(s.g, Role::Read, e))
 }
 
-// spec/crypto.md §4 (Carried lowerings), spec/requirements.md Permissions: for each way W, removed
+// spec/crypto.md §4 (Carried lowerings), spec/permissions.md, No taking back: for each way W, removed
 // from Xd unknown to it, acts on G after X1's knowing keyset reached A (plain, rotating X1 past the
 // knowing keyset, a made-up keyset, a backdated rotation), A writes nothing W opens. Depth 1 and 3.
 #[test]
@@ -418,7 +418,7 @@ fn keyset_held_only_with_its_lowerings_spec_crypto_4() {
     assert!(s.lp.peers[A].engine.core.ix.commits.contains_key(&rm.x1_rot));
 }
 
-// spec/requirements.md Permissions (a parent never depends on who reads through its members);
+// spec/permissions.md, Who holds roles (a thing never depends on who reads through its holders);
 // spec/crypto.md §4 (Carried lowerings): a reader's removal from Xd travels nowhere above it. A
 // holds X1's keysets made knowing R's removal, but not the removal: R still reads Xd as A sees
 // it, X1's keysets carry nothing, and A holds no grant write of Xd it did not hold before.
@@ -455,7 +455,7 @@ fn route_shape() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, a, m, s)
 }
 
-// spec/requirements.md Permissions (a removal nobody stamps cuts off nothing by itself),
+// spec/permissions.md §2 Finalize (a removal nobody stamps cuts off nothing by itself),
 // spec/permissions.md §5.1: f removes its own route S
 // from M in a commit that also rotates M leaving S out. The rotation is valid
 // (f held write on M just before it), so f keeps the epoch it made; a1, holding M's keysets as

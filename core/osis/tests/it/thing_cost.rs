@@ -1,4 +1,4 @@
-//! What one thing costs through the API (notes/thing-cost.md; spec/requirements.md Cost,
+//! What one thing costs through the API (notes/thing-cost.md; notes/test-scale.md Cost goals,
 //! spec/sync-set.md §2 Cost), made as the app makes them: a thing minted with the app's home as
 //! admin (held by it, kept a day), and one minted with the account as admin and held by home (as
 //! `osis-chat`'s `create` makes a chat). The minting node and the account's second node: commits,

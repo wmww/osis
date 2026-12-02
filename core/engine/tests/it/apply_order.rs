@@ -1,5 +1,5 @@
-//! Validity is a function of the held set (spec/permissions.md §5, §5.2; spec/requirements.md
-//! Decentralization): random writes by a writer and lowerings of it, with frontiers before,
+//! Validity is a function of the held set (spec/permissions.md §5, §5.2; spec/overview.md
+//! Determinism): random writes by a writer and lowerings of it, with frontiers before,
 //! inside and after its writes (backdated ones included), delivered in every arrival order to
 //! fresh nodes, give one verdict per delta and one read.
 

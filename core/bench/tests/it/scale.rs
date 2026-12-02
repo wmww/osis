@@ -54,7 +54,7 @@ fn rewrite(n: usize) -> (usize, usize, usize) {
     (all, pages.new_pages, pages.puts)
 }
 
-// spec/crdt.md §8, spec/requirements.md (Scale: a change inside a huge value costs O(change)): a
+// spec/crdt.md §8, notes/test-scale.md (Scale: a change inside a huge value costs O(change)): a
 // paged snapshot of a map re-encoded after one entry changed writes only the pages around the
 // change and the link path: new pages do not grow from n to 10n keys (counted pages, both sizes
 // many pages).

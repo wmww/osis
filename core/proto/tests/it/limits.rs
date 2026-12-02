@@ -1,4 +1,4 @@
-//! Decoder limits (spec/wire.md §12; spec/requirements.md: peer input never causes unbounded
+//! Decoder limits (spec/wire.md §12; spec/sync-hostile.md §1: no peer input causes unbounded
 //! allocation): what a peer's bytes can make a decoder build is bounded by those bytes and the
 //! caps, and a claim of more is refused before anything is built. Checked by sizes: the workspace
 //! forbids the unsafe code a counting allocator needs.

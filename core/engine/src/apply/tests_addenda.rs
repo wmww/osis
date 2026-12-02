@@ -503,7 +503,7 @@ fn removed_writer_writes(n: usize) -> (LocalPeer, Tid, Vec<CommitId>, Census) {
 
 // spec/commits.md §5 (Forgetting: every part covered or dropped as invalid), spec/permissions.md
 // §6 (Invalid deltas: a delta dropped so that turns valid again is fetched from any holder),
-// spec/requirements.md Scale: a removed writer's invalid commits leave Alice nothing, the same
+// notes/test-scale.md Scale: a removed writer's invalid commits leave Alice nothing, the same
 // rows at 3 and 30 of them; a re-grant brings them back from Bob, judged valid.
 #[test]
 fn a_removed_writers_invalid_commits_are_forgotten_spec_commits_5() {
@@ -548,7 +548,7 @@ struct BobWrite {
     to_carol: bool,
 }
 
-// spec/requirements.md Convergence, spec/permissions.md §5.2 (Position; Addenda; re-grant): Alice
+// spec/overview.md Convergence, spec/permissions.md §5.2 (Position; Addenda; re-grant): Alice
 // removes Bob while his writes reach her, Carol (a writer) or neither, his last one stamped before
 // the removal, in its very `ts` (the HLC tie) or after it, the three roles on random peers so
 // either tid order; maybe a re-grant after. Every peer holding t (Bob only if re-granted), a
@@ -696,7 +696,7 @@ fn removed_writers_writes(seed: u64) -> (usize, bool) {
     (tie, regrant)
 }
 
-// spec/requirements.md Convergence, spec/permissions.md §5.2 (Position; Addenda: compaction
+// spec/overview.md Convergence, spec/permissions.md §5.2 (Position; Addenda: compaction
 // snapshot): Bob writes in the very `ts` of his removal, Alice not having it. Carol received it
 // first and compacts the register over it, or Bob compacts in that `ts` himself (a snapshot, no
 // plain content: no addendum lists it). Every peer, a restarted one and fresh nodes handed every

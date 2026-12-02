@@ -2144,7 +2144,7 @@ fn commits_sharing_pages_are_each_woken_once_per_page_spec_commits_4() {
     assert_eq!(get("examine"), 2, "each examined once, when it lacks nothing");
 }
 
-/// spec/requirements.md (peer input never causes unbounded allocation): a waiting commit keeps
+/// spec/sync-hostile.md §1 (no peer input causes unbounded allocation): a waiting commit keeps
 /// only what it lacks. W forged commits linking one held tree of L links, each lacking a page
 /// never sent, keep W frontiers: walk memory O(W + L), at W and 10W, never O(W × L) (each walk
 /// keeping the tree it reached).

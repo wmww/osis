@@ -754,7 +754,7 @@ fn lacking_carried_keyset_spec_crypto_4() {
     assert_eq!(leaked(&mut lp, 4, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/permissions.md §3 (holders), spec/requirements.md (Permissions: a removed holder stops
+// spec/permissions.md §3 (holders), spec/permissions.md (No taking back: a removed holder stops
 // reading new content once keys change knowing of the removal), spec/crypto.md §4 (Holders;
 // Encrypting under: sealing M at a keyset is encrypting under it): a
 // departure inside M is M's to rotate for. D leaves M by itself (nothing rotates M). A grant of M
@@ -902,7 +902,7 @@ fn invalid_grant_box_judges_nothing_spec_crypto_4() {
     assert!(lp.peers[0].engine.ensure_rotated(&y).unwrap().0.commits.is_empty());
 }
 
-// spec/requirements.md Permissions (a role M holds on A reaches M's holders; a secret once shared
+// spec/permissions.md, Who holds roles and No taking back (a role M holds on A reaches M's holders; a secret once shared
 // cannot be un-shared): the mint admin lowers writer D on G to reader, rotating write to e1 that D
 // lacks, then raises D on M, a writer of G, to write: D writes G through M again and opens e1 by
 // G's box to M. Removing M from G rotates write to e2, which D opens no way.
@@ -1777,7 +1777,7 @@ fn destroying_a_holder_ends_access_through_it_spec_crypto_4() {
     assert_eq!(lp.peers[0].engine.get(&x, &k).unwrap(), Some(osis_base::Value::Int(7)), "X's admin reads it on");
 }
 
-// spec/requirements.md (Purging or expiring a thing's creation: it comes back only if the purge
+// spec/commits.md §5 (Destruction: it comes back only if the purge
 // turns out invalid), spec/crypto.md §4 (Destroyed): peer 1, an admin of T, destroys it while
 // peer 0 removes peer 1 from T, neither holding the other's commit. Peer 2, an admin of X holding
 // the destruction alone, rotates X without T. Once the removal reaches it the destruction falls:

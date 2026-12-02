@@ -529,7 +529,7 @@ fn commit_form_order_spec_crdt_3_3() {
     }
 }
 
-// spec/wire.md §4: spec/requirements.md, Permissions: every write is attributable and verifiable. A node cannot
+// spec/wire.md §4, spec/permissions.md §4: every write is attributable and verifiable. A node cannot
 // sign a write claiming an actor whose write secret it does not hold.
 #[test]
 fn foreign_actor_claim_refused_spec_wire_4() {
@@ -1334,7 +1334,7 @@ fn holder_churn_resets_are_flat_spec_perm_2() {
     assert_eq!(small, big);
 }
 
-// spec/crdt.md §4.6, spec/permissions.md §5.2, spec/requirements.md Decentralization: paged
+// spec/crdt.md §4.6, spec/permissions.md §5.2, spec/overview.md Determinism: paged
 // states (a map, a set, a map in a struct field, a text, a list) where B's writes land on random
 // pages, some overwriting and deleting A's, and A writes under B's creations (a value in B's
 // entry, chars after B's); C, who never saw B's writes, removes B. A's un-merge (a rebuild per
@@ -1876,7 +1876,7 @@ fn snapshot_covers_write_inside_earlier_entry_spec_commits_5() {
     assert_eq!(lp.peers[0].engine.covered(&snap, &c, &t, &map).unwrap(), Some(true));
 }
 
-// spec/requirements.md, Threat model ("malicious readers can only waste storage"), Decentralization;
+// spec/overview.md, Threat model ("malicious readers can only waste storage"), Decentralization;
 // spec/permissions.md §5.2 (compaction snapshot; judged as a delta of that aspect): a
 // reader's snapshot gives nothing and covers nothing, whether it arrives after the mint admin's
 // commit C (a copy of peer 2) or before it (a copy of peer 3), across a restart. Forged: another
@@ -2134,7 +2134,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike_spec_perm_5_2() {
     }
 }
 
-// spec/permissions.md §5.2 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/requirements.md Permissions: Bob's "mon" reaches Alice;
+// spec/permissions.md §5.2 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/permissions.md §5.3: Bob's "mon" reaches Alice;
 // his "x" reaches only Carol, who compacts the tags before she learns of his removal; his "y"
 // reaches only Carol after her compaction. Alice removes Bob with what she received. "x" stays,
 // "y" goes, alike at Alice, at Carol, at a new node holding everything but Bob's own commits,
@@ -2963,7 +2963,7 @@ fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
 }
 
 // spec/commits.md §5 (Destruction: a commit carrying a minting expires exactly at its record's
-// `expires`; a minting never restores a thing), spec/requirements.md (data may carry an expiry at
+// `expires`; a minting never restores a thing), spec/commits.md §6, data may carry an expiry at
 // which every node drops it): Alice makes x expiring at T, so its record carries T. Bob, a
 // writer holding the record, mints x again in a commit that does not expire or expires later,
 // before T and after it: each is refused, and x is gone at T and stays gone. A minting expiring
@@ -2999,7 +2999,7 @@ fn a_minting_never_extends_an_expiring_thing_spec_commits_5() {
 }
 
 // spec/commits.md §5 (Destruction: a minting never restores a thing: while it is destroyed a
-// minting of it is a part on an unknown thing), spec/requirements.md (purging a thing's creation
+// minting of it is a part on an unknown thing), spec/commits.md §5 Destruction (purging a thing's creation
 // destroys it): Bob, a writer holding x's record, mints x again, stamped before or after Alice
 // destroys x, arriving at Carol before or after Alice's request.
 // x is destroyed at every node in both orders, and a minting arriving while it is destroyed waits
@@ -3037,7 +3037,7 @@ fn a_minting_never_restores_a_destroyed_thing_spec_commits_5() {
     }
 }
 
-// spec/permissions.md §6 (Destruction: judged as any request), spec/requirements.md Deletion (a
+// spec/permissions.md §6 (Destruction: judged as any request), spec/commits.md §5 Destruction (a
 // purge counts only if its author had the right, judged as an edit's validity is): Alice grants
 // Bob admin on d by a direct grant; Bob destroys d; Alice, not holding it, removes Bob from d
 // later, listing nothing (as she would a thief's destruction backdated before her removal: one
@@ -3515,7 +3515,7 @@ static KICK: osis_schema::StaticSchema = osis_schema::StaticSchema::new(
 );
 static KICK_SEQ: osis_schema::StaticSchema = osis_schema::StaticSchema::new("kick-seq.osis", "revision 1; purge_by(author, admin) aspect k:m.0: struct { text 0: string, marks 3: list<int> };\n");
 
-// spec: none (costs, spec/requirements.md Scale; notes/chat.md): a kick that drops a kept aspect's
+// spec: none (costs, notes/test-scale.md Scale; notes/chat.md): a kick that drops a kept aspect's
 // newest writes reads its bodies only down to the newest valid one, a whole value of any
 // encoding as a scalar (`Fragment::settled_above`: nothing below it can change the state, a
 // sequence's records included), so the bodies a kick reads do not grow with the aspect's length;
@@ -3698,7 +3698,7 @@ fn delete_falls_after_reopen_reads_text_spec_crdt_5_7() {
     }
 }
 
-// spec/requirements.md Convergence (holders of the same commits read alike), spec/permissions.md
+// spec/overview.md Convergence (holders of the same commits read alike), spec/permissions.md
 // §5.2 (Position; Addenda): Alice grants Bob and Carol write; in one fresh millisecond Bob writes v5
 // and Alice, not having seen it, removes Bob, so both carry the same `ts`. The HLC makes that tie
 // proof they were concurrent, so layer 2 orders v5 before the removal whatever the tids: Carol
@@ -5036,7 +5036,7 @@ fn a_writes_path_is_a_function_of_the_held_grants_spec_wire_4() {
     assert_eq!(chosen(0), chosen(1));
 }
 
-// spec/wire.md §4 (one path), spec/requirements.md Confidentiality between readers: one path in
+// spec/wire.md §4 (one path), spec/permissions.md Who sees the roster: one path in
 // the clear unless it would tell a reader of one thing written a fact of another's roster. Bob writes through his
 // holder H. Two things H holds by grant, D and P, written together, are one hop past `[H]` alike,
 // but `[H]` would show D's readers that H holds P (and P's that H holds D): split. D and X, made

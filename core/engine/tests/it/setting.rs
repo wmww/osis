@@ -680,7 +680,7 @@ fn a_part_keeps_by_its_own_aspect_spec_commits_5() {
     }
 }
 
-// spec/requirements.md Purge on replace, spec/commits.md §5 (purge on replace drop): every node
+// spec/commits.md §5 Purge on replace, spec/commits.md §5 (purge on replace drop): every node
 // holding it drops the body once it holds the cover; §5 Keep bounds (each delta kept by its
 // own aspect's setting alone): one commit writes a kept aspect and a purge-on-replace one in one
 // body; replacing both, the writer covers the purge-on-replace part and it goes at once at every

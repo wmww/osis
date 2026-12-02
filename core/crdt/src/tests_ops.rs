@@ -234,7 +234,7 @@ fn nested_register_replace_decodes_spec_5_1() {
     }
 }
 
-/// §5.6 Ops, spec/requirements.md Data model (a removal is final; removing drops only what the
+/// §5.6 Ops, §1 (removal is final): removing drops only what the
 /// remover had seen): writes under a key of several live records follow what they touch. x and y
 /// put key 0 concurrently (`[1]`, `[2]`) and key 1 (`10`, `20`); z, holding both, writes key 0
 /// `[1, 3]` (the delete of y's element goes into y's record, the new element into both) and key
@@ -826,7 +826,7 @@ proptest! {
     }
 }
 
-/// spec/requirements.md, Scale: a `set` of a whole map or set over one of n keys or elements
+/// notes/test-scale.md, Scale: a `set` of a whole map or set over one of n keys or elements
 /// matches each new key or item against the stored ones it projects to, not against all of
 /// them: stored keys and elements visited at n and 10n, rewriting every value and replacing
 /// half of the items; the diff reaches the value.
@@ -918,7 +918,7 @@ fn diff_writes_every_stored_key_of_a_projected_key_spec_9() {
     assert_eq!(sort(got), sort(want));
 }
 
-/// §5.5, spec/requirements.md (Data model: removing drops only what the remover had seen): a
+/// §5.5, removing drops only what the remover had seen: a
 /// tid's removal drops the adds of it the remover held and those in parts it held as headers
 /// only, in any join order; an add it never saw, and one after it, shows. Undoing it adds the tid
 /// back. Another value names no part.

@@ -5,4 +5,4 @@
 
 Wanted, a chain-stub test: A, B, C independent; Bob write on A, A admin of B, B admin of C; Bob's node holds a strong to C alone. B's and A's stubs are carried, Bob's node holds C's secrets and his write on C applies; with the strong to C gone, the stubs go.
 
-Related: own boxes only (a stub holder fetches every `secrets.0` page a role entry links: issues/holder-key-churn.md). spec/requirements.md stays as is ("the grantee's node syncs it once a strong reference it holds reaches it") until own boxes show the direction practical at large rosters.
+Related: own boxes only (a stub holder fetches every `secrets.0` page a role entry links: issues/holder-key-churn.md). The node closure rule stays as is (a grantee's node syncs a thing once a strong it holds reaches it, spec/sync.md §4) until own boxes show the direction practical at large rosters.

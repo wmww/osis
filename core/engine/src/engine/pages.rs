@@ -2434,14 +2434,14 @@ mod tests {
         assert!(writes > 10, "{writes} writes");
         assert_eq!(mism, 0);
     }
-    // spec: none (local store paging, for the Scale requirements: a change costs O(change) at any
-    // depth, peer input never causes unbounded work); notes/local-store.md (Units): a state with large collections inside map
+    // spec: none (local store paging, for notes/test-scale.md, Scale: a change costs O(change) at any
+    // depth; and spec/sync-hostile.md §1: no peer input causes unbounded work); notes/local-store.md (Units): a state with large collections inside map
     // entries pages each of them. Random edits, each made in a fresh session that loads only the
     // pages the edit touches (or everything where it does not fit), written page by page: a
     // whole load from the store always gives the reference state back, and reads by key in a
     // fresh session load the pages of that key only and read what the whole state reads.
     #[test]
-    fn lazy_nested_paging_spec_requirements_scale() {
+    fn lazy_nested_paging() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([3; 15]), osis_base::Ak::new("app:nested.0").unwrap());
         let node = sess(1);

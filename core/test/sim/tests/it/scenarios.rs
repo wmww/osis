@@ -11,7 +11,7 @@ fn ok(name: &str, seed: u64) -> Report {
     replay(name, seed).unwrap_or_else(|f| panic!("{f}"))
 }
 
-// spec/requirements.md (convergence under any delivery order, duplicates, partial receipt);
+// spec/overview.md (Convergence under any delivery order, duplicates, partial receipt);
 // spec/sync.md §1.
 #[test]
 fn two_nodes_converge() {
@@ -19,7 +19,7 @@ fn two_nodes_converge() {
     assert!(r.writes > 20 && r.dropped > 0 && r.history_checked > 0, "{r:?}");
 }
 
-// spec/requirements.md (convergence); spec/crdt.md §2.3 (its own counter): counters never reused.
+// spec/overview.md (Convergence); spec/crdt.md §2.3 (its own counter): counters never reused.
 #[test]
 fn three_nodes_random_delivery() {
     let r = ok("three_random", 0);
@@ -97,7 +97,7 @@ fn unknown_scenario_fails() {
     assert!(replay("nope", 0).is_err());
 }
 
-// spec/requirements.md (convergence); spec/commits.md §4; spec/crdt.md §2.2, §2.3: a small
+// spec/overview.md (Convergence); spec/commits.md §4; spec/crdt.md §2.2, §2.3: a small
 // sweep, `OSIS_SIM_SEEDS` seeds per scenario (default 100) from `OSIS_SIM_FROM` (default 0),
 // `OSIS_SIM_ONLY` a comma list of
 // scenario names (default all but the blocked ones). The nightly sweep is the `sim-sweep` binary.

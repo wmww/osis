@@ -296,7 +296,7 @@ fn end_wait(core: &mut Core, t: &Tid) {
 /// its purge-on-replace aspects due (`settle_none`) and the trigger's owed weighings woken
 /// (`compact::Trigger::wake`) and its owed re-snapshots due (`Indexes::resnapshots_owed`), so
 /// whether a writer covers is a function of the held set, whatever came last
-/// (spec/requirements.md Purge on replace).
+/// (spec/commits.md §5 Purge on replace).
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let core = &*tx.core;
     let mut moved: BTreeSet<Tid> = core.ix.secrets.before().into_keys().copied().collect();

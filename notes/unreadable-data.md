@@ -1,5 +1,5 @@
 # What a node learns about data it cannot read
-> Summary: The full list of what a node keeping a sync ID unread learns and what it must not, the padding and wrap costs, and an index of the choices elsewhere that keep the list this short (each with where its reason lives). The requirement: spec/requirements.md, Data a node cannot read; the leaks accepted: spec/sync-hostile.md §2. Neighbours: notes/sync-reasons.md, notes/sync-access.md, notes/networking.md (transport keys).
+> Summary: The full list of what a node keeping a sync ID unread learns and what it must not, the padding and wrap costs, and an index of the choices elsewhere that keep the list this short (each with where its reason lives). The properties: spec/sync.md §2 Unread data and spec/sync-ids.md §2 What a sync holder learns; the leaks accepted: spec/sync-hostile.md §2. Neighbours: notes/sync-reasons.md, notes/sync-access.md, notes/networking.md (transport keys).
 
 ## Learns
 - Of each thing it keeps unread: the tid, its sync ID and sync secrets (spec/sync-ids.md §2 What a sync holder learns).

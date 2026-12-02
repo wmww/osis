@@ -205,7 +205,7 @@ fn decode_packages(bytes: &[u8]) -> Vec<osis_engine::local_peer::Package> {
         .collect()
 }
 
-// spec/requirements.md, Scale (a value needs not be whole in memory), spec/crdt.md §8 (pages),
+// notes/test-scale.md, Scale (a value needs not be whole in memory), spec/crdt.md §8 (pages),
 // issues/durable-decode-bound.md:
 // peak memory above the resident set before each step, while one node writes an N-key map in one
 // commit and snapshots it, then, each in a fresh process (so no step reuses memory an earlier one

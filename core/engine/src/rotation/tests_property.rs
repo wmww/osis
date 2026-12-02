@@ -77,7 +77,7 @@ struct Run {
     /// epochs the grant boxed it that its granter held before it, and the earlier secrets of
     /// their roles the granter held (its history boxes), and what those open through boxes to
     /// the granted thing as a holder, none the grantee held yet. Any holder
-    /// of a key may hand it on (spec/requirements.md Permissions), and a grant judged invalid
+    /// of a key may hand it on (spec/permissions.md, No taking back), and a grant judged invalid
     /// (its author lowered concurrently) still opens (spec/crypto.md §4, Boxes).
     handed: Vec<BTreeMap<Key, Handed>>,
     made: BTreeMap<Key, Made>,
@@ -752,8 +752,8 @@ fn walk_sides(run: &mut Run) -> usize {
 
 /// Whether peer `d` may read role `r` of actor `t` in peer `at`'s rosters: a holder of it for
 /// keys, itself or through a holder it may read at `r` whose grant has key access there (a
-/// keyless grant, closing a cycle, gives no read access through it: spec/requirements.md
-/// Permissions, spec/crypto.md §4 Key access).
+/// keyless grant, closing a cycle, gives no read access through it: spec/permissions.md
+/// §3 Role cycles, spec/crypto.md §4 Key access).
 fn access(run: &Run, at: usize, d: usize, t: Tid, r: Role) -> bool {
     access_at(run, at, d, t, r, None)
 }
@@ -868,7 +868,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                 // the history its holders have (notes/keys.md, the three promises: 2; spec/crypto.md
                 // §4 Boxes: a re-seal boxes every current holder at every current epoch, a grant with
                 // history carries what lies below), and the requirement ends its reading only at a
-                // rotation knowing a removal after that (spec/requirements.md Permissions); a holder
+                // rotation knowing a removal after that (spec/permissions.md, No taking back); a holder
                 // then by a grant concurrent with the rotation, here or on a holder the epoch
                 // boxes, its rotator unaware, is one. Every grant drawn here goes with history: a
                 // cut's floor would bar the epoch (spec/crypto.md §4 Floors)

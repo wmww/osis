@@ -1,5 +1,5 @@
 //! A departure below a holder, judged by a writer above it (spec/crypto.md §4, Encrypting
-//! under: the box clause, stale boxes at any epoch it follows; spec/requirements.md Permissions,
+//! under: the box clause, stale boxes at any epoch it follows; spec/permissions.md, No taking back,
 //! model Depth0 `NoLeakKnowing`). G holds a chain of holders (X1 in G, X2 in X1, maybe X3
 //! in X2), each with its own admin and readers; V reads X1 or X2 only and is removed from it.
 //! Peers then act in a random order on partial knowledge (pairwise syncs, rotations due,
@@ -162,7 +162,7 @@ fn replay(s: u64) -> String {
     format!("OSIS_DEEP_START={s} OSIS_DEEP_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_deep::deep_departure_holds_large_spec_crypto_4")
 }
 
-// spec/crypto.md §4 (encrypting under; holders: stale), spec/requirements.md Permissions: module doc. The quick size (a property): seeds
+// spec/crypto.md §4 (encrypting under; holders: stale), spec/permissions.md, No taking back: module doc. The quick size (a property): seeds
 // 0..4.
 #[test]
 #[ignore = "property"]

@@ -105,7 +105,7 @@ fn keep_alive_rewrites_until_dropped() {
     assert_eq!(get(), None, "rewritten after the drop");
 }
 
-// notes/api.md Text editing sessions, spec/requirements.md (Generality: one commit per editing
+// notes/api.md Text editing sessions, notes/principles.md (Core permits: one commit per editing
 // pause): with a runtime, a session commits after `idle_commit` without edits, with no further
 // edit or call.
 #[test]

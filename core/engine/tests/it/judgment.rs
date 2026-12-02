@@ -693,14 +693,14 @@ fn sync_ids() -> Vec<Scenario> {
         },
         Scenario {
             name: "content commit, its path to H away",
-            spec: "spec/commits.md §4, spec/requirements.md Decentralization",
+            spec: "spec/commits.md §4, spec/overview.md Determinism",
             source: "hand-built: 1 writes both G and H, the grant giving it a path to H withheld: H's part waits alone in either order; the grant arriving ends as in order",
             steps: vec![NewTop { by: 0 }, tick.clone(), SetGrant { by: 0, t: 1, holder: 1, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Two { by: 1, a: 0, b: 1, v: 1 }],
             orders: Some(chainless),
         },
         Scenario {
             name: "role commit, its path to H away",
-            spec: "spec/commits.md §4, spec/requirements.md Decentralization",
+            spec: "spec/commits.md §4, spec/overview.md Determinism",
             source: "hand-built: 2 (admin on G) sets 1's grant on G and H, the grant giving it a path to H withheld: G's roster changes in either order",
             steps: vec![NewTop { by: 0 }, tick.clone(), SetGrant { by: 0, t: 1, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 2 }, tick.clone(), TwoGrants { by: 2, a: 0, b: 1, holder: 1, role: Role::Read }],
             orders: Some(chainless),
@@ -928,7 +928,7 @@ fn judgment_vectors_blobs_spec_commits_4() {
     vectors("blobs");
 }
 
-// spec/requirements.md Decentralization, spec/commits.md §4: one held set, its parts in two
+// spec/overview.md Determinism, spec/commits.md §4: one held set, its parts in two
 // orders, the grant giving the author its path to H withheld: 1 (write on G and H) writes both,
 // the H part waiting alone either way and G's write standing; 2 (admin on G, a write grant on H)
 // sets 1's grant on G and H, either order changing G's roster. The node shows the same in both.

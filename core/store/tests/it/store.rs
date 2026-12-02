@@ -523,7 +523,7 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_get(tb, b"after").unwrap(), Some(b"after".to_vec()));
-    // spec/requirements.md, Deletion: failed writes and their recovery leave ciphertext only
+    // spec/crypto.md, Deleted stays deleted: failed writes and their recovery leave ciphertext only
     if let Some(raw) = dev.file() {
         for marker in [&b"failed"[..], b"gone", b"after"] {
             assert!(!raw.windows(marker.len()).any(|w| w == marker), "{name}: plaintext in the file");

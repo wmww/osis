@@ -1,5 +1,5 @@
 # Writes through a destroyed holder stamped after its destruction stand
-> Summary: Access through a destroyed thing G ends "as at a removal" (spec/requirements.md, Purging or expiring a thing's creation), but validity reads G's grant writes whatever the destruction, so a party holding A only through G still writes A validly (under an old epoch) with writes stamped after G's destruction; at a removal such writes fall.
+> Summary: Access through a destroyed thing G ends "as at a removal" (spec/commits.md §5 Destruction), but validity reads G's grant writes whatever the destruction, so a party holding A only through G still writes A validly (under an old epoch) with writes stamped after G's destruction; at a removal such writes fall.
 > Priority: normal
 > Tags: perm, engine
 

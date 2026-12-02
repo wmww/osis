@@ -1,4 +1,4 @@
-//! Text editing sessions (notes/api.md Text editing sessions; spec/requirements.md, Generality:
+//! Text editing sessions (notes/api.md Text editing sessions; notes/principles.md, Core permits:
 //! one commit per editing pause, never per keystroke): a buffer the UI edits; `commit` writes
 //! what changed since the last commit as one edit (a sequence edit rebased onto the current text
 //! for a `text` position, a register write otherwise). A session follows its field, whoever

@@ -369,7 +369,7 @@ A holder that cannot open X's newest rotation by its wrap (a signalled grantee, 
 - `entry` (Q1(a)/Q2(a)): boxes in the steps. `Reseal`: `request` (a stranded reader makes a held credential, sends its public half in its Stranded message, and the admin lists it with a box in every step until its lifetime ends, `Lapse`; the reader asks again while stranded) or `next` (Q2(a) as written: a claim-keyed box in the next step). `SyncBox`: `every` (every step boxes every current sync-only holder) or `next` (only a step bearing a new sync key). `SigEntry`: `stand` (a signal's held credential in every step while it stands) or `once`.
 - `copies`: the deleted design (boxes kept under the holder): a control.
 
-Properties: `Live` (a current holder that entered holds the current epoch for good, a sync-only one's store at the head), `SigLive` (a signal standing for good brings its holder in), `NoGain` (a removed holder holds no epoch made at or after its removal), `NothingKept` (nothing kept under the holder), `StepsBare` (a step carries no per-holder box, so a store keeping X unread sees only padded claim sets: spec/requirements.md, Data a node cannot read).
+Properties: `Live` (a current holder that entered holds the current epoch for good, a sync-only one's store at the head), `SigLive` (a signal standing for good brings its holder in), `NoGain` (a removed holder holds no epoch made at or after its removal), `NothingKept` (nothing kept under the holder), `StepsBare` (a step carries no per-holder box, so a store keeping X unread sees only padded claim sets: spec/sync-ids.md §2 What a sync holder learns).
 
 | cfg | setting | result |
 |---|---|---|

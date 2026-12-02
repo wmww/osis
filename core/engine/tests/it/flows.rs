@@ -208,7 +208,7 @@ pub(crate) fn big(marker: &str) -> String {
 
 const SEALED_MARK: &str = "SEALED-MARK-9c41";
 
-// spec/sync-judgement.md §1 (Sealed sections), spec/requirements.md Deletion: bob's commit makes
+// spec/sync-judgement.md §1 (Sealed sections), spec/crypto.md, Deleted stays deleted: bob's commit makes
 // y under t, held from his node root alone, with a value beside a write to x, which alice
 // reads through t. She derives y's read secret but does not hold y: of the sealed commit she
 // opens x's section and takes y's record alone, never y's value, and no disk of hers ever holds
@@ -344,8 +344,8 @@ fn assert_forgotten(x: &mut Lost) {
 }
 
 // spec/permissions.md §3: a node that learns it lost read access to an actor MUST drop those
-// role secrets and every local unit it can no longer read by another path; spec/requirements.md,
-// Deletion: a node that lost access to data yields nothing it can no longer read.
+// role secrets and every local unit it can no longer read by another path; spec/crypto.md,
+// Deleted stays deleted: a node that lost access to data yields nothing it can no longer read.
 // spec/permissions.md §3 (drop lost secrets)
 #[test]
 fn removal_erases_lost_content_spec_perm_3() {
@@ -2090,7 +2090,7 @@ fn rekey_reseals_holder_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2, 3]));
 }
 
-// spec/permissions.md §3; requirements Decentralization (validity a function of the held
+// spec/permissions.md §3; spec/overview.md Determinism (validity a function of the held
 // set): a member that receives the re-key before the vandal's rotation, one that held the
 // rotation first and the admin end on the same current epochs.
 #[test]

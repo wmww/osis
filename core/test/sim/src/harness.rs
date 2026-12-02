@@ -727,7 +727,7 @@ impl Sim {
 
     // ---- invariants
 
-    /// spec/requirements.md (convergence) over the nodes that are up.
+    /// spec/overview.md (Convergence) over the nodes that are up.
     pub fn check_convergence(&mut self) -> Res<()> {
         let mut es: Vec<(usize, &mut Engine)> = self.nodes.iter_mut().enumerate().filter(|(_, n)| n.up).map(|(i, n)| (i, &mut n.peer.engine)).collect();
         let r = check::convergence(&mut es, &self.views);

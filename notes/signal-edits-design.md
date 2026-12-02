@@ -1,5 +1,5 @@
 # Signal edits: design
-> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/commits.md §5 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the requirements it meets.
+> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/commits.md §5 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the properties it gives.
 
 **Verdict:** an edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
 
@@ -79,6 +79,6 @@ The model is `core/test/held-model/src/edits.rs`; the engine `core/engine/src/en
 - An original leaving the listing by time (expiry, keep bound, tombstone end) frees its versions when its timer runs. The node runs due timers before every API call (`expire_due`), as for expiry, so no call sees the gap; only a raw engine read between the bound and `tick` does.
 - A version sorting before its original is model-tested only: an engine test needs two nodes of one account with skewed clocks.
 
-## Requirements met
-- spec/requirements.md: a signal entry's author can replace it, and readers see the newest version in the original's place.
+## Properties given
+- spec/commits.md §5 Signals: a signal entry's author can replace it, and readers see the newest version in the original's place.
 - Disappearing chats: an edit ends with the original; it never extends the timer.

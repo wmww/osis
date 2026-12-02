@@ -533,7 +533,7 @@ fn dead(a: &Fragment, b: &Fragment) -> Vec<(Kind, Stamp)> {
     a.winners().minus(&joined(a, b).winners()).into_iter().map(|w| (w.kind, w.stamp)).collect()
 }
 
-/// §4.8 When, spec/requirements.md Scale: a text written in one run of 1000 chars costs the index
+/// §4.8 When, notes/test-scale.md Scale: a text written in one run of 1000 chars costs the index
 /// a row per bucket, not per char; a delete of 10 chars dates those alone (the run's body at the
 /// delete), a reset the rest (the body at the reset, the delete's at the reset too: its flag
 /// writes die there); the delete leaving, its chars die at the reset; each step's index is the
@@ -1152,7 +1152,7 @@ impl<R: crate::held::Rows> crate::held::Rows for Counting<R> {
     }
 }
 
-/// spec/crdt.md §4.8, spec/requirements.md Scale: a join costs the held writes rows by what it
+/// spec/crdt.md §4.8, notes/test-scale.md Scale: a join costs the held writes rows by what it
 /// changes. A map of n and 10n held entries (a struct of registers each, one body per entry, kept
 /// in pages as a node keeps them), then a body replacing 8 entries' values, removing 8 and adding
 /// 8: its row reads and writes per write it holds are flat from n to 10n, and its reads a few

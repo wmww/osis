@@ -14,12 +14,12 @@
 
 ## Properties
 Each is a gate of the purge worlds (roles-model `src/paths/purge.rs`, `check`) or of the story, computed from the generated history; how to run them: core/test/roles-model/README.md.
-1. **Who may erase what** (spec/requirements.md Deletion; spec/commits.md §5): `admin`: a request along a path giving admin; `writer`: along a path giving write, over deltas whose set is `writer`; `author`: along a path giving write whose chain holds the delta's purge author. Each named delta is judged alone. A destruction: the `admin` right alone, over every delta of the thing. Gates `purge kept` and `purge safety`.
+1. **Who may erase what** (spec/commits.md §5; spec/permissions.md §6): `admin`: a request along a path giving admin; `writer`: along a path giving write, over deltas whose set is `writer`; `author`: along a path giving write whose chain holds the delta's purge author. Each named delta is judged alone. A destruction: the `admin` right alone, over every delta of the thing. Gates `purge kept` and `purge safety`.
 2. **A removed party's requests** take nothing at a node holding the removal, but by a path its author keeps. A destruction is judged as any purge request, whichever grant of its path the removal cuts, the destroyed thing's own included: so grant writes on a destroyed thing are held and read whatever their stamp, or a removal stamped after the destruction would count only where it arrived first.
-3. **Honest requests kept**: one by a party still holding its right stands; one a removed party made before its removal stands where the remover listed it, or where a remaining holder of the class's role received it by the removal's `ts` (`purge witnessed`: spec/requirements.md Permissions).
+3. **Honest requests kept**: one by a party still holding its right stands; one a removed party made before its removal stands where the remover listed it, or where a remaining holder of the class's role received it by the removal's `ts` (`purge witnessed`: spec/permissions.md §5.3).
 4. **One reading**: what is purged is a function of the held commits and the trust set (spec/commits.md §4 Order independence): `alike`.
 5. **Copies**: a request reaches a named write a node shows only by a valid cover's copy (spec/commits.md §5 Purge).
-6. **Gone while it counts**: purged content never returns while the purge counts; a purge whose right is cut later brings it back only where a body remains (spec/requirements.md Deletion).
+6. **Gone while it counts**: purged content never returns while the purge counts; a purge whose right is cut later brings it back only where a body remains (spec/commits.md §5, Final).
 7. **Stores that cannot judge** act on a request that could hold the right (spec/commits.md §4 Could hold the right): `could hold`.
 8. **Own cover**: a writer's own cover stands while the removal naming it applies, whatever cuts its writer's path later (spec/permissions.md §5.1 Own cover).
 
@@ -31,7 +31,7 @@ spec/permissions.md §6 Judgment follows the role timeline the node holds, in an
 The three readings of a request whose right a later cut takes:
 - **(a) Restore** (the rule): the reading drops the purge; a body comes back from any node that never erased it. Lost for good where every holder erased it first.
 - **(b) Erased stays erased where applied**: of two nodes holding the same commits, the one that applied the request before the cut reads the content gone and the other shows it, for good. Forbidden by order independence.
-- **(c) Never cut** ("gone means gone"): a stolen key's backdated request stamped before the removal holds for good. Against a stolen key, "gone means gone" and "a removed key erases nothing" cannot both hold, and the requirements choose the second (Deletion: "A purge counts only if its author had the right to make it").
+- **(c) Never cut** ("gone means gone"): a stolen key's backdated request stamped before the removal holds for good. Against a stolen key, "gone means gone" and "a removed key erases nothing" cannot both hold, and osis chooses the second: a purge counts only if its author held the right, judged as any edit (spec/permissions.md §6).
 
 ## A purge follows the role timeline
 - `retention::rejudge_purges` re-judges each aspect with a held request on a re-judged thing: a part a request comes to drop is purged, a part dropped for one that no longer does goes to `missing` through `reopen`, the one mechanism `uncover` uses.
@@ -43,7 +43,7 @@ The three readings of a request whose right a later cut takes:
 - A cover's drop asks no right and must-hold reads the history setting before any cover (spec/sync-judgement.md §2), so a lowering moves neither; drops made under a fallen writer's snapshot stay dropped.
 
 ## Finding 41: a request only a witness received falls
-X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names it. spec/permissions.md §6 ("An addendum vouches for no purge request") drops it everywhere, against spec/requirements.md Permissions ("those of its edits the remover or another remaining writer vouches for having received by then"). The fix (`purge_addenda`): an addendum vouches for a request as for content, by a writer holding the role the class needs. The exclusion is a carve-out with no reason: a request is content-class. Not yet in the spec or `Rules::fixed`: issues/addenda-gaps.md. Tests: `repro_a_request_only_a_witness_received_stands`.
+X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names it. spec/permissions.md §6 ("An addendum vouches for no purge request") drops it everywhere, against spec/permissions.md §5.3 (the edits another remaining writer had received are kept). The fix (`purge_addenda`): an addendum vouches for a request as for content, by a writer holding the role the class needs. The exclusion is a carve-out with no reason: a request is content-class. Not yet in the spec or `Rules::fixed`: issues/addenda-gaps.md. Tests: `repro_a_request_only_a_witness_received_stands`.
 
 ## Indistinguishable pairs
 The role-write pair (notes/removal.md, Nothing vouches for a role write) arises where a witness's word is weighed by a standing the thief can contest. For purges:
@@ -71,5 +71,5 @@ spec/crypto.md §7; argued, not modelled.
 ## What users observe
 - **A delete a witness saw**: a witness's vouch keeps a delete a removed node made before its removal, as for messages (Finding 41).
 - **Against a stolen key**: a delete whose author is later found stolen before it is undone, and the content comes back from any node that kept it; nodes that had all applied it lose it for good.
-- **The theft window**: between theft and removal a stolen admin key can delete anything it reaches, for good where every holder applied it first (no bin, by requirement), as for writes.
+- **The theft window**: between theft and removal a stolen admin key can delete anything it reaches, for good where every holder applied it first (no bin: spec/commits.md §5, Prompt), as for writes.
 - **A destruction** is judged as any purge request, so a removed key destroys nothing.

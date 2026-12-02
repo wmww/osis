@@ -356,7 +356,7 @@ fn build_replaced() -> (World, (Tid, CommitId, String)) {
 }
 
 // spec/commits.md §5 (Dropping a body; Purge on replace),
-// spec/requirements.md (Deletion: one edit of one aspect, forward secure),
+// spec/commits.md §5 (Edits, not values), spec/crypto.md (Deleted stays deleted),
 // spec/sync-judgement.md §2 (Per blob): a part of a two-part commit purged, and one replaced under
 // purge on replace beside a part that stays (dropped as covered by the writer's snapshot, it
 // strips like a purged part), leave no copy an attacker holding either device recovers, sync

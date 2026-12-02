@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: sync, security, spec
 
-What such a node learns (spec/requirements.md, Data a node cannot read): which opaque sync units each item is in and how they overlap; that units share a writer, since one blob is wrapped under each sync ID that carries it, so a writer's evidence copies (its public key record among them), carried under every unit its owner writes in, are the same blobs under each; and whatever account it keeps data for. Hiding it would take a fresh encryption per unit; not done.
+What such a node learns (spec/sync-ids.md §2 What a sync holder learns): which opaque sync units each item is in and how they overlap; that units share a writer, since one blob is wrapped under each sync ID that carries it, so a writer's evidence copies (its public key record among them), carried under every unit its owner writes in, are the same blobs under each; and whatever account it keeps data for. Hiding it would take a fresh encryption per unit; not done.
 
 For the pass, if it comes: what a node really needs to know to bill and to refuse abuse; whether a writer's units can be kept apart for an identity whose point is privacy (identities managed through another).

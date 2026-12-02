@@ -11,6 +11,7 @@ What every build must handle, whatever the arrangement of things, roles and refe
 - Bytes transferred and stored are close to the size of what changed. A small commit carries a small fixed overhead; a thing never shared directly costs little more than its content.
 - Round trips: a small constant in the incremental case; a holder that missed key changes may need one per change.
 - Nothing a node already holds is sent again. Data reachable from many places is stored and transferred once per node.
+- No unit must be synced whole: syncing one row, or one column, of a table is each efficient, without duplicating the table at rest or in transfer.
 - Every operation costs in proportion to what it changes, never to the size of what holds it, to total data, or to history.
 - Removing a holder costs in proportion to the rosters of what it could read and to those of its edits the other writers still hold.
 - A role change that arrives out of order (stamped before role changes a node already holds on that thing) may cost in proportion to the role history after it on that thing.
@@ -34,7 +35,7 @@ Engine checks live in core/engine/tests/it/scale.rs (`scale::*`), one per proper
 | held-writes edit below a deep path | crdt `row_pages::tests::deep_edit_is_flat` |
 | text joins at the crdt | crdt `small_joins_follow_cached_placement_spec_6` |
 | large value read | osis `scale::large_value_read_work_is_linear` |
-| one commit on many things | osis `commits::changes_on_as_many_things_spec_requirements_decentralization` |
+| one commit on many things | osis `commits::changes_on_as_many_things` |
 
 `scale::text_edits_are_flat` is by hand (minutes in a debug build).
 

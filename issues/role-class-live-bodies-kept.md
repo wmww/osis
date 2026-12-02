@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: retention, engine, keys, spec
 
-Property: storage follows current state (notes/principles.md, storage attributable; spec/requirements.md Scale), and every drop but expiry and purge is a cover (spec/commits.md §5).
+Property: storage follows current state (notes/principles.md, storage attributable; notes/test-scale.md Scale), and every drop but expiry and purge is a cover (spec/commits.md §5).
 
 Measured: 30 rotations of every role of a thing with two holders leave about 30 more `secrets.0` and 30 more `sync.0` bodies at the admin and the reader (`keys.0` stays flat: `growth::rotations_keep_keysets_flat_*`). The state grows too (history boxes, steps), a separate matter (the history boxes row of the growth census, notes/growth.md); the bodies double it.
 

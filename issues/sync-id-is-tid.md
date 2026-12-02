@@ -10,5 +10,5 @@ Left (Tess's direction; detail in the coordinator's plan):
 - The term "sync ID" goes (a rename to tid).
 - Link texts, locators and sync-only cuts carry no step; the cut still carries a sync ID field.
 
-What holders see, stores keeping it unread included (accepted by Tess for the simplification): the thing's roster (key grants included), admin history and creation record (mint admin, link target), and commit frontiers. spec/requirements.md lines 62 and 64 need new wording to match (Tess signs off).
+What holders see, stores keeping it unread included (accepted by Tess for the simplification): the thing's roster (key grants included), admin history and creation record (mint admin, link target), and commit frontiers. spec/sync-ids.md §2 What a sync holder learns states this.
 - What a sync holder of T opens beyond that: the evidence of T's role entries (the grants on T's admins' paths, records up their chains) and the public key records of T's holders (accepted by Tess), under T's sync roles secret, each a copy of the walk's cut, apart from S's cut of the same commit and thing under a read roles secret (spec/permissions.md §4 Copies, spec/crypto.md §5 Who wraps under what); and, to put to her, the header of every role commit it opens (each thing and aspect that commit writes).

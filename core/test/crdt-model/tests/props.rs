@@ -637,7 +637,7 @@ fn map_removal_is_final_and_set_semantics() {
     apply(&mut st, ops::map_put(&mut a, None, &vt, &Value::Int(1), &Value::fields(vec![(1, Value::Int(10))])).unwrap());
     let base = st.clone().unwrap();
     // b removes key 1 at t=3; c edits the entry at t=4 (newer): the removal pruned the creation, so the edit
-    // stays hidden and the key is gone in either order (§5.6 Live; spec/requirements.md, Data model)
+    // stays hidden and the key is gone in either order (§5.6 Live; §1: removal is final)
     let mut b = Writer::new(Source::session(2, 0), 3 << 16, 1);
     let rm = ops::map_remove(&mut b, Some(&base), &Value::Int(1)).unwrap();
     let mut c = Writer::new(Source::session(3, 0), 4 << 16, 1);

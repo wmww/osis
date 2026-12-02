@@ -1,4 +1,4 @@
-//! Scale checks (spec/requirements.md, Scale): each test counts the work an operation does
+//! Scale checks (notes/test-scale.md, Scale): each test counts the work an operation does
 //! (pages loaded and written, store bytes, commits judged, bodies read) at a size n and at 10n
 //! and asserts the growth Scale allows: `flat` for a change that costs O(change), `linear` for a
 //! cost that may grow with the data. Counts, never time (notes/principles.md).
@@ -139,7 +139,7 @@ fn map_edit(n: usize, nested: bool) -> [u64; 5] {
     [w0.io.written_bytes, read.loads(), first.loads(), first.page_writes(), first.io.written_bytes]
 }
 
-// spec/crdt.md §8, §5.6; spec/requirements.md, Scale: a change inside a huge value costs
+// spec/crdt.md §8, §5.6; notes/test-scale.md, Scale: a change inside a huge value costs
 // O(change), at any depth. One entry edit of a paged map of n and 10n entries, at the root and
 // inside a map entry: store bytes, and in a new session the first read of one key and the first
 // edit load and write only their pages.
@@ -164,7 +164,7 @@ fn snapshot_peak(n: usize, nested: bool) -> [u64; 3] {
     [w.n("snapshot: state held"), w.n("state page read"), w.n("paged state loaded whole")]
 }
 
-// spec/requirements.md (Scale: memory follows what is touched), spec/crdt.md §8, spec/sync-compaction.md §1:
+// notes/test-scale.md (Scale: memory follows what is touched), spec/crdt.md §8, spec/sync-compaction.md §1:
 // a snapshot's writer sweeps and encodes the state a page at a time: the most of it held at once
 // is flat from n to 10n entries (the encoded snapshot's pages go to the store as they close), at
 // the root and in a map entry; it reads each page a few times and never loads the state whole.
@@ -198,7 +198,7 @@ fn expiring_snapshot_peak(n: usize) -> [u64; 4] {
     [w.n("snapshot: state held"), w.n("snapshot: overlay held"), w.n("paged state loaded whole"), w.n("snapshot: stored state read whole")]
 }
 
-// spec/requirements.md (Scale: memory follows what is touched), spec/crdt.md §4.7, §8 Values: a
+// notes/test-scale.md (Scale: memory follows what is touched), spec/crdt.md §4.7, §8 Values: a
 // snapshot of an aspect holding expiring writes carries the state as it reads once they end
 // (what they superseded back), read a page at a time with what the expiring writes touch joined
 // in: the most held at once is flat from n to 10n entries of a paged map with three expiring
@@ -234,7 +234,7 @@ fn replace_peak(n: usize, nested: bool, path: Vec<PathSeg>, op: Op, want: Option
     [w.n("state page load"), w.n("reset: state held"), w.n("paged state loaded whole")]
 }
 
-// spec/requirements.md (Scale: memory follows what is touched), spec/crdt.md §8: replacing or
+// notes/test-scale.md (Scale: memory follows what is touched), spec/crdt.md §8: replacing or
 // removing a whole position resets it, so its delta is the reset and the new value, whatever the
 // position held, and the apply joins the reset a page at a time. Replacing a paged map of n and
 // 10n entries with a small map or an int, removing the aspect, and replacing the map in a map
@@ -311,7 +311,7 @@ fn covered_drop(n: usize, independent: bool) -> [u64; 2] {
     [w.handed / 2, w.page_writes() / 2]
 }
 
-// spec/commits.md §5 (Covered: every local copy of a dropped body goes), spec/requirements.md
+// spec/commits.md §5 (Covered: every local copy of a dropped body goes), notes/test-scale.md
 // (Scale: O(change)): a body dropped as covered rewrites shredded the pages holding its writes,
 // not the whole state: bytes handed to the store and pages written per drop flat from n to 10n
 // entries.
@@ -322,7 +322,7 @@ fn covered_drop_is_flat() {
     flat("covered drop: pages written", small[1], big[1]);
 }
 
-// spec/commits.md §5 (Covered), spec/requirements.md (Scale): as `covered_drop_is_flat`, on a
+// spec/commits.md §5 (Covered), notes/test-scale.md (Scale): as `covered_drop_is_flat`, on a
 // dependent thing.
 #[test]
 fn covered_drop_on_a_dependent_thing_is_flat() {
@@ -357,7 +357,7 @@ fn set_ops(n: usize) -> Vec<(u64, u64)> {
     out
 }
 
-// spec/crdt.md §5.5 (add v; remove v): set ops resolved by value, §8; spec/requirements.md, Scale: adding and
+// spec/crdt.md §5.5 (add v; remove v): set ops resolved by value, §8; notes/test-scale.md, Scale: adding and
 // removing by value in a paged set, each op in a new session, loads and writes only its pages
 // (the value index), at n and 10n elements.
 #[test]
@@ -399,7 +399,7 @@ fn tid_removals(n: usize) -> Vec<(u64, u64, u64)> {
     out
 }
 
-// spec/crdt.md §5.5, spec/requirements.md Scale (deleting costs what changed): removing a reference from
+// spec/crdt.md §5.5, notes/test-scale.md Scale (deleting costs what changed): removing a reference from
 // a paged set and adding it back, each in a new session, loads and writes only their pages (the
 // value index finds the reference's records), and the commit is one record, at n and 10n members.
 #[test]
@@ -494,7 +494,7 @@ fn text_ops(n: usize) -> Vec<[u64; 5]> {
 }
 
 // spec/crdt.md §5.7 (index paths never go on the wire): ops resolve by index against the placement, §6, §8; spec/commits.md §5
-// (when a body was replaced: dated from the held writes); spec/requirements.md, Scale: in a
+// (when a body was replaced: dated from the held writes); notes/test-scale.md, Scale: in a
 // paged text of n and 10n chars written in one kept commit, each op in a new session: a read of
 // 100 chars, an insert, a delete, a move of a few chars, an edit as a text session writes it, an
 // undo, a move of a few blocks, loads and writes only its pages and placement rows (through the
@@ -588,7 +588,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
     (total, r.secrets.boxes.len(), w.io.written_bytes)
 }
 
-// spec/requirements.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4: a
+// notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4: a
 // rotation boxes each remaining role secret to each holder. A removal from a roster of n and
 // 10n writers (read and write rotated): the rotation commit is linear in holders, at most
 // 3000 B per remaining holder past a fixed 4 KiB (notes/chat.md: 2.7 KB); one more `secrets.0` entry afterwards
@@ -625,7 +625,7 @@ fn replacing_edit(n: usize, map: &osis_schema::Aspect<Value>) -> u64 {
     w.handed / edits
 }
 
-// spec/commits.md §5 (purge on replace); spec/requirements.md (Cost the app chooses): under
+// spec/commits.md §5 (purge on replace); notes/test-scale.md (Cost goals the app chooses): under
 // purge on replace every edit that replaces earlier content costs a snapshot of the aspect,
 // O(its state); with no history promised an edit costs O(change). Bytes handed to the store per
 // replacing edit (rows and blobs, before paging: `all_flat`) at n and 10n entries (at 2000 about
@@ -762,8 +762,8 @@ fn all_linear(what: &str, small: &Work, big: &Work) {
     linear(&format!("{what}: store units written"), small.io.writes, big.io.writes);
 }
 
-// spec/commits.md §5 (when a body was replaced), spec/crdt.md §4.8; spec/requirements.md,
-// Scale (no operation O(history)): a set of n and 10n one-element commits, then deltas by
+// spec/commits.md §5 (when a body was replaced), spec/crdt.md §4.8; notes/test-scale.md,
+// Cost goals (no operation O(history)): a set of n and 10n one-element commits, then deltas by
 // another writer older than all of them, and one 5 commits late, each arriving and the first
 // commit judged: in an unbounded set, a keep-at-least one, and that one compacted. Every counted
 // phase (death walks, replaced reads among them) is flat.
@@ -872,7 +872,7 @@ fn snapshot_first(n: usize) -> Work {
     w
 }
 
-// spec/permissions.md §5.2, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); spec/requirements.md, Scale: among n and 10n held
+// spec/permissions.md §5.2, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); notes/test-scale.md, Scale: among n and 10n held
 // commits, a removal flipping one add invalid rebuilds the aspect from its held bodies (every
 // change but a valid join is a rebuild, one path: a rare event may cost O(the aspect's bodies)),
 // its other counted work linear at most; an invalid add arriving takes nothing and reads no held
@@ -886,7 +886,7 @@ fn validity_flip_is_linear_and_invalid_arrival_flat_spec_permissions_5_2() {
 }
 
 // spec/permissions.md §5.2 (copies; also where the receiver holds the write's own delta); spec/
-// requirements.md, Scale: B holds n and 10n set elements as one delta, then joins the mint
+// notes/test-scale.md, Scale: B holds n and 10n set elements as one delta, then joins the mint
 // admin's snapshot of them (a snapshot is O(state): linear), then one ordinary delta (flat), in an
 // unbounded and a keep-at-least set.
 #[test]
@@ -899,7 +899,7 @@ fn snapshot_join_is_flat_spec_permissions_5_2() {
     }
 }
 
-// spec/permissions.md §5.2 (copies; never compared with it); spec/requirements.md, Scale: a fresh node holding the snapshot of n and 10n one-element
+// spec/permissions.md §5.2 (copies; never compared with it); notes/test-scale.md, Scale: a fresh node holding the snapshot of n and 10n one-element
 // commits, then getting the commits, does linear work, not quadratic.
 #[test]
 fn commits_after_their_snapshot_are_linear_spec_permissions_5_2() {
@@ -934,7 +934,7 @@ fn first_sync(n: usize) -> (Work, u64) {
     (w, examined)
 }
 
-// spec/commits.md §4 (Pending storage); spec/requirements.md, Scale (no operation O(history)): a
+// spec/commits.md §4 (Pending storage); notes/test-scale.md, Scale (no operation O(history)): a
 // first sync of n and 10n commits, each arriving before what it waits on, does linear work: each
 // pending commit is examined again a fixed number of times, as what it waits on arrives, not after every
 // commit applied.
@@ -988,7 +988,7 @@ fn addenda_rejudge(n: usize, with: bool) -> Work {
 }
 
 // spec/permissions.md §5.2 (Addenda: a thing with addenda is judged whole where it would be
-// judged only for the authors whose roles moved); spec/requirements.md, Scale: a member joining
+// judged only for the authors whose roles moved); notes/test-scale.md, Scale: a member joining
 // a holder of a thing of n and 10n commits re-judges nothing per commit without an addendum,
 // and at most linearly with one held.
 #[test]
@@ -1031,7 +1031,7 @@ fn addenda_wake(k: usize) -> Work {
     .1
 }
 
-// spec/permissions.md §5.2 (Addenda); spec/requirements.md, Scale; notes/principles.md
+// spec/permissions.md §5.2 (Addenda); notes/test-scale.md, Scale; notes/principles.md
 // (Fast by construction): a removed party's commits stamped before its removal arriving after
 // it, grant writes among them, cost the same whatever the removed party holds: the removal is
 // woken by what the commits name (their grants and stated paths), never by the removed party's
@@ -1094,7 +1094,7 @@ fn kept_snapshots(edits: usize) -> (usize, Work) {
     (snaps.len(), last.unwrap())
 }
 
-// spec/commits.md §5 (for a duration D after replaced; a snapshot's at the latest death among the writes it carries that no held valid snapshot stamped later carries); spec/requirements.md, Scale: a kept set edited n and 10n times keeps
+// spec/commits.md §5 (for a duration D after replaced; a snapshot's at the latest death among the writes it carries that no held valid snapshot stamped later carries); notes/test-scale.md, Scale: a kept set edited n and 10n times keeps
 // the snapshots of its D window, not all; judging them reads each whole, O(the set's state),
 // and walks flat (death walks, replaced reads).
 #[test]
@@ -1119,7 +1119,7 @@ fn kept_set_changes(n: usize) -> [Work; 2] {
     [edit, drop]
 }
 
-// spec/commits.md §5 (when a body was replaced); spec/requirements.md, Scale (no operation
+// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale (no operation
 // O(history)): on a dated aspect of n and 10n bodies, a body joining and a covered body leaving
 // each note or forget that body's writes alone in the aspect's held writes (no copy of them, no
 // body read anew) and date again only what its writes may move.
@@ -1150,7 +1150,7 @@ fn judge_every_body(n: usize) -> (u64, Work) {
     (ids.len() as u64, w)
 }
 
-// spec/commits.md §5 (when a body was replaced); spec/requirements.md,
+// spec/commits.md §5 (when a body was replaced); notes/test-scale.md,
 // Scale: judging every held body of an aspect of n and 10n bodies, a judgment reads about one
 // held body for the deaths it dates (`deaths: a body`), not the bodies after it.
 #[test]
@@ -1195,7 +1195,7 @@ fn purge_rejudge(n: usize) -> [Work; 3] {
 }
 
 // spec/permissions.md §6 (a request holds role r exactly where); spec/
-// requirements.md, Scale: on an aspect of n and 10n kept commits with n/10 named purge requests,
+// notes/test-scale.md, Scale: on an aspect of n and 10n kept commits with n/10 named purge requests,
 // a join with no request does flat work; the requester's removal and re-grant, which make every
 // request fall or rise together, rebuild the aspect once (after every verdict, not once per
 // request), and every counted phase (bodies read by that rebuild, commits re-judged, store
@@ -1265,7 +1265,7 @@ fn grant_and_open(n: usize) -> [Work; 2] {
     [grant, open]
 }
 
-// spec/permissions.md §5.1; spec/requirements.md, Scale (no operation O(history)): with n and
+// spec/permissions.md §5.1; notes/test-scale.md, Scale (no operation O(history)): with n and
 // 10n content commits held on the node's own tree, a grant does flat work (it judges no content
 // commit), and an open from the persisted index rebuilds nothing, at most linear work (headers).
 #[test]
@@ -1304,7 +1304,7 @@ fn long_aspect(n: usize) -> [Work; 3] {
     [one, recv, fall]
 }
 
-// spec/requirements.md, Scale (no operation O(history)); spec/commits.md §5 (kept while live): keep forever: one
+// notes/test-scale.md, Scale (no operation O(history)); spec/commits.md §5 (kept while live): keep forever: one
 // aspect of n and 10n kept writes by several writers (a chat's messages): a write and its
 // arrival do flat work; removing a writer, whose writes fall, at most linear.
 #[test]
@@ -1359,7 +1359,7 @@ fn role_history_join(n: usize) -> [Work; 4] {
 /// each) pages from about 3 KB of entries.
 const PAGED_HISTORY: usize = 64;
 
-// spec/permissions.md §5.1; spec/requirements.md, Scale (a node that starts holding a thing
+// spec/permissions.md §5.1; notes/test-scale.md, Scale (a node that starts holding a thing
 // fetches and judges all of its role history: O(the history)): a fresh node ingesting n and 10n
 // grant writes on one thing one by one does linear work, and at the end of the history a grant,
 // a removal and their arrival do flat work: perm places each write without walking the
@@ -1429,7 +1429,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     [change, pass, shorten]
 }
 
-// notes/engine-retention-history.md Leaving history; spec/commits.md §5, spec/requirements.md Scale: a setting change that moves no body
+// notes/engine-retention-history.md Leaving history; spec/commits.md §5, notes/test-scale.md Scale: a setting change that moves no body
 // in or out of history, a window passing over a constant number of bodies and a setting change
 // moving a constant number out, read no body and walk no commit that stays listed: every counted phase, the commits
 // told the listener, and the store rows read and written are flat in the history held.
@@ -1459,7 +1459,7 @@ fn kept_overwrite(n: usize) -> Work {
     measured_at(&mut lp, 0, |lp| put(lp, "last".into())).1
 }
 
-// notes/engine-retention-dating.md Rows; spec/commits.md §5, spec/requirements.md Scale: an overwrite of a kept register dates
+// notes/engine-retention-dating.md Rows; spec/commits.md §5, notes/test-scale.md Scale: an overwrite of a kept register dates
 // two bodies from the held writes, the one it replaces and itself (a date is the latest death of
 // the part's winners, so each is read for them), and notes only its own body in the held writes,
 // at n and 10n. n past where the held writes page (about 20 bodies): from one page to two levels
@@ -1520,7 +1520,7 @@ fn expiries(n: usize) -> ([Work; 2], Vec<usize>) {
     (out.try_into().unwrap(), bounds)
 }
 
-// spec/crdt.md §4.7, spec/requirements.md Scale: an expiry costs O(what expires): its writes,
+// spec/crdt.md §4.7, notes/test-scale.md Scale: an expiry costs O(what expires): its writes,
 // superseding nothing held, leave the state in place (`apply::remove_in_place`), no body of the
 // aspect read but the expiring one, its pages alone loaded and written, at n and 10n held bodies. The debug build checks each against a
 // rebuild (`check_rebuilt`). The bound each holder keeps of what the snapshot carries valued
@@ -1573,7 +1573,7 @@ fn chunk_drop(n: usize) -> (u64, u64) {
     (n("tree refs: parts read"), n("tree refs: links counted") + n("tree refs: blobs read"))
 }
 
-// spec/sync-compaction.md §1 (freed links): a dropped body's chunk goes once nothing held links it; spec/requirements.md,
+// spec/sync-compaction.md §1 (freed links): a dropped body's chunk goes once nothing held links it; notes/test-scale.md,
 // Scale: judging the chunks a write-and-compact drops reads the sources that changed (the new
 // bodies, the value's state), not every body held on the thing.
 #[test]
@@ -1710,7 +1710,7 @@ fn set_adds(n: usize) -> Work {
     w
 }
 
-// spec/requirements.md, Scale (a change costs what it changed); spec/crdt.md §8: a set gaining
+// notes/test-scale.md, Scale (a change costs what it changed); spec/crdt.md §8: a set gaining
 // one element per write writes the page the element lands in, not the whole set: the store
 // bytes written per add are flat from n to 10n elements (a page or two at n, about 50 KB at
 // 10n). Fails if a state below some size is written whole.
@@ -1750,7 +1750,7 @@ fn kept_backlog(n: usize) -> Work {
     w
 }
 
-// spec/commits.md §5 (when a body was replaced); spec/requirements.md, Scale (no operation
+// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale (no operation
 // O(history)): a transaction applying n and 10n commits on a dated aspect reads each replaced
 // part's date inside it, and a read asks whether the transaction changed the aspect in one lookup: the
 // transaction's change log is read a fixed number of times, not once per date read.
@@ -1782,7 +1782,7 @@ fn whole_text_writes(n: usize) -> Work {
     measured_at(&mut lp, 0, |lp| write(lp, n)).1
 }
 
-// spec/commits.md §5 (when a body was replaced); spec/requirements.md, Scale: a text written
+// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale: a text written
 // whole n and 10n times, a write dates again the bodies it newly replaces, not every earlier
 // one (each already replaced by the write before it).
 #[test]
@@ -1806,7 +1806,7 @@ fn grants_and_open(n: usize) -> Work {
     open
 }
 
-// spec/permissions.md §5.1; spec/requirements.md, Scale (no operation O(history)): an open holding n and 10n role commits
+// spec/permissions.md §5.1; notes/test-scale.md, Scale (no operation O(history)): an open holding n and 10n role commits
 // on one thing gives the walk its role commits once, not one update each (each judging every
 // grant for key access).
 #[test]
@@ -1854,7 +1854,7 @@ fn forged_layers(n: usize) -> u64 {
     w.n("path wait: write read")
 }
 
-// spec/commits.md §4 Unjudgeable, spec/requirements.md Scale: the path wait reads each held write
+// spec/commits.md §4 Unjudgeable, notes/test-scale.md Scale: the path wait reads each held write
 // on a grant once per part judged, however many writes' paths share that grant: linear in the
 // writes held, n forged writes on each layer.
 #[test]
@@ -1925,7 +1925,7 @@ fn expired_list_elements_charge_near_nothing() {
     assert!(per[0] <= 4 && per[1] <= 4, "per expired element: charged {} B, state {} B ({small:?} at 10, {big:?} at 100)", per[0], per[1]);
 }
 
-// spec/crdt.md §4.7, spec/sync-compaction.md §2, spec/requirements.md Scale: what a holder is
+// spec/crdt.md §4.7, spec/sync-compaction.md §2, notes/test-scale.md Scale: what a holder is
 // charged per expired map entry of an ephemeral map, each put at a fresh key by a commit of its
 // own, once a snapshot covers them, from n to 10n keys: near nothing (the entry goes with its
 // creation, no record of it is kept), in what it is charged and in its state.
@@ -1953,7 +1953,7 @@ fn deep_independence(d: usize) -> Work {
     w
 }
 
-// spec/permissions.md §3 (a dependent holder for keys of a thing becoming independent), spec/requirements.md Scale:
+// spec/permissions.md §3 (a dependent holder for keys of a thing becoming independent), notes/test-scale.md Scale:
 // making the bottom of a chain of d dependents independent makes the d things above it
 // independent, each rotation boxing the one above and judging the box chain over it once (its
 // keysets walked, the roles read back from it): the work per rotation grows with the depth, so
@@ -2039,7 +2039,7 @@ fn pairing(n: usize) -> Pairing {
 /// (issues/perm-eval-cost.md: `standing_since_all` per update; held writes rewritten per death).
 const PER_COMPONENT: [&str; 6] = ["keys: grants judged for key access", "perm: roles walked", "held writes: pages written", "state page load", "state page write", "reexamine"];
 
-// spec/permissions.md §8 Pairing; spec/requirements.md Scale: pairing a node into an account of n
+// spec/permissions.md §8 Pairing; notes/test-scale.md Scale: pairing a node into an account of n
 // and 10n other nodes. What the pairer writes (the grant's commit) and what the new node does
 // taking it are flat in the account's nodes; the pairer's
 // grant and a sibling taking it judge A's roster, linear in its holders; the new node's first
@@ -2103,7 +2103,7 @@ fn removal(n: usize) -> Removal {
 /// would grow 19-fold.
 const REMOVAL_NODES: [usize; 2] = [4, 22];
 
-// spec/permissions.md §8 Removing a node, §3 (rotation); spec/requirements.md Scale: removing a
+// spec/permissions.md §8 Removing a node, §3 (rotation); notes/test-scale.md Scale: removing a
 // node from an account where n and 10n other nodes stay beside the remover. The removal and A's
 // rotation box A's new secrets to each node left, one KEM encapsulation a role to each but the
 // remover (it boxes itself symmetrically): linear in them; a sibling opens its own boxes, flat,
@@ -2305,7 +2305,7 @@ fn an_accounts_key_record_table() {
     }
 }
 
-// spec/crdt.md §4.8; spec/requirements.md, Scale: beside a write ending sooner, judging a body
+// spec/crdt.md §4.8; notes/test-scale.md, Scale: beside a write ending sooner, judging a body
 // costs the body. n and 10n lasting set elements with one expiring add among them: a lasting add
 // written, then one element's liveness and date read. Every counted phase is flat, and no state
 // without the expiring writes is built (the held writes date by lifetime).

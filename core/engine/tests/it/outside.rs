@@ -251,7 +251,7 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
     (minted, carried)
 }
 
-// spec/commits.md §4 Pending storage, Outside the node closure, spec/requirements.md Scale: writes
+// spec/commits.md §4 Pending storage, Outside the node closure, notes/test-scale.md Scale: writes
 // on a thing outside the node closure leave nothing once not carried (minting commit held) or once
 // their carriers go, the same rows at n and 10n.
 #[test]

@@ -1629,7 +1629,7 @@ mod tests {
     }
 
     proptest::proptest! {
-        // spec/requirements.md, Deletion; spec/commits.md §4, §5; notes/local-store.md, Key tree:
+        // spec/crypto.md, Deleted stays deleted; spec/commits.md §4, §5; notes/local-store.md, Key tree:
         // random commits over a binary key tree that grows a level every few commits, with
         // crashes at any durable write (and in the recovery after it), checked against a model:
         // the store holds exactly the committed state (before or after a crashed commit, never

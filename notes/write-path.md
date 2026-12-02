@@ -22,7 +22,7 @@ So no kind of thing signs: a node root is an ordinary thing minted with its node
 ### What a path is
 - For each thing T a commit writes, it states a path [A1, ..., Ak]: no thing twice, none of them S. Its **hops** are the key hop, then consecutive members of [S, A1, ..., Ak, T], each joined by **descent** (record grants down the mint chain) where the first is a mint ancestor of the second, else by its direct grant. The path's role on T is the minimum over its hops.
 - Only grant holders and the things they hold on are listed; dependents below the last listed thing are reached by descent.
-- **Why descent**: had a path to end at a holder on T's independent, a thing becoming independent would change which paths are valid, and a concurrent write by a node unaware of the promotion would fall (spec/requirements.md: sharing never changes how a thing behaves). Record grants stand through a promotion.
+- **Why descent**: had a path to end at a holder on T's independent, a thing becoming independent would change which paths are valid, and a concurrent write by a node unaware of the promotion would fall (spec/permissions.md, Same thing, other cost). Record grants stand through a promotion.
 - **A write acts only as things on its chain**: its purge author is S or a listed thing.
 - **The end**: a write needs its role on T, except a self-removal, which needs admin on the grant's holder X: its path ends at X.
 
@@ -35,7 +35,7 @@ A grant's value is a role, an `until` and a may-grant flag. May-grant stays: wit
 - **G5.** A lowering takes its grant down in role or in the flag; clearing the flag puts in question the grants made by it. Judging only falls from admin let a removed writer's may-grant grant stand where nothing is trusted.
 
 ### The purge author
-Who may purge an edit is fixed when it is written (spec/requirements.md Deletion), so the write names one of its actors as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
+Who may purge an edit is fixed when it is written (spec/commits.md §5), so the write names one of its actors as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
 - A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node root by that node alone.
 - "Purge everything by X" matches deltas whose purge author is exactly X, never every delta whose path contains X.
 
@@ -102,7 +102,7 @@ No eager delivery: nothing logs a removal for its own sake.
 - **D2.** With the next key rotation: a rotating writer's keyset carries the lowerings it holds, whole (spec/crypto.md §4 Carried lowerings).
 - **D3.** Role changes travel under the holder's own sync ID and those whose keys open it (spec/permissions.md §4).
 - **D4.** A node that would log by D1 but cannot stamp U deposits the copy; a writer holding it logs its own, and readers judge only what is logged (spec/permissions.md §4 Logging certificates). Rejected: readers judging by unpromoted deposits, or the depositor depositing again while the body stays: each is a per-unit duty by another name.
-- **The gap**: a thing no remaining member writes, served only by stores no node holding the removal syncs, shows a removed key's later writes until such a node syncs it: issues/removed-key-writes-show-far.md. spec/requirements.md allows it (a removal binds the nodes that receive it).
+- **The gap**: a thing no remaining member writes, served only by stores no node holding the removal syncs, shows a removed key's later writes until such a node syncs it: issues/removed-key-writes-show-far.md. spec/overview.md, Threat model allows it (a removal binds the nodes that receive it).
 
 ### What follows
 - A part pends while a hop of its path has no held write or a record is missing, never invalid for it (spec/commits.md §4 Unjudgeable). No rule over the held set tells partial from complete evidence, so verdicts are final for a sync ID only after a complete pass (spec/sync-status.md §1): promotion and deletes at a store wait for one.

@@ -73,7 +73,7 @@ fn played_with(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: Str
 /// draws from, such as a hashed collection's iteration, reorders any history on its path).
 const TWICE_EVERY: u64 = 4;
 
-// spec: none (property: spec/requirements.md Convergence; spec/sync-set.md §1-§4: a node holds
+// spec: none (property: spec/overview.md Convergence; spec/sync-set.md §1-§4: a node holds
 // exactly its node closure): histories of minting things with the account or other
 // things as admin, strongs added and removed from roots and things, grants of sync, read and write to
 // accounts and to things (chains), lowering, removing, rotating, a grantee holding what it is

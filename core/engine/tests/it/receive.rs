@@ -209,7 +209,7 @@ fn a_part_waits_for_the_grants_of_its_stated_path_spec_commits_4() {
 
 // spec/commits.md §4 (Unjudgeable): commits awaiting a thing's `created.0` pend and apply once
 // it comes; meanwhile commits applied in between judge none of them again
-// (spec/requirements.md, Scale: a first sync is O(commits), not O(commits × awaiting)).
+// (notes/test-scale.md, Scale: a first sync is O(commits), not O(commits × awaiting)).
 #[test]
 fn pending_not_reexamined_while_unchanged_spec_commits_4() {
     // 1 a node of 0's account

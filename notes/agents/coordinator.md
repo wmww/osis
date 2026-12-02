@@ -30,7 +30,7 @@ Big changes have bogged down in process, intermediate states and rebasing. Thing
 - One question at a time, with the trade-off and why users care, in plain words.
 - Don't record a recommendation as decided mid-discussion; check what she already decided before asking again.
 - Liking a design's shape is not a go: wait for an explicit decision before building.
-- Security, data loss and core correctness first. A requirement that keeps generating issues: bring her the case for relaxing it.
+- Security, data loss and core correctness first. A promised property that keeps generating issues: bring her the case for relaxing it.
 
 ## The task loop
 - **A job is one agent** briefed with notes/agents/worker.md. It lands its own work on main.

@@ -1,4 +1,4 @@
-//! Growth with the number of writes (spec/requirements.md Scale; notes/growth.md): what a
+//! Growth with the number of writes (notes/test-scale.md Scale; notes/growth.md): what a
 //! writer, a reader and a node keeping S unread store, counted at n and 10n writes, never timed. Node 0 makes thing 0; node 1's account syncs it (kept unread), node 2's
 //! reads it (`writers`: writes it too).
 
@@ -113,7 +113,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
     flat(&n, &n10);
 }
 
-// spec/commits.md §5 Own replaces and Forgetting, spec/requirements.md Scale: one writer replacing
+// spec/commits.md §5 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S unread once tombstones have aged out.
 #[test]
@@ -545,7 +545,7 @@ fn snapshot_roots(w: &mut World, i: usize) {
 }
 
 /// What a set removal's tombstone may add to the roots' snapshots, in their records (`c/`) and
-/// in their blobs: spec/requirements.md Scale, a few bytes per removal (issues/zero-growth.md,
+/// in their blobs: notes/test-scale.md Scale, a few bytes per removal (issues/zero-growth.md,
 /// Set removals: no cover can drop one).
 const TOMBSTONE_BYTES: usize = 32;
 
@@ -694,7 +694,7 @@ fn expiry_round(w: &mut World) {
 
 // S1, its expiry arm, spec/commits.md §5 (Destruction: a thing goes by ordinary expiry at its
 // record's; Forgetting: a part not held on a thing whose record is not held, a forgotten name
-// past its expiry), spec/requirements.md (data may carry an expiry at which every node drops it):
+// past its expiry), spec/commits.md §6, every node drops data at its expiry:
 // a thing minted to expire with its holding strong, written and expired, leaves its rows and blobs
 // as a fresh node's of the same account, at 1 and 10 rounds, the expired strongs in D's snapshot
 // included (gone with their adds, spec/crdt.md §4.7).
@@ -871,7 +871,7 @@ fn round_work() -> Work {
     [n("read: judged"), n("store rows read <- read"), n("read: judged unchanged")]
 }
 
-/// spec/requirements.md Scale (each operation costs in proportion to what it changes, never to
+/// notes/test-scale.md Scale (each operation costs in proportion to what it changes, never to
 /// history): every round plays the same steps, so read's work over three rounds of the tenth's
 /// history is no more than over three of the first's. A body of an earlier round is judged again
 /// only where something deciding it moved: a snapshot extending its chain of covers moves its
@@ -964,12 +964,12 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
     work
 }
 
-// spec/requirements.md Scale, spec/sync-judgement.md §2: over the grant and redeem arm's grant
+// notes/test-scale.md Scale, spec/sync-judgement.md §2: over the grant and redeem arm's grant
 // rounds alone (`grant_rounds(true, false)`), read's work per round does not grow with the rounds
 // played (`flat_work`).
 #[test]
 #[ignore = "issues/many-sync-ids-cost.md"]
-fn granting_costs_read_what_the_grant_changed_spec_requirements_scale() {
+fn granting_costs_read_what_the_grant_changed() {
     let (_, work) = grant_rounds(true, false);
     flat_work(&work, "held", &[0, 1, 2]);
 }
@@ -1028,7 +1028,7 @@ fn declined_grants_count_alike_beside_neighbours() {
 // Its decline arm (spec/sync-set.md §4: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
 // held from the grantee's account: the stranded report it sent goes with its sync ID being read.
-// And spec/requirements.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
+// And notes/test-scale.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
 // as the rounds' sync IDs add up (`flat_work`, judgements; the rows it reads:
 // issues/many-sync-ids-cost.md).
 #[test]
@@ -1357,7 +1357,7 @@ fn less_false_positives(f: &Frames, fp: u64) -> BTreeMap<(usize, &'static str), 
     out
 }
 
-// spec/sync-judgement.md §3 Dropped bodies, spec/requirements.md Scale: a thing another node of
+// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: a thing another node of
 // the account makes reaches its second node in the commit minting it, which brings its record
 // (taken alone from the thing's sealed section, the thing not yet held): nothing of the thing was
 // forgotten, so its unit is not pulled anew. Each make, 3 and 30 of them after 3, crosses as its
@@ -1413,7 +1413,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
 }
 
 // spec/sync-ids.md §5 (Across sync IDs: a commit blob held as what makes it again), notes/slim-design.md B
-// (a part leaving the record keeps its section in the seal), spec/requirements.md Scale: a dependent make's commit writes the thing's value and A's `holds.0` part; a compaction
+// (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a dependent make's commit writes the thing's value and A's `holds.0` part; a compaction
 // snapshot of A's `holds.0` covers that part, which leaves the record, while the value stays live.
 // Over 10 makes after 3, A's compactions among them, neither node keeps any blob's bytes: each
 // blob is made again from its record and seal.
@@ -1500,7 +1500,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
     }
 }
 
-// spec: none (measurement: spec/requirements.md Scale; notes/slim-design.md, Today).
+// spec: none (measurement: notes/test-scale.md Scale; notes/slim-design.md, Today).
 // What a dependent make, a 1-byte change and an independent make cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
@@ -1528,7 +1528,7 @@ fn today_table() {
     today_row("one independent (`mint_independent`, held by A's `holds.0`)", |_| Box::new(an_independent));
 }
 
-// spec/sync-judgement.md §3 Dropped bodies, spec/requirements.md Scale: an independent thing
+// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: an independent thing
 // another node of the account makes reaches its second node as its rotation (its minting) and
 // then its content commit, carrying A's strong to it, in a later transaction of the same pass:
 // nothing of the thing was forgotten between them, so A's unit is not pulled anew. At 3 and 30

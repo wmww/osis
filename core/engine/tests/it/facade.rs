@@ -547,7 +547,7 @@ fn junk_records(n: usize) -> (usize, usize, usize, bool) {
     (carried, learned + known(&lp), left, lp.peers[1].engine.core.created(&u) == Some(&real))
 }
 
-// spec/commits.md §4 (Pending storage), spec/requirements.md (malicious readers only waste
+// spec/commits.md §4 (Pending storage), spec/overview.md (Threat model: malicious readers only waste
 // storage; peer input never causes unbounded storage): records nothing here awaits are kept only
 // while their carrier is (its entry charged to the peer that brought it): n and 10n junk records
 // are never learned and go with their blob's entry, and they evict nothing another blob carries.

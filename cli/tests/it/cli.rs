@@ -191,7 +191,7 @@ fn store_dir_init_lock_plan_cli_2() {
     let d = tmp("lock");
     let s = S::dir(&d);
     assert!(s.ok(&["init"]).out.starts_with("me\tosis://"));
-    // spec/requirements.md, Deletion (local keys): the store directory, its node and its
+    // spec/crypto.md, Deleted stays deleted (local keys): the store directory, its node and its
     // root key are the owner's only
     #[cfg(unix)]
     for (p, m) in [(d.to_path_buf(), 0o700), (d.join("db.redb"), 0o600), (d.join("root"), 0o600)] {

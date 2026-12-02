@@ -582,7 +582,7 @@ fn nested_rec(d: Dot, k: &Value, f: Fragment) -> Fragment {
     Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d, Some(k.clone())), Entry { reset: None, frag: Some(Box::new(f)), created: None })])))
 }
 
-/// §5.6 Live, spec/requirements.md Data model (removal is final): a nested write newer than the
+/// §5.6 Live, §1 (removal is final): a nested write newer than the
 /// entry's removal never shows the entry again, in any order; the stale writer reads its edit
 /// until the removal arrives and then converges; a new entry (a fresh dot) shows the key again.
 /// A record whose creation is not held (a write into an entry before its creation arrives, or a

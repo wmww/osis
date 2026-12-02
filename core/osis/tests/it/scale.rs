@@ -1,4 +1,4 @@
-//! Large values read as streams (spec/requirements.md Scale): work counted at n and 10n MiB
+//! Large values read as streams (notes/test-scale.md Scale): work counted at n and 10n MiB
 //! (default tests), and a multi-GB value's peak memory while it is read, by hand:
 //! `OSIS_LARGE_MIB=1024 cargo test --release -p osis --test it -- --ignored scale::multi_gb_value_streams --nocapture`
 //! (a store in a directory under the target dir).
@@ -54,7 +54,7 @@ fn read_all(s: &mut osis::ValueStream, from: usize) {
     assert_eq!(at as u64, s.len());
 }
 
-// spec/requirements.md, Scale: large values stream; spec/data-model.md §6, spec/wire.md §6: from
+// notes/test-scale.md, Scale: large values stream; spec/data-model.md §6, spec/wire.md §6: from
 // n to 10n MiB a whole read fetches each chunk once and holds at most one chunk (256 KiB
 // at most) and the tree path, whatever the size; a read of the last MiB after a seek fetches only
 // that range's chunks (flat). Counted on `ValueStream`.
@@ -94,7 +94,7 @@ fn reset_peak() {
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
 }
 
-// spec/requirements.md, Scale: multi-GB single values; no whole value is needed in memory to
+// notes/test-scale.md, Scale: multi-GB single values; no whole value is needed in memory to
 // read one. spec/data-model.md §6: a value read back as a `ValueStream` grows peak RSS within a
 // fixed bound. The write holds the value whole (`set_stream` reads it in first,
 // issues/api-deferred.md), so only the read is measured.

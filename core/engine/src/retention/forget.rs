@@ -1,6 +1,6 @@
 //! Forgetting what this node lost read access to (spec/permissions.md §3: a node that learns it
 //! lost read access to an actor drops every local unit it can no longer read by another path;
-//! spec/requirements.md, Deletion: forward secure). Runs in the transaction that drops the lost
+//! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
 //!
 //! A thing is forgotten when its secret actor is one of the actors just lost and neither the

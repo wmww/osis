@@ -1,5 +1,5 @@
 //! The forensic attack (tests only): everything an attacker holding the device recovers. It is
-//! the project's definition of "forensically clean" (spec/requirements.md, Deletion: a node that
+//! the project's definition of "forensically clean" (spec/crypto.md, Deleted stays deleted: a node that
 //! deleted honestly and is compromised later yields nothing; notes/test-security.md, Forensic attack).
 //!
 //! The attacker holds what the device yields now (the keys of the current store tree, and

@@ -47,7 +47,7 @@ fn sim(name: &str, variants: u64, body: impl Fn(u64) -> Vec<Step> + Sync, outcom
     });
 }
 
-// spec/requirements.md (a node that cannot read is trusted for availability only), spec/sync.md
+// spec/overview.md (Threat model: a node that cannot read is trusted for availability only), spec/sync.md
 // §3 (kept unread), spec/sync-set.md §2: a sync grant stores the unit unread; a reader away
 // while the writer writes, back when the writer is gone, reads every write through the node
 // keeping the thing unread by its sync grant alone.
@@ -79,7 +79,7 @@ fn crashes_and_restarts_in_place_plain() {
     );
 }
 
-// spec/requirements.md Decentralization (convergence under duplicates and partial receipt),
+// spec/overview.md Convergence ( under duplicates and partial receipt),
 // spec/sync-streams.md §1 (Stall): writes over a network losing, repeating and holding back
 // messages, and on odd seeds a peer holding every request open, hold their closure once it is
 // clean.

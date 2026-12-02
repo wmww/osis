@@ -122,7 +122,7 @@ fn owed_resnapshot_whichever_comes_first_spec_commits_5() {
     }
 }
 
-// spec/commits.md §5 Purge, spec/crdt.md §4.7, spec/requirements.md Convergence: admin and writer
+// spec/commits.md §5 Purge, spec/crdt.md §4.7, spec/overview.md Convergence: admin and writer
 // read the value the purged secret replaced, whichever of it and the request reached the writer
 // first (a writer given only the secret's header reads as one that held and removed it), also
 // after exchanging their re-snapshots
@@ -142,7 +142,7 @@ fn purged_secret_reads_what_it_replaced_whatever_reaches_first_spec_commits_5() 
     }
 }
 
-// spec/commits.md §5 Purge (what the re-snapshot is for), spec/requirements.md Convergence: a
+// spec/commits.md §5 Purge (what the re-snapshot is for), spec/overview.md Convergence: a
 // node that compacted the value a purged write replaced (no history kept: dropped as covered under
 // a snapshot carrying the purged write) cannot read it again from bodies, which it takes no copy
 // of, even from a writer holding them; it reads it again once that writer re-snapshots

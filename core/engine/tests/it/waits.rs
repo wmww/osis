@@ -943,7 +943,7 @@ fn drift_work(n: usize) -> (u64, u64, usize) {
     (e1 - e0, lp.peers[1].engine.examined() - e1, lp.peers[1].engine.pending().len())
 }
 
-// spec/commits.md §4 (Unjudgeable: examined again when what it awaits arrives), spec/requirements.md
+// spec/commits.md §4 (Unjudgeable: examined again when what it awaits arrives), notes/test-scale.md
 // Scale; notes/sync-facade.md (Pending: one parking place keyed by the missing thing): a commit
 // pending for its `ts` is examined by no arrival but the clock reaching it, so n and 10n of them
 // cost an unrelated arrival nothing, and each is examined once when its time comes.
@@ -1216,7 +1216,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
     })
 }
 
-// spec/commits.md §4 (Unjudgeable; Pending storage), spec/requirements.md Deterministic: a part
+// spec/commits.md §4 (Unjudgeable; Pending storage), spec/overview.md Determinism: a part
 // of an applied commit on a thing whose record is away waits in the commit's pending copy (its
 // carrier kept) and joins when the record comes, the commit not given again; the facade names it
 // then (`unpended_feed`), so sync takes its carriers off their peers' budgets.
@@ -1324,7 +1324,7 @@ fn an_applied_commits_waiting_part_goes_with_its_carrier_spec_commits_4() {
     assert!(e.pending().is_empty(), "{:?}", e.pending());
 }
 
-// spec/commits.md §4 (Unjudgeable; Order independence), spec/requirements.md Deterministic: every
+// spec/commits.md §4 (Unjudgeable; Order independence), spec/overview.md Determinism: every
 // commit given once, in any order, with a restart anywhere: a waiting part is examined when what
 // it awaits arrives (`lost_wakes`), and once all are held nothing pends and the node reads what
 // the writer reads (record chains away included). The quick size (a property): seeds 0..24.

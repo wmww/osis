@@ -4,7 +4,7 @@
 The rulebook: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's exact contract is its rustdoc (`core/osis/src`); this note keeps the shape and the reasons.
 
 ## Words
-- Vocabulary is spec/requirements.md Concepts: thing, aspect, reference (strong, weak), tag, holder, actor, role, node, node root, peer, account, keys and locator. Sync IDs are internal and appear in nothing public. Old words left: issues/deprecated-terms.md.
+- Vocabulary is vision/abstract-model.md and notes/terms.md: thing, aspect, reference (strong, weak), tag, holder, actor, role, node, node root, peer, account, keys and locator. Sync IDs are internal and appear in nothing public. Old words left: issues/deprecated-terms.md.
 - `Tid` and `Ak` stay; an aspect key is the whole string. **Ephemeral** is for `+` aspects. "Keep" has three uses, kept apart: a removed holder's copy is retained (`retain_copy`), `keep_alive`, `History::Keep`. History: no promise is the default and unnamed (`history: None`); the delete-on-change mode is named for what it does (`History::PurgeOnReplace`); public docs never say compaction. A role says who may, `sync` where the data goes: `grant` and `share` are separate concepts. A grant's power to grant is `may_grant`.
 - Internals live in doc-hidden `osis::internals` (CLI `inspect`, tests, sim, benches; never the app or chat); generated code uses `osis::generated`. A feature gate is ruled out (notes/build-internals.md, Feature unification).
 
@@ -68,7 +68,7 @@ let done: Option<Commit> = w.commit()?;                      // one commit, or I
 ## Text editing sessions
 - `at(t, k).path(p).edit_text() -> TextSession`: a buffer the UI edits. `edit(&base, &new)` says what the user did to the text it showed, never an index into a buffer that may have moved, so merges the UI has not shown yet are kept.
 - The session follows its field whoever writes it, reporting merged text through `on_merge` with splices so the UI can map cursors. Two sessions on one field share it; clearing a draft is a plain `remove`.
-- It commits on `commit()`, after `idle_commit` of inactivity and on drop; a keystroke never waits for a save. A session never recreates a thing deleted since it knew it. This owns the "one commit per editing pause, never per keystroke" rule (spec/requirements.md, Generality).
+- It commits on `commit()`, after `idle_commit` of inactivity and on drop; a keystroke never waits for a save. A session never recreates a thing deleted since it knew it. This owns the "one commit per editing pause, never per keystroke" rule (notes/principles.md, Core permits).
 
 ## Signals
 - A signal (`~`) has no current value; it is fired (`w.at(t, s).fire(&v)`), listed by `fired` and heard by `on_fire` at its key alone: no scope lists it and `on_change` hears none. Firing needs write.

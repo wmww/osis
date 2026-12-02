@@ -742,7 +742,7 @@ mod tests {
         assert!(paged.inner.0.0.is_empty(), "pages left with no row");
     }
 
-    /// spec/crdt.md §4.8; spec/requirements.md, Scale: a change inside a huge value costs O(change). Held-writes
+    /// spec/crdt.md §4.8; notes/test-scale.md, Scale: a change inside a huge value costs O(change). Held-writes
     /// rows (a 16-byte hash per path step, `held`) below a path deeper than a page's key holds,
     /// n and 10n of them: an edit of one row, in a fresh transaction's pages (engine
     /// `bounds::PAGE_KEY`), writes and reads about the same pages and bytes at both sizes.

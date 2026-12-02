@@ -38,7 +38,7 @@ Nodes H (honest, online), B (honest, offline), X (stolen: the thief holds X's ke
 6. **X rotates A boxing itself, backdated**: an unlisted write of X, invalid at R's holders, its secrets reading-only [checked: spec/crypto.md §4 Reading-only secrets].
 7. **X equivocates in its own old sessions**: X's new commit is invalid, and the overlap rule (spec/commits.md §4) voids with it X's pre-theft writes on those counters that R listed: open, issues/overlap-among-valid-commits.md.
 8. **B's unsent writes** made offline: never in question. X's pre-theft content that B received counts by B's addenda; its role writes only where H's frontier names them.
-9. **X withholds R from Carol**: availability only (spec/requirements.md, Threat model).
+9. **X withholds R from Carol**: availability only (spec/overview.md, Threat model).
 10. **X removes H, honestly stamped, before H acts**; H receives it and removes X. H's frontier leaves X's removal out (What a removal keeps, below), so R's seeds drop it; likewise X removing whoever paired H.
 11. **X, heard before R, aims a write at H's own standing** (a grant to H with an `until` just past the removal, a lowering of H, an end on H by a made-up thing): H's frontier leaves out each write with which R would not apply or H's path would end sooner (notes/write-path.md §1, L3); backdated and heard after R, each is unlisted and falls.
 12. **X answers with a removal of H that lists nothing**: its drops take its own author's grant, so it is void (modelled).
@@ -64,7 +64,7 @@ Kept for identities where privacy is the point and edits are few (decided). The 
 ## Why the unit of removal is a key store
 - A thing signed as by one key is the unit of removal, so it should be as fine as what can be lost on its own: a key store. Coarser (a shared key) and a removal cannot tell members' writes apart; finer (a key per session from one store) and stealing the store steals them all, so a removal must cover every key it made, which needs them linked by a visible root or a shared key (argued).
 - A pseudonym per node per thing needs a grant on A for each, written by something readers cannot link to the node: a shared key, so hidden mode's cost per thing (argued).
-- Per node thing, paid at pairing and removal: a grant on A with its boxes (over 1 KB per role), a box at each later rotation of A, and R with its frontier wherever it is evidence. Thousands of nodes in one A cost a box per member at every removal's rotation: nest instead (spec/requirements.md, Generality). A client's thing is minted with the account as admin and holds ordinary grants, the node signing for it (notes/client-port.md §3).
+- Per node thing, paid at pairing and removal: a grant on A with its boxes (over 1 KB per role), a box at each later rotation of A, and R with its frontier wherever it is evidence. Thousands of nodes in one A cost a box per member at every removal's rotation: nest instead (notes/principles.md, Core permits). A client's thing is minted with the account as admin and holds ordinary grants, the node signing for it (notes/client-port.md §3).
 
 ## Sessions
 A session is one run of a node, a random nonce under the author's tid, counters in memory only (spec/crdt.md §2.1), keyed to the thing signed as: only a holder of a key that thing lists writes in it. Durable counters would need a counter per aspect ever written. Sessions do not help removals (a frontier still names IDs); they save compact dots and one frontier entry per run. Commit form for a thing more than one key store signs as.

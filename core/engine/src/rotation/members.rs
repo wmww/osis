@@ -87,8 +87,8 @@ fn keyless_among(standing: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>
 
 /// `who`'s role on `a` now for keys (spec/crypto.md §4, Holds: `At::KEYS`, every `until`
 /// disregarded), over its record chain and through holders whose grants have key access
-/// only (`key_skip`): a keyless grant gives no read through it (spec/requirements.md
-/// Permissions), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
+/// only (`key_skip`): a keyless grant gives no read through it (spec/permissions.md
+/// §3 Role cycles), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
 pub(crate) fn role_for_keys(core: &Core, who: &Tid, a: &Tid) -> Option<Role> {
     core.timelines().roles_on(a, osis_perm::At::KEYS, &key_skip(core)).get(who).copied()
 }

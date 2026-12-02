@@ -150,7 +150,7 @@ fn an_announced_dialable_key_ranks_one_at_both_ends() {
     drop(da);
 }
 
-// spec/sync-transport.md §4 (dialing), spec/requirements.md (no unbounded work from peer input):
+// spec/sync-transport.md §4 (dialing), spec/sync-hostile.md §1, no unbounded work from peer input:
 // a flood of announcements of distinct keys is handed up paced, and what a join remembers stays
 // within `LanConfig::recent` however many keys come; a repeat within that span is not handed
 // up again.

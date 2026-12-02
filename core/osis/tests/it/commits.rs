@@ -251,7 +251,7 @@ fn purged_part_lists_until_its_expiry_spec_commits_7() {
     assert_eq!(listed(&db), [(lasting, true)], "a permanent one's for good");
 }
 
-// spec/requirements.md (Decentralization: a commit holds at least 2 000 changes, of values of
+// spec/overview.md (Commits: a commit holds at least 2 000 changes, of values of
 // any size), notes/principles.md (Check scaling): the worst shape for the floor, one change on
 // each of 2 000 different things (each its own secrets and framing), with one large value beside
 // them (in blobs of its own, past `MAX_BLOB` itself), is one commit within `MAX_BLOB` that another
@@ -259,7 +259,7 @@ fn purged_part_lists_until_its_expiry_spec_commits_7() {
 // linear in the things, every counted kind of it (engine phases and counts, perm's role walks,
 // debug checks' walks included), counted at a tenth of the floor and at the floor.
 #[test]
-fn changes_on_as_many_things_spec_requirements_decentralization() {
+fn changes_on_as_many_things() {
     // per kind summed over the three steps: which step does some work depends on size, not on a
     // per-step cost. The things are minted in four commits of n / 4 (at the floor 500 each), each
     // listing them in home: which make passes home's compaction trigger (a snapshot of its

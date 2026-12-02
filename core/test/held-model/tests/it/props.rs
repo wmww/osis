@@ -248,7 +248,7 @@ fn signal_history(h: &Held, gone: &BTreeSet<(ThingId, Aspect)>) -> BTreeMap<(Thi
     evaluate(h).history.into_iter().filter(|(k, _)| k.1.signal && !gone.contains(k)).collect()
 }
 
-// spec/requirements.md (Deterministic), spec/commits.md §5 (covered; signals), spec/permissions.md §5.2: a
+// spec/overview.md (Determinism), spec/commits.md §5 (covered; signals), spec/permissions.md §5.2: a
 // commit arriving after the node acted on the rest reads as one held from the start, once a body
 // whose cover or purge fell is fetched again; a part gone at its expiry while waiting excepted
 #[test]
@@ -283,7 +283,7 @@ fn late_commit_converges_after_repair(seeds: Vec<u64>) {
     });
 }
 
-// spec/requirements.md (Deterministic), spec/commits.md §5 (Signals): nodes given the same commits one at a
+// spec/overview.md (Determinism), spec/commits.md §5 (Signals): nodes given the same commits one at a
 // time in any order, each acting as they come, read alike once bodies whose cover or purge fell
 // are fetched again; aspects where a part went at its expiry while waiting excepted
 #[test]

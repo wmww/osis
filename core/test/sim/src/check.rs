@@ -1,6 +1,6 @@
 //! The invariant library. Each check returns the violated rule as text (the harness turns it
 //! into a `Failure` carrying the seed); none panics.
-//! - spec/requirements.md (convergence): nodes holding the same commits read the same values.
+//! - spec/overview.md (Convergence): nodes holding the same commits read the same values.
 //! - spec/crdt.md §2.3, spec/commits.md §4: an honest session never reuses a counter.
 //! - spec/crdt.md §2.2: a node's own `ts` strictly increases (across restarts) and stays within
 //!   `MAX_DRIFT` of its wall clock; no remote commit applies more than `MAX_DRIFT` ahead.
@@ -124,7 +124,7 @@ impl Default for Views {
     }
 }
 
-/// spec/requirements.md (convergence): within every group of nodes holding the same parts of
+/// spec/overview.md (Convergence): within every group of nodes holding the same parts of
 /// the same commits, reads agree. `nodes` are (index, engine) of the nodes that are up. A node's reads are taken only while another node holds what it holds: the same
 /// judgment as reading every node at every check.
 pub fn convergence(nodes: &mut [(usize, &mut Engine)], views: &Views) -> std::result::Result<(), String> {

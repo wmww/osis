@@ -88,7 +88,7 @@ fn v_reseals_to_m(lp: &mut LocalPeer, g: Tid, w: CommitId) -> (bool, bool) {
     (sealed, reads(lp, M, g, "w"))
 }
 
-// spec/requirements.md Permissions (removing a holder never re-encrypts existing content; it
+// spec/permissions.md, No taking back (removing a holder never re-encrypts existing content; it
 // stops reading new content once a writer has written after the removal), spec/crypto.md §5
 // (Passing on): V holds e_R's secret by its box but not W (a peer withholds it), so e_R is not
 // established there. Its fresh encryption of R's write, opened from R's entry, does not go
@@ -137,7 +137,7 @@ fn snapshot_without_the_removal_leaks_nothing_spec_crypto_5() {
     assert!(!reads(&mut lp, M, g, "w"));
 }
 
-// spec/requirements.md Permissions (Limit: a removal voided by its author's concurrent lowering),
+// spec/permissions.md §5.1, a removal voided by its author's concurrent lowering,
 // spec/crypto.md §5 (Passing on): A lowered a2 (D) before W, so wherever D is held W applies
 // nothing and M reads on; e_R's names are met nowhere D is. V, holding D and e_R's box, reads R's
 // write but neither seals it nor snapshots it under its own epoch, which M holds: in a world where

@@ -328,7 +328,7 @@ fn mesh(dbs: &[&osis::Osis]) {
     }
 }
 
-// spec/requirements.md Permissions (a role M holds on G never depends on who is in M),
+// spec/permissions.md, Who holds roles (a role M holds on G never depends on who is in M),
 // spec/crypto.md §4 (Carried lowerings): Carol reads G, which organization M (Bob's, Alice a reader of it
 // too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new keyset
 // (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only

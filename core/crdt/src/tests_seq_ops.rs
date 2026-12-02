@@ -340,7 +340,7 @@ fn hostile_moves(base: &Fragment, sibs: usize, moves: usize) -> (Fragment, Fragm
     (b.state, d)
 }
 
-/// §6 (a deterministic function of state), `seq_lin`, spec/requirements.md Scale (a change costs O(change)): joins of small
+/// §6 (a deterministic function of state), `seq_lin`, notes/test-scale.md Scale (a change costs O(change)): joins of small
 /// received deltas (an insert, a delete, a move) into a text of `runs` insert runs at random
 /// places follow the cached placement: no whole pass, and `follow`'s work units grow far below
 /// linearly from n to 10n runs (counted: about √n, the block walk).
@@ -2399,7 +2399,7 @@ fn paste_out_of_clipboard_order_fails_spec_5_7() {
     assert!(b.apply(&op(Op::Paste { dots: qd, at: 3 }), &view).is_err(), "d lies before q");
 }
 
-/// §5.7; spec/requirements.md, Scale: a deleted list element stays as a dead record (a later
+/// §5.7; notes/test-scale.md, Scale: a deleted list element stays as a dead record (a later
 /// insert may anchor at it), held in a range record as its creation `ts` and, when not anchored
 /// at its source's element before, its anchor: the bytes a state holds (`approx_bytes`) per
 /// element added from n to 10n elements, each appended by a commit of its own and all deleted by

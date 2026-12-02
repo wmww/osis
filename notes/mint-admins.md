@@ -22,4 +22,4 @@ Principle: **the mint admin is fixed by the record's hash and is an ordinary adm
 
 ## Costs
 - Record grants are virtual, so a million things minted with one admin cost nothing to evaluate beyond the role commits, and one more walks nothing. Nothing resets the `MAX_CHAIN_DEPTH` cap and chats add two links: app trees must stay far under 64.
-- Within one record tree nothing moves: roles are grants, so "move this doc to organization B" is a grant then a removal (notes/moves.md), and the depth of record chains should match the units that travel together. Same shape as sharing a set through one thing that holds the role (spec/requirements.md, Generality).
+- Within one record tree nothing moves: roles are grants, so "move this doc to organization B" is a grant then a removal (notes/moves.md), and the depth of record chains should match the units that travel together. Same shape as sharing a set through one thing that holds the role (notes/principles.md, Core permits).

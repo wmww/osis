@@ -2051,7 +2051,7 @@ mod tests {
         assert_eq!(e.run(left).unwrap(), two, "the write undone");
     }
 
-    // spec/commits.md §5, spec/crypto.md §5 (Passing on), spec/requirements.md Purge on replace:
+    // spec/commits.md §5, spec/crypto.md §5 (Passing on), spec/commits.md §5 Purge on replace:
     // a writer that may not yet pass on the replaced writes (the commit giving the thing secrets
     // of its own is not here) writes nothing on it, so the replacement applies there and the
     // replaced body stays; once that commit comes it covers it, so the end is the one of it coming

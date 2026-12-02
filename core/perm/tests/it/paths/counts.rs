@@ -255,7 +255,7 @@ fn a_lowering_with_drops_restarts_once_from_its_earliest_drop() {
 // Restarts multiply: k lowerings at the end, each dropping one early write, restart k times, each
 // from its drop through the n parts after it: about k·n (k = 10, n = 100 and 1000: tenfold), which
 // a party holding admin forces with its own 3k writes (k holders it grants, one grant by each,
-// its removals of them listing nothing). Within spec/requirements.md, Cost: a role change may
+// its removals of them listing nothing). Within notes/test-scale.md, Cost goals: a role change may
 // cost the role history after it.
 #[test]
 fn k_lowerings_with_drops_restart_k_times() {
@@ -690,7 +690,7 @@ fn admins_of_a(n: u32) -> Vec<Commit> {
     c
 }
 
-// The budget the walk is built to (spec/requirements.md, Cost: a role change arriving out of
+// The budget the walk is built to (notes/test-scale.md, Cost goals: a role change arriving out of
 // order may cost in proportion to the role history after it on that thing; issues/
 // perm-eval-cost.md). Over `admins_of_a` (n = 100, 1000): (a) a grant appended at the end costs its
 // own step at both; (b) a grant by Y backdated to ts 5, before Z's n grants, at most itself and

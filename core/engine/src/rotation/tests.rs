@@ -2091,7 +2091,7 @@ fn build_withdrawn_shape() -> (LocalPeer, Tid, Vec<Tid>, osis_crypto::Epoch, Vec
     (lp, g, tids, e_r, entry)
 }
 
-// spec/requirements.md Permissions (Limit: a removal voided by its author's concurrent lowering),
+// spec/permissions.md §5.1, a removal voided by its author's concurrent lowering,
 // spec/crypto.md §4 (Uses: established only): what R wrote under e_R while it held a2's removal
 // of M applying (W) reaches only e_R's box holders. M, a reader all along once D arrives, and N,
 // granted after, read what came after and never "w": e_R's names are met at no holder of its

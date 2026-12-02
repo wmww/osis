@@ -80,11 +80,11 @@ fn write_and_watch_without_commit_spec_data_model_2() {
 }
 
 // notes/ephemeral.md Restarts and lost access: on a `Dir` store, reopening forgets every
-// ephemeral aspect; durable data is intact. spec/requirements.md (data model: ephemeral state in
-// memory)
+// ephemeral aspect; durable data is intact. spec/sync-compaction.md §2 (ephemeral state
+// lives in memory)
 // spec/data-model.md §1
 #[test]
-fn restart_forgets_ephemeral_spec_requirements_ephemeral() {
+fn restart_forgets_ephemeral_spec_sync_compaction_2() {
     let dir = std::env::temp_dir().join(format!("osis-eph-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
     let _ = std::fs::remove_dir_all(&dir);
     let c = clock();
