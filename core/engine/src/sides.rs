@@ -276,20 +276,20 @@ impl crate::engine::Engine {
     /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
     /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
     /// What the side taken makes valid is fetched like anything newly valid: of the other side
-    /// this node kept only R, so every sync ID it holds is pulled anew (a rare path, brute
-    /// force). `UnknownCommit` when no held grant write is that.
+    /// this node kept only R, so the sync IDs it holds of the disputed thing's reach (`Held::reach`:
+    /// a side changes nothing outside it) are pulled anew. `UnknownCommit` when no held grant
+    /// write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
         let w = WriteId(commit, op);
-        if !self.core.timelines().grant_op(&w).is_some_and(|(_, h, _)| h == holder) {
+        let Some(target) = self.core.timelines().grant_op(&w).filter(|(_, h, _)| *h == holder).map(|x| x.2) else {
             return Err(Error::UnknownCommit(commit));
-        }
+        };
         self.run(|tx| {
             tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
             tx.core.judge_applies(&commit);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
-            let synced: Vec<Tid> = tx.core.ix.closure.synced_things().copied().collect();
-            for t in synced {
+            for t in tx.core.ix.held.reach(&std::iter::once(target).collect()) {
                 crate::flows::sync_ids::pull_anew(tx, &t)?;
             }
             Ok(())

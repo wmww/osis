@@ -1958,7 +1958,31 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     // (spec/sync-set.md §3 Release)
     pass_end(p);
     drop_covered(played, p);
-    at(p, &o.later, "later")
+    at(p, &o.later, "later")?;
+    let_go_alike(p, played)
+}
+
+/// spec/permissions.md §5.1 What a node keeps: another's role commit giving nothing here is let
+/// go (`release_entry`, as sync does once no entry keeps it) and nothing read moves with it: the
+/// node shows and lists the disputes it did, so what it keeps of another side (a dispute's
+/// contested write) is all its reading needs, whoever wrote the rest.
+fn let_go_alike(p: &mut Peer, played: &Played) -> Result<(), String> {
+    let idle: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind.is_role()) && !p.engine.gives(c)).collect();
+    if idle.is_empty() {
+        return Ok(());
+    }
+    let (shows, listed) = (shown(p, &played.things), crate::disputes::listed(p));
+    for c in &idle {
+        p.engine.release_entry(c).unwrap();
+    }
+    if let Some(d) = shown_differs(&shows, &shown(p, &played.things), &|_| false) {
+        return Err(format!("letting go of role commits giving nothing ({}) moved a read: {d}", idle.len()));
+    }
+    let now = crate::disputes::listed(p);
+    if now != listed {
+        return Err(format!("letting go of role commits giving nothing moved the disputes:\n  want {listed:?}\n  got  {now:?}"));
+    }
+    Ok(())
 }
 
 /// `node_checks` of a fresh node given `order` (all of it held) on `way`, against the

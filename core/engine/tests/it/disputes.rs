@@ -24,6 +24,11 @@ pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
     ds.len()
 }
 
+/// Every dispute `p` lists, none left out (`order::let_go_alike`).
+pub(crate) fn listed(p: &osis_engine::local_peer::Peer) -> Vec<osis_engine::sides::DisputeInfo> {
+    p.engine.disputes(usize::MAX).0
+}
+
 /// Admins `a` (peer 0) and `b` (peer 1) of thing `t` (mint admin `c`, peer 2) remove each
 /// other, neither having seen the other's removal: `b` removes `a` at a later time (`w`), `a`
 /// removes `b` stamped earlier (`r`: the thief backdating, or a clock behind). Peer 2 and any
