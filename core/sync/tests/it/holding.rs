@@ -1299,7 +1299,7 @@ fn a_removed_reader_opens_no_sync_only_cut_logged_after_its_removal_spec_crypto_
 /// `a_reader_away_judges_its_removal_past_a_later_rotation_*`'s world after both rotations, all
 /// at node 1, with T3 (Bob's, granting K read, which node 2 wrote on before, so node 2's chain goes
 /// under T3's sync ID as a certificate copy too): the world, T0, T3, the secrets of T0 Alice held before her removal,
-/// and the bodies of node 2's chain on Bob's account (its grants naming node 2).
+/// and the bodies of node 2's chain on Bob's account (its grants naming node 2), of either cut.
 fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret32>, Vec<osis_engine::sync::BodyId>) {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1330,7 +1330,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
     let node2 = w.engine(2).tid();
     let e = w.engine(1);
     let on_bob: Vec<osis_base::CommitId> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == bob && a.ak.as_str() == "roles.0"))).collect();
-    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).map(|c| osis_engine::sync::BodyId { commit: c, on: Some(bob) }).collect();
+    let chain: Vec<osis_engine::sync::BodyId> = on_bob.into_iter().filter(|c| e.holders_named(c).values().any(|hs| hs.contains(&node2))).flat_map(|c| [false, true].map(|walk| osis_engine::sync::BodyId { commit: c, on: Some(osis_engine::sync::CopyOf { thing: bob, walk }) })).collect();
     assert!(!chain.is_empty(), "node 2's chain on Bob's account");
     (w, t0, t3, held, chain)
 }

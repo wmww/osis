@@ -937,11 +937,12 @@ impl Ground for Live<'_, '_> {
 }
 
 /// The key of body `c`'s stand rows (`Store::stand`): its commit ID, and a certificate copy's
-/// thing after it.
+/// thing and cut after it.
 fn stand_key(c: &BodyId) -> Vec<u8> {
     let mut k = c.commit.0.to_vec();
     if let Some(x) = &c.on {
-        k.extend(x.as_bytes());
+        k.extend(x.thing.as_bytes());
+        k.push(u8::from(x.walk));
     }
     k
 }

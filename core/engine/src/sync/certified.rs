@@ -17,12 +17,13 @@ use osis_base::{CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// What one thing's certificates name of a commit: parts to carry, whether its header goes alone
-/// (`Certs::headers`), and the things it is a held minting of whose records go
-/// (`Certs::mintings`).
+/// What one thing's certificates name of a commit: parts to carry, those of them a node keeping
+/// the thing unread reads (`Certs::walk`), whether its header goes alone (`Certs::headers`), and
+/// the things it is a held minting of whose records go (`Certs::mintings`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Named {
     pub parts: Parts,
+    pub walk: Parts,
     pub header: bool,
     pub mints: BTreeSet<Tid>,
 }
@@ -30,9 +31,10 @@ pub(crate) struct Named {
 impl Named {
     fn of(certs: &Certs, c: &CommitId) -> Option<Named> {
         let parts = certs.commits.get(c).cloned().unwrap_or_default();
+        let walk = certs.walk.commits.get(c).map(|w| w.intersection(&parts).copied().collect()).unwrap_or_default();
         let header = certs.headers.contains(c);
         let mints = certs.mintings.get(c).cloned().unwrap_or_default();
-        (header || !parts.is_empty() || !mints.is_empty()).then_some(Named { parts, header, mints })
+        (header || !parts.is_empty() || !mints.is_empty()).then_some(Named { parts, walk, header, mints })
     }
 }
 

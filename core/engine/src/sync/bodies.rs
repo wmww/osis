@@ -5,7 +5,7 @@
 //! a deposit. The must-hold / may-hold / must-not-hold rule itself is `read`'s; these are its
 //! inputs.
 
-use super::{BlobOf, BodyFacts, BodyId, BodyMeta, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
+use super::{BlobOf, BodyFacts, BodyId, BodyMeta, CopyOf, Dup, HeldBlob, Loss, Opened, PartSet, Promote, SealedSet, Strip, ThingSync, Wrap};
 use crate::engine::{DropFor, Engine, Tx};
 use crate::sync_ids::Cert;
 use crate::error::{Error, Result};
@@ -408,8 +408,8 @@ pub(crate) fn reachers(core: &crate::engine::Core, c: &CommitId, m: &crate::engi
 }
 
 /// A commit under one read thing's sync IDs (`Engine::bodies_for`): its closure body, its
-/// certificate copy per thing, and the header-only copy its certificates name.
-type ThingBodies = (Option<BodyMeta>, Vec<(Tid, BodyMeta)>, Option<BodyMeta>);
+/// certificate copies, and the header-only copy its certificates name.
+type ThingBodies = (Option<BodyMeta>, Vec<(CopyOf, BodyMeta)>, Option<BodyMeta>);
 
 impl Engine {
     /// The things whose sync IDs may carry a body of commit `c`: those its parts are on and the
@@ -473,7 +473,7 @@ impl Engine {
     /// `sync_body` read anew: `bodies_at` S alone, so a commit carried under many sync IDs (an
     /// account's chain, certified in each unit it holds a role in) costs a row what its own S
     /// holds, never every S of the commit.
-    pub(super) fn sync_body_read(&mut self, (c, s, on): &(CommitId, SyncId, Option<Tid>)) -> Result<Option<BodyMeta>> {
+    pub(super) fn sync_body_read(&mut self, (c, s, on): &(CommitId, SyncId, Option<CopyOf>)) -> Result<Option<BodyMeta>> {
         Ok(self.bodies_at(s, c)?.remove(on))
     }
 
@@ -493,11 +493,11 @@ impl Engine {
     /// The bodies of commit `c` under read sync ID `s`, judged for each thing reading `s`
     /// (`read_things_of`) and joined (`join_body`): the sync unit body (key `None`: a closure
     /// body, else a header the certificates name alone, while no copy carries it), and per thing
-    /// outside the sync unit (`outside`) the certificate copy of the parts on it the certificates
-    /// name (spec/permissions.md §4 Copies).
-    fn bodies_at(&mut self, s: &SyncId, c: &CommitId) -> Result<BTreeMap<Option<Tid>, BodyMeta>> {
-        let mut out: BTreeMap<Option<Tid>, BodyMeta> = BTreeMap::new();
-        let mut put = |on: Option<Tid>, meta: BodyMeta| {
+    /// outside the sync unit (`outside`) the certificate copies of the parts on it the
+    /// certificates name (spec/permissions.md §4 Copies).
+    fn bodies_at(&mut self, s: &SyncId, c: &CommitId) -> Result<BTreeMap<Option<CopyOf>, BodyMeta>> {
+        let mut out: BTreeMap<Option<CopyOf>, BodyMeta> = BTreeMap::new();
+        let mut put = |on: Option<CopyOf>, meta: BodyMeta| {
             let was = out.remove(&on);
             out.insert(on, join_body(was, meta));
         };
@@ -505,7 +505,7 @@ impl Engine {
             let (closure, copies, header) = self.bodies_for(&t, c)?;
             let mut copied = false;
             for (x, meta) in copies {
-                if self.outside(s, &x)? {
+                if self.outside(s, &x.thing)? {
                     copied = true;
                     put(Some(x), meta);
                 }
@@ -520,9 +520,11 @@ impl Engine {
     }
 
     /// Commit `c` under read thing `t`'s sync IDs: its closure body; per thing, the certificate
-    /// copy of the held parts on it `t`'s certificates name that the closure body does not
-    /// carry; and the header-only copy its certificates name (a rotation, a request, a minting),
-    /// which goes where no other body of the commit does. Only a commit with a part certificates
+    /// copies of the held parts on it `t`'s certificates name that the closure body does not
+    /// carry (spec/permissions.md §4 Copies: the walk's, of those a node keeping `t` unread
+    /// reads, and, where they hold a part the walk does not read, one of them all); and the
+    /// header-only copy its certificates name (a rotation, a request, a minting), which goes
+    /// where no other body of the commit does. Only a commit with a part certificates
     /// are made of (a role-class part, `sync.0` steps placing listed delete keys among them; a
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
@@ -549,7 +551,17 @@ impl Engine {
                 }
             }
         }
-        let copies = by.into_iter().map(|(x, parts)| (x, BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() })).collect();
+        let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
+        let mut copies = Vec::new();
+        for (x, parts) in by {
+            let walk: PartSet = parts.iter().filter(|ai| named.walk.contains(ai)).copied().collect();
+            if walk.len() < parts.len() {
+                copies.push((CopyOf { thing: x, walk: false }, meta(parts)));
+            }
+            if !walk.is_empty() {
+                copies.push((CopyOf { thing: x, walk: true }, meta(walk)));
+            }
+        }
         // a header copy that is a request goes as one, whatever it mints
         let header = (named.header || !named.mints.is_empty()).then(|| BodyMeta { parts: PartSet::new(), expires, order, copy: true, certificate: true, header_only: true, mints: if named.header { BTreeSet::new() } else { named.mints.clone() } });
         Ok((closure, copies, header))
@@ -572,8 +584,9 @@ impl Engine {
     }
 
     /// The body held blob `b` is an entry of under `s` (spec/permissions.md §4 Copies): a copy
-    /// holding parts on one thing alone, that thing outside `s`'s sync unit (`outside`), is the
-    /// certificate copy on it; any other blob of the commit is of its sync unit body. `None`
+    /// holding parts on one thing alone, that thing outside `s`'s sync unit (`outside`), is a
+    /// certificate copy on it, the walk's where a thing reading `s` names them all as its walk
+    /// reads them (`Named::walk`); any other blob of the commit is of its sync unit body. `None`
     /// for a blob not opened or sealed here.
     pub fn blob_body(&mut self, s: &SyncId, b: &BlobId) -> Result<Option<BodyId>> {
         let Some(row) = self.core.ix.blob_parts.get(b).cloned() else { return Ok(None) };
@@ -581,7 +594,11 @@ impl Engine {
         if row.copy && !row.parts.is_empty() && let Some(h) = self.header(&row.commit) {
             let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
-                on = Some(*x);
+                let mut walk = false;
+                for t in self.read_things_of(s)? {
+                    walk |= self.certified_of(&row.commit, &t)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
+                }
+                on = Some(CopyOf { thing: *x, walk });
             }
         }
         Ok(Some(BodyId { commit: row.commit, on }))
@@ -1131,7 +1148,12 @@ impl Engine {
         // them (spec/sync-judgement.md §1 Certificate blobs); a per-sync-ID copy never is shared,
         // even as a certificate of the same parts elsewhere: `from` holds `b` as a certificate too
         let Some(meta) = self.sync_body(to, id)? else { return Ok(None) };
-        let from_certificate = self.sync_body(from, id)?.is_some_and(|m| m.certificate && m.parts == meta.parts);
+        // a copy's cut is its sync ID's: the same parts may be the walk's under one, S's under another
+        let from_id = self.blob_body(from, b)?;
+        let from_certificate = match from_id {
+            Some(f) if f.on.map(|x| x.thing) == id.on.map(|x| x.thing) => self.sync_body(from, &f)?.is_some_and(|m| m.certificate && m.parts == meta.parts),
+            _ => false,
+        };
         let certificate = meta.certificate && from_certificate && self.blob_copy_now(b) == Some(true) && self.blob_parts(b).as_ref() == Some(&meta.parts);
         if !certificate && (self.blob_copy_now(b) != Some(false) || meta.copy) {
             return Ok(None);

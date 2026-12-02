@@ -727,7 +727,7 @@ fn a_step_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() 
         assert!(b.keys().any(|(s, _)| *s == ds), "a commit D's certificates name is a body under D's sync ID: {c:?} {b:?}");
     }
     let b = e.sync_bodies(&step).unwrap();
-    assert!(b.iter().any(|((s, on), m)| *s == ds && *on == Some(g) && m.certificate && !m.parts.is_empty()), "the step as a certificate copy on G: {b:?}");
+    assert!(b.iter().any(|((s, on), m)| *s == ds && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the step as a certificate copy on G: {b:?}");
 }
 
 // spec/permissions.md §4 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`

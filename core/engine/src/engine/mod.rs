@@ -929,7 +929,7 @@ pub struct Core {
     /// row, refreshed by `Engine::follow`: a body's reader moves only when that body does, not
     /// when the commit comes to have a body under another sync ID (an account's certificates,
     /// copied under each sync ID).
-    pub(crate) sync_body_rows: memo::Cutoff<(CommitId, SyncId, Option<Tid>), Option<crate::sync::BodyMeta>>,
+    pub(crate) sync_body_rows: memo::Cutoff<(CommitId, SyncId, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
     /// first by `Engine::follow_thing_rows`): how a thing syncs (`Engine::thing_sync`, the one
     /// copy of it), its secret actor (`secret_actor_row`), whether an actor's keys open it

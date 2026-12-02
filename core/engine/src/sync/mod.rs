@@ -171,12 +171,22 @@ pub enum Opened {
 }
 
 /// One body under a sync ID (spec/permissions.md §4 Copies): a commit's sync unit body (`on`
-/// none: the shared blob, a per-sync-ID copy, or a header alone), or its certificate copy on one
-/// thing outside the sync unit.
+/// none: the shared blob, a per-sync-ID copy, or a header alone), or one of its certificate
+/// copies on a thing outside the sync unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId {
     pub commit: CommitId,
-    pub on: Option<Tid>,
+    pub on: Option<CopyOf>,
+}
+
+/// A certificate copy of a commit under a sync ID (spec/permissions.md §4 Copies): its thing,
+/// outside the sync unit, and its cut. `walk`: the parts a node keeping the sync ID's thing unread
+/// reads (`Certs::walk`), under the sync roles secret; else S's cut where it holds a part the walk
+/// does not read, under a read roles secret (spec/crypto.md §5 Who wraps under what).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CopyOf {
+    pub thing: Tid,
+    pub walk: bool,
 }
 
 impl BodyId {
@@ -194,19 +204,19 @@ impl BodyId {
 pub struct Bodies(Box<[BodyEntry]>);
 
 /// A body in `Bodies`: its (sync ID, thing) and what the sync ID carries of it.
-pub type BodyEntry = ((SyncId, Option<Tid>), BodyMeta);
+pub type BodyEntry = ((SyncId, Option<CopyOf>), BodyMeta);
 
 impl Bodies {
-    pub fn get(&self, k: &(SyncId, Option<Tid>)) -> Option<&BodyMeta> {
+    pub fn get(&self, k: &(SyncId, Option<CopyOf>)) -> Option<&BodyMeta> {
         self.0.binary_search_by(|e| e.0.cmp(k)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
     }
-    pub fn contains_key(&self, k: &(SyncId, Option<Tid>)) -> bool {
+    pub fn contains_key(&self, k: &(SyncId, Option<CopyOf>)) -> bool {
         self.get(k).is_some()
     }
-    pub fn keys(&self) -> impl Iterator<Item = &(SyncId, Option<Tid>)> {
+    pub fn keys(&self) -> impl Iterator<Item = &(SyncId, Option<CopyOf>)> {
         self.0.iter().map(|e| &e.0)
     }
-    pub fn iter(&self) -> impl Iterator<Item = (&(SyncId, Option<Tid>), &BodyMeta)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&(SyncId, Option<CopyOf>), &BodyMeta)> {
         self.0.iter().map(|e| (&e.0, &e.1))
     }
     pub fn is_empty(&self) -> bool {
@@ -220,7 +230,7 @@ impl Bodies {
 /// The last entry of each key, in key order.
 impl FromIterator<BodyEntry> for Bodies {
     fn from_iter<I: IntoIterator<Item = BodyEntry>>(it: I) -> Bodies {
-        let m: BTreeMap<(SyncId, Option<Tid>), BodyMeta> = it.into_iter().collect();
+        let m: BTreeMap<(SyncId, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
         Bodies(m.into_iter().collect())
     }
 }

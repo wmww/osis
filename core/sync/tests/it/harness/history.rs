@@ -1316,6 +1316,19 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
     out
 }
 
+/// The `secrets.0` parts on `t` node `e` holds (`Engine::holders_named`).
+fn box_parts(e: &mut osis_engine::Engine, t: &Tid) -> usize {
+    let mut n = 0;
+    for c in e.commit_ids() {
+        let Some(h) = e.header(&c) else { continue };
+        let at: Vec<usize> = h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *t && a.ak.as_str() == "secrets.0").map(|(i, _)| i).collect();
+        if !at.is_empty() {
+            n += e.holders_named(&c).keys().filter(|i| at.contains(i)).count();
+        }
+    }
+    n
+}
+
 /// `check`'s closure clauses, per online node of an account and history thing: it reads a
 /// value of the thing only where the model reads it, and there reads as the reference (no value
 /// where the thing's minting was lost and no later value stands, `lost_writes`); its sync set holds a
@@ -1403,6 +1416,15 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     let path = w.store(i).path(s).expect("path").map(|p| p.steps.iter().map(|st| st.id()).collect::<Vec<_>>()).unwrap_or_default();
                     if path.len() != depth || !path.last().is_some_and(|h| recorded.contains(h)) {
                         panic!("node {i} keeps thing {k} unread at step {:?} ({} deep), its readers' head is {depth} deep\n{}", path.last(), path.len(), why_role(w, i, t));
+                    }
+                }
+                // a node neither reading the thing nor holding its stub holds no box piece of
+                // it: what a store or an evidence copy carries holds none (spec/permissions.md §4
+                // Copies, spec/crypto.md §5 Who wraps under what)
+                if !excused && !read && !v.read.contains(&x) && !v.followed.contains(&x) {
+                    let n = box_parts(w.engine(i), t);
+                    if n != 0 {
+                        panic!("node {i} holds {n} box parts of thing {k}, which it neither reads nor holds as a stub\n{}", why_role(w, i, t));
                     }
                 }
                 if let Some(s) = &ids[k]

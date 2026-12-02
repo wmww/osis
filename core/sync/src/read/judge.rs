@@ -11,7 +11,7 @@ use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, SyncId, Tid};
 use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyId, BodyMeta, Dup, Loss, PieceLink, ReadCredentials};
+use osis_engine::sync::{BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
 use osis_blob::StepId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -957,7 +957,7 @@ pub(crate) enum Local {
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose
 /// sync IDs moved): none in the own store, no own tombstone (it ends `TOMBSTONE_LIFETIME` after the
 /// delete), none a source's stream shows.
-pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(SyncId, Option<Tid>)]) -> Result<Local> {
+pub(crate) fn local(g: &mut impl Ground, c: &CommitId, at: &[(SyncId, Option<CopyOf>)]) -> Result<Local> {
     osis_base::costs::count("read: local judged", 1);
     match g.forgettable(c)? {
         None => return Ok(Local::Gone),

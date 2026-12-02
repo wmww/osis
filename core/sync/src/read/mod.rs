@@ -52,7 +52,7 @@ use crate::types::{ConnId, Cx, Result};
 use judge::{Act, Judged, Mine, Toward};
 use osis_base::memo::{Clock, Effects, Stamped};
 use osis_base::{BlobId, CommitId, SyncId, Tid, Time};
-use osis_engine::sync::{BodyId, BodyMeta};
+use osis_engine::sync::{BodyId, BodyMeta, CopyOf};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -263,7 +263,7 @@ impl Read {
             // again unchanged moves nothing)
             self.moved.insert(c, place);
             let was = self.settled.insert(c, now.clone()).unwrap_or_default();
-            let id = |on: &Option<Tid>| BodyId { commit: c, on: *on };
+            let id = |on: &Option<CopyOf>| BodyId { commit: c, on: *on };
             for (s, on) in was.keys().filter(|k| !now.contains_key(k)) {
                 self.metas.remove(&(*s, id(on)));
             }
@@ -600,7 +600,7 @@ impl Read {
         // engine transaction; a commit no longer held leaves read
         let mut forget = Vec::new();
         for c in self.local.due() {
-            let at: Vec<(SyncId, Option<Tid>)> = self.settled.get(&c).map(|m| m.keys().copied().collect()).unwrap_or_default();
+            let at: Vec<(SyncId, Option<CopyOf>)> = self.settled.get(&c).map(|m| m.keys().copied().collect()).unwrap_or_default();
             let Some((_, now)) = self.local.try_settle(&c, || judge::local(g, &c, &at))? else { continue };
             match now {
                 judge::Local::Gone => {

@@ -69,10 +69,12 @@ impl Walk {
         self.records.extend(c.records.iter().copied());
     }
 
-    /// Whether the walk reads a copy of `c` carrying `parts` (none: header-only): a part of it,
-    /// or its header. A copy is one cut per commit and thing, so one a stub widens is still read.
+    /// Whether the walk reads a copy of `c` carrying `parts` (none: header-only): its header and
+    /// every part of it. Invariant (security): a part the walk does not read, a stub's box piece
+    /// among them, never goes under a sync epoch's roles secret; the walk's parts of a commit go
+    /// as a copy of their own (spec/permissions.md §4 Copies, `Engine::bodies_for`).
     pub fn reads(&self, c: &CommitId, parts: &[usize]) -> bool {
-        self.commits.get(c).is_some_and(|p| parts.is_empty() || parts.iter().any(|ai| p.contains(ai)))
+        self.commits.get(c).is_some_and(|p| parts.iter().all(|ai| p.contains(ai)))
     }
 }
 

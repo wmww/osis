@@ -420,3 +420,33 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5
     assert!(!keys.is_empty());
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
 }
+
+// spec/permissions.md §4 (Copies: a commit's parts on a thing a store reads go as the walk's
+// copy beside the stub's), spec/crypto.md §5: as above, X's key commit carries X's keys, which a
+// store of U reads, and X's box pieces, which U's stub carries. Node 1, holding sync on U alone,
+// holds X's keys but no box piece of X. Fails where the copy carrying both goes whole under the
+// sync roles secret.
+#[test]
+fn a_sync_holder_opens_no_box_piece_of_a_stub_sharing_a_commit_it_reads_spec_permissions_4() {
+    let mut w = crate::harness::contacts();
+    let u = make(&mut w, "u");
+    let x = make(&mut w, "x");
+    set_role(&mut w, x, u, Some(Role::Read));
+    set_role(&mut w, u, x, Some(Role::Read));
+    refer(&mut w, u, Value::Weak(x));
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, u, b, Role::Sync);
+    w.run();
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert_eq!(w.engine(1).current_keys(&x).unwrap(), w.engine(0).current_keys(&x).unwrap(), "node 1 holds X's key record");
+    let boxes = |e: &mut osis_engine::Engine| -> usize {
+        let cs = e.commit_ids();
+        cs.iter().map(|c| {
+            let Some(h) = e.header(c) else { return 0 };
+            let at: Vec<usize> = h.aspects.iter().enumerate().filter(|(_, a)| a.tid == x && a.ak.as_str() == "secrets.0").map(|(i, _)| i).collect();
+            e.holders_named(c).keys().filter(|i| at.contains(i)).count()
+        }).sum()
+    };
+    assert!(boxes(w.engine(0)) > 0, "node 0 holds X's box pieces");
+    assert_eq!(boxes(w.engine(1)), 0, "node 1 holds no box piece of X");
+}
