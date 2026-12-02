@@ -841,7 +841,7 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_ids_6() {
     }
 }
 
-// spec/sync-ids.md §3 (a holder's head follows its `sync.0`), §6 (Role entries: taken on their own
+// spec/sync-ids.md §3 (Steps), §6 (Role entries: taken on their own
 // signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).
