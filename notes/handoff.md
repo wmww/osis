@@ -4,7 +4,7 @@
 ## In flight
 Nothing running. Tonight's findings, for Tess:
 - **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
-- **Dependent things**: notes/thing-sync-study.md: an address for every thing (keys still derived) at ~50-100 B per thing fixes the carriage faces; keys for every thing fail on removal fan-out. Tess decides what a node keeping data unread may learn, and boxing to a dependent holder.
+- **Dependent things**: the address design is being built on branch `cleat-addresses` (worktree .worktrees/wt1, claimed); notes/thing-addresses.md there holds its state and next steps. Carriage cases passing: locator, node roots; failing: split units (T1 claim blocks bound to a sync key no step on T1's path carries, untraced), sync-only referrer. Open there: stubs and wanted things named per open break the O(min) first-contact bound (fix direction: once per connection); a told stranger refused Head (unchecked against main). Unsolved by it: a grant to a dependent holder, promotion needing an admin. Held for Tess.
 - **Forks**: issues/forks.md, Trial build (model core/test/tla/rotation/ForkCarry.tla).
 
 ## Waiting on Tess
