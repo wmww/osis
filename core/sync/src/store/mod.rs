@@ -926,6 +926,12 @@ impl Store {
         })
     }
 
+    /// The claim keys of S's entries' blocks bound to sync key `pk` (spec/sync-store.md §3 Bound):
+    /// at a reader, of the head its `sync.0` records.
+    pub fn claim_keys_bound(&self, s: &Unit, pk: &[u8; 32]) -> Result<Vec<[u8; 32]>> {
+        self.lock().read(|t, _| claims::bound_to(t, s, pk))
+    }
+
     /// S's entries with a claim block bound to its head's sync key (spec/sync-store.md §3 Bound).
     pub fn head_bound_entries(&self, s: &Unit) -> Result<Vec<BlobId>> {
         self.lock().read(|t, env| match path::head(t, env, s)? {

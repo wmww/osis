@@ -202,7 +202,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, units: &BTreeSet<Unit>, h: &Tid) -> 
     let c = if reads {
         match cx.engine.read_credentials(h).ok()? {
             Some(rc) => {
-                let claims = head_claim_keys(cx, units);
+                let claims = rc.head.as_ref().map(|h| head_claim_keys(cx, units, &h.keys.sync.to_bytes())).unwrap_or_default();
                 Creds::reader(&rc, &claims)
             }
             None => Creds { reads: true, ..Creds::default() },
@@ -220,11 +220,12 @@ fn node_creds(cx: &mut Cx, unread: &Unread, units: &BTreeSet<Unit>, h: &Tid) -> 
     Some(Arc::new(c))
 }
 
-/// The head claim keys of H indexed under its units here (`Store::head_claim_keys`), each once.
-fn head_claim_keys(cx: &mut Cx, units: &BTreeSet<Unit>) -> Vec<[u8; 32]> {
+/// The head claim keys of H, its head bearing sync key `head`, indexed under its units here
+/// (`Store::claim_keys_bound`), each once.
+fn head_claim_keys(cx: &mut Cx, units: &BTreeSet<Unit>, head: &[u8; 32]) -> Vec<[u8; 32]> {
     let mut out = Vec::new();
     for u in units {
-        for k in cx.store.head_claim_keys(u).unwrap_or_default() {
+        for k in cx.store.claim_keys_bound(u, head).unwrap_or_default() {
             if !out.contains(&k) {
                 out.push(k);
             }
