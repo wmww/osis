@@ -21,11 +21,20 @@ pub(crate) fn spread(lp: &mut LocalPeer) {
 /// (`LocalPeer::packages_under`): each holding the parts the units `to` syncs as it arrives
 /// carry and its certificate parts; one with neither is not sent.
 pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
+    // each as the units `to` syncs carry it, again for each unit a delivery brings it to sync (a
+    // unit joining is pulled from the start)
     for id in ids {
-        let synced = lp.synced(to).unwrap();
-        let Some(parts) = lp.peers[from].engine.sent_parts(id, &synced).unwrap() else { continue };
-        let pk = lp.peers[from].engine.package_of_parts(id, &parts).unwrap().unwrap();
-        lp.deliver(to, &pk).unwrap();
+        let mut sent = std::collections::BTreeSet::new();
+        loop {
+            let synced = lp.synced(to).unwrap();
+            if synced.is_subset(&sent) && !sent.is_empty() {
+                break;
+            }
+            sent.extend(synced.iter().copied());
+            let Some(parts) = lp.peers[from].engine.sent_parts(id, &synced).unwrap() else { break };
+            let pk = lp.peers[from].engine.package_of_parts(id, &parts).unwrap().unwrap();
+            lp.deliver(to, &pk).unwrap();
+        }
     }
 }
 

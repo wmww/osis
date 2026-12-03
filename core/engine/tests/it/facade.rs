@@ -393,11 +393,11 @@ fn history_completes_with_a_pass_spec_sync_status_3() {
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
     let ds = e.unit_tid_of(&d).unwrap().unwrap();
-    assert_eq!(e.passes_wanted().unwrap().get(&ds), Some(&0), "one pass, whenever");
+    assert_eq!(e.passes_wanted().unwrap().get(&osis_engine::sync::Unit::thing(ds)), Some(&0), "one pass, whenever");
     assert!(!e.history_complete(&d).unwrap());
     let now = e.begin_pass();
-    e.note_complete_pass(&ds, now).unwrap();
-    assert!(e.history_complete(&d).unwrap() && !e.passes_wanted().unwrap().contains_key(&ds));
+    e.note_complete_pass(&osis_engine::sync::Unit::thing(ds), now).unwrap();
+    assert!(e.history_complete(&d).unwrap() && !e.passes_wanted().unwrap().contains_key(&osis_engine::sync::Unit::thing(ds)));
 }
 
 // spec/crypto.md §4 (names): a rotation names the grant writes its rotator held that pin a holder
@@ -449,10 +449,10 @@ fn a_record_blob_of_another_prefix_is_bad_spec_crypto_7() {
     let dk = osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([9; 32])).verifying_key();
     for groups in [vec![], vec![vec![(osis_base::format::DELETE_ADMIN, dk)]], vec![vec![(osis_base::format::DELETE_WRITER, dk)], vec![(osis_base::format::DELETE_WRITER, dk)]]] {
         let (id, blob, wrap) = record_blob_framed(&mut lp, 0, &d, std::slice::from_ref(&real), &groups);
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Bad), "{groups:?}");
+        assert!(matches!(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Bad), "{groups:?}");
     }
     let (id, blob, wrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&real));
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
 }
 
 // spec/wire.md §3 (creation record; Record blob), spec/permissions.md §4;
@@ -471,13 +471,13 @@ fn a_forged_record_in_a_record_blob_names_no_other_thing_spec_wire_3() {
     let forged = osis_base::CreationRecord::with_admin(lp.peers[1].engine.tid(), real.nonce);
     assert_ne!(forged.tid(), u);
     let (id, blob, wrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&forged));
-    match lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap() {
+    match lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), &id, &wrap, &blob, &[], u64::MAX).unwrap() {
         osis_engine::sync::Opened::Records(tids) => assert_eq!(tids, [forged.tid()].into()),
         o => panic!("{o:?}"),
     }
     assert!(lp.peers[1].engine.core.created(&u).is_none(), "nothing learned of u");
-    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&osis_engine::sync::Unit::thing(ds), &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
+    assert!(matches!(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[1].engine.core.created(&u).is_none() && lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
     later_write_on(&mut lp, u);
     assert_eq!(lp.peers[1].engine.core.created(&u), Some(&real));
@@ -507,8 +507,8 @@ fn a_held_strong_awaits_its_things_record_spec_commits_4() {
     let u = unshared_thing(&mut lp, d);
     lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
     assert!(lp.peers[1].engine.core.created(&u).is_none() && !lp.peers[1].engine.closure_holds(&u), "u unknown at peer 1");
-    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&osis_engine::sync::Unit::thing(ds), &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
+    assert!(matches!(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[1].engine.core.created(&u).is_some(), "learned for the strong");
     assert!(lp.peers[1].engine.closure_holds(&u), "the strong brings u in");
 }
@@ -537,7 +537,7 @@ fn junk_records(n: usize) -> (usize, usize, usize, bool) {
     let (gb, gbytes, gwrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&real));
     assert_ne!(jb, gb);
     for (b, bytes, wrap) in [(&jb, &jbytes, &jwrap), (&gb, &gbytes, &gwrap)] {
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, b, wrap, bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+        assert!(matches!(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(ds), b, wrap, bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
     }
     let carried = lp.peers[1].engine.loose_records();
     let learned = known(&lp);
@@ -576,7 +576,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes_spec_commits_4() {
     let s0 = lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap();
     let rec = p.engine.core.created(&b).cloned().unwrap();
     let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&rec));
-    assert!(matches!(lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[0].engine.open_entry(&osis_engine::sync::Unit::thing(s0), &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[0].engine.core.created(&b).is_none() && lp.peers[0].engine.carries_loose(&id));
     let mut m = Mutation::new();
     let u = p.engine.new_thing(&mut m, b);
@@ -613,7 +613,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
         lp.peers[0].engine.ingest(&cb, Vec::new()).unwrap();
         let first = lp.peers[0].engine.pending().into_iter().find(|(x, _)| *x == c).map(|x| x.1);
         let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&loose));
-        lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[], u64::MAX).unwrap();
+        lp.peers[0].engine.open_entry(&osis_engine::sync::Unit::thing(s0), &id, &wrap, &bytes, &[], u64::MAX).unwrap();
         if lp.peers[0].engine.core.created(&loose.tid()).is_some() {
             continue; // the commit awaited the loose one first: learned at once (the other test)
         }
@@ -724,10 +724,10 @@ fn a_step_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() 
     assert!(certs.commits.contains_key(&step), "D's certificates name the step's commit: {certs:?}");
     for c in certs.commits.keys() {
         let b = e.sync_bodies(c).unwrap();
-        assert!(b.keys().any(|(s, _)| *s == ds), "a commit D's certificates name is a body under D's unit: {c:?} {b:?}");
+        assert!(b.keys().any(|(s, _)| *s == osis_engine::sync::Unit::thing(ds)), "a commit D's certificates name is a body under D's unit: {c:?} {b:?}");
     }
     let b = e.sync_bodies(&step).unwrap();
-    assert!(b.iter().any(|((s, on), m)| *s == ds && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the step as a certificate copy on G: {b:?}");
+    assert!(b.iter().any(|((s, on), m)| *s == osis_engine::sync::Unit::thing(ds) && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the step as a certificate copy on G: {b:?}");
 }
 
 // spec/permissions.md §4 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`
@@ -749,11 +749,11 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     let step: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     let [step] = step[..] else { panic!("one commit records the step: {step:?}") };
     let ids = |e: &mut osis_engine::Engine| e.sync_bodies(&step).unwrap().keys().map(|k| k.0).collect::<BTreeSet<_>>();
-    let mut fx: osis_base::memo::Effects<(), BTreeSet<osis_base::Tid>> = osis_base::memo::Effects::new("the step's bodies");
+    let mut fx: osis_base::memo::Effects<(), BTreeSet<osis_engine::sync::Unit>> = osis_base::memo::Effects::new("the step's bodies");
     fx.want(());
     let e = &mut lp.peers[0].engine;
     let Some((None, was)) = fx.settle(&(), || ids(e)) else { panic!("settled once") };
-    assert!(was.contains(&gs), "a body under G's unit: {was:?}");
+    assert!(was.contains(&osis_engine::sync::Unit::thing(gs)), "a body under G's unit: {was:?}");
     lp.peers[0].engine.follow().unwrap();
     assert!(fx.due().is_empty(), "nothing moved");
     let d = thing_of(&mut lp, 0, g);
@@ -763,7 +763,7 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     e.follow().unwrap();
     assert_eq!(fx.due(), vec![()], "due after follow alone");
     let Some((Some(_), now)) = fx.settle(&(), || ids(e)) else { panic!("moved") };
-    assert!(now.contains(&ds), "a copy under D's unit: {now:?}");
+    assert!(now.contains(&osis_engine::sync::Unit::thing(ds)), "a copy under D's unit: {now:?}");
     let fresh = ids(&mut lp.peers[0].fork(9).unwrap().engine);
     assert_eq!(now, fresh, "as a fresh engine over the same state reads them");
 }

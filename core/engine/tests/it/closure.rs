@@ -48,10 +48,10 @@ fn the_node_closure_follows_strongs_spec_sync_set_2() {
     assert!(e.closure_holds(&e.tid()), "the node root holds the node thing");
     let x = make(e, d, d);
     assert!(e.closure_holds(&x));
-    assert!(e.sync_unit(&d).unwrap().contains(&x) && e.units_holding(&x).unwrap().contains(&d));
+    assert!(e.sync_unit(&d).unwrap().contains(&x));
     strong(e, d, x, false);
     assert!(!e.closure_holds(&x));
-    assert_eq!(e.left_closure().get(&x), Some(&[d].into()));
+    assert_eq!(e.left_closure().get(&x), Some(&[osis_engine::sync::Unit::thing(x)].into()));
     strong(e, d, x, true);
     assert!(e.closure_holds(&x) && !e.left_closure().contains_key(&x), "back before release: kept");
 }
@@ -1078,10 +1078,11 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
 
 /// Peer 0's commits, all sent to peer 1 again (a pull from the start), when peer 1 pulled a sync
 /// ID anew or a unit joined its sync set since `before`: what node-sync would fetch.
-fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_base::Tid>) -> bool {
+fn pull_again(lp: &mut LocalPeer, before: &mut BTreeSet<osis_engine::sync::Unit>) -> bool {
     lp.peers[1].reexamine().unwrap();
     let now = synced(lp);
     let pulled = !std::mem::take(&mut lp.peers[1].pulled_anew).is_empty() || now.difference(before).next().is_some();
+    *before = now;
     if pulled {
         let all = lp.peers[0].engine.commit_ids();
         crate::flows::send_carried(lp, 0, 1, &all);
@@ -1089,8 +1090,8 @@ fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_base::Tid>) -> bool {
     pulled
 }
 
-fn synced(lp: &mut LocalPeer) -> BTreeSet<osis_base::Tid> {
-    lp.peers[1].engine.sync_set().unwrap().ids.keys().copied().collect()
+fn synced(lp: &mut LocalPeer) -> BTreeSet<osis_engine::sync::Unit> {
+    lp.peers[1].engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect()
 }
 
 /// Of `ids`, what peer `e` holds: each held header with the parts it holds.
@@ -1196,14 +1197,14 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgemen
     assert!(!e1.closure_holds(&y) && e1.core.created(&y).is_some(), "Y outside, its record kept: {}", e1.why_kept(&y));
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
     lp.peers[1].pulled_anew.clear();
-    let was = synced(&mut lp);
+    let mut was = synced(&mut lp);
     let before = lp.peers[0].engine.commit_ids();
     strong(&mut lp.peers[0].engine, x, y, true);
     let back: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     crate::flows::send_carried(&mut lp, 0, 1, &back);
-    assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
-    assert_eq!(synced(&mut lp), was, "no unit joins");
-    assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
+    assert!(lp.peers[1].engine.closure_holds(&y), "Y back in the node closure");
+    assert!(synced(&mut lp).contains(&osis_engine::sync::Unit::thing(y)), "Y's thing unit joins");
+    assert!(pull_again(&mut lp, &mut was), "Y's entry pulls anew");
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
@@ -1244,7 +1245,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_
     assert!(!e1.closure_holds(&y) && !e1.mintings_of(&y).is_empty(), "Y outside, its minting held: {}", e1.why_kept(&y));
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
     lp.peers[1].pulled_anew.clear();
-    let was = synced(&mut lp);
+    let mut was = synced(&mut lp);
     let before = lp.peers[0].engine.commit_ids();
     let e0 = &mut lp.peers[0].engine;
     let rec = e0.core.created(&y).unwrap().clone();
@@ -1260,7 +1261,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_
     assert_eq!(lp.peers[0].engine.mintings_of(&y).len(), 2, "Y minted twice");
     crate::flows::send_carried(&mut lp, 0, 1, &back);
     assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
-    assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
+    assert!(pull_again(&mut lp, &mut was), "Y's entry pulls anew");
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
@@ -1287,7 +1288,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgeme
     strong(&mut lp.peers[0].engine, x, y, true);
     let back = since(&lp, &seen);
     lp.peers[1].pulled_anew.clear();
-    let was = synced(&mut lp);
+    let mut was = synced(&mut lp);
     crate::flows::send_carried(&mut lp, 0, 1, &made);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y in X's sync unit reads");
     assert!(lp.peers[1].pulled_anew.is_empty(), "Y's minting came with the strong");
@@ -1299,7 +1300,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgeme
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
     crate::flows::send_carried(&mut lp, 0, 1, &back);
     assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
-    assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
+    assert!(pull_again(&mut lp, &mut was), "Y's entry pulls anew");
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
@@ -1333,7 +1334,7 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew_spec_sync_
     let c_blob = osis_commit::CommitBlob::decode(&cp.bytes).unwrap();
     let on = |t: Tid| osis_commit::rewrite(&c_blob, |ai| c_blob.header.aspects[ai].tid != t).encode();
     lp.peers[1].pulled_anew.clear();
-    let was = synced(&mut lp);
+    let mut was = synced(&mut lp);
     drop(lp.peers[1].receive(&on(w), cp.blobs.clone()));
     assert!(!lp.peers[1].engine.closure_holds(&w), "W minted outside the node closure");
     let dp = lp.peers[0].engine.package(&d).unwrap().unwrap();
@@ -1347,7 +1348,7 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew_spec_sync_
     assert!(e1.header(&d).is_none() && !e1.pends(&d), "D forgotten whole with V's release");
     drop(lp.peers[1].receive(&on(x), cp.blobs.clone()));
     assert!(lp.peers[1].engine.closure_holds(&w), "W in X's sync unit");
-    assert!(pull_again(&mut lp, &was), "W's entry pulls anew");
+    assert!(pull_again(&mut lp, &mut was), "W's entry pulls anew");
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&w, &reg).unwrap(), Some(Value::Str("w2".into())), "D's write on W back");
 }
@@ -1491,21 +1492,28 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let mut lp = lp.copy().unwrap();
         lp.peers[1].reexamine().unwrap();
         lp.peers[1].pulled_anew.clear();
-        let was = synced(&mut lp);
+        let mut was = synced(&mut lp);
         for s in *order {
             match (steps.get(s), *s) {
                 (Some(b), _) => drop(lp.peers[1].receive(b, blobs.clone())),
                 (None, "restart") => lp.peers[1].restart(0).unwrap(),
                 (None, "D gone") => assert!(lp.peers[1].engine.release_entry(&d).unwrap(), "{name}: D pends"),
-                (None, "W's record") => drop(lp.peers[1].engine.open_entry(&sx, &record.0, &record.2, &record.1, &[], u64::MAX).unwrap()),
+                (None, "W's record") => drop(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[], u64::MAX).unwrap()),
                 (None, _) => pass_end(&mut lp.peers[1].engine),
             }
         }
         pass_end(&mut lp.peers[1].engine);
-        let mut pulls = 0;
-        while pull_again(&mut lp, &was) {
-            pulls += 1;
-            assert!(pulls < 4, "{name}: still pulling");
+        // a pull anew counted, a unit joining (W's, once it is read) not
+        let (mut pulls, mut rounds) = (0, 0);
+        loop {
+            lp.peers[1].reexamine().unwrap();
+            let anew = !lp.peers[1].pulled_anew.is_empty();
+            if !pull_again(&mut lp, &mut was) {
+                break;
+            }
+            pulls += usize::from(anew);
+            rounds += 1;
+            assert!(rounds < 6, "{name}: still pulling");
             pass_end(&mut lp.peers[1].engine);
         }
         let e = &mut lp.peers[1].engine;
@@ -1581,7 +1589,11 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits
         made.push((w, c, d));
     }
     let ds: Vec<_> = made.iter().map(|m| m.2).collect();
-    crate::flows::send_carried(&mut lp, 0, 1, &ds);
+    // each D as W's thing unit carries it, W wanted (spec/sync-opens.md §4 Wanted)
+    for d in &ds {
+        let pk = lp.peers[0].engine.package(d).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+    }
     pass_end(&mut lp.peers[1].engine);
     lp.peers[1].restart(0).unwrap();
     pass_end(&mut lp.peers[1].engine);

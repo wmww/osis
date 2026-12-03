@@ -305,10 +305,9 @@ fn an_independent_thing_nobody_seals_to_carries_no_kem_key() {
     assert!(big.0 <= small.0 + 256, "stored per thing grows with n: {small:?} {big:?}");
 }
 
-/// What a commit on a public thing costs per referring unit (spec/sync-set.md §2 T's keys open:
-/// a strong to a public thing brings it whole into the referrer's unit): an account's profile P,
-/// made public, referenced by strongs from `n` independent things of the account, each a unit of
-/// its own. Then, at the minting node: the bodies (entries, one per unit logging it) of a small
+/// What a commit on a public thing costs with its referrers (spec/sync-set.md §2 Units): an
+/// account's profile P, made public, referenced by strongs from `n` independent things of the
+/// account. Then, at the minting node: the bodies (entries, one per unit logging it) of a small
 /// value write on P, and its bytes.
 fn public_referenced(n: usize) -> (usize, usize) {
     let (mut lp, acc) = LocalPeer::one_account(1, 0, crate::common::T0).unwrap();
@@ -330,18 +329,16 @@ fn public_referenced(n: usize) -> (usize, usize) {
     (entries, bytes)
 }
 
-// spec/sync-set.md §2 (T's keys open: a strong to a public thing brings it into the referrer's
-// unit whole), notes/thing-cost.md: a commit on a public thing is logged once under its own
-// unit, once under its mint admin account's, and once more under each unit referring to it, the
-// accepted cost of the built unit: exactly one entry per referrer at n and 10n, the commit's
-// bytes the same whatever the referrers.
+// spec/sync-set.md §2 (Units: a commit's bodies go under the thing units of the things it
+// touches; kept units only toward keepers), notes/thing-cost.md: a commit on a public thing is
+// logged once, under its own thing unit, whatever refers to it, at n and 10n referrers, its
+// bytes the same.
 #[test]
-fn a_commit_on_a_public_thing_costs_an_entry_per_referring_unit() {
+fn a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it() {
     let (small, big) = (public_referenced(2), public_referenced(20));
     if std::env::var_os("THING_COST").is_some() {
-        eprintln!("a public profile referenced by n units: n {small:?}, 10n {big:?}");
+        eprintln!("a public profile referenced by n things: n {small:?}, 10n {big:?}");
     }
-    assert_eq!(small.0, 2 + 2, "its own unit, the account's and one per referrer: {small:?}");
-    assert_eq!(big.0 - small.0, 18, "one entry more per referrer: {small:?} {big:?}");
+    assert_eq!((small.0, big.0), (1, 1), "its own thing unit alone: {small:?} {big:?}");
     assert_eq!(small.1, big.1, "a commit's bytes do not grow with referrers");
 }

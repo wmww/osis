@@ -4,42 +4,35 @@
 //! unit's holding, or of the read things, moves with what moved and costs that, never the
 //! closure. `Engine::sync_set` folds the whole for listing.
 
-use super::{Holding, ThingsFeed};
+use super::{Holding, ThingsFeed, Unit};
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};
 use osis_base::Tid;
-use std::collections::{BTreeMap, BTreeSet};
-
-/// One unit's entry of the sync set: its things (every thing synced under it) and how it is
-/// held (spec/sync.md §3: read while a read secret of one of its things is held).
-pub type Held = (BTreeSet<Tid>, Holding);
+#[cfg(debug_assertions)]
+use std::collections::BTreeSet;
 
 #[derive(Clone)]
 pub(crate) struct SyncRows {
     entered: ThingsFeed,
-    /// Per thing that entered, the units it is synced under and how each is held
-    /// (`Engine::thing_holdings`; `None`: out of the closure, followed no more).
-    thing: Effects<Tid, Option<Vec<(Tid, Holding)>>>,
-    /// The units each thing is synced under, as last settled.
-    ids_of: BTreeMap<Tid, Vec<(Tid, Holding)>>,
-    /// Per unit, every thing naming it.
-    by_sync: BTreeMap<Tid, BTreeMap<Tid, Holding>>,
-    /// Per unit of the sync set, its entry (`Engine::sync_set`'s fold), read per unit.
-    pub(crate) held: Stamped<Tid, Held>,
+    /// Per thing that entered, the unit it is synced under and how (`Engine::thing_sync`;
+    /// `None`: out of the closure, followed no more).
+    thing: Effects<Tid, Option<Option<(Unit, Holding)>>>,
+    /// Per unit of the sync set, how it is held, read per unit. A unit is its thing's alone, so
+    /// one thing names it.
+    pub(crate) held: Stamped<Unit, Holding>,
     /// `held`'s keys: a feed gives the units entering it.
-    ids: StampedSet<Tid>,
-    /// The things opening a unit by a read secret, read or held as a stub (read per thing; a
-    /// feed gives those added), and how many each opens.
+    ids: StampedSet<Unit>,
+    /// The things opening their unit by a read secret, read or held as a stub (read per thing;
+    /// a feed gives those added).
     pub(crate) read: StampedSet<Tid>,
-    read_count: BTreeMap<Tid, usize>,
     /// The follow's fixed point.
     quiet: Quiet,
     /// Debug builds: the things followed in the closure, and the closure last compared with them.
     #[cfg(debug_assertions)]
     things: BTreeSet<Tid>,
     #[cfg(debug_assertions)]
-    checked: Option<std::sync::Arc<BTreeSet<Tid>>>,
+    checked: Option<std::sync::Arc<std::collections::BTreeSet<Tid>>>,
 }
 
 impl Default for SyncRows {
@@ -47,12 +40,9 @@ impl Default for SyncRows {
         SyncRows {
             entered: ThingsFeed::default(),
             thing: Effects::new("sync: set rows"),
-            ids_of: BTreeMap::new(),
-            by_sync: BTreeMap::new(),
             held: Stamped::default(),
             ids: StampedSet::default(),
             read: StampedSet::default(),
-            read_count: BTreeMap::new(),
             quiet: Quiet::default(),
             #[cfg(debug_assertions)]
             things: BTreeSet::new(),
@@ -62,68 +52,21 @@ impl Default for SyncRows {
     }
 }
 
-/// The sync set's entry of one unit from the things synced under it (`Engine::sync_set`'s
-/// fold): every one of them, whatever their order; read while any reads it, else as a stub
-/// while any is held as a stub, else kept unread (spec/sync.md §3).
-pub(crate) fn fold(m: &BTreeMap<Tid, Holding>) -> Option<Held> {
-    if m.is_empty() {
-        return None;
-    }
-    let h = [Holding::Read, Holding::Stub].into_iter().find(|h| m.values().any(|x| x == h)).unwrap_or(Holding::Unread);
-    Some((m.keys().copied().collect(), h))
-}
-
 impl SyncRows {
-    /// Thing `t` is synced under `ids` now: the units it named before and names now are
-    /// folded again.
-    fn moved(&mut self, t: &Tid, ids: Vec<(Tid, Holding)>) {
-        let mut touched = BTreeSet::new();
-        for (s, h) in self.ids_of.remove(t).unwrap_or_default() {
-            if let Some(m) = self.by_sync.get_mut(&s) {
-                m.remove(t);
-                if m.is_empty() {
-                    self.by_sync.remove(&s);
-                }
-            }
+    /// Thing `t` is synced under `was` before and `now` now.
+    fn moved(&mut self, t: &Tid, was: Option<(Unit, Holding)>, now: Option<(Unit, Holding)>) {
+        if let Some((u, h)) = was {
+            self.held.remove(&u);
+            self.ids.remove(&u);
             if h.opens() {
-                self.uncount(t);
+                self.read.remove(t);
             }
-            touched.insert(s);
         }
-        for (s, h) in &ids {
-            self.by_sync.entry(*s).or_default().insert(*t, *h);
+        if let Some((u, h)) = now {
+            self.held.insert(u, h);
+            self.ids.insert(u);
             if h.opens() {
-                let n = self.read_count.entry(*t).or_default();
-                *n += 1;
-                if *n == 1 {
-                    self.read.insert(*t);
-                }
-            }
-            touched.insert(*s);
-        }
-        if !ids.is_empty() {
-            self.ids_of.insert(*t, ids);
-        }
-        for s in touched {
-            match self.by_sync.get(&s).and_then(fold) {
-                Some(h) => {
-                    self.held.insert(s, h);
-                    self.ids.insert(s);
-                }
-                None => {
-                    self.held.remove(&s);
-                    self.ids.remove(&s);
-                }
-            }
-        }
-    }
-
-    fn uncount(&mut self, x: &Tid) {
-        if let Some(n) = self.read_count.get_mut(x) {
-            *n -= 1;
-            if *n == 0 {
-                self.read_count.remove(x);
-                self.read.remove(x);
+                self.read.insert(*t);
             }
         }
     }
@@ -168,7 +111,7 @@ impl Engine {
         let moved = !due.is_empty();
         osis_base::costs::count("sync set: settled", due.len() as u64);
         for t in due {
-            let Some((_, now)) = r.thing.try_settle(&t, || if self.in_sync_things(&t)? { self.thing_holdings(&t).map(Some) } else { Ok(None) })? else { continue };
+            let Some((was, now)) = r.thing.try_settle(&t, || if self.in_sync_things(&t)? { Ok::<_, crate::error::Error>(Some(self.thing_sync(&t)?.unit(&t))) } else { Ok(None) })? else { continue };
             #[cfg(debug_assertions)]
             if now.is_some() {
                 r.things.insert(t);
@@ -178,7 +121,7 @@ impl Engine {
             if now.is_none() {
                 r.thing.unwant(&t);
             }
-            r.moved(&t, now.unwrap_or_default());
+            r.moved(&t, was.flatten().flatten(), now.flatten());
         }
         // a thing entering or leaving that no key moved for shows as the closure moving alone
         #[cfg(debug_assertions)]
@@ -192,16 +135,16 @@ impl Engine {
         Ok(())
     }
 
-    /// Unit `s`'s entry of the sync set (`sync_set`'s), read per unit.
-    pub fn sync_held(&mut self, s: &Tid) -> Result<Option<Held>> {
+    /// How unit `s` is held in the sync set (`sync_set`'s entry), read per unit.
+    pub fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
         self.follow_rows()?;
-        Ok(self.core.sync_rows.held.get(s).cloned())
+        Ok(self.core.sync_rows.held.get(s).copied())
     }
 
     /// The units that entered the sync set since `f`'s last read (its first: every one), each
     /// read by `sync_held`, which moves when it leaves or its entry changes. A reload replaces
     /// the rows both read: a follower starts again (`f` at `None`).
-    pub fn sync_held_added(&mut self, f: &mut Option<Feed<Tid>>) -> Result<Vec<Tid>> {
+    pub fn sync_held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
         self.follow_rows()?;
         let ids = &self.core.sync_rows.ids;
         Ok(match f {

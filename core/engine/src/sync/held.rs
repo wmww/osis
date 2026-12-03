@@ -13,7 +13,7 @@
 //! (`Cause`), not after the newest role arrival: role commits arriving faster than a pass ends
 //! never hold it off. The place is kept while the cause holds and forgotten once it does not.
 
-use super::ThingSync;
+use super::{ThingSync, Unit};
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::{CommitId, Tid};
@@ -72,7 +72,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     tx.core.ix.held_wait.extend(ids);
     let bad = || Error::Corrupt("complete pass");
     let place = |v: &[u8]| v.try_into().map(u64::from_be_bytes).map_err(|_| bad());
-    let rows = tx.scan_rows(PASSES, |k, v| Ok((Tid::from_bytes(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
+    let rows = tx.scan_rows(PASSES, |k, v| Ok((Unit::from_bytes(k).ok_or_else(bad)?, place(v.get(..).ok_or_else(bad)?)?)))?;
     let arrivals = tx.scan_rows(ARRIVALS, |k, v| Ok((Tid::from_bytes(k.get(..).ok_or_else(bad)?.try_into().map_err(|_| bad())?), place(v.get(..).ok_or_else(bad)?)?)))?;
     let causes = tx.scan_rows(CAUSES, |k, v| Ok((Cause::from_key(k).ok_or_else(bad)?, place(v.get(..).ok_or_else(bad)?)?)))?;
     let top = rows.iter().map(|x| x.1).chain(arrivals.iter().map(|x| x.1)).chain(causes.iter().map(|x| x.1)).max().unwrap_or(0);
@@ -165,7 +165,7 @@ impl Engine {
     /// Whether an own self-removal sync waits on has a body under `s` (`own_commits`): a unit
     /// leaving the sync set stops only once none does (spec/sync-set.md §3 Release), so the
     /// removal still reaches the peers it waits for there.
-    pub fn removal_waits_under(&mut self, s: &Tid) -> Result<bool> {
+    pub fn removal_waits_under(&mut self, s: &Unit) -> Result<bool> {
         let own = self.own_commits(s)?;
         Ok(own.iter().any(|c| self.core.ix.held_wait.contains(c)))
     }
@@ -209,13 +209,13 @@ impl Engine {
 
     /// A complete pass of `s` begun at place `began` ended (spec/sync-status.md §1): kept
     /// durably, the last one alone per unit, while this node reads `s` (`forget_read`).
-    pub(crate) fn note_complete_pass_now(&mut self, s: &Tid, began: u64) -> Result<()> {
+    pub(crate) fn note_complete_pass_now(&mut self, s: &Unit, began: u64) -> Result<()> {
         if self.core.ix.passes.get(s).is_some_and(|b| *b >= began) || !self.reads_now(s)? {
             return Ok(());
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.put_local(&[PASSES, s.as_bytes()].concat(), &began.to_be_bytes(), Shred::No)?;
+            tx.txn.put_local(&[PASSES, &s.to_bytes()].concat(), &began.to_be_bytes(), Shred::No)?;
             tx.core.ix.passes.insert(s, began);
             Ok(())
         })
@@ -223,18 +223,16 @@ impl Engine {
 
     /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete
     /// pass of it is noted, of role entries alone where it is held as a stub (spec/sync-set.md §2).
-    fn reads_now(&mut self, s: &Tid) -> Result<bool> {
-        Ok(self.sync_held(s)?.is_some_and(|(_, h)| h.opens()))
+    fn reads_now(&mut self, s: &Unit) -> Result<bool> {
+        Ok(self.sync_holder(s)?.is_some_and(|h| h.opens()))
     }
 
     /// `s` is read here no more: its passes go with it, so a unit read again wants a pass of
     /// its own (history read since it left is not here), and so do the certificate blobs sealed
     /// under it (`certblobs`: read logs them again if it reads `s` again).
-    pub fn forget_read(&mut self, s: &Tid) -> Result<()> {
+    pub fn forget_read(&mut self, s: &Unit) -> Result<()> {
         self.core.own_commits.unfollow(s);
         self.core.pass_wanted.unfollow(s);
-        self.core.read_things.unfollow(s);
-        self.core.step_write_keys.unfollow_where(|(x, _)| x == s);
         // a node keeping `s` unread holds its certificate blobs as a reader does (it opens its
         // role entries): they go once `s` is synced no more
         let certs = super::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
@@ -243,7 +241,7 @@ impl Engine {
         }
         let s = *s;
         self.run(|tx| {
-            tx.txn.remove_local(&[PASSES, s.as_bytes()].concat(), Shred::No)?;
+            tx.txn.remove_local(&[PASSES, &s.to_bytes()].concat(), Shred::No)?;
             tx.core.ix.passes.remove(&s);
             if certs {
                 super::certblobs::forget(tx, &s)?;
@@ -255,7 +253,7 @@ impl Engine {
     /// What `forget_read` drops, of each unit not read here (one left while the node was
     /// down): `Engine::forget_unread`.
     pub fn forget_unread(&mut self) -> Result<()> {
-        let gone: BTreeSet<Tid> = self.core.ix.passes.keys().chain(self.core.ix.cert_blobs.keys()).copied().collect();
+        let gone: BTreeSet<Unit> = self.core.ix.passes.keys().chain(self.core.ix.cert_blobs.keys()).copied().collect();
         for s in gone {
             if !self.reads_now(&s)? {
                 self.forget_read(&s)?;
@@ -266,9 +264,10 @@ impl Engine {
 
     /// The units some rule waits on a complete pass of (`pass_wanted` of each read one), whole:
     /// for tests and listing; status follows each unit it reads.
-    pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Tid, u64>>> {
+    pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
         self.follow_rows()?;
-        let read: Vec<Tid> = self.core.sync_rows.held.iter().filter(|(_, (_, h))| h.opens()).map(|(s, _)| *s).collect();
+        let mut read: Vec<Unit> = self.core.sync_rows.held.iter().filter(|(_, h)| h.opens()).map(|(s, _)| *s).collect();
+        read.extend(self.core.kept_served.iter().map(|t| Unit::kept(*t)));
         let mut out = BTreeMap::new();
         for s in read {
             if let Some(since) = self.pass_wanted(&s)? {
@@ -291,13 +290,16 @@ impl Engine {
     /// - spec/commits.md §5 Waiting for it: every read unit carrying a thing whose setting this
     ///   node waits for, from where the wait began (`sync::setting`);
     /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
-    pub fn pass_wanted(&mut self, s: &Tid) -> Result<Option<u64>> {
+    pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
         self.follow_rows()?;
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.pass_wanted, s, |e, s| e.pass_wanted_fresh(s))
     }
 
-    pub(crate) fn pass_wanted_fresh(&mut self, s: &Tid) -> Result<Option<u64>> {
-        let Some((things, _)) = self.core.sync_rows.held.get(s).filter(|(_, h)| h.opens()).cloned() else { return Ok(None) };
+    pub(crate) fn pass_wanted_fresh(&mut self, s: &Unit) -> Result<Option<u64>> {
+        if !self.sync_holder(s)?.is_some_and(|h| h.opens()) {
+            return Ok(None);
+        }
+        let things = [s.tid];
         // per thing of S: after the newest role commit on its actor from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
@@ -313,9 +315,9 @@ impl Engine {
 
     /// Per unit an open setting wait wants a pass of (`setting_wait_ids`, folded), the place
     /// it must begin after. A memo: waits are few, none in the common case.
-    fn setting_wants(&mut self) -> Result<Arc<BTreeMap<Tid, u64>>> {
+    fn setting_wants(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.setting_wants, &(), |e| {
-            let mut out: BTreeMap<Tid, u64> = BTreeMap::new();
+            let mut out: BTreeMap<Unit, u64> = BTreeMap::new();
             for (since, ids) in e.setting_wait_ids()? {
                 for s in ids {
                     let x = out.entry(s).or_insert(since);
@@ -375,7 +377,7 @@ impl Engine {
 
     /// Whether a complete pass of each of `ids` noted here began after pass place `since` (one
     /// begun at it is not after it): the one comparison every rule waiting on a pass makes.
-    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Tid>, since: u64) -> bool {
+    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
         ids.all(|s| self.core.ix.passes.get(s).is_some_and(|b| *b > since))
     }
 
@@ -396,27 +398,34 @@ impl Engine {
     /// commit on it applied from elsewhere (spec/permissions.md §3 Complete pass: the re-seal
     /// trigger waits for one). False for an actor with no unit read here.
     pub(crate) fn complete_pass(&mut self, actor: &Tid) -> Result<bool> {
-        let ThingSync::Read(ids) = self.thing_sync(actor)? else { return Ok(false) };
+        if self.thing_sync(actor)? != ThingSync::Read {
+            return Ok(false);
+        }
         let since = self.role_arrival(actor).max(self.asked_at(actor)).unwrap_or(0);
-        Ok(!ids.is_empty() && self.passed_after(ids.iter(), since))
+        Ok(self.passed_after([Unit::thing(*actor)].iter(), since))
     }
 
     /// spec/sync-status.md §3 History complete for `thing`: a complete pass of every unit
-    /// carrying it (its own and those of the sync units holding it, read here) noted.
+    /// carrying it read here (its thing unit, and each kept unit served whose scope holds it)
+    /// noted.
     pub fn history_complete(&mut self, thing: &Tid) -> Result<bool> {
         let ids = self.carrying_now(thing, true)?;
         Ok(!ids.is_empty() && ids.iter().all(|s| self.core.ix.passes.contains_key(s)))
     }
 
-    /// The units carrying `thing`: its own and those of the sync units holding it, read here
-    /// (`read`), or read or kept unread.
-    pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Tid>> {
+    /// The units carrying `thing` here: its own, and each kept unit held whose scope holds it,
+    /// read here (`read`), or read or kept unread.
+    pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Unit>> {
         let mut ids = BTreeSet::new();
-        for x in std::iter::once(*thing).chain(self.units_holding(thing)?) {
-            match self.thing_sync(&x)? {
-                ThingSync::Read(v) => ids.extend(v),
-                ThingSync::Unread(v) if !read => ids.extend(v),
-                _ => {}
+        match self.thing_sync(thing)? {
+            ThingSync::Read => drop(ids.insert(Unit::thing(*thing))),
+            ThingSync::Unread if !read => drop(ids.insert(Unit::kept(*thing))),
+            _ => {}
+        }
+        let served: Vec<Tid> = self.core.kept_served.iter().copied().collect();
+        for t in served {
+            if self.sync_unit(&t)?.contains(thing) {
+                ids.insert(Unit::kept(t));
             }
         }
         Ok(ids)

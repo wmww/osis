@@ -1230,10 +1230,8 @@ impl Engine {
     #[doc(hidden)]
     pub fn reseal_after_pass(&mut self, actor: &Tid) -> Result<Done> {
         let now = self.begin_pass_now();
-        if let crate::sync::ThingSync::Read(ids) = self.thing_sync(actor)? {
-            for s in ids {
-                self.note_complete_pass_now(&s, now)?;
-            }
+        if self.thing_sync(actor)? == crate::sync::ThingSync::Read {
+            self.note_complete_pass_now(&crate::sync::Unit::thing(*actor), now)?;
         }
         self.reseal_run(actor)
     }

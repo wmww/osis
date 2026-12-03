@@ -375,10 +375,14 @@ impl Engine {
     /// holder.
     pub fn destroyed_upstream(&self, ev: &Ev, g: &Tid) -> BTreeSet<Tid> {
         let held = &self.core.ix.held;
-        let unit = ev.unit_of(g);
         let destroyed: Vec<Tid> = self.core.ix.destroyed.iter().copied().collect();
         osis_base::costs::count("destroyed upstream: actors examined", destroyed.len() as u64);
         let mut out = BTreeSet::new();
+        // the unit is read (whole, a move of any unit's) only where something was destroyed
+        if destroyed.is_empty() {
+            return out;
+        }
+        let unit = ev.unit_of(g);
         // to a fixpoint: a destroyed actor counts once it is named on a live closure thing or on one counted
         loop {
             let more: Vec<Tid> = destroyed.iter().filter(|e| !out.contains(*e) && held.named_on(e).any(|x| x != *e && (unit.is_some_and(|u| u.contains(x)) && !self.core.destroyed(x) || out.contains(x)))).copied().collect();

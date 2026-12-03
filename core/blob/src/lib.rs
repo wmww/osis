@@ -30,5 +30,5 @@ pub use sync_steps::{StepRecord, SyncSteps, parse_record, step_record, sync_step
 pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
 pub use step::{Step, StepId, StepKeys, is_path};
-pub use unit::{Unit, UnitId, UnitKind};
+pub use unit::{UNIT_LEN, Unit, UnitId, UnitKind};
 pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, Written, linked_prefix_inputs, read_tree, write_tree};

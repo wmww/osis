@@ -472,6 +472,11 @@ impl Closure {
         self.class(t) == Some(Class::Kept)
     }
 
+    /// Whether `t` is kept unread, or was when it left and is not released.
+    pub(crate) fn kept_or_left_kept(&self, t: &Tid) -> bool {
+        self.kept(t) || self.left.get(t) == Some(&Class::Kept)
+    }
+
     /// The node closure's tree parent of held vertex `v` (none for the root).
     #[cfg(debug_assertions)]
     fn parent_of(&self, v: &Vx) -> Option<&Vx> {
@@ -493,6 +498,12 @@ impl Closure {
     /// (`unknown`): `t` is wanted.
     pub(crate) fn awaits_record(&self, t: &Tid) -> bool {
         self.unknown.get(t).is_some_and(|v| !v.is_empty())
+    }
+
+    /// The things a held vertex's strong reaches whose record the node does not hold: the
+    /// wanted things (spec/sync-set.md §2; a read of them whole).
+    pub(crate) fn wanted(&self) -> impl Iterator<Item = &Tid> {
+        self.unknown.keys_held()
     }
 
     /// Sets whether `v`'s strong to `t` counts for `awaits_record`.
@@ -529,11 +540,6 @@ impl Closure {
     /// Whether `t` is held read now (a read of that thing alone).
     pub(crate) fn reads_now(&self, t: &Tid) -> bool {
         self.read.contains(t)
-    }
-
-    /// Every thing held read now (a read of them whole).
-    pub(crate) fn read_things(&self) -> impl Iterator<Item = &Tid> {
-        self.read.iter()
     }
 
     /// Every thing the node holds, stubs included (a read of it whole).
@@ -1067,7 +1073,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
 /// the transaction began (`retention::needed::Holding`: not in the node closure, nor leaving it,
 /// nor dropped from it in this transaction, `was_held`), unless the pass in flight brought a
 /// minting of `y` while the node held none and nothing of `y` was forgotten since
-/// (`Core::brought`): the units that carry `y` and its referrer are pulled anew from every source,
+/// (`Core::brought`): the units of `y` and its referrer are pulled anew from every source,
 /// so what was forgotten of `y` (its content outside the node closure, a body judged outside the
 /// required set before the strong arrived) is fetched again (spec/sync-judgement.md §3 Dropped
 /// bodies). Once per new grant, durable before the transaction adding it commits.
@@ -1081,8 +1087,7 @@ fn refetch(tx: &mut Tx<'_>, v: Vx, y: Tid, was_held: bool) -> Result<()> {
     for b in minting {
         tx.blobs.unreceived(&b);
     }
-    let units: BTreeSet<Tid> = [v.1, y].iter().filter_map(|t| tx.core.secret_actor(t)).collect();
-    for u in units {
+    for u in [v.1, y] {
         crate::flows::steps::pull_anew(tx, &u)?;
     }
     Ok(())
@@ -1268,18 +1273,6 @@ impl Engine {
         Ok(!unit.iter().any(|x| self.core.ix.missing_things.contains_key(x)))
     }
 
-    /// The independent things held read whose kept unit's scope holds `t` (spec/sync-set.md §2).
-    pub fn units_holding(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
-        let units: Vec<Tid> = self.core.ix.closure.read_things().filter(|u| self.core.counts_independent(u)).copied().collect();
-        let mut out = BTreeSet::new();
-        for u in units {
-            if self.sync_unit(&u)?.contains(t) {
-                out.insert(u);
-            }
-        }
-        Ok(out)
-    }
-
     /// The targets of `x`'s strongs the node does not hold (spec/sync-set.md §2 Not held): none
     /// when the node closure does not hold `x`. O(`x`'s strongs).
     pub fn not_carried_from(&mut self, x: &Tid) -> Result<Vec<Tid>> {
@@ -1330,6 +1323,12 @@ impl Engine {
     /// `check_closure`, a failing read returned.
     pub(crate) fn checked_closure(&mut self) -> crate::Result<()> {
         osis_base::costs::paused(|| osis_base::memo::unrecorded(|| self.read(check_whole)))
+    }
+
+    /// The wanted things (spec/sync-set.md §2, spec/sync-opens.md §4 Wanted): targets of strongs
+    /// in the node closure whose record the node does not hold.
+    pub fn wanted(&self) -> BTreeSet<Tid> {
+        self.core.ix.closure.wanted().copied().collect()
     }
 
     /// Whether the node closure holds `t` (spec/sync-set.md §2).

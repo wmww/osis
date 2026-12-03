@@ -330,7 +330,7 @@ pub fn reader(lp: &mut LocalPeer, admin: usize, t: Tid, seed: u64) -> osis_engin
     // among them), then what the units it then syncs carry
     lp.tell(admin, &mut p, t);
     for _ in 0..2 {
-        let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
+        let synced = p.engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect();
         for pk in lp.packages_under(admin, &synced).unwrap() {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
         }
@@ -373,7 +373,7 @@ pub fn package_for(lp: &mut LocalPeer, from: usize, to: usize, id: CommitId) -> 
 /// What `from` sends `p`, a node apart, in a sync: `packages_under` the units `p` syncs as it
 /// stands (an observer from `reader`, whose sync set its grant already moved).
 pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::local_peer::Peer) -> Vec<Package> {
-    let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
+    let synced = p.engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect();
     lp.packages_under(from, &synced).unwrap()
 }
 
@@ -382,8 +382,27 @@ pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::l
 /// once it holds `t`'s record. `packages_to` without its copy of the world.
 pub fn packages_reading(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) -> Vec<Package> {
     let mut synced = lp.synced(to).unwrap();
-    synced.extend(lp.peers[from].engine.unit_tids(&t).unwrap().iter().map(|o| o.id));
+    synced.insert(osis_engine::sync::Unit::thing(t));
     lp.packages_under(from, &synced).unwrap()
+}
+
+/// The units node `p` comes to sync given what `froms` send it under them, again while that
+/// grows (on a copy of `p`).
+pub fn synced_grown(lp: &mut LocalPeer, froms: &[usize], p: &mut osis_engine::local_peer::Peer) -> std::collections::BTreeSet<osis_engine::sync::Unit> {
+    let mut c = p.copy().unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    loop {
+        let now: std::collections::BTreeSet<_> = c.engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect();
+        if !seen.is_empty() && now.is_subset(&seen) {
+            return seen;
+        }
+        seen.extend(now);
+        for i in froms {
+            for pk in lp.packages_under(*i, &seen).unwrap() {
+                let _ = c.receive(&pk.bytes, pk.blobs.clone());
+            }
+        }
+    }
 }
 
 /// Commit `id` as `from` sends `p`, a node apart (`packages_for_peer`).

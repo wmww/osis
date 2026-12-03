@@ -1066,7 +1066,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     let held_back = [grant.id, xc.id, c];
     // what 1 and 0 send 2, again while what it syncs grows; x's units among them, as 2
     // syncs once it holds x's record (held back here)
-    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_tids(&x).unwrap().iter().map(|o| o.id).collect();
+    let xs: std::collections::BTreeSet<_> = [osis_engine::sync::Unit::thing(x)].into_iter().collect();
     let mut seen = xs.clone();
     let mut pks: Vec<_> = Vec::new();
     loop {
@@ -1187,6 +1187,13 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
 }
 
 /// Peer `i`'s package carrying `t`'s creation record, as it sends peer `to`.
+/// Commit `c` whole as peer `i` holds it: its parts on a thing whose record a receiver lacks
+/// travel sealed in the commit's one blob under the units of its other things, and open once
+/// that thing enters (spec/sync-judgement.md §1 One blob per commit, Sealed sections).
+fn whole(lp: &mut LocalPeer, i: usize, c: osis_base::CommitId) -> osis_engine::local_peer::Package {
+    lp.peers[i].engine.package(&c).unwrap().unwrap()
+}
+
 fn creation_of(lp: &mut LocalPeer, i: usize, to: usize, t: Tid) -> osis_engine::local_peer::Package {
     packages_for(lp, i, to).into_iter().find(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().header.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0")).unwrap()
 }
@@ -1211,7 +1218,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
         m.set(u, &REG, &s("u")).unwrap();
         m.set(x, &REG, &s("x")).unwrap();
         let c = lp.peers[0].commit(m).unwrap().unwrap();
-        let cp = package_for(&mut lp, 0, 1, c);
+        let cp = whole(&mut lp, 0, c);
         (lp, (u, x, c, cp, xc))
     })
 }
@@ -1257,7 +1264,7 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
             m.set(*t, &REG, &s("c")).unwrap();
         }
         let c = lp.peers[0].commit(m).unwrap().unwrap();
-        let cp = package_for(&mut lp, 0, 1, c);
+        let cp = whole(&mut lp, 0, c);
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.ingest(&cp.bytes, Vec::new()).unwrap(), Ingested::Applied(c));
         let (t, pk) = &made[first];
@@ -1284,7 +1291,7 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
     m.set(u, &BIG, &Value::Map(map.clone())).unwrap();
     m.set(t, &REG, &s("t")).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let cp = package_for(&mut lp, 0, 1, c);
+    let cp = whole(&mut lp, 0, c);
     assert!(!cp.blobs.is_empty(), "paged");
     let e = &mut lp.peers[1].engine;
     e.ingest(&cp.bytes, Vec::new()).unwrap();

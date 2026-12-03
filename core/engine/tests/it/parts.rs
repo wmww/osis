@@ -769,9 +769,9 @@ fn forge_setup() -> Forge {
     let (x, y, z) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
     // what 0 sends the node: what it syncs and x's, y's and z's units, which it syncs once it
     // holds their records
-    let mut synced: std::collections::BTreeSet<_> = node.engine.sync_set().unwrap().ids.keys().copied().collect();
+    let mut synced: std::collections::BTreeSet<_> = node.engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect();
     for t in [x, y, z] {
-        synced.extend(lp.peers[0].engine.unit_tids(&t).unwrap().iter().map(|o| o.id));
+        synced.insert(osis_engine::sync::Unit::thing(t));
     }
     let setup = lp.packages_under(0, &synced).unwrap();
     Forge { lp, setup, x, y, z, node }
@@ -890,7 +890,7 @@ fn purge_whose_only_part_is_parked_applies_spec_commits_4() {
         // a node holding x, granted read on it: it keeps what it is given of x
         let mut p = f.lp.fresh_reader(0, x, FRESH);
         // what peer 0 sends it: what the units it syncs carry
-        let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
+        let synced = p.engine.sync_set().unwrap().ids.iter().filter(|(_, h)| **h != osis_engine::sync::Holding::Stub).map(|(u, _)| *u).collect();
         let setup = f.lp.packages_under(0, &synced).unwrap();
         for pk in setup.iter().chain([&w]) {
             p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();

@@ -10,9 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
     /// The things that left the node closure and are not released yet, each with the unit that
-    /// carried it when it left: its independent's (spec/sync-set.md §3). A stamped read.
-    pub fn left_closure(&self) -> BTreeMap<Tid, BTreeSet<Tid>> {
-        self.core.ix.closure.left().keys().map(|t| (*t, self.core.secret_actor(t).into_iter().collect())).collect()
+    /// held it when it left (spec/sync-set.md §3 Release): its thing unit, read then, or its kept
+    /// unit, kept unread then. A stamped read.
+    pub fn left_closure(&self) -> BTreeMap<Tid, BTreeSet<crate::sync::Unit>> {
+        let unit = |t: &Tid, c: &crate::sync::units::Class| match c {
+            crate::sync::units::Class::Kept => crate::sync::Unit::kept(*t),
+            _ => crate::sync::Unit::thing(*t),
+        };
+        self.core.ix.closure.left().iter().map(|(t, c)| (*t, BTreeSet::from([unit(t, c)]))).collect()
     }
 
     /// Releases each of `ts` still outside the node closure (spec/sync-set.md §3; one a unit it

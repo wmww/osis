@@ -97,7 +97,7 @@ pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
 
 impl Engine {
     /// The open setting waits (`judge_due`), each with the read units carrying its thing.
-    pub(crate) fn setting_wait_ids(&mut self) -> Result<Vec<(u64, BTreeSet<osis_base::Tid>)>> {
+    pub(crate) fn setting_wait_ids(&mut self) -> Result<Vec<(u64, BTreeSet<crate::sync::Unit>)>> {
         let open: Vec<(Tid, u64)> = self.core.ix.setting_waits.iter().filter(|(_, w)| !w.ended).map(|((t, _), w)| (*t, w.at)).collect();
         let mut out = Vec::with_capacity(open.len());
         for (t, at) in open {

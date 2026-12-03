@@ -603,7 +603,7 @@ indexes! {
     pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
     /// The certificate blobs sealed here per unit, each with what it carries
     /// (`sync::certblobs`).
-    pub cert_blobs: JMap<Tid, Arc<crate::sync::CertBlobs>>,
+    pub cert_blobs: JMap<crate::sync::Unit, Arc<crate::sync::CertBlobs>>,
     /// Fall marks per aspect (`sync::falls`, spec/sync-judgement.md §4): a count of events, not
     /// derived from the commits held, so no rebuild compares it.
     pub falls: JMap<(Tid, Ak), u64>,
@@ -619,7 +619,7 @@ indexes! {
     pub opened_under: JSetMap<Tid, CommitId>,
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
     /// (`sync::held`): an event, not derived from the commits held, so no rebuild compares it.
-    pub passes: JMap<Tid, u64>,
+    pub passes: JMap<crate::sync::Unit, u64>,
     /// Per actor, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`sync::held`): an event, as `passes`.
     pub role_arrivals: JMap<Tid, u64>,
@@ -846,7 +846,7 @@ pub struct Core {
     /// `Engine::sync_set` (`memo`): sync reads it every step.
     pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
     /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
-    pub(crate) dial_peers: memo::Memo<Tid, Arc<Vec<osis_base::Address>>>,
+    pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<osis_base::Address>>>,
     /// `Engine::step_needs` of every recorded step per unit (`memo`): sync asks a step's or a
     /// role commit's at each role entry it judges.
     pub(crate) steps_needs: memo::Memo<Tid, Arc<crate::sync::signing::StepsNeeds>>,
@@ -911,7 +911,7 @@ pub struct Core {
     /// `Engine::read_facts` per (unit, commit) (`memo::Cutoff`), refreshed by
     /// `Engine::follow`: a body's judgement moves only when its facts do, not with every write on
     /// its aspects.
-    pub(crate) read_facts: memo::Cutoff<(Tid, crate::sync::BodyId), crate::sync::ReadFacts>,
+    pub(crate) read_facts: memo::Cutoff<(crate::sync::Unit, crate::sync::BodyId), crate::sync::ReadFacts>,
     /// `Engine::sync_bodies` per commit (`memo::Cutoff`), refreshed by `Engine::follow`: each
     /// reader of a commit's bodies (sync read's, `read_facts`) reads one row, not the ~13 reads
     /// of a derivation.
@@ -920,7 +920,7 @@ pub struct Core {
     /// row, refreshed by `Engine::follow`: a body's reader moves only when that body does, not
     /// when the commit comes to have a body under another unit (an account's certificates,
     /// copied under each unit).
-    pub(crate) sync_body_rows: memo::Cutoff<(CommitId, Tid, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
+    pub(crate) sync_body_rows: memo::Cutoff<(CommitId, crate::sync::Unit, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
     /// first by `Engine::follow_thing_rows`): how a thing syncs (`Engine::thing_sync`, the one
     /// copy of it), its secret actor (`secret_actor_row`), whether an actor's keys open it
@@ -1276,15 +1276,12 @@ pub struct Core {
     /// The sync set per unit (`sync::rows`), followed per thing.
     pub(crate) sync_rows: crate::sync::rows::SyncRows,
     /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
-    pub(crate) pass_wanted: memo::Cutoff<Tid, Option<u64>>,
-    /// `Engine::read_things_of` per unit asked (`memo::Cutoff`), refreshed by `follow` and
-    /// before the memos reading it.
-    pub(crate) read_things: memo::Cutoff<Tid, Arc<Vec<Tid>>>,
+    pub(crate) pass_wanted: memo::Cutoff<crate::sync::Unit, Option<u64>>,
     /// `Engine::step_write_key` per (unit, step) asked (`memo::Cutoff`), refreshed by
     /// `follow`.
     pub(crate) step_write_keys: memo::Cutoff<(Tid, osis_blob::StepId), crate::sync::set::WriteKey>,
     /// `Engine::setting_wants` (`memo`).
-    pub(crate) setting_wants: memo::Memo<(), Arc<BTreeMap<Tid, u64>>>,
+    pub(crate) setting_wants: memo::Memo<(), Arc<BTreeMap<crate::sync::Unit, u64>>>,
     /// `Engine::own_commits` per unit asked, followed per candidate (`sync::own`).
     pub(crate) own_commits: crate::sync::own::OwnCommits,
     /// `Engine::held_links` (`memo`).
@@ -1303,6 +1300,9 @@ pub struct Core {
     /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
     /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
     pub(crate) sourced_elsewhere: BTreeSet<Tid>,
+    /// The things whose kept units this node reads and serves toward keepers
+    /// (`Engine::set_kept_served`): sync's word, set between transactions.
+    pub(crate) kept_served: memo::StampedSet<Tid>,
 }
 
 impl Core {
@@ -1330,7 +1330,7 @@ pub struct Wakes {
     pub reread: BTreeSet<CommitId>,
     /// Every awaiting entry is fetched again (a link key taken up: boxes may open to it).
     pub reopen_awaits: bool,
-    /// Units pulled anew (`flows::steps::pull_anew`).
+    /// Things whose units were pulled anew (`flows::steps::pull_anew`).
     pub pulled_anew: BTreeSet<osis_base::Tid>,
 }
 
@@ -1905,7 +1905,6 @@ impl Core {
             unit_tids: _,
             sync_rows: _,
             pass_wanted: _,
-            read_things: _,
             step_write_keys: _,
             setting_wants: _,
             links: _,
@@ -1996,6 +1995,7 @@ impl Core {
             keep_bodies,
             list_bound,
             sourced_elsewhere,
+            kept_served,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2036,7 +2036,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, &**kept_served),
                 (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2317,7 +2317,6 @@ impl Core {
             unit_tids: memo::Memo::new("units of"),
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
-            read_things: memo::Cutoff::new("sync: read things"),
             step_write_keys: memo::Cutoff::new("sync: step write keys"),
             setting_wants: memo::Memo::new("sync: setting wants"),
             own_commits: Default::default(),
@@ -2328,6 +2327,7 @@ impl Core {
             node_root: None,
             wrote_on: Vec::new(),
             sourced_elsewhere: BTreeSet::new(),
+            kept_served: memo::StampedSet::default(),
         };
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -3524,6 +3524,7 @@ impl Engine {
         fresh.wakes = self.core.wakes.take();
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
+        fresh.kept_served = std::mem::take(&mut self.core.kept_served);
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]

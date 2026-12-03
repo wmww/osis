@@ -184,8 +184,8 @@ fn sample(shape: Shape) -> usize {
         lp.sync(1, to).unwrap();
     }
     lp.sync_all().unwrap();
-    // what A, B and C send D (a reader of G: its sync set as it stands)
-    let synced = fresh.engine.sync_set().unwrap().ids.keys().copied().collect();
+    // what A, B and C send D (a reader of G: the units it comes to sync given what they send)
+    let synced = crate::common::synced_grown(&mut lp, &[0, 1, 2], &mut fresh);
     let mut packs: BTreeMap<CommitId, Package> = BTreeMap::new();
     for i in [0, 1, 2] {
         for pk in lp.packages_under(i, &synced).unwrap() {

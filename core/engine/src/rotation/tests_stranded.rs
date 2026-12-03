@@ -119,7 +119,7 @@ fn asks(lp: &mut LocalPeer, g: Tid) -> Vec<(Tid, bool)> {
 
 /// Peer 0 takes a report from holder `m` on `g` (no keys) and runs a pass end's re-seals.
 fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
-    let s = lp.peers[0].engine.unit_tids(&g).unwrap()[0].id;
+    let s = g;
     assert!(lp.peers[0].engine.take_stranded(&s, &m, &osis_blob::Certificates::default()).unwrap(), "asked");
     lp.peers[0].engine.reseal_run(&g).unwrap();
 }
@@ -172,7 +172,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until_spec_crypto_4() {
     let mut m = crate::Mutation::new();
     m.set(g, &osis_base::Ak::new("x:m.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let s = lp.peers[0].engine.unit_tids(&g).unwrap()[0].id;
+    let s = crate::sync::Unit::thing(g);
     let e = &mut lp.peers[0].engine;
     let mut fx: osis_base::memo::Effects<(), bool> = osis_base::memo::Effects::new("wraps");
     fx.want(());
@@ -210,7 +210,7 @@ fn a_report_letting_go_forgets_what_only_it_carries_spec_commits_4() {
     use crate::apply::carriers::Carrier;
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     let m = tids[1];
-    let s = lp.peers[0].engine.unit_tids(&g).unwrap()[0].id;
+    let s = g;
     let k = Carrier::Report { actor: g, unit_tid: s, holder: m };
     let (w1, d1, b1) = on_unknown(&mut lp, "1");
     let (w2, d2, b2) = on_unknown(&mut lp, "2");

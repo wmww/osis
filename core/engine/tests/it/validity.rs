@@ -252,7 +252,7 @@ fn a_body_listing_an_unplaced_key_is_not_judged_invalid_spec_commits_4() {
     assert_eq!(lp.peers[0].engine.get(&d, &x).unwrap(), Some(s("first")), "the delta waits");
     let e = &mut lp.peers[0].engine;
     let sd = e.unit_tid_of(&d).unwrap().unwrap();
-    assert!(!e.body_facts(&sd, &osis_engine::sync::BodyId::unit(id)).unwrap().invalid, "unjudgeable, not invalid");
+    assert!(!e.body_facts(&osis_engine::sync::Unit::thing(sd), &osis_engine::sync::BodyId::unit(id)).unwrap().invalid, "unjudgeable, not invalid");
 }
 
 /// Peer 0 of `setup` given `k` of Bob's writes listing made-up keys, each by an entry let go

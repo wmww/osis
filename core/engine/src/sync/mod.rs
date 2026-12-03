@@ -15,7 +15,6 @@ pub(crate) mod held;
 pub(crate) mod own;
 pub use own::OwnFeed;
 pub(crate) mod rows;
-pub use rows::Held;
 pub(crate) mod pieces;
 pub(crate) mod proofs;
 pub use proofs::{Claim, ProvenThing, Prover, Proving};
@@ -34,7 +33,7 @@ pub use stranded::Stranding;
 #[cfg(test)]
 mod tests_facts;
 
-pub use osis_blob::DialHint;
+pub use osis_blob::{DialHint, Unit};
 
 use crate::engine::DropFor;
 use crate::error::Result;
@@ -141,7 +140,7 @@ pub struct DeleteBasis {
 /// fresh encryption copies sections from (`Engine::seal_body`).
 #[derive(Clone, Debug)]
 pub struct HeldBlob {
-    pub unit_tid: Tid,
+    pub unit: Unit,
     pub wrap: Wrap,
     pub bytes: Vec<u8>,
 }
@@ -201,19 +200,19 @@ impl BodyId {
 pub struct Bodies(Box<[BodyEntry]>);
 
 /// A body in `Bodies`: its (unit, copy) and what the unit carries of it.
-pub type BodyEntry = ((Tid, Option<CopyOf>), BodyMeta);
+pub type BodyEntry = ((Unit, Option<CopyOf>), BodyMeta);
 
 impl Bodies {
-    pub fn get(&self, k: &(Tid, Option<CopyOf>)) -> Option<&BodyMeta> {
+    pub fn get(&self, k: &(Unit, Option<CopyOf>)) -> Option<&BodyMeta> {
         self.0.binary_search_by(|e| e.0.cmp(k)).ok().and_then(|i| self.0.get(i)).map(|e| &e.1)
     }
-    pub fn contains_key(&self, k: &(Tid, Option<CopyOf>)) -> bool {
+    pub fn contains_key(&self, k: &(Unit, Option<CopyOf>)) -> bool {
         self.get(k).is_some()
     }
-    pub fn keys(&self) -> impl Iterator<Item = &(Tid, Option<CopyOf>)> {
+    pub fn keys(&self) -> impl Iterator<Item = &(Unit, Option<CopyOf>)> {
         self.0.iter().map(|e| &e.0)
     }
-    pub fn iter(&self) -> impl Iterator<Item = (&(Tid, Option<CopyOf>), &BodyMeta)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&(Unit, Option<CopyOf>), &BodyMeta)> {
         self.0.iter().map(|e| (&e.0, &e.1))
     }
     pub fn is_empty(&self) -> bool {
@@ -227,7 +226,7 @@ impl Bodies {
 /// The last entry of each key, in key order.
 impl FromIterator<BodyEntry> for Bodies {
     fn from_iter<I: IntoIterator<Item = BodyEntry>>(it: I) -> Bodies {
-        let m: BTreeMap<(Tid, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
+        let m: BTreeMap<(Unit, Option<CopyOf>), BodyMeta> = it.into_iter().collect();
         Bodies(m.into_iter().collect())
     }
 }
@@ -346,12 +345,10 @@ pub enum Promote {
     Never,
 }
 
-/// The node's sync set (spec/sync-set.md §2).
+/// The node's sync set (spec/sync-set.md §2): each unit it syncs and how it holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncSet {
-    pub ids: BTreeMap<Tid, Held>,
-    /// Things in N's closure with no unit this node may hold.
-    pub unsyncable: BTreeSet<Tid>,
+    pub ids: BTreeMap<Unit, Holding>,
 }
 
 /// The sync set's rows' cursor over the things that may have entered `Engine::sync_things`
@@ -374,18 +371,30 @@ pub(crate) struct Entered {
     links: osis_base::memo::Feed<Tid>,
 }
 
-/// How this node syncs one thing of N's closure (spec/sync-set.md §2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How this node syncs one thing (spec/sync-set.md §2 Sync set): by its thing unit, read or in
+/// the stub class, by its kept unit kept unread, or not at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThingSync {
-    /// Its units, opened by a read secret held: read, or, where the thing is held as a stub,
-    /// for role entries alone (`Engine::thing_holdings` tells which).
-    Read(Vec<Tid>),
-    /// Kept unread: by a sync secret alone (spec/sync.md §3).
-    Unread(Vec<Tid>),
-    /// Independent, neither a read nor a sync secret held (`Unsyncable`).
-    Unsyncable,
-    /// Dependent: it travels under the units of the sync units holding it.
-    Dependent,
+    /// Its thing unit, read: the node closure reads it, or a link to it is redeemed.
+    Read,
+    /// Its thing unit in the stub class: its role entries and record chain alone.
+    Stub,
+    /// Its kept unit, kept unread (spec/sync.md §3).
+    Unread,
+    /// Not synced: outside what the node holds, or its node root.
+    None,
+}
+
+impl ThingSync {
+    /// The unit thing `t` is synced under so, with how it is held.
+    pub fn unit(self, t: &Tid) -> Option<(Unit, Holding)> {
+        match self {
+            ThingSync::Read => Some((Unit::thing(*t), Holding::Read)),
+            ThingSync::Stub => Some((Unit::thing(*t), Holding::Stub)),
+            ThingSync::Unread => Some((Unit::kept(*t), Holding::Unread)),
+            ThingSync::None => None,
+        }
+    }
 }
 
 /// How a node holds a unit (spec/sync.md §3).
@@ -520,7 +529,7 @@ impl Engine {
 
     // Held parts and bodies
 
-    /// Brings the facade values kept per entry (`Core::read_things` per unit; `Core::step_write_keys` per unit and step;
+    /// Brings the facade values kept per entry (`Core::step_write_keys` per independent thing and step;
     /// `Core::wrap_blocks`, per actor and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
     /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per unit and commit) up to date with what moved since
@@ -546,13 +555,13 @@ impl Engine {
         Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.held_fates, |e, c| e.held_fate_now(c))? | moved)
     }
 
-    /// Brings the read things kept per unit (`read_things_of`) and the per-thing rows up to
-    /// date: whether any moved. Before each memo reading them is asked (`follow_bodies`,
-    /// `read_credentials`, `dial_peers`, `may_hold`, `others_may_hold`), so a row derived again
-    /// to the same value leaves the memo's answer standing (a row not refreshed reruns it).
+    /// Brings the sync set's rows and the per-thing rows up to date: whether any moved. Before
+    /// each memo reading them is asked (`follow_bodies`, `read_credentials`, `dial_peers`,
+    /// `may_hold`, `others_may_hold`), so a row derived again to the same value leaves the
+    /// memo's answer standing (a row not refreshed reruns it).
     pub(crate) fn follow_read_things(&mut self) -> Result<bool> {
-        let moved = self.follow_thing_rows()?;
-        Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_things, |e, s| e.read_things_now(s))? | moved)
+        self.follow_rows()?;
+        self.follow_thing_rows()
     }
 
     /// The reads the per-commit and per-body rows (`Core::sync_bodies`, `sync_body_rows`,
@@ -573,7 +582,7 @@ impl Engine {
     /// What `read` judges `c`'s body under `s` on beside `BodyFacts` (`ReadFacts`). Kept per
     /// (unit, commit) from its first ask (`Core::read_facts`, a `memo::Cutoff`, refreshed by
     /// `follow`): a reader moves only when the facts do; `unfollow_facts` lets a key go.
-    pub fn read_facts(&mut self, s: &Tid, c: &BodyId) -> Result<ReadFacts> {
+    pub fn read_facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_facts, &(*s, *c), |e, (s, c)| e.read_facts_now(s, c))
     }
 
@@ -581,12 +590,12 @@ impl Engine {
     /// per delta needing one, the commits one of which must be held where the body leaves. Not
     /// kept: a judgement asks only where it would let an entry of the body go, so a body whose
     /// entries went reads nothing of the snapshots extending its chain of covers.
-    pub fn carriers(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    pub fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         self.carriers_now(s, c)
     }
 
     /// Stops keeping `c`'s facts under `s` (`read_facts`): its judgement went idle.
-    pub fn unfollow_facts(&mut self, s: &Tid, c: &BodyId) {
+    pub fn unfollow_facts(&mut self, s: &Unit, c: &BodyId) {
         self.core.read_facts.unfollow(&(*s, *c));
     }
 
@@ -601,7 +610,7 @@ impl Engine {
     pub fn unfollow_fate(&mut self, c: &CommitId) {
         self.core.held_fates.unfollow(c);
         self.core.sync_bodies.unfollow(c);
-        self.core.sync_body_rows.unfollow_from(&(*c, Tid::from_bytes([0; 15]), None), |k| k.0 == *c);
+        self.core.sync_body_rows.unfollow_from(&(*c, Unit::thing(Tid::from_bytes([0; 15])), None), |k| k.0 == *c);
     }
 
     /// `held_fate` derived anew.
@@ -669,7 +678,7 @@ impl Engine {
     }
 
     /// Certificate blob `b` sealed here under `s` is in the own store no more: its row goes.
-    pub fn forget_cert_blob(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    pub fn forget_cert_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let (s, b) = (*s, *b);
         self.run(|tx| certblobs::forget_blob(tx, &s, &b))
     }
@@ -747,23 +756,22 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.sync_set, &(), |e| e.sync_set_now())
     }
 
-    /// How this node syncs thing `t` (read, kept unread, unsyncable, plain); reads only `t`'s keys:
-    /// a read of its row (`Core::thing_syncs`).
+    /// How this node syncs thing `t` (`ThingSync`); a read of its row (`Core::thing_syncs`).
     pub fn thing_sync(&mut self, t: &Tid) -> Result<ThingSync> {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.thing_syncs, t, |e, t| e.thing_sync_now(t))
     }
 
-    /// The units held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing):
-    /// its own and those of the sync units holding it, read or kept unread (spec/sync-set.md §2:
-    /// what a unit carries).
-    pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
+    /// The units held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing): its
+    /// own unit and each kept unit held whose scope holds it, read or kept unread.
+    pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.carrying_now(t, false)?.into_iter().collect())
     }
 
-    /// Unit `s`'s things here (`sync_things_of`): its owner by a held `sync.0`, or the
-    /// followed link's thing it names.
-    pub fn sync_owners(&mut self, s: &Tid) -> Result<Vec<Tid>> {
-        self.sync_things_of(s)
+    /// The actor a complete pass of unit `s` is of (`pass_end`): its thing's independent, where
+    /// it has a unit here.
+    pub fn sync_owners(&mut self, s: &Unit) -> Result<Vec<Tid>> {
+        let h = self.unit_head(s);
+        self.sync_things_of(&h)
     }
 
     /// `thing`'s unit here, its tid (spec/sync-store.md §2 Unit), with its recorded path
@@ -774,7 +782,7 @@ impl Engine {
 
     /// Every read secret an entry of `s` is tried under (`open_entry`): held, current or not, its
     /// thing's and those derived from its mint admin's. A parked entry waits on these alone.
-    pub fn opening_secrets(&mut self, s: &Tid) -> Result<Vec<osis_crypto::Secret32>> {
+    pub fn opening_secrets(&mut self, s: &Unit) -> Result<Vec<osis_crypto::Secret32>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             out.extend(self.opening_secrets_of(&t));
@@ -801,7 +809,7 @@ impl Engine {
     /// address it is known by here: of S read or held as a stub, those the `dial.0` lists of S's
     /// things name (the driver never dials its own key). A memo per unit; for dialing only,
     /// never proof.
-    pub fn dial_peers(&mut self, s: &Tid) -> Result<Arc<Vec<Address>>> {
+    pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<Address>>> {
         self.follow_read_things()?;
         osis_base::memo::Memo::get_in(self, |e| &e.core.dial_peers, s, |e| e.dial_peers_now(s))
     }
@@ -823,7 +831,7 @@ impl Engine {
 
     /// Whether held blob `b` under `s` is a role entry: a blob of a `role_commit`, or a record
     /// or list blob noted under `s`.
-    pub fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool {
+    pub fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
         self.cert_blob_noted(s, b) || self.blob_commit(b).is_some_and(|c| self.role_commit(&c))
     }
 
@@ -959,7 +967,7 @@ impl Engine {
     /// A complete pass of `s` begun at place `began` (`begin_pass`) ended (spec/sync-status.md
     /// §1): kept durably, the last per unit; the re-seal and history-add trigger (`pass_end`)
     /// and history completeness read it.
-    pub fn note_complete_pass(&mut self, s: &Tid, began: u64) -> Result<()> {
+    pub fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.note_complete_pass_now(s, began)
     }
 

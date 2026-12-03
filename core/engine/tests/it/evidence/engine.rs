@@ -41,7 +41,7 @@ fn a_write_in_one_of_n_read_things_costs_the_certificate_follow_the_same_at_n_an
             write(&mut lp, 1, *t, "reader's");
         }
         among(&mut lp, 2);
-        let read: Vec<usize> = lp.peers.iter_mut().map(|p| ts.iter().filter(|t| matches!(p.engine.thing_sync(t).unwrap(), osis_engine::sync::ThingSync::Read(_))).count()).collect();
+        let read: Vec<usize> = lp.peers.iter_mut().map(|p| ts.iter().filter(|t| matches!(p.engine.thing_sync(t).unwrap(), osis_engine::sync::ThingSync::Read)).count()).collect();
         assert_eq!(read, [n, n], "both read every thing");
         let before: Vec<u64> = lp.peers.iter_mut().map(|p| p.engine.certificates_derived().unwrap()).collect();
         let c = write(&mut lp, 0, ts[0], "one more");
@@ -235,7 +235,7 @@ fn a_write_costs_the_kept_derivation_what_it_moved_at_n_and_10n_spec_permissions
             among(&mut lp, 2);
         }
         for p in &mut lp.peers {
-            assert!(matches!(p.engine.thing_sync(&t).unwrap(), osis_engine::sync::ThingSync::Read(_)), "both read the thing");
+            assert!(matches!(p.engine.thing_sync(&t).unwrap(), osis_engine::sync::ThingSync::Read), "both read the thing");
         }
         let before: Vec<_> = lp.peers.iter_mut().map(|p| p.engine.evidence_counts().unwrap()).collect();
         let c = write(&mut lp, 0, t, "one more");

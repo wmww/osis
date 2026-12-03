@@ -546,7 +546,7 @@ impl Arrival {
         // what A sends N and O, by commit ID: what each syncs, and `g`'s units where it reads
         // `g` (it syncs them once it holds `g`'s record); the orders permute `all`, the union,
         // and each receiver takes those it is sent
-        let gs: BTreeSet<osis_base::Tid> = lp.peers[0].engine.unit_tids(&g).unwrap().iter().map(|o| o.id).collect();
+        let gs: BTreeSet<crate::sync::Unit> = BTreeSet::from([crate::sync::Unit::thing(g)]);
         let sent: Vec<Vec<crate::local_peer::Package>> = [(3, n_in), (4, false)]
             .into_iter()
             .map(|(i, reads)| {
@@ -2961,7 +2961,7 @@ fn read_at(lp: &mut LocalPeer, i: usize, t: Tid, ak: &str) -> Option<osis_base::
 /// Peer 0 wants a pass of G's units (a role commit on T, dependent, from elsewhere: T's sync
 /// IDs are G's), and its end gives T secrets of its own; all sync, and nothing is left due.
 fn pass_end_at_0(lp: &mut LocalPeer, g: Tid, t: Tid) {
-    let s = lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(g);
     assert!(lp.peers[0].engine.passes_wanted().unwrap().contains_key(&s), "a pass of G's unit wanted");
     super::tests_members::driver_duties(lp, 0);
     assert!(lp.peers[0].engine.core.is_independent(&t), "T independent after the pass end");

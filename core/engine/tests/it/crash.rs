@@ -354,6 +354,5 @@ fn a_write_failing_past_the_closures_settle_leaves_it_followed() {
     dev.faults.revive();
     assert!(e.closure_holds(&x) && e.closure_holds(&y));
     e.make_independent(&y).unwrap();
-    assert!(e.units_holding(&y).unwrap().contains(&d));
     e.check_closure();
 }

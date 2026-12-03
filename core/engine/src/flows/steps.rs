@@ -66,21 +66,17 @@ pub(crate) fn independent_steps(tx: &mut Tx<'_>, m: &mut Mutation, t: Tid, epoch
     put_step(m, t, &step)
 }
 
-/// The units this node holds for `t` (`per_unit::actors::held_units`).
-pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<Tid>> {
-    Ok(crate::per_unit::actors::held_units(tx, t)?.into_iter().map(|o| o.id).collect())
-}
-
-/// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3
-/// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
+/// Thing `t`'s units are pulled anew from every source (spec/sync-judgement.md §3 Dropped
+/// bodies): what was forgotten of what they carry is fetched again. Durable before the
 /// transaction commits; a test peer's fetch stand-in reads it (`Wakes::pulled_anew`).
 pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    for s in held_in(tx, t)? {
-        osis_base::costs::count("units pulled anew", 1);
-        tx.blobs.refetch(&s);
-        if let Some(w) = &mut tx.core.wakes {
-            w.pulled_anew.insert(s);
-        }
+    if !tx.core.ix.closure.holds_any(t) {
+        return Ok(());
+    }
+    osis_base::costs::count("units pulled anew", 1);
+    tx.blobs.refetch(t);
+    if let Some(w) = &mut tx.core.wakes {
+        w.pulled_anew.insert(*t);
     }
     Ok(())
 }

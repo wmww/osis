@@ -745,7 +745,7 @@ pub struct TimedLoss {
     pub wait_end: osis_base::Time,
     /// Each unit of the actor read here, and whether a complete pass of it begun after the
     /// loss was first judged ended.
-    pub ids: Vec<(osis_base::Tid, bool)>,
+    pub ids: Vec<(crate::sync::Unit, bool)>,
 }
 
 impl Engine {
@@ -852,17 +852,17 @@ impl Engine {
         Ok(self.passed_after(ids.iter(), since))
     }
 
-    /// The units of `a` this node syncs read: in the sync set, or left the node closure and
+    /// The unit of `a` this node syncs read (its thing unit): in the sync set, or left the node closure and
     /// not released yet (its units wait to stop by the release's timing, spec/sync-set.md §3
     /// Stopping, so its own writes there are served first). None once released or sourced away,
     /// whatever secrets of it are held, as no pass of them comes (spec/permissions.md §3 Lost
     /// access: a node syncing none drops at once).
-    fn read_ids(&mut self, a: &Tid) -> Result<Vec<osis_base::Tid>> {
+    fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
             return Ok(Vec::new());
         }
         Ok(match self.thing_sync(a)? {
-            crate::sync::ThingSync::Read(ids) => ids,
+            crate::sync::ThingSync::Read => vec![crate::sync::Unit::thing(*a)],
             _ => Vec::new(),
         })
     }

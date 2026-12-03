@@ -7,7 +7,6 @@
 //! derives those of the things whose inputs moved since the last and writes the rows that
 //! changed. It returns at once at its fixed point (`memo::Quiet`).
 
-use super::ThingSync;
 use crate::Engine;
 use crate::error::Result;
 use crate::evidence::held::Ev;
@@ -268,16 +267,16 @@ impl Engine {
         Ok(out)
     }
 
-    /// Per thing read here whose certificates name commit `c`, what they name of it, and the
-    /// thing's read units (spec/permissions.md §4): a read of `c`'s rows alone.
-    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<osis_base::Tid>)>> {
+    /// Per thing read here whose certificates name commit `c`, what they name of it
+    /// (spec/permissions.md §4): a read of `c`'s rows alone.
+    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named)>> {
         self.follow_certificates()?;
         let things = self.core.certified.naming.get(c).cloned().unwrap_or_default();
         let mut out = Vec::new();
         for t in things.iter() {
             let Some(n) = self.core.certified.of.get(&(*c, *t)).cloned() else { continue };
-            if let ThingSync::Read(ids) = self.thing_sync(t)? {
-                out.push((*t, n, ids));
+            if self.thing_sync(t)? == crate::sync::ThingSync::Read {
+                out.push((*t, n));
             }
         }
         Ok(out)

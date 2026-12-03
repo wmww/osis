@@ -377,15 +377,15 @@ fn openings_of_a_pending_write_survive_a_restart_spec_crypto_5() {
 // and wrap of a body goes through `Engine::seal` and `wrap_secret`.
 
 /// g's unit and R's entry of `w` (`entry`) under it, as the sync store holds it.
-fn r_held(lp: &mut LocalPeer, g: Tid, w: CommitId, entry: &[SealedPackage]) -> (Tid, HeldBlob) {
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
+fn r_held(lp: &mut LocalPeer, g: Tid, w: CommitId, entry: &[SealedPackage]) -> (crate::sync::Unit, HeldBlob) {
+    let s = crate::sync::Unit::thing(g);
     let e = &entry.iter().find(|p| p.id == w).unwrap().entries[0];
     let wrap = e.wraps.iter().find(|(a, _)| *a == g).unwrap().1;
-    (s, HeldBlob { unit_tid: s, wrap, bytes: e.blob.clone() })
+    (s, HeldBlob { unit: s, wrap, bytes: e.blob.clone() })
 }
 
 /// V takes R's entry through the facade (`open_entry`, as sync takes an entry it pulled).
-fn v_takes(lp: &mut LocalPeer, s: &Tid, w: CommitId, h: &HeldBlob) {
+fn v_takes(lp: &mut LocalPeer, s: &crate::sync::Unit, w: CommitId, h: &HeldBlob) {
     let id = osis_blob::blob_id(&h.bytes);
     let o = lp.peers[V].engine.open_entry(s, &id, &h.wrap, &h.bytes, &[], u64::MAX).unwrap();
     assert!(matches!(o, crate::sync::Opened::Commit(c, _) if c == w), "V opens R's entry: {o:?}");
@@ -464,8 +464,8 @@ fn facade_header_only_wrap_withheld_without_the_removal_spec_crypto_5() {
     body.parts.clear();
     let hdr = r.seal_to(&body, osis_blob::Class::Durable, &mut osis_crypto::SeededRng::from_u64(22)).unwrap().unwrap();
     let k = r.wrap_secret(&g, Some((&w, &[]))).unwrap().expect("R wraps its own");
-    let held = HeldBlob { unit_tid: lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap(), wrap: osis_crypto::wrap(&k, &hdr.id, &hdr.key, 1).unwrap(), bytes: hdr.blob.clone() };
-    let s = held.unit_tid;
+    let held = HeldBlob { unit: crate::sync::Unit::thing(g), wrap: osis_crypto::wrap(&k, &hdr.id, &hdr.key, 1).unwrap(), bytes: hdr.blob.clone() };
+    let s = held.unit;
     v_takes(&mut lp, &s, w, &held);
     assert!(!reads(&mut lp, V, g, "w"), "V holds w's header alone");
     assert!(lp.peers[V].engine.wrap_secret(&g, Some((&w, &[]))).unwrap().is_none(), "V wraps w's header lacking W");
@@ -483,12 +483,12 @@ fn facade_header_only_wrap_withheld_without_the_removal_spec_crypto_5() {
 
 /// R's per-unit copy of its write `w` (one section under its blob key) wrapped under its epoch of
 /// `under`, as `unit_tid` holds it.
-fn r_copy(lp: &mut LocalPeer, under: Tid, unit_tid: Tid, w: CommitId, seed: u64) -> HeldBlob {
+fn r_copy(lp: &mut LocalPeer, under: Tid, unit_tid: crate::sync::Unit, w: CommitId, seed: u64) -> HeldBlob {
     let r = &mut lp.peers[R].engine;
     let body = r.body(&w).unwrap().unwrap();
     let copy = r.seal_to(&body, osis_blob::Class::Durable, &mut osis_crypto::SeededRng::from_u64(seed)).unwrap().unwrap();
     let k = r.wrap_secret(&under, Some((&w, &body.parts))).unwrap().expect("R wraps its own");
-    HeldBlob { unit_tid, wrap: osis_crypto::wrap(&k, &copy.id, &copy.key, 1).unwrap(), bytes: copy.blob.clone() }
+    HeldBlob { unit: unit_tid, wrap: osis_crypto::wrap(&k, &copy.id, &copy.key, 1).unwrap(), bytes: copy.blob.clone() }
 }
 
 // spec/crypto.md §5 (Passing on: the wrap gates the header, and all of a copy, whose content came under its wrap's epoch):
@@ -499,7 +499,7 @@ fn r_copy(lp: &mut LocalPeer, under: Tid, unit_tid: Tid, w: CommitId, seed: u64)
 #[test]
 fn facade_copy_read_content_withheld_without_the_removal_spec_crypto_5() {
     let (mut lp, g, w_commits, e_r, w, _) = shape_at_v();
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(g);
     let held = r_copy(&mut lp, g, s, w, 24);
     v_takes(&mut lp, &s, w, &held);
     assert!(reads(&mut lp, V, g, "w"), "V reads w from R's copy");
@@ -535,11 +535,11 @@ fn cross_thing_copy_content_never_resealed_spec_crypto_5() {
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
     // V takes R's grant on h by its fire
     lp.tell_unless_held(V).unwrap();
-    let sh = lp.peers[V].engine.unit_tid_of(&h).unwrap().expect("V syncs h");
+    let sh = crate::sync::Unit::thing(h);
     let copied = r_copy(&mut lp, h, sh, w, 26);
     v_takes(&mut lp, &sh, w, &copied);
     assert!(reads(&mut lp, V, g, "w"), "V reads w from the copy");
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(g);
     let mut rng = osis_crypto::SeededRng::from_u64(27);
     for arrived in [false, true] {
         if arrived {
@@ -571,9 +571,9 @@ fn old_epoch_section_sealed_while_newest_unestablished_spec_crypto_5() {
     assert!(!lp.peers[V].engine.epochs(&g).unwrap().read.is_established(&e_r));
     let w0 = put(&mut lp, A, g, "w0");
     let entry = lp.sealed(A, &[w0]).unwrap();
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(g);
     let e = &entry.iter().find(|p| p.id == w0).unwrap().entries[0];
-    let held = HeldBlob { unit_tid: s, wrap: e.wraps.iter().find(|(a, _)| *a == g).unwrap().1, bytes: e.blob.clone() };
+    let held = HeldBlob { unit: s, wrap: e.wraps.iter().find(|(a, _)| *a == g).unwrap().1, bytes: e.blob.clone() };
     v_takes(&mut lp, &s, w0, &held);
     assert_eq!(m_opens_entry(&mut lp, g, w0, &e.id, &e.blob, &held.wrap), (true, true), "M reads A's entry of w0");
     let mut rng = osis_crypto::SeededRng::from_u64(29);
@@ -605,8 +605,8 @@ fn planted_copy_unlocks_no_reseal_spec_crypto_5() {
     let env = osis_commit::Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections: vec![sec] };
     let f = crate::per_unit::frame_envelope(&env, &c.header, osis_blob::Class::Durable, &mut rng, &c).unwrap();
     let mk = lp.peers[M].engine.epochs(&g).unwrap().read.newest_held().unwrap().1.clone();
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
-    let planted = HeldBlob { unit_tid: s, wrap: osis_crypto::wrap(&mk, &f.id, &f.key, 1).unwrap(), bytes: f.blob.clone() };
+    let s = crate::sync::Unit::thing(g);
+    let planted = HeldBlob { unit: s, wrap: osis_crypto::wrap(&mk, &f.id, &f.key, 1).unwrap(), bytes: f.blob.clone() };
     let o = lp.peers[V].engine.open_entry(&s, &f.id, &planted.wrap, &planted.bytes, &[], u64::MAX).unwrap();
     assert!(matches!(o, crate::sync::Opened::Commit(c, _) if c == w) && !reads(&mut lp, V, g, "w"), "V takes the planted copy, its junk delta refused: {o:?}");
     let (_, held) = r_held(&mut lp, g, w, &entry);
@@ -628,7 +628,7 @@ fn copy_opening_of_a_pending_write_survives_a_restart_spec_crypto_5() {
     let (mut lp, g, _, e_r, _, _) = shape_at_v();
     lp.peers[R].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
     let w2 = put(&mut lp, R, g, "w2");
-    let s = lp.peers[V].engine.unit_tid_of(&g).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(g);
     let held = r_copy(&mut lp, g, s, w2, 32);
     let _ = lp.peers[V].engine.open_entry(&s, &osis_blob::blob_id(&held.bytes), &held.wrap, &held.bytes, &[], u64::MAX).unwrap();
     assert!(lp.peers[V].engine.core.ix.pending.contains_key(&w2), "w2 waits for V's clock");
@@ -661,8 +661,8 @@ fn copy_read_below_a_cut_keeps_its_floor_spec_crypto_5() {
     let copy = ra.seal_to(&body, osis_blob::Class::Durable, &mut osis_crypto::SeededRng::from_u64(35)).unwrap().unwrap();
     let k = ra.wrap_secret(&g, Some((&w0, &body.parts))).unwrap().expect("A wraps its own");
     let entry = lp.sealed(a, &[w0]).unwrap();
-    let s = lp.peers[p].engine.unit_tid_of(&g).unwrap().unwrap();
-    let copied = HeldBlob { unit_tid: s, wrap: osis_crypto::wrap(&k, &copy.id, &copy.key, 1).unwrap(), bytes: copy.blob.clone() };
+    let s = crate::sync::Unit::thing(g);
+    let copied = HeldBlob { unit: s, wrap: osis_crypto::wrap(&k, &copy.id, &copy.key, 1).unwrap(), bytes: copy.blob.clone() };
     lp.peers[a].engine.grant_with(&g, &tids[n], &grant(Role::Read), crate::flows::grants::History::None).unwrap();
     send_skipping(&mut lp, a, p, &BTreeSet::from([w0]));
     send_skipping(&mut lp, a, n, &BTreeSet::from([w0]));
@@ -670,7 +670,7 @@ fn copy_read_below_a_cut_keeps_its_floor_spec_crypto_5() {
     assert!(matches!(lp.peers[p].engine.open_entry(&s, &copy.id, &copied.wrap, &copied.bytes, &[], u64::MAX).unwrap(), crate::sync::Opened::Commit(c, _) if c == w0));
     assert!(reads(&mut lp, p, g, "w0"), "P reads w0 from A's copy");
     let e = &entry.iter().find(|x| x.id == w0).unwrap().entries[0];
-    let held = HeldBlob { unit_tid: s, wrap: e.wraps.iter().find(|(t, _)| *t == g).unwrap().1, bytes: e.blob.clone() };
+    let held = HeldBlob { unit: s, wrap: e.wraps.iter().find(|(t, _)| *t == g).unwrap().1, bytes: e.blob.clone() };
     let mut rng = osis_crypto::SeededRng::from_u64(36);
     for given in [vec![copied.clone()], vec![copied, held]] {
         let Some((sealed, wrap)) = lp.peers[p].engine.seal_body(&s, &crate::sync::BodyId::unit(w0), &given, &mut rng).unwrap() else { continue };

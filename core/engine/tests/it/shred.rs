@@ -386,7 +386,8 @@ fn partless_commit_applies_as_its_header_spec_commits_4() {
     m.set(t, &BRIEF, &s("brief")).unwrap();
     m.expires(t, &BRIEF, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let pk = lp.packages_for(0, 1).unwrap().into_iter().find(|p| p.id == c).unwrap();
+    // whole: its part travels sealed in its one blob until the thing enters (spec/sync-judgement.md §1)
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.advance(120_000);
     let r = lp.deliver(1, &pk).unwrap();
     assert_eq!(r, osis_engine::Ingested::Applied(c), "its header alone");
