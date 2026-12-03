@@ -560,7 +560,9 @@ impl Engine {
         let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
         let mut copies = Vec::new();
         for (x, parts) in by {
-            let walk: PartSet = parts.iter().filter(|ai| named.walk.contains(ai)).copied().collect();
+            // the walk's cut is what a node keeping the unit unread reads: a thing unit has none
+            // (readers alone hold it), so its copies are its own cut
+            let walk: PartSet = if s.is_kept() { parts.iter().filter(|ai| named.walk.contains(ai)).copied().collect() } else { PartSet::new() };
             if walk.len() < parts.len() {
                 copies.push((CopyOf { thing: x, walk: false }, meta(parts)));
             }
@@ -599,7 +601,7 @@ impl Engine {
             let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
                 let mut walk = false;
-                if !self.read_things_of(s)?.is_empty() {
+                if s.is_kept() && !self.read_things_of(s)?.is_empty() {
                     walk = self.certified_of(&row.commit, &s.tid)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
                 }
                 on = Some(CopyOf { thing: *x, walk });
