@@ -42,7 +42,7 @@ use osis_crypto::NodeRng;
 use osis_crypto::kdf::{pair_key, resume_tag, resumed_tag, xor_digest};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
 use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_MEMBERS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
-use osis_proto::{Code, Id, Level, Msg, OfferItem, SharedItem, UnitItem};
+use osis_proto::{Code, Id, Level, Msg, OfferItem, SharedItem, UnitItem, UnitsKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -55,6 +55,10 @@ pub struct Open {
     pub by: Credential,
     pub beacon: [u8; 32],
     pub until: Option<Position>,
+    /// Its units were found at its level (spec/sync-opens.md §4 Finding units): until then its
+    /// units' digest differs from any the peer computes (`record_opens`), so a finding cut off
+    /// with its connection runs again on the next.
+    pub found: bool,
 }
 
 /// A member of a connection's shared set: a unit an open covers that both sides named.
@@ -355,19 +359,46 @@ struct Conn {
     /// Units a filter arrival's new entries name: tested at the next test, whatever their
     /// `changed_at`.
     retest: BTreeSet<Tid>,
-    /// Units the peer named within an open of H this side's outstanding Offer may still make
-    /// here.
-    named_early: BTreeMap<Tid, Vec<UnitItem>>,
+    /// Units messages the peer sent within an open of H this side's outstanding Offer may still
+    /// make here.
+    named_early: BTreeMap<Tid, Vec<(UnitsKind, Vec<UnitItem>, bool)>>,
+    /// Per open whose units are being found on this connection, where the finding stands
+    /// (spec/sync-opens.md §4 Finding units).
+    finding: BTreeMap<Tid, Finding>,
+    /// Per open, the peer's Size read while no finding of it ran here: the next finding's.
+    sizes: BTreeMap<Tid, u64>,
     /// Things read here whose kept unit the peer, keeping it, named within an open covering
     /// them, not yet a member: this side serves those kept units (spec/sync-set.md §2 Kept units
     /// at readers) until the member forms or the connection ends.
     founding: BTreeSet<Tid>,
 }
 
+/// Where finding an open's units stands on a connection (spec/sync-opens.md §4 Finding units):
+/// this side's Size went; the side naming fewer lists, the other answers and ends with Done.
+#[derive(Clone, Debug)]
+struct Finding {
+    /// The open's level when it began: a rise finds again.
+    level: Level,
+    /// The units this side may name there, as its Size counted them.
+    own: Vec<UnitItem>,
+    /// The peer's Size, once read.
+    peer: Option<u64>,
+    /// This side lists: its units are found once the peer's Done is read.
+    lists: bool,
+}
+
 /// The record's opens with their units' digests (spec/sync-opens.md §3 Agreement): an open's
-/// the xor of `BLAKE3(key = r, unit ID)` over the members staying by it.
-fn record_opens(r: &Record) -> Vec<(Tid, Level, [u8; 32])> {
-    r.opens.iter().map(|(h, o)| (*h, o.level, xor_digest(&r.r, r.members.iter().filter(|(_, m)| m.h == *h).map(|(u, _)| crate::types::unit_id(u).0)))).collect()
+/// the xor of `BLAKE3(key = r, unit ID)` over the members staying by it, and, while its units
+/// are not found here, of this side's Hello challenge on the connection (`own`), which no digest
+/// the peer computes holds.
+fn record_opens(r: &Record, own: &[u8; 32]) -> Vec<(Tid, Level, [u8; 32])> {
+    r.opens
+        .iter()
+        .map(|(h, o)| {
+            let units = r.members.iter().filter(|(_, m)| m.h == *h).map(|(u, _)| crate::types::unit_id(u).0);
+            (*h, o.level, xor_digest(&r.r, units.chain((!o.found).then_some(*own))))
+        })
+        .collect()
 }
 
 /// The record's Digest over its opens, each with its units' digest.
@@ -1348,8 +1379,8 @@ impl Opens {
                 }
                 let opens: Vec<(Tid, Level)> = self.record_on(c).map(|r| r.opens.iter().filter(|(_, o)| o.until.is_none()).map(|(h, o)| (*h, o.level)).collect()).unwrap_or_default();
                 for (h, level) in opens {
-                    if let Some(item) = self.nameable(ctx, &h, level, &s, true) {
-                        ctx.wire.push(c, Msg::Units { tid: h, units: vec![item], more: false });
+                    if let Some(item) = self.nameable(ctx, &h, level, &s) {
+                        ctx.wire.push(c, Msg::Units { tid: h, kind: UnitsKind::Name, units: vec![item], more: false });
                         break;
                     }
                 }
@@ -1477,6 +1508,8 @@ impl Opens {
             tested_ix: None,
             retest: BTreeSet::new(),
             named_early: BTreeMap::new(),
+            finding: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             founding: BTreeSet::new(),
         };
         if bind.dialer {
@@ -1615,7 +1648,7 @@ impl Opens {
         c.test_due = true;
         if digest {
             // spec/sync-opens.md §3 Agreement: Digest first, from the record before anything else.
-            let d = record_digest(&r.r, &record_opens(r));
+            let d = record_digest(&r.r, &record_opens(r, &c.bind.own_challenge));
             c.agree = Agree::Sent(d);
             ctx.wire.push(conn, Msg::Digest { digest: d });
         } else {
@@ -1818,7 +1851,7 @@ impl Opens {
         match m {
             Msg::Digest { digest, .. } => self.digest(ctx, conn, digest),
             Msg::Members { opens, more } => self.members_page(ctx, conn, opens, more, moved),
-            Msg::Units { tid, units, .. } => self.units(ctx, conn, tid, units, moved),
+            Msg::Units { tid, kind, units, more } => self.units(ctx, conn, tid, kind, units, more, moved),
             Msg::HeadMoved { tid } => self.head_moved(conn, tid),
             _ => {}
         }
@@ -1851,7 +1884,8 @@ impl Opens {
         }
         // On a difference each side sends its set as Members pages, before acting on any later message.
         c.agree = Agree::Members(Vec::new());
-        let set = c.rec.and_then(|r| self.records.get(&r)).map(record_opens).unwrap_or_default();
+        let own = c.bind.own_challenge;
+        let set = c.rec.and_then(|r| self.records.get(&r)).map(|r| record_opens(r, &own)).unwrap_or_default();
         let mut chunks: Vec<Vec<_>> = set.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());
@@ -1882,7 +1916,8 @@ impl Opens {
         self.agreed_moved(conn);
         let Some(c) = self.conns.get(&conn) else { return };
         let Some(rid) = c.rec else { return };
-        let mine: BTreeMap<Tid, (Level, [u8; 32])> = self.records.get(&rid).map(|r| record_opens(r).into_iter().map(|(h, l, d)| (h, (l, d))).collect()).unwrap_or_default();
+        let own = c.bind.own_challenge;
+        let mine: BTreeMap<Tid, (Level, [u8; 32])> = self.records.get(&rid).map(|r| record_opens(r, &own).into_iter().map(|(h, l, d)| (h, (l, d))).collect()).unwrap_or_default();
         for h in mine.keys().filter(|h| !theirs.contains_key(*h)) {
             self.close_open(ctx, rid, *h, Close::Digest, moved);
         }
@@ -2318,7 +2353,7 @@ impl Opens {
             if self.served_past(ctx, conn, &s, &adm, &by) {
                 continue;
             }
-            self.opened(ctx, conn, s, Open { level: by.level(), by, beacon, until: None }, moved);
+            self.opened(ctx, conn, s, Open { level: by.level(), by, beacon, until: None, found: false }, moved);
         }
         // a refusal beside a Hit of the same Offer the peer accepted (a holder's two claims, read
         // and sync) says nothing of its head
@@ -2368,8 +2403,8 @@ impl Opens {
         }
         self.find_units(ctx, conn, h);
         let early = self.conns.get_mut(&conn).and_then(|c| c.named_early.remove(&h)).unwrap_or_default();
-        if !early.is_empty() {
-            self.units(ctx, conn, h, early, moved);
+        for (kind, units, more) in early {
+            self.units(ctx, conn, h, kind, units, more, moved);
         }
     }
 
@@ -2377,7 +2412,7 @@ impl Opens {
     /// units), where this side may name it there: a thing unit it holds read only within an open
     /// at read that covers its thing at read; a kept unit within an open covering its thing; the
     /// thing unit of a stub within any open (the peer, holding the thing, judges it).
-    fn nameable(&self, ctx: &mut Ctx, h: &Tid, level: Level, s: &Unit, list: bool) -> Option<UnitItem> {
+    fn nameable(&self, ctx: &mut Ctx, h: &Tid, level: Level, s: &Unit) -> Option<UnitItem> {
         let holding = ctx.holds.holding(s)?;
         let ok = match (s.is_kept(), holding) {
             (true, _) => ctx.holds.covers(h, &s.tid, Level::Sync),
@@ -2385,50 +2420,124 @@ impl Opens {
             (false, Holding::Stub) => true,
             (false, Holding::Unread) => false,
         };
-        ok.then(|| UnitItem { unit: crate::types::unit_id(s), class: Some(crate::types::class_of(holding)), list, wanted: false })
+        ok.then(|| UnitItem { unit: crate::types::unit_id(s), class: Some(crate::types::class_of(holding)), wanted: false })
     }
 
-    /// Lists, within `conn`'s open of H, every unit this side syncs that it may name there and
-    /// each thing it wants (spec/sync-opens.md §4 Finding units, Wanted): at an open's opening and
-    /// on a difference of its units' digest. The peer answers with those it shares.
+    /// Starts finding the units of `conn`'s open of H (spec/sync-opens.md §4 Finding units,
+    /// Wanted): at an open's opening and on a difference of its units' digest. This side names
+    /// each thing it wants, and sends the number of units it may name there (Size); the side
+    /// naming fewer lists them once both Sizes are read (`sized`), the other answers. Until the
+    /// finding ends the open counts as not found (`record_opens`).
     fn find_units(&mut self, ctx: &mut Ctx, conn: ConnId, h: Tid) {
-        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&h)).map(|o| o.level) else { return };
-        let mut items: Vec<UnitItem> = Vec::new();
-        for (s, _) in ctx.holds.syncs() {
-            if let Some(i) = self.nameable(ctx, &h, level, &s, true) {
-                items.push(i);
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(level) = self.records.get(&rid).and_then(|r| r.opens.get(&h)).map(|o| o.level) else { return };
+        if self.conns.get(&conn).and_then(|c| c.finding.get(&h)).is_some_and(|f| f.level == level) {
+            return;
+        }
+        self.set_found(rid, &h, false);
+        // the thing units of its stubs it names in any open, since only the side holding the thing
+        // otherwise judges coverage and a reader names nothing of its own at sync: never in the
+        // list, whose units both sides may name
+        let (mut own, mut named) = (Vec::new(), Vec::new());
+        for (s, holding) in ctx.holds.syncs() {
+            if let Some(i) = self.nameable(ctx, &h, level, &s) {
+                if !s.is_kept() && holding == Holding::Stub { named.push(i) } else { own.push(i) }
             }
         }
         // a wanted thing: its address, in the stub class, in every open (its record not held, no
         // open is known to cover it)
         for w in ctx.holds.wanted() {
-            let u = Unit::thing(w);
-            if !items.iter().any(|i| i.unit == crate::types::unit_id(&u)) {
-                items.push(UnitItem { unit: crate::types::unit_id(&u), class: Some(SourceClass::Stub), list: true, wanted: true });
+            let unit = crate::types::unit_id(&Unit::thing(w));
+            if !named.iter().chain(&own).any(|i| i.unit == unit) {
+                named.push(UnitItem { unit, class: Some(SourceClass::Stub), wanted: true });
             }
         }
-        if items.is_empty() {
-            return;
-        }
-        let n = items.len().div_ceil(MAX_MEMBERS);
-        for (i, page) in items.chunks(MAX_MEMBERS).enumerate() {
-            ctx.wire.push(conn, Msg::Units { tid: h, units: page.to_vec(), more: i + 1 < n });
+        push_pages(ctx, conn, h, UnitsKind::Name, &named, false);
+        ctx.wire.push(conn, Msg::Units { tid: h, kind: UnitsKind::Size(own.len() as u64), units: Vec::new(), more: false });
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        c.finding.insert(h, Finding { level, own, peer: None, lists: false });
+        if let Some(n) = c.sizes.remove(&h) {
+            self.sized(ctx, conn, h, n);
         }
     }
 
-    /// The peer named units within its open of H (spec/sync-opens.md §4 Finding units, Wanted). A
-    /// unit this side syncs that `conn`'s open of H covers, by the shared set's judgement, is
-    /// shared with the peer's class, and a listed one is answered by naming it; one named before
-    /// this side opened H (the peer opened first, by this side's own Hit) is kept until it does;
-    /// a class other than the member's closes it as a class move (§4 Source), and none closes it.
-    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, h: Tid, units: Vec<UnitItem>, moved: &mut Vec<Moved>) {
+    /// The peer's Size of `conn`'s open of H is `n`: the side naming fewer lists (on a tie, the
+    /// one with the lower Hello challenge); a list with nothing in it is one empty page, so the
+    /// other still answers Done.
+    fn sized(&mut self, ctx: &mut Ctx, conn: ConnId, h: Tid, n: u64) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let (own, peer) = (c.bind.own_challenge, c.bind.peer_challenge);
+        let Some(f) = c.finding.get_mut(&h) else { return };
+        f.peer = Some(n);
+        let mine = f.own.len() as u64;
+        if mine < n || mine == n && own < peer {
+            f.lists = true;
+            let items = std::mem::take(&mut f.own);
+            push_pages(ctx, conn, h, UnitsKind::List, &items, true);
+        }
+    }
+
+    /// The open of H in record `rid` has its units found, or is being found again.
+    fn set_found(&mut self, rid: RecordId, h: &Tid, found: bool) {
+        let Some(o) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(h)) else { return };
+        if o.found != found {
+            o.found = found;
+            self.dirty(rid).opens.insert(*h);
+        }
+    }
+
+    /// The finding of `conn`'s open of H ended (spec/sync-opens.md §4 Finding units).
+    fn found(&mut self, conn: ConnId, h: Tid) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        c.finding.remove(&h);
+        if let Some(rid) = c.rec {
+            self.set_found(rid, &h, true);
+        }
+    }
+
+    /// The peer sent Units within its open of H (spec/sync-opens.md §4 Finding units, Wanted). A
+    /// named, listed or answered unit this side syncs that `conn`'s open of H covers, by the
+    /// shared set's judgement, is shared with the peer's class; a named or listed one is answered
+    /// by naming it back, and the last list page by Done, which ends the finding at both ends.
+    /// Units sent before this side opened H (the peer opened first, by this side's own Hit) are
+    /// kept until it does; a class other than the member's closes it as a class move (§4
+    /// Source), and none closes it.
+    #[allow(clippy::too_many_arguments)]
+    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, h: Tid, kind: UnitsKind, units: Vec<UnitItem>, more: bool, moved: &mut Vec<Moved>) {
         let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&h)).map(|o| o.level) else {
             let Some(c) = self.conns.get_mut(&conn) else { return };
             if c.offer.as_ref().is_some_and(|o| o.iter().any(|Sent::Hit { s, .. }| *s == h)) {
-                c.named_early.entry(h).or_default().extend(units);
+                c.named_early.entry(h).or_default().push((kind, units, more));
             }
             return;
         };
+        match kind {
+            UnitsKind::Size(n) => {
+                // a finding begins at both ends on the same events (an opening, a rise, a digest
+                // difference): one not begun here yet takes the peer's Size when it does
+                match self.conns.get(&conn).map(|c| c.finding.get(&h).map(|f| f.peer.is_none())) {
+                    Some(Some(true)) => self.sized(ctx, conn, h, n),
+                    // a finding the peer began alone (an open made or risen at its end only): this
+                    // side joins
+                    Some(None) => {
+                        if let Some(c) = self.conns.get_mut(&conn) {
+                            c.sizes.insert(h, n);
+                        }
+                        self.find_units(ctx, conn, h);
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            UnitsKind::Done => {
+                if self.conns.get(&conn).and_then(|c| c.finding.get(&h)).is_some_and(|f| f.lists) {
+                    self.found(conn, h);
+                }
+                return;
+            }
+            UnitsKind::Name | UnitsKind::Answer | UnitsKind::List => {}
+        }
+        let answers = kind != UnitsKind::Answer;
         let mut answer = Vec::new();
         for item in units {
             let Some(s) = ctx.store.unit_of(&item.unit) else {
@@ -2455,19 +2564,24 @@ impl Opens {
             if let Some(m) = self.member(conn, &s) {
                 if m.until.is_none() && m.class != class {
                     self.close_member(ctx, conn, s, Close::Class, moved);
+                } else if kind == UnitsKind::List {
+                    // found again: the member stands, and the peer hears it does
+                    answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false });
                 }
                 continue;
             }
             if !self.shares(ctx, &h, level, &s, holding, class, item.wanted) {
                 continue;
             }
-            if item.list {
-                answer.push(UnitItem { unit: item.unit, class: Some(own), list: false, wanted: false });
+            if answers {
+                answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false });
             }
             self.open_member(ctx, conn, s, h, class, own, moved);
         }
-        for page in answer.chunks(MAX_MEMBERS) {
-            ctx.wire.push(conn, Msg::Units { tid: h, units: page.to_vec(), more: false });
+        push_pages(ctx, conn, h, UnitsKind::Answer, &answer, false);
+        if kind == UnitsKind::List && !more {
+            ctx.wire.push(conn, Msg::Units { tid: h, kind: UnitsKind::Done, units: Vec::new(), more: false });
+            self.found(conn, h);
         }
     }
 
@@ -2559,7 +2673,7 @@ impl Opens {
             return refuse;
         }
         let tag = bind.tag(shown.matched(), &s, &beacon);
-        self.opened(ctx, conn, s, Open { level, by, beacon, until: None }, moved);
+        self.opened(ctx, conn, s, Open { level, by, beacon, until: None, found: false }, moved);
         SharedItem { code: Code::OK, tag: Some(tag), sig: answer_sig, level }
     }
 
@@ -2703,6 +2817,10 @@ impl Opens {
         let Some(r) = self.records.get_mut(&rid) else { return };
         if r.opens.remove(&h).is_none() {
             return;
+        }
+        if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
+            c.finding.remove(&h);
+            c.sizes.remove(&h);
         }
         self.dirty(rid).opens.insert(h);
         self.open_held(h, rid, false);
@@ -3020,5 +3138,20 @@ impl Wire for Sessions {
         if let Some(s) = self.get_mut(c) {
             s.close(why);
         }
+    }
+}
+
+/// Sends `items` within the open of H as Units pages of `kind`; none goes for no items unless
+/// `always` (one empty page then).
+fn push_pages(ctx: &mut Ctx, conn: ConnId, h: Tid, kind: UnitsKind, items: &[UnitItem], always: bool) {
+    if items.is_empty() {
+        if always {
+            ctx.wire.push(conn, Msg::Units { tid: h, kind, units: Vec::new(), more: false });
+        }
+        return;
+    }
+    let n = items.len().div_ceil(MAX_MEMBERS);
+    for (i, page) in items.chunks(MAX_MEMBERS).enumerate() {
+        ctx.wire.push(conn, Msg::Units { tid: h, kind, units: page.to_vec(), more: i + 1 < n });
     }
 }

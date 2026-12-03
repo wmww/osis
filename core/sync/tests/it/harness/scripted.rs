@@ -92,11 +92,20 @@ pub struct Table {
     pub heads_answered: BTreeSet<Tid>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
     pub deposited: Code,
+    /// Units held under another independent thing's credentials, by tid: that thing is their
+    /// head and its opens cover them (`under`).
+    beneath: BTreeMap<Tid, Tid>,
 }
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), held: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), held: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, beneath: BTreeMap::new() }
+    }
+
+    /// X's unit is held as H's units are, H its head, H's opens covering it.
+    pub fn under(&mut self, x: Tid, h: Tid) {
+        self.beneath.insert(x, h);
+        self.due.insert(h);
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -127,25 +136,26 @@ impl Holds for Table {
     }
     fn due(&mut self) -> (Vec<Tid>, Vec<Unit>) {
         let due: Vec<Tid> = std::mem::take(&mut self.due).into_iter().collect();
-        let units = due.iter().map(unit).collect();
+        let units = due.iter().chain(self.beneath.iter().filter(|(_, h)| due.contains(h)).map(|(x, _)| x)).map(unit).collect();
         (due, units)
     }
     fn creds(&mut self, s: &Tid) -> Option<Arc<Creds>> {
         self.creds.get(s).cloned()
     }
     fn holding(&mut self, s: &Unit) -> Option<Holding> {
-        let c = self.creds.get(&s.tid).filter(|_| *s == unit(&s.tid))?;
-        Some(self.held.get(&s.tid).copied().unwrap_or(if c.reads { Holding::Read } else { Holding::Unread }))
+        let t = self.beneath.get(&s.tid).copied().unwrap_or(s.tid);
+        let c = self.creds.get(&t).filter(|_| *s == unit(&s.tid))?;
+        Some(self.held.get(&t).copied().unwrap_or(if c.reads { Holding::Read } else { Holding::Unread }))
     }
     fn syncs(&mut self) -> Vec<(Unit, Holding)> {
-        let keys: Vec<Tid> = self.creds.keys().copied().collect();
+        let keys: Vec<Tid> = self.creds.keys().chain(self.beneath.keys()).copied().collect();
         keys.iter().filter_map(|s| self.holding(&unit(s)).map(|h| (unit(s), h))).collect()
     }
     fn head_of(&mut self, s: &Unit) -> Tid {
-        s.tid
+        self.beneath.get(&s.tid).copied().unwrap_or(s.tid)
     }
     fn covers(&mut self, h: &Tid, x: &Tid, _level: osis_proto::Level) -> bool {
-        h == x
+        h == x || self.beneath.get(x) == Some(h)
     }
     fn wanted(&mut self) -> Vec<Tid> {
         Vec::new()
@@ -231,7 +241,8 @@ impl Side {
     /// The store syncs what the table holds: a peer's unit IDs map back to it (`Store::unit_of`).
     fn sync_held(&mut self) {
         let syncs = self.store.syncs();
-        let mut moved: Vec<(Unit, Option<Holding>)> = syncs.keys().filter(|s| !self.table.creds.contains_key(&s.tid)).map(|s| (*s, None)).collect();
+        let held: BTreeSet<Unit> = self.table.syncs().into_iter().map(|(s, _)| s).collect();
+        let mut moved: Vec<(Unit, Option<Holding>)> = syncs.keys().filter(|s| !held.contains(s)).map(|s| (*s, None)).collect();
         for (s, h) in self.table.syncs() {
             if syncs.get(&s) != Some(&h) {
                 moved.push((s, Some(h)));
@@ -538,8 +549,8 @@ impl Adv {
     /// Names S's unit within the open of S with `class` (a Units push, spec/sync-opens.md §4
     /// Finding units), as a side does at its opening.
     pub fn name(&mut self, h: &mut Side, s: &Tid, class: osis_proto::SourceClass) {
-        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(&unit(s)), class: Some(class), list: true, wanted: false };
-        self.send(h, Msg::Units { tid: *s, units: vec![unit], more: false });
+        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(&unit(s)), class: Some(class), wanted: false };
+        self.send(h, Msg::Units { tid: *s, kind: osis_proto::UnitsKind::Name, units: vec![unit], more: false });
     }
 
     /// Adv's Hit on match value `m` of S on this connection.

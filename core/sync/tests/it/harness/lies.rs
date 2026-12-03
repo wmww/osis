@@ -116,11 +116,11 @@ impl Liar {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
             }
-            (Lie::Declare(class), Msg::Units { tid, mut units, more }) => {
+            (Lie::Declare(class), Msg::Units { tid, kind, mut units, more }) => {
                 for u in units.iter_mut().filter(|u| u.class.is_some()) {
                     u.class = Some(class);
                 }
-                vec![Msg::Units { tid, units, more }]
+                vec![Msg::Units { tid, kind, units, more }]
             }
             (_, m) => vec![m],
         }

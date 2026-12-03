@@ -225,11 +225,23 @@ pub struct UnitItem {
     pub unit: UnitId,
     /// The sender's class for it; none (255): it no longer syncs it.
     pub class: Option<SourceClass>,
-    /// Flag bit 0: a list after a digest difference or first opening, answered with the listed
-    /// units the receiver shares.
-    pub list: bool,
-    /// Flag bit 1: the sender lacks the thing's record.
+    /// Flag bit 0: the sender lacks the thing's record.
     pub wanted: bool,
+}
+
+/// What a Units message is (spec/wire.md §11.2 Units, spec/sync-opens.md §4 Finding units).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitsKind {
+    /// Units the sender names, answered with those the receiver shares (0).
+    Name,
+    /// Units the sender shares of those named or listed to it (1).
+    Answer,
+    /// A page of the sender's list (2): the receiver answers after the last page.
+    List,
+    /// The answers to a list are all sent (3).
+    Done,
+    /// How many units the sender may name within the open (4): the side naming fewer lists.
+    Size(u64),
 }
 
 /// `item := [0, hit, Opt(sig), level] | [2, unit, blob, wrap, sig]`.
@@ -319,7 +331,7 @@ pub enum Msg {
     /// The record's opens, each with its units' digest.
     Members { opens: Vec<(Tid, Level, [u8; 32])>, more: bool },
     /// Units the sender names within its open of `tid` (spec/sync-opens.md §4 Finding units).
-    Units { tid: Tid, units: Vec<UnitItem>, more: bool },
+    Units { tid: Tid, kind: UnitsKind, units: Vec<UnitItem>, more: bool },
     /// The sender's head of `tid` moved (spec/sync-opens.md §5 HeadMoved).
     HeadMoved { tid: Tid },
 }
@@ -537,7 +549,16 @@ impl Msg {
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
             M::Digest { digest } => vec![k, id, Value::bytes(digest)],
             M::Members { opens, more } => vec![k, id, Value::List(opens.iter().map(|(t, l, d)| Value::List(vec![s(t), l.value(), Value::bytes(d)])).collect()), Value::Bool(*more)],
-            M::Units { tid, units, more } => vec![k, id, s(tid), Value::List(units.iter().map(unit_item_value).collect()), Value::Bool(*more)],
+            M::Units { tid, kind, units, more } => {
+                let (c, n) = match kind {
+                    UnitsKind::Name => (0, 0),
+                    UnitsKind::Answer => (1, 0),
+                    UnitsKind::List => (2, 0),
+                    UnitsKind::Done => (3, 0),
+                    UnitsKind::Size(n) => (4, *n),
+                };
+                vec![k, id, s(tid), Value::uint(c), Value::uint(n), Value::List(units.iter().map(unit_item_value).collect()), Value::Bool(*more)]
+            }
             M::Head { tid, after, .. } => vec![k, id, s(tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
             M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
             M::HeadMoved { tid } => vec![k, id, s(tid)],
@@ -687,7 +708,19 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         45 => Msg::Digest { digest: f.fixed()? },
         51 => Msg::HeadMoved { tid: tid(&mut f)? },
         46 => Msg::Members { opens: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(open_digest).collect::<Result<_, _>>()?, more: f.bool()? },
-        52 => Msg::Units { tid: tid(&mut f)?, units: f.list(0, MAX_MEMBERS, "units")?.into_iter().map(unit_item).collect::<Result<_, _>>()?, more: f.bool()? },
+        52 => {
+            let tid = tid(&mut f)?;
+            let (c, n) = (f.uint()?, f.uint()?);
+            let kind = match (c, n) {
+                (0, 0) => UnitsKind::Name,
+                (1, 0) => UnitsKind::Answer,
+                (2, 0) => UnitsKind::List,
+                (3, 0) => UnitsKind::Done,
+                (4, n) => UnitsKind::Size(n),
+                _ => return Err(Error::Malformed("units kind")),
+            };
+            Msg::Units { tid, kind, units: f.list(0, MAX_MEMBERS, "units")?.into_iter().map(unit_item).collect::<Result<_, _>>()?, more: f.bool()? }
+        }
         49 => {
             let tid = tid(&mut f)?;
             let after = f.opt()?.map(|v| dec::fixed(v, "step id").map(StepId)).transpose()?;
@@ -766,7 +799,7 @@ fn open_digest(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
     Ok((tid(&mut g)?, Level::of(g.uint()?)?, g.fixed()?))
 }
 
-/// A Units item `[unit, class, flags]`: class 0..2 or 255, flags bits 0 and 1 alone.
+/// A Units item `[unit, class, flags]`: class 0..2 or 255, flags bit 0 alone.
 fn unit_item(v: Value) -> Result<UnitItem, Error> {
     let mut g = Fields::exact(v, 3, "units item")?;
     let unit = unit_id(&mut g)?;
@@ -775,15 +808,15 @@ fn unit_item(v: Value) -> Result<UnitItem, Error> {
         n => Some(SourceClass::of(n)?),
     };
     let flags = g.uint()?;
-    if flags > 3 {
+    if flags > 1 {
         return Err(Error::Malformed("units flags"));
     }
-    Ok(UnitItem { unit, class, list: flags & 1 != 0, wanted: flags & 2 != 0 })
+    Ok(UnitItem { unit, class, wanted: flags & 1 != 0 })
 }
 
 fn unit_item_value(i: &UnitItem) -> Value {
     let class = i.class.map_or(Value::uint(255), SourceClass::value);
-    Value::List(vec![Value::bytes(&i.unit.0), class, Value::uint(u64::from(i.list) | u64::from(i.wanted) << 1)])
+    Value::List(vec![Value::bytes(&i.unit.0), class, Value::uint(u64::from(i.wanted))])
 }
 
 fn step(v: Value, n: &Items) -> Result<Step, Error> {

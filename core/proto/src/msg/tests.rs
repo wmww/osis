@@ -142,7 +142,7 @@ fn list_caps_spec_wire_11_2() {
         ("lost", 2, None, MAX_OFFER_ITEMS),
         ("shared", 2, None, MAX_OFFER_ITEMS),
         ("members", 2, None, MAX_MEMBERS),
-        ("units", 3, None, MAX_MEMBERS),
+        ("units", 5, None, MAX_MEMBERS),
         ("prove", 2, None, MAX_PROOFS),
         ("prove", 3, None, MAX_PROOF_COPIES),
         ("resume", 3, None, MAX_RESUME_TAGS),

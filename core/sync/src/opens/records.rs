@@ -125,6 +125,7 @@ fn encode_open(o: &Open) -> Vec<u8> {
         None => w.push(0),
     }
     w.extend_from_slice(&o.beacon);
+    w.push(u8::from(o.found));
     w
 }
 
@@ -147,8 +148,13 @@ fn decode_open(v: &[u8]) -> Res<Open> {
         _ => return Err(corrupt()),
     };
     let beacon = r.a32()?;
+    let found = match r.u8()? {
+        0 => false,
+        1 => true,
+        _ => return Err(corrupt()),
+    };
     r.end()?;
-    Ok(Open { level, by, beacon, until })
+    Ok(Open { level, by, beacon, until, found })
 }
 
 /// A member's row: the peer's class, this side's, and the open it stays by.

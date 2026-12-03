@@ -174,13 +174,19 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
             "units",
             Msg::Units {
                 tid: l,
+                kind: UnitsKind::List,
                 units: vec![
-                    UnitItem { unit: lu, class: Some(SourceClass::Store), list: true, wanted: false },
-                    UnitItem { unit: ou, class: Some(SourceClass::Stub), list: false, wanted: true },
-                    UnitItem { unit: osis_blob::Unit::thing(l).id(), class: None, list: false, wanted: false },
+                    UnitItem { unit: lu, class: Some(SourceClass::Store), wanted: false },
+                    UnitItem { unit: ou, class: Some(SourceClass::Stub), wanted: true },
+                    UnitItem { unit: osis_blob::Unit::thing(l).id(), class: None, wanted: false },
                 ],
                 more: true,
             },
+        ),
+        ("units size", Msg::Units { tid: l, kind: UnitsKind::Size(7), units: vec![], more: false }),
+        (
+            "units done",
+            Msg::Units { tid: l, kind: UnitsKind::Done, units: vec![], more: false },
         ),
     ]
 }

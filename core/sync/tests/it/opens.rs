@@ -2042,3 +2042,49 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     w.run();
     assert_eq!(w.engine(1).get(&t, &crate::harness::history::value_ak()).unwrap(), Some(osis_base::Value::Int(7)), "Bob reads T");
 }
+
+// spec/sync-opens.md §4 (Finding units): within an open, the side syncing fewer of the units it
+// covers lists them and the other answers those it shares: `a` holds H and ten units beneath it,
+// `b` holds H and two of them; only `b` lists (its three), `a` answers, and the three are shared.
+#[test]
+fn the_side_syncing_fewer_lists_spec_sync_opens_4() {
+    let st = StepKeys::new(1, 0);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.table.set(S, Some(reader(&st, &[])));
+    b.table.set(S, Some(reader(&st, &[])));
+    for i in 0..10 {
+        a.table.under(sid(i), S);
+        if i < 2 {
+            b.table.under(sid(i), S);
+        }
+    }
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    let mut listed = [0usize; 2];
+    route_with(&mut p, |by_a, _, m| {
+        if let Msg::Units { kind: osis_proto::UnitsKind::List, units, .. } = &m {
+            listed[usize::from(!by_a)] += units.len();
+        }
+        Some(m)
+    });
+    assert_eq!(listed, [0, 3], "only the side syncing fewer lists, its units alone");
+    for i in 0..2 {
+        assert!(p.a.opens.members(p.ca).contains_key(&unit(&sid(i))) && p.b.opens.members(p.cb).contains_key(&unit(&sid(i))), "{i} shared");
+    }
+    assert_eq!(p.a.opens.members(p.ca).len(), 3, "S and the two");
+}
+
+// spec/sync-opens.md §3 (Agreement), §4 (Finding units): a finding cut off with its connection
+// runs again on the next: an open whose units are not found here counts in no digest the peer
+// computes, so the next connection's digests differ and its units are found.
+#[test]
+fn a_finding_cut_off_with_its_connection_runs_again_spec_sync_opens_4() {
+    let mut p = reader_pair(account(1), account(2));
+    route_with(&mut p, |_, _, m| (!matches!(m, Msg::Units { .. })).then_some(m));
+    assert!(p.a.opens.members(p.ca).is_empty() && p.b.opens.members(p.cb).is_empty(), "nothing found");
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "found on the next connection");
+}
