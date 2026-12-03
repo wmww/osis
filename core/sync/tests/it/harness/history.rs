@@ -23,7 +23,7 @@ use osis_crypto::{RngCore, SeededRng};
 use osis_engine::flows::Done;
 use osis_engine::flows::grants::Lowering;
 use osis_engine::local_peer::{Package, Peer};
-use osis_engine::sync::Holding;
+use osis_engine::sync::{Holding, Unit};
 use osis_engine::{Engine, Ingested, Mutation};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1333,7 +1333,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 let got = reads(w.engine(i), t);
                 assert!(got.value.is_none(), "node {i}, removed from its account, reads thing {k}: {:?}\n{}", got.value, why_role(w, i, t));
                 if let Some(s) = &ids[k] {
-                    let n = w.store(i).entries(s).expect("entries").len();
+                    let n = unit_entries(w, i, t, s);
                     assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s unit");
                 }
             }
@@ -1371,8 +1371,8 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     None
                 };
                 // under its own units (another's may carry its sync-only cut)
-                let own: BTreeSet<osis_base::Tid> = w.engine(i).unit_tids(t).expect("units").iter().map(|o| o.id).collect();
-                let held: Vec<Holding> = set.ids.iter().filter(|(s, (ts, _))| own.contains(s) && ts.contains(t)).map(|(_, (_, h))| *h).collect();
+                let own: Vec<Unit> = std::iter::once(Unit::thing(*t)).chain(ids[k].map(Unit::kept)).collect();
+                let held: Vec<Holding> = own.iter().filter_map(|s| set.ids.get(s).copied()).collect();
                 let held = held.iter().copied().max_by_key(|h| match h {
                     Holding::Read => 2,
                     Holding::Stub => 1,
@@ -1400,7 +1400,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     && want == Some(Holding::Unread)
                     && let Some((depth, recorded)) = recorded_steps(w, t, s)
                 {
-                    let path = w.store(i).path(s).expect("path").map(|p| p.steps.iter().map(|st| st.id()).collect::<Vec<_>>()).unwrap_or_default();
+                    let path = w.store(i).path(&Unit::kept(*s)).expect("path").map(|p| p.steps.iter().map(|st| st.id()).collect::<Vec<_>>()).unwrap_or_default();
                     if path.len() != depth || !path.last().is_some_and(|h| recorded.contains(h)) {
                         panic!("node {i} keeps thing {k} unread at step {:?} ({} deep), its readers' head is {depth} deep\n{}", path.last(), path.len(), why_role(w, i, t));
                     }
@@ -1408,7 +1408,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 if let Some(s) = &ids[k]
                     && want.is_none()
                 {
-                    let n = w.store(i).entries(s).expect("entries").len();
+                    let n = unit_entries(w, i, t, s);
                     if n != 0 {
                         panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
                     }
@@ -1418,12 +1418,18 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
     }
 }
 
+/// Node `i`'s store entries under thing `t`'s units: its thing unit and the kept unit of its
+/// independent thing `h`.
+fn unit_entries(w: &mut World, i: usize, t: &Tid, h: &Tid) -> usize {
+    [Unit::thing(*t), Unit::kept(*h)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum()
+}
+
 /// The length of the path an online node reading `t` records for its unit `s`, with every
 /// step its `sync.0` records, when one does.
 fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<(usize, BTreeSet<osis_blob::StepId>)> {
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     for i in on {
-        let reads = w.engine(i).sync_set().expect("sync set").ids.get(s).is_some_and(|(_, h)| *h == Holding::Read);
+        let reads = w.engine(i).sync_set().expect("sync set").ids.get(&Unit::thing(*t)).is_some_and(|h| *h == Holding::Read);
         if reads && let Some(o) = w.engine(i).unit_tids(t).expect("units").iter().find(|o| o.id == *s && !o.hint) {
             return Some((o.path.steps.len(), o.tree.keys().copied().collect()));
         }
@@ -1487,7 +1493,7 @@ fn invalid_clauses(w: &mut World) {
     let things = w.history.things.clone();
     for i in on {
         for s in w.store(i).held_ids().expect("units") {
-            let thing = things.iter().position(|(t, _)| w.engine(i).unit_tid_of(t).ok().flatten() == Some(s));
+            let thing = things.iter().position(|(t, _)| w.engine(i).unit_tid_of(t).ok().flatten() == Some(s.tid));
             for e in w.store(i).entries(&s).expect("entries") {
                 let Some(c) = w.engine(i).blob_body(&s, &e.blob).expect("body") else { continue };
                 if w.engine(i).holds_commit(&c.commit) {

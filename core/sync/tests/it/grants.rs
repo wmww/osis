@@ -1,6 +1,7 @@
 //! Entering a granted thing over real connections (spec/sync-set.md §2):
 //! the grantee holds the thing by a strong, syncs its unit and reads it.
 
+use osis_sync::types::Unit;
 use crate::harness::{World, contacts, grant, fixture_with};
 use osis_base::{Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
@@ -48,7 +49,7 @@ fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
     assert!(w.engine(1).closure_holds(&t));
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)), "T's own unit");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Read), "T's own unit");
 }
 
 // spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `unit_tids_of`
@@ -60,7 +61,7 @@ fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
 fn debug_dumps_name_units_commits_and_rounds() {
     let (mut w, t) = granted();
     root_strong(&mut w, 1, t, true);
-    let s = crate::harness::trace::short(&w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit"));
+    let s = crate::harness::trace::short(&Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit")));
     let d = w.unit_tids_of(&t);
     let lines: Vec<&str> = d.lines().collect();
     assert!(lines[0].starts_with(&format!("n0: syncs [{s} ")), "{d}");
@@ -104,7 +105,7 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
             w.run();
         }
         assert!(w.engine(2).closure_holds(&p), "the paired node holds the profile (restart {restart})");
-        assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([p].into(), Holding::Read)), "and syncs its unit (restart {restart})");
+        assert_eq!(w.engine(2).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Read), "and syncs its unit (restart {restart})");
     }
 }
 
@@ -222,11 +223,11 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
-    let claims = w.store(1).head_claim_keys(&s).unwrap().len();
+    let claims = w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len();
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    while w.engine(2).sync_holder(&s).unwrap().is_none() || w.store(1).head_claim_keys(&s).unwrap().len() == claims {
+    while w.engine(2).sync_holder(&Unit::kept(s)).unwrap().is_none() || w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len() == claims {
         assert!(w.step_or_wake(), "the locator reaches Bob");
     }
     w.power_off(0);
@@ -254,7 +255,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
         root_strong(&mut w, i, t, true);
     }
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
     // from here every entry of Bob and Dave is in a page: a grant's 2 pad to 4
     w.write(0, |e| e.set_claim_page(2));
     for h in [bob, dave] {
@@ -268,16 +269,16 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
     });
     w.run();
     // the rotation's entries went in pages to Carol's store
-    let paged = w.store(1).entries(&s).unwrap().into_iter().map(|e| w.store(1).pages_of(&s, &e.blob).unwrap().len()).max();
+    let paged = w.store(1).entries(&Unit::kept(s)).unwrap().into_iter().map(|e| w.store(1).pages_of(&Unit::kept(s), &e.blob).unwrap().len()).max();
     assert_eq!(paged, Some(4), "8 entries in 4 pages of 2");
-    assert!(w.store(1).head_claim_keys(&s).unwrap().len() >= 8, "the store shows the claims in the pages at the head");
-    let head = w.store(1).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
+    assert!(w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len() >= 8, "the store shows the claims in the pages at the head");
+    let head = w.store(1).path(&Unit::kept(s)).unwrap().expect("a path").steps.last().unwrap().keys.sync;
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Carol's node took the head's sync secret from a page");
     for (i, h) in [(2, bob), (3, dave)] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), None, "node {i} holds nothing of T yet");
+        assert_eq!(w.engine(i).sync_holder(&Unit::kept(s)).unwrap(), None, "node {i} holds nothing of T yet");
         w.tell(0, t, h);
     }
-    while [2, 3].iter().any(|i| w.engine(*i).sync_holder(&s).unwrap().is_none()) {
+    while [2, 3].iter().any(|i| w.engine(*i).sync_holder(&Unit::kept(s)).unwrap().is_none()) {
         assert!(w.step_or_wake(), "the locators reach Bob and Dave");
     }
     w.power_off(0);
@@ -316,13 +317,13 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
         w.run();
         w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
         w.run();
-        let shown = w.store(1).head_claim_keys(&s).unwrap().len();
+        let shown = w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len();
         // one new grantee, getting in at the store alone (as `a_grantee_gets_in_at_a_store_*`)
         let beacons = w.node(2).node.opens().work().beacons;
         osis_base::costs::take();
-        let claims = w.store(1).head_claim_keys(&s).unwrap().len();
+        let claims = w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len();
         w.told(0, t, bob, &grant(Role::Read)).unwrap();
-        while w.engine(2).sync_holder(&s).unwrap().is_none() || w.store(1).head_claim_keys(&s).unwrap().len() == claims {
+        while w.engine(2).sync_holder(&Unit::kept(s)).unwrap().is_none() || w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len() == claims {
             assert!(w.step_or_wake(), "the locator reaches Bob");
         }
         w.power_off(0);
@@ -331,7 +332,7 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
         let costs: std::collections::BTreeMap<&str, u64> = osis_base::costs::take().into_iter().map(|(k, _, c)| (k, c)).collect();
         let at = |name: &str| costs.get(name).copied().unwrap_or(0);
         let open = [
-            ("claims indexed at the store", (w.store(1).head_claim_keys(&s).unwrap().len() - claims) as u64),
+            ("claims indexed at the store", (w.store(1).head_claim_keys(&Unit::kept(s)).unwrap().len() - claims) as u64),
             ("blocks verified at the store", at("store: claim blocks verified @node 1")),
             ("blocks verified at the grantee", at("store: claim blocks verified @node 2")),
             ("beacons at the grantee", w.node(2).node.opens().work().beacons - beacons),
@@ -403,7 +404,7 @@ fn tell_bob(w: &mut World, t: Tid) {
 /// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    w.engine(1).sync_holder(&s).unwrap().map(|x| x.1)
+    w.engine(1).sync_holder(&Unit::kept(s)).unwrap()
 }
 
 // spec/sync-store.md §2 (Unit), spec/permissions.md §3 (Lost access): Alice grants Bob read on
@@ -440,7 +441,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
     tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    let head = w.store(0).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
+    let head = w.store(0).path(&Unit::kept(s)).unwrap().expect("a path").steps.last().unwrap().keys.sync;
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Bob holds the head's sync secret");
 }
 

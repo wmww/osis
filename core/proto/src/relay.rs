@@ -143,6 +143,7 @@ impl RelayGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use osis_base::Tid;
 
     const NOW: u64 = 1_000_000_000;
     /// The node's own sends, its only source of S.

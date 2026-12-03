@@ -16,7 +16,7 @@ use osis_sync::opens::{Ctx, Moved, Opens, Reported, Wire};
 use osis_sync::session::{Incoming, Proven};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Store;
-use osis_sync::types::{ConnId, Credential, Cursor, Holding, Position};
+use osis_sync::types::{ConnId, Credential, Cursor, Holding, Position, Unit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -44,7 +44,7 @@ impl StepKeys {
 /// What a node reading S at head `step` holds, the sync secrets of `older` steps too: it shows and
 /// tests the sync proof of each (spec/sync-opens.md §4 Admissible).
 pub fn reader(step: &StepKeys, older: &[StepKeys]) -> Creds {
-    let mut c = Creds { holding: Some(Holding::Read), ..Creds::default() };
+    let mut c = Creds { reads: true, ..Creds::default() };
     for st in std::iter::once(step).chain(older) {
         c.shows.push(Shown::Proof(st.proof, st.pk()));
         c.tests.push(Tested::Proof(st.proof, st.pk()));
@@ -72,10 +72,18 @@ pub fn store_no_head(steps: &[&StepKeys]) -> Creds {
     Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: None, keys, head: None, claims: Vec::new() }, &[])
 }
 
-/// An honest side's view of what it holds (the `Holds` seam), set by the test.
+/// S's one unit in a scripted world: a kept unit of independent thing S (`Table`).
+pub fn unit(s: &Tid) -> Unit {
+    Unit::kept(*s)
+}
+
+/// An honest side's view of what it holds (the `Holds` seam), set by the test: per independent
+/// thing S its credentials, and its one unit (`unit`), held read where S is read.
 pub struct Table {
     pub rng: SeededRng,
     pub creds: BTreeMap<Tid, Arc<Creds>>,
+    /// How S's unit is held where not as its credentials say (`set_as`).
+    held: BTreeMap<Tid, Holding>,
     due: BTreeSet<Tid>,
     pub until: Position,
     /// The paths Head answers gave (`Holds::hear_path`).
@@ -88,16 +96,23 @@ pub struct Table {
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), held: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
     pub fn set(&mut self, s: Tid, c: Option<Creds>) {
+        self.held.remove(&s);
         match c {
             Some(c) => self.creds.insert(s, Arc::new(c)),
             None => self.creds.remove(&s),
         };
         self.due.insert(s);
+    }
+
+    /// S's credentials are now `c`, its unit held as `h`.
+    pub fn set_as(&mut self, s: Tid, c: Creds, h: Holding) {
+        self.set(s, Some(c));
+        self.held.insert(s, h);
     }
 
     /// Every unit held comes due again (a restart: the memos start over).
@@ -110,11 +125,33 @@ impl Holds for Table {
     fn rng(&mut self) -> &mut dyn NodeRng {
         &mut self.rng
     }
-    fn due(&mut self) -> Vec<Tid> {
-        std::mem::take(&mut self.due).into_iter().collect()
+    fn due(&mut self) -> (Vec<Tid>, Vec<Unit>) {
+        let due: Vec<Tid> = std::mem::take(&mut self.due).into_iter().collect();
+        let units = due.iter().map(unit).collect();
+        (due, units)
     }
     fn creds(&mut self, s: &Tid) -> Option<Arc<Creds>> {
         self.creds.get(s).cloned()
+    }
+    fn holding(&mut self, s: &Unit) -> Option<Holding> {
+        let c = self.creds.get(&s.tid).filter(|_| *s == unit(&s.tid))?;
+        Some(self.held.get(&s.tid).copied().unwrap_or(if c.reads { Holding::Read } else { Holding::Unread }))
+    }
+    fn syncs(&mut self) -> Vec<(Unit, Holding)> {
+        let keys: Vec<Tid> = self.creds.keys().copied().collect();
+        keys.iter().filter_map(|s| self.holding(&unit(s)).map(|h| (unit(s), h))).collect()
+    }
+    fn head_of(&mut self, s: &Unit) -> Tid {
+        s.tid
+    }
+    fn covers(&mut self, h: &Tid, x: &Tid, _level: osis_proto::Level) -> bool {
+        h == x
+    }
+    fn wanted(&mut self) -> Vec<Tid> {
+        Vec::new()
+    }
+    fn path(&mut self, _h: &Tid) -> Option<Arc<osis_engine::sync::Path>> {
+        None
     }
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
@@ -194,11 +231,10 @@ impl Side {
     /// The store syncs what the table holds: a peer's unit IDs map back to it (`Store::unit_of`).
     fn sync_held(&mut self) {
         let syncs = self.store.syncs();
-        let mut moved: Vec<(Tid, Option<osis_engine::sync::Held>)> = syncs.keys().filter(|s| !self.table.creds.contains_key(s)).map(|s| (*s, None)).collect();
-        for (s, c) in &self.table.creds {
-            let h = c.holding.unwrap_or(osis_engine::sync::Holding::Read);
-            if syncs.get(s).is_none_or(|x| x.1 != h) {
-                moved.push((*s, Some((BTreeSet::from([*s]), h))));
+        let mut moved: Vec<(Unit, Option<Holding>)> = syncs.keys().filter(|s| !self.table.creds.contains_key(&s.tid)).map(|s| (*s, None)).collect();
+        for (s, h) in self.table.syncs() {
+            if syncs.get(&s) != Some(&h) {
+                moved.push((s, Some(h)));
             }
         }
         if !moved.is_empty() {
@@ -252,15 +288,15 @@ impl Side {
     /// The peer reported position `pos` for S (streams' word).
     pub fn reported(&mut self, conn: ConnId, s: Tid, pos: Position) {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Member(conn, s, Some((pos, pos.to_be_bytes().to_vec()))), &mut self.moved);
+        self.opens.reported(&mut ctx, Reported::Member(conn, unit(&s), Some((pos, pos.to_be_bytes().to_vec()))), &mut self.moved);
         self.settle();
     }
 
     /// The peer joined S from the start and the join merged: S follows the peer's stream.
     pub fn join_merged(&mut self, conn: ConnId, s: Tid) {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Member(conn, s, None), &mut self.moved);
-        self.opens.reported(&mut ctx, Reported::Merged(conn, s), &mut self.moved);
+        self.opens.reported(&mut ctx, Reported::Member(conn, unit(&s), None), &mut self.moved);
+        self.opens.reported(&mut ctx, Reported::Merged(conn, unit(&s)), &mut self.moved);
         self.settle();
     }
 
@@ -282,7 +318,7 @@ impl Side {
     }
 
     pub fn open(&self, conn: ConnId, s: &Tid) -> bool {
-        self.opens.members(conn).contains_key(s)
+        self.opens.members(conn).contains_key(&unit(s))
     }
 }
 
@@ -502,7 +538,7 @@ impl Adv {
     /// Names S's unit within the open of S with `class` (a Units push, spec/sync-opens.md §4
     /// Finding units), as a side does at its opening.
     pub fn name(&mut self, h: &mut Side, s: &Tid, class: osis_proto::SourceClass) {
-        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(s), class: Some(class), list: true, wanted: false };
+        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(&unit(s)), class: Some(class), list: true, wanted: false };
         self.send(h, Msg::Units { tid: *s, units: vec![unit], more: false });
     }
 

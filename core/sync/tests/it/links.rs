@@ -1,6 +1,7 @@
 //! A link's first contact over real connections (spec/permissions.md §7, spec/permissions.md §7):
 //! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
 
+use osis_sync::types::Unit;
 use crate::harness::{World, grant, fixture, two_nodes};
 use osis_base::Role;
 use osis_blob::ShareLink;
@@ -44,14 +45,14 @@ fn a_link_text_never_moves_another_things_unit_spec_sync_set_2() {
     let mut w = two_nodes();
     let real = w.make_link(0, w.node(0).profile.unwrap(), Role::Read);
     let set = w.engine(1).sync_set().unwrap();
-    let (_, (ts, _)) = set.ids.iter().next().expect("node 1 syncs something");
-    let t = *ts.first().unwrap();
+    let (u, _) = set.ids.iter().next().expect("node 1 syncs something");
+    let t = u.tid;
     let thing_before = w.engine(1).thing_sync(&t).unwrap();
     // K = that thing, under the real link's unit
     let as_k = ShareLink { k: t, ..real.clone() };
     w.write(1, |e| e.follow_link(&as_k)).unwrap();
     assert_eq!(w.engine(1).thing_sync(&t).unwrap(), thing_before, "a held thing named as K syncs as before");
-    assert_eq!(w.engine(1).sync_holder(&real.unit_tid()).unwrap(), None, "the link's unit is nobody's here");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(real.unit_tid())).unwrap(), None, "the link's unit is nobody's here");
     w.write(1, |e| e.unfollow_link(&t));
     assert_eq!(*w.engine(1).sync_set().unwrap(), *set, "the sync set is as before");
 }
@@ -199,14 +200,14 @@ fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
     w.power_on(1);
     w.advance(1);
     assert!(w.node(1).node.redeeming(&link.k), "kept across the restart");
-    assert!(w.engine(1).sync_holder(&link.unit_tid()).unwrap().is_some(), "K's unit followed");
+    assert!(w.engine(1).sync_holder(&osis_engine::sync::Unit::thing(link.unit_tid())).unwrap().is_some(), "K's unit followed");
     let before = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS - off - 2);
     assert!(w.node(1).node.redeeming(&link.k), "still redeemed before the follow time from its start");
     assert!(w.dials(1).work().dials > before, "node 0 dialed meanwhile");
     w.advance(2);
     assert!(!w.node(1).node.redeeming(&link.k), "given up at the follow time from its start, woken for it");
-    assert_eq!(w.engine(1).sync_holder(&link.unit_tid()).unwrap(), None, "K's unit unfollowed");
+    assert_eq!(w.engine(1).sync_holder(&osis_engine::sync::Unit::thing(link.unit_tid())).unwrap(), None, "K's unit unfollowed");
     let after = w.dials(1).work().dials;
     w.advance(FOLLOW_LINK_MS);
     assert_eq!(w.dials(1).work().dials, after, "node 0 no longer dialed");
@@ -254,7 +255,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
     assert!(!w.engine(0).roster(&link.k).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
     assert!(w.node(1).node.redeeming(&link.k), "joined, the join not held: followed on");
-    assert!(w.engine(1).sync_holder(&link.unit_tid()).unwrap().is_some(), "K's unit followed");
+    assert!(w.engine(1).sync_holder(&osis_engine::sync::Unit::thing(link.unit_tid())).unwrap().is_some(), "K's unit followed");
     w.heal();
     w.run();
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
@@ -278,8 +279,8 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
     w.run();
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
-    let s = link.unit_tid();
-    assert!(matches!(w.engine(1).sync_holder(&s).unwrap(), Some((t, osis_engine::sync::Holding::Read)) if t == [link.k].into()), "K synced read");
+    let s = osis_engine::sync::Unit::thing(link.unit_tid());
+    assert!(w.engine(1).sync_holder(&s).unwrap() == Some(osis_engine::sync::Holding::Read), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.k).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
     w.run();
@@ -344,7 +345,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_perm
     w.power_on(1);
     w.run();
     let s = w.engine(1).unit_tid_of(&a).unwrap().unwrap();
-    assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
+    assert!(w.dials(1).why(&pairer).contains(&Why::Sync(Unit::kept(s))), "the pairer dialed as the account's");
 }
 
 // spec/permissions.md §7 (A redeemer not joined within a time of its node's choosing: a locator to

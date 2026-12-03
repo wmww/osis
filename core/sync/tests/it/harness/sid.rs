@@ -1,21 +1,20 @@
 //! A unit's secrets and steps, as an admin issues them (the store's and streams' tests).
 
 use osis_base::Tid;
-use osis_blob::{Step, StepKeys};
+use osis_blob::{Step, StepKeys, Unit};
 use osis_crypto::{RoleKey, Secret32, SigningSecret, X25519Secret, role_key};
 
 /// A unit's role secrets and the steps issued so far, from its root: one secret is its first
 /// secret of every role, so the root bears its first keys.
 #[derive(Clone)]
 pub struct Sid {
-    pub id: Tid,
+    /// Its kept unit (stamps, deposits and Deletes go to kept units alone).
+    pub id: Unit,
     pub sync: Secret32,
     pub write: Secret32,
     pub admin: Secret32,
     pub steps: Vec<Step>,
 }
-
-pub const THING: Tid = Tid::from_bytes([0x51; 15]);
 
 /// A step key standing for step `n`'s.
 fn step_key(n: u64) -> [u8; 32] {
@@ -25,9 +24,9 @@ fn step_key(n: u64) -> [u8; 32] {
 impl Sid {
     pub fn new(b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
-        let id = Tid::from_bytes([b; 15]);
+        let id = Unit::kept(Tid::from_bytes([b; 15]));
         let keys = StepKeys::derive(&g, &g, &g);
-        let root = Step::root(id, keys, step_key(0));
+        let root = Step::root(id.tid, keys, step_key(0));
         Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }
     }
     pub fn keys(&self) -> StepKeys {
@@ -80,12 +79,13 @@ pub trait Serve {
 
 impl Serve for osis_sync::Store {
     fn serve(&mut self, s: &Sid, steps: &[Step]) {
-        let mut path = self.path(&s.id).unwrap().map(|p| p.steps.clone()).unwrap_or_default();
+        let u = s.id;
+        let mut path = self.path(&u).unwrap().map(|p| p.steps.clone()).unwrap_or_default();
         match steps.first().and_then(|f| f.prev) {
             None => path.clear(),
             Some(p) => path.truncate(path.iter().position(|x| x.id() == p).map_or(0, |i| i + 1)),
         }
         path.extend(steps.iter().cloned());
-        self.serve_path(&s.id, &osis_engine::sync::Path { steps: path }).unwrap();
+        self.serve_path(&u, &u.tid, &osis_engine::sync::Path { steps: path }).unwrap();
     }
 }

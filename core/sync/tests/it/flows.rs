@@ -1,6 +1,7 @@
 //! Flows between nodes of different accounts end to end through the product's sync, nothing
 //! carried by hand after the contact exchange (`introduce`).
 
+use osis_sync::types::Unit;
 use crate::harness::{World, grant};
 use osis_base::{Role, Value};
 use osis_engine::Mutation;
@@ -55,9 +56,9 @@ fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() 
     assert_ne!(by_id, made, "the commit IDs sort in the order made: this reaches nothing");
     w.run();
     let at = |w: &mut World, x: osis_base::CommitId| {
-        let es = w.store(0).entries(&s).unwrap();
+        let es = w.store(0).entries(&Unit::kept(s)).unwrap();
         let b = es.into_iter().find(|e| w.engine(0).blob_commit(&e.blob) == Some(x)).expect("an own entry under S").blob;
-        w.store(0).first_logged(&s, &b).unwrap().expect("logged")
+        w.store(0).first_logged(&Unit::kept(s), &b).unwrap().expect("logged")
     };
     let logged: Vec<_> = made.iter().map(|c| at(&mut w, *c)).collect();
     assert!(logged.windows(2).all(|p| p[0] < p[1]), "logged in the order made: {logged:?}");
@@ -166,7 +167,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let q = w.history.things[2].0;
     assert!(w.engine(1).get(&q, &value_ak()).unwrap().is_some(), "q, made after the cut");
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
-    let records = w.engine(0).certificate_records(&s).unwrap();
+    let records = w.engine(0).certificate_records(&Unit::kept(s)).unwrap();
     assert!(records.contains(&p) && !records.contains(&q), "p's record goes as a certificate, q's in its minting");
 }
 

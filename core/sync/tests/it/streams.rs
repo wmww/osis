@@ -18,13 +18,13 @@ use osis_sync::session::{Incoming, To};
 use osis_sync::read::Ask;
 use osis_sync::store::Source;
 use osis_sync::streams::{Ctx, Ground, INLINE_LIMIT, Opening, Rank, Shared, Streams, Wire};
-use osis_sync::types::{ConnId, Credential, Entry, Result, SourceClass};
+use osis_sync::types::{ConnId, Credential, Entry, Result, SourceClass, Unit};
 use osis_sync::Store;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 use crate::harness::caps;
-use crate::harness::sid::{Serve, Sid, THING};
+use crate::harness::sid::{Serve, Sid};
 
 /// The one connection, as each side names it.
 const C: ConnId = ConnId(1);
@@ -39,7 +39,7 @@ type Log = Rc<RefCell<Vec<(&'static str, u64)>>>;
 struct Table {
     opened: Vec<BlobId>,
     /// The same, each with the unit it opened under.
-    opened_under: Vec<(Tid, BlobId)>,
+    opened_under: Vec<(Unit, BlobId)>,
     rank: BTreeMap<BlobId, Rank>,
     log: Log,
     /// Every body opens to a commit that pends here.
@@ -53,7 +53,7 @@ struct Table {
     /// What opening a relay-only blob gives (none: it does not open).
     relay: Option<osis_engine::sync::RelayOpened>,
     /// The next open under this unit fails (a store failure in the engine), once.
-    fail_under: Option<Tid>,
+    fail_under: Option<Unit>,
     /// Record or list blobs counted here (opened before): `Ground::counted`.
     counted: std::collections::BTreeSet<BlobId>,
     /// Bodies held with no entry under any unit, by commit (`Ground::want`), and how many
@@ -65,7 +65,7 @@ struct Table {
 }
 
 impl Ground for Table {
-    fn open(&mut self, s: &Tid, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
+    fn open(&mut self, s: &Unit, e: &Entry, _bytes: &[u8]) -> Result<Opening> {
         if self.fail_under == Some(*s) {
             self.fail_under = None;
             return Err(osis_sync::types::Error::Store(osis_store::Error::Corrupt("test: open fails")));
@@ -86,19 +86,19 @@ impl Ground for Table {
         self.unkept.push(*b);
         Ok(())
     }
-    fn rank(&mut self, _s: &Tid, b: &BlobId, _w: &[u8; WRAP_LEN]) -> Rank {
+    fn rank(&mut self, _s: &Unit, b: &BlobId, _w: &[u8; WRAP_LEN]) -> Rank {
         self.rank.get(b).copied().unwrap_or(Rank::Unopened)
     }
-    fn counted(&mut self, _s: &Tid, b: &BlobId) -> bool {
+    fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.counted.contains(b)
     }
-    fn role_entry(&mut self, _s: &Tid, b: &BlobId) -> bool {
+    fn role_entry(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.role.contains(b)
     }
-    fn open_relay(&mut self, _s: &Tid, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
+    fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
         Ok(self.relay.unwrap_or(osis_engine::sync::RelayOpened::NotOpen))
     }
-    fn want(&mut self, _store: &Store, _s: &Tid, c: &osis_base::CommitId) -> Result<Option<osis_sync::streams::Given>> {
+    fn want(&mut self, _store: &Store, _s: &Unit, c: &osis_base::CommitId) -> Result<Option<osis_sync::streams::Given>> {
         self.asked += 1;
         Ok(self.bodies.get(c).map(|b| (b.clone(), [7; WRAP_LEN], None)))
     }
@@ -160,7 +160,7 @@ impl Wire for Pipe {
 /// The shared set as opens would hold it, and the reported positions it folds.
 #[derive(Default)]
 struct Open {
-    members: BTreeMap<ConnId, BTreeMap<Tid, Member>>,
+    members: BTreeMap<ConnId, BTreeMap<Unit, Member>>,
     record: Option<RecordId>,
     /// Connections whose peer has a record of its own (another source than `record`).
     records: BTreeMap<ConnId, RecordId>,
@@ -169,10 +169,10 @@ struct Open {
     unagreed: BTreeSet<ConnId>,
 }
 
-static NONE: BTreeMap<Tid, Member> = BTreeMap::new();
+static NONE: BTreeMap<Unit, Member> = BTreeMap::new();
 
 impl Shared for Open {
-    fn members(&self, c: ConnId) -> &BTreeMap<Tid, Member> {
+    fn members(&self, c: ConnId) -> &BTreeMap<Unit, Member> {
         self.members.get(&c).unwrap_or(&NONE)
     }
     fn agreed(&self, c: ConnId) -> bool {
@@ -181,14 +181,14 @@ impl Shared for Open {
     fn record(&self, c: ConnId) -> Option<RecordId> {
         self.records.get(&c).copied().or(self.record)
     }
-    fn reported(&self, c: ConnId, s: &Tid) -> Option<osis_sync::types::Position> {
+    fn reported(&self, c: ConnId, s: &Unit) -> Option<osis_sync::types::Position> {
         self.members(c).get(s)?;
         self.positions.get(&c)?.get(s).map(|(p, _)| *p)
     }
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None, h: Tid::from_bytes([0; 15]) }
 }
 
 struct Side {
@@ -224,8 +224,8 @@ impl Side {
         self.store.with_tx(|t| t.record_create([r; 32], &osis_store::Named::default())).unwrap()
     }
 
-    fn hold(&mut self, s: Tid, h: Holding) {
-        self.set.ids.insert(s, ([THING].into(), h));
+    fn hold(&mut self, s: Unit, h: Holding) {
+        self.set.ids.insert(s, h);
         self.store.set_sync_set(&self.set).unwrap();
     }
 
@@ -263,21 +263,21 @@ impl Side {
         out
     }
 
-    fn join(&mut self, now: u64, s: Tid) {
+    fn join(&mut self, now: u64, s: Unit) {
         self.join_on(now, C, s, Rejoin::Held);
     }
 
-    fn join_on(&mut self, now: u64, c: ConnId, s: Tid, rejoin: Rejoin) {
+    fn join_on(&mut self, now: u64, c: ConnId, s: Unit, rejoin: Rejoin) {
         self.open.members.entry(c).or_default().insert(s, member());
         self.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(c, s, rejoin)));
     }
 
-    fn leave(&mut self, now: u64, s: Tid) {
+    fn leave(&mut self, now: u64, s: Unit) {
         self.leave_as(now, s, Leaving::Kept);
     }
 
     /// Member S leaves C as opens says (`how`, spec/sync-opens.md §6 Where it stopped).
-    fn leave_as(&mut self, now: u64, s: Tid, how: Leaving) {
+    fn leave_as(&mut self, now: u64, s: Unit, how: Leaving) {
         if let Some(m) = self.open.members.get_mut(&C) {
             m.remove(&s);
         }
@@ -288,17 +288,17 @@ impl Side {
     }
 
     /// Member S's reported position on C.
-    fn reported_at(&self, s: Tid) -> Option<osis_sync::types::Position> {
+    fn reported_at(&self, s: Unit) -> Option<osis_sync::types::Position> {
         Shared::reported(&self.open, C, &s)
     }
 
     /// A durable entry of its own logged under a read S.
-    fn log(&mut self, s: Tid, n: usize) -> BlobId {
+    fn log(&mut self, s: Unit, n: usize) -> BlobId {
         self.log_as(s, n, Class::Durable)
     }
 
     /// An entry of its own of `class` logged under a read S.
-    fn log_as(&mut self, s: Tid, n: usize, class: Class) -> BlobId {
+    fn log_as(&mut self, s: Unit, n: usize, class: Class) -> BlobId {
         let (b, bytes) = blob(n, class);
         let e = Entry { blob: b, wrap: [n as u8; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: None };
         assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
@@ -327,7 +327,7 @@ impl Pair {
     }
 
     /// `a` logs one entry of `sid(1)`, which both read and share; run: the pair, S and the entry.
-    fn read_one() -> (Pair, Tid, BlobId) {
+    fn read_one() -> (Pair, Unit, BlobId) {
         let mut p = Pair::new();
         let s = sid(1);
         let x = p.a.log(s, 100);
@@ -346,7 +346,7 @@ impl Pair {
     }
 
     /// A pair with each of `ids` read at both, a member both ways (`shared_read`).
-    fn sharing(ids: &[Tid]) -> Pair {
+    fn sharing(ids: &[Unit]) -> Pair {
         let mut p = Pair::new();
         for s in ids {
             p.shared_read(*s);
@@ -355,14 +355,14 @@ impl Pair {
     }
 
     /// S read at both, a member both ways.
-    fn shared_read(&mut self, s: Tid) {
+    fn shared_read(&mut self, s: Unit) {
         self.a.hold(s, Holding::Read);
         self.b.hold(s, Holding::Read);
         self.join(s);
     }
 
     /// S a member both ways.
-    fn join(&mut self, s: Tid) {
+    fn join(&mut self, s: Unit) {
         self.a.join(self.now, s);
         self.b.join(self.now, s);
     }
@@ -451,8 +451,8 @@ impl Pair {
     }
 }
 
-fn sid(b: u8) -> Tid {
-    Tid::from_bytes([b; 15])
+fn sid(b: u8) -> Unit {
+    Unit::kept(Tid::from_bytes([b; 15]))
 }
 
 /// A blob of `class` with `n` bytes of payload.
@@ -463,7 +463,7 @@ fn blob(n: usize, class: Class) -> (BlobId, Vec<u8>) {
     (osis_blob::blob_id(&bytes), bytes)
 }
 
-fn knows(side: &Side, from: Source, s: Tid, b: BlobId) -> bool {
+fn knows(side: &Side, from: Source, s: Unit, b: BlobId) -> bool {
     side.streams.knows(from, Some(C), &s, &b)
 }
 
@@ -500,7 +500,7 @@ fn pull_at(side: &mut Side, now: u64, p: Pull) -> osis_proto::PullReply {
     }
 }
 
-fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(Tid, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
+fn plain_pull(cursor: Option<Vec<u8>>, joins: Vec<(Unit, Option<Vec<u8>>)>, max_reply: usize) -> Pull {
     let cur = |c: Option<Vec<u8>>| c.map(|c| osis_proto::Cursor::new(c).unwrap());
     Pull { id: 0, cursor: cur(cursor), joins: joins.into_iter().map(|(s, c)| (unit_id(&s), cur(c))).collect(), inline_limit: 0, max_reply: max_reply as u64, follow: false, ephemeral: false, anchor: None }
 }
@@ -1019,7 +1019,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed_spec_sync_opens_3() {
     let mut p = Pair::sharing(&[s]);
     let src = p.b.src();
     let join = |side: &mut Side, now: u64, class: SourceClass| {
-        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None });
+        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None, h: s.tid });
         side.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(C, s, Rejoin::Held)));
     };
     assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
@@ -2497,7 +2497,7 @@ fn refused_waiting(apart: bool) {
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::Codec;
     use osis_schema::core_types as ct;
-    let (mut w, t, s) = three(Gives::Reads, 1);
+    let (mut w, t, _) = three(Gives::Reads, 1);
     let notes = Ak::new("doc:notes+.0").unwrap();
     let at = [PathSeg::Key(Value::Int(1))];
     let value = Value::Str("x".repeat(200));
@@ -2532,8 +2532,8 @@ fn refused_waiting(apart: bool) {
     w.advance(120_000);
     w.run();
     assert!(!w.engine(2).memory_pending(&id) && w.engine(2).get_at(&t, &notes, &at).unwrap().is_none(), "refused for room");
-    assert!(blobs.iter().all(|b| w.store(2).entry(&s, b).unwrap().is_none()), "no entry of it held");
-    assert_eq!(w.store(2).waits_room(&s), !apart, "S full by its memory cap while a room mark stands");
+    assert!(blobs.iter().all(|b| w.store(2).entry(&Unit::thing(t), b).unwrap().is_none()), "no entry of it held");
+    assert_eq!(w.store(2).waits_room(&Unit::thing(t)), !apart, "S full by its memory cap while a room mark stands");
     w.horizon_ms = crate::harness::HORIZON_MS;
     memory_cap(&mut w, None);
     w.heal();
@@ -2932,7 +2932,7 @@ fn caught_since_moves_with_a_fresh_pull_spec_sync_status_1() {
 
 /// The durable entries of S a side holds (the ground truth caught up speaks of): its own logged,
 /// and those the engine took (a reader's engine logs what it keeps itself).
-fn held(side: &Side, s: Tid) -> std::collections::BTreeSet<BlobId> {
+fn held(side: &Side, s: Unit) -> std::collections::BTreeSet<BlobId> {
     side.store.entries(&s).unwrap().into_iter().map(|e| e.blob).chain(side.table.opened_under.iter().filter(|(x, _)| *x == s).map(|(_, b)| *b)).collect()
 }
 

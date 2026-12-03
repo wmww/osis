@@ -2,6 +2,7 @@
 //! writer, a reader and a node keeping S unread store, counted at n and 10n writes, never timed. Node 0 makes thing 0; node 1's account syncs it (kept unread), node 2's
 //! reads it (`writers`: writes it too).
 
+use osis_sync::types::Unit;
 use crate::harness::Step::*;
 use crate::harness::history::{self, Gives, value_ak, world_of};
 use crate::harness::{World, grant, fixture_with, play};
@@ -157,8 +158,8 @@ fn path_reads(w: &mut World, s: &osis_base::Tid) -> Vec<u64> {
     let mut out = Vec::new();
     for i in 0..3 {
         let ask = |w: &mut World| {
-            let path = w.store(i).path(s).unwrap();
-            let _ = (w.store(i).head(s).unwrap(), w.store(i).head_id(s).unwrap());
+            let path = w.store(i).path(&Unit::kept(*s)).unwrap();
+            let _ = (w.store(i).head(&Unit::kept(*s)).unwrap(), w.store(i).head_id(&Unit::kept(*s)).unwrap());
             for st in path.iter().flat_map(|p| p.steps.iter()) {
                 for c in w.engine(i).step_needs(s, &st.id()).unwrap().iter() {
                     w.engine(i).step_parent(s, c).unwrap();
@@ -357,7 +358,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
     w.run();
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
-    let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
+    let at_store = |w: &mut World| w.store(3).entries(&Unit::kept(s)).unwrap().iter().any(|e| blobs.contains(&e.blob));
     assert!(at_store(&mut w), "node 3 holds the write");
     // the author goes away before hearing of the lowering; node 2 meets node 3
     w.heal();
@@ -442,8 +443,8 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
             });
         }
         w.run();
-        assert!(w.store(1).entries(&s).unwrap().len() >= n, "the store holds every entry");
-        let steps = |w: &World| w.store(1).path(&s).unwrap().map_or(0, |p| p.steps.len());
+        assert!(w.store(1).entries(&Unit::kept(s)).unwrap().len() >= n, "the store holds every entry");
+        let steps = |w: &World| w.store(1).path(&Unit::kept(s)).unwrap().map_or(0, |p| p.steps.len());
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let (before, head) = (sent(w), steps(w));
         let _ = play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run], String::new());
@@ -1185,7 +1186,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
             }
         }
     }
-    assert!(logged.iter().any(|(s, _)| *s == ds), "a commit on the thing is logged under D's unit");
+    assert!(logged.iter().any(|(s, _)| *s == Unit::kept(ds)), "a commit on the thing is logged under D's unit");
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
@@ -1194,7 +1195,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
     w.run();
     assert!(w.engine(0).core.created(&t).is_none(), "released");
     let forgotten: Vec<_> = logged.iter().filter(|(_, b)| w.engine(0).blob_of(b).is_none()).collect();
-    assert!(forgotten.iter().any(|(s, _)| *s == ds), "a commit logged under D's unit is forgotten");
+    assert!(forgotten.iter().any(|(s, _)| *s == Unit::kept(ds)), "a commit logged under D's unit is forgotten");
     for (s, b) in forgotten {
         assert!(w.store(0).entry(s, b).unwrap().is_none(), "an own entry of a forgotten commit under {s:?}");
     }
@@ -1212,26 +1213,26 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 #[test]
 fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
     let (mut w, _, s) = crate::deletes::four();
-    let records: std::collections::BTreeSet<Tid> = w.engine(0).certificate_records(&s).unwrap().iter().copied().collect();
+    let records: std::collections::BTreeSet<Tid> = w.engine(0).certificate_records(&Unit::kept(s)).unwrap().iter().copied().collect();
     assert!(!records.is_empty(), "S carries records");
     let writers = [0, 2, 3];
     let mut held = Vec::new();
     for round in 0..10 {
         for i in writers {
-            let noted = w.engine(i).cert_blobs(&s);
+            let noted = w.engine(i).cert_blobs(&Unit::kept(s));
             for b in noted.keys() {
-                w.store(i).clone().unlog_entry(&s, b).unwrap();
+                w.store(i).clone().unlog_entry(&Unit::kept(s), b).unwrap();
             }
             let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[round as u64, i as u64]));
-            let (blob, bytes, wrap) = w.engine(i).seal_records(&s, &records, &mut rng).unwrap().expect("sealed");
+            let (blob, bytes, wrap) = w.engine(i).seal_records(&Unit::kept(s), &records, &mut rng).unwrap().expect("sealed");
             let e = osis_sync::types::Entry { blob, wrap, stamp: None, deposited: false, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-            w.store(i).clone().log(&s, e, Some(bytes), None).unwrap();
+            w.store(i).clone().log(&Unit::kept(s), e, Some(bytes), None).unwrap();
         }
         for i in writers {
             w.deliver(i, osis_sync::Input::Tick);
         }
         w.run();
-        held.push(w.store(1).entries(&s).unwrap().len());
+        held.push(w.store(1).entries(&Unit::kept(s)).unwrap().len());
     }
     assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
 }
@@ -1256,8 +1257,8 @@ fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
         w.run();
         w.write(0, |e| e.lower(&t, &Lowering { holder: k, new: None, retain: None })).unwrap();
         w.run();
-        let noted = w.engine(0).cert_blobs(&s);
-        let held = |w: &mut World, i: usize| w.store(i).entries(&s).unwrap().iter().filter(|e| noted.contains_key(&e.blob)).count();
+        let noted = w.engine(0).cert_blobs(&Unit::kept(s));
+        let held = |w: &mut World, i: usize| w.store(i).entries(&Unit::kept(s)).unwrap().iter().filter(|e| noted.contains_key(&e.blob)).count();
         assert_eq!(held(&mut w, 1), held(&mut w, 0), "the store holds the writer's record blobs");
         at_store.push(held(&mut w, 1));
     }
@@ -1395,7 +1396,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
     let backup = w.backup(1);
     makes(&mut w, 3, a_dependent);
     let counted = |w: &World| w.node(0).node.streams().known().rows_all().unwrap();
-    let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, osis_base::Tid, osis_base::BlobId)> {
+    let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, osis_sync::types::Unit, osis_base::BlobId)> {
         let status = w.node(0).node.status();
         counted(w).into_iter().filter(|(_, s, b)| (!caught_only || status.get(s).is_some_and(|st| st.sources.values().any(|x| x.caught_up))) && w.store(1).entry(s, b).unwrap().is_none()).collect()
     };

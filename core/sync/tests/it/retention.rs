@@ -3,6 +3,7 @@
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
 //! syncs it (kept unread), node 2's reads.
 
+use osis_sync::types::Unit;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::{World, fixture_with, play};
@@ -49,7 +50,7 @@ fn covered_in_history() -> (World, Tid, Tid, CommitId) {
 }
 
 fn entries_of(w: &mut World, i: usize, s: &Tid, c: &CommitId) -> Vec<BlobId> {
-    let es = w.store(i).entries(s).unwrap();
+    let es = w.store(i).entries(&Unit::kept(*s)).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
@@ -114,6 +115,6 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2
     assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");
     for c in &writes {
         assert!(w.engine(1).holds_commit(c), "node 1 holds u's sync.0 write {c:?}");
-        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's sync.0 write {c:?}");
+        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0.tid == s), "t's unit carries u's sync.0 write {c:?}");
     }
 }

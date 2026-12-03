@@ -229,7 +229,7 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
     Entry { blob: b, wrap: [1; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: Some(Time(expiry)) }
 }
 
-const SID: Tid = Tid::from_bytes([7; 15]);
+const SID: osis_sync::types::Unit = osis_sync::types::Unit { tid: Tid::from_bytes([7; 15]), kind: osis_blob::UnitKind::Kept };
 
 // scenario store-reopen and eph-sim-unlisted (spec/sync-opens.md §1 redial): a failed store
 // write closes every connection and restarts the node's modules from the store, once per
@@ -329,22 +329,22 @@ fn a_failed_step_sends_nothing_it_queued() {
 /// Dial peers per unit, set by the test.
 #[derive(Default)]
 struct Table {
-    peers: BTreeMap<Tid, Arc<Vec<Address>>>,
-    due: Vec<Tid>,
+    peers: BTreeMap<osis_sync::types::Unit, Arc<Vec<Address>>>,
+    due: Vec<osis_sync::types::Unit>,
 }
 
 impl Table {
-    fn set(&mut self, s: Tid, a: Vec<Address>) {
+    fn set(&mut self, s: osis_sync::types::Unit, a: Vec<Address>) {
         self.peers.insert(s, Arc::new(a));
         self.due.push(s);
     }
 }
 
 impl Peers for Table {
-    fn due(&mut self) -> Vec<Tid> {
+    fn due(&mut self) -> Vec<osis_sync::types::Unit> {
         std::mem::take(&mut self.due)
     }
-    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>> {
+    fn peers(&mut self, s: &osis_sync::types::Unit) -> Arc<Vec<Address>> {
         self.peers.get(s).cloned().unwrap_or_default()
     }
 }
@@ -489,7 +489,7 @@ fn work_at(n: u32) -> (u64, u64) {
     };
     // two candidates per unit
     for k in 0..n / 2 {
-        t.set(sid(k), vec![addr(2 * k), addr(2 * k + 1)]);
+        t.set(osis_sync::types::Unit::kept(sid(k)), vec![addr(2 * k), addr(2 * k + 1)]);
     }
     d.settle_peers(&mut t, T0);
     let conns: Vec<ConnId> = d.dial(T0, usize::MAX).into_iter().map(|(c, _)| c).collect();
@@ -505,7 +505,7 @@ fn work_at(n: u32) -> (u64, u64) {
     }
     let idle = d.work().touched - w0;
     let w1 = d.work().touched;
-    t.set(sid(0), vec![addr(n + 1)]);
+    t.set(osis_sync::types::Unit::kept(sid(0)), vec![addr(n + 1)]);
     d.settle_peers(&mut t, Mono(T0.0 + 100));
     (idle, d.work().touched - w1)
 }
@@ -719,7 +719,7 @@ fn dead_addresses_take_turns_at_the_redial_pace_spec_sync_opens_1() {
     let hint = Address { url: "quic://10.0.0.3:4040".into(), key: synced.key };
     let configured = Address { url: "quic://10.0.0.2:4040".into(), key: synced.key };
     for i in 0..50u8 {
-        t.set(Tid::from_bytes([i; 15]), vec![synced.clone()]);
+        t.set(osis_sync::types::Unit::kept(Tid::from_bytes([i; 15])), vec![synced.clone()]);
     }
     d.settle_peers(&mut t, T0);
     d.hint(std::slice::from_ref(&hint), T0);

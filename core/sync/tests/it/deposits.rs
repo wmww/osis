@@ -14,17 +14,16 @@ use osis_sync::deposits::{Judge, Net, Offers, Judged, Promotion, Target, adds_de
 use osis_sync::opens::Member;
 use osis_sync::session::RequestId;
 use osis_sync::store::Source;
-use osis_sync::types::{ConnId, Credential, Entry, SourceClass};
+use osis_sync::types::{ConnId, Credential, Entry, SourceClass, Unit};
 use osis_sync::Store;
 use std::collections::{BTreeMap, BTreeSet};
 
 const T0: u64 = 1_000_000;
-const THING: Tid = Tid::from_bytes([0x51; 15]);
 
-fn unit_tid(i: u32) -> Tid {
+fn unit_tid(i: u32) -> Unit {
     let mut b = [1u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
-    Tid::from_bytes(b)
+    Unit::kept(Tid::from_bytes(b))
 }
 
 fn conn(i: u64) -> ConnId {
@@ -47,7 +46,7 @@ fn blob(tag: u64, n: usize, expiry: Option<u64>) -> (BlobId, Vec<u8>) {
 /// Peers as deposits sees them, and what it sent.
 #[derive(Default)]
 struct FakeNet {
-    members: Stamped<(ConnId, Tid), Member>,
+    members: Stamped<(ConnId, Unit), Member>,
     generation: BTreeMap<ConnId, u64>,
     /// The kept record each connection holds (else the connection is its own source).
     rec: BTreeMap<ConnId, osis_sync::types::RecordId>,
@@ -68,13 +67,13 @@ impl FakeNet {
 }
 
 impl Net for FakeNet {
-    fn member(&self, conn: ConnId, s: &Tid) -> Option<Member> {
+    fn member(&self, conn: ConnId, s: &Unit) -> Option<Member> {
         self.members.get(&(conn, *s)).cloned()
     }
     fn agreed_on(&self, src: Source) -> Option<ConnId> {
         self.conn_of(src).filter(|c| self.agreed.contains(c))
     }
-    fn members(&self, _: ConnId) -> Vec<(Tid, SourceClass)> {
+    fn members(&self, _: ConnId) -> Vec<(Unit, SourceClass)> {
         Vec::new()
     }
     fn filter_generation(&self, conn: ConnId) -> u64 {
@@ -99,22 +98,22 @@ struct T {
     net: FakeNet,
     store: Store,
     offers: Offers,
-    keys: Stamped<Tid, u8>,
+    keys: Stamped<Unit, u8>,
     now: u64,
 }
 
 struct FakeJudge<'a> {
-    keys: &'a Stamped<Tid, u8>,
+    keys: &'a Stamped<Unit, u8>,
 }
 
 impl Judge for FakeJudge<'_> {
-    fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
+    fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
         Ok(self.keys.get(s).map(|n| deposit_key(*n)))
     }
-    fn step_deposit_key(&mut self, s: &Tid, _: &osis_blob::StepId) -> Result<Option<SigningSecret>> {
+    fn step_deposit_key(&mut self, s: &Unit, _: &osis_blob::StepId) -> Result<Option<SigningSecret>> {
         self.deposit_key(s)
     }
-    fn role_entry(&mut self, _: &Tid, _: &BlobId) -> bool {
+    fn role_entry(&mut self, _: &Unit, _: &BlobId) -> bool {
         false
     }
 }
@@ -140,8 +139,8 @@ impl T {
         self.settle();
     }
 
-    fn hold(&mut self, ids: &[(Tid, Holding)]) {
-        self.store.set_sync_set(&SyncSet { ids: ids.iter().map(|(s, h)| (*s, ([THING].into(), *h))).collect(), ..SyncSet::default() }).unwrap();
+    fn hold(&mut self, ids: &[(Unit, Holding)]) {
+        self.store.set_sync_set(&SyncSet { ids: ids.iter().copied().collect() }).unwrap();
     }
 
     /// `c` proved, its digests agreed at once.
@@ -152,7 +151,7 @@ impl T {
     }
 
     /// `c` connected, joining `s` as a store source.
-    fn store_peer(&mut self, c: ConnId, s: Tid) {
+    fn store_peer(&mut self, c: ConnId, s: Unit) {
         self.connect(c);
         self.join(c, s, SourceClass::Store);
     }
@@ -171,7 +170,7 @@ impl T {
     }
 
     /// `c` takes kept record `r`, joins `s` as a store source and agrees.
-    fn reconnect(&mut self, c: ConnId, r: osis_sync::types::RecordId, s: Tid) {
+    fn reconnect(&mut self, c: ConnId, r: osis_sync::types::RecordId, s: Unit) {
         self.take(c, r);
         self.join(c, s, SourceClass::Store);
         self.agree(c);
@@ -185,8 +184,8 @@ impl T {
         self.settle();
     }
 
-    fn join(&mut self, c: ConnId, s: Tid, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None });
+    fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None, h: s.tid });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }
@@ -197,9 +196,9 @@ impl T {
     }
 
     /// An own deposit of `tag` under S, offered to `target`.
-    fn deposit(&mut self, s: Tid, tag: u64, target: Target) -> BlobId {
+    fn deposit(&mut self, s: Unit, tag: u64, target: Target) -> BlobId {
         if !self.keys.contains_key(&s) {
-            self.keys.insert(s, s.as_bytes()[0]);
+            self.keys.insert(s, s.tid.as_bytes()[0]);
         }
         let expires = T0 + osis_base::format::ROLE_KEEP_MS;
         let (b, bytes) = blob(tag, 64, Some(expires));
@@ -333,7 +332,7 @@ fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
     assert_eq!(sent.iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)]);
     let Msg::Offer { items, .. } = &t.net.requests[0].2 else { panic!() };
     let [OfferItem::Deposit(d)] = items.as_slice() else { panic!() };
-    let head = deposit_key(s.as_bytes()[0]).verifying_key();
+    let head = deposit_key(s.tid.as_bytes()[0]).verifying_key();
     assert!(osis_blob::verify_deposit(&head, &d.unit, &b, &d.wrap, &d.sig).is_ok());
     t.reply(conn(2), sent[0].1, T::shared(Code::OK));
     assert_eq!(t.deposits_sent().len(), 1, "answered: done there");
@@ -444,7 +443,8 @@ fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     use osis_base::{Role, Value};
     use osis_engine::Mutation;
     let (mut w, t, s) = three(Gives::Writes, 1);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    let s = Unit::kept(s);
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     w.power_off(2);
     let a2 = w.node(2).account.unwrap();
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Write], &[a2])).unwrap().expect("a rotation");
@@ -508,6 +508,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     use osis_engine::Mutation;
     let (mut w, (t, s)) = crate::harness::fixture_with("deposits away and back", || {
         let (mut w, t, s) = three(Gives::Writes, 1);
+        let s = Unit::kept(s);
         w.cap = crate::harness::WIDE_CAP;
         w.partition(0, 1);
         w.partition(1, 2);
@@ -688,15 +689,15 @@ fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_store_6() {
 /// The losing-sibling setup: node 2 has made thing t (unit S) and node 1's account holds sync
 /// on it, told, node 1 keeping S unread; then nodes 0 and 1 are apart from node 2. Built once per
 /// process (`fixture_with`).
-fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::Tid)) {
+fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
     crate::harness::fixture_with("deposits losing sibling", || {
         let mut w = world_of(0, 2, 3);
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         assert!(!w.store(1).entries(&s).unwrap().is_empty(), "and holds its entries");
         w.partition(0, 2);
         w.partition(1, 2);
@@ -736,11 +737,11 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() 
         let mut w = world_of(0, 3, 3);
         let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         w.run();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         w.partition(0, 2);
         w.partition(1, 2);
         w.flush();
@@ -781,9 +782,9 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Syncs), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
     for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S unread");
     }
     let before = w.store(0).head(&s).unwrap().map(|h| h.id());
     assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), before);
@@ -822,7 +823,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 3, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
     let c = w.node(2).account.unwrap();
     w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
     // the stores' peer budget, by each one's entry in its account's `caps^.0`
@@ -837,7 +838,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
     }
     w.run();
     for i in [1, 3] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S unread");
     }
     for (a, b) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
         w.partition(a, b);
@@ -903,7 +904,7 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
         w.cap = crate::harness::WIDE_CAP;
         let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
@@ -914,7 +915,7 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
             e.commit(m).unwrap();
         });
         w.run();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         w.partition(0, 1);
         w.partition(0, 2);
         w.flush();
@@ -977,7 +978,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
     let c = w.node(2).account.unwrap();
     w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
     let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
@@ -988,7 +989,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Read), "node 1 reads T");
+    assert_eq!(w.engine(1).sync_holder(&Unit::thing(t)).unwrap(), Some(Holding::Read), "node 1 reads T");
     for (x, y) in [(0, 1), (0, 2)] {
         w.partition(x, y);
     }
@@ -1032,6 +1033,7 @@ fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
     use osis_engine::Mutation;
     for apart in [true, false] {
         let (mut w, t, s) = three(Gives::Reads, 1);
+        let s = Unit::kept(s);
         let ak = Ak::new("u:e+.0").unwrap();
         let c = w.write(0, |e| {
             let mut m = Mutation::new();

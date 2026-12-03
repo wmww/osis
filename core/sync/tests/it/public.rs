@@ -224,8 +224,8 @@ fn hold(w: &mut World, t: Tid) {
 
 /// How node 1 holds `t`'s unit (`None`: not in its sync set).
 fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
-    let s = w.engine(0).unit_tid_of(t).unwrap().expect("a unit");
-    w.engine(1).sync_set().unwrap().ids.get(&s).map(|h| h.1)
+    let s = osis_engine::sync::Unit::thing(*t);
+    w.engine(1).sync_set().unwrap().ids.get(&s).copied()
 }
 
 // spec/sync-store.md §3 (Claim block: a rotation carries its holders' claims, the public's among

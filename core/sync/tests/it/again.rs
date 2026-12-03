@@ -4,6 +4,7 @@
 //! writes its value; node 1's account keeps it unread. The test removes node 1's entries of the
 //! write itself (its store deleting them, as a deleter holding a cover node 0 lacks would).
 
+use osis_sync::types::Unit;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::lies::Lie;
@@ -33,7 +34,7 @@ fn setup() -> (World, Tid, Tid, CommitId) {
 
 /// Node 1's entries of `c` under S.
 fn at_store(w: &mut World, s: &Tid, c: &CommitId) -> Vec<BlobId> {
-    let es = w.store(1).entries(s).unwrap();
+    let es = w.store(1).entries(&Unit::kept(*s)).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
@@ -41,7 +42,7 @@ fn at_store(w: &mut World, s: &Tid, c: &CommitId) -> Vec<BlobId> {
 fn store_deletes(w: &mut World, s: &Tid, c: &CommitId) {
     let mut st = w.node(1).store.clone();
     for b in at_store(w, s, c) {
-        assert!(st.drop_entry(s, &b, Vec::new()).unwrap());
+        assert!(st.drop_entry(&Unit::kept(*s), &b, Vec::new()).unwrap());
     }
     w.write(1, |_| ());
 }
@@ -150,10 +151,10 @@ fn a_head_move_after_a_restart_logs_again_once_more_spec_sync_judgement_4() {
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 1, "a restart is no change of ground");
     // removing the reader rotates S: its head moves at node 1
-    let head = w.store(1).head_id(&s).unwrap();
+    let head = w.store(1).head_id(&Unit::kept(s)).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: x, new: None, retain: None })).unwrap();
     w.run();
-    assert_ne!(w.store(1).head_id(&s).unwrap(), head, "node 1's head moved");
+    assert_ne!(w.store(1).head_id(&Unit::kept(s)).unwrap(), head, "node 1's head moved");
     assert_eq!(encryptions(&mut w, &c), before + 2, "the head moved: logged again once more");
     assert!(!at_store(&mut w, &s, &c).is_empty(), "node 1 holds the write again");
     store_deletes(&mut w, &s, &c);

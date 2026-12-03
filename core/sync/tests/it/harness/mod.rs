@@ -907,10 +907,10 @@ impl World {
     /// Node `i`'s line of `unit_tids_of`.
     fn sync_line(&mut self, i: usize, t: &Tid) -> String {
         let s = trace::short;
-        let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, (_, h))| format!("{} {h:?}", s(&x))).collect();
+        let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).map(|(x, h)| format!("{x:?} {h:?}")).collect();
         let e = self.engine(i);
         osis_base::costs::paused(|| {
-            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&o.id), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
+            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", trace::brief(&format!("{:?}", o.id)), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             let carrying: Vec<String> = e.carrying(t).map(|v| v.iter().map(s).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             format!("n{i}: syncs [{}]; owns [{}]; carrying [{}]", synced.join(", "), owned.join(", "), carrying.join(", "))
         })
@@ -941,7 +941,7 @@ impl World {
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
         out.push(format!("  {}", self.sync_line(i, t)));
-        let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+        let ss: BTreeSet<osis_sync::types::Unit> = self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).map(|(x, _)| x).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
         out.extend(members.into_iter().map(|l| format!("    {l}")));
@@ -957,7 +957,7 @@ impl World {
     pub fn members_of(&self, t: &Tid) -> String {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {
-            let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+            let ss: BTreeSet<osis_sync::types::Unit> = self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).map(|(x, _)| x).collect();
             let lines = self.open_members(i, &ss);
             if lines.is_empty() {
                 out.push(format!("n{i}: no open member"));
@@ -969,7 +969,7 @@ impl World {
 
     /// Node `i`'s open members of `ss`, a line each (`members_of`).
     #[cfg(debug_assertions)]
-    fn open_members(&self, i: usize, ss: &BTreeSet<osis_base::Tid>) -> Vec<String> {
+    fn open_members(&self, i: usize, ss: &BTreeSet<osis_sync::types::Unit>) -> Vec<String> {
         let mut out = Vec::new();
         for (&(_, conn), &(peer, _)) in self.net.links.range((i, ConnId(0))..).take_while(|((n, _), _)| *n == i) {
             for (s, m) in self.node(i).node.opens().members(conn) {
@@ -1029,7 +1029,7 @@ impl World {
         t
     }
 
-    pub fn status(&self, i: usize) -> std::collections::BTreeMap<osis_base::Tid, osis_sync::status::SyncStatus> {
+    pub fn status(&self, i: usize) -> std::collections::BTreeMap<osis_sync::types::Unit, osis_sync::status::SyncStatus> {
         self.node(i).node.status()
     }
 
@@ -1170,7 +1170,7 @@ impl World {
         for k in t.things() {
             let Some((tid, _)) = self.history.things.get(k).copied() else { continue };
             things.push(tid.to_string());
-            things.push(trace::short(&tid));
+            things.push(trace::brief(&format!("{tid:?}")));
         }
         t.flush(self.id, self.deliveries, self.now().0.saturating_sub(START.0), &things);
         self.tracer = Some(t);
@@ -1364,7 +1364,7 @@ impl World {
 
     /// The bodies of commits node `i` holds that its read judges must-hold, under `s` or every S
     /// (each a body `Engine::sync_bodies` names): read's verdicts, not every held commit's bodies.
-    fn musts(&mut self, i: usize, s: Option<&osis_base::Tid>) -> Vec<(osis_base::Tid, osis_engine::sync::BodyId)> {
+    fn musts(&mut self, i: usize, s: Option<&osis_sync::types::Unit>) -> Vec<(osis_sync::types::Unit, osis_engine::sync::BodyId)> {
         let held: BTreeSet<osis_base::CommitId> = self.engine(i).commit_ids().into_iter().collect();
         let musts = self.node(i).node.read().must_bodies();
         musts
@@ -1386,7 +1386,7 @@ impl World {
     }
 
     /// The blobs of body `id` under `s` as node `i` opened or sealed them (`Engine::blob_body`).
-    fn body_blobs(&mut self, i: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
+    fn body_blobs(&mut self, i: usize, s: &osis_sync::types::Unit, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
         let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
         blobs.iter().copied().filter(|b| self.engine(i).blob_body(s, b).unwrap() == Some(*id)).collect()
     }
@@ -1405,7 +1405,8 @@ impl World {
         let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
         for &j in &on {
             let peers: BTreeMap<ConnId, usize> = self.net.links.iter().filter(|((m, _), _)| *m == j).map(|((_, c), (t, _))| (*c, *t)).collect();
-            for (s, (t, h)) in self.store(j).syncs() {
+            for (s, h) in self.store(j).syncs() {
+                let t = BTreeSet::from([self.engine(j).unit_head(&s)]);
                 if h != osis_engine::sync::Holding::Read {
                     continue;
                 }
@@ -1414,7 +1415,7 @@ impl World {
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
                 for i in holders {
-                    let held_at_i = self.store(i).syncs().into_iter().find(|(x, _)| *x == s).map(|(_, (ti, _))| ti).unwrap_or_default();
+                    let held_at_i: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().find(|(x, _)| *x == s).map(|(x, _)| BTreeSet::from([self.engine(i).unit_head(&x)])).unwrap_or_default();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {
                         if certified_at_i.contains(&c.commit) && !certified_at_j.contains(&c.commit) {
@@ -1486,12 +1487,12 @@ impl World {
     /// What holder `i` and reader `j` each hold of commit `c` under `s`, for a failing must-hold
     /// check: the reader's verdict and read facts, the commit's missing parts, and per blob each
     /// side's entry and whether the engine holds the body.
-    fn lost_body(&mut self, i: usize, j: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> String {
+    fn lost_body(&mut self, i: usize, j: usize, s: &osis_sync::types::Unit, id: &osis_engine::sync::BodyId) -> String {
         let c = &id.commit;
         let mut out = format!("\n  body {id:?}");
         if let Some(h) = self.engine(i).header(c) {
             let parts: Vec<String> = h.aspects.iter().enumerate().map(|(ai, a)| format!("{ai} {:?} {}", a.tid, a.ak.as_str())).collect();
-            out += &format!("\n  {:?} by {:?}: {}; S's things at the reader {:?}", h.kind, h.signer, parts.join(", "), self.store(j).syncs().into_iter().find(|(x, _)| x == s).map(|(_, (t, _))| t));
+            out += &format!("\n  {:?} by {:?}: {}; S's things at the reader {:?}", h.kind, h.signer, parts.join(", "), self.store(j).syncs().get(s));
         }
         for (who, n) in [("holder", i), ("reader", j)] {
             let held = self.engine(n).holds_commit(c);

@@ -3,6 +3,7 @@
 //! independent), node 1's account keeps the root unread; node 2's account is granted read on the root and
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
 
+use osis_sync::types::Unit;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, world_of};
 use crate::harness::{Fetches, World, fixture, fixture_with, play};
@@ -53,7 +54,7 @@ struct Cost {
     /// that the grant made lose, which a reader fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
     /// Per node, the units it holds entries of, and those of them with no head logged.
-    heads: Vec<(usize, Vec<osis_base::Tid>)>,
+    heads: Vec<(usize, Vec<osis_sync::types::Unit>)>,
     costs: Vec<(&'static str, u64)>,
 }
 
@@ -210,9 +211,9 @@ fn cut_off() -> (World, osis_base::Tid) {
 
 /// Node 2's bodies are must-hold under S at node 0, and node 0 logs each.
 fn must_hold_logged(w: &mut World, s: &osis_base::Tid) {
-    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, c) == Some(osis_sync::read::Verdict::Must)).collect();
+    let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(&Unit::kept(*s), c) == Some(osis_sync::read::Verdict::Must)).collect();
     assert!(!must.is_empty(), "node 2's bodies must-hold under S");
-    assert!(must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some())), "logged");
+    assert!(must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(&Unit::kept(*s), b).unwrap().is_some())), "logged");
 }
 
 // spec/sync-judgement.md §3 (Own store: another's body logged only once S's first sync here ended
@@ -228,7 +229,7 @@ fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
     w.horizon_ms = osis_proto::limits::PASS_WAIT_MS / 2;
     let _ = play(&mut w, &[Give(0, 0, Holder::Node(1), Gives::Syncs), Run], String::new());
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
-    assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
+    assert!(w.node(0).node.status_of(&Unit::kept(s)).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
     must_hold_logged(&mut w, &s);
 }
 
@@ -245,12 +246,12 @@ fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     for _ in 0..3 {
         w.advance(PASS_WAIT_MS / 4);
-        assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_some()), "under way");
+        assert!(w.node(0).node.status_of(&Unit::kept(s)).is_some_and(|x| x.pass_waits.is_some()), "under way");
         w.power_off(0);
         w.power_on(0);
     }
     w.advance(PASS_WAIT_MS / 4 + 60_000);
-    assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
+    assert!(w.node(0).node.status_of(&Unit::kept(s)).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
     must_hold_logged(&mut w, &s);
 }
 

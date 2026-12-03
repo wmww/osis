@@ -8,7 +8,7 @@ use osis_sync::types::unit_id;
 use crate::harness::World;
 use osis_base::{Ak, Role, Value};
 use osis_engine::Mutation;
-use osis_engine::sync::Holding;
+use osis_engine::sync::{Holding, Unit};
 
 // spec/sync-judgement.md §3 (Own store: stamped when it writes S, a pulled entry stamped in place;
 // Giving a body), spec/sync-store.md §6 (Taking a stamped entry: a stamp under a
@@ -24,8 +24,8 @@ use osis_engine::sync::Holding;
 fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
-    assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)));
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread));
+    assert_eq!(w.engine(2).sync_holder(&Unit::thing(t)).unwrap(), Some(Holding::Read));
     w.power_off(1);
     let mut writes = Vec::new();
     for i in 0..3 {
@@ -44,7 +44,7 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let pieces = w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_none()).count();
+    let pieces = w.store(0).entries(&Unit::kept(s)).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_none()).count();
     assert!(pieces > 2, "pieces and record blobs logged: {pieces}");
     let path = |w: &mut World| w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
     let before = path(&mut w).steps.len();
@@ -56,36 +56,36 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
     let (parent, head) = (&p.steps[before - 1], &p.steps[before]);
     let needs = w.engine(0).step_needs(&s, &head.id()).unwrap();
     assert!(!needs.is_empty());
-    for e in w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own) {
+    for e in w.store(0).entries(&Unit::kept(s)).unwrap().into_iter().filter(|e| e.own) {
         let c = w.engine(0).blob_commit(&e.blob);
         let key = if c.is_some_and(|c| needs.contains(&c)) { &parent.keys.write } else { &head.keys.write };
         let stamp = e.stamp.expect("stamped");
-        assert!(osis_blob::verify_stamp(key, &unit_id(&s), &e.blob, &e.wrap, &stamp).is_ok(), "own entry {:?} of {c:?} stamped under its step", e.blob);
+        assert!(osis_blob::verify_stamp(key, &unit_id(&Unit::kept(s)), &e.blob, &e.wrap, &stamp).is_ok(), "own entry {:?} of {c:?} stamped under its step", e.blob);
     }
     // a rotation the step waits on held under no stamp that stands here (a stamp of no key
     // standing in, or one under the new head: logged as the head moved) is stamped in place
     // under the step's parent, not the new head, so a store behind can still take it
-    let (rb, rc) = w.store(0).entries(&s).unwrap().into_iter().find_map(|e| w.engine(0).blob_commit(&e.blob).filter(|c| needs.contains(c)).map(|c| (e, c))).expect("an entry of a rotation the step registers");
+    let (rb, rc) = w.store(0).entries(&Unit::kept(s)).unwrap().into_iter().find_map(|e| w.engine(0).blob_commit(&e.blob).filter(|c| needs.contains(c)).map(|c| (e, c))).expect("an entry of a rotation the step registers");
     let at_head = w.engine(0).step_write_key(&s, &head.id()).unwrap().expect("node 0 writes the head");
-    for stamp in [osis_crypto::Signature([7; 64]), osis_blob::sign_stamp(&at_head, &unit_id(&s), &rb.blob, &rb.wrap, rb.role)] {
-        w.store(0).clone().log(&s, osis_sync::types::Entry { stamp: Some(stamp), ..rb.clone() }, None, None).unwrap();
+    for stamp in [osis_crypto::Signature([7; 64]), osis_blob::sign_stamp(&at_head, &unit_id(&Unit::kept(s)), &rb.blob, &rb.wrap, rb.role)] {
+        w.store(0).clone().log(&Unit::kept(s), osis_sync::types::Entry { stamp: Some(stamp), ..rb.clone() }, None, None).unwrap();
         w.power_off(0);
         w.power_on(0);
         w.run();
-        let e = w.store(0).entry(&s, &rb.blob).unwrap().expect("kept");
-        assert!(e.own && e.stamp.is_some_and(|x| osis_blob::verify_stamp(&parent.keys.write, &unit_id(&s), &e.blob, &e.wrap, &x).is_ok()), "{rc:?} stamped under the parent: {e:?}");
+        let e = w.store(0).entry(&Unit::kept(s), &rb.blob).unwrap().expect("kept");
+        assert!(e.own && e.stamp.is_some_and(|x| osis_blob::verify_stamp(&parent.keys.write, &unit_id(&Unit::kept(s)), &e.blob, &e.wrap, &x).is_ok()), "{rc:?} stamped under the parent: {e:?}");
     }
     // node 0's own entries of the writes it still logs (the last; the others are replaced)
-    let logged: Vec<osis_base::BlobId> = w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_some_and(|c| writes.contains(&c))).map(|e| e.blob).collect();
+    let logged: Vec<osis_base::BlobId> = w.store(0).entries(&Unit::kept(s)).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_some_and(|c| writes.contains(&c))).map(|e| e.blob).collect();
     assert!(!logged.is_empty());
     w.power_off(0);
     w.power_on(1);
     w.run();
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), Some(head.id()), "node 2 registered the step at node 1");
+    assert_eq!(w.store(1).head(&Unit::kept(s)).unwrap().map(|h| h.id()), Some(head.id()), "node 2 registered the step at node 1");
     for b in &logged {
-        assert!(w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.stamp.is_some()), "{b:?} taken at node 1 as node 0 stamped it");
+        assert!(w.store(1).entry(&Unit::kept(s), b).unwrap().is_some_and(|e| e.stamp.is_some()), "{b:?} taken at node 1 as node 0 stamped it");
     }
-    let deposited: Vec<osis_sync::types::Entry> = w.store(1).entries(&s).unwrap().into_iter().filter(|e| e.deposited).collect();
+    let deposited: Vec<osis_sync::types::Entry> = w.store(1).entries(&Unit::kept(s)).unwrap().into_iter().filter(|e| e.deposited).collect();
     assert!(!deposited.iter().any(|e| w.engine(2).blob_commit(&e.blob).is_some_and(|c| writes.contains(&c))), "node 2 deposits no write: {deposited:?}");
     // node 2, holding no write secret, registered the step only once node 1 held the write
     // rotation, so node 1 took it as node 0 stamped it, never refused (code 9). (Node 2 may log
@@ -94,7 +94,7 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
     // S's stream shows it, spec/permissions.md §4 Logging certificates.)
     for c in needs.iter() {
         let blobs = w.engine(0).commit_blobs(c).unwrap();
-        assert!(blobs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.stamp.is_some() && !e.deposited)), "rotation {c:?} taken stamped at node 1");
+        assert!(blobs.iter().any(|b| w.store(1).entry(&Unit::kept(s), b).unwrap().is_some_and(|e| e.stamp.is_some() && !e.deposited)), "rotation {c:?} taken stamped at node 1");
     }
 }
 
@@ -124,7 +124,7 @@ fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_store_6() 
     assert_eq!(p.steps.len(), before + 2, "a step per rotation");
     w.power_on(1);
     w.run();
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), p.steps.last().map(|st| st.id()));
+    assert_eq!(w.store(1).head(&Unit::kept(s)).unwrap().map(|h| h.id()), p.steps.last().map(|st| st.id()));
     for i in [0, 2] {
         let mut seen = std::collections::BTreeSet::new();
         for (k, st) in p.steps.iter().enumerate() {
@@ -141,8 +141,8 @@ fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_store_6() 
     for (k, st) in p.steps.iter().enumerate().skip(1) {
         for c in w.engine(0).step_needs(&s, &st.id()).unwrap().iter() {
             let blobs = w.engine(0).commit_blobs(c).unwrap();
-            let held: Vec<_> = blobs.iter().map(|b| w.store(1).entry(&s, b).unwrap()).collect();
-            let own: Vec<_> = blobs.iter().map(|b| w.store(0).entry(&s, b).unwrap()).collect();
+            let held: Vec<_> = blobs.iter().map(|b| w.store(1).entry(&Unit::kept(s), b).unwrap()).collect();
+            let own: Vec<_> = blobs.iter().map(|b| w.store(0).entry(&Unit::kept(s), b).unwrap()).collect();
             assert!(held.iter().any(|e| e.as_ref().is_some_and(|e| e.role)), "{c:?} of step {k} of {} held at node 1, a role entry: {held:?} node 0 {own:?}", p.steps.len());
         }
     }
@@ -161,16 +161,16 @@ fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_store_6() 
 fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
+    let (mut w, _, s) = three(Gives::Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
-    assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread));
+    assert!(!w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
-    assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&Unit::kept(s)).unwrap().len());
     for i in 1..3 {
-        let sources: Vec<_> = w.node(i).node.status_of(&s).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
-        assert!(sources.iter().all(|c| w.node(i).node.opens().members(*c).contains_key(&s)), "node {i}'s sources of S are members");
+        let sources: Vec<_> = w.node(i).node.status_of(&Unit::kept(s)).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
+        assert!(sources.iter().all(|c| w.node(i).node.opens().members(*c).contains_key(&Unit::kept(s))), "node {i}'s sources of S are members");
     }
 }
 
@@ -190,13 +190,13 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
-    assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread));
+    assert!(!w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
     w.rejoin(1, 2);
     let _ = crate::harness::play(&mut w, &[Run], String::new());
-    assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&Unit::kept(s)).unwrap().len());
 }
 
 // spec/sync-store.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
@@ -212,21 +212,21 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
     let t = w.history.things[0].0;
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
     let _ = crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run], String::new());
-    assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&Unit::kept(s)).unwrap().len());
 }
 
 /// The record blobs node `i` holds in its own store for `s` at rank `under` (the epoch its wrap
 /// is under: one record blob per rank, spec/permissions.md §4 Logging certificates).
 fn record_blobs(w: &mut World, s: &osis_base::Tid, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
-    let noted = w.engine(i).cert_blobs(s);
-    w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
+    let noted = w.engine(i).cert_blobs(&Unit::kept(*s));
+    w.store(i).entries(&Unit::kept(*s)).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
 }
 
 /// The rank of `s`'s records whose record blob at node `i` carries the most of them, with those
 /// records.
 fn widest_rank(w: &mut World, s: &osis_base::Tid, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
-    let noted = w.engine(i).cert_blobs(s);
-    let held: Vec<osis_base::BlobId> = w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect();
+    let noted = w.engine(i).cert_blobs(&Unit::kept(*s));
+    let held: Vec<osis_base::BlobId> = w.store(i).entries(&Unit::kept(*s)).unwrap().into_iter().map(|e| e.blob).collect();
     let c = held.iter().filter_map(|b| noted.get(b)).max_by_key(|c| c.tids.len()).expect("a record blob");
     (c.under, c.tids.clone())
 }
@@ -252,14 +252,14 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     let writer = held(&mut w, 0);
     assert_eq!(writer.len(), 1, "one record blob of the rank at the writer: {writer:?}");
     let below = |i: usize, w: &mut World, than: osis_base::BlobId| {
-        (0u64..).map(|n| w.engine(i).seal_records(&s, &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed")).find(|x| x.0 < than).unwrap()
+        (0u64..).map(|n| w.engine(i).seal_records(&Unit::kept(s), &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed")).find(|x| x.0 < than).unwrap()
     };
     let one_blob = below(1, &mut w, writer[0]);
     let two_blob = below(2, &mut w, one_blob.0);
     let lowest = two_blob.0;
     for (i, (blob, bytes, wrap)) in [(1, one_blob), (2, two_blob)] {
         let e = osis_sync::types::Entry { blob, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-        w.store(i).clone().log(&s, e, Some(bytes), None).unwrap();
+        w.store(i).clone().log(&Unit::kept(s), e, Some(bytes), None).unwrap();
     }
     // each reader comes back holding its own
     for i in [1, 2] {
@@ -271,7 +271,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     assert_eq!(one, vec![lowest], "the writer holds reader 2's, the lowest");
     for i in [1, 2] {
         assert_eq!(held(&mut w, i), one, "node {i} holds the same one record blob");
-        let noted = w.engine(i).cert_blobs(&s);
+        let noted = w.engine(i).cert_blobs(&Unit::kept(s));
         assert_eq!(noted.iter().filter(|(_, c)| c.under == under).map(|(b, _)| *b).collect::<Vec<_>>(), one, "node {i} notes only it at its rank");
         assert!(noted.values().filter(|x| x.under == under).all(|x| x.tids.is_superset(&records)), "it carries every record");
     }
@@ -280,7 +280,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     // settle on one again
     let won = one[0];
     for i in 0..3 {
-        assert!(w.store(i).clone().drop_entry(&s, &won, Vec::new()).unwrap(), "node {i} held the winner");
+        assert!(w.store(i).clone().drop_entry(&Unit::kept(s), &won, Vec::new()).unwrap(), "node {i} held the winner");
     }
     for i in 0..3 {
         w.power_off(i);
@@ -291,7 +291,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     assert!(again.len() == 1 && again[0] != won, "one fresh record blob at the writer: {again:?}");
     for i in [1, 2] {
         assert_eq!(held(&mut w, i), again, "node {i} holds the fresh record blob");
-        assert!(w.engine(i).cert_blobs(&s)[&again[0]].tids.is_superset(&records), "node {i}: it carries every record");
+        assert!(w.engine(i).cert_blobs(&Unit::kept(s))[&again[0]].tids.is_superset(&records), "node {i}: it carries every record");
     }
 }
 
@@ -309,16 +309,16 @@ fn reader_holding_a_loser() -> (World, osis_base::Tid, Option<osis_crypto::Epoch
     let won = record_blobs(&mut w, &s, 0, under);
     assert_eq!(won.len(), 1, "one record blob of the rank at the writer: {won:?}");
     assert_eq!(record_blobs(&mut w, &s, 1, under), won, "the reader holds it");
-    let records = w.engine(0).cert_blobs(&s)[&won[0]].tids.clone();
-    assert!(w.store(1).clone().unlog_entry(&s, &won[0]).unwrap());
+    let records = w.engine(0).cert_blobs(&Unit::kept(s))[&won[0]].tids.clone();
+    assert!(w.store(1).clone().unlog_entry(&Unit::kept(s), &won[0]).unwrap());
     let own = (0u64..)
         .find_map(|n| {
-            let x = w.engine(1).seal_records(&s, &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed");
+            let x = w.engine(1).seal_records(&Unit::kept(s), &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed");
             (x.0 > won[0]).then_some(x)
         })
         .unwrap();
     let e = osis_sync::types::Entry { blob: own.0, wrap: own.2, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-    w.store(1).clone().log(&s, e, Some(own.1), None).unwrap();
+    w.store(1).clone().log(&Unit::kept(s), e, Some(own.1), None).unwrap();
     (w, s, under, won, own.0)
 }
 
@@ -373,7 +373,7 @@ fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_s
     w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
     w.run();
     let head = w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().id();
-    let at1 = |w: &World| w.store(1).path(&s).unwrap().and_then(|p| p.steps.last().map(|st| st.id()));
+    let at1 = |w: &World| w.store(1).path(&Unit::kept(s)).unwrap().and_then(|p| p.steps.last().map(|st| st.id()));
     assert_ne!(at1(&w), Some(head), "away: not registered");
     w.heal();
     w.run();
@@ -388,7 +388,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Unread));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).iter().map(|(e, _)| *e).collect();
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
     let c = w.write(0, |e| {
@@ -399,7 +399,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
     w.run();
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     assert!(!blobs.is_empty(), "the write is logged");
-    assert!(w.store(1).entries(&s).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
     assert!(w.engine(1).kept_sync_secrets(&s).iter().all(|(e, _)| kept.contains(e)), "nor the removal's sync secret");
 }
 
@@ -424,10 +424,10 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_open
     w.rejoin(1, 2);
     w.run();
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("rotated".into())), "node 2 caught up");
-    let sources: Vec<_> = w.node(2).node.status_of(&s).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
+    let sources: Vec<_> = w.node(2).node.status_of(&Unit::kept(s)).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
     assert!(!sources.is_empty(), "node 2 shares S");
     for c in sources {
-        let m = w.node(2).node.opens().members(c).get(&s).cloned().expect("a member");
+        let m = w.node(2).node.opens().members(c).get(&Unit::kept(s)).cloned().expect("a member");
         assert_eq!(m.until, None, "S open whole");
     }
 }

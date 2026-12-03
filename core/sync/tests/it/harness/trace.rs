@@ -8,7 +8,7 @@
 //! a function of the seed: world number (`World::id`), delivery number, world time since the
 //! start, node indices.
 
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId};
 use osis_proto::Msg;
 use osis_sync::trace::{Only, Trace};
 use osis_sync::{ConnId, Input, Out};
@@ -76,7 +76,7 @@ impl Tracer {
     }
 
     /// What node `i` holds now against what it held at its last traced step.
-    pub fn applied(&mut self, i: usize, entries: BTreeSet<(Tid, BlobId)>, commits: BTreeSet<CommitId>) {
+    pub fn applied(&mut self, i: usize, entries: BTreeSet<(osis_sync::types::Unit, BlobId)>, commits: BTreeSet<CommitId>) {
         self.traces.entry(i).or_default().applied(entries, commits);
         self.take(i);
     }

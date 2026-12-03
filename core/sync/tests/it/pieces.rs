@@ -2,6 +2,7 @@
 //! IDs their commit goes under, freed ones are deleted at peers, and a reused chunk a purger
 //! deleted is repaired by the node whose own commit links it.
 
+use osis_sync::types::Unit;
 use osis_sync::types::unit_id;
 use crate::harness::Step::*;
 use crate::harness::history::{self, Gives, world_of};
@@ -60,7 +61,7 @@ fn live(w: &mut World, i: usize, t: &Tid) -> BTreeSet<BlobId> {
 }
 
 fn entries(w: &World, i: usize, s: &Tid) -> BTreeSet<BlobId> {
-    w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect()
+    w.store(i).entries(&Unit::kept(*s)).unwrap().into_iter().map(|e| e.blob).collect()
 }
 
 // spec/sync-judgement.md §1 (chunk and tree-node blobs): they go under S too, as the same blobs
@@ -119,8 +120,8 @@ fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_store_1() {
     w.run();
     assert_eq!(read_big(&mut w, 0, &t), Some(Value::Bytes(v)), "node 0 reads the repaired value whole");
     assert!(reused.is_disjoint(&live(&mut w, 2, &t)), "node 2's value links no deleted chunk");
-    let own: Vec<CommitId> = w.engine(2).own_commits(&s).unwrap().iter().copied().collect();
-    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(*c)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
+    let own: Vec<CommitId> = w.engine(2).own_commits(&Unit::kept(s)).unwrap().iter().copied().collect();
+    let repairs: Vec<_> = own.iter().map(|c| w.engine(2).read_facts(&Unit::kept(s), &osis_engine::sync::BodyId::unit(*c)).unwrap().repair_fresh).filter(|f| !f.is_empty()).collect();
     assert_eq!(repairs.len(), 1, "one commit, marked a repair");
     // marked with what it encrypted afresh alone: the chunks it reused stay repairable through it
     let now = live(&mut w, 2, &t);
@@ -183,12 +184,12 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
     w.run();
     let mut out = Vec::new();
     for c in w.engine(0).commit_ids() {
-        if before.contains(&c) || w.engine(0).sync_bodies(&c).unwrap().get(&(s, None)).is_none() {
+        if before.contains(&c) || w.engine(0).sync_bodies(&c).unwrap().get(&(Unit::kept(s), None)).is_none() {
             continue;
         }
         let blobs: BTreeSet<BlobId> = [0, 2].iter().flat_map(|i| w.engine(*i).commit_blobs(&c).unwrap().to_vec()).collect();
-        let writers: BTreeSet<BlobId> = w.store(0).entries(&s).unwrap().iter().filter(|e| e.own && blobs.contains(&e.blob)).map(|e| e.blob).collect();
-        let at = |i: usize, of: &BTreeSet<BlobId>| w.store(i).entries(&s).unwrap().iter().filter(|e| of.contains(&e.blob)).count();
+        let writers: BTreeSet<BlobId> = w.store(0).entries(&Unit::kept(s)).unwrap().iter().filter(|e| e.own && blobs.contains(&e.blob)).map(|e| e.blob).collect();
+        let at = |i: usize, of: &BTreeSet<BlobId>| w.store(i).entries(&Unit::kept(s)).unwrap().iter().filter(|e| of.contains(&e.blob)).count();
         out.push([at(1, &blobs), at(1, &writers), at(2, &blobs), at(2, &writers)]);
     }
     out
@@ -242,12 +243,12 @@ fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_
     let framed = osis_blob::blob_id(&bytes);
     let ws = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().expect("a wrap secret");
     let wrap = osis_crypto::wrap(&ws, &framed, &key, body.order).unwrap();
-    let stamp = osis_blob::sign_stamp(&e.signers(&s).unwrap().stamp.expect("a writer"), &unit_id(&s), &framed, &wrap, false);
+    let stamp = osis_blob::sign_stamp(&e.signers(&s).unwrap().stamp.expect("a writer"), &unit_id(&Unit::kept(s)), &framed, &wrap, false);
     let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), deposited: false, own: false, role: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
-    w.store(0).clone().log(&s, entry, Some(bytes), None).unwrap();
+    w.store(0).clone().log(&Unit::kept(s), entry, Some(bytes), None).unwrap();
     w.heal();
     w.run();
     assert_eq!(w.engine(1).get(&t, &Ak::new("u:a0.0").unwrap()).unwrap(), Some(Value::Int(1)), "the reader reads the commit");
-    assert!(w.store(1).entry(&s, &framed).unwrap().is_none(), "no entry of the framed blob");
+    assert!(w.store(1).entry(&Unit::kept(s), &framed).unwrap().is_none(), "no entry of the framed blob");
 }

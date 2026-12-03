@@ -75,8 +75,8 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// How node `i` holds `t`'s unit as node 0 knows it (`None`: not in its sync set).
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let s: Tid = w.engine(0).unit_tids(t).unwrap().first().expect("a unit").id;
-    w.engine(i).sync_set().unwrap().ids.get(&s).map(|h| h.1)
+    let s = osis_engine::sync::Unit::thing(*t);
+    w.engine(i).sync_set().unwrap().ids.get(&s).copied()
 }
 
 /// U, made public, set up by `arrange`; node 1 redeems a locator of U and runs.

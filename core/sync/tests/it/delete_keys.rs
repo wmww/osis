@@ -8,6 +8,7 @@
 //! keeping thing 0 unread, node 2 a writer) and `four` (node 3 a second writer); `two_things`
 //! adds thing 1 to `three`.
 
+use osis_sync::types::Unit;
 use osis_sync::types::unit_id;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, three};
@@ -21,7 +22,7 @@ use osis_sync::Out;
 
 /// The role keys node `by` holds for node 1's head of S (thing `t`'s).
 fn head_keys(w: &mut World, by: usize, t: Tid, s: &Tid) -> osis_engine::per_unit::HeadKeys {
-    let head = w.store(1).head(s).unwrap().expect("node 1 keeps S");
+    let head = w.store(1).head(&Unit::kept(*s)).unwrap().expect("node 1 keeps S");
     w.engine(by).head_keys(&t, &head).unwrap()
 }
 
@@ -56,7 +57,7 @@ fn forged(w: &mut World, by: usize, of: &BlobId, keys: &osis_engine::per_unit::H
 
 /// Node 1's store takes `item` under `s` by a store credential (`Store::take_delete`).
 fn take(w: &World, s: &Tid, item: DeleteItem) -> Code {
-    w.store(1).clone().take_delete(s, &[item], crate::store::OPEN).unwrap()[0]
+    w.store(1).clone().take_delete(&Unit::kept(*s), &[item], crate::store::OPEN).unwrap()[0]
 }
 
 /// Node `from` sends node 1 a Delete of `items` under `s` as a peer's frame on a connection up
@@ -65,7 +66,7 @@ fn take(w: &World, s: &Tid, item: DeleteItem) -> Code {
 /// The reply answers an id `from`'s session never used, which it drops; tests read the store.
 fn over_wire(w: &mut World, from: usize, s: &Tid, items: Vec<DeleteItem>) {
     let conn = w.links_of(from).into_iter().find(|(_, j)| *j == 1).map(|(c, _)| c).expect("a connection up to node 1");
-    let m = Msg::Delete { id: 0x3fff_0000, unit: unit_id(s), items };
+    let m = Msg::Delete { id: 0x3fff_0000, unit: unit_id(&Unit::kept(*s)), items };
     w.apply_as(from, vec![Out::Send(conn, encode_frame(&m.encode()))]);
     w.flush();
 }
@@ -89,14 +90,14 @@ fn write(w: &mut World, i: usize, t: Tid, parts: &[(&str, PurgeBy)]) -> CommitId
 
 /// Node 1's one entry under `s` of commit `c` (blobs node `by` opens to `c`).
 fn entry(w: &mut World, by: usize, s: &Tid, c: &CommitId) -> BlobId {
-    let es = w.store(1).entries(s).unwrap();
+    let es = w.store(1).entries(&Unit::kept(*s)).unwrap();
     let bs: Vec<BlobId> = es.into_iter().filter(|e| w.engine(by).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect();
     assert_eq!(bs.len(), 1, "node 1 holds one blob of the commit");
     bs[0]
 }
 
 fn held(w: &World, s: &Tid, b: &BlobId) -> bool {
-    w.store(1).entry(s, b).unwrap().is_some()
+    w.store(1).entry(&Unit::kept(*s), b).unwrap().is_some()
 }
 
 /// `three` (node 0 admin, node 1 keeping thing 0 unread, node 2 a writer).
@@ -185,7 +186,7 @@ fn a_party_without_the_right_signs_no_delete_a_store_or_its_peer_path_takes_spec
 
 /// The blobs of commit `c` node 1 holds under `s` (as node 0 opens them).
 fn blobs_of(w: &mut World, s: &Tid, c: &CommitId) -> Vec<BlobId> {
-    let es = w.store(1).entries(s).unwrap();
+    let es = w.store(1).entries(&Unit::kept(*s)).unwrap();
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
@@ -222,10 +223,10 @@ fn a_lowered_writers_old_keys_keep_its_writes_out_of_an_unread_store_spec_permis
         let (keys, two) = (head_keys(&mut w, 2, t, &s), secret(&mut w, 2, &b, 2));
         let blind = w.engine(2).blob_delete_basis(&b).unwrap().blind;
         let old = forged(&mut w, 2, &b, &keys, &[(2, &two)], &s, &b);
-        let head = w.store(1).head_id(&s).unwrap();
+        let head = w.store(1).head_id(&Unit::kept(s)).unwrap();
         let removal = if lower { Lower(0, 0, Holder::Node(2), Gives::Reads) } else { Remove(0, 0, Holder::Node(2)) };
         let _ = play(&mut w, &[removal, Run], String::new());
-        assert_ne!(w.store(1).head_id(&s).unwrap(), head, "{lower}: the head moved");
+        assert_ne!(w.store(1).head_id(&Unit::kept(s)).unwrap(), head, "{lower}: the head moved");
         if !lower {
             assert_eq!(take(&w, &s, old), Code::NOT_HEAD_KEY, "removed: its keys are an earlier head's");
             told(&mut w);

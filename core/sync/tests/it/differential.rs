@@ -151,7 +151,7 @@ fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2()
     let mut w = holds_on(0, 2, 3, &[New(1), Grant(1, 0, 0, Writes), Lower(1, 0, Holder::Node(0), Reads)], String::new(), false);
     let t = w.history.things[0].0;
     let set = w.engine(0).sync_set().expect("sync set");
-    assert!(set.ids.values().any(|(ts, h)| ts.contains(&t) && *h == osis_engine::sync::Holding::Read), "node 0 syncs thing 0 read");
+    assert!(set.ids.get(&osis_engine::sync::Unit::thing(t)) == Some(&osis_engine::sync::Holding::Read), "node 0 syncs thing 0 read");
     assert!(crate::harness::history::reads(w.engine(0), &t).value.is_some(), "node 0 reads thing 0");
 }
 

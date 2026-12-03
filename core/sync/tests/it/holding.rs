@@ -1,6 +1,7 @@
 //! Holding across nodes (spec/sync-set.md §1-§4): what a strong and a role each do once sync carries them. Each on a
 //! fixture copy; the closure's own rules are engine `closure::`, the whole by the differential.
 
+use osis_sync::types::Unit;
 use crate::harness::{World, contacts, grant, fixture_with, siblings};
 use osis_base::{Ak, Role, Tid, Value};
 use osis_crdt::{Op, PathOp};
@@ -118,7 +119,7 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 /// How node `i`'s sync set holds `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     let set = w.engine(i).sync_set().unwrap();
-    let h: Vec<Holding> = set.ids.values().filter(|(ts, _)| ts.contains(t)).map(|(_, h)| *h).collect();
+    let h: Vec<Holding> = set.ids.iter().filter(|(u, _)| u.tid == *t).map(|(_, h)| *h).collect();
     h.iter().copied().max_by_key(|h| matches!(h, Holding::Read))
 }
 
@@ -195,7 +196,7 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     strong(&mut w, 1, None, t, true);
     w.run();
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    let before = w.store(1).entries(&s).unwrap().len();
+    let before = w.store(1).entries(&Unit::kept(s)).unwrap().len();
     w.write(0, |e| e.make_independent(&t)).unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -204,7 +205,7 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     });
     w.run();
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "still kept unread");
-    assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().len() > before, "the store takes what came after");
 }
 
 // spec/permissions.md §3 (Lost access: what was read goes), spec/crypto.md §4 (a reader tries each
@@ -608,7 +609,7 @@ fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it_spec_sync_se
     w.run();
     assert_eq!(value(&mut w, 2, &x), Some(Value::Str("x".into())), "node 2 reads X");
     let of_x = |w: &mut World| {
-        let es = w.store(1).entries(&s).unwrap();
+        let es = w.store(1).entries(&Unit::kept(s)).unwrap();
         es.iter().filter(|e| w.engine(2).blob_commit(&e.blob).and_then(|c| w.engine(2).header(&c)).is_some_and(|h| h.aspects.iter().any(|a| a.tid == x && a.ak == ak()))).count()
     };
     assert!(of_x(&mut w) > 0, "X's value under S at node 1");
@@ -642,13 +643,13 @@ fn holds_value(w: &mut World, i: usize, t: &Tid) -> bool {
 /// writer of `s`'s thing filing it anew would have it arrive (spec/sync-store.md §5), then run;
 /// in the store's order of them, or (`back`) the reverse.
 fn refile(w: &mut World, from: usize, to: usize, s: &osis_base::Tid, back: bool) {
-    let mut es = w.store(from).entries(s).unwrap();
+    let mut es = w.store(from).entries(&Unit::kept(*s)).unwrap();
     if back {
         es.reverse();
     }
     for e in es {
         let Some(bytes) = w.bytes(from, &e.blob) else { continue };
-        w.engine(to).open_entry(s, &e.blob, &e.wrap, &bytes, &[], u64::MAX).unwrap();
+        w.engine(to).open_entry(&Unit::kept(*s), &e.blob, &e.wrap, &bytes, &[], u64::MAX).unwrap();
     }
     w.run();
 }
@@ -1299,10 +1300,10 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
     let s0 = w.engine(1).unit_tid_of(&t0).unwrap().unwrap();
     let mut sealed = 0;
     for id in &chain {
-        if !w.engine(1).sync_body(&s0, id).unwrap().is_some_and(|m| m.certificate) {
+        if !w.engine(1).sync_body(&Unit::kept(s0), id).unwrap().is_some_and(|m| m.certificate) {
             continue;
         }
-        let (blob, wrap) = w.engine(1).seal_body(&s0, id, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
+        let (blob, wrap) = w.engine(1).seal_body(&Unit::kept(s0), id, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().expect("sealed");
         assert!(held.iter().any(|k| osis_crypto::unwrap(k, &blob.id, &wrap).is_ok()), "no secret Alice held opens {id:?}");
         sealed += 1;
     }
@@ -1317,8 +1318,8 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
 #[test]
 fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();
-    let s0 = w.engine(1).unit_tid_of(&t0).unwrap().unwrap();
-    let s3 = w.engine(1).unit_tid_of(&t3).unwrap().unwrap();
+    let s0 = Unit::kept(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
+    let s3 = Unit::kept(w.engine(1).unit_tid_of(&t3).unwrap().unwrap());
     let mut passed = 0;
     for id in &chain {
         for b in w.engine(1).commit_blobs(&id.commit).unwrap().iter() {

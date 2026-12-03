@@ -6,6 +6,7 @@
 //! `blob_gone`, `strip_of`, `blob_loses`: osis-engine `sync::tests_facts`); these are the
 //! end-to-end arms.
 
+use osis_sync::types::Unit;
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, three as three_of, value_ak, world_of};
 use crate::harness::{World, grant, fixture_with, play};
@@ -63,12 +64,12 @@ fn purge(w: &mut World, i: usize, t: Tid, c: CommitId) {
 
 /// Node 1's entries of `c` under S (blobs `by` opened to `c`).
 fn at_unread(w: &mut World, by: usize, s: &Tid, c: &CommitId) -> Vec<BlobId> {
-    let es = w.store(1).entries(s).unwrap();
+    let es = w.store(1).entries(&Unit::kept(*s)).unwrap();
     es.into_iter().filter(|e| w.engine(by).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
 fn gone_at_unread(w: &mut World, s: &Tid, held: &[BlobId]) -> bool {
-    held.iter().all(|b| w.store(1).entry(s, b).unwrap().is_none())
+    held.iter().all(|b| w.store(1).entry(&Unit::kept(*s), b).unwrap().is_none())
 }
 
 // spec/sync-store.md §6 (Delete), spec/crypto.md §7: a writer's purge of its own write reaches a
@@ -134,7 +135,7 @@ fn a_writer_deletes_only_what_it_may_purge_spec_sync_judgement_3() {
     w.run();
     w.advance(MAX_DRIFT_MS + 60_000);
     w.run();
-    let held = |w: &mut World, bs: &[BlobId]| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some());
+    let held = |w: &mut World, bs: &[BlobId]| bs.iter().any(|b| w.store(1).entry(&Unit::kept(s), b).unwrap().is_some());
     assert!(!held(&mut w, &anyone), "the writer deleted the replaced write any writer may purge");
     assert!(held(&mut w, &authors), "the writer deleted a write only its author or an admin may purge");
 }
@@ -260,12 +261,12 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
 // a restart S stays in its sync set.
 #[test]
 fn a_unit_kept_unread_by_a_grant_stays_synced_across_a_restart_spec_sync_set_2() {
-    let (mut w, t, s) = three();
-    let unread = Some((std::collections::BTreeSet::from([t]), osis_engine::sync::Holding::Unread));
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread before");
+    let (mut w, _, s) = three();
+    let unread = Some(osis_engine::sync::Holding::Unread);
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), unread, "kept unread before");
     w.power_off(1);
     w.power_on(1);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread after the restart");
+    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), unread, "kept unread after the restart");
 }
 
 /// Node 2 writes `value_ak` (marked) and `u:n.0` in one commit, both purgeable by any writer.
@@ -301,7 +302,7 @@ fn a_purge_of_one_part_rewrites_the_blob_everywhere_spec_sync_judgement_2() {
     assert!(!now.is_empty(), "node 1 holds the rewrite");
     let mut logged = std::collections::BTreeSet::new();
     for i in [0, 2] {
-        let es: Vec<BlobId> = w.store(i).entries(&s).unwrap().into_iter().map(|e| e.blob).filter(|b| w.engine(2).blob_commit(b) == Some(c)).collect();
+        let es: Vec<BlobId> = w.store(i).entries(&Unit::kept(s)).unwrap().into_iter().map(|e| e.blob).filter(|b| w.engine(2).blob_commit(b) == Some(c)).collect();
         assert_eq!(es.len(), 1, "node {i} logs one blob of the commit");
         assert_eq!(w.engine(i).blob_parts(&es[0]).map(|p| p.len()), Some(1), "node {i}: the rewrite holds the other part alone");
         logged.extend(es);
@@ -459,7 +460,7 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing_spec_commits_5() {
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
-    assert!(!w.engine(n).read_facts(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(n).read_facts(&Unit::kept(s), &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
     assert_eq!(w.engine(n).get(&t, &value_ak()).unwrap(), Some(Value::Str("final".into())));
     assert_eq!(w.engine(n).get(&t, &Ak::new("u:n.0").unwrap()).unwrap(), Some(Value::Str("kept".into())));
 }
@@ -529,7 +530,7 @@ fn covers_cover(purge_on_replace: bool) {
     w.run();
     let s = w.engine(1).unit_tid_of(&t).unwrap().unwrap();
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
-    assert!(!w.engine(0).read_facts(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(0).read_facts(&Unit::kept(s), &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
 }
 
@@ -607,7 +608,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
         w.run();
     }
     let mut made = 0;
-    for e in w.store(2).entries(&s).unwrap() {
+    for e in w.store(2).entries(&Unit::kept(s)).unwrap() {
         if w.engine(2).blob_of(&e.blob).is_none_or(|r| r.seal.is_none()) {
             continue;
         }
@@ -615,14 +616,14 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
         assert!(w.store(2).kept_bytes(&e.blob).unwrap().is_none(), "no bytes beside a seal");
         let bytes = w.bytes(2, &e.blob).expect("made again");
         assert_eq!(osis_blob::blob_id(&bytes), e.blob);
-        if w.store(1).entry(&s, &e.blob).unwrap().is_some() {
+        if w.store(1).entry(&Unit::kept(s), &e.blob).unwrap().is_some() {
             assert_eq!(w.bytes(1, &e.blob), Some(bytes), "served byte for byte");
         }
     }
     assert!(made > 0, "node 2 makes some blob again");
     let _ = play(&mut w, &[Lower(0, 0, crate::harness::history::Holder::Node(2), Gives::Syncs), Run], String::new());
     let mut lost = 0;
-    for e in w.store(2).entries(&s).unwrap() {
+    for e in w.store(2).entries(&Unit::kept(s)).unwrap() {
         let bytes = w.bytes(2, &e.blob).expect("every entry kept has its bytes");
         assert_eq!(osis_blob::blob_id(&bytes), e.blob);
         let c = w.engine(2).blob_commit(&e.blob);
@@ -678,9 +679,9 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
     }
     // node i's entry of the commit, its own where `own`
     let entry = |w: &mut World, i: usize, own: bool| {
-        let e = w.store(i).entries(&s).unwrap().into_iter().find(|e| (e.own || !own) && w.engine(i).blob_commit(&e.blob) == Some(x)).expect("a blob of the commit");
+        let e = w.store(i).entries(&Unit::kept(s)).unwrap().into_iter().find(|e| (e.own || !own) && w.engine(i).blob_commit(&e.blob) == Some(x)).expect("a blob of the commit");
         let bytes = w.bytes(i, &e.blob).unwrap();
-        (e.blob, osis_engine::sync::HeldBlob { unit_tid: s, wrap: e.wrap, bytes })
+        (e.blob, osis_engine::sync::HeldBlob { unit: Unit::kept(s), wrap: e.wrap, bytes })
     };
     let (_, first) = entry(&mut w, 3, false);
     w.advance(10);
@@ -692,11 +693,11 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
     let h = w.engine(0).header(&x).unwrap();
     let ai = |t: Tid| h.aspects.iter().position(|e| e.tid == t && e.ak == value_ak()).unwrap();
     for (id, r) in [(ra, &by_1), (rb, &by_2)] {
-        w.engine(3).open_entry(&s, &id, &r.wrap, &r.bytes, &[], u64::MAX).unwrap();
+        w.engine(3).open_entry(&Unit::kept(s), &id, &r.wrap, &r.bytes, &[], u64::MAX).unwrap();
         assert!(w.engine(3).blob_of(&id).is_some(), "node 3 opened a rewrite");
     }
     let rng = &mut osis_crypto::SeededRng::from_u64(1);
-    let (sealed, _) = w.engine(3).seal_body(&s, &osis_engine::sync::BodyId::unit(x), &[first, by_2], rng).unwrap().expect("node 3 encrypts the commit");
+    let (sealed, _) = w.engine(3).seal_body(&Unit::kept(s), &osis_engine::sync::BodyId::unit(x), &[first, by_2], rng).unwrap().expect("node 3 encrypts the commit");
     assert!(!sealed.ais.contains(&ai(a)) && !sealed.ais.contains(&ai(b)), "node 3's fresh encryption keeps a purged section: {:?}", sealed.ais);
     assert!(sealed.ais.contains(&ai(c)), "it carries C's part");
 }
@@ -731,7 +732,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling_spec_sync_judg
     w.heal();
     w.run();
     assert!(w.engine(2).holds_commit(&c), "node 2 holds the minting commit");
-    assert!(!w.engine(2).read_facts(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
+    assert!(!w.engine(2).read_facts(&Unit::kept(s), &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())));
 }
 
@@ -773,7 +774,7 @@ fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
             }
             *n += 1;
             w.run();
-            for e in w.store(2).entries(&s).unwrap() {
+            for e in w.store(2).entries(&Unit::kept(s)).unwrap() {
                 if w.store(2).blob_len(&e.blob).unwrap().is_none() {
                     continue;
                 }

@@ -6,6 +6,7 @@
 //! node, holds over a restart, a write after it counts nowhere, a node away past the purge's
 //! floor learns it, and the copies of a thing's mintings under a unit lacking it converge.
 
+use osis_sync::types::Unit;
 use crate::harness::World;
 use crate::harness::history::{self, Gives, value_ak};
 use osis_base::format::ROLE_KEEP_MS;
@@ -20,7 +21,7 @@ fn three() -> (World, Tid, Tid) {
     let (mut w, t, s) = history::three(Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
     assert!(w.engine(2).knows(&t) && w.engine(2).get(&t, &value_ak()).unwrap().is_some(), "node 2 reads t");
-    assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
+    assert!(!w.store(1).entries(&Unit::kept(s)).unwrap().is_empty(), "node 1 keeps S");
     (w, t, s)
 }
 
@@ -103,7 +104,7 @@ fn a_node_away_past_the_floor_learns_the_destruction_spec_commits_5() {
     w.run();
     w.jump(ROLE_KEEP_MS + 60_000);
     let request = w.engine(0).commit_blobs(&q).unwrap();
-    assert!(w.store(1).entries(&s).unwrap().iter().any(|e| request.contains(&e.blob)), "node 1 keeps the request past the floor");
+    assert!(w.store(1).entries(&Unit::kept(s)).unwrap().iter().any(|e| request.contains(&e.blob)), "node 1 keeps the request past the floor");
     assert!(w.engine(1).closure_holds(&t), "node 1 keeps t");
     w.power_on(2);
     w.run();

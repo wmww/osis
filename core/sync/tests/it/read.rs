@@ -12,7 +12,7 @@ use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
 use osis_engine::per_unit::HeadKeys;
 use osis_engine::retention::{End, Minting, Standing};
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, Strip};
-use osis_blob::{Class, Step, StepId, StepKeys};
+use osis_blob::{Class, Step, StepId, StepKeys, Unit};
 use osis_sync::read::{BlobInfo, Facts, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
 use osis_engine::sync::PieceLink;
 use osis_sync::deposits::Promotion;
@@ -22,8 +22,8 @@ use osis_sync::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const S: Tid = Tid::from_bytes([1; 15]);
-const S2: Tid = Tid::from_bytes([2; 15]);
+const S: Unit = Unit { tid: Tid::from_bytes([1; 15]), kind: osis_blob::UnitKind::Kept };
+const S2: Unit = Unit { tid: Tid::from_bytes([2; 15]), kind: osis_blob::UnitKind::Kept };
 const KC: ConnId = ConnId(1);
 const K: Source = Source::Conn(KC);
 const RC: ConnId = ConnId(2);
@@ -48,7 +48,7 @@ fn key(role: RoleKey, e: u64) -> SigningSecret {
 fn step(e: u64) -> Step {
     let vk = |r| key(r, e).verifying_key();
     Step {
-        unit_tid: S,
+        unit_tid: S.tid,
         prev: None,
         keys: StepKeys { sync: vk(RoleKey::Sync), write: vk(RoleKey::Write), delete: vk(RoleKey::Delete), deposit: vk(RoleKey::Write) },
         step_key: [e as u8; 32],
@@ -135,9 +135,9 @@ enum Sent {
 /// refused as deleted), takes Deletes, and judges nothing.
 #[derive(Default)]
 struct Kstore {
-    held: BTreeMap<(Tid, BlobId), CommitId>,
-    tomb: BTreeSet<(Tid, BlobId)>,
-    refused: BTreeSet<(Tid, BlobId)>,
+    held: BTreeMap<(Unit, BlobId), CommitId>,
+    tomb: BTreeSet<(Unit, BlobId)>,
+    refused: BTreeSet<(Unit, BlobId)>,
     full: bool,
 }
 
@@ -147,44 +147,44 @@ struct Fake {
     now: u64,
     added: Vec<CommitId>,
     /// Own entries of held commits added (`Ground::entries_added`).
-    entries_feed: Vec<(Tid, CommitId)>,
+    entries_feed: Vec<(Unit, CommitId)>,
     /// The pass place now, and per S the place the last complete pass began at (none: every
     /// pass wanted has ended).
     place: u64,
-    done: Stamped<Tid, u64>,
+    done: Stamped<Unit, u64>,
     /// Entries dropped with no tombstone (`Ground::unlog`).
-    unlogged: Vec<(Tid, BlobId)>,
-    bodies: Stamped<CommitId, Arc<BTreeMap<Tid, BodyMeta>>>,
+    unlogged: Vec<(Unit, BlobId)>,
+    bodies: Stamped<CommitId, Arc<BTreeMap<Unit, BodyMeta>>>,
     /// Something else `Ground::bodies` reads, written without changing what it gives.
     bodies_read: Stamped<CommitId, u64>,
-    facts: Stamped<(Tid, CommitId), Fx>,
-    marks: Stamped<(Tid, CommitId), u64>,
-    creds: Stamped<Tid, Arc<ReadCredentials>>,
-    own: Stamped<(Tid, CommitId), Vec<Entry>>,
-    tombs: Stamped<(Tid, CommitId), Vec<BlobId>>,
+    facts: Stamped<(Unit, CommitId), Fx>,
+    marks: Stamped<(Unit, CommitId), u64>,
+    creds: Stamped<Unit, Arc<ReadCredentials>>,
+    own: Stamped<(Unit, CommitId), Vec<Entry>>,
+    tombs: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// Own entries naming no commit held here (a commit forgotten with a released thing).
-    orphans: Stamped<Tid, BTreeSet<BlobId>>,
-    sources: Stamped<Tid, Arc<Vec<SrcView>>>,
-    srcs: Stamped<(Tid, Source), SrcView>,
+    orphans: Stamped<Unit, BTreeSet<BlobId>>,
+    sources: Stamped<Unit, Arc<Vec<SrcView>>>,
+    srcs: Stamped<(Unit, Source), SrcView>,
     /// The connection each source's record is on (digests agreed), and those told full per S.
     conns: Stamped<Source, ConnId>,
-    told_full: Stamped<(ConnId, Tid), ()>,
+    told_full: Stamped<(ConnId, Unit), ()>,
     /// Requests sent, numbered.
     requests: osis_proto::msg::Id,
-    src_feed: Vec<(Tid, Source)>,
-    seen: Stamped<(Source, Tid, CommitId), Seen>,
-    seen_feed: Vec<(Source, Tid, CommitId)>,
-    anywhere: Stamped<(Tid, CommitId), bool>,
+    src_feed: Vec<(Unit, Source)>,
+    seen: Stamped<(Source, Unit, CommitId), Seen>,
+    seen_feed: Vec<(Source, Unit, CommitId)>,
+    anywhere: Stamped<(Unit, CommitId), bool>,
     /// S not read here, its closure not settled, or no reader can pull it.
-    unread: Stamped<Tid, ()>,
+    unread: Stamped<Unit, ()>,
     /// Units whose holding moved (`unread` written through `Fake::set_reads`).
-    holdings_feed: Vec<Tid>,
-    unsettled: Stamped<Tid, ()>,
-    unpullable: Stamped<Tid, ()>,
+    holdings_feed: Vec<Unit>,
+    unsettled: Stamped<Unit, ()>,
+    unpullable: Stamped<Unit, ()>,
     /// Units whose first sync here has not ended (`Ground::first_synced`).
-    first_syncing: Stamped<Tid, ()>,
+    first_syncing: Stamped<Unit, ()>,
     /// Bodies this node may not log under their unit (`Ground::may_log`).
-    unloggable: Stamped<(Tid, CommitId), ()>,
+    unloggable: Stamped<(Unit, CommitId), ()>,
     /// Blobs held with other parts than `{0}`, as a copy, or without bytes (`None`).
     blobs: Stamped<BlobId, Option<BlobInfo>>,
     /// Blobs holding a part dropped here for good (a purge).
@@ -195,47 +195,47 @@ struct Fake {
     gives: Stamped<BlobId, ()>,
     /// Whether each logging was a fresh encryption.
     fresh: Vec<bool>,
-    all: Stamped<(Source, Tid), BTreeSet<BlobId>>,
-    stands: Stamped<(Source, Tid, CommitId), Stand>,
-    heard: Stamped<Tid, bool>,
+    all: Stamped<(Source, Unit), BTreeSet<BlobId>>,
+    stands: Stamped<(Source, Unit, CommitId), Stand>,
+    heard: Stamped<Unit, bool>,
     next: u32,
     sent: Vec<Sent>,
-    logged: Vec<(Tid, CommitId, BlobId)>,
+    logged: Vec<(Unit, CommitId, BlobId)>,
     /// Each held commit's `ts` (`Ground::ts`; none: unknown).
     made: BTreeMap<CommitId, osis_base::Ts>,
     /// Entries stamped in place.
-    restamped: Vec<(Tid, CommitId, BlobId)>,
+    restamped: Vec<(Unit, CommitId, BlobId)>,
     /// Peers' deposits not promoted (`Ground::promotion`; every other one is).
     promotions: Stamped<BlobId, Promotion>,
     /// Per (S, kind), the records or a rotation's lists it carries that no own certificate blob
     /// does, and own certificate blobs gone.
-    records: Stamped<Tid, CertBlobsMissing>,
+    records: Stamped<Unit, CertBlobsMissing>,
     /// Per S, the records it carries as certificates (`Ground::certificate_records`).
-    carried: Stamped<Tid, Arc<BTreeSet<osis_base::Tid>>>,
+    carried: Stamped<Unit, Arc<BTreeSet<osis_base::Tid>>>,
     /// Certificate blobs logged, and rows of gone ones forgotten.
     record_logs: CertLogs,
-    records_forgotten: Vec<(Tid, BlobId)>,
+    records_forgotten: Vec<(Unit, BlobId)>,
     k: Kstore,
     /// Roots per body, what lies below each held piece, what the own store has of each, what
     /// each source shows of each.
     roots: Stamped<CommitId, Arc<Vec<PieceLink>>>,
     below: Stamped<PieceLink, Arc<Vec<PieceLink>>>,
-    piece_at: Stamped<(Tid, BlobId), PieceAt>,
-    piece_seen: Stamped<(Source, Tid, BlobId), (bool, bool)>,
+    piece_at: Stamped<(Unit, BlobId), PieceAt>,
+    piece_seen: Stamped<(Source, Unit, BlobId), (bool, bool)>,
     /// Freed links in the set (and a feed of those added), the units carrying each thing.
     freed: Stamped<(BlobId, Tid), ()>,
     freed_feed: Vec<(BlobId, Tid)>,
-    carrying: Stamped<Tid, BTreeSet<Tid>>,
+    carrying: Stamped<Tid, BTreeSet<Unit>>,
     /// Each thing's held mintings.
     mintings: Stamped<Tid, Arc<Vec<Minting>>>,
     /// Commits the engine would forget once no entry of them is known, and those forgotten.
     forgettable: Stamped<CommitId, ()>,
     forgotten: Vec<CommitId>,
     /// Per commit, units holding an entry or tombstone of a blob of it (`known_under`).
-    known: Stamped<CommitId, BTreeSet<Tid>>,
+    known: Stamped<CommitId, BTreeSet<Unit>>,
     /// Per S, whether its step may be issued (`step_ready`), and the steps issued.
-    step: Stamped<Tid, bool>,
-    issued: Vec<Tid>,
+    step: Stamped<Unit, bool>,
+    issued: Vec<Unit>,
 }
 
 impl Ground for Fake {
@@ -248,33 +248,33 @@ impl Ground for Fake {
     fn piece_below(&mut self, p: &PieceLink) -> Result<Option<Arc<Vec<PieceLink>>>> {
         Ok(self.below.get(p).cloned())
     }
-    fn piece(&mut self, s: &Tid, b: &BlobId) -> Result<PieceAt> {
+    fn piece(&mut self, s: &Unit, b: &BlobId) -> Result<PieceAt> {
         Ok(self.piece_at.get(&(*s, *b)).copied().unwrap_or(PieceAt::Absent))
     }
-    fn blob_shown(&mut self, at: &Source, s: &Tid, b: &BlobId) -> bool {
+    fn blob_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
         self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.0)
     }
-    fn blob_deleted(&mut self, at: &Source, s: &Tid, b: &BlobId) -> Result<bool> {
+    fn blob_deleted(&mut self, at: &Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.1))
     }
-    fn log_piece(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::LogPiece(*b));
         self.piece_at.insert((*s, *b), PieceAt::Own);
         Ok(())
     }
-    fn take(&mut self, _s: &Tid, b: &BlobId) -> Result<()> {
+    fn take(&mut self, _s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::Take(*b));
         Ok(())
     }
-    fn stands(&mut self, s: &Tid, _c: &BodyId, e: &Entry) -> Result<bool> {
+    fn stands(&mut self, s: &Unit, _c: &BodyId, e: &Entry) -> Result<bool> {
         Ok(self.head_stamp(s).is_none_or(|h| e.stamp == Some(h)))
     }
-    fn promotion(&mut self, _s: &Tid, _c: &BodyId, b: &BlobId) -> Result<Promotion> {
+    fn promotion(&mut self, _s: &Unit, _c: &BodyId, b: &BlobId) -> Result<Promotion> {
         Ok(self.promotions.get(b).copied().unwrap_or(Promotion::Yes))
     }
-    fn restamp(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    fn restamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let Some(h) = self.head_stamp(s) else { return Ok(()) };
-        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Unit, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             let mut v = self.own.get(&k).cloned().unwrap_or_default();
             if let Some(e) = v.iter_mut().find(|e| e.blob == *b) {
@@ -285,7 +285,7 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn take_piece(&mut self, _s: &Tid, b: &BlobId) -> Result<()> {
+    fn take_piece(&mut self, _s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::TakePiece(*b));
         Ok(())
     }
@@ -299,17 +299,17 @@ impl Ground for Fake {
     fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
         self.freed.contains_key(&(*b, *t))
     }
-    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.carrying.get(t).cloned().unwrap_or_default())
     }
-    fn drop_blob(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::DropBlob(*b));
         self.piece_at.insert((*s, *b), PieceAt::Tombstoned);
         if let Some(mut o) = self.orphans.get(s).cloned().filter(|o| o.contains(b)) {
             o.remove(b);
             self.orphans.insert(*s, o);
         }
-        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Unit, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             if let Some(v) = self.own.get(&k).filter(|v| v.iter().any(|e| e.blob == *b)) {
                 let v: Vec<Entry> = v.iter().filter(|e| e.blob != *b).cloned().collect();
@@ -318,7 +318,7 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, _s: &Tid, _head: &osis_blob::StepId, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete_freed(&mut self, conn: ConnId, _s: &Unit, _head: &osis_blob::StepId, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
         self.sent.push(Sent::DeleteFreed(conn, *b));
         self.requests += 1;
         Ok(Some(self.requests))
@@ -334,7 +334,7 @@ impl Ground for Fake {
     fn forgettable(&mut self, c: &CommitId) -> Result<Option<bool>> {
         Ok(self.bodies.contains_key(c).then(|| self.forgettable.contains_key(c)))
     }
-    fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<Tid>) -> Result<BTreeSet<(Tid, BodyId)>> {
+    fn known_under(&mut self, c: &CommitId, _at: &BTreeSet<Unit>) -> Result<BTreeSet<(Unit, BodyId)>> {
         Ok(self.known.get(c).into_iter().flatten().map(|s| (*s, BodyId::unit(*c))).collect())
     }
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
@@ -348,12 +348,12 @@ impl Ground for Fake {
     fn place(&mut self) -> u64 {
         self.place
     }
-    fn passed(&mut self, s: &Tid, since: u64) -> bool {
+    fn passed(&mut self, s: &Unit, since: u64) -> bool {
         self.done.get(s).is_none_or(|d| *d > since)
     }
-    fn unlog(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    fn unlog(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.unlogged.push((*s, *b));
-        let keys: Vec<(Tid, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
+        let keys: Vec<(Unit, CommitId)> = self.own.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             if let Some(v) = self.own.get(&k).filter(|v| v.iter().any(|e| e.blob == *b)) {
                 let v: Vec<Entry> = v.iter().filter(|e| e.blob != *b).cloned().collect();
@@ -362,61 +362,61 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn entries_added(&mut self) -> Result<Vec<(Tid, BodyId)>> {
+    fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>> {
         Ok(std::mem::take(&mut self.entries_feed).into_iter().map(|(s, c)| (s, BodyId::unit(c))).collect())
     }
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
         let _ = self.bodies_read.get(c);
         Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.iter()).map(|(s, m)| ((*s, None), m.clone())).collect()))
     }
-    fn facts(&mut self, s: &Tid, c: &BodyId) -> Result<Facts> {
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<Facts> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).cloned().unwrap_or_else(uncovered).facts)
     }
-    fn carriers(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).map(|f| f.carriers.clone()).unwrap_or_default())
     }
-    fn fall_mark(&mut self, s: &Tid, c: &BodyId) -> u64 {
+    fn fall_mark(&mut self, s: &Unit, c: &BodyId) -> u64 {
         let c = &c.commit;
         self.marks.get(&(*s, *c)).copied().unwrap_or(0)
     }
-    fn credentials(&mut self, s: &Tid) -> Result<Option<Arc<ReadCredentials>>> {
+    fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
         Ok(self.creds.get(s).cloned())
     }
-    fn reads(&mut self, s: &Tid) -> bool {
+    fn reads(&mut self, s: &Unit) -> bool {
         !self.unread.contains_key(s)
     }
-    fn holdings_moved(&mut self) -> Vec<Tid> {
+    fn holdings_moved(&mut self) -> Vec<Unit> {
         std::mem::take(&mut self.holdings_feed)
     }
-    fn unit_settled(&mut self, s: &Tid) -> Result<bool> {
+    fn unit_settled(&mut self, s: &Unit) -> Result<bool> {
         Ok(!self.unsettled.contains_key(s))
     }
-    fn first_synced(&mut self, s: &Tid) -> Result<bool> {
+    fn first_synced(&mut self, s: &Unit) -> Result<bool> {
         Ok(!self.first_syncing.contains_key(s))
     }
-    fn pullable(&mut self, s: &Tid) -> Result<bool> {
+    fn pullable(&mut self, s: &Unit) -> Result<bool> {
         Ok(!self.unpullable.contains_key(s))
     }
-    fn may_log(&mut self, s: &Tid, c: &BodyId) -> Result<bool> {
+    fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
         Ok(!self.unloggable.contains_key(&(*s, *c)))
     }
-    fn certificate_records(&mut self, s: &Tid) -> Result<Arc<BTreeSet<osis_base::Tid>>> {
+    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<osis_base::Tid>>> {
         Ok(self.carried.get(s).cloned().unwrap_or_default())
     }
-    fn cert_blobs_missing(&mut self, s: &Tid) -> Result<CertBlobsMissing> {
+    fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
         Ok(self.records.get(s).cloned().unwrap_or_default())
     }
-    fn forget_cert_blobs(&mut self, s: &Tid, gone: &BTreeSet<BlobId>) -> Result<()> {
+    fn forget_cert_blobs(&mut self, s: &Unit, gone: &BTreeSet<BlobId>) -> Result<()> {
         self.records_forgotten.extend(gone.iter().map(|b| (*s, *b)));
         let mut x = self.records.get(s).cloned().unwrap_or_default();
         x.gone.clear();
         self.records.insert(*s, x);
         Ok(())
     }
-    fn log_cert_blob(&mut self, s: &Tid, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
+    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
         self.record_logs.push((*s, tids.clone()));
         let mut x = self.records.get(s).cloned().unwrap_or_default();
         x.missing.retain(|m| m != tids);
@@ -434,81 +434,81 @@ impl Ground for Fake {
     }
     // every entry of a commit carries its whole body here: none loses to another but as `spare`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
-    fn loses(&mut self, _s: &Tid, b: &BlobId, o: &BlobId, _stands: (bool, bool)) -> Result<Option<Loss>> {
+    fn loses(&mut self, _s: &Unit, b: &BlobId, o: &BlobId, _stands: (bool, bool)) -> Result<Option<Loss>> {
         Ok(self.spare.get(&(*b, *o)).map(|_| Loss::Spare))
     }
     fn gives_missing(&mut self, b: &BlobId) -> bool {
         self.gives.get(b).is_some()
     }
-    fn neither(&mut self, _s: &Tid, _c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
+    fn neither(&mut self, _s: &Unit, _c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
         Ok(!there.is_empty())
     }
-    fn own(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<Entry>> {
+    fn own(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<Entry>> {
         let c = &c.commit;
         Ok(self.own.get(&(*s, *c)).cloned().unwrap_or_default())
     }
-    fn own_tombstones(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<BlobId>> {
+    fn own_tombstones(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let c = &c.commit;
         Ok(self.tombs.get(&(*s, *c)).cloned().unwrap_or_default())
     }
-    fn sources(&mut self, s: &Tid) -> Arc<Vec<SrcView>> {
+    fn sources(&mut self, s: &Unit) -> Arc<Vec<SrcView>> {
         self.sources.get(s).cloned().unwrap_or_default()
     }
-    fn source(&mut self, s: &Tid, at: &Source) -> Option<SrcView> {
+    fn source(&mut self, s: &Unit, at: &Source) -> Option<SrcView> {
         self.srcs.get(&(*s, *at)).cloned()
     }
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.conns.get(at).copied()
     }
-    fn told_full(&mut self, conn: ConnId, s: &Tid) -> bool {
+    fn told_full(&mut self, conn: ConnId, s: &Unit) -> bool {
         self.told_full.contains_key(&(conn, *s))
     }
     fn holds(&mut self, c: &CommitId) -> bool {
         self.bodies.get(c).is_some()
     }
-    fn kept_at(&mut self, s: &Tid, at: &Source) -> bool {
+    fn kept_at(&mut self, s: &Unit, at: &Source) -> bool {
         self.srcs.get(&(*s, *at)).is_some_and(|v| v.store)
     }
-    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<StepId> {
+    fn head_at(&mut self, s: &Unit, at: &Source) -> Option<StepId> {
         self.srcs.get(&(*s, *at)).and_then(|v| v.head)
     }
-    fn shown_at(&mut self, s: &Tid, c: &BodyId) -> Result<BTreeSet<Source>> {
+    fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
         Ok(self.seen.iter().filter(|((_, x, y), v)| x == s && y == c && !v.present.is_empty()).map(|((at, ..), _)| *at).collect())
     }
-    fn sources_added(&mut self) -> Vec<(Tid, Source)> {
+    fn sources_added(&mut self) -> Vec<(Unit, Source)> {
         std::mem::take(&mut self.src_feed)
     }
-    fn seen(&mut self, at: &Source, s: &Tid, c: &BodyId) -> Result<Seen> {
+    fn seen(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Seen> {
         let c = &c.commit;
         Ok(self.seen.get(&(*at, *s, *c)).cloned().unwrap_or_default())
     }
-    fn seen_added(&mut self) -> Result<Vec<(Source, Tid, BodyId)>> {
+    fn seen_added(&mut self) -> Result<Vec<(Source, Unit, BodyId)>> {
         Ok(std::mem::take(&mut self.seen_feed).into_iter().map(|(at, s, c)| (at, s, BodyId::unit(c))).collect())
     }
-    fn present_anywhere(&mut self, s: &Tid, c: &BodyId) -> Result<bool> {
+    fn present_anywhere(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         let c = &c.commit;
         Ok(self.anywhere.get(&(*s, *c)).copied().unwrap_or(false))
     }
-    fn heard_out(&mut self, s: &Tid) -> Result<bool> {
+    fn heard_out(&mut self, s: &Unit) -> Result<bool> {
         Ok(self.heard.get(s).copied().unwrap_or(false))
     }
-    fn step_ready(&mut self, s: &Tid) -> Result<bool> {
+    fn step_ready(&mut self, s: &Unit) -> Result<bool> {
         Ok(self.step.get(s).copied().unwrap_or_default())
     }
-    fn issue_step(&mut self, s: &Tid) -> Result<bool> {
+    fn issue_step(&mut self, s: &Unit) -> Result<bool> {
         self.issued.push(*s);
         self.step.remove(s);
         Ok(true)
     }
-    fn stand(&mut self, at: &Source, s: &Tid, c: &BodyId) -> Result<Option<Stand>> {
+    fn stand(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Option<Stand>> {
         let c = &c.commit;
         Ok(self.stands.get(&(*at, *s, *c)).cloned())
     }
     fn ts(&mut self, c: &CommitId) -> Option<osis_base::Ts> {
         self.made.get(c).copied()
     }
-    fn log_own(&mut self, s: &Tid, c: &BodyId, fresh: bool, _skip: &[BlobId]) -> Result<Option<BlobId>> {
+    fn log_own(&mut self, s: &Unit, c: &BodyId, fresh: bool, _skip: &[BlobId]) -> Result<Option<BlobId>> {
         let c = &c.commit;
         self.fresh.push(fresh);
         self.next += 1;
@@ -523,7 +523,7 @@ impl Ground for Fake {
         self.logged.push((*s, *c, blob));
         Ok(Some(blob))
     }
-    fn drop_own(&mut self, s: &Tid, b: &BlobId, c: &BodyId) -> Result<()> {
+    fn drop_own(&mut self, s: &Unit, b: &BlobId, c: &BodyId) -> Result<()> {
         let c = &c.commit;
         let v: Vec<Entry> = self.own(s, &osis_engine::sync::BodyId::unit(*c))?.into_iter().filter(|e| e.blob != *b).collect();
         self.own.insert((*s, *c), v);
@@ -532,8 +532,8 @@ impl Ground for Fake {
         self.tombs.insert((*s, *c), t);
         Ok(())
     }
-    fn lift(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
-        let keys: Vec<(Tid, CommitId)> = self.tombs.keys().filter(|(x, _)| x == s).copied().collect();
+    fn lift(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
+        let keys: Vec<(Unit, CommitId)> = self.tombs.keys().filter(|(x, _)| x == s).copied().collect();
         for k in keys {
             let t = self.tombs.get(&k).cloned().unwrap_or_default();
             if t.contains(b) {
@@ -542,21 +542,21 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn fetch(&mut self, conn: ConnId, s: &Tid, b: &BlobId) -> Result<()> {
+    fn fetch(&mut self, conn: ConnId, s: &Unit, b: &BlobId) -> Result<()> {
         let _ = s;
         self.sent.push(Sent::Fetch(conn, *b));
         Ok(())
     }
-    fn want(&mut self, conn: ConnId, s: &Tid, c: &CommitId) -> Result<()> {
+    fn want(&mut self, conn: ConnId, s: &Unit, c: &CommitId) -> Result<()> {
         let _ = s;
         self.sent.push(Sent::Want(conn, *c));
         Ok(())
     }
     /// By the head's delete key alone (levels: the World tests, `deletes::`).
-    fn delete_item(&mut self, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
-        Ok(self.creds.get(s).and_then(|c| c.keys.get(head)?.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, s, *b))))
+    fn delete_item(&mut self, s: &Unit, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
+        Ok(self.creds.get(s).and_then(|c| c.keys.get(head)?.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.tid, *b))))
     }
-    fn delete(&mut self, conn: ConnId, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete(&mut self, conn: ConnId, s: &Unit, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
         if self.delete_item(s, head, b)?.is_none() {
             return Ok(None);
         }
@@ -564,7 +564,7 @@ impl Ground for Fake {
         self.requests += 1;
         Ok(Some(self.requests))
     }
-    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
+    fn deposit(&mut self, conn: ConnId, s: &Unit, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
         // stamped under the source's head (this node's): pulled as it is
         let ours = self.creds.get(s).and_then(|x| x.head.as_ref()).map(|h| h.id());
         let stamp = self.own.get(&(*s, c.commit)).and_then(|v| v.iter().find(|e| e.blob == *b)).and_then(|e| e.stamp);
@@ -574,7 +574,7 @@ impl Ground for Fake {
         self.sent.push(Sent::Deposit(conn, *b));
         Ok(false)
     }
-    fn set_stand(&mut self, at: &Source, s: &Tid, c: &BodyId, stand: &Stand) -> Result<()> {
+    fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
         let c = &c.commit;
         self.stands.insert((*at, *s, *c), stand.clone());
         Ok(())
@@ -584,7 +584,7 @@ impl Ground for Fake {
 impl Fake {
     /// The stamp this node signs under S's head write key, where it holds it: step `e`'s is
     /// `stamp_at(e)`.
-    fn head_stamp(&self, s: &Tid) -> Option<Signature> {
+    fn head_stamp(&self, s: &Unit) -> Option<Signature> {
         let c = self.creds.get(s)?;
         let head = c.head.as_ref()?;
         c.keys.get(&head.id())?.write.as_ref()?;
@@ -592,7 +592,7 @@ impl Fake {
     }
 
     /// A `known` row written: the feed and the per-commit presence follow it.
-    fn put_seen(&mut self, k: (Source, Tid, CommitId), v: Seen) {
+    fn put_seen(&mut self, k: (Source, Unit, CommitId), v: Seen) {
         if self.seen.get(&k) == Some(&v) {
             return;
         }
@@ -606,7 +606,7 @@ impl Fake {
     }
 
     /// Whether this node holds S read (`Store::holding`): the holdings feed follows it.
-    fn set_reads(&mut self, s: Tid, reads: bool) {
+    fn set_reads(&mut self, s: Unit, reads: bool) {
         match reads {
             true => self.unread.remove(&s),
             false => self.unread.insert(s, ()),
@@ -614,7 +614,7 @@ impl Fake {
         self.holdings_feed.push(s);
     }
 
-    fn set_sources(&mut self, s: Tid, v: Vec<SrcView>) {
+    fn set_sources(&mut self, s: Unit, v: Vec<SrcView>) {
         let old = self.sources.get(&s).cloned().unwrap_or_default();
         for x in old.iter().filter(|x| !v.iter().any(|y| y.at == x.at)) {
             self.srcs.remove(&(s, x.at));
@@ -651,7 +651,7 @@ impl W {
         w
     }
 
-    fn source(&mut self, s: Tid, at: Source, conn: ConnId, store: bool) {
+    fn source(&mut self, s: Unit, at: Source, conn: ConnId, store: bool) {
         let mut v = (*self.g.sources(&s)).clone();
         v.retain(|x| x.at != at);
         v.push(SrcView { at, store, head: Some(step(0).id()), role_unheld: false });
@@ -669,7 +669,7 @@ impl W {
     }
 
     /// The engine holds `c` with a body under each of `ids`, judged `f`.
-    fn hold(&mut self, c: CommitId, ids: &[Tid], f: Fx) {
+    fn hold(&mut self, c: CommitId, ids: &[Unit], f: Fx) {
         for s in ids {
             self.g.facts.insert((*s, c), f.clone());
         }
@@ -678,7 +678,7 @@ impl W {
         self.settle();
     }
 
-    fn judge(&mut self, s: Tid, c: CommitId, f: Fx) {
+    fn judge(&mut self, s: Unit, c: CommitId, f: Fx) {
         self.g.facts.insert((s, c), f);
         self.settle();
     }
@@ -713,7 +713,7 @@ impl W {
             }
         }
         if self.pulls {
-            let own: Vec<((Tid, CommitId), Vec<Entry>)> = self.g.own.iter().map(|(k, v)| (*k, v.clone())).collect();
+            let own: Vec<((Unit, CommitId), Vec<Entry>)> = self.g.own.iter().map(|(k, v)| (*k, v.clone())).collect();
             for ((s, c), es) in own {
                 for e in es {
                     if self.g.k.tomb.contains(&(s, e.blob)) {
@@ -738,7 +738,7 @@ impl W {
 
     /// A hostile writer deletes every entry of `c` at K.
     fn k_delete(&mut self, c: CommitId) {
-        let blobs: Vec<(Tid, BlobId)> = self.g.k.held.iter().filter(|(_, x)| **x == c).map(|(k, _)| *k).collect();
+        let blobs: Vec<(Unit, BlobId)> = self.g.k.held.iter().filter(|(_, x)| **x == c).map(|(k, _)| *k).collect();
         for k in blobs {
             self.g.k.held.remove(&k);
             self.g.k.tomb.insert(k);
@@ -750,7 +750,7 @@ impl W {
     /// K's stream read to its end: what is present there, and what was deleted or refused as
     /// tombstoned.
     fn stream(&mut self) {
-        let mut seen: BTreeMap<(Source, Tid, CommitId), Seen> = BTreeMap::new();
+        let mut seen: BTreeMap<(Source, Unit, CommitId), Seen> = BTreeMap::new();
         let commit_of: BTreeMap<BlobId, CommitId> = self.g.logged.iter().map(|(_, c, b)| (*b, *c)).collect();
         for ((s, b), c) in &self.g.k.held {
             seen.entry((K, *s, *c)).or_default().present.insert(*b);
@@ -760,7 +760,7 @@ impl W {
                 seen.entry((K, *s, *c)).or_default().deleted.insert(*b);
             }
         }
-        let keys: BTreeSet<(Source, Tid, CommitId)> = seen.keys().chain(self.g.seen.keys().filter(|(a, _, _)| *a == K)).copied().collect();
+        let keys: BTreeSet<(Source, Unit, CommitId)> = seen.keys().chain(self.g.seen.keys().filter(|(a, _, _)| *a == K)).copied().collect();
         for k in keys {
             let mut now = seen.remove(&k).unwrap_or_default();
             // deletes seen are kept within the tombstone lifetime
@@ -784,11 +784,11 @@ impl W {
         }
     }
 
-    fn at_k(&self, s: Tid, c: CommitId) -> usize {
+    fn at_k(&self, s: Unit, c: CommitId) -> usize {
         self.g.k.held.values().filter(|x| **x == c).count() * usize::from(self.g.k.held.keys().any(|(x, _)| *x == s))
     }
 
-    fn own_blobs(&mut self, s: Tid, c: CommitId) -> Vec<BlobId> {
+    fn own_blobs(&mut self, s: Unit, c: CommitId) -> Vec<BlobId> {
         self.g.own(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().into_iter().map(|e| e.blob).collect()
     }
 
@@ -802,7 +802,7 @@ impl W {
     }
 
     /// Times `c` was logged under `s` (its first logging included).
-    fn logs(&self, s: Tid, c: CommitId) -> usize {
+    fn logs(&self, s: Unit, c: CommitId) -> usize {
         self.g.logged.iter().filter(|(x, y, _)| *x == s && *y == c).count()
     }
 }
@@ -1284,7 +1284,7 @@ fn again_is_fresh_per_unit() {
     let first: BTreeSet<BlobId> = w.g.logged.iter().map(|(_, _, b)| *b).collect();
     w.k_delete(cid(1));
     w.exchange();
-    let again: Vec<(Tid, BlobId)> = w.g.logged.iter().filter(|(_, _, b)| !first.contains(b)).map(|(s, _, b)| (*s, *b)).collect();
+    let again: Vec<(Unit, BlobId)> = w.g.logged.iter().filter(|(_, _, b)| !first.contains(b)).map(|(s, _, b)| (*s, *b)).collect();
     assert_eq!(again.len(), 2, "one logging again per unit");
     assert_ne!(again[0].1, again[1].1);
     assert_eq!(w.at_k(S, cid(1)), 2, "K holds a fresh entry under each unit");
@@ -2564,7 +2564,7 @@ fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked_spec_commits_5(
 }
 
 /// The record blobs logged.
-type CertLogs = Vec<(Tid, BTreeSet<Tid>)>;
+type CertLogs = Vec<(Unit, BTreeSet<Tid>)>;
 
 // spec/commits.md §5 (Forgetting: once every part dropped as covered, no entry of a blob of it
 // known and no delete of one within `TOMBSTONE_LIFETIME`): a commit the engine would forget is
@@ -2613,7 +2613,7 @@ fn a_tombstone_where_the_body_no_longer_goes_keeps_the_commit_spec_commits_5() {
 impl W {
     /// Commit `c` held with its body under `ids` alone, and a peer's entry `b` of it pulled into
     /// the own store of S at pass place `place`.
-    fn pulled(&mut self, c: CommitId, ids: &[Tid], b: u8, place: u64) {
+    fn pulled(&mut self, c: CommitId, ids: &[Unit], b: u8, place: u64) {
         self.g.place = place;
         self.g.bodies.insert(c, Arc::new(ids.iter().map(|s| (*s, meta())).collect()));
         self.g.added.push(c);
@@ -2823,7 +2823,7 @@ type Commits = (u64, u64);
 
 /// Per node of `starts`: its first start's commits, the bodies it logged there that the session
 /// did not, its quiet start's commits.
-type Start = (Commits, BTreeSet<(Tid, BlobId)>, Commits);
+type Start = (Commits, BTreeSet<(Unit, BlobId)>, Commits);
 
 /// `history::shared(n)`, then every node restarts cut off from the others (its first start after
 /// the session), run to quiet; then healed and run, every node restarts cut off again (a quiet
@@ -2832,9 +2832,9 @@ type Start = (Commits, BTreeSet<(Tid, BlobId)>, Commits);
 fn starts(n: usize) -> Vec<Start> {
     let mut w = crate::harness::history::shared(n);
     w.cap = crate::harness::WIDE_CAP;
-    let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(Tid, BlobId)> {
+    let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(Unit, BlobId)> {
         let mut out = BTreeSet::new();
-        for (s, _) in w.store(i).syncs().into_iter().filter(|(_, (_, h))| *h == osis_engine::sync::Holding::Read) {
+        for (s, _) in w.store(i).syncs().into_iter().filter(|(_, h)| *h == osis_engine::sync::Holding::Read) {
             for e in w.store(i).entries(&s).unwrap() {
                 if e.own || w.engine(i).blob_commit(&e.blob).is_some() {
                     out.insert((s, e.blob));
