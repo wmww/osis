@@ -25,6 +25,7 @@
 //! refusal waiting for a filter.
 
 use super::Net;
+use osis_engine::sync::Unit;
 use crate::store::{Source, Store};
 use crate::session::RequestId;
 use crate::types::{ConnId, Result, SourceClass};
@@ -43,17 +44,17 @@ pub const BACKOFF_MIN_MS: u64 = 2_000;
 /// for a while is asked again ever more rarely, so a deposit waits long after room returned.
 pub const BACKOFF_MAX_MS: u64 = 10 * 60 * 1000;
 
-type Key = (Tid, BlobId);
+type Key = (Unit, BlobId);
 
 /// What offers read of the engine: the engine in a node, a test's values in tests.
 pub trait Judge {
     /// The deposit key S's offers are signed with.
-    fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>>;
+    fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>>;
     /// The deposit key of recorded step `step` of S, where held (`Target::On`).
-    fn step_deposit_key(&mut self, s: &Tid, step: &StepId) -> Result<Option<SigningSecret>>;
+    fn step_deposit_key(&mut self, s: &Unit, step: &StepId) -> Result<Option<SigningSecret>>;
     /// Whether `b` is a role entry of S, signed so (`Target::On`: a pulled entry's row does not
     /// say).
-    fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool;
+    fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool;
     /// Blob `b`'s bytes held here (`store::blob_bytes`).
     fn bytes(&mut self, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
         store.kept_bytes(b)
@@ -61,13 +62,13 @@ pub trait Judge {
 }
 
 impl Judge for osis_engine::Engine {
-    fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
+    fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
         Ok(self.signers(s)?.deposit)
     }
-    fn step_deposit_key(&mut self, s: &Tid, step: &StepId) -> Result<Option<SigningSecret>> {
+    fn step_deposit_key(&mut self, s: &Unit, step: &StepId) -> Result<Option<SigningSecret>> {
         Ok(self.read_credentials(s)?.and_then(|c| c.keys.get(step).and_then(|k| k.deposit.clone())))
     }
-    fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool {
+    fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
         osis_engine::Engine::role_entry(self, s, b)
     }
     fn bytes(&mut self, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
@@ -133,7 +134,7 @@ impl Offers {
         self.conns.get(&conn).is_some_and(|c| c.out.is_some() || !c.ready.is_empty() || c.backoff.keys().any(|k| backed_off(&self.wakes, conn, c, k)))
     }
 
-    pub fn add(&mut self, s: Tid, b: BlobId, target: Target) {
+    pub fn add(&mut self, s: Unit, b: BlobId, target: Target) {
         let k = (s, b);
         let target = match (self.items.get(&k), target) {
             // an own deposit's offer goes to every store
@@ -165,7 +166,7 @@ impl Offers {
         }
     }
 
-    pub fn remove(&mut self, s: &Tid, b: &BlobId) {
+    pub fn remove(&mut self, s: &Unit, b: &BlobId) {
         let k = (*s, *b);
         if self.items.remove(&k).is_none() {
             return;
@@ -188,7 +189,7 @@ impl Offers {
 
     /// Member S opened on a connection (or came with the record it took): its offers may go
     /// there now, those to stores only where it is a store's.
-    pub fn joined(&mut self, conn: ConnId, s: &Tid, net: &impl Net) {
+    pub fn joined(&mut self, conn: ConnId, s: &Unit, net: &impl Net) {
         if !self.conns.contains_key(&conn) {
             self.connected(conn);
         }
@@ -420,7 +421,7 @@ fn backed_off(wakes: &BTreeSet<(Mono, ConnId, Key)>, conn: ConnId, c: &Conn, k: 
 }
 
 /// Whether the peer on `conn` may take a deposit of S (spec/sync-deposits.md §1 Sending).
-fn may_take(net: &impl Net, conn: ConnId, s: &Tid, target: &Target) -> bool {
+fn may_take(net: &impl Net, conn: ConnId, s: &Unit, target: &Target) -> bool {
     // an ended member is served nothing past its `until` (spec/sync-opens.md §6), and an offer
     // goes now, past it
     let member = net.member(conn, s).filter(|m| m.until.is_none());

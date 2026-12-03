@@ -26,6 +26,7 @@ pub use offers::{BACKOFF_MAX_MS, BACKOFF_MIN_MS, Judge, Offers, Target, backoff_
 pub use osis_engine::sync::Signers;
 
 use crate::opens::{Member, Moved, Opens};
+use osis_engine::sync::Unit;
 use crate::session::{Incoming, RequestId, Sessions, To};
 use crate::store::Source;
 use crate::types::{ConnId, Cx, Here, Result, SourceClass};
@@ -35,11 +36,11 @@ use osis_proto::Msg;
 
 /// What this module reads of sessions and opens, and how it sends.
 pub trait Net {
-    fn member(&self, conn: ConnId, s: &Tid) -> Option<Member>;
+    fn member(&self, conn: ConnId, s: &Unit) -> Option<Member>;
     /// That connection once its digests agreed (opens' `agreed_on`): nothing of S goes before.
     fn agreed_on(&self, src: Source) -> Option<ConnId>;
     /// The members of `conn`'s record, with the class each opened with.
-    fn members(&self, conn: ConnId) -> Vec<(Tid, SourceClass)>;
+    fn members(&self, conn: ConnId) -> Vec<(Unit, SourceClass)>;
     /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §1: a refused Deposit item
     /// waits for the next).
     fn filter_generation(&self, conn: ConnId) -> u64;
@@ -56,13 +57,13 @@ pub struct Peers<'a> {
 }
 
 impl Net for Peers<'_> {
-    fn member(&self, conn: ConnId, s: &Tid) -> Option<Member> {
+    fn member(&self, conn: ConnId, s: &Unit) -> Option<Member> {
         self.opens.member(conn, s).cloned()
     }
     fn agreed_on(&self, src: Source) -> Option<ConnId> {
         self.opens.agreed_on(src)
     }
-    fn members(&self, conn: ConnId) -> Vec<(Tid, SourceClass)> {
+    fn members(&self, conn: ConnId) -> Vec<(Unit, SourceClass)> {
         self.opens.members(conn).iter().map(|(s, m)| (*s, m.class)).collect()
     }
     fn filter_generation(&self, conn: ConnId) -> u64 {
@@ -165,7 +166,7 @@ impl Deposits {
 
     /// Entry `b` of S offered as a Deposit item on `conn`, signed for step `head` (read's
     /// `Act::Deposit`): until the source there takes it, or the connection ends.
-    pub fn offer_on(&mut self, conn: ConnId, s: Tid, b: BlobId, head: StepId) {
+    pub fn offer_on(&mut self, conn: ConnId, s: Unit, b: BlobId, head: StepId) {
         self.offers.add(s, b, Target::On([(conn, head)].into()));
     }
 

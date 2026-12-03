@@ -4,6 +4,7 @@
 //! holds make every entry naming them servable (`entries::bytes_arrived`).
 
 use super::entries::{bytes_arrived, unref};
+use osis_engine::sync::Unit;
 use super::{Inner, rows};
 use osis_base::BlobId;
 use osis_store::{Error, Shred, Transaction};
@@ -127,15 +128,19 @@ impl osis_store::CipherStore for Inner {
         self.engine_tx(unreceived)
     }
 
-    /// S is pulled anew from every source (`N/` marked as a raise is, over a mark of some sources
-    /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §3 Dropped bodies).
-    fn refetch(&mut self, s: &osis_base::Tid) -> Res<()> {
+    /// Each unit synced here of thing `thing` (its thing unit, its kept unit) is pulled anew from
+    /// every source (`N/` marked as a raise is, over a mark of some sources only), so the bodies
+    /// it lacks are fetched again (spec/sync-judgement.md §3 Dropped bodies).
+    fn refetch(&mut self, thing: &osis_base::Tid) -> Res<()> {
+        let units: Vec<Unit> = [Unit::thing(*thing), Unit::kept(*thing)].into_iter().filter(|u| self.holdings.contains_key(u)).collect();
         self.engine_tx(|t, env| {
-            let mark = rows::anew_key(s);
-            if !super::Store::anew_everywhere(t, s)? {
-                t.put_local(&mark, rows::ANEW_RAISED, Shred::No)?;
+            for s in &units {
+                let mark = rows::anew_key(s);
+                if !super::Store::anew_everywhere(t, s)? {
+                    t.put_local(&mark, rows::ANEW_RAISED, Shred::No)?;
+                }
+                env.mem.anew.wrote_added(s, true, true);
             }
-            env.mem.anew.wrote_added(s, true, true);
             Ok(())
         })
     }

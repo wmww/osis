@@ -7,6 +7,7 @@
 //! record-blob judgement changing). Lines carry no node name: the caller heads them.
 
 use crate::{ConnId, Input, Out};
+use osis_engine::sync::Unit;
 use osis_base::{BlobId, CommitId, Tid};
 use osis_proto::{FrameDecoder, Msg};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +21,7 @@ type Asking = (ConnId, bool, osis_proto::Id);
 pub struct Trace {
     /// Frames per (conn, sent), and whether the Hello went by.
     frames: BTreeMap<(ConnId, bool), (FrameDecoder, bool)>,
-    entries: BTreeSet<(Tid, BlobId)>,
+    entries: BTreeSet<(Unit, BlobId)>,
     commits: BTreeSet<CommitId>,
     /// Offers and Losts not answered yet: the request's kind and items, for its answer's line
     /// (`paired`).
@@ -75,7 +76,7 @@ impl Trace {
     }
 
     /// What the node holds now against what it held at its last traced step.
-    pub fn applied(&mut self, entries: BTreeSet<(Tid, BlobId)>, commits: BTreeSet<CommitId>) {
+    pub fn applied(&mut self, entries: BTreeSet<(Unit, BlobId)>, commits: BTreeSet<CommitId>) {
         for (s, b) in entries.difference(&self.entries) {
             self.lines.push(format!("+entry {} {}", brief(&format!("{s:?}")), brief(&format!("{b:?}"))));
         }
@@ -194,7 +195,7 @@ pub fn conn_name(conn: ConnId) -> String {
 }
 
 /// A unit as a trace prints it.
-pub fn short(s: &Tid) -> String {
+pub fn short(s: &Unit) -> String {
     brief(&format!("{s:?}"))
 }
 
@@ -203,14 +204,14 @@ pub fn hex(b: &[u8]) -> String {
     b.iter().take(3).map(|x| format!("{x:02x}")).collect()
 }
 
-/// A Debug string made compact: `Tid(AbC-12..)` as `TAbC-12` (its first six characters),
+/// A Debug string made compact: `Unit(AbC-12..)` as `TAbC-12` (its first six characters),
 /// `BlobId(1a2b3c..)` as `B1a2b3c`, `CommitId` as `C..`; a list of more than 8 numbers (bytes) as `[N b]`. Never cut: what makes a line long
 /// (a growing list) is what a trace is read for.
 pub fn brief(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
-        let id = [("Tid(", 'T'), ("BlobId(", 'B'), ("CommitId(", 'C')].into_iter().find(|(p, _)| rest.starts_with(p));
+        let id = [("Unit(", 'T'), ("BlobId(", 'B'), ("CommitId(", 'C')].into_iter().find(|(p, _)| rest.starts_with(p));
         if let Some((p, letter)) = id {
             let body = &rest[p.len()..];
             let end = body.find(')').unwrap_or(body.len());
@@ -255,7 +256,7 @@ pub(crate) struct Own {
 impl Own {
     /// What a step took and gave, and what it applied; `input` none for outputs made outside a
     /// step.
-    pub fn stepped(&mut self, input: Option<&Input>, out: &[Out], held: impl FnOnce() -> (BTreeSet<(Tid, BlobId)>, BTreeSet<CommitId>), (began, ended): (osis_base::Mono, osis_base::Mono), restarts: u64) {
+    pub fn stepped(&mut self, input: Option<&Input>, out: &[Out], held: impl FnOnce() -> (BTreeSet<(Unit, BlobId)>, BTreeSet<CommitId>), (began, ended): (osis_base::Mono, osis_base::Mono), restarts: u64) {
         // engine and node lines noted on this thread outside a step come first
         let before = osis_base::trace::take();
         self.trace.noted(before);

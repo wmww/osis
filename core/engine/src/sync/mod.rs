@@ -367,6 +367,8 @@ impl std::fmt::Debug for ThingsFeed {
 #[derive(Clone)]
 pub(crate) struct Entered {
     held: osis_base::memo::Feed<Tid>,
+    /// The things coming to be wanted.
+    wanted: osis_base::memo::Feed<Tid>,
     /// The links followed (`FollowedLinks::followed_feed`).
     links: osis_base::memo::Feed<Tid>,
 }
@@ -436,6 +438,9 @@ pub struct ReadCredentials {
     /// The sync proof (spec/sync-store.md §2) of each recorded step whose sync key this node holds,
     /// deepest first.
     pub proofs: Vec<(StepId, [u8; 32])>,
+    /// The read proof (spec/sync-store.md §2) of each recorded step whose step secret this node
+    /// holds, deepest first: shown and tested at read (spec/sync-opens.md §4 Admissible).
+    pub read_proofs: Vec<(StepId, [u8; 32])>,
     /// The sync proof and sync key of each sync secret of S's thing held here, newest first:
     /// tested (spec/sync-opens.md §4 Admissible).
     pub held_proofs: Vec<([u8; 32], [u8; 32])>,
@@ -481,8 +486,8 @@ impl Claimants {
 impl ReadCredentials {
     /// What tells two apart (`Engine::read_credentials` is a memo): its public values.
     #[allow(clippy::type_complexity)]
-    fn public(&self) -> (Option<StepId>, &BTreeMap<StepId, HeadKeys>, &[(StepId, [u8; 32])], &[([u8; 32], [u8; 32])], Vec<([u8; 32], [u8; 32])>) {
-        (self.head.as_ref().map(Step::id), &self.keys, &self.proofs, &self.held_proofs, self.claim_keys.iter().map(|(k, c)| (*k, c.verifying_key().to_bytes())).collect())
+    fn public(&self) -> (Option<StepId>, &BTreeMap<StepId, HeadKeys>, &[(StepId, [u8; 32])], &[(StepId, [u8; 32])], &[([u8; 32], [u8; 32])], Vec<([u8; 32], [u8; 32])>) {
+        (self.head.as_ref().map(Step::id), &self.keys, &self.proofs, &self.read_proofs, &self.held_proofs, self.claim_keys.iter().map(|(k, c)| (*k, c.verifying_key().to_bytes())).collect())
     }
 }
 

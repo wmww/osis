@@ -163,7 +163,7 @@ pub struct NodeHolds<'a, 'c> {
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
 fn node_creds(cx: &mut Cx, unread: &Unread, s: &Tid) -> Option<Arc<Creds>> {
-    let (_, holding) = cx.store.synced(s)?;
+    let (_, holding) = cx.store.holding(s)?;
     let c = match holding {
         // held as a stub it opens as a reader does
         Holding::Read | Holding::Stub => {
@@ -190,7 +190,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Tid) -> Option<Arc<Creds>> {
 /// else (or none such) the log's end.
 pub(crate) fn member_until(cx: &mut Cx, s: &Tid, by: &Credential) -> crate::types::Result<Position> {
     let end = cx.store.log_bounds()?.0;
-    match (cx.store.synced(s), by) {
+    match (cx.store.holding(s), by) {
         (Some((_, Holding::Unread)), _) => Ok(cx.store.head_at(s)?.unwrap_or(end)),
         (Some((_, Holding::Read | Holding::Stub)), Credential::SyncProof(k)) => {
             let rc = cx.engine.read_credentials(s)?;
@@ -287,7 +287,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.hear_path(s, steps);
         // held as a stub: its entries bound to the heard head, come before the step was known,
         // are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
-        if self.cx.store.synced(s).is_some_and(|(_, h)| h == Holding::Stub) {
+        if self.cx.store.holding(s).is_some_and(|(_, h)| h == Holding::Stub) {
             for b in self.cx.store.entries_bound_to(s, &head).unwrap_or_default() {
                 let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };
                 let pages = crate::store::page_bytes(self.cx.engine, self.cx.store, &bytes).unwrap_or_default();

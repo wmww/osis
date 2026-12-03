@@ -45,6 +45,7 @@ mod live;
 pub use live::{Live, NetView};
 
 use crate::opens::{LeftAt, Moved, Opens};
+use osis_engine::sync::Unit;
 use crate::read::{Read, Verdict};
 use crate::session::Sessions;
 use crate::store::Source;
@@ -63,7 +64,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Up {
     pub conn: ConnId,
-    pub node: Option<Tid>,
+    pub node: Option<Unit>,
 }
 
 /// A source of S: a peer with S open on a connection up now (spec/sync-status.md §1).
@@ -73,7 +74,7 @@ pub struct Src {
     /// Its record, else the connection.
     pub at: Source,
     /// The node it proved: readers are counted by identity.
-    pub node: Option<Tid>,
+    pub node: Option<Unit>,
 }
 
 impl Src {
@@ -126,7 +127,7 @@ impl SyncStatus {
     }
 
     /// The readers among its sources, counted by the nodes proven (§1).
-    pub fn readers(&self) -> BTreeSet<Tid> {
+    pub fn readers(&self) -> BTreeSet<Unit> {
         self.sources.values().filter(|x| x.src.class == SourceClass::Reader).filter_map(|x| x.src.node).collect()
     }
 
@@ -152,7 +153,7 @@ fn heard_out(sources: impl Iterator<Item = (bool, bool)>) -> bool {
 }
 
 /// `heard_out` over S's sources `srcs` as `net` reads them now.
-fn heard_out_at(net: &(impl Net + ?Sized), s: &Tid, srcs: &BTreeMap<ConnId, Src>) -> bool {
+fn heard_out_at(net: &(impl Net + ?Sized), s: &Unit, srcs: &BTreeMap<ConnId, Src>) -> bool {
     heard_out(srcs.iter().map(|(c, src)| (!net.full(*c, s) && !net.refusing(src.at, s), net.caught_since(*c, s).is_some())))
 }
 
@@ -160,14 +161,14 @@ fn heard_out_at(net: &(impl Net + ?Sized), s: &Tid, srcs: &BTreeMap<ConnId, Src>
 pub trait Net {
     /// The place of the Pull whose answer S's stream on `conn` is caught up by (none: not caught
     /// up, both ways: spec/sync-status.md §1), among `pull_seq`'s.
-    fn caught_since(&self, conn: ConnId, s: &Tid) -> Option<u64>;
+    fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64>;
     /// The Pulls sent so far (`Streams::pull_seq`): a pass begun now counts only a Pull sent
     /// after it, whatever the clock reads.
     fn pull_seq(&self) -> u64;
     /// The peer on `conn` told on it that it is full for S (spec/sync-streams.md §4 Full).
-    fn full(&self, conn: ConnId, s: &Tid) -> bool;
-    fn refusing(&self, at: Source, s: &Tid) -> bool;
-    fn stranded(&self, s: &Tid) -> bool;
+    fn full(&self, conn: ConnId, s: &Unit) -> bool;
+    fn refusing(&self, at: Source, s: &Unit) -> bool;
+    fn stranded(&self, s: &Unit) -> bool;
 }
 
 /// What status reads and does at a settle besides `Net` (the product's is `Live`; a test's a
@@ -179,82 +180,82 @@ pub trait Ground: Net {
     /// again at a start waited already.
     fn now(&self) -> Time;
     /// The start of each pass under way, kept durably: one row per S, written as it begins.
-    fn passes_begun(&mut self) -> Result<BTreeMap<Tid, Time>>;
+    fn passes_begun(&mut self) -> Result<BTreeMap<Unit, Time>>;
     /// Writes S's pass start (`Some`, as it begins) or drops it (`None`, as it ends).
-    fn set_pass_begun(&mut self, s: &Tid, at: Option<Time>) -> Result<()>;
+    fn set_pass_begun(&mut self, s: &Unit, at: Option<Time>) -> Result<()>;
     /// The units this node syncs (`Store::syncs`: the sync set, and each leaving one while it
     /// waits), whole.
     fn syncs(&mut self) -> Arc<SyncSet>;
     /// The entries of S here a source keeping S unread would pull: the stamped ones.
-    fn stamped(&mut self, s: &Tid) -> Result<Vec<BlobId>>;
+    fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>>;
     /// Whether that source holds `b` present under S (streams' `knows`).
-    fn knows(&self, at: Source, conn: ConnId, s: &Tid, b: &BlobId) -> bool;
+    fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool;
     /// `knows` of the record at `at`: by its rows, else on the connection holding it now (that
     /// connection read only where its rows show nothing).
-    fn knows_now(&self, at: Source, s: &Tid, b: &BlobId) -> bool;
+    fn knows_now(&self, at: Source, s: &Unit, b: &BlobId) -> bool;
     /// The position of this node's log the peer on `conn` reported for S (opens' Positions); none
     /// for a member ended for its departure (shown nothing, spec/sync-status.md §2).
-    fn reported(&self, conn: ConnId, s: &Tid) -> Option<Position>;
+    fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
     /// The `until` of member S on `conn` (opens: a member being ended).
-    fn until(&self, conn: ConnId, s: &Tid) -> Option<Position>;
+    fn until(&self, conn: ConnId, s: &Unit) -> Option<Position>;
     /// The records holding S as a member (opens).
-    fn records_holding(&mut self, s: &Tid) -> Result<BTreeSet<RecordId>>;
+    fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>>;
     /// This node's commits and self-removals with a body under S (engine), whole: what a sync
     /// ID read afresh starts from.
-    fn own_commits(&mut self, s: &Tid) -> Result<Arc<BTreeSet<CommitId>>>;
+    fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>>;
     /// Cursors over the (S, own commit) pairs `own_commits` gains and loses from now on (engine).
     fn own_feed(&mut self) -> osis_engine::sync::OwnFeed;
     /// Brings what `own_feed` gives up to date (engine).
     fn follow_own(&mut self) -> Result<()>;
     /// Whether `c` is among `own_commits(s)` now (engine).
-    fn own_has(&mut self, s: &Tid, c: &CommitId) -> bool;
+    fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool;
     /// The self-removals whose secrets wait on being held elsewhere (engine).
     fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>>;
     /// Read's verdict on `c`'s body under S.
-    fn verdict(&self, s: &Tid, c: &CommitId) -> Option<Verdict>;
+    fn verdict(&self, s: &Unit, c: &CommitId) -> Option<Verdict>;
     /// The entries of S here holding a blob of `c` (the engine's `commit_blobs`, the store's
     /// entries: both stamped).
-    fn commit_entries(&mut self, s: &Tid, c: &CommitId) -> Result<Vec<BlobId>>;
+    fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>>;
     /// Where this node's log first held entry `b` of S.
-    fn first_logged(&mut self, s: &Tid, b: &BlobId) -> Result<Option<Position>>;
+    fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>>;
     /// Whether a source was recorded holding entry `b` of S, durably.
-    fn elsewhere(&mut self, s: &Tid, b: &BlobId) -> Result<bool>;
-    fn set_elsewhere(&mut self, s: &Tid, b: &BlobId) -> Result<()>;
+    fn elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<bool>;
+    fn set_elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
     /// Whether a source that proved node `node` counts toward own commit `c` being held
     /// elsewhere (`Engine::counts_for_leave`): for a self-removal the engine waits on, only one
     /// whose proven node still holds a role on each thing left, with the leave applied
     /// (spec/sync-status.md §2); for any other commit, every source.
-    fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool;
+    fn counts_for(&mut self, c: &CommitId, node: Option<Unit>) -> bool;
     /// Some peer is to be waited for on S (`Opens::waited`); `own`: this account's own nodes
     /// count (a self-removal skips them). Stamped.
-    fn waited(&mut self, s: &Tid, own: bool) -> Result<bool>;
+    fn waited(&mut self, s: &Unit, own: bool) -> Result<bool>;
     /// Tells the engine sync is done waiting for a self-removal (it drops the secrets).
     fn removal_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
     /// after (spec/permissions.md §3 Complete pass: the newest role commit of one of S's actors
     /// from elsewhere it applied; spec/sync-status.md §3).
-    fn pass_wanted(&mut self, s: &Tid) -> Result<Option<u64>>;
+    fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>>;
     /// Begins a pass: the next pass place (`Engine::begin_pass`), one count with role arrivals and
     /// leaves, so a pass counts for a want only when begun above its place.
     fn begin_pass(&mut self) -> u64;
     /// A complete pass of S begun at place `began` ended (the engine drops S from
     /// `pass_wanted` once `began` is above its place).
-    fn note_complete_pass(&mut self, s: &Tid, began: u64) -> Result<()>;
+    fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()>;
     /// No pass is in flight: what lost a need goes now (`Engine::settle_lost`).
     fn settle_lost(&mut self) -> Result<()> {
         Ok(())
     }
     /// Whether this node holds no current read secret of read S's thing though one is known
     /// (`Engine::stranded`), with what its report names.
-    fn stranding(&mut self, s: &Tid) -> Result<Option<Arc<Stranding>>>;
+    fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>>;
     /// The complete passes read wants, each after its judgements outside S's required set
     /// (`Read::passes_wanted`).
-    fn module_passes(&mut self) -> Arc<BTreeMap<Tid, u64>> {
+    fn module_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::default()
     }
     /// The passes over the sources connected now leave waits on, each after the place a sync
     /// ID or a thing it carried left at (`Leave::passes_wanted`, spec/sync-set.md §3 Release).
-    fn leave_passes(&mut self) -> Arc<BTreeMap<Tid, u64>> {
+    fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::default()
     }
 }
@@ -318,66 +319,66 @@ pub struct Work {
 pub struct Status {
     clock: Clock,
     set: Effects<(), Arc<SyncSet>>,
-    holding: Stamped<Tid, Holding>,
+    holding: Stamped<Unit, Holding>,
     /// Per S, its members by source and the class each opened with: kept across the record's
     /// connections, moved only by a member opening or closing (stamped per S).
-    members: Stamped<Tid, Arc<BTreeMap<Source, SourceClass>>>,
+    members: Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>,
     /// The units each source holds as members: what a record going, or read from its rows,
     /// moves.
-    of_source: BTreeMap<Source, BTreeSet<Tid>>,
+    of_source: BTreeMap<Source, BTreeSet<Unit>>,
     /// Per source, the connection holding it now (stamped per source: a take or release moves
     /// only what read it).
     up: Stamped<Source, Up>,
     /// Per (S, source) of a store member: followed across the record's connections, until S
     /// leaves the record (a record kept nowhere: until its connection ends).
-    lacking_fx: Effects<(Tid, Source), u64>,
-    lacking: Stamped<(Tid, Source), u64>,
+    lacking_fx: Effects<(Unit, Source), u64>,
+    lacking: Stamped<(Unit, Source), u64>,
     /// The (S, own commit) pairs gained and lost since the last settle (`Ground::own_feed`).
     own_feed: Option<osis_engine::sync::OwnFeed>,
     /// Read units whose own commits are to be taken whole (followed afresh).
-    own_new: BTreeSet<Tid>,
-    held_fx: Effects<(Tid, CommitId), Held>,
+    own_new: BTreeSet<Unit>,
+    held_fx: Effects<(Unit, CommitId), Held>,
     /// Each own commit under a read S held elsewhere there.
-    held_pairs: StampedSet<(Tid, CommitId)>,
+    held_pairs: StampedSet<(Unit, CommitId)>,
     /// Per read S whose own commits are known: how many are not held elsewhere.
-    unheld: Stamped<Tid, usize>,
+    unheld: Stamped<Unit, usize>,
     /// The read units each own commit has a body under.
-    by_commit: BTreeMap<CommitId, BTreeSet<Tid>>,
+    by_commit: BTreeMap<CommitId, BTreeSet<Unit>>,
     /// Per read S, its own commits as `by_commit` holds them.
-    own: BTreeMap<Tid, BTreeSet<CommitId>>,
+    own: BTreeMap<Unit, BTreeSet<CommitId>>,
     /// Own commits held elsewhere under every unit they have a body under.
     held: StampedSet<CommitId>,
     removals_fx: Effects<(), Arc<BTreeSet<CommitId>>>,
     removals: StampedSet<CommitId>,
     /// Per self-removal: sync is done waiting for it (held, or not shared, under each read S).
     release_fx: Effects<CommitId, bool>,
-    wanted_fx: Effects<Tid, Option<u64>>,
-    passes: Stamped<Tid, Pass>,
-    pass_fx: Effects<Tid, PassNow>,
+    wanted_fx: Effects<Unit, Option<u64>>,
+    passes: Stamped<Unit, Pass>,
+    pass_fx: Effects<Unit, PassNow>,
     /// Per read S: stranded there (heard out, and the engine's `stranded`).
-    stranding_fx: Effects<Tid, Option<Arc<Stranding>>>,
-    strandings: Stamped<Tid, Arc<Stranding>>,
+    stranding_fx: Effects<Unit, Option<Arc<Stranding>>>,
+    strandings: Stamped<Unit, Arc<Stranding>>,
     /// Per S held, the place (`Ground::pass_seq`) of its last complete pass here: what read
     /// waits on. Goes with S.
-    done: Stamped<Tid, u64>,
+    done: Stamped<Unit, u64>,
     /// The passes read wants (`Ground::module_passes`), whole.
-    modules_fx: Effects<(), Arc<BTreeMap<Tid, u64>>>,
+    modules_fx: Effects<(), Arc<BTreeMap<Unit, u64>>>,
     /// The passes over the connected sources leave waits on (`Ground::leave_passes`), whole.
-    leave_fx: Effects<(), Arc<BTreeMap<Tid, u64>>>,
+    leave_fx: Effects<(), Arc<BTreeMap<Unit, u64>>>,
     /// Per S, its pass over the connected sources under way.
-    hearings: Stamped<Tid, Hearing>,
-    hearing_fx: Effects<Tid, bool>,
+    hearings: Stamped<Unit, Hearing>,
+    hearing_fx: Effects<Unit, bool>,
     /// Per S, the place of its last pass over the connected sources ended: what a leave waits
     /// on (crate::leave; a complete pass's end counts too, `heard_since`). Goes with S.
-    heard: Stamped<Tid, u64>,
+    heard: Stamped<Unit, u64>,
     /// S owes another pass once the one under way ends.
-    again: BTreeSet<Tid>,
+    again: BTreeSet<Unit>,
     /// The passes under way at the stop are begun again (at the first settle).
     resumed: bool,
     /// Sources that left since the last settle: what their streams showed still counts for held
     /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer
     /// whose credential the self-removal it just applied ended does).
-    leaving: BTreeMap<Tid, BTreeMap<ConnId, (Src, LeftAt)>>,
+    leaving: BTreeMap<Unit, BTreeMap<ConnId, (Src, LeftAt)>>,
     work: Work,
 }
 
@@ -430,7 +431,7 @@ impl std::fmt::Debug for Status {
 
 /// S's sources now: its members a connection holds, by that connection. Stamped reads of S's
 /// members and of each member's connection, so a take or release moves only what read it.
-fn sources_of(members: &Stamped<Tid, Arc<BTreeMap<Source, SourceClass>>>, up: &Stamped<Source, Up>, s: &Tid) -> BTreeMap<ConnId, Src> {
+fn sources_of(members: &Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>, up: &Stamped<Source, Up>, s: &Unit) -> BTreeMap<ConnId, Src> {
     let Some(m) = members.get(s) else { return BTreeMap::new() };
     m.iter().filter_map(|(src, class)| up.get(src).map(|u| (u.conn, Src { class: *class, at: *src, node: u.node }))).collect()
 }
@@ -482,7 +483,7 @@ impl Status {
     // ---- the core ----
 
     /// Member S of the record at `src` opened (or opened again with `class`).
-    pub fn opened(&mut self, s: Tid, src: Source, class: SourceClass) {
+    pub fn opened(&mut self, s: Unit, src: Source, class: SourceClass) {
         osis_base::costs::count("status: members moved", 1);
         let mut now = self.members.get(&s).map(|x| (**x).clone()).unwrap_or_default();
         if now.insert(src, class) != Some(class) {
@@ -509,7 +510,7 @@ impl Status {
     }
 
     /// Member S of the record at `src` is a member no more: its lacking count goes.
-    fn drop_member(&mut self, s: Tid, src: Source) -> Option<SourceClass> {
+    fn drop_member(&mut self, s: Unit, src: Source) -> Option<SourceClass> {
         self.unwant_lacking(src, s);
         if let Some(ids) = self.of_source.get_mut(&src) {
             ids.remove(&s);
@@ -533,13 +534,13 @@ impl Status {
         Some(class)
     }
 
-    fn unwant_lacking(&mut self, src: Source, s: Tid) {
+    fn unwant_lacking(&mut self, src: Source, s: Unit) {
         self.lacking_fx.unwant(&(s, src));
         self.lacking.remove(&(s, src));
     }
 
     /// Member S of record `id`, which no connection holds, closed (`Moved::Gone`).
-    pub fn gone(&mut self, id: crate::types::RecordId, s: Tid) {
+    pub fn gone(&mut self, id: crate::types::RecordId, s: Unit) {
         self.drop_member(s, Source::Record(id));
     }
 
@@ -554,7 +555,7 @@ impl Status {
 
     /// Member S closed on `conn`. `at`: where the peer stood as it closed, counted for held
     /// elsewhere at the next settle (its report and its close come in one step).
-    pub fn left(&mut self, s: Tid, conn: ConnId, at: LeftAt) {
+    pub fn left(&mut self, s: Unit, conn: ConnId, at: LeftAt) {
         let up = self.up.get(&at.src).copied().filter(|u| u.conn == conn);
         let Some(class) = self.drop_member(s, at.src) else { return };
         if let Some(u) = up {
@@ -590,7 +591,7 @@ impl Status {
             return Ok(());
         }
         let Some(set) = whole(&mut self.set, || g.syncs()) else { return Ok(()) };
-        let gone: Vec<Tid> = self.holding.keys().filter(|s| !set.ids.contains_key(*s)).copied().collect();
+        let gone: Vec<Unit> = self.holding.keys().filter(|s| !set.ids.contains_key(*s)).copied().collect();
         let (wanted, leave) = if gone.is_empty() { (Arc::default(), Arc::default()) } else { (g.module_passes(), g.leave_passes()) };
         for s in gone {
             self.holding.remove(&s);
@@ -625,7 +626,7 @@ impl Status {
         Ok(())
     }
 
-    fn unstrand(&mut self, s: &Tid) {
+    fn unstrand(&mut self, s: &Unit) {
         self.stranding_fx.unwant(s);
         self.strandings.remove(s);
     }
@@ -657,11 +658,11 @@ impl Status {
     }
 
     /// The read units this node is stranded on, with what each report names (stamped).
-    pub fn strandings(&self) -> &Stamped<Tid, Arc<Stranding>> {
+    pub fn strandings(&self) -> &Stamped<Unit, Arc<Stranding>> {
         &self.strandings
     }
 
-    fn forget_own(&mut self, s: &Tid) {
+    fn forget_own(&mut self, s: &Unit) {
         self.own_new.remove(s);
         let Some(commits) = self.own.remove(s) else { return };
         self.unheld.remove(s);
@@ -673,7 +674,7 @@ impl Status {
     }
 
     /// Own commit `c` came under followed S (`add`) or left it: one pair, whatever S holds.
-    fn own_moved(&mut self, s: Tid, c: CommitId, add: bool, moved: &mut BTreeSet<CommitId>) {
+    fn own_moved(&mut self, s: Unit, c: CommitId, add: bool, moved: &mut BTreeSet<CommitId>) {
         let Some(own) = self.own.get_mut(&s) else { return };
         osis_base::costs::count("status: own commits taken", 1);
         let mut n = self.unheld.get(&s).copied().unwrap_or(0);
@@ -737,7 +738,7 @@ impl Status {
             None => self.own_feed.insert(g.own_feed()),
         };
         g.follow_own()?;
-        let touched: BTreeSet<(Tid, CommitId)> = feed.0.added().into_iter().chain(feed.1.removed()).collect();
+        let touched: BTreeSet<(Unit, CommitId)> = feed.0.added().into_iter().chain(feed.1.removed()).collect();
         for (s, c) in touched {
             if self.own.contains_key(&s) {
                 let now = g.own_has(&s, &c);
@@ -799,7 +800,7 @@ impl Status {
         Ok(acted)
     }
 
-    fn untrack(&mut self, s: &Tid, c: &CommitId) {
+    fn untrack(&mut self, s: &Unit, c: &CommitId) {
         if let Some(ids) = self.by_commit.get_mut(c) {
             ids.remove(s);
             if ids.is_empty() {
@@ -923,7 +924,7 @@ impl Status {
     /// A pass of S begun after place `since` is wanted: one under way begun after it serves; one
     /// begun before it (a Pull sent before the moment ends no pass after it) is followed by one
     /// more once it ends; else one begins now.
-    fn want_pass(&mut self, g: &mut impl Ground, s: Tid, since: u64, pulls: &mut Vec<ConnId>) -> Result<()> {
+    fn want_pass(&mut self, g: &mut impl Ground, s: Unit, since: u64, pulls: &mut Vec<ConnId>) -> Result<()> {
         match self.passes.get(&s) {
             Some(p) if p.noted > since => {}
             Some(_) => {
@@ -935,7 +936,7 @@ impl Status {
     }
 
     /// Begins a pass of S now, its start kept durably while it is under way.
-    fn begin(&mut self, g: &mut impl Ground, s: Tid, pulls: &mut Vec<ConnId>) -> Result<()> {
+    fn begin(&mut self, g: &mut impl Ground, s: Unit, pulls: &mut Vec<ConnId>) -> Result<()> {
         let at = g.now();
         g.set_pass_begun(&s, Some(at))?;
         self.begin_at(g, s, g.mono().after(PASS_WAIT_MS), pulls)
@@ -944,7 +945,7 @@ impl Status {
     /// Begins a pass of S giving up at `deadline`: a fresh Pull at each source, the recorded
     /// peers to wait for, and a new pass place (one begun again at a start counts for what
     /// wants a pass after a moment before the start).
-    fn begin_at(&mut self, g: &mut impl Ground, s: Tid, deadline: Mono, pulls: &mut Vec<ConnId>) -> Result<()> {
+    fn begin_at(&mut self, g: &mut impl Ground, s: Unit, deadline: Mono, pulls: &mut Vec<ConnId>) -> Result<()> {
         let noted = g.begin_pass();
         let waits = g.records_holding(&s)?;
         pulls.extend(sources_of(&self.members, &self.up, &s).into_keys());
@@ -956,25 +957,25 @@ impl Status {
     // ---- reads (stamped: memo-safe; none makes an output) ----
 
     /// Whether S has a source now (§1).
-    pub fn sourced(&self, s: &Tid) -> bool {
+    pub fn sourced(&self, s: &Unit) -> bool {
         !sources_of(&self.members, &self.up, s).is_empty()
     }
 
     /// Whether a complete pass of S begun after pass place `seq` (`Engine::pass_place`) ended,
     /// while S is held.
-    pub fn passed_since(&self, s: &Tid, seq: u64) -> bool {
+    pub fn passed_since(&self, s: &Unit, seq: u64) -> bool {
         self.done.get(s).is_some_and(|d| *d > seq)
     }
 
     /// Whether a pass of S over the sources connected then, begun after pass place `seq`, ended
     /// while S is held (a complete pass's too): what a leave waits on (spec/sync-set.md §3
     /// Release).
-    pub fn heard_since(&self, s: &Tid, seq: u64) -> bool {
+    pub fn heard_since(&self, s: &Unit, seq: u64) -> bool {
         self.heard.get(s).is_some_and(|d| *d > seq) || self.passed_since(s, seq)
     }
 
     /// How S stands now: O(sources of S). None for a unit neither held nor shared.
-    pub fn of(&self, s: &Tid, net: &impl Net) -> Option<SyncStatus> {
+    pub fn of(&self, s: &Unit, net: &impl Net) -> Option<SyncStatus> {
         let holding = self.holding.get(s).copied();
         let srcs = sources_of(&self.members, &self.up, s);
         if holding.is_none() && srcs.is_empty() {
@@ -996,15 +997,15 @@ impl Status {
     }
 
     /// Every unit held or shared, as `of` says each: O(units × their sources).
-    pub fn all(&self, net: &impl Net) -> BTreeMap<Tid, SyncStatus> {
-        let ids: BTreeSet<Tid> = self.holding.keys().chain(self.members.keys()).copied().collect();
+    pub fn all(&self, net: &impl Net) -> BTreeMap<Unit, SyncStatus> {
+        let ids: BTreeSet<Unit> = self.holding.keys().chain(self.members.keys()).copied().collect();
         ids.into_iter().filter_map(|s| Some((s, self.of(&s, net)?))).collect()
     }
 
     /// S heard out (§1): every source caught up but those full or refusing, and one such at
     /// least.
     /// O(sources of S).
-    pub fn heard_out(&self, s: &Tid, net: &impl Net) -> bool {
+    pub fn heard_out(&self, s: &Unit, net: &impl Net) -> bool {
         heard_out_at(net, s, &sources_of(&self.members, &self.up, s))
     }
 
@@ -1012,7 +1013,7 @@ impl Status {
     /// at once when no peer is to be waited for on it (`Opens::waited`: none has it open or in its
     /// kept record, none the rosters name has a record not acknowledging it), so a node alone
     /// waits for none; else `heard_out`.
-    pub fn heard_out_or_alone(&self, opens: &Opens, engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Tid, net: &impl Net) -> Result<bool> {
+    pub fn heard_out_or_alone(&self, opens: &Opens, engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Unit, net: &impl Net) -> Result<bool> {
         Ok(!opens.waited(engine, store, s, true)? || self.heard_out(s, net))
     }
 
@@ -1024,7 +1025,7 @@ impl Status {
 
     /// Whether own commit `c` is held elsewhere under read unit `s` (§2); false while it has
     /// no body under `s` here. Stamped: the pair is held only while `by_commit` holds it.
-    pub fn held_under(&self, s: &Tid, c: &CommitId) -> bool {
+    pub fn held_under(&self, s: &Unit, c: &CommitId) -> bool {
         self.held_pairs.contains(&(*s, *c))
     }
 
@@ -1034,8 +1035,8 @@ impl Status {
     /// (notes/api-design.md: a wait on `Stranded` fails). Reads only.
     /// `ids_of`: the units carrying a thing (the engine's `carrying`); `others`: whether some
     /// other node may hold S (the engine's `others_may_hold`).
-    pub fn wait(&self, net: &impl Net, scope: Scope, ids_of: impl FnOnce(&Tid) -> Result<Vec<Tid>>, mut others: impl FnMut(&Tid) -> bool) -> Waiting {
-        let ids: Vec<Tid> = match scope {
+    pub fn wait(&self, net: &impl Net, scope: Scope, ids_of: impl FnOnce(&Unit) -> Result<Vec<Unit>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
+        let ids: Vec<Unit> = match scope {
             Scope::All => self.holding.keys().copied().collect(),
             Scope::Thing(t) => match ids_of(&t) {
                 // a thing that never arrives runs to the caller's timeout (§3)
@@ -1043,7 +1044,7 @@ impl Status {
                 _ => return Waiting::Pending,
             },
         };
-        let stranded: Vec<Tid> = ids.iter().filter(|s| net.stranded(s) || self.strandings.contains_key(*s)).copied().collect();
+        let stranded: Vec<Unit> = ids.iter().filter(|s| net.stranded(s) || self.strandings.contains_key(*s)).copied().collect();
         if !stranded.is_empty() {
             return Waiting::Stranded(stranded);
         }
@@ -1076,7 +1077,7 @@ impl Status {
 /// sources, asked only past the recorded check (a commit held elsewhere moves at no source joining
 /// or leaving), each with where it stood as it left, for one that left since the last settle (its
 /// stream's word still counts: a report and the close that follows it come in one step).
-fn held_at(g: &mut impl Ground, s: &Tid, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
+fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
     let must = match g.verdict(s, c) {
         Some(Verdict::Must) => true,
         Some(Verdict::May | Verdict::MustNot(_)) => false,
@@ -1116,7 +1117,7 @@ fn held_at(g: &mut impl Ground, s: &Tid, c: &CommitId, sources: impl FnOnce() ->
 /// each read S it has a body under (`ids`), held elsewhere or no peer but this account's own
 /// nodes (which leave by the same commit, §2) to wait for (`Opens::waited`). With no such S, done at once: no
 /// peer could take it.
-fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Tid>, held_pairs: &StampedSet<(Tid, CommitId)>) -> Result<bool> {
+fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>) -> Result<bool> {
     for s in ids {
         let held = held_pairs.contains(&(*s, *c));
         if !held && g.waited(s, false)? {
@@ -1130,7 +1131,7 @@ fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item =
 /// began, each recorded peer read at a connection since, or `PASS_WAIT_MS` past. With no source,
 /// not while some peer is to be waited for on S (`Opens::waited`: a unit just joined waits for
 /// its other holders as a leave does).
-fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Tid, p: &Pass, sources: &BTreeMap<ConnId, Src>) -> PassNow {
+fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>) -> PassNow {
     let mut read = BTreeSet::new();
     for (conn, src) in sources {
         if g.caught_since(*conn, s).is_some_and(|t| t > p.pulled)
@@ -1151,7 +1152,7 @@ fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Tid, p: &Pa
 
 /// Every source of S but those full or refusing caught up from a Pull sent after `pulled`
 /// (none such: at once).
-fn fresh_all(g: &(impl Net + ?Sized), work: &mut Work, s: &Tid, pulled: u64, sources: &BTreeMap<ConnId, Src>) -> bool {
+fn fresh_all(g: &(impl Net + ?Sized), work: &mut Work, s: &Unit, pulled: u64, sources: &BTreeMap<ConnId, Src>) -> bool {
     sources.iter().all(|(conn, src)| {
         work.sources += 1;
         g.caught_since(*conn, s).is_some_and(|t| t > pulled) || g.full(*conn, s) || g.refusing(src.at, s)

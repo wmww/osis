@@ -8,7 +8,7 @@ use osis_crypto::{NodeRng, Signature};
 use osis_engine::Engine;
 use osis_blob::{Address, Class};
 
-pub use osis_engine::sync::{Holding, Path, Wrap};
+pub use osis_engine::sync::{Holding, Path, Unit, Wrap};
 pub use osis_store::RecordId;
 
 /// `resync_ms` (local policy, spec/sync.md): the wait after a peer refuses before asking again:
@@ -47,11 +47,9 @@ pub type Cursor = Vec<u8>;
 
 pub use osis_proto::SourceClass;
 
-/// The wire ID of unit S (spec/wire.md §8 Unit ID). Every unit built so far is the unit of an
-/// independent thing carrying its readable closure: a kept unit by spec/sync-set.md §2. Thing
-/// units are not built yet (notes/thing-addresses.md, Build plan 2-3).
-pub fn unit_id(s: &Tid) -> osis_blob::UnitId {
-    osis_blob::Unit::kept(*s).id()
+/// The wire ID of unit S (spec/wire.md §8 Unit ID).
+pub fn unit_id(s: &Unit) -> osis_blob::UnitId {
+    s.id()
 }
 
 /// The class a node holding S as `h` declares (spec/sync-opens.md §4 Source).

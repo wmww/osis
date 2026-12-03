@@ -41,7 +41,17 @@ impl WPayload {
 /// The step secret of a sync epoch: X25519 private key `kdf("step key", sync secret, roles secret)`,
 /// the roles secret that of the sync keyset's claim epoch (spec/wire.md §8).
 pub fn step_secret(sync_secret: &Secret32, roles_secret: &Secret32) -> X25519Secret {
-    X25519Secret::from_secret(&kdf(kdf::STEP_KEY, sync_secret.expose(), roles_secret.expose()))
+    X25519Secret::from_secret(&step_seed(sync_secret, roles_secret))
+}
+
+fn step_seed(sync_secret: &Secret32, roles_secret: &Secret32) -> Secret32 {
+    kdf(kdf::STEP_KEY, sync_secret.expose(), roles_secret.expose())
+}
+
+/// The read proof of the step of this sync epoch (spec/sync-store.md §2): `kdf("read proof",
+/// step secret)`.
+pub fn step_read_proof(sync_secret: &Secret32, roles_secret: &Secret32) -> [u8; 32] {
+    kdf::read_proof(&step_seed(sync_secret, roles_secret))
 }
 
 /// A holder's claim key: seed `kdf("claim key", DH(own, their), unit_tid || step_key)`. A writer passes

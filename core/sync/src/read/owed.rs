@@ -15,17 +15,17 @@
 //! none. Requests out per connection go with the connection (`closed`).
 
 use super::judge::Act;
+use osis_engine::sync::Unit;
 use crate::session::RequestId;
 use crate::store::Source;
 use crate::types::ConnId;
 use osis_base::memo::{Effects, Stamped};
-use osis_base::Tid;
 use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// One act owed: under S, for a body (`Some`) or a piece, freed link or certificate blob.
-pub(crate) type Key = (Tid, Option<BodyId>, Act);
+pub(crate) type Key = (Unit, Option<BodyId>, Act);
 
 /// Where an owed act stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub(crate) enum State {
 
 /// The connection a source's acts go on, and the units of its acts owed only while full that
 /// the source told it is full for there.
-pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Tid>>);
+pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Unit>>);
 
 #[derive(Clone)]
 pub(crate) struct Owed {
@@ -50,8 +50,8 @@ pub(crate) struct Owed {
     pub on: Effects<Source, On>,
     /// Per source, the units of its acts owed only while full and not done: stamped, so `on`
     /// reads it. How many such acts each has: `full_count`.
-    pub wanted_full: Stamped<Source, BTreeSet<Tid>>,
-    full_count: BTreeMap<(Source, Tid), usize>,
+    pub wanted_full: Stamped<Source, BTreeSet<Unit>>,
+    full_count: BTreeMap<(Source, Unit), usize>,
     /// Sources owed a new act since the last `due`.
     touched: BTreeSet<Source>,
 }
@@ -91,7 +91,7 @@ impl Owed {
     }
 
     /// Every act owed under S goes (S no longer read here).
-    pub fn forget(&mut self, s: &Tid) {
+    pub fn forget(&mut self, s: &Unit) {
         let keys: Vec<Key> = self.by.values().flat_map(|m| m.keys().filter(|k| k.0 == *s).cloned()).collect();
         for k in keys {
             self.remove(&k);

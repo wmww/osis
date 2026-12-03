@@ -1,32 +1,47 @@
-//! Paths per unit (spec/sync-store.md §3, §5 Path): the steps from a root to the head this store
-//! serves, the path S's `sync.0` records here, at a reader and a node keeping S unread alike
-//! (`Store::serve_path`). A head move logs a head event.
+//! Paths per kept unit (spec/sync-store.md §2 The head of a unit, §3, §5 Path): the steps from a
+//! root to the head this store serves, the path the `sync.0` of S's head (its thing's
+//! independent) records here, at a reader and a node keeping S unread alike
+//! (`Store::serve_path`), with that head's tid. A head move logs a head event. A thing unit
+//! carries no stamp, so no path.
 
 use super::entries::add_usage;
+use osis_engine::sync::Unit;
+use osis_base::Tid;
 use super::rows::{self, R, W};
 use super::Env;
 use crate::types::Result;
-use osis_base::Tid;
 use osis_engine::sync::Path;
 use osis_blob::{Step, StepId};
 use osis_store::{Shred, Transaction};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub(crate) fn len(t: &mut Transaction<'_>, s: &Tid) -> Result<u32> {
-    t.get_local(&rows::head_key(s))?.map_or(Ok(0), |v| R::new(&v).u32())
+pub(crate) fn len(t: &mut Transaction<'_>, s: &Unit) -> Result<u32> {
+    Ok(head_row(t, s)?.map_or(0, |(n, _)| n))
+}
+
+/// S's `H/` row: its path's length and its head thing.
+fn head_row(t: &mut Transaction<'_>, s: &Unit) -> Result<Option<(u32, Tid)>> {
+    let Some(v) = t.get_local(&rows::head_key(s))? else { return Ok(None) };
+    let mut r = R::new(&v);
+    let n = r.u32()?;
+    let h = Tid::from_bytes(r.array()?);
+    r.end()?;
+    Ok(Some((n, h)))
 }
 
 /// Step `i` of S's path as its row holds it: its bytes.
-pub(crate) fn step_row(t: &mut Transaction<'_>, s: &Tid, i: u32) -> Result<Option<Vec<u8>>> {
+pub(crate) fn step_row(t: &mut Transaction<'_>, s: &Unit, i: u32) -> Result<Option<Vec<u8>>> {
     Ok(t.get_local(&rows::step_key(s, i))?)
 }
 
 /// S's path as its rows hold it, parsed: its steps, and each step's ID.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Kept {
     pub path: Arc<Path>,
     pub ids: Vec<StepId>,
+    /// The independent thing whose path it is.
+    pub head_thing: Tid,
 }
 
 impl Kept {
@@ -42,14 +57,14 @@ impl Kept {
 /// which a committed change moves. The memory part holds no path.
 #[derive(Clone, Default)]
 pub(crate) struct Paths {
-    kept: BTreeMap<Tid, Arc<Kept>>,
+    kept: BTreeMap<Unit, Arc<Kept>>,
     /// This transaction's changes: `None`, no path.
-    staged: BTreeMap<Tid, Option<Arc<Kept>>>,
+    staged: BTreeMap<Unit, Option<Arc<Kept>>>,
 }
 
 /// The stamp key of S's path in `Memory::stamps`.
 #[derive(Hash)]
-struct PathOf<'a>(&'static str, &'a Tid);
+struct PathOf<'a>(&'static str, &'a Unit);
 
 impl Paths {
     /// Whether this transaction changed a path.
@@ -73,7 +88,7 @@ impl Paths {
 }
 
 /// S's path, parsed once per change (`Paths`). O(1) once parsed.
-pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<Arc<Kept>>> {
+pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<Option<Arc<Kept>>> {
     if t.is_memory() {
         return Ok(None);
     }
@@ -84,26 +99,23 @@ pub(crate) fn kept(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Resul
     if let Some(k) = env.paths.kept.get(s) {
         return Ok(Some(k.clone()));
     }
-    let n = len(t, s)?;
-    if n == 0 {
-        return Ok(None);
-    }
+    let Some((n, head_thing)) = head_row(t, s)?.filter(|(n, _)| *n > 0) else { return Ok(None) };
     let (mut steps, mut ids) = (Vec::with_capacity(n as usize), Vec::with_capacity(n as usize));
     for i in 0..n {
         let Some(r) = step_row(t, s, i)? else { break };
         ids.push(StepId(osis_base::hash::hash(&r)));
         steps.push(Step::parse(&r).map_err(osis_engine::Error::from)?);
     }
-    let k = Arc::new(Kept { path: Arc::new(Path { steps }), ids });
+    let k = Arc::new(Kept { path: Arc::new(Path { steps }), ids, head_thing });
     env.paths.kept.insert(*s, k.clone());
     Ok(Some(k))
 }
 
 /// Changes S's parsed path as its rows change in this transaction: before they do (a first read
 /// parses the rows as they were).
-fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, f: impl FnOnce(&mut Kept)) -> Result<()> {
+fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, f: impl FnOnce(&mut Kept)) -> Result<()> {
     debug_assert!(!t.is_memory(), "a path written in the memory part");
-    let mut k = kept(t, env, s)?.unwrap_or_default();
+    let mut k = kept(t, env, s)?.unwrap_or_else(|| Arc::new(Kept { path: Arc::default(), ids: Vec::new(), head_thing: s.tid }));
     f(Arc::make_mut(&mut k));
     let k = (!k.ids.is_empty()).then_some(k);
     env.paths.staged.insert(*s, k);
@@ -111,16 +123,16 @@ fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, f: impl FnOnce(&m
 }
 
 /// The head and its index.
-pub(crate) fn head(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<(u32, Step)>> {
+pub(crate) fn head(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<Option<(u32, Step)>> {
     Ok(kept(t, env, s)?.and_then(|k| k.head().map(|(i, st)| (i, st.clone()))))
 }
 
 /// The head's ID.
-pub(crate) fn head_id(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<StepId>> {
+pub(crate) fn head_id(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<Option<StepId>> {
     Ok(kept(t, env, s)?.and_then(|k| k.ids.last().copied()))
 }
 
-pub(crate) fn read(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<Option<Arc<Path>>> {
+pub(crate) fn read(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<Option<Arc<Path>>> {
     Ok(kept(t, env, s)?.map(|k| k.path.clone()))
 }
 
@@ -130,14 +142,15 @@ fn step_bytes(step: &Step) -> u64 {
 }
 
 /// Appends `step` (the head's child, or a root); logs the head event.
-pub(crate) fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, step: &Step) -> Result<()> {
+fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, head_thing: &Tid, step: &Step) -> Result<()> {
     change(t, env, s, |k| {
         Arc::make_mut(&mut k.path).steps.push(step.clone());
         k.ids.push(step.id());
+        k.head_thing = *head_thing;
     })?;
     let n = len(t, s)?;
     t.put_local(&rows::step_key(s, n), &step.to_bytes(), Shred::No)?;
-    t.put_local(&rows::head_key(s), &W::default().u32(n + 1).take(), Shred::No)?;
+    t.put_local(&rows::head_key(s), &W::default().u32(n + 1).raw(head_thing.as_bytes()).take(), Shred::No)?;
     let add = step_bytes(step);
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_add(add))?;
     t.log_head(*s, &step.id().0)?;
@@ -145,12 +158,12 @@ pub(crate) fn append(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, step: 
 }
 
 /// Drops S's path rows (its usage with them).
-pub(crate) fn erase(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<()> {
+pub(crate) fn erase(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<()> {
     truncate(t, env, s, 0)
 }
 
 /// Drops S's path rows from index `keep` on (its usage with them).
-fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, keep: u32) -> Result<()> {
+fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, keep: u32) -> Result<()> {
     let n = len(t, s)?;
     if keep < n {
         change(t, env, s, |k| {
@@ -167,8 +180,10 @@ fn truncate(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, keep: u32) -> R
     }
     if keep == 0 {
         t.remove_local(&rows::head_key(s), Shred::No)?;
-    } else if keep < n {
-        t.put_local(&rows::head_key(s), &W::default().u32(keep).take(), Shred::No)?;
+    } else if keep < n
+        && let Some((_, h)) = head_row(t, s)?
+    {
+        t.put_local(&rows::head_key(s), &W::default().u32(keep).raw(h.as_bytes()).take(), Shred::No)?;
     }
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_sub(freed))
 }
@@ -187,12 +202,15 @@ pub(crate) struct Served {
 /// logged when the head moved. A head moved over a refusal told to a record's source marks S
 /// anew (`rows::ANEW_SOME`) unless a mark stands: refusals told under the old head are shown
 /// again (spec/sync-streams.md §4 Refused).
-pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, path: &Path) -> Result<Served> {
-    let old = kept(t, env, s)?.map(|k| k.path.steps.clone()).unwrap_or_default();
-    if old == path.steps {
+pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, head_thing: &Tid, path: &Path) -> Result<Served> {
+    let held = kept(t, env, s)?;
+    let moved_head = held.as_ref().is_some_and(|k| k.head_thing != *head_thing);
+    let old = held.map(|k| k.path.steps.clone()).unwrap_or_default();
+    if old == path.steps && !moved_head {
         return Ok(Served { moved: false, cut: None });
     }
-    let same = old.iter().zip(&path.steps).take_while(|(a, b)| a == b).count();
+    // under another head thing (its independent moved) nothing of the old path stays
+    let same = if moved_head { 0 } else { old.iter().zip(&path.steps).take_while(|(a, b)| a == b).count() };
     let keep = u32::try_from(same).unwrap_or(u32::MAX);
     let cut = (same < old.len()).then_some(keep);
     truncate(t, env, s, keep)?;
@@ -200,7 +218,7 @@ pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, path: &
         super::entries::unvouch_from(t, env, s, keep)?;
     }
     for st in path.steps.iter().skip(same) {
-        append(t, env, s, st)?;
+        append(t, env, s, head_thing, st)?;
     }
     // cut back to a step held: that step is the head now
     if same == path.steps.len()
@@ -217,7 +235,7 @@ pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, path: &
 
 /// Whether `ok` holds of a step on S's path before its head: a stamp or Delete verifying under
 /// such a step's keys only is under superseded keys (code 9, spec/sync-store.md §6).
-pub(crate) fn earlier(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, ok: impl Fn(&Step) -> bool) -> Result<bool> {
+pub(crate) fn earlier(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, ok: impl Fn(&Step) -> bool) -> Result<bool> {
     let Some(k) = kept(t, env, s)? else { return Ok(false) };
     let n = k.path.steps.len().saturating_sub(1);
     Ok(k.path.steps.iter().take(n).rev().any(ok))

@@ -1669,7 +1669,7 @@ impl Opens {
     /// the peer is answered Head there (`answers_head`); else, or for a step not on its path, 13,
     /// as for an S it does not hold.
     fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &Tid, after: Option<&osis_blob::StepId>) {
-        let path = if self.answers_head(ctx, conn, s) { ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
+        let path = if self.answers_head(ctx, conn, s) { ctx.store.holding(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
         let start = path.as_ref().and_then(|p| match after {
             None => Some(0),
             Some(a) => p.steps.iter().position(|st| st.id() == *a).map(|i| i + 1),

@@ -5,6 +5,7 @@
 //! in memory: a restart forgets it).
 
 use super::{Ctx, Streams};
+use osis_engine::sync::Unit;
 use crate::types::{ConnId, Entry};
 use osis_base::{BlobId, Tid};
 use osis_engine::sync::{Holding, RelayOpened};
@@ -34,7 +35,7 @@ impl Streams {
     /// only from S's writers, as for entries); taken once, within its expiry, S's rate and
     /// `conn`'s share of it (`RelayGate`). A node reading S delivers a verified new one and passes
     /// it on, a node keeping S unread passes on what it takes (spec/sync-store.md §6 Relay-only).
-    pub(super) fn relay_in(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, e: Entry, bytes: Vec<u8>) {
+    pub(super) fn relay_in(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, e: Entry, bytes: Vec<u8>) {
         let Some(holding) = ctx.store.holding(&s) else { return };
         if osis_blob::blob_id(&bytes) != e.blob {
             return;
@@ -65,14 +66,14 @@ impl Streams {
     }
 
     /// `peer` (`None`: this node) as one of S's relay sources here: S's connections and this node.
-    fn relay_source(&self, s: &Tid, peer: Option<ConnId>) -> RelaySource {
+    fn relay_source(&self, s: &Unit, peer: Option<ConnId>) -> RelaySource {
         RelaySource { peer: peer.map(|c| c.0), of: self.holders.get(s).map_or(0, |h| h.len()) + 1 }
     }
 
     /// Pushes a relay-only entry to every connection where S is a member and not ended, but
     /// `from` and a peer holding S's thing as a stub (it takes role entries alone): one whose push does not fit is not pushed there (spec/sync-streams.md §2).
     #[allow(clippy::too_many_arguments)]
-    fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Tid, b: BlobId, bytes: Vec<u8>, wrap: crate::types::Wrap, stamp: Option<osis_proto::Stamp>) {
+    fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, b: BlobId, bytes: Vec<u8>, wrap: crate::types::Wrap, stamp: Option<osis_proto::Stamp>) {
         let to: Vec<ConnId> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| Some(*c) != from).collect();
         for c in to {
             if ctx.shared.members(c).get(&s).is_none_or(|m| m.until.is_some()) || super::serve::as_stub(ctx, c, &s) {

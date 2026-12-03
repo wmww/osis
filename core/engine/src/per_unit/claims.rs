@@ -50,6 +50,16 @@ impl Core {
         let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
         Some(osis_crypto::step_secret(sync.secret(), &roles))
     }
+
+    /// The read proof of sync epoch `e` of `x` (spec/sync-store.md §2), where this node holds its
+    /// step secret (`step_secret`): readers alone.
+    pub(crate) fn read_proof(&self, x: &Tid, e: &Epoch) -> Option<[u8; 32]> {
+        let epochs = self.epochs(x)?;
+        let sync = epochs.sync.reading_secret(e)?;
+        let r = self.keyset(x, Role::Sync, e)?.claim?;
+        let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
+        Some(osis_crypto::step_read_proof(sync.secret(), &roles))
+    }
 }
 
 impl Engine {

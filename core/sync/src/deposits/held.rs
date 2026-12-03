@@ -15,6 +15,7 @@
 //! again for S each time a deposit of S changed: O(S's deposits), which its deposit budget bounds.
 
 use super::offers::{Offers, Target};
+use osis_engine::sync::Unit;
 use crate::types::Here;
 use crate::store::Store;
 use crate::types::{Entry, Holding, Result};
@@ -26,7 +27,7 @@ use osis_engine::sync::{Opened, PartSet, Promote, SealedSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-type Key = (Tid, BlobId);
+type Key = (Unit, BlobId);
 
 /// What one entry calls for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +54,7 @@ pub(super) struct Held {
     /// goes. Bounded by the deposits held.
     taken: BTreeSet<Key>,
     /// Units a deposit of which changed: clearing judges them again.
-    clear_due: BTreeSet<Tid>,
+    clear_due: BTreeSet<Unit>,
 }
 
 impl Default for Held {
@@ -118,7 +119,7 @@ impl Held {
 
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
     /// node holds S's delete key.
-    fn clear(&mut self, h: &mut Here<'_>, s: &Tid) -> Result<bool> {
+    fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
         if h.engine.signers(s)?.delete.is_none() {
             return Ok(false);
         }
@@ -206,7 +207,7 @@ pub enum Promotion {
 /// author held write at its `ts`), the deposit adds a delta (`adds_delta`), and the commit's
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
-pub fn promotion(engine: &mut Engine, store: &Store, s: &Tid, c: &CommitId, b: &BlobId) -> Result<Promotion> {
+pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: &BlobId) -> Result<Promotion> {
     if !store.holding(s).is_some_and(Holding::opens) || engine.signers(s)?.stamp.is_none() {
         return Ok(Promotion::No);
     }
@@ -239,7 +240,7 @@ pub fn promotion(engine: &mut Engine, store: &Store, s: &Tid, c: &CommitId, b: &
 /// one by some such entry. What S carries of the evidence is in its required set, so read logs it
 /// as any certificate (spec/sync-judgement.md §1); a part S does not carry is not waited for.
 /// Record blobs are read's certificate blobs, not waited for here.
-fn evidence_under(engine: &mut Engine, store: &Store, s: &Tid, ev: &osis_engine::per_unit::Certs) -> Result<bool> {
+fn evidence_under(engine: &mut Engine, store: &Store, s: &Unit, ev: &osis_engine::per_unit::Certs) -> Result<bool> {
     let commits = ev.commits.iter().map(|(c, p)| (*c, Some(p))).chain(ev.headers.iter().map(|c| (*c, None)));
     for (c, parts) in commits {
         // what S carries of it, over its sync unit body and its certificate copies
@@ -274,7 +275,7 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &Tid, ev: &osis_engine:
 /// One taken whose commit went since (forgotten as nothing held needs it, spec/commits.md §5) is
 /// parked as any entry of a read S (`store::Follow`): opening it again here would take what
 /// retention lets go at every settle round, never settling.
-fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, s: &Tid, e: &Entry) -> Result<Option<CommitId>> {
+fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, s: &Unit, e: &Entry) -> Result<Option<CommitId>> {
     if let Some(c) = engine.blob_commit(&e.blob) {
         return Ok(Some(c));
     }

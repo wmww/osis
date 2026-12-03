@@ -19,8 +19,8 @@
 //! Nothing durable of its own: a start settles every key once.
 
 use crate::types::{Cx, Result};
+use osis_engine::sync::Unit;
 use osis_base::memo::{Effects, Stamped};
-use osis_base::Tid;
 use osis_crypto::kdf::sync_proof;
 use osis_crypto::{RoleKey, Secret32, SigningSecret, role_key, role_key_seed};
 use osis_engine::sync::Holding;
@@ -123,9 +123,9 @@ pub struct Unread {
     /// The units this node syncs.
     syncs: crate::set::SyncsFollow,
     /// Each S kept unread (listed, or leaving and waiting).
-    followed: BTreeSet<Tid>,
-    judged: Effects<Tid, Kept>,
-    kept: Stamped<Tid, Kept>,
+    followed: BTreeSet<Unit>,
+    judged: Effects<Unit, Kept>,
+    kept: Stamped<Unit, Kept>,
 }
 
 impl Default for Unread {
@@ -142,12 +142,12 @@ impl std::fmt::Debug for Unread {
 
 impl Unread {
     /// What S shows and tests while it is kept unread (stamped read).
-    pub fn credentials(&self, s: &Tid) -> Option<Arc<UnreadCredentials>> {
+    pub fn credentials(&self, s: &Unit) -> Option<Arc<UnreadCredentials>> {
         self.kept.get(s).and_then(|k| k.credentials.clone())
     }
 
     /// Whether S is kept unread here and stranded (stamped read).
-    pub fn stranded(&self, s: &Tid) -> bool {
+    pub fn stranded(&self, s: &Unit) -> bool {
         self.kept.get(s).is_some_and(|k| k.stranded)
     }
 
@@ -194,7 +194,7 @@ impl Unread {
 /// head's sync key are taken first (spec/sync-store.md §3 Taking a claim: a step registered after
 /// an entry came binds its block to the head; only those blocks are read again); stranded still,
 /// it tests its claim keys at the head.
-fn judge_s(cx: &mut Cx, s: &Tid) -> Result<Kept> {
+fn judge_s(cx: &mut Cx, s: &Unit) -> Result<Kept> {
     let path = cx.store.path(s)?;
     let steps = path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default();
     let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), steps, claims: &[] });

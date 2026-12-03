@@ -506,6 +506,11 @@ impl Closure {
         self.unknown.keys_held()
     }
 
+    /// A cursor over the things coming to be wanted from now on.
+    pub(crate) fn wanted_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.unknown.feed()
+    }
+
     /// Sets whether `v`'s strong to `t` counts for `awaits_record`.
     fn set_unknown(&mut self, t: Tid, v: Vx, on: bool) {
         if on {

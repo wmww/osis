@@ -15,11 +15,11 @@ use std::sync::Arc;
 impl Engine {
     /// The things the sync set is judged over: the node closure (spec/sync-set.md §2) walked
     /// through no thing sourced at another node (§5, `Closure::synced`), with the links being
-    /// redeemed. A memo of
+    /// redeemed and the wanted things (spec/sync-opens.md §4 Wanted). A memo of
     /// the whole, for a listing: per thing `in_sync_things`, entering `things_entered`.
     pub fn sync_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.sync_things, &(), |e| {
-            let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().copied().collect();
+            let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().chain(e.core.ix.closure.wanted()).copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
             out.extend(e.core.followed_links.all().keys().filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
             Ok(Arc::new(out))
@@ -29,7 +29,7 @@ impl Engine {
     /// `sync_things`'s answer for `t` alone: reads only `t`'s rows.
     pub fn in_sync_things(&mut self, t: &Tid) -> Result<bool> {
         let cl = &self.core.ix.closure;
-        Ok(crate::per_unit::actors::followable(&self.core, t) || cl.synced(t))
+        Ok(crate::per_unit::actors::followable(&self.core, t) || cl.synced(t) || cl.awaits_record(t))
     }
 
     /// The things that may have entered `sync_things` since `f`'s last read (its first: every
@@ -40,10 +40,11 @@ impl Engine {
     pub(crate) fn things_entered(&mut self, f: &mut super::ThingsFeed) -> Result<Vec<Tid>> {
         let Some(at) = f.0.as_mut() else {
             let ix = &self.core.ix;
-            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), links: self.core.followed_links.followed_feed() });
+            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), wanted: ix.closure.wanted_feed(), links: self.core.followed_links.followed_feed() });
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
+        out.extend(at.wanted.added());
         out.extend(at.links.added());
         osis_base::costs::count("sync: things entered", out.len() as u64);
         Ok(out)
@@ -106,7 +107,9 @@ impl Engine {
         if cl.kept_or_left_kept(t) {
             return Ok(ThingSync::Unread);
         }
-        Ok(if cl.holds_any(t) { ThingSync::Stub } else { ThingSync::None })
+        // a wanted thing syncs in the stub class until its record chain is held
+        // (spec/sync-opens.md §4 Wanted)
+        Ok(if cl.holds_any(t) || cl.awaits_record(t) { ThingSync::Stub } else { ThingSync::None })
     }
 
     /// The sync set, whole (`sync_things` and `thing_sync` of each).
@@ -250,6 +253,10 @@ impl Engine {
                 if let Some((p, _)) = held.iter().find(|(_, k)| *k == step.keys.sync.to_bytes()) {
                     c.proofs.push((step.id(), *p));
                 }
+                let epoch = c.keys.get(&step.id()).and_then(|k| k.epochs[0]);
+                if let Some(p) = epoch.and_then(|e| self.core.read_proof(t, &e)) {
+                    c.read_proofs.push((step.id(), p));
+                }
             }
             c.held_proofs.extend(held);
         }
@@ -337,6 +344,13 @@ impl Engine {
             return Ok(Some(h));
         }
         Ok((s.is_kept() && self.core.kept_served.contains(&s.tid) && self.thing_sync(&s.tid)? == ThingSync::Read).then_some(Holding::Read))
+    }
+
+    /// Whether an open of independent thing `h` at `level` covers thing `x` (spec/sync-opens.md
+    /// §4 Covers): `h`'s effective role on `x`, through holders and record grants, by the role
+    /// entries held here, is `level` or above.
+    pub fn covers(&mut self, h: &Tid, x: &Tid, level: Role) -> bool {
+        self.core.role_now(h, x).is_some_and(|r| r >= level)
     }
 
     /// The independent thing whose steps, path and keys unit `s` is checked against

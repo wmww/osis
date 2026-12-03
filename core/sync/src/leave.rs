@@ -26,44 +26,41 @@
 //! with an entry (as synced, else as its keys hold it); rows of a unit it only deposits to (no
 //! key of it held) never leave. Nothing here is durable.
 
-use crate::set::Held;
-use crate::types::Result;
-use osis_base::memo::{Effects, Feed, Stamped};
+use crate::types::{Holding, Result, Unit};
 use osis_base::Tid;
+use osis_base::memo::{Effects, Feed, Stamped};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What leave reads and does (the product's is `Live`; a test's a table).
 pub trait Ground {
     /// The units that entered the engine's sync set since `f`'s last read (its first: every
     /// one; `Engine::sync_held_added`; a superset is fine).
-    fn held_added(&mut self, f: &mut Option<Feed<Tid>>) -> Result<Vec<Tid>>;
+    fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>>;
     /// S's entry of the engine's sync set (`Engine::sync_held`), read per unit.
-    fn sync_held(&mut self, s: &Tid) -> Result<Option<Held>>;
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>>;
     /// S's entry in the units this node syncs (`Store::synced`).
-    fn synced(&mut self, s: &Tid) -> Option<Held>;
+    fn synced(&mut self, s: &Unit) -> Option<Holding>;
     /// Sets it (`Store::set_holdings`; `None`: not synced).
-    fn set_synced(&mut self, s: &Tid, now: Option<Held>) -> Result<()>;
+    fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()>;
     /// The units whose store holds rows (`Store::held_ids`) or that are listed synced.
-    fn stored(&mut self) -> Result<BTreeSet<Tid>>;
+    fn stored(&mut self) -> Result<BTreeSet<Unit>>;
     /// S's thing and how this node's keys let it hold S, whatever lists it (`Engine::sync_holder`).
-    fn holder(&mut self, s: &Tid) -> Result<Option<Held>>;
+    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>>;
     /// Whether an own self-removal sync waits on has a body under S
     /// (`Engine::removal_waits_under`): S stops only once none does.
-    fn removal_waits(&mut self, s: &Tid) -> Result<bool>;
+    fn removal_waits(&mut self, s: &Unit) -> Result<bool>;
     /// Whether S has a source now (`Status::sourced`): a pass with none ends at once.
-    fn sourced(&mut self, s: &Tid) -> bool;
+    fn sourced(&mut self, s: &Unit) -> bool;
     /// Shreds S's rows (`Store::shred`), the engine's notes of S's copies first (`Engine::shredding`).
-    fn shred(&mut self, s: &Tid) -> Result<()>;
+    fn shred(&mut self, s: &Unit) -> Result<()>;
     /// The pass place now (`Engine::pass_place`): when S left, in the order passes begin.
     fn pass_seq(&mut self) -> u64;
     /// A pass of S over the sources connected then, begun after pass place `since`, ended
     /// (`Status::heard_since`, spec/sync-set.md §3 Release).
-    fn passed(&mut self, s: &Tid, since: u64) -> bool;
-    /// The things that left the node closure and are not released yet, each with the sync units
+    fn passed(&mut self, s: &Unit, since: u64) -> bool;
+    /// The things that left the node closure and are not released yet, each with the units
     /// that held it when it left (`Engine::left_closure`), a stamped read.
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Tid>>>;
-    /// The units this node syncs for sync unit `u` (`Engine::thing_sync`, read or unread).
-    fn unit_ids(&mut self, u: &Tid) -> Result<Vec<Tid>>;
+    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>>;
     /// Releases `ts` (`Engine::released`: those still outside the node closure), then unlogs this
     /// node's own entries of the commits that went whole, under every unit naming their
     /// blobs: no judgement reaches a commit no longer held. O(the blobs of what went).
@@ -73,7 +70,7 @@ pub trait Ground {
 /// A leaving S: its entry when it left, and the pass it waits for.
 #[derive(Clone, Debug, PartialEq)]
 struct Left {
-    held: Held,
+    held: Holding,
     /// The pass place the pass of S must begin after.
     since: u64,
 }
@@ -97,21 +94,21 @@ enum Wait {
 #[derive(Clone)]
 pub struct Leave {
     /// Per unit of the engine's sync set, its entry; one that leaves is followed no more.
-    set: Effects<Tid, Option<Held>>,
-    set_feed: Option<Feed<Tid>>,
+    set: Effects<Unit, Option<Holding>>,
+    set_feed: Option<Feed<Unit>>,
     /// The first settle is done: it wants every unit the store holds rows of or syncs, as a
     /// feed's first read lists everything; later ones, each unit that leaves the sync set.
     started: bool,
     /// Per unit out of the sync set that this node syncs or holds rows of, its judgement.
-    out: Effects<Tid, Wait>,
+    out: Effects<Unit, Wait>,
     /// Per leaving S, its entry when it left and the pass place it waits for a pass begun
     /// after (`Engine::pass_place`): status runs it (`passes_wanted`), which the wait
     /// reads. Stamped: status follows it whole.
-    leaving: Stamped<Tid, Left>,
+    leaving: Stamped<Unit, Left>,
     /// Per thing that left the node closure and waits to be released: the pass place it left
     /// at and the units that carried it then, each waiting for a pass begun after
     /// (status runs it, `passes_wanted`). Stamped: status follows it whole.
-    releasing: Stamped<Tid, (u64, Vec<Tid>)>,
+    releasing: Stamped<Tid, (u64, Vec<Unit>)>,
     /// Judgements of a unit out of the sync set made (tests: what a change costs).
     judged: u64,
 }
@@ -176,19 +173,21 @@ impl Leave {
             self.judged += 1;
             let leaving = &mut self.leaving;
             let Some((_, now)) = self.out.try_settle(&s, || judge(g, &s, leaving))? else { continue };
-            let Some(Left { held: (things, h), .. }) = self.leaving.get(&s).cloned() else { continue };
+            let Some(Left { held: h, .. }) = self.leaving.get(&s).cloned() else { continue };
             match now {
                 Wait::Not => {}
                 Wait::Waiting => {
                     // held before the start, not synced yet: synced while it waits
                     if g.synced(&s).is_none() {
-                        g.set_synced(&s, Some((things, h)))?;
+                        g.set_synced(&s, Some(h))?;
                         acted = true;
                     }
                 }
                 Wait::Done | Wait::Lost => {
-                    if now == Wait::Done && h.opens() {
-                        forget.extend(things);
+                    // a thing unit stopping releases its thing (a kept unit's thing goes by its
+                    // own thing unit)
+                    if now == Wait::Done && h.opens() && !s.is_kept() {
+                        forget.insert(s.tid);
                     }
                     stopped.push(s);
                 }
@@ -206,11 +205,7 @@ impl Leave {
             let (since, ids) = match self.releasing.get(&t) {
                 Some(x) => x.clone(),
                 None => {
-                    let mut ids = Vec::new();
-                    for u in &units {
-                        ids.extend(g.unit_ids(u)?);
-                    }
-                    let x = (g.pass_seq(), ids);
+                    let x = (g.pass_seq(), units.into_iter().collect());
                     self.releasing.insert(t, x.clone());
                     x
                 }
@@ -239,14 +234,14 @@ impl Leave {
     }
 
     /// Whether S left the sync set and waits to stop.
-    pub fn waits(&self, s: &Tid) -> bool {
+    pub fn waits(&self, s: &Unit) -> bool {
         self.leaving.contains_key(s)
     }
 
     /// Per leaving S, the pass place it left at: a pass begun after is wanted (status
     /// runs it). A stamped read, whole.
-    pub fn passes_wanted(&self) -> BTreeMap<Tid, u64> {
-        let mut out: BTreeMap<Tid, u64> = self.leaving.iter().map(|(s, l)| (*s, l.since)).collect();
+    pub fn passes_wanted(&self) -> BTreeMap<Unit, u64> {
+        let mut out: BTreeMap<Unit, u64> = self.leaving.iter().map(|(s, l)| (*s, l.since)).collect();
         for (since, ids) in self.releasing.values() {
             for s in ids {
                 let e = out.entry(*s).or_insert(*since);
@@ -266,7 +261,7 @@ impl Leave {
 /// S, out of the sync set: whether it left (its entry: as synced, else as this node's keys hold
 /// it; neither, or no account joined yet: not), noting when it first did; then a pass since it
 /// left, then its own keys.
-fn judge(g: &mut impl Ground, s: &Tid, leaving: &mut Stamped<Tid, Left>) -> Result<Wait> {
+fn judge(g: &mut impl Ground, s: &Unit, leaving: &mut Stamped<Unit, Left>) -> Result<Wait> {
     let holder = g.holder(s)?;
     let left = match leaving.get(s) {
         Some(x) => x.clone(),
@@ -292,33 +287,33 @@ pub struct Live<'a, 'b> {
 }
 
 impl Ground for Live<'_, '_> {
-    fn held_added(&mut self, f: &mut Option<Feed<Tid>>) -> Result<Vec<Tid>> {
+    fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
         Ok(self.cx.engine.sync_held_added(f)?)
     }
-    fn sync_held(&mut self, s: &Tid) -> Result<Option<Held>> {
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
         Ok(self.cx.engine.sync_held(s)?)
     }
-    fn synced(&mut self, s: &Tid) -> Option<Held> {
-        self.cx.store.synced(s)
+    fn synced(&mut self, s: &Unit) -> Option<Holding> {
+        self.cx.store.holding(s)
     }
-    fn set_synced(&mut self, s: &Tid, now: Option<Held>) -> Result<()> {
+    fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
         self.cx.store.set_holdings(&[(*s, now)])
     }
-    fn stored(&mut self) -> Result<BTreeSet<Tid>> {
+    fn stored(&mut self) -> Result<BTreeSet<Unit>> {
         let mut ids = self.cx.store.held_ids()?;
         ids.extend(self.cx.store.syncs().into_keys());
         Ok(ids)
     }
-    fn holder(&mut self, s: &Tid) -> Result<Option<Held>> {
+    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
         Ok(self.cx.engine.sync_holder(s)?)
     }
-    fn removal_waits(&mut self, s: &Tid) -> Result<bool> {
+    fn removal_waits(&mut self, s: &Unit) -> Result<bool> {
         Ok(self.cx.engine.removal_waits_under(s)?)
     }
-    fn sourced(&mut self, s: &Tid) -> bool {
+    fn sourced(&mut self, s: &Unit) -> bool {
         self.status.sourced(s)
     }
-    fn shred(&mut self, s: &Tid) -> Result<()> {
+    fn shred(&mut self, s: &Unit) -> Result<()> {
         let alone = self.cx.store.alone_under(s)?;
         self.cx.engine.shredding(&alone)?;
         self.cx.store.shred(s)
@@ -326,17 +321,11 @@ impl Ground for Live<'_, '_> {
     fn pass_seq(&mut self) -> u64 {
         self.cx.engine.pass_place()
     }
-    fn passed(&mut self, s: &Tid, since: u64) -> bool {
+    fn passed(&mut self, s: &Unit, since: u64) -> bool {
         self.status.heard_since(s, since)
     }
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Tid>>> {
+    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>> {
         Ok(self.cx.engine.left_closure())
-    }
-    fn unit_ids(&mut self, u: &Tid) -> Result<Vec<Tid>> {
-        Ok(match self.cx.engine.thing_sync(u)? {
-            osis_engine::sync::ThingSync::Read(v) | osis_engine::sync::ThingSync::Unread(v) => v,
-            _ => Vec::new(),
-        })
     }
     /// `Engine::released`: the store's own entries of what it forgets go with it.
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
@@ -347,7 +336,7 @@ impl Ground for Live<'_, '_> {
 /// Each of this node's own commits with an entry under read S is held elsewhere: one of its
 /// entries there recorded so (`Store::elsewhere`, status's durable mark, spec/sync-status.md §2).
 /// Stamped reads.
-pub(crate) fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Tid) -> Result<bool> {
+pub(crate) fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Unit) -> Result<bool> {
     for c in engine.own_commits(s)?.iter() {
         let mut entries = 0;
         let mut held = false;
