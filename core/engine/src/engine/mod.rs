@@ -1127,7 +1127,7 @@ pub struct Core {
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
     /// at a start.
     pub(crate) followed_links: crate::per_unit::actors::FollowedLinks,
-    /// Per wanted thing, the head a peer named for it (`Engine::hear_wanted_head`).
+    /// Per wanted thing, the head a peer named for it (`Engine::hear_wanted_chain`).
     pub(crate) wanted_heads: crate::per_unit::actors::WantedHeads,
     /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
     /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
