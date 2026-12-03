@@ -183,7 +183,7 @@ impl Engine {
         let mut at: Vec<osis_blob::Step> = c.head.iter().cloned().chain(heard).filter(|st| !held.contains(&st.keys.sync.to_bytes())).collect();
         at.dedup_by_key(|st| st.step_key);
         if !at.is_empty() {
-            let claimants = self.claimants(s, &things);
+            let claimants = self.claimants(&things);
             for st in &at {
                 c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, &st.step_key)).map(|x| (st.keys.sync.to_bytes(), x)));
             }
@@ -196,17 +196,16 @@ impl Engine {
     /// through (`claimants`), the public's among them.
     pub fn unread_claim_keys(&mut self, s: &Tid, step: &osis_blob::Step) -> Result<Vec<SigningSecret>> {
         let things = self.sync_things_of(s)?;
-        Ok(self.claimants(s, &things).each().filter_map(|(_, k)| super::claim_key_at(k, s, &step.step_key)).collect())
+        Ok(self.claimants(&things).each().filter_map(|(_, k)| super::claim_key_at(k, s, &step.step_key)).collect())
     }
 
     /// The holders this node reaches `s`'s things `things` through (spec/sync-opens.md §4
     /// Admissible, tests): its own things (its node thing, the things it holds a grant on, its
     /// link keys), each holder of a thing's independent it holds a read secret of (by the role
-    /// entries held), each thing naming `s` to it (a sync-only cut's unit's thing and the chain
-    /// holders it names, a holder whose claim gave it a sync secret, a
+    /// entries held), each thing naming `s` to it (a holder whose claim gave it a sync secret, a
     /// followed link's key), and the public where it redeems a locator or the public holds a role there (at any
     /// step), or where it holds `s` without reading it (at its head).
-    pub(crate) fn claimants(&mut self, s: &Tid, things: &[Tid]) -> super::Claimants {
+    pub(crate) fn claimants(&mut self, things: &[Tid]) -> super::Claimants {
         let me = self.core.tid();
         let mut holders: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
         let mut keys: Vec<(Option<Tid>, osis_crypto::KemSecret)> = Vec::new();
@@ -220,13 +219,6 @@ impl Engine {
                     true => public = true,
                     false => drop(holders.insert(m)),
                 }
-            }
-            // a held stub's carrying unit's thing, and the chain holders it names: the thing a
-            // sync-only cut of `s`'s thing came under, and its holders
-            let cuts = self.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter(|_| (*t) == *s);
-            for c in cuts.filter_map(|b| self.core.ix.sync_cuts.get(b)) {
-                holders.insert(c.under);
-                holders.extend(c.cut.holders.iter().copied());
             }
             // the things whose references bring it into the node closure: a holder its keys
             // reach it through, whose claim it is found by before it holds the role entries

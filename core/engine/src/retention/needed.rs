@@ -417,7 +417,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         }
         tx.core.ix.independent.remove(t);
         tx.core.ix.secrets.remove(t);
-        crate::per_unit::unread::forget(tx, t)?;
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
         crate::sync::held::forget_actor(tx, t)?;
         if tx.core.created(t).is_some() {

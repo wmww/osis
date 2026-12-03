@@ -40,9 +40,6 @@ pub struct Certs {
     /// stub judges those entries and takes no other body (spec/sync-set.md §2 Holding a stub), so
     /// each goes as a record whatever body carries it (spec/permissions.md §4 Logging certificates).
     pub role_records: BTreeSet<Tid>,
-    /// The things whose stub's sync-only cut goes, each with the chain holders it names
-    /// (spec/permissions.md §4 Stub, spec/wire.md §4): no header, record or evidence goes with it.
-    pub sync_cuts: BTreeMap<Tid, BTreeSet<Tid>>,
     /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
     /// role entries and its holders' public key records, copies by commit with their parts (a
     /// header-only copy: none) and records. Wrapped under a sync epoch's roles secret, the rest
@@ -98,9 +95,6 @@ impl Certs {
         }
         self.records.extend(other.records.iter().copied());
         self.role_records.extend(other.role_records.iter().copied());
-        for (x, hs) in &other.sync_cuts {
-            self.sync_cuts.entry(*x).or_default().extend(hs.iter().copied());
-        }
         for (c, p) in &other.walk.commits {
             self.walk.commits.entry(*c).or_default().extend(p.iter().copied());
         }
@@ -118,9 +112,6 @@ impl Certs {
         }
         self.records.extend(other.records);
         self.role_records.extend(other.role_records);
-        for (x, hs) in other.sync_cuts {
-            self.sync_cuts.entry(x).or_default().extend(hs);
-        }
         for (c, p) in other.walk.commits {
             self.walk.commits.entry(c).or_default().extend(p);
         }

@@ -621,9 +621,6 @@ fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Resu
         // one, as a start's open of it does (spec/permissions.md §4 Logging certificates: one
         // logged by any node counts; read keeps one per set of certificates, `cert_blobs`)
         Ok(Opened::Records(_)) => Ok(Opening::Held { gave: true }),
-        // a sync-only cut is its bringer's word (anyone logging under the unit makes one):
-        // charged to its bringer unless stamped (spec/sync-store.md §5 Peer budget)
-        Ok(Opened::SyncOnlyCut) => Ok(Opening::Held { gave: false }),
         Ok(Opened::Linked) => Ok(Opening::Taken),
         Ok(Opened::NotOpen) => Ok(Opening::NotOpen),
         Ok(Opened::Bad) => Ok(Opening::Bad),
@@ -671,9 +668,6 @@ impl Ground for EngineGround<'_> {
 
     fn unkept(&mut self, store: &crate::store::Store, b: &BlobId) -> Result<()> {
         self.engine.forget_carrier(b);
-        if !store.named(b)? {
-            self.engine.unnamed_cut(b)?;
-        }
         if let Some(c) = self.engine.blob_commit(b) {
             crate::store::release(self.engine, store, &c)?;
         }

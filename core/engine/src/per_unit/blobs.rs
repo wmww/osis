@@ -758,8 +758,8 @@ impl Engine {
         Ok(self.wrap_under(g, c, role)?.map(|(_, k)| k))
     }
 
-    /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
-    /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
+    /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob:
+    /// `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
     /// `g` (spec/crypto.md §5 Who wraps under what). One a node keeping `g` unread reads
     /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
     /// roles secret of its rank, the least epoch a held commit giving sync epochs whose evidence
@@ -788,14 +788,13 @@ impl Engine {
 
     /// The role whose epochs certificate `cert` of `g`'s units (carrying `parts` of its
     /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
-    /// (`Certs::walk`; a sync-only cut always), else read.
+    /// (`Certs::walk`), else read.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();
         let walked = match cert {
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
-            Cert::SyncCut => true,
         };
         Ok(if walked { Role::Sync } else { Role::Read })
     }
@@ -820,7 +819,6 @@ impl Engine {
         Ok(match cert {
             Cert::Copy(c) => least(plain, ranks.commits.get(c)),
             Cert::Records(rs) => rs.iter().fold(plain, |a, r| least(a, ranks.records.get(r))),
-            Cert::SyncCut => plain,
         })
     }
 
@@ -1129,8 +1127,6 @@ pub enum Cert<'a> {
     Copy(&'a CommitId),
     /// A record blob of these records.
     Records(&'a BTreeSet<Tid>),
-    /// A sync-only cut: in no commit's evidence.
-    SyncCut,
 }
 
 /// The ranks of the certificates of a thing's units that the evidence of a commit giving read

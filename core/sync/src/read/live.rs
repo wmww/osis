@@ -3,7 +3,7 @@
 //! failing in the middle of a settle fails the node's step, closing every connection.
 
 use super::{Ask, Why};
-use super::ground::{BlobInfo, CertBlobsMissing, SyncCutsDue, Facts, Ground, PieceAt, Seen, SrcView};
+use super::ground::{BlobInfo, CertBlobsMissing, Facts, Ground, PieceAt, Seen, SrcView};
 use osis_engine::sync::PieceLink;
 use osis_blob::StepId;
 use crate::opens::Opens;
@@ -748,44 +748,6 @@ impl Ground for Live<'_, '_> {
             )
         });
         Ok(out)
-    }
-    fn sync_cuts_due(&mut self, s: &Tid) -> Result<SyncCutsDue> {
-        let carried: BTreeSet<[u8; 32]> = self.cx.engine.sync_cuts_carried(s)?.keys().copied().collect();
-        let rows = self.cx.engine.sync_cut_rows(s);
-        let mut out = SyncCutsDue::default();
-        // per content, its log: the lowest blob ID held in the own store (rows in blob order).
-        // Keyed by content, so a forged cut never displaces
-        // the real one's log
-        let mut logs: BTreeMap<[u8; 32], BlobId> = BTreeMap::new();
-        for (b, k) in rows.iter() {
-            let Some(e) = self.cx.store.entry(s, b)? else { continue };
-            if !carried.contains(k) {
-                // one carried no more (counted no more, or named no more) leaves the
-                // own log; a peer's stays as its stamp or budget keeps it
-                if e.own {
-                    out.unneeded.insert(*b);
-                }
-                continue;
-            }
-            if logs.contains_key(k) {
-                out.unneeded.insert(*b);
-                continue;
-            }
-            logs.insert(*k, *b);
-            if !self.under_head(s, &e)? {
-                out.stale.insert(*b);
-            }
-        }
-        if self.cx.engine.cert_wrap(s)? {
-            out.missing = carried.iter().filter(|k| !logs.contains_key(*k)).copied().collect();
-        }
-        Ok(out)
-    }
-    fn log_sync_cut(&mut self, s: &Tid, key: &[u8; 32]) -> Result<()> {
-        let Some((blob, bytes, wrap)) = self.cx.engine.seal_sync_cut(s, key, self.cx.rng)? else { return Ok(()) };
-        let e = own_entry(self.cx, s, blob, wrap, Class::Durable, true)?;
-        self.cx.store.log(s, e, Some(bytes), None)?;
-        Ok(())
     }
     fn forget_cert_blobs(&mut self, s: &Tid, gone: &BTreeSet<osis_base::BlobId>) -> Result<()> {
         for b in gone {

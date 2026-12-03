@@ -161,8 +161,6 @@ pub enum Opened {
     Linked,
     /// A record blob (spec/wire.md §3): its records learned.
     Records(BTreeSet<Tid>),
-    /// A sync-only cut (spec/wire.md §4): read for its unit alone.
-    SyncOnlyCut,
     /// No held secret opens it (or nothing held links it).
     NotOpen,
     /// It opened and is bad (its sender is to blame).

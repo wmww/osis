@@ -601,13 +601,6 @@ indexes! {
     pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
     /// `blob_parts`' blobs per commit: they go with it (`sync::bodies::forget`).
     pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
-    /// The sync-only cuts taken here by what they came by (`per_unit::unread`, rows `su/`, `sg/`):
-    /// a blob's row goes with its last entry, a fire's once the fire is held valid no more.
-    pub sync_cuts: JMap<BlobId, crate::per_unit::unread::HeldCut>,
-    /// `sync_cuts`' keys per thing they came under: what a unit of it logs.
-    pub sync_cuts_under: JSetMap<Tid, BlobId>,
-    /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under.
-    pub sync_cuts_of: JSetMap<Tid, BlobId>,
     /// The certificate blobs sealed here per unit, each with what it carries
     /// (`sync::certblobs`).
     pub cert_blobs: JMap<Tid, Arc<crate::sync::CertBlobs>>,

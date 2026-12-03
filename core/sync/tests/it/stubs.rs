@@ -205,10 +205,9 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
-// spec/sync-set.md §2 (Stubs: the public's role by its grant there counting as every party's;
-// Node closure: kept unread), spec/permissions.md §4 (Stub: the sync-only cut): U strongs X, which
-// grants the public sync. Node 1, reading U and holding nothing else of X, keeps X unread (fails
-// with U's sync-only cut of X logged only for a role of U's own: node 1 held nothing of X).
+// spec/sync-set.md §2 (the node's role: the public's among its own things'; Node closure: kept
+// unread): U strongs X, which grants the public sync. Node 1, reading U and holding nothing else
+// of X, keeps X unread.
 #[test]
 fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;

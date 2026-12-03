@@ -215,7 +215,7 @@ impl Engine {
         let things = self.sync_things_of(s)?;
         let Some(thing) = things.first().copied() else { return Ok(None) };
         let (steps, head) = self.step_keys(s, &things, path)?;
-        let claimants = self.claimants(s, &things);
+        let claimants = self.claimants(&things);
         for block in prefix.blocks() {
             let Some(step_key) = steps.get(block.sync_pk()) else { continue };
             if !block.verifies(s, prefix.salt()) {

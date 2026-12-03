@@ -1255,11 +1255,6 @@ impl Engine {
                 if super::certblobs::CertBlob::of(bytes, &key, BTreeSet::new()).is_none() {
                     return Ok(Opened::Bad);
                 }
-                // a sync-only cut under `t` (spec/wire.md §4, framed as a record blob is):
-                // taken under `t`, for its unit alone (`per_unit::unread`)
-                if osis_commit::SyncOnlyCut::is_shaped(&pt) {
-                    return Ok(if self.take_sync_cut(&t, blob, &pt)? { Opened::SyncOnlyCut } else { Opened::Bad });
-                }
                 if let Some(tids) = self.take_record_blob(blob, &pt)? {
                     let Some(mut c) = super::certblobs::CertBlob::of(bytes, &key, tids.clone()) else { return Ok(Opened::Bad) };
                     c.under = self.wrap_opened_under(&t, blob, wrap);
