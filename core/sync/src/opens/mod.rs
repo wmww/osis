@@ -2425,7 +2425,11 @@ impl Opens {
             (false, Holding::Stub) => true,
             (false, Holding::Unread) => false,
         };
-        ok.then(|| UnitItem { unit: crate::types::unit_id(s), class: Some(crate::types::class_of(holding)), wanted: false })
+        if !ok {
+            return None;
+        }
+        let wanted = !s.is_kept() && holding == Holding::Stub && ctx.holds.is_wanted(&s.tid);
+        Some(UnitItem { unit: crate::types::unit_id(s), class: Some(crate::types::class_of(holding)), wanted, chain: Vec::new() })
     }
 
     /// Starts finding the units of `conn`'s open of H (spec/sync-opens.md §4 Finding units,
@@ -2454,7 +2458,7 @@ impl Opens {
         for w in ctx.holds.wanted() {
             let unit = crate::types::unit_id(&Unit::thing(w));
             if !named.iter().chain(&own).any(|i| i.unit == unit) {
-                named.push(UnitItem { unit, class: Some(SourceClass::Stub), wanted: true });
+                named.push(UnitItem { unit, class: Some(SourceClass::Stub), wanted: true, chain: Vec::new() });
             }
         }
         push_pages(ctx, conn, h, UnitsKind::Name, &named, false);
@@ -2545,6 +2549,13 @@ impl Opens {
         let answers = kind != UnitsKind::Answer;
         let mut answer = Vec::new();
         for item in units {
+            if kind == UnitsKind::Answer
+                && !item.chain.is_empty()
+                && let Some(s) = ctx.store.unit_of(&item.unit)
+                && !s.is_kept()
+            {
+                ctx.holds.hear_wanted_chain(&s.tid, &item.chain);
+            }
             let Some(s) = ctx.store.unit_of(&item.unit) else {
                 // a keeper's kept unit of a thing read here: this side comes to serve it, and
                 // names it once it syncs it (spec/sync-set.md §2 Kept units at readers)
@@ -2571,7 +2582,7 @@ impl Opens {
                     self.close_member(ctx, conn, s, Close::Class, moved);
                 } else if kind == UnitsKind::List {
                     // found again: the member stands, and the peer hears it does
-                    answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false });
+                    answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false, chain: Vec::new() });
                 }
                 continue;
             }
@@ -2579,7 +2590,10 @@ impl Opens {
                 continue;
             }
             if answers {
-                answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false });
+                // a wanted thing's record chain, so the asker opens its record blobs
+                // (spec/sync-opens.md §4 Wanted)
+                let chain = if item.wanted { ctx.holds.chain_to_head(&s.tid) } else { Vec::new() };
+                answer.push(UnitItem { unit: item.unit, class: Some(own), wanted: false, chain });
             }
             self.open_member(ctx, conn, s, h, class, own, moved);
         }

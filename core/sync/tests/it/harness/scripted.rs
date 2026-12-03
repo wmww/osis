@@ -160,6 +160,13 @@ impl Holds for Table {
     fn wanted(&mut self) -> Vec<Tid> {
         Vec::new()
     }
+    fn hear_wanted_chain(&mut self, _x: &Tid, _chain: &[Tid]) {}
+    fn chain_to_head(&mut self, _x: &Tid) -> Vec<Tid> {
+        Vec::new()
+    }
+    fn is_wanted(&mut self, _x: &Tid) -> bool {
+        false
+    }
     fn path(&mut self, _h: &Tid) -> Option<Arc<osis_engine::sync::Path>> {
         None
     }
@@ -549,7 +556,7 @@ impl Adv {
     /// Names S's unit within the open of S with `class` (a Units push, spec/sync-opens.md §4
     /// Finding units), as a side does at its opening.
     pub fn name(&mut self, h: &mut Side, s: &Tid, class: osis_proto::SourceClass) {
-        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(&unit(s)), class: Some(class), wanted: false };
+        let unit = osis_proto::UnitItem { unit: osis_sync::types::unit_id(&unit(s)), class: Some(class), wanted: false, chain: Vec::new() };
         self.send(h, Msg::Units { tid: *s, kind: osis_proto::UnitsKind::Name, units: vec![unit], more: false });
     }
 

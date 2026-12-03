@@ -389,6 +389,40 @@ impl Engine {
         self.run(|tx| retake(tx).map(drop))
     }
 
+    /// A peer sharing wanted thing `x`'s thing unit named `chain` its record chain up to its
+    /// independent (spec/sync-opens.md §4 Wanted): `x`'s record blobs open under secrets derived
+    /// along it, and its last thing is followed as a stub until `x`'s record is held. Ignored for
+    /// a thing not wanted here, or a chain naming it.
+    pub fn hear_wanted_chain(&mut self, x: &Tid, chain: &[Tid]) {
+        for w in self.core.wanted_heads.wanted() {
+            if !self.core.ix.closure.awaits_record(&w) {
+                self.core.wanted_heads.remove(&w);
+            }
+        }
+        if !chain.is_empty() && !chain.contains(x) && self.core.ix.closure.awaits_record(x) {
+            self.core.wanted_heads.insert(*x, chain.to_vec());
+        }
+    }
+
+    /// `x`'s record chain up to its independent here, its mint admin first (empty: `x` is
+    /// independent or its record not held): what a wanted answer names (spec/sync-opens.md §4
+    /// Wanted).
+    pub fn chain_to_head(&self, x: &Tid) -> Vec<Tid> {
+        let Some(i) = self.core.secret_actor(x) else { return Vec::new() };
+        if i == *x {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for step in self.core.record_chain(x).skip(1) {
+            let Some(t) = step.thing() else { return Vec::new() };
+            out.push(t);
+            if t == i {
+                return out;
+            }
+        }
+        Vec::new()
+    }
+
     /// Stops following link K (its join is held elsewhere), or a locator's target; a share
     /// link's key goes with the last link naming it (spec/permissions.md §7).
     pub fn unfollow_link(&mut self, k: &Tid) {

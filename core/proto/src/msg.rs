@@ -219,14 +219,17 @@ impl Level {
     }
 }
 
-/// A Units item `[unit, class, flags]` (spec/wire.md §11.2 Units).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A Units item `[unit, class, flags, [tid*]]` (spec/wire.md §11.2 Units).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitItem {
     pub unit: UnitId,
     /// The sender's class for it; none (255): it no longer syncs it.
     pub class: Option<SourceClass>,
     /// Flag bit 0: the sender lacks the thing's record.
     pub wanted: bool,
+    /// In an answer to a wanted unit: the thing's record chain up to its independent by the
+    /// sender's view, its mint admin first (empty: not told, or the thing is independent).
+    pub chain: Vec<Tid>,
 }
 
 /// What a Units message is (spec/wire.md §11.2 Units, spec/sync-opens.md §4 Finding units).
@@ -799,9 +802,10 @@ fn open_digest(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
     Ok((tid(&mut g)?, Level::of(g.uint()?)?, g.fixed()?))
 }
 
-/// A Units item `[unit, class, flags]`: class 0..2 or 255, flags bit 0 alone.
+/// A Units item `[unit, class, flags, [tid*]]`: class 0..2 or 255, flags bit 0 alone, at most
+/// `MAX_CHAIN_DEPTH` tids.
 fn unit_item(v: Value) -> Result<UnitItem, Error> {
-    let mut g = Fields::exact(v, 3, "units item")?;
+    let mut g = Fields::exact(v, 4, "units item")?;
     let unit = unit_id(&mut g)?;
     let class = match g.uint()? {
         255 => None,
@@ -811,12 +815,13 @@ fn unit_item(v: Value) -> Result<UnitItem, Error> {
     if flags > 1 {
         return Err(Error::Malformed("units flags"));
     }
-    Ok(UnitItem { unit, class, wanted: flags & 1 != 0 })
+    let chain = g.list(0, osis_base::format::MAX_CHAIN_DEPTH, "units chain")?.into_iter().map(|v| dec::fixed(v, "tid").map(Tid::from_bytes)).collect::<Result<_, _>>()?;
+    Ok(UnitItem { unit, class, wanted: flags & 1 != 0, chain })
 }
 
 fn unit_item_value(i: &UnitItem) -> Value {
     let class = i.class.map_or(Value::uint(255), SourceClass::value);
-    Value::List(vec![Value::bytes(&i.unit.0), class, Value::uint(u64::from(i.wanted))])
+    Value::List(vec![Value::bytes(&i.unit.0), class, Value::uint(u64::from(i.wanted)), Value::List(i.chain.iter().map(|t| Value::bytes(t.as_bytes())).collect())])
 }
 
 fn step(v: Value, n: &Items) -> Result<Step, Error> {

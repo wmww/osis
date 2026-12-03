@@ -990,6 +990,17 @@ impl Engine {
                 }
             }
         }
+        // a wanted thing, its record not held: derived along the record chain a peer named
+        // (spec/sync-opens.md §4 Wanted)
+        if v.is_empty()
+            && self.core.created(g).is_none()
+            && let Some(chain) = self.core.wanted_chain(g)
+            && let Some((top, below)) = chain.split_last()
+            && let Some(e) = self.epochs(top)
+        {
+            let along: Vec<Tid> = std::iter::once(*g).chain(below.iter().copied()).collect();
+            v = osis_keys::ActorEpochs::derived_along(&e, &along).opening();
+        }
         v
     }
 

@@ -1127,6 +1127,8 @@ pub struct Core {
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
     /// at a start.
     pub(crate) followed_links: crate::per_unit::actors::FollowedLinks,
+    /// Per wanted thing, the head a peer named for it (`Engine::hear_wanted_head`).
+    pub(crate) wanted_heads: crate::per_unit::actors::WantedHeads,
     /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
     /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
     /// that moves its answer (`until`).
@@ -1996,6 +1998,7 @@ impl Core {
             link_keys,
             held_link_keys,
             followed_links,
+            wanted_heads,
             keep_bodies,
             list_bound,
             sourced_elsewhere,
@@ -2041,7 +2044,7 @@ impl Core {
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, &**kept_served),
-                (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
+                (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all(), wanted_heads.wanted()),
             )
         )
     }
@@ -2263,6 +2266,7 @@ impl Core {
             claim_page: osis_blob::CLAIM_PAGE,
             held_link_keys: Default::default(),
             followed_links: Default::default(),
+            wanted_heads: Default::default(),
             epochs_of: memo::Memo::new("epochs"),
             held_sync_keys: memo::Memo::new("held sync keys"),
             role_key_epochs: memo::Memo::new("role key epochs"),
@@ -3517,6 +3521,7 @@ impl Engine {
         fresh.held_link_keys = std::mem::take(&mut self.core.held_link_keys);
         // links followed are this session's, as the link keys they hold
         fresh.followed_links = std::mem::take(&mut self.core.followed_links);
+        fresh.wanted_heads = std::mem::take(&mut self.core.wanted_heads);
         // the pass place never goes back: passes under way began at places below it
         fresh.place = self.core.place;
         fresh.redeliver = std::mem::take(&mut self.core.redeliver);
@@ -3647,6 +3652,7 @@ impl Engine {
             fresh.link_keys = self.core.link_keys.clone();
             // a link followed is synced, so its grants count (`rotation::role_here`)
             fresh.followed_links = self.core.followed_links.clone();
+            fresh.wanted_heads = self.core.wanted_heads.clone();
             let mut rng = SeededRng::from_u64(0);
             let mut store_rng = SeededRng::from_u64(0);
             let load = || -> Result<Option<u64>> {

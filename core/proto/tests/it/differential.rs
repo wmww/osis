@@ -370,7 +370,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         49 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| opt_of(&a[1], |x| b(x, 32))),
         50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 224) as usize, step)),
         51 => n(1).and_then(|_| b(&a[0], SID)),
-        52 => n(5).and_then(|_| b(&a[0], SID)).and_then(|_| ok(matches!((uint(&a[1]), uint(&a[2])), (Some(0..=3), Some(0)) | (Some(4), Some(_))), "kind")).and_then(|_| list(&a[3], 0, 4096, |m| { let p = tuple(m, 3)?; b(&p[0], UID)?; ok(uint(&p[1]).is_some_and(|c| c <= 2 || c == 255), "class")?; ok(uint(&p[2]).is_some_and(|f| f <= 1), "flags") })).and_then(|_| boolean(&a[4])),
+        52 => n(5).and_then(|_| b(&a[0], SID)).and_then(|_| ok(matches!((uint(&a[1]), uint(&a[2])), (Some(0..=3), Some(0)) | (Some(4), Some(_))), "kind")).and_then(|_| list(&a[3], 0, 4096, |m| { let p = tuple(m, 4)?; b(&p[0], UID)?; ok(uint(&p[1]).is_some_and(|c| c <= 2 || c == 255), "class")?; ok(uint(&p[2]).is_some_and(|f| f <= 1), "flags")?; list(&p[3], 0, 64, |t| b(t, SID)) })).and_then(|_| boolean(&a[4])),
         _ => return Err("unknown kind"),
     };
     ok(id_ok, "id")?;

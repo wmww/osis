@@ -138,6 +138,12 @@ pub trait Holds {
     fn covers(&mut self, h: &Tid, x: &Tid, level: Level) -> bool;
     /// The things this node wants (spec/sync-opens.md §4 Wanted, `Engine::wanted`).
     fn wanted(&mut self) -> Vec<Tid>;
+    /// A peer named `chain` the record chain of wanted thing `x` (`Engine::hear_wanted_chain`).
+    fn hear_wanted_chain(&mut self, x: &Tid, chain: &[Tid]);
+    /// `x`'s record chain up to its independent here (`Engine::chain_to_head`).
+    fn chain_to_head(&mut self, x: &Tid) -> Vec<Tid>;
+    /// Whether `x` is wanted here (`Engine::is_wanted`).
+    fn is_wanted(&mut self, x: &Tid) -> bool;
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
@@ -375,6 +381,18 @@ impl Holds for NodeHolds<'_, '_> {
 
     fn wanted(&mut self) -> Vec<Tid> {
         self.cx.engine.wanted().into_iter().collect()
+    }
+
+    fn hear_wanted_chain(&mut self, x: &Tid, chain: &[Tid]) {
+        self.cx.engine.hear_wanted_chain(x, chain);
+    }
+
+    fn chain_to_head(&mut self, x: &Tid) -> Vec<Tid> {
+        self.cx.engine.chain_to_head(x)
+    }
+
+    fn is_wanted(&mut self, x: &Tid) -> bool {
+        self.cx.engine.is_wanted(x)
     }
 
     fn named(&mut self, proven: &Proven) -> Named {

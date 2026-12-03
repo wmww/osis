@@ -177,10 +177,81 @@ pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Vec<OwnedUnit>> {
     let m = recorded(tx, g)?;
     let hint = match tx.core.unit_here(g) {
         Some((_, hint)) => hint,
-        None if followed(tx.core, g) || tx.core.ix.closure.awaits_record(g) => true,
+        None if followed(tx.core, g) || tx.core.ix.closure.awaits_record(g) || !tx.core.naming_head(g).is_empty() => true,
         None => return Ok(Vec::new()),
     };
     Ok(vec![owned(&m, g, hint)])
+}
+
+/// Per wanted thing X (a strong target whose record is not held), its independent I as a peer
+/// sharing X's thing unit named it (spec/sync-opens.md §4 Wanted): X's record blobs are wrapped
+/// under I's sync roles secrets, so I is X's head here and is followed as a stub, found through
+/// the things whose strongs want X, until X's record is held. A peer's word: a false I costs a
+/// stub followed while X is wanted. In memory only: a start hears it again at the next open.
+#[derive(Clone, Default)]
+pub(crate) struct WantedHeads {
+    /// Per wanted thing, the record chain named (its head last).
+    by_x: Stamped<Tid, Vec<Tid>>,
+    /// Per head named, the wanted things naming it.
+    by_head: Stamped<Tid, BTreeSet<Tid>>,
+}
+
+impl WantedHeads {
+    /// Sets `x`'s record chain (not empty); the same again moves nothing.
+    pub(crate) fn insert(&mut self, x: Tid, chain: Vec<Tid>) {
+        if self.by_x.get(&x) == Some(&chain) {
+            return;
+        }
+        self.remove(&x);
+        let Some(&i) = chain.last() else { return };
+        self.by_x.insert(x, chain);
+        let mut xs = self.by_head.get(&i).cloned().unwrap_or_default();
+        xs.insert(x);
+        self.by_head.update_fed(i, |_| Some(xs));
+    }
+
+    /// Forgets `x`'s head.
+    pub(crate) fn remove(&mut self, x: &Tid) {
+        let Some(i) = self.by_x.remove(x).and_then(|c| c.last().copied()) else { return };
+        let mut xs = self.by_head.get(&i).cloned().unwrap_or_default();
+        xs.remove(x);
+        match xs.is_empty() {
+            true => drop(self.by_head.remove(&i)),
+            false => drop(self.by_head.insert(i, xs)),
+        }
+    }
+
+    /// The things named, a key each.
+    pub(crate) fn wanted(&self) -> Vec<Tid> {
+        self.by_x.iter().map(|(x, _)| *x).collect()
+    }
+
+    /// A cursor over the heads named from now on.
+    pub(crate) fn heads_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.by_head.feed()
+    }
+}
+
+impl Core {
+    /// Wanted thing `x`'s head as a peer named it (`WantedHeads`), while `x` is wanted.
+    pub(crate) fn wanted_head(&self, x: &Tid) -> Option<Tid> {
+        self.wanted_chain(x).and_then(|c| c.last().copied())
+    }
+
+    /// Wanted thing `x`'s record chain as a peer named it (`WantedHeads`), while `x` is wanted.
+    pub(crate) fn wanted_chain(&self, x: &Tid) -> Option<&Vec<Tid>> {
+        self.wanted_heads.by_x.get(x).filter(|_| self.ix.closure.awaits_record(x))
+    }
+
+    /// The wanted things naming `i` their head (`WantedHeads`), each still wanted.
+    pub(crate) fn naming_head(&self, i: &Tid) -> Vec<Tid> {
+        self.wanted_heads.by_head.get(i).into_iter().flatten().filter(|x| self.ix.closure.awaits_record(x)).copied().collect()
+    }
+
+    /// Every head named for a thing still wanted.
+    pub(crate) fn wanted_heads(&self) -> BTreeSet<Tid> {
+        self.wanted_heads.by_x.iter().filter(|(x, _)| self.ix.closure.awaits_record(x)).filter_map(|(_, c)| c.last().copied()).collect()
+    }
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,

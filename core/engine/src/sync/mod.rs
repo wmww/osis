@@ -371,6 +371,8 @@ pub(crate) struct Entered {
     wanted: osis_base::memo::Feed<Tid>,
     /// The links followed (`FollowedLinks::followed_feed`).
     links: osis_base::memo::Feed<Tid>,
+    /// The heads named for wanted things (`WantedHeads::heads_feed`).
+    heads: osis_base::memo::Feed<Tid>,
 }
 
 /// How this node syncs one thing (spec/sync-set.md §2 Sync set): by its thing unit, read or in

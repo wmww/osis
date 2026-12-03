@@ -633,14 +633,16 @@ impl Engine {
     /// read secrets of S's thing it still holds), so what a reader of `s` acts with stands as
     /// long as those secrets do; a lost reader's go with its drop, which waits for that pass.
     pub(crate) fn opening_things(&mut self, s: &Unit) -> Result<Vec<Tid>> {
-        let read = self.read_things_of(s)?;
-        if !read.is_empty() {
-            return Ok(read);
+        let mut out = self.read_things_of(s)?;
+        if out.is_empty() && self.epochs(&s.tid).is_some_and(|e| e.role(osis_base::Role::Read).holds_any()) {
+            out.push(s.tid);
         }
-        Ok(match self.epochs(&s.tid).is_some_and(|e| e.role(osis_base::Role::Read).holds_any()) {
-            true => vec![s.tid],
-            false => Vec::new(),
-        })
+        // a wanted thing's record blobs open under secrets derived along its named record chain
+        // (spec/sync-opens.md §4 Wanted, `opening_secrets_by_epoch`)
+        if out.is_empty() && !s.is_kept() && self.core.wanted_head(&s.tid).is_some_and(|i| self.epochs(&i).is_some()) {
+            out.push(s.tid);
+        }
+        Ok(out)
     }
 
     /// The things whose secrets open unit `s`'s entries kept unread: its thing and its head

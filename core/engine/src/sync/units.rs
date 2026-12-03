@@ -500,6 +500,11 @@ impl Closure {
         self.unknown.get(t).is_some_and(|v| !v.is_empty())
     }
 
+    /// The things whose strongs reach wanted thing `t`.
+    pub(crate) fn wanting(&self, t: &Tid) -> Vec<Tid> {
+        self.unknown.get(t).into_iter().flatten().map(|(_, v)| *v).collect()
+    }
+
     /// The things a held vertex's strong reaches whose record the node does not hold: the
     /// wanted things (spec/sync-set.md §2; a read of them whole).
     pub(crate) fn wanted(&self) -> impl Iterator<Item = &Tid> {
@@ -1334,6 +1339,11 @@ impl Engine {
     /// in the node closure whose record the node does not hold.
     pub fn wanted(&self) -> BTreeSet<Tid> {
         self.core.ix.closure.wanted().copied().collect()
+    }
+
+    /// Whether `t` is wanted (`wanted`).
+    pub fn is_wanted(&self, t: &Tid) -> bool {
+        self.core.ix.closure.awaits_record(t)
     }
 
     /// Whether the node closure holds `t` (spec/sync-set.md §2).

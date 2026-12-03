@@ -22,6 +22,7 @@ impl Engine {
             let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().chain(e.core.ix.closure.wanted()).copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
             out.extend(e.core.followed_links.all().keys().filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
+            out.extend(e.core.wanted_heads());
             Ok(Arc::new(out))
         })
     }
@@ -29,7 +30,7 @@ impl Engine {
     /// `sync_things`'s answer for `t` alone: reads only `t`'s rows.
     pub fn in_sync_things(&mut self, t: &Tid) -> Result<bool> {
         let cl = &self.core.ix.closure;
-        Ok(crate::per_unit::actors::followable(&self.core, t) || cl.synced(t) || cl.awaits_record(t))
+        Ok(crate::per_unit::actors::followable(&self.core, t) || cl.synced(t) || cl.awaits_record(t) || !self.core.naming_head(t).is_empty())
     }
 
     /// The things that may have entered `sync_things` since `f`'s last read (its first: every
@@ -40,12 +41,13 @@ impl Engine {
     pub(crate) fn things_entered(&mut self, f: &mut super::ThingsFeed) -> Result<Vec<Tid>> {
         let Some(at) = f.0.as_mut() else {
             let ix = &self.core.ix;
-            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), wanted: ix.closure.wanted_feed(), links: self.core.followed_links.followed_feed() });
+            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), wanted: ix.closure.wanted_feed(), links: self.core.followed_links.followed_feed(), heads: self.core.wanted_heads.heads_feed() });
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
         out.extend(at.wanted.added());
         out.extend(at.links.added());
+        out.extend(at.heads.added());
         osis_base::costs::count("sync: things entered", out.len() as u64);
         Ok(out)
     }
@@ -116,7 +118,8 @@ impl Engine {
         }
         // a wanted thing syncs in the stub class until its record chain is held
         // (spec/sync-opens.md §4 Wanted)
-        Ok(if cl.holds_any(t) || cl.awaits_record(t) { ThingSync::Stub } else { ThingSync::None })
+        // and so does a head a peer named for a wanted thing, until that thing's record is held
+        Ok(if cl.holds_any(t) || cl.awaits_record(t) || !self.core.naming_head(t).is_empty() { ThingSync::Stub } else { ThingSync::None })
     }
 
     /// The sync set, whole (`sync_things` and `thing_sync` of each).
@@ -194,6 +197,10 @@ impl Engine {
             // the things whose references bring it into the node closure: a holder its keys
             // reach it through, whose claim it is found by before it holds the role entries
             holders.extend(self.core.ix.closure.referrers(t));
+            // a head named for a wanted thing is found through what wants that thing
+            for x in self.core.naming_head(t) {
+                holders.extend(self.core.ix.closure.wanting(&x));
+            }
             // a share link's target is found through K, a locator's through the public
             holders.extend(self.core.followed_links.via(t).copied());
             match self.core.followed_links.link_of(t) {
@@ -365,7 +372,7 @@ impl Engine {
     /// The independent thing whose steps, path and keys unit `s` is checked against
     /// (spec/sync-store.md §2 The head of a unit): its thing's independent here.
     pub fn unit_head(&mut self, s: &Unit) -> Tid {
-        self.secret_actor_row(&s.tid).unwrap_or(s.tid)
+        self.secret_actor_row(&s.tid).or_else(|| self.core.wanted_head(&s.tid)).unwrap_or(s.tid)
     }
 
     /// The kept units this node reads and serves toward keepers (spec/sync-set.md §2 Kept units
