@@ -1,6 +1,6 @@
 //! Release (spec/sync-set.md §3): a thing leaving the node closure is dropped once the sync pass
 //! in flight with the connected peers has ended, never waiting for an absent peer. Leaving is the
-//! node closure's (`sync::units`, which notes what left and the sync units it was in); when to
+//! node closure's (`sync::units`, which notes what left); when to
 //! drop is sync's (`osis_sync::leave`); dropping is here.
 
 use crate::engine::Engine;
@@ -9,12 +9,10 @@ use osis_base::Tid;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// The things that left the node closure and are not released yet, each with the sync units
-    /// that held it when it left (none: it left the local part): what sync drops once its pass
-    /// in flight ends (spec/sync-set.md §3). A stamped read.
+    /// The things that left the node closure and are not released yet, each with the unit that
+    /// carried it when it left: its independent's (spec/sync-set.md §3). A stamped read.
     pub fn left_closure(&self) -> BTreeMap<Tid, BTreeSet<Tid>> {
-        let units = |cs: &BTreeSet<crate::sync::units::Ctx>| cs.iter().filter_map(|c| if let crate::sync::units::Ctx::Read(u) | crate::sync::units::Ctx::Unread(u) | crate::sync::units::Ctx::Stub(u) = c { Some(*u) } else { None }).collect();
-        self.core.ix.closure.left().iter().map(|(t, cs)| (*t, units(cs))).collect()
+        self.core.ix.closure.left().keys().map(|t| (*t, self.core.secret_actor(t).into_iter().collect())).collect()
     }
 
     /// Releases each of `ts` still outside the node closure (spec/sync-set.md §3; one a unit it

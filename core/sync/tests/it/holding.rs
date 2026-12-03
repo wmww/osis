@@ -207,7 +207,6 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
 }
 
-
 // spec/permissions.md §3 (Lost access: what was read goes), spec/crypto.md §4 (a reader tries each
 // live entry of a history key): Bob reads T across Carol's removal from it (a rotation whose
 // history box lists what the new epoch supersedes and who departed); Alice lowers him to sync.
@@ -354,7 +353,6 @@ fn removing_the_only_path_parks_its_entries_spec_permissions_3() {
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
 }
 
-
 // spec/permissions.md §3 (Lost access: a node that lost read through its own self-removal drops
 // once the commit is held elsewhere): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
@@ -489,7 +487,6 @@ fn an_entry_of_a_commit_forgotten_whole_opens_again_at_a_pull_anew_spec_sync_jud
     w.run();
     assert_eq!(value(&mut w, 0, &x), Some(Value::Str("x".into())), "Alice reads X again");
 }
-
 
 /// A thing node 1 mints with admin `admin`, held from its account alone, value `v`, beside
 /// `also` written on `x` in the same commit: the thing and the commit.
@@ -1119,7 +1116,6 @@ fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
     }
 }
 
-
 // spec/sync-set.md §2 Carriers: Bob makes T0 and T1 (minted with admin T0, held from T0) and gives
 // Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and writes T2 -> T1.
 // T1 is in her account's unit (its keys open T1 through T0), but no node reading the account holds
@@ -1135,19 +1131,6 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
     let t1 = w.history.things[1].0;
     assert!(crate::harness::history::reads(w.engine(0), &t1).value.is_some(), "Bob reads T1");
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "nothing carries T1 to Alice");
-}
-
-// spec/sync-set.md §2 Carriers: as above with U, Alice's thing Bob reads (told) and holds, granted write
-// on T0 (U holding write on Alice's T3 first, so its keysets carry the KEM keys a granter seals to), and U -> T1 written by Alice before she holds anything of T1. Bob reads U and holds T1
-// through T0: a bridge, logging T1 under U's unit, from which Alice reads it.
-#[test]
-fn a_bridge_carries_a_dependent_into_another_unit_spec_sync_set_2() {
-    use crate::harness::script::*;
-    let mut w = contacts();
-    let steps = [New(0), NewIn(0, 0), New(1), Grant(1, 2, 0, Reads), New(1), Give(1, 3, Holder::Thing(2), Writes), Run, Give(0, 0, Holder::Thing(2), Writes), Strong(1, Some(2), 1), Run];
-    let _ = crate::harness::play(&mut w, &steps, String::new());
-    let t1 = w.history.things[1].0;
-    assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_some(), "Alice reads T1 through Bob's bridge");
 }
 
 // spec/crypto.md §5 (Who wraps under what: a certificate blob goes as a commit giving the newest
@@ -1264,38 +1247,6 @@ fn a_thing_let_go_is_no_timed_loss_before_its_release_spec_sync_set_3() {
     w.run();
     assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
     assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
-}
-
-// spec/crypto.md §5 (Who wraps under what: a sync-only cut serves no commit giving read epochs, so
-// it ranks at the newest current epoch): Bob's node 1 mints T0 and X, grants Alice read on T0 and
-// T0 sync on X. Alice away, node 1 removes her, then strongs X from T0: T0's unit carries X's
-// sync-only cut, logged after her removal. No secret she held opens it (fails with the cut ranked
-// as a commit giving the newest epoch is wrapped: under the one she held).
-#[test]
-fn a_removed_reader_opens_no_sync_only_cut_logged_after_its_removal_spec_crypto_5() {
-    let mut w = siblings();
-    let t0 = make(&mut w, 1, None, "v1");
-    let x = make(&mut w, 1, None, "x");
-    let alice = w.node(0).account.unwrap();
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    w.told(1, x, t0, &grant(Role::Sync)).unwrap();
-    strong(&mut w, 0, None, t0, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
-    let held = w.engine(0).opening_secrets_of(&t0);
-    w.partition(0, 1);
-    w.partition(0, 2);
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
-    w.flush();
-    strong(&mut w, 1, Some(t0), x, true);
-    w.flush();
-    let s = w.engine(1).unit_tid_of(&t0).unwrap().unwrap();
-    let cuts: Vec<osis_base::BlobId> = w.engine(1).sync_cut_rows(&s).into_keys().collect();
-    assert!(!cuts.is_empty(), "node 1 logged X's cut under T0");
-    for b in &cuts {
-        let e = w.store(1).entry(&s, b).unwrap().expect("logged");
-        assert!(held.iter().all(|k| osis_crypto::unwrap(k, b, &e.wrap).is_err()), "a secret Alice held opens the cut");
-    }
 }
 
 /// `a_reader_away_judges_its_removal_past_a_later_rotation_*`'s world after both rotations, all

@@ -270,12 +270,12 @@ impl Engine {
     /// The read things naming record `x` (`Certified::namers`) whose units carry it as a
     /// certificate: held here, and named by the thing's role entries' evidence or carried by no
     /// closure body of the thing (`certificate_records`). Reads per (namer, `x`).
-    fn cert_carriers(&mut self, x: &Tid) -> Arc<BTreeSet<Tid>> {
+    fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
         // counted: tests read that a make judges the records it moved, not every record named
         osis_base::costs::count("certificate records: judged", 1);
         let namers: Vec<Tid> = self.core.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
         if namers.is_empty() || self.core.created(x).is_none() {
-            return Arc::default();
+            return Ok(Arc::default());
         }
         let plain = self.minted_dependent(x);
         let mut out = BTreeSet::new();
@@ -284,12 +284,12 @@ impl Engine {
                 out.insert(t);
                 continue;
             }
-            let ctx = self.body_ctx(&t);
+            let ctx = self.body_ctx(&t)?;
             if !(plain && ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, &t)) {
                 out.insert(t);
             }
         }
-        Arc::new(out)
+        Ok(Arc::new(out))
     }
 
     /// Brings `Certified` and then `CertRecords` up to date with what moved since the last call:
@@ -317,7 +317,7 @@ impl Engine {
         }
         // followed while named; once not, again as the feed gives it
         for x in f.carriers.due() {
-            let Some((_, now)) = f.carriers.settle(&x, || self.cert_carriers(&x)) else { continue };
+            let Some((_, now)) = f.carriers.try_settle(&x, || self.cert_carriers(&x))? else { continue };
             if now.is_empty() && self.core.certified.namers.get(&x).is_none() {
                 f.carriers.unwant(&x);
             }
@@ -334,7 +334,7 @@ impl Engine {
     pub(crate) fn cert_records_whole(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
         let records = self.certified_records(t)?;
         let role = self.core.certified.role_records.get(t).cloned().unwrap_or_default();
-        let ctx = self.body_ctx(t);
+        let ctx = self.body_ctx(t)?;
         let mut out = BTreeSet::new();
         for x in records.iter() {
             if self.core.created(x).is_some() && (role.contains(x) || !(ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minted_dependent(x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, t))) {

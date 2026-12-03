@@ -74,11 +74,11 @@ fn removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2(
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { holder: Tid::PUBLIC, new: None, retain: None })).unwrap();
     set(&mut w, 0, p, "p2");
     w.run();
-    assert!(!w.engine(0).sync_unit(&t).contains(&p), "P left T's unit at its logger");
+    assert!(!w.engine(0).sync_unit(&t).unwrap().contains(&p), "P left T's unit at its logger");
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
     w.heal();
     w.run();
-    assert!(!w.engine(2).sync_unit(&t).contains(&p), "and at the reader, once the removal reaches it");
+    assert!(!w.engine(2).sync_unit(&t).unwrap().contains(&p), "and at the reader, once the removal reaches it");
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
 }
 

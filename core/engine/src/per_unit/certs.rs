@@ -181,9 +181,8 @@ impl Engine {
     /// What read thing `g`'s units carry beside bodies (spec/permissions.md §4 Evidence of a
     /// unit), from `ev` holding `g` as a unit: its required copies; the records of both ends
     /// of each grant its evidence reads; the records and mintings `shared` adds; and the public
-    /// key records of `g`'s holders, with their evidence; and the stubs `g`'s unit carries, each
-    /// cut to its readers (`stub_certificates`). The records its role entries' evidence names are
-    /// its `role_records` (`role_records_into`).
+    /// key records of `g`'s holders, with their evidence. The records its role entries' evidence
+    /// names are its `role_records` (`role_records_into`).
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Tid) -> Certs {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
@@ -208,7 +207,6 @@ impl Engine {
         }
         self.close_records(ev, &mut keys);
         out.extend_from(&keys);
-        self.stub_certificates(ev, g, &mut out);
         let roles = self.role_records_into(ev, g, &mut out);
         self.close_records(ev, &mut out);
         out.walk.take(&keys);
@@ -234,96 +232,13 @@ impl Engine {
         of
     }
 
-    /// The stubs `g`'s unit carries as this node holds their role entries (spec/permissions.md
-    /// §4 Stub; spec/sync-set.md §2 Stubs, Carriers), added to `out`: of each independent thing
-    /// X the walk gives from `g`'s unit, outside it. Where `g`'s keys open X: each held commit
-    /// with a role-class part on X, cut to the stub (`stub_parts`: the pieces boxing `g`, the
-    /// holders on its chains to X or the public), with its evidence, and X's public key record
-    /// (its unit and step keys); else, `g` holding sync on X as its unit judges it
-    /// (`units::unit_role`), X's sync-only cut naming the holders on `g`'s chains of sync to X.
-    fn stub_certificates(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
-        for x in self.core.ix.closure.unit_stubs(g) {
-            if self.core.keys_open(g, &x) {
-                let role = |ak: &str| matches!(ak, "roles.0" | "signers.0" | "secrets.0" | "sync.0");
-                let cs: BTreeSet<CommitId> = self.core.aspects_of(&x).filter(|((_, ak), _)| role(ak.as_str())).flat_map(|(_, cs)| cs.iter().map(|(_, c)| *c).collect::<Vec<_>>()).collect();
-                let mut open = crate::sync::units::chain_holders(&self.core, crate::sync::units::Ctx::Read(*g), g, &x, osis_base::Role::Read);
-                open.extend([*g, Tid::PUBLIC]);
-                let mut seeds = BTreeSet::new();
-                for c in cs {
-                    let parts = self.stub_parts(&c, &x, &open);
-                    if !parts.is_empty() {
-                        out.add(c, parts);
-                        out.records.insert(x);
-                        out.records.extend(self.header(&c).map(|h| h.signer));
-                        seeds.insert((c, x));
-                    }
-                }
-                self.add_closure(ev, &seeds, out);
-                self.public_key_record_into(ev, &x, out);
-            } else {
-                if crate::sync::units::unit_role(&self.core, crate::sync::units::Ctx::Read(*g), g, &x) >= Some(osis_base::Role::Sync) {
-                    out.sync_cuts.insert(x, crate::sync::units::chain_holders(&self.core, crate::sync::units::Ctx::Read(*g), g, &x, osis_base::Role::Sync));
-                }
-                self.record_grant_into(ev, g, &x, out);
-            }
-        }
-    }
-
-    /// Where `x`'s record names `g` or a thing of `g`'s unit M its mint admin, `g`'s keys not
-    /// opening `x` (spec/permissions.md §4 Stub, a record grant's writes): each held commit writing
-    /// M's grant on `x`, cut to the stub for readers opening M and `g`, with its evidence, and
-    /// `x`'s public key record. So a reader of `g` holding `x`'s record learns that `x` is
-    /// independent and what became of the record grant, and of `x`'s roster nothing else.
-    fn record_grant_into(&mut self, ev: &Ev, g: &Tid, x: &Tid, out: &mut Certs) {
-        let Some(m) = crate::sync::units::record_admin(&self.core, crate::sync::units::Ctx::Read(*g), g, x) else { return };
-        let on_m = |rc: &osis_perm::RoleCommit| rc.ops.iter().any(|op| op.target == *x && op.holder.thing() == Some(m));
-        let cs: Vec<CommitId> = self.core.ix.held.grant_commits(x).iter().filter(|rc| on_m(rc)).map(|rc| rc.id).collect();
-        let open = BTreeSet::from([*g, m]);
-        let mut seeds = BTreeSet::new();
-        for c in cs {
-            let parts = self.stub_parts(&c, x, &open);
-            if !parts.is_empty() {
-                out.add(c, parts);
-                out.records.insert(*x);
-                out.records.extend(self.header(&c).map(|h| h.signer));
-                seeds.insert((c, *x));
-            }
-        }
-        self.add_closure(ev, &seeds, out);
-        self.public_key_record_into(ev, x, out);
-    }
-
-    /// The stub cut of commit `c` on `x` for readers opening `open`: its
-    /// grant-class and `sync.0` parts, its `secrets.0` pieces naming a holder of `open` or none
-    /// (the rest piece). Invariant (security): nothing outside `x`; a box part only beside its
-    /// grant-class parts.
-    fn stub_parts(&mut self, c: &CommitId, x: &Tid, open: &BTreeSet<Tid>) -> Parts {
-        let Some(h) = self.header(c) else { return Parts::new() };
-        let named = self.holders_named(c);
-        let grant = |ak: &str| crate::apply::validity::grant_ak(ak);
-        let mut out = Parts::new();
-        for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
-            let take = match a.ak.as_str() {
-                "secrets.0" => named.get(&i).is_none_or(|hs| hs.is_empty() || hs.iter().any(|h| open.contains(h))),
-                ak => grant(ak) || ak == "sync.0",
-            };
-            if take {
-                out.insert(i);
-            }
-        }
-        if !out.is_empty() {
-            out.extend(h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x && grant(a.ak.as_str())).map(|(i, _)| i));
-        }
-        out
-    }
-
     /// What `g`'s units carry beside bodies (`sync_certificates`), whether or not this node
     /// reads `g` as a unit.
     pub fn certificates(&mut self, g: &Tid) -> Result<Certs> {
         let mut ev = self.kept_evidence()?;
         // a thing this node does not read as a unit: with its unit, on a copy
         if !ev.sids().any(|s| s == *g) {
-            let unit = self.sync_unit(g);
+            let unit = self.sync_unit(g)?;
             let e = Arc::make_mut(&mut ev);
             e.add_sid(*g);
             for t in unit.iter() {
@@ -357,7 +272,6 @@ impl Engine {
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
     /// Invariant (security): nothing outside `x`; a box part only beside its grant-class parts.
-    /// A stub's cut: `stub_parts`.
     pub(crate) fn cut_parts(&mut self, c: &CommitId, x: &Tid, cut: Cut) -> Parts {
         let Some(h) = self.header(c) else { return Parts::new() };
         let grant = |ak: &str| crate::apply::validity::grant_ak(ak);
@@ -414,7 +328,7 @@ impl Engine {
         // or listed or referenced there; their records and frozen permission history, which no
         // body under the unit carries once their destruction dropped their own (spec/permissions.md
         // §4, spec/commits.md §5 Destruction)
-        let needed = self.destroyed_upstream(g);
+        let needed = self.destroyed_upstream(ev, g);
         for e in needed {
             out.records.insert(e);
             let frozen: BTreeSet<(CommitId, Tid)> = ["roles.0", "signers.0"].into_iter().filter_map(|k| osis_base::Ak::new(k).ok()).flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
@@ -468,14 +382,15 @@ impl Engine {
     /// §5 Destruction): named mint admin or holder on a live thing of the unit, or on such a
     /// destroyed actor. A walk of the destroyed things held (`Indexes::destroyed`), never of every
     /// holder.
-    pub fn destroyed_upstream(&self, g: &Tid) -> BTreeSet<Tid> {
+    pub fn destroyed_upstream(&self, ev: &Ev, g: &Tid) -> BTreeSet<Tid> {
         let held = &self.core.ix.held;
+        let unit = ev.unit_of(g);
         let destroyed: Vec<Tid> = self.core.ix.destroyed.iter().copied().collect();
         osis_base::costs::count("destroyed upstream: actors examined", destroyed.len() as u64);
         let mut out = BTreeSet::new();
         // to a fixpoint: a destroyed actor counts once it is named on a live closure thing or on one counted
         loop {
-            let more: Vec<Tid> = destroyed.iter().filter(|e| !out.contains(*e) && held.named_on(e).any(|x| x != *e && (self.core.ix.closure.unit_holds(g, x) && !self.core.destroyed(x) || out.contains(x)))).copied().collect();
+            let more: Vec<Tid> = destroyed.iter().filter(|e| !out.contains(*e) && held.named_on(e).any(|x| x != *e && (unit.is_some_and(|u| u.contains(x)) && !self.core.destroyed(x) || out.contains(x)))).copied().collect();
             if more.is_empty() {
                 return out;
             }

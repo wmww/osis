@@ -606,7 +606,7 @@ indexes! {
     pub sync_cuts: JMap<BlobId, crate::per_unit::unread::HeldCut>,
     /// `sync_cuts`' keys per thing they came under: what a unit of it logs.
     pub sync_cuts_under: JSetMap<Tid, BlobId>,
-    /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under (`cut_holders`).
+    /// `sync_cuts`' keys per thing they cut: the holders a cut of it came under.
     pub sync_cuts_of: JSetMap<Tid, BlobId>,
     /// The certificate blobs sealed here per unit, each with what it carries
     /// (`sync::certblobs`).
@@ -755,9 +755,6 @@ indexes! {
     pub resnapshots_owed: JNested<Tid, Ak, BTreeSet<CommitId>>,
     /// The node closure (`sync::units`): derived, built again by an open.
     pub closure: crate::sync::units::Closure,
-    /// The independent things the local part carries, as this node logged them there
-    /// (`sync::local_log`, rows `ll/`): an event, not derived from the commits held.
-    pub local_log: JSet<Tid>,
 }
 
 /// The steps run inside a transaction, each applied fully or not at all (`Tx::step`).
@@ -808,7 +805,6 @@ pub(crate) struct CoreMark {
     died: usize,
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
-    made: usize,
     stale: (BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<CommitId>, bool),
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `fallen`: a snapshot a rolled-back flip owed is owed no more.
@@ -1171,7 +1167,7 @@ pub struct Core {
     /// (`apply::wake_entered`): what waits for a thing to be read whole is examined again (a thing
     /// kept unread read again enters a read context). `None` until the first such end, which
     /// reads every awaited thing.
-    pub(crate) entered: Option<memo::Feed<(crate::sync::units::Ctx, Tid)>>,
+    pub(crate) entered: Option<memo::Feed<Tid>>,
     /// While `Some` (a tick round's expiries): the rebuilds asked, one per aspect, run once
     /// when it ends (`apply::run_batched`).
     pub batched: Option<BTreeMap<(Tid, Ak), Batched>>,
@@ -1311,10 +1307,6 @@ pub struct Core {
     /// The things the running transaction's own commits made or wrote, each held at its end as
     /// it says (spec/sync-set.md §2 Writing, Minting a thing).
     pub(crate) wrote_on: Vec<Written>,
-    /// The things the running transaction's own commits made (minted, or gave a keyset): their
-    /// role entries are the node's own, a route by which the local part's log takes them
-    /// (`sync::local_log`).
-    pub(crate) made: Vec<Tid>,
     /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
     /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
     pub(crate) sourced_elsewhere: BTreeSet<Tid>,
@@ -1732,7 +1724,6 @@ impl Core {
             bodies_rewritten: self.bodies_rewritten.len(),
             died: self.died.len(),
             wrote_on: self.wrote_on.len(),
-            made: self.made.len(),
             stale: (self.stale_things.clone(), self.stale_authors.clone(), self.stale_under.clone(), self.stale_commits.clone(), self.stale_all),
             batched: self.batched.clone(),
             fallen: self.fallen.clone(),
@@ -1769,7 +1760,6 @@ impl Core {
             ("bodies_rewritten", self.bodies_rewritten.len() != m.bodies_rewritten),
             ("died", self.died.len() != m.died),
             ("wrote_on", self.wrote_on.len() != m.wrote_on),
-            ("made", self.made.len() != m.made),
             ("stale", stale != (&m.stale.0, &m.stale.1, &m.stale.2, &m.stale.3, m.stale.4)),
             ("batched", self.batched != m.batched),
             ("memory_tx", self.memory_tx != m.memory_tx),
@@ -1825,7 +1815,6 @@ impl Core {
         self.died.truncate(m.died);
         self.index_settled.clear();
         self.wrote_on.truncate(m.wrote_on);
-        self.made.truncate(m.made);
         self.batched = m.batched;
         self.fallen = m.fallen;
         self.memory_tx = m.memory_tx;
@@ -1855,7 +1844,6 @@ impl Core {
             died: _,
             revivals: _,
             wrote_on: _,
-            made: _,
             written: _,
             stale_things: _,
             stale_authors: _,
@@ -2346,7 +2334,6 @@ impl Core {
             unit_of: memo::Memo::new("sync: unit of"),
             node_root: None,
             wrote_on: Vec::new(),
-            made: Vec::new(),
             sourced_elsewhere: BTreeSet::new(),
         };
         // the memo clock starts at the wall clock: a load judges at the time it runs

@@ -48,7 +48,7 @@ fn the_node_closure_follows_strongs_spec_sync_set_2() {
     assert!(e.closure_holds(&e.tid()), "the node root holds the node thing");
     let x = make(e, d, d);
     assert!(e.closure_holds(&x));
-    assert!(e.sync_unit(&d).contains(&x) && e.units_holding(&x).contains(&d));
+    assert!(e.sync_unit(&d).unwrap().contains(&x) && e.units_holding(&x).unwrap().contains(&d));
     strong(e, d, x, false);
     assert!(!e.closure_holds(&x));
     assert_eq!(e.left_closure().get(&x), Some(&[d].into()));
@@ -127,25 +127,6 @@ fn removal_costs_what_it_held_spec_sync_set_2() {
     }
     let (a, b) = (work(n, subtree), work(m, subtree));
     assert!(b >= 9 * a && b <= 11 * a, "subtree: {a} at {n}, {b} at {m}");
-}
-
-// spec/sync-set.md §3 Release: a thing that leaves waits for each unit that carried it when it
-// left. G and A are independent, A minted with admin G and held by G; X is dependent, minted with
-// admin A and held by A, so in G's and A's sync units; one write removing A -> X takes it out of
-// both, and both are noted, whatever order the walk drops them in.
-#[test]
-fn a_thing_leaving_two_units_at_once_notes_both_spec_sync_set_3() {
-    let (mut lp, d) = alone();
-    let e = &mut lp.peers[0].engine;
-    let me = e.tid();
-    let g = make(e, me, d);
-    e.make_independent(&g).unwrap();
-    let a = make(e, g, g);
-    e.make_independent(&a).unwrap();
-    let x = make(e, a, a);
-    assert_eq!(e.units_holding(&x), [g, a].into());
-    strong(e, a, x, false);
-    assert_eq!(e.left_closure().get(&x), Some(&[g, a].into()));
 }
 
 // spec/sync-set.md §2 Not carried: X in D's sync unit strongly references Y, a thing this node
@@ -340,7 +321,7 @@ fn sync_units_are_the_models_plain_spec_sync_set_2() {
             e.check_closure();
             let w = hc::World { kinds: kinds.clone(), grants: grants.clone(), keyless: hc::keyless_of(&order), ..hc::World::default() };
             for (k, kt) in tids.iter().enumerate().take(3) {
-                let got: BTreeSet<usize> = e.sync_unit(kt).iter().filter_map(ix).collect();
+                let got: BTreeSet<usize> = e.sync_unit(kt).unwrap().iter().filter_map(ix).collect();
                 assert_eq!(got, hc::unit(&w, k, &edges), "seed {seed} step {step}: the sync unit of {k}");
             }
             // the node reads every independent thing (it made them): roots D's strongs to them
@@ -373,9 +354,9 @@ fn try_make(e: &mut Engine, admin: Tid, from: Option<Tid>) -> osis_engine::Resul
 
 // spec/sync-set.md §2 Minting a thing: the commits of one storage transaction must
 // leave every thing they make in the node closure at its end, or nothing
-// applies. X and U are independent: a dependent thing minted with admin X referenced by X is made; one nothing
-// references, or one from U referenced only by X (X's keys do not open it), is refused and
-// leaves no commit; a thing minted in one commit and held by the next of its transaction is made,
+// applies. X and U are independent: a dependent thing minted with admin X referenced by X is made,
+// and so is one from U referenced only by X (the node reads U); one nothing references is refused
+// and leaves no commit; a thing minted in one commit and held by the next of its transaction is made,
 // and refused with that commit holding nothing, its record alone held by nothing and a holder of
 // nothing; a link is made, its link key held by no strong, as K's holder (made with its role
 // entries alone).
@@ -391,12 +372,11 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
     }
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
+    assert!(try_make(e, u, Some(x)).is_ok_and(|t| e.closure_holds(&t)), "dependent on U, referenced by X");
     let before = e.commit_ids().len();
-    for (name, admin, from) in [("held by nothing", x, None), ("dependent on U, referenced by X", u, Some(x))] {
-        let r = try_make(e, admin, from);
-        assert!(matches!(r, Err(osis_engine::Error::NotHeld(_))), "{name}: {r:?}");
-        assert_eq!(e.commit_ids().len(), before, "{name}: nothing applies");
-    }
+    let r = try_make(e, x, None);
+    assert!(matches!(r, Err(osis_engine::Error::NotHeld(_))), "held by nothing: {r:?}");
+    assert_eq!(e.commit_ids().len(), before, "held by nothing: nothing applies");
     let hold = |a: Tid| {
         let mut m = Mutation::new();
         m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(a)) }).unwrap();
@@ -429,7 +409,7 @@ fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
     lp.sync_all().unwrap();
     let e1 = &mut lp.peers[1].engine;
     for t in [x, y, b] {
-        assert!(e1.closure_holds(&t) && e1.sync_unit(&x).contains(&t), "{t:?}");
+        assert!(e1.closure_holds(&t) && e1.sync_unit(&x).unwrap().contains(&t), "{t:?}");
     }
     assert!(e1.in_sync_things(&y).unwrap(), "Y's unit synced");
 }

@@ -639,11 +639,6 @@ impl Net {
         }
     }
 
-    /// The oracle's commits: every commit some node holds read or keeps unread.
-    fn all(&self) -> BTreeSet<C> {
-        self.nodes.iter().flat_map(|n| n.has.iter().chain(n.kept.values().flatten())).copied().collect()
-    }
-
     /// The commits a node must get where it reads their thing: those a node holding the thing holds
     /// (read, as a stub or kept unread), or kept in a kept unit. A node redeeming a locator holds
     /// the role commits it was told and shares them with nobody.

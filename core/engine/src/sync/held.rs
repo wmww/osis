@@ -412,7 +412,7 @@ impl Engine {
     /// (`read`), or read or kept unread.
     pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Tid>> {
         let mut ids = BTreeSet::new();
-        for x in std::iter::once(*thing).chain(self.units_holding(thing)) {
+        for x in std::iter::once(*thing).chain(self.units_holding(thing)?) {
             match self.thing_sync(&x)? {
                 ThingSync::Read(v) => ids.extend(v),
                 ThingSync::Unread(v) if !read => ids.extend(v),

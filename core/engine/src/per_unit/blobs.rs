@@ -144,21 +144,21 @@ fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_comm
 /// Frames one claim page of the blob being framed and gives its blob ID (`framed`).
 pub(crate) use osis_blob::PageFrame;
 
-/// A sync unit as `Engine::commit_bodies_under` sees it.
+/// A unit as `Engine::commit_bodies_under` sees it: its thing, the actor its keys are, and its
+/// scope (`Engine::sync_unit`), read whole once.
 pub struct BodyCtx {
-    /// The sync unit's thing: its members are asked one at a time (`holds`), so a judgement
-    /// moves with the things it names, never with the unit's other members.
     pub unit: Tid,
     pub actor: Tid,
+    scope: std::sync::Arc<std::collections::BTreeSet<Tid>>,
 }
 
 impl BodyCtx {
-    /// Whether the sync unit holds `t`.
-    pub(crate) fn holds(&self, core: &crate::engine::Core, t: &Tid) -> bool {
-        core.ix.closure.unit_holds(&self.unit, t)
+    /// Whether the unit's scope holds `t`.
+    pub(crate) fn holds(&self, _core: &crate::engine::Core, t: &Tid) -> bool {
+        self.scope.contains(t)
     }
 
-    /// Whether a commit (its `View`) may have bodies under the units of this sync unit's thing.
+    /// Whether a commit (its `View`) may have bodies under this unit.
     pub(crate) fn touches(&self, core: &crate::engine::Core, v: &crate::engine::View) -> bool {
         v.aspects.iter().any(|a| self.holds(core, &a.tid))
     }
@@ -576,8 +576,9 @@ impl Engine {
     }
 
     /// What `commit_bodies_under` needs of a sync unit's root: the unit and its actor.
-    pub fn body_ctx(&mut self, g: &Tid) -> BodyCtx {
-        BodyCtx { unit: *g, actor: self.secret_actor_row(g).unwrap_or(*g) }
+    pub fn body_ctx(&mut self, g: &Tid) -> Result<BodyCtx> {
+        let scope = self.sync_unit(g)?;
+        Ok(BodyCtx { unit: *g, actor: self.secret_actor_row(g).unwrap_or(*g), scope })
     }
 
     /// `Core::secret_actor` of `t`, a read of its row (`Core::secret_actors`): what each body on

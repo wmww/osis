@@ -7,7 +7,7 @@ use super::testing::family;
 use super::{Core, Engine};
 use crate::error::Result;
 use crate::retention::needed::{self, Need, Root};
-use crate::sync::units::Ctx;
+use crate::sync::units::Kind;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -48,12 +48,10 @@ fn short(c: &CommitId) -> String {
     c.0.iter().take(6).map(|b| format!("{b:02x}")).collect()
 }
 
-fn ctx(c: &Ctx) -> String {
+fn ctx(c: &Kind) -> String {
     match c {
-        Ctx::Local => "local".into(),
-        Ctx::Read(t) => format!("read {t}"),
-        Ctx::Unread(t) => format!("unread {t}"),
-        Ctx::Stub(t) => format!("stub {t}"),
+        Kind::Reach => "reach".into(),
+        Kind::Stub => "stub".into(),
     }
 }
 
@@ -321,7 +319,7 @@ impl Engine {
                     let u = tx.core.unread(&t);
                     let _ = write!(out, "\n  kept unread: sync secrets a step bears {:?}, held {:?}, followed by a cut {}", u.secrets.keys().map(|e| e.n()).collect::<Vec<_>>(), u.candidates.keys().map(|e| e.n()).collect::<Vec<_>>(), tx.core.cut_taken(&t));
                     let cl = &tx.core.ix.closure;
-                    let _ = write!(out, "\n  node closure: contexts {:?}, left {:?}, reads {}, content held {}", cl.contexts(&t), cl.left().get(&t), cl.reads(&t), crate::retention::needed::holds_content(tx.core, &t));
+                    let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}", cl.class(&t), cl.left().get(&t), cl.reads(&t), crate::retention::needed::holds_content(tx.core, &t));
                     kept_lines(tx.core, &t, &mut out);
                     Ok(out)
                 })

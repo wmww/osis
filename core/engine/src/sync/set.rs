@@ -81,7 +81,7 @@ impl Engine {
 
     fn caught_up_fresh(&mut self, g: &Tid) -> Result<bool> {
         let mut ids = self.carrying_now(g, true)?;
-        for x in self.sync_unit(g).iter() {
+        for x in self.sync_unit(g)?.iter() {
             if self.in_sync_things(x)? {
                 ids.extend(self.carrying_now(x, true)?);
             }
@@ -123,15 +123,6 @@ impl Engine {
         // whatever is held of K yet, while it is K's (`followable`)
         if crate::per_unit::actors::followable(&self.core, t) {
             let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
-            if !ids.is_empty() {
-                return Ok(ThingSync::Read(ids));
-            }
-        }
-        // held as a stub by a sync-only cut: the unit it names is followed (spec/sync.md §3
-        // Kept for T), its holders' claim keys open it (spec/permissions.md §4 Stub)
-        if self.core.cut_taken(t) && self.core.ix.closure.stub_only(t) {
-            let owned = self.owned_units(t)?;
-            let ids: Vec<Tid> = owned.iter().map(|o| o.id).filter(|s| *s == (*t)).collect();
             if !ids.is_empty() {
                 return Ok(ThingSync::Read(ids));
             }

@@ -414,14 +414,14 @@ type ThingBodies = (Option<BodyMeta>, Vec<(CopyOf, BodyMeta)>, Option<BodyMeta>)
 impl Engine {
     /// The things whose units may carry a body of commit `c`: those its parts are on and the
     /// sync units holding them (spec/sync-judgement.md §1).
-    fn body_things(&mut self, c: &CommitId) -> BTreeSet<Tid> {
-        let Some(v) = self.core.ix.commits.get(c).map(|m| m.view.clone()) else { return BTreeSet::new() };
+    fn body_things(&mut self, c: &CommitId) -> Result<BTreeSet<Tid>> {
+        let Some(v) = self.core.ix.commits.get(c).map(|m| m.view.clone()) else { return Ok(BTreeSet::new()) };
         let mut out = BTreeSet::new();
         for a in v.aspects.iter() {
             out.insert(a.tid);
-            out.extend(self.units_holding(&a.tid));
+            out.extend(self.units_holding(&a.tid)?);
         }
-        out
+        Ok(out)
     }
 
     /// The bodies of commit `c` under the units this node reads (spec/sync-judgement.md §1,
@@ -446,7 +446,7 @@ impl Engine {
 
     /// `sync_bodies` read anew: `bodies_at` each read unit of a thing that may carry one.
     pub(super) fn sync_bodies_read(&mut self, c: &CommitId) -> Result<Arc<super::Bodies>> {
-        let mut things = self.body_things(c);
+        let mut things = self.body_things(c)?;
         things.extend(self.certified(c)?.into_iter().map(|x| x.0));
         let mut ids = BTreeSet::new();
         for g in things {
@@ -482,7 +482,7 @@ impl Engine {
     /// certificate copy on `x`, and a held copy of parts on `x` alone is that copy's blob.
     fn outside(&mut self, s: &Tid, x: &Tid) -> Result<bool> {
         for t in self.read_things_of(s)? {
-            let ctx = self.body_ctx(&t);
+            let ctx = self.body_ctx(&t)?;
             if ctx.holds(&self.core, x) && self.reads(&ctx, x) {
                 return Ok(false);
             }
@@ -528,7 +528,7 @@ impl Engine {
     /// are made of (a role-class part, `sync.0` steps placing listed delete keys among them; a
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
-        let closure = match self.body_things(c).contains(t) {
+        let closure = match self.body_things(c)?.contains(t) {
             true => self.closure_body(t, c)?,
             false => None,
         };
@@ -541,7 +541,7 @@ impl Engine {
         let (expires, order) = (osis_commit::blob_expiry(&h).map(Time), crate::per_unit::fetch_order(&h));
         let mut by: BTreeMap<Tid, PartSet> = BTreeMap::new();
         if !named.parts.is_empty() {
-            let ctx = self.body_ctx(t);
+            let ctx = self.body_ctx(t)?;
             let carried = self.body_carried(&ctx, &h);
             // each named part's hold read alone: held as its body (what the record carries)
             let held = |ai: &usize| self.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. })));
@@ -606,7 +606,7 @@ impl Engine {
 
     /// Commit `c`'s closure body under read thing `g`'s units, if any.
     fn closure_body(&mut self, g: &Tid, c: &CommitId) -> Result<Option<BodyMeta>> {
-        let ctx = self.body_ctx(g);
+        let ctx = self.body_ctx(g)?;
         let last = self.bodies_under(&ctx, c, true)?.pop();
         Ok(last.map(|b| BodyMeta { parts: b.parts.iter().copied().collect(), expires: b.expires.map(Time), order: b.order, copy: b.to_unit, certificate: false, header_only: b.parts.is_empty(), mints: BTreeSet::new() }))
     }
@@ -892,7 +892,7 @@ impl Engine {
         if let Some(meta) = meta.as_ref().filter(|m| m.certificate) {
             return self.seal_certificate(&t, c, meta, rng);
         }
-        let ctx = self.body_ctx(&t);
+        let ctx = self.body_ctx(&t)?;
         let Some(mut b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(None) };
         let class = match self.core.ix.commits.get(c).is_some_and(|m| m.view.memory) {
             true => osis_blob::Class::Ephemeral,
@@ -998,7 +998,7 @@ impl Engine {
             Some(m) => m.hold_all().iter().enumerate().filter(|(_, x)| matches!(x, crate::engine::Hold::Body { .. })).map(|(ai, _)| ai).chain(opened).collect(),
             None => return Ok(false),
         };
-        let ctx = self.body_ctx(&t);
+        let ctx = self.body_ctx(&t)?;
         let copy = meta.certificate || meta.copy || self.commit_bodies_under(&ctx, c)?.first().is_some_and(|b| b.to_unit);
         let sealed: Vec<usize> = match copy || body.is_empty() {
             // one section of the body's parts under its blob key; a header alone, none
@@ -1355,7 +1355,7 @@ impl Engine {
         if !self.core.ix.commits.contains_key(c) || self.core.ix.pending.contains_key(c) {
             return Ok(Promote::NotYet);
         }
-        let ctx = self.body_ctx(&t);
+        let ctx = self.body_ctx(&t)?;
         let Some(b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(Promote::Never) };
         let Some(h) = self.header(c) else { return Ok(Promote::NotYet) };
         let actor = self.core.reader_of(&t);

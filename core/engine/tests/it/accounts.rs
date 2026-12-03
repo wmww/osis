@@ -18,7 +18,7 @@ fn minting_an_account_spec_permissions_8() {
     let me = e.tid();
     assert_eq!(e.mint_admin(&acc.thing), Some(me));
     assert_eq!(e.mint_admin(&acc.profile), Some(acc.thing));
-    assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).contains(&acc.profile), "in A's sync unit");
+    assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).unwrap().contains(&acc.profile), "in A's sync unit");
     assert_eq!(e.role_on(&acc.profile), Some(Role::Admin));
     for t in [acc.thing, acc.profile] {
         assert!(e.unit_tid_of(&t).unwrap().is_some(), "independent: a unit of its own");
@@ -26,15 +26,6 @@ fn minting_an_account_spec_permissions_8() {
     assert!(e.closure_holds(&acc.thing));
     assert_eq!(e.role_on(&acc.thing), Some(Role::Admin));
     e.check_closure();
-}
-
-/// A thing peer 0 mints with its node thing, held from its own root alone, made independent.
-fn independent_of_0(lp: &mut osis_engine::local_peer::LocalPeer) -> osis_base::Tid {
-    let e = &mut lp.peers[0].engine;
-    let me = e.tid();
-    let (t, _) = e.create_with_admin(&me).unwrap();
-    e.make_independent(&t).unwrap();
-    t
 }
 
 // spec/sync-set.md §1, spec/permissions.md §8 Minting: a node's settings are its node thing's
@@ -75,34 +66,4 @@ fn a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it_spec_sync_set_1() {
     m.sign_as(n0);
     assert!(lp.peers[1].commit(m).is_err(), "no key of node 1's holds a grant on node 0's thing");
     lp.peers[0].engine.check_closure();
-}
-
-// spec/sync-set.md §2 Stub, spec/permissions.md §4 Stub, Copies, spec/wire.md §4 Sync-only cut:
-// G's sync unit strongs X, which G holds only sync on and whose keys G's do not open: G's unit
-// carries X's stub as its sync-only cut (X's unit alone: no certificate copy of any part on
-// X), none of X's content, nor anything of a grant on X to another holder Z. Granted nothing on
-// X, G carries none of it. Fails with G's grant travelling as a certificate copy.
-#[test]
-fn a_units_stub_is_carried_as_its_sync_only_cut_spec_sync_set_2() {
-    use crate::common::grant;
-    use std::collections::BTreeSet;
-    let mut lp = crate::common::net(1, 0);
-    let [g, x, z] = [(); 3].map(|_| independent_of_0(&mut lp));
-    let e = &mut lp.peers[0].engine;
-    let mut m = osis_engine::Mutation::new();
-    m.set(x, &crate::common::REG, &crate::common::s("x")).unwrap();
-    e.commit(m).unwrap().unwrap();
-    let mut m = osis_engine::Mutation::new();
-    m.op(g, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(x)) }).unwrap();
-    e.commit(m).unwrap();
-    // (the aspects on X of certificate copies, whether X's sync-only cut goes)
-    let on_x = |e: &mut osis_engine::Engine| {
-        let c = e.certificates(&g).unwrap();
-        let aks: BTreeSet<String> = c.commits.iter().filter_map(|(id, parts)| Some((e.header(id)?, parts))).flat_map(|(h, parts)| parts.iter().filter_map(|ai| h.aspects.get(*ai)).filter(|a| a.tid == x).map(|a| a.ak.as_str().to_string()).collect::<Vec<_>>()).collect();
-        (aks, c.sync_cuts.contains_key(&x))
-    };
-    e.grant(&x, &z, &grant(Role::Read)).unwrap();
-    assert_eq!(on_x(e), (BTreeSet::new(), false), "no role on X: no stub");
-    e.grant(&x, &g, &grant(Role::Sync)).unwrap();
-    assert_eq!(on_x(e), (BTreeSet::new(), true), "X's sync-only cut, no header of a commit on X");
 }

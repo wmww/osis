@@ -177,58 +177,17 @@ fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &h), None, "nothing of H");
 }
 
-// spec/sync-set.md §2 (Stubs: a weak to a thing the unit's keys open brings its stub; Holding a
-// stub: kept current): U weaks X, which grants U read and Z write. Node 1 holds X as a stub: X's
-// unit in the stub class, X's role entries and none of its content. X then removes Z: node 1
-// holds the removal, from X's own unit (U's unit carries what node 0 logs of X's stub).
+// spec/sync-set.md §2 (Stubs: a weak brings no stub and nothing else): U weaks X, which grants U
+// read. Node 1, reading U, holds nothing of X (fails with a weak bringing X's stub).
 #[test]
-fn a_weak_brings_a_stub_kept_current_spec_sync_set_2() {
-    let (mut x, mut z) = (Tid::PUBLIC, Tid::PUBLIC);
+fn a_weak_brings_nothing_spec_sync_set_2() {
+    let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
-        z = make(w, "z");
         set_role(w, x, u, Some(Role::Read));
-        set_role(w, x, z, Some(Role::Write));
         refer(w, u, Value::Weak(x));
     });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X held as a stub");
-    assert!(w.engine(1).roster(&x).contains_key(&z), "its role entries");
-    assert_eq!(reads(&mut w, 1, &x), None, "none of its content");
-    set_role(&mut w, x, z, None);
-    w.run();
-    assert!(!w.engine(1).roster(&x).contains_key(&z), "X's removal of Z reached node 1");
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "still a stub");
-}
-
-// spec/data-model.md §8 (Held history: a weak in a held body brings its stub as one in a current
-// value does): U, whose setting keeps its history and holds its targets, weaks X (which grants U
-// read), then replaces the weak with text. Node 1 holds X as a stub by the replaced body alone,
-// and holds nothing of X once U's setting no longer holds its targets (fails with history's weaks
-// counted for nothing: X never held).
-#[test]
-fn a_weak_in_held_history_brings_a_stub_spec_data_model_8() {
-    let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
-    let setting = |holds| ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: holds, ..Default::default() };
-    let put = |w: &mut World, u: Tid, s: ct::RetentionSetting| {
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(u, &ct::RETENTION, &s).unwrap();
-            e.commit(m).unwrap();
-        });
-    };
-    let mut x = Tid::PUBLIC;
-    let (mut w, u) = redeemed(|w, u| {
-        x = make(w, "x");
-        set_role(w, x, u, Some(Role::Read));
-        put(w, u, setting(true));
-        refer(w, u, Value::Weak(x));
-        refer(w, u, Value::Str("no reference".into()));
-    });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X held as a stub by U's history");
-    assert_eq!(reads(&mut w, 1, &x), None, "none of its content");
-    put(&mut w, u, setting(false));
-    w.run();
-    assert_eq!(holding(&mut w, 1, &x), None, "nothing of X once U's history holds no targets");
+    assert_eq!(holding(&mut w, 1, &x), None, "nothing of X");
 }
 
 // spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
@@ -246,26 +205,6 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
-// spec/sync-store.md §2 (What a sync holder learns: never the tids of what its sync unit holds),
-// spec/sync-set.md §2 (Stubs: a strong to a dependent of an X the unit's keys do not open brings
-// X's stub as a weak does): U strongs D, a dependent of X, which grants U sync. Node 0 logs X's
-// sync-only cut under U (fails with the strong entering X: no cut), and U's readers, who cannot
-// know D is X's, hold nothing of X (control: `a_reference_at_sync_keeps_the_thing_unread_*`,
-// U's strong to X itself).
-#[test]
-fn a_strong_to_a_dependent_of_a_thing_held_at_sync_enters_nothing_spec_sync_store_2() {
-    let mut x = Tid::PUBLIC;
-    let (mut w, u) = redeemed(|w, u| {
-        x = make(w, "x");
-        let d = make_in(w, x, "d");
-        set_role(w, x, u, Some(Role::Sync));
-        refer(w, u, Value::Strong(d));
-    });
-    let s = w.engine(0).unit_tid_of(&u).unwrap().expect("U's unit");
-    assert!(w.engine(0).sync_cuts_carried(&s).unwrap().values().any(|(_, c)| c.thing == x), "X's sync-only cut logged under U");
-    assert_eq!(holding(&mut w, 1, &x), None, "nothing of X");
-}
-
 // spec/sync-set.md §2 (Stubs: the public's role by its grant there counting as every party's;
 // Node closure: kept unread), spec/permissions.md §4 (Stub: the sync-only cut): U strongs X, which
 // grants the public sync. Node 1, reading U and holding nothing else of X, keeps X unread (fails
@@ -279,21 +218,6 @@ fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
         refer(w, u, Value::Strong(x));
     });
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread");
-    assert_eq!(reads(&mut w, 1, &x), None);
-}
-
-// spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
-// holds sync, the public's grant counting): U weaks X, which grants the public sync. Node 1 holds
-// X as a stub (fails with the public's sync counted for no stub: nothing of X held).
-#[test]
-fn a_weak_where_the_public_syncs_brings_a_stub_spec_sync_set_2() {
-    let mut x = Tid::PUBLIC;
-    let (mut w, _) = redeemed(|w, u| {
-        x = make(w, "x");
-        set_role(w, x, Tid::PUBLIC, Some(Role::Sync));
-        refer(w, u, Value::Weak(x));
-    });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X held as a stub");
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
@@ -373,7 +297,6 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
     assert!(reads(&mut w, 1, &u).is_some(), "node 1 reads U");
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
-
 
 // spec/crypto.md §5 (Who wraps under what: a certificate a node keeping the unit unread reads
 // under a sync epoch's roles secret, any other under a read epoch's), spec/permissions.md §4

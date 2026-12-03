@@ -149,19 +149,6 @@ impl Core {
         Unread { secrets, candidates }
     }
 
-    /// The holders a sync-only cut of `x` was taken under (spec/permissions.md §4 Stub: the unit of
-    /// each holds only sync on `x`, as a reader of it holding `x`'s role entries logged it), each
-    /// once or more.
-    pub(crate) fn cut_holders(&self, x: &Tid) -> impl Iterator<Item = Tid> + '_ {
-        self.logged_cuts(x).map(|c| c.under)
-    }
-
-    /// The chain holders the sync-only cuts of `x` taken under `u` name (spec/permissions.md §4
-    /// Stub): the holders on `u`'s chains to `x` as their loggers held `x`'s role entries.
-    pub(crate) fn cut_named(&self, u: &Tid, x: &Tid) -> BTreeSet<Tid> {
-        self.logged_cuts(x).filter(|c| c.under == *u).flat_map(|c| c.cut.holders.iter().copied()).collect()
-    }
-
     /// The cuts of `x` a logger wrote.
     fn logged_cuts(&self, x: &Tid) -> impl Iterator<Item = &HeldCut> + '_ {
         self.ix.sync_cuts_of.get(x).into_iter().flatten().filter_map(|k| self.ix.sync_cuts.get(k))

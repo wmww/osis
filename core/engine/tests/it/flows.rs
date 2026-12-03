@@ -2652,12 +2652,12 @@ fn a_fork_by_two_siblings_ends_quiet_spec_crypto_4() {
     assert_eq!(cur(&lp, 0), cur(&lp, 1));
 }
 
-// spec/sync-set.md §2 (Own things: a link it redeems counts as synced), §4: a
-// node handed D's grant to it, and D's commits, before it follows D's locator takes D's read
-// secrets once it follows, as a node that followed first does (the engine's index check, at its
-// end, compares it with its store opened afresh).
+// spec/sync-set.md §2 (Own things: a grant counts where the node holds its thing): a node handed
+// D's grant to it, and D's commits, before it holds D takes D's read secrets once a strong of its
+// reaches D, as a node that held D first does (the engine's index check, at its end, compares it
+// with its store opened afresh).
 #[test]
-fn a_locator_followed_after_the_grant_arrived_enters_spec_sync_set_4() {
+fn a_strong_after_the_grant_arrived_enters_spec_sync_set_2() {
     let mut lp = net(1, 0);
     let a = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -2667,12 +2667,10 @@ fn a_locator_followed_after_the_grant_arrived_enters_spec_sync_set_4() {
     let mut p = osis_engine::local_peer::Peer::new(4, T0).unwrap();
     lp.meet(0, &mut p).unwrap();
     set_grant(&mut lp.peers[0].engine, d, p.engine.tid(), Some(grant(Role::Read)), None);
-    p.engine.hold(osis_base::Strong(d)).unwrap();
     for pk in lp.packages_of(0, &d).unwrap() {
         p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
     }
-    assert!(!p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "not told: D's grants count for nothing here");
-    let link = lp.peers[0].engine.locator(&d, Vec::new()).unwrap().unwrap();
-    p.engine.follow_locator(&link).unwrap();
-    assert!(p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "told: D's read secret taken");
+    assert!(!p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "not held: D's grants count for nothing here");
+    p.engine.hold(osis_base::Strong(d)).unwrap();
+    assert!(p.engine.epochs(&d).is_some_and(|e| e.read.holds_any()), "held: D's read secret taken");
 }
