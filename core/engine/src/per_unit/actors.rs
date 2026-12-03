@@ -199,6 +199,9 @@ pub(crate) struct FollowedLinks {
     /// The links being redeemed (`insert`): per K (a locator: its target's independent), its key
     /// (a locator: none).
     links: BTreeMap<Tid, Option<Arc<Identity>>>,
+    /// Per share link's target being redeemed, the links K naming it: followed as a locator's
+    /// target is, found through K (spec/permissions.md §7 Redeem, step 3).
+    via: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
 impl FollowedLinks {
@@ -239,10 +242,36 @@ impl FollowedLinks {
     }
 
     /// Lets link `k` go: returns its key, if it was followed with one (gone here with the last
-    /// link naming it).
+    /// link naming it). A target only `k` named goes with it.
     pub(crate) fn remove(&mut self, k: &Tid) -> Option<Tid> {
         self.links.remove(k);
+        let targets: Vec<Tid> = self.via.iter().filter(|(_, ks)| ks.contains(k)).map(|(t, _)| *t).collect();
+        for t in targets {
+            if let Some(ks) = self.via.get_mut(&t) {
+                ks.remove(k);
+                if ks.is_empty() {
+                    self.via.remove(&t);
+                }
+            }
+            self.refresh(t);
+        }
         self.refresh(*k)
+    }
+
+    /// Follows `t` as the target of share link `k` while `k` is followed.
+    pub(crate) fn insert_target(&mut self, t: Tid, k: Tid) {
+        self.via.entry(t).or_default().insert(k);
+        self.refresh(t);
+    }
+
+    /// The links being redeemed whose target `t` is.
+    pub(crate) fn via(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
+        self.via.get(t).into_iter().flatten()
+    }
+
+    /// Whether `t` is followed as a locator's (its target's independent, or the target).
+    pub(crate) fn is_locator(&self, t: &Tid) -> bool {
+        matches!(self.links.get(t), Some(None))
     }
 
     /// The link being redeemed for `k`: its key (none: a locator); `None` when none is. Read
@@ -254,7 +283,11 @@ impl FollowedLinks {
     /// Sets `k`'s entry from its link: the same again moves nothing. Returns the key `k` was
     /// followed under before, if it moved.
     fn refresh(&mut self, k: Tid) -> Option<Tid> {
-        let Some(l) = self.links.get(&k).cloned() else { return self.unset(&k) };
+        let l = match self.links.get(&k) {
+            Some(l) => l.clone(),
+            None if self.via.contains_key(&k) => None,
+            None => return self.unset(&k),
+        };
         let lt = l.as_ref().map(|l| l.tid());
         if self.by_k.get(&k) == Some(&lt) {
             return None;

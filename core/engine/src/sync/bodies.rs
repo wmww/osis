@@ -902,7 +902,7 @@ impl Engine {
             m
         });
         if let Some(meta) = meta.as_ref().filter(|m| m.certificate) {
-            return self.seal_certificate(&t, c, meta, rng);
+            return self.seal_certificate(s, c, meta, rng);
         }
         let ctx = self.body_ctx(s)?;
         let Some(mut b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(None) };
@@ -998,7 +998,7 @@ impl Engine {
             let fits = (meta.certificate && row.copy && row.parts == meta.parts) || (!row.copy && !meta.copy);
             let parts: Vec<usize> = row.parts.iter().copied().collect();
             let wraps = match meta.certificate {
-                true => self.cert_wraps(&t, Some((c, &parts)))?,
+                true => self.cert_wraps(s, Some((c, &parts)))?,
                 false => self.wrap_secret(&t, Some((c, &parts)))?.is_some(),
             };
             if fits && wraps {
@@ -1041,7 +1041,7 @@ impl Engine {
             return Ok(false);
         }
         Ok(match meta.certificate {
-            true => self.cert_wraps(&t, Some((c, &sealed)))?,
+            true => self.cert_wraps(s, Some((c, &sealed)))?,
             false => self.wrap_secret(&t, Some((c, &sealed)))?.is_some(),
         })
     }
@@ -1128,7 +1128,7 @@ impl Engine {
     /// Certificate body `meta` of commit `c` under a unit of thing `t`, sealed (spec/sync-
     /// judgement.md §1 Certificate blobs): its parts in one section under the blob key (none: a
     /// header-only copy), wrapped as a certificate blob is (`cert_wrap_secret`, spec/crypto.md §5).
-    fn seal_certificate(&mut self, t: &Tid, c: &CommitId, meta: &BodyMeta, rng: &mut dyn NodeRng) -> Result<Option<(crate::per_unit::Sealed, Wrap)>> {
+    fn seal_certificate(&mut self, s: &Unit, c: &CommitId, meta: &BodyMeta, rng: &mut dyn NodeRng) -> Result<Option<(crate::per_unit::Sealed, Wrap)>> {
         let Some(m) = self.core.ix.commits.get(c).cloned() else { return Ok(None) };
         let parts: Vec<usize> = meta.parts.iter().copied().collect();
         let b = crate::per_unit::Body { commit: *c, parts: parts.clone(), expires: meta.expires.map(|e| e.0), blind: m.header.blind, plaintext: Vec::new(), order: meta.order, to_unit: true };
@@ -1137,7 +1137,7 @@ impl Engine {
         if parts.iter().any(|p| !sealed.parts.contains(p)) {
             return Ok(None);
         }
-        let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)), Cert::Copy(c))? else { return Ok(None) };
+        let Some(w) = self.cert_wrap_secret(s, Some((c, &parts)), Cert::Copy(c))? else { return Ok(None) };
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, meta.order)?;
         let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), seal: sealed.seal.clone() };
         let bid = sealed.id;
@@ -1175,7 +1175,7 @@ impl Engine {
         let Some((key, order)) = from_things.iter().find_map(|t| self.opening_secrets_of(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
         let parts: Vec<usize> = self.blob_parts(b).map(|p| p.into_iter().collect()).unwrap_or_default();
         let w = match certificate {
-            true => self.cert_wrap_secret(&tt, Some((c, &parts)), Cert::Copy(c))?,
+            true => self.cert_wrap_secret(to, Some((c, &parts)), Cert::Copy(c))?,
             false => self.wrap_secret(&tt, Some((c, &parts)))?,
         };
         let Some(w) = w else { return Ok(None) };

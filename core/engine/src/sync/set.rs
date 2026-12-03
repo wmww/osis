@@ -194,8 +194,10 @@ impl Engine {
             // the things whose references bring it into the node closure: a holder its keys
             // reach it through, whose claim it is found by before it holds the role entries
             holders.extend(self.core.ix.closure.referrers(t));
+            // a share link's target is found through K, a locator's through the public
+            holders.extend(self.core.followed_links.via(t).copied());
             match self.core.followed_links.link_of(t) {
-                Some(None) => public = true,
+                Some(None) => public |= self.core.followed_links.is_locator(t),
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),
                 None => {}
             }

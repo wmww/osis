@@ -261,7 +261,7 @@ impl Engine {
             let t = things.iter().find(|t| self.core.cert_records.rows.get(*t).is_some_and(|row| row.contains(x))).or(things.first()).copied();
             let Some(t) = t else { continue };
             let one = BTreeSet::from([*x]);
-            let Some((rank, _)) = self.cert_wrap_under(&t, None, Cert::Records(&one))? else { continue };
+            let Some((rank, _)) = self.cert_wrap_under(&Unit { tid: t, ..*s }, None, Cert::Records(&one))? else { continue };
             out.entry(rank).or_default().insert(*x);
         }
         Ok(out)
@@ -398,7 +398,7 @@ impl Engine {
     /// wrap under; none while, say, a rotation is owed before encrypting).
     pub fn cert_wrap(&mut self, s: &Unit) -> Result<bool> {
         for t in self.read_things_of(s)? {
-            if self.cert_wraps(&t, None)? {
+            if self.cert_wraps(&Unit { tid: t, ..*s }, None)? {
                 return Ok(true);
             }
         }
@@ -430,7 +430,7 @@ impl Engine {
             return Ok(None);
         }
         let plain = osis_commit::record_blob::encode_record_blob(&recs);
-        let Some((under, w)) = self.cert_wrap_under(&t, None, Cert::Records(records))? else { return Ok(None) };
+        let Some((under, w)) = self.cert_wrap_under(&Unit { tid: t, ..*s }, None, Cert::Records(records))? else { return Ok(None) };
         let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let tids: BTreeSet<Tid> = recs.iter().map(CreationRecord::tid).collect();
         let (id, blob, wrap, mut c) = seal_cert_blob(&w, &dk, &plain, tids, rng)?;

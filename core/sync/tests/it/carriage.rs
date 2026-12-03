@@ -84,6 +84,7 @@ fn split_units_share_the_dependent_spec_sync_opens_4() {
     hold(&mut w, 2, r2, t2, true);
     let d = make(&mut w, 0, t1, t1);
     w.run();
+    for n in 0..3 { eprintln!("DBG node {n} d={d} t1={t1} syncs {:?} known {:?}", w.store(n).syncs(), w.engine(n).get(&d, &value_ak()).map(|_| ())); }
     hold(&mut w, 2, t2, d, true);
     w.run();
     hold(&mut w, 2, r2, t1, false);
@@ -107,7 +108,7 @@ fn node_roots_share_the_dependent_spec_sync_set_2() {
     w.run();
     let (a0, a1) = (account(&w, 0), account(&w, 1));
     let i = make(&mut w, 1, a1, a1);
-    w.told(1, i, a0, &grant(Role::Read)).unwrap();
+    w.told(1, i, a0, &grant(Role::Write)).unwrap();
     w.run();
     let (r0, rj) = (root(&mut w, 0), root(&mut w, j));
     let d = make(&mut w, 0, i, r0);

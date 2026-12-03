@@ -360,6 +360,11 @@ impl Engine {
         let id = Arc::new(Identity::link_key(link.seed.clone(), link.k));
         let l = id.tid();
         let old = self.core.followed_links.insert(link.k, Some(id));
+        // the target is wanted (spec/permissions.md §7 Redeem, step 3): K's open covers it, so a
+        // reader of it shares its thing unit, whose role entries hold K's grant on it
+        if link.target != link.k {
+            self.core.followed_links.insert_target(link.target, link.k);
+        }
         self.settle_link_key(&l);
         if let Some(o) = old {
             self.settle_link_key(&o);

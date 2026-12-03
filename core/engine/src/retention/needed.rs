@@ -229,6 +229,9 @@ pub(crate) enum Root {
     /// enters, so what came for it pends, kept while carried. An entry is awaited only until the
     /// node holds the commit minting it (`uncarried`).
     Awaited,
+    /// A link being redeemed keeps it in the sync set (spec/sync-set.md §5,
+    /// `per_unit::actors::followable`).
+    Followed,
 }
 
 /// Why `x` needs `t` held (the module doc, `needs`).
@@ -254,6 +257,9 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
     }
     if let Some(a) = super::forget::copy_of(core, t) {
         return Some(Root::Copy(a));
+    }
+    if crate::per_unit::actors::followable(core, t) {
+        return Some(Root::Followed);
     }
     if core.ix.pend_on.contains_key(&crate::apply::Wake::Record(*t)) || (core.ix.pend_on.contains_key(&crate::apply::Wake::Enters(*t)) && !minted_here(core, t)) {
         return Some(Root::Awaited);
