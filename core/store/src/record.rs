@@ -11,8 +11,8 @@
 //!
 //! Rows, all catalog rows under `kind::RECORD`, keyed by a random ID so no row key holds r:
 //! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index of the things its claims were signed as;
-//! `u seq id` least recently used first; `x id tag unit_tid key` a module's row about a unit;
-//! `X unit_tid tag key id` its index: what leaves with the unit, and which records hold a row
+//! `u seq id` least recently used first; `x id tag unit key` a module's row about a unit;
+//! `X unit tag key id` its index: what leaves with the unit, and which records hold a row
 //! (`records_with_row`); `w id tag key` a module's row about the record as a whole (no unit,
 //! no index).
 
@@ -21,6 +21,7 @@ use crate::store::{PAGE, Shred, Transaction, kind, tail};
 use crate::Error;
 use osis_base::Tid;
 use osis_base::format::TID_LEN;
+use osis_blob::{UNIT_LEN, Unit};
 use std::collections::BTreeSet;
 
 /// Total bytes of durable records a node keeps (spec/sync-opens.md §3). Resource bound: past it
@@ -41,7 +42,7 @@ const ROW_INDEX: &[u8] = &[kind::RECORD, b'X'];
 const WIDE: &[u8] = &[kind::RECORD, b'w'];
 
 /// A module row of a record: its unit, key and value.
-pub type RecordRow = (Tid, Vec<u8>, Vec<u8>);
+pub type RecordRow = (Unit, Vec<u8>, Vec<u8>);
 
 /// A claim a peer's proof made (spec/sync-opens.md §2): the thing its key signed as, that key,
 /// and the path it claims through other things.
@@ -103,21 +104,21 @@ fn actor_key(a: &Tid, id: &RecordId) -> Vec<u8> {
 fn used_key(seq: u64, id: &RecordId) -> Vec<u8> {
     [USED, &seq.to_be_bytes(), id].concat()
 }
-fn row_key(id: &RecordId, tag: u8, l: &Tid, key: &[u8]) -> Vec<u8> {
-    [ROW, id, &[tag], l.as_bytes(), key].concat()
+fn row_key(id: &RecordId, tag: u8, l: &Unit, key: &[u8]) -> Vec<u8> {
+    [ROW, id, &[tag], &l.to_bytes(), key].concat()
 }
-fn row_index_key(l: &Tid, tag: u8, key: &[u8], id: &RecordId) -> Vec<u8> {
-    [ROW_INDEX, l.as_bytes(), &[tag], key, id].concat()
+fn row_index_key(l: &Unit, tag: u8, key: &[u8], id: &RecordId) -> Vec<u8> {
+    [ROW_INDEX, &l.to_bytes(), &[tag], key, id].concat()
 }
 fn wide_key(id: &RecordId, tag: u8, key: &[u8]) -> Vec<u8> {
     [WIDE, id, &[tag], key].concat()
 }
 
 /// A row key's parts after `ROW id`: its tag, unit and key.
-fn row_parts(rest: &[u8]) -> Result<(u8, Tid, &[u8]), Error> {
+fn row_parts(rest: &[u8]) -> Result<(u8, Unit, &[u8]), Error> {
     let (tag, rest) = rest.split_first().ok_or(Error::Corrupt("peer record row"))?;
-    let (l, key) = rest.split_first_chunk::<{ osis_base::format::TID_LEN }>().ok_or(Error::Corrupt("peer record row"))?;
-    Ok((*tag, Tid::from_bytes(*l), key))
+    let (l, key) = rest.split_first_chunk::<UNIT_LEN>().ok_or(Error::Corrupt("peer record row"))?;
+    Ok((*tag, Unit::from_bytes(l).ok_or(Error::Corrupt("peer record row"))?, key))
 }
 
 impl Record {
@@ -272,7 +273,7 @@ impl Transaction<'_> {
     /// index row, in this transaction; counted in the record's
     /// bytes, gone with the record or with `l`. A record that is gone takes nothing: what it
     /// would say of the peer went with it.
-    pub fn record_put_row(&mut self, id: &RecordId, tag: u8, l: &Tid, key: &[u8], val: Vec<u8>) -> Result<(), Error> {
+    pub fn record_put_row(&mut self, id: &RecordId, tag: u8, l: &Unit, key: &[u8], val: Vec<u8>) -> Result<(), Error> {
         if self.record_put(id, row_key(id, tag, l, key), val, row_bytes)? {
             self.cat_put_to(&row_index_key(l, tag, key, id), Vec::new(), Shred::No, false)?;
         }
@@ -303,12 +304,12 @@ impl Transaction<'_> {
         Ok(true)
     }
 
-    pub fn record_get_row(&mut self, id: &RecordId, tag: u8, l: &Tid, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    pub fn record_get_row(&mut self, id: &RecordId, tag: u8, l: &Unit, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         self.cat_get(&row_key(id, tag, l, key))
     }
 
     /// Removes module `tag`'s row `key` about `l` in record `id`; whether it was there.
-    pub fn record_remove_row(&mut self, id: &RecordId, tag: u8, l: &Tid, key: &[u8]) -> Result<bool, Error> {
+    pub fn record_remove_row(&mut self, id: &RecordId, tag: u8, l: &Unit, key: &[u8]) -> Result<bool, Error> {
         let gone = self.record_drop(id, &row_key(id, tag, l, key), row_bytes)?;
         if gone {
             self.cat_remove(&row_index_key(l, tag, key, id), Shred::No)?;
@@ -318,8 +319,8 @@ impl Transaction<'_> {
 
     /// Module `tag`'s rows about `l` in record `id`, by key, from `from` on, at most `limit`.
     /// Costs what it returns.
-    pub fn record_rows(&mut self, id: &RecordId, tag: u8, l: &Tid, from: &[u8], limit: usize) -> Result<Vec<crate::KeyValue>, Error> {
-        let prefix = [ROW, id, &[tag], l.as_bytes()].concat();
+    pub fn record_rows(&mut self, id: &RecordId, tag: u8, l: &Unit, from: &[u8], limit: usize) -> Result<Vec<crate::KeyValue>, Error> {
+        let prefix = [ROW, id, &[tag], &l.to_bytes()].concat();
         Ok(self.cat_scan(&prefix, from, limit)?.into_iter().map(|(k, v)| (k.get(prefix.len()..).unwrap_or_default().to_vec(), v)).collect())
     }
 
@@ -338,8 +339,8 @@ impl Transaction<'_> {
 
     /// The records holding module `tag`'s row `key` about `l`, at most `limit`. Costs what it
     /// returns (the index is by unit, tag and key).
-    pub fn records_with_row(&mut self, l: &Tid, tag: u8, key: &[u8], limit: usize) -> Result<Vec<RecordId>, Error> {
-        let prefix = [ROW_INDEX, l.as_bytes(), &[tag], key].concat();
+    pub fn records_with_row(&mut self, l: &Unit, tag: u8, key: &[u8], limit: usize) -> Result<Vec<RecordId>, Error> {
+        let prefix = [ROW_INDEX, &l.to_bytes(), &[tag], key].concat();
         let mut out = Vec::new();
         let mut from = Vec::new();
         // a longer key under this prefix is another row: only exact keys count
@@ -364,8 +365,8 @@ impl Transaction<'_> {
 
     /// Whether some record holds module `tag`'s row `key` about `l`: moves only as that turns
     /// (`cat_any`: a record's row coming or going while another stands moves nothing).
-    pub fn records_any_row(&mut self, l: &Tid, tag: u8, key: &[u8]) -> Result<bool, Error> {
-        let prefix = [ROW_INDEX, l.as_bytes(), &[tag], key].concat();
+    pub fn records_any_row(&mut self, l: &Unit, tag: u8, key: &[u8]) -> Result<bool, Error> {
+        let prefix = [ROW_INDEX, &l.to_bytes(), &[tag], key].concat();
         self.cat_any(&prefix, |rest| rest.len() == std::mem::size_of::<RecordId>())
     }
 
@@ -397,8 +398,8 @@ impl Transaction<'_> {
 
     /// The node stopped holding `l`: every module row about it leaves every record, in this one
     /// transaction. O(rows about it).
-    pub(crate) fn records_forget_unit(&mut self, l: &Tid) -> Result<(), Error> {
-        let prefix = [ROW_INDEX, l.as_bytes()].concat();
+    pub fn records_forget_unit(&mut self, l: &Unit) -> Result<(), Error> {
+        let prefix = [ROW_INDEX, &l.to_bytes()].concat();
         self.cat_each(&prefix, |t, k, _| {
             let rest = k.get(prefix.len()..).ok_or(Error::Corrupt("peer record row index"))?;
             let (tag, rest) = rest.split_first().ok_or(Error::Corrupt("peer record row index"))?;

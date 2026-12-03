@@ -45,10 +45,9 @@ impl Transaction<'_> {
         Ok(Some(slot_pos(&v)?))
     }
 
-    /// `l` left this node's units: its `changed_at` goes, and it leaves every record's S.
+    /// Independent thing `l` covers no unit held here any more: its `changed_at` goes.
     pub fn changed_forget(&mut self, l: &Tid) -> Result<(), Error> {
         let slot = [SLOT, l.as_bytes()].concat();
-        self.cat_remove(&slot, Shred::No)?;
-        self.records_forget_unit(l)
+        self.cat_remove(&slot, Shred::No).map(drop)
     }
 }
