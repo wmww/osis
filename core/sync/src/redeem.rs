@@ -335,9 +335,10 @@ impl Redemptions {
             self.locators.remove(&t);
             self.hints.remove(&t);
             // the independent it follows, unless another locator being redeemed follows it
-            let f = p.link.followed();
-            if !self.locators.values().any(|o| o.link.followed() == f) {
-                h.engine.unfollow_link(&f);
+            for f in [p.link.followed(), p.link.target] {
+                if !self.locators.values().any(|o| o.link.followed() == f || o.link.target == f) {
+                    h.engine.unfollow_link(&f);
+                }
             }
             h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
             acted = true;

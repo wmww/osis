@@ -101,8 +101,15 @@ impl Engine {
         if self.core.node_root == Some(*t) {
             return Ok(ThingSync::None);
         }
-        if crate::per_unit::actors::followable(&self.core, t) || cl.reads(t) {
+        if cl.reads(t) {
             return Ok(ThingSync::Read);
+        }
+        // a link followed: read once a read secret of it is held, else in the stub class (its role
+        // entries bring the claim that gives the secret; a thing unit held read is shared only
+        // under an open at read, spec/sync-opens.md §4)
+        if crate::per_unit::actors::followable(&self.core, t) {
+            let reads = self.core.epochs(t).is_some_and(|e| e.role(Role::Read).holds_any());
+            return Ok(if reads { ThingSync::Read } else { ThingSync::Stub });
         }
         if cl.kept_or_left_kept(t) {
             return Ok(ThingSync::Unread);

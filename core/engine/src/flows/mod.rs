@@ -375,6 +375,9 @@ impl Engine {
     /// store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
         self.core.followed_links.insert(link.followed(), None);
+        // the target is wanted (spec/sync-opens.md §4 Wanted): its thing unit syncs, in the stub
+        // class until a read secret of it is held
+        self.core.followed_links.insert(link.target, None);
         if let Some(ch) = &mut self.core.wakes {
             ch.reopen_awaits = true;
         }
