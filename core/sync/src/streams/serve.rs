@@ -9,7 +9,7 @@ use super::{Ctx, Streams};
 use crate::opens::Reported;
 use crate::store::Members;
 use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
 use osis_proto::limits::{REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::msg::stream_event_len;
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
@@ -556,7 +556,7 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
-            NodeEvent::Deleted { unit_tid, blob, .. } => Some((unit_tid, Event::Deleted(blob), false)),
+            NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             NodeEvent::Head(s) => ctx.store.head(&s)?.map(|st| (s, Event::Head(st), false)),
         })
     }
@@ -756,7 +756,7 @@ impl Streams {
             let r = ctx.store.read_log(members, cursor.as_ref(), CHUNK)?;
             self.work.served += r.events.len() as u64;
             for e in &r.events {
-                found.push((e.event.unit_tid(), e.pos));
+                found.push((e.event.unit(), e.pos));
                 pos = pos.max(e.pos);
             }
             cursor = r.cursor;

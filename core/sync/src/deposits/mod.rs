@@ -30,7 +30,7 @@ use osis_engine::sync::Unit;
 use crate::session::{Incoming, RequestId, Sessions, To};
 use crate::store::Source;
 use crate::types::{ConnId, Cx, Here, Result, SourceClass};
-use osis_base::{BlobId, Mono, Tid};
+use osis_base::{BlobId, Mono};
 use osis_blob::StepId;
 use osis_proto::Msg;
 

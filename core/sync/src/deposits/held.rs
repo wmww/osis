@@ -21,7 +21,7 @@ use crate::store::Store;
 use crate::types::{Entry, Holding, Result};
 use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId};
 use osis_engine::Engine;
 use osis_engine::sync::{Opened, PartSet, Promote, SealedSet};
 use std::collections::{BTreeMap, BTreeSet};
@@ -120,7 +120,8 @@ impl Held {
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
     /// node holds S's delete key.
     fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
-        if h.engine.signers(s)?.delete.is_none() {
+        let head = h.engine.unit_head(s);
+        if !s.is_kept() || h.engine.signers(&head)?.delete.is_none() {
             return Ok(false);
         }
         let mut idle = Vec::new();
@@ -208,7 +209,9 @@ pub enum Promotion {
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
 pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: &BlobId) -> Result<Promotion> {
-    if !store.holding(s).is_some_and(Holding::opens) || engine.signers(s)?.stamp.is_none() {
+    // deposits are of kept units alone (spec/sync-judgement.md §1)
+    let head = engine.unit_head(s);
+    if !s.is_kept() || !store.holding(s).is_some_and(Holding::opens) || engine.signers(&head)?.stamp.is_none() {
         return Ok(Promotion::No);
     }
     let ev = match engine.promotable(s, c)? {

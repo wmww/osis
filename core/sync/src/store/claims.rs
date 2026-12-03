@@ -18,7 +18,7 @@
 
 use crate::types::Result;
 use osis_engine::sync::Unit;
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
 use osis_store::{Shred, Transaction};
 use std::collections::BTreeMap;
 

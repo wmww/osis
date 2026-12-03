@@ -88,8 +88,8 @@ pub struct Read {
     /// Per (S, thing) whose minting copies are in S's required set (`BodyMeta::mints`), each
     /// copy's place among the thing's mintings (`judge::mintings`), and the same per (S, minting,
     /// thing) (`Mine::mints`), so one minting moving re-judges the copies whose place moved alone.
-    mintings: Effects<(Unit, Unit), Arc<BTreeMap<CommitId, judge::Mint>>>,
-    mints: Stamped<(Unit, CommitId, Unit), judge::Mint>,
+    mintings: Effects<(Unit, Tid), Arc<BTreeMap<CommitId, judge::Mint>>>,
+    mints: Stamped<(Unit, CommitId, Tid), judge::Mint>,
     toward: Effects<(Unit, BodyId, Source), Toward>,
     /// Per S, the records S carries as certificates that no own certificate blob carries
     /// (spec/permissions.md §4, spec/sync-judgement.md §1): one record blob of them is logged as
@@ -97,13 +97,13 @@ pub struct Read {
     cert_blobs: Effects<Unit, Arc<CertBlobsMissing>>,
     /// Per S, the records S carries as certificates (`Ground::certificate_records`): what decides
     /// its record blobs, whose moves `records_moved` dates.
-    cert_records: Effects<Unit, Arc<BTreeSet<Unit>>>,
+    cert_records: Effects<Unit, Arc<BTreeSet<Tid>>>,
     /// Per S, whether this node's step of S is due with the rotations it registers logged here
     /// (`Ground::step_ready`): issued then, whatever connections are open.
     steps: Effects<Unit, bool>,
     /// Per freed link (blob, thing), what it calls for under each S carrying its thing, and
     /// whether an entry of it is still known (spec/sync-compaction.md §1 Freed links).
-    freed: Effects<(BlobId, Unit), judge::Freed>,
+    freed: Effects<(BlobId, Tid), judge::Freed>,
     /// The pieces the must-hold bodies link, per (S, piece) (spec/sync-judgement.md §1).
     pieces: pieces::Pieces,
     /// Per held commit, what it calls for in the engine: covered parts dropped, then forgotten
@@ -772,7 +772,7 @@ impl Read {
 
     /// Tests: whether thing `t`'s minting copies under `s` are followed.
     #[doc(hidden)]
-    pub fn ranks_thing(&self, s: &Unit, t: &Unit) -> bool {
+    pub fn ranks_thing(&self, s: &Unit, t: &Tid) -> bool {
         self.mintings.wants(&(*s, *t))
     }
 

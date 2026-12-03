@@ -10,7 +10,7 @@
 use super::rows::tag::{SEEN, STAND};
 use osis_engine::sync::Unit;
 use super::rows::{self, R, Source};
-use osis_base::{Tid, Time};
+use osis_base::Time;
 use osis_store::{Error, KeyValue, Shred, Transaction};
 
 const ROW: &[u8] = b"C/";

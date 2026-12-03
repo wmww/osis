@@ -29,7 +29,7 @@ use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
 use osis_blob::StepId;
 use osis_proto::Code;
 use osis_store::Transaction;

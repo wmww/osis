@@ -157,7 +157,7 @@ impl Unread {
         let mut acted = false;
         for (s, _, now) in self.syncs.settle(cx.store) {
             match now {
-                Some((_, Holding::Unread)) => {
+                Some(Holding::Unread) => {
                     if self.followed.insert(s) {
                         self.judged.want(s);
                     }
@@ -165,7 +165,7 @@ impl Unread {
                 // raised to read: no longer this module's (its store stays, a copy it dropped is
                 // fetched anew, also when dropped before a restart); stopped: shredded
                 _ => {
-                    if now.as_ref().is_some_and(|(_, h)| h.opens()) {
+                    if now.is_some_and(|h| h.opens()) {
                         cx.store.set_unheld(&s, false)?;
                     }
                     if self.followed.remove(&s) {
@@ -195,20 +195,22 @@ impl Unread {
 /// an entry came binds its block to the head; only those blocks are read again); stranded still,
 /// it tests its claim keys at the head.
 fn judge_s(cx: &mut Cx, s: &Unit) -> Result<Kept> {
+    // its keys are its head's (spec/sync-store.md §2 The head of a unit)
+    let h = cx.engine.unit_head(s);
     let path = cx.store.path(s)?;
     let steps = path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default();
-    let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), steps, claims: &[] });
+    let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(&h), steps, claims: &[] });
     let Some(head) = steps.last().filter(|_| k.stranded) else { return Ok(k) };
     let mut took = false;
     for b in cx.store.head_bound_entries(s)? {
         let (Some(e), Some(bytes)) = (cx.store.entry(s, &b)?, crate::store::blob_bytes(cx.engine, cx.store, &b)?) else { continue };
         let pages = crate::store::page_bytes(cx.engine, cx.store, &bytes)?;
         took |= !matches!(cx.engine.take_unread_entry(s, &b, &e.wrap, &bytes, &pages, steps)?, osis_engine::sync::Opened::NotOpen);
-        took |= cx.engine.kept_sync_secrets(s).iter().any(|(_, x)| osis_crypto::role_key(RoleKey::Sync, x).verifying_key() == head.keys.sync);
+        took |= cx.engine.kept_sync_secrets(&h).iter().any(|(_, x)| osis_crypto::role_key(RoleKey::Sync, x).verifying_key() == head.keys.sync);
         if took {
             break;
         }
     }
-    let claims = if took { Vec::new() } else { cx.engine.unread_claim_keys(s, head)? };
-    Ok(judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), steps, claims: &claims }))
+    let claims = if took { Vec::new() } else { cx.engine.unread_claim_keys(&h, head)? };
+    Ok(judge(&Judged { secrets: &cx.engine.kept_sync_secrets(&h), steps, claims: &claims }))
 }

@@ -9,7 +9,7 @@ use super::rows::Source;
 use osis_engine::sync::Unit;
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::Stamps;
-use osis_base::{BlobId, Tid, Time};
+use osis_base::{BlobId, Time};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a `BTreeMap<K, V>` element holds: twice its key and value (B-tree nodes at worst half

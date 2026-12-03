@@ -28,7 +28,7 @@ use std::sync::Arc;
 pub struct Feeds {
     known: Option<Feed<crate::streams::KnownRow>>,
     sources: Option<Feed<(Unit, Source)>>,
-    freed: Option<Feed<(BlobId, Unit)>>,
+    freed: Option<Feed<(BlobId, Tid)>>,
     /// The own store's entries, the blobs coming to name a commit and the commits coming to be
     /// held (`entries_added`).
     entries: Option<EntryFeeds>,
@@ -87,8 +87,10 @@ pub struct Live<'a, 'b> {
 /// (its head event) before any stamp under it, so a reader that holds the step's commit before
 /// it applies the stamp knows the key.
 fn stamp_key(cx: &mut Cx, s: &Unit) -> Result<Option<SigningSecret>> {
+    // a thing unit carries no stamp: no path served
     let Some(head) = cx.store.head_id(s)? else { return Ok(None) };
-    Ok(cx.engine.step_write_key(s, &head)?)
+    let h = cx.engine.unit_head(s);
+    Ok(cx.engine.step_write_key(&h, &head)?)
 }
 
 /// The entry this node logs of its own under `s`: stamped where it writes S's served head, else
@@ -96,7 +98,8 @@ fn stamp_key(cx: &mut Cx, s: &Unit) -> Result<Option<SigningSecret>> {
 /// of its commit, a record or list blob always).
 fn own_entry(cx: &mut Cx, s: &Unit, blob: BlobId, wrap: crate::types::Wrap, class: Class, role: bool) -> Result<Entry> {
     let stamp = stamp_key(cx, s)?.map(|w| osis_blob::sign_stamp(&w, &crate::types::unit_id(s), &blob, &wrap, role));
-    Ok(Entry { blob, wrap, stamp, deposited: stamp.is_none(), own: true, role, class, expires: None })
+    // a thing unit takes neither stamps nor deposits (spec/sync-judgement.md §1)
+    Ok(Entry { blob, wrap, stamp, deposited: stamp.is_none() && s.is_kept(), own: true, role, class, expires: None })
 }
 
 impl Live<'_, '_> {
@@ -148,10 +151,6 @@ impl Live<'_, '_> {
         Ok(())
     }
 
-    /// S's things, as this node syncs S.
-    fn things(&mut self, s: &Unit) -> std::collections::BTreeSet<Unit> {
-        self.cx.store.holding(s).map(|(t, _)| t).unwrap_or_default()
-    }
 
     /// Entry `e` of S is stamped as this node logs it now: under its served head's write key
     /// where it holds it (`stamp_key`, the key `own_entry` and `restamp` sign with, so a
@@ -178,8 +177,12 @@ impl Live<'_, '_> {
         if !self.cx.engine.read_facts(s, id)?.role {
             return Ok(None);
         }
-        let Some(p) = self.cx.engine.step_parent(s, &id.commit)? else { return Ok(None) };
-        Ok(self.cx.engine.step_write_key(s, &p.id())?.map(|w| (p, w)))
+        if !s.is_kept() {
+            return Ok(None);
+        }
+        let h = self.cx.engine.unit_head(s);
+        let Some(p) = self.cx.engine.step_parent(&h, &id.commit)? else { return Ok(None) };
+        Ok(self.cx.engine.step_write_key(&h, &p.id())?.map(|w| (p, w)))
     }
 
     /// `c`'s body under `s` as a fresh encryption (logging again, a body with no held
@@ -191,7 +194,7 @@ impl Live<'_, '_> {
         let mut held = Vec::new();
         for (b, x, e) in self.held_blobs(&c.commit)? {
             let Some(bytes) = crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)? else { continue };
-            held.push(HeldBlob { unit_tid: x, wrap: e.wrap, bytes });
+            held.push(HeldBlob { unit: x, wrap: e.wrap, bytes });
         }
         Ok(self.cx.engine.seal_body(s, c, &held, self.cx.rng)?)
     }
@@ -342,14 +345,15 @@ impl Ground for Live<'_, '_> {
     fn unread(&mut self, s: &Unit) {
         self.feeds.stamp_keys.0.unfollow(s);
     }
-    fn mintings(&mut self, t: &Unit) -> Arc<Vec<osis_engine::retention::Minting>> {
+    fn mintings(&mut self, t: &Tid) -> Arc<Vec<osis_engine::retention::Minting>> {
         Arc::new(self.cx.engine.mintings_of(t))
     }
     fn fall_mark(&mut self, _s: &Unit, c: &BodyId) -> u64 {
         self.cx.engine.body_fall_mark(&c.commit)
     }
     fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
-        Ok(self.cx.engine.read_credentials(s)?)
+        let h = self.cx.engine.unit_head(s);
+        Ok(self.cx.engine.read_credentials(&h)?)
     }
     fn reads(&mut self, s: &Unit) -> bool {
         self.cx.store.holding(s).is_some_and(osis_engine::sync::Holding::opens)
@@ -358,13 +362,7 @@ impl Ground for Live<'_, '_> {
         self.feeds.syncs.as_mut().map(|f| f.added()).unwrap_or_default()
     }
     fn unit_settled(&mut self, s: &Unit) -> Result<bool> {
-        let things = self.things(s);
-        for t in &things {
-            if !self.cx.engine.unit_settled(t)? {
-                return Ok(false);
-            }
-        }
-        Ok(!things.is_empty())
+        Ok(self.cx.store.holding(s).is_some() && self.cx.engine.unit_settled(&s.tid)?)
     }
     fn pullable(&mut self, s: &Unit) -> Result<bool> {
         // a source of S (stamped: moves only as S comes to have one or has none)
@@ -378,8 +376,7 @@ impl Ground for Live<'_, '_> {
             return Ok(true);
         }
         // S's thing minted here: nothing to sync first
-        let things = self.things(s);
-        Ok(things.iter().any(|t| self.cx.engine.minted_here(t)))
+        Ok(self.cx.engine.minted_here(&s.tid))
     }
     fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         // S's own entries first, read by key: what may be logged only grows with the blobs
@@ -624,7 +621,8 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn delete_item(&mut self, s: &Unit, head: &StepId, b: &BlobId) -> Result<Option<DeleteItem>> {
-        let Some(keys) = self.cx.engine.read_credentials(s)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
+        let h = self.cx.engine.unit_head(s);
+        let Some(keys) = self.cx.engine.read_credentials(&h)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
         if keys.delete.is_some() {
             return Ok(delete_item(&keys, s, *b, true, None));
         }
@@ -656,7 +654,7 @@ impl Ground for Live<'_, '_> {
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
         self.cx.store.set_stand(*at, s, &stand_key(c), Some(stand))
     }
-    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Unit>>> {
+    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         Ok(self.cx.engine.certificate_records(s)?)
     }
     fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
@@ -673,7 +671,7 @@ impl Ground for Live<'_, '_> {
         // fewer others, or the same under a lower ID (spec/permissions.md §4 Logging
         // certificates). Ranks hold disjoint records, so a blob carrying some loses only to one of
         // its rank, and one carrying none (its rank holds no record of S's any more) to any
-        let of: BTreeMap<BlobId, BTreeSet<Unit>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
+        let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
         let at = |b: &BlobId| of.get(b).unwrap_or(&none);
         let all = |b: &BlobId| rows.get(b).map_or(0, |c| c.tids.len());
         let rank = |b: &BlobId| rows.get(b).and_then(|c| c.under);
@@ -757,7 +755,11 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn step_ready(&mut self, s: &Unit) -> Result<bool> {
-        let Some(due) = self.cx.engine.due_step(s)? else { return Ok(false) };
+        if !s.is_kept() {
+            return Ok(false);
+        }
+        let h = self.cx.engine.unit_head(s);
+        let Some(due) = self.cx.engine.due_step(&h)? else { return Ok(false) };
         for c in due.needs.iter() {
             let mut logged = false;
             for b in self.cx.engine.commit_blobs(c)?.iter() {
@@ -770,9 +772,10 @@ impl Ground for Live<'_, '_> {
         Ok(true)
     }
     fn issue_step(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.cx.engine.issue_due_step(s)?.is_some())
+        let h = self.cx.engine.unit_head(s);
+        Ok(self.cx.engine.issue_due_step(&h)?.is_some())
     }
-    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<Unit>) -> Result<()> {
+    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<Tid>) -> Result<()> {
         let sealed = self.cx.engine.seal_records(s, tids, self.cx.rng)?;
         let Some((blob, bytes, wrap)) = sealed else { return Ok(()) };
         let e = own_entry(self.cx, s, blob, wrap, Class::Durable, true)?;
@@ -836,14 +839,14 @@ impl Ground for Live<'_, '_> {
     }
     fn repair(&mut self, c: &CommitId, b: &BTreeSet<BlobId>) -> Result<()> {
         let Some(h) = self.cx.engine.header(c) else { return Ok(()) };
-        let things: BTreeSet<Unit> = h.aspects.iter().map(|a| a.tid).collect();
+        let things: BTreeSet<Tid> = h.aspects.iter().map(|a| a.tid).collect();
         // a rewrite refused (no write here now, a value too large) leaves it: a store failure fails
         match self.cx.engine.relink(b, &things, &mut |_, _| true) {
             Err(e) if osis_base::Classified::class(&e) == osis_base::ErrorClass::Local => Err(e.into()),
             _ => Ok(()),
         }
     }
-    fn freed_added(&mut self) -> Vec<(BlobId, Unit)> {
+    fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         match self.feeds.freed.as_mut() {
             Some(f) => f.added(),
             None => {
@@ -852,23 +855,24 @@ impl Ground for Live<'_, '_> {
             }
         }
     }
-    fn freed_link(&mut self, b: &BlobId, t: &Unit) -> bool {
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
         self.cx.engine.freed_link(b, t).is_some()
     }
-    fn carrying(&mut self, t: &Unit) -> Result<BTreeSet<Unit>> {
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.cx.engine.carrying(t)?)
     }
     fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.cx.store.drop_entry(s, b, Vec::new())?;
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &StepId, b: &BlobId, t: &Unit) -> Result<Option<RequestId>> {
+    fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &StepId, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let Some(f) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
-        let Some(keys) = self.cx.engine.read_credentials(s)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
+        let h = self.cx.engine.unit_head(s);
+        let Some(keys) = self.cx.engine.read_credentials(&h)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
         let Some(item) = delete_item(&keys, s, f.link.blob, f.borne, self.cx.engine.freed_delete_basis(&f).as_ref()) else { return Ok(None) };
         Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit: crate::types::unit_id(s), items: vec![item] })))
     }
-    fn freed_done(&mut self, b: &BlobId, t: &Unit) -> Result<()> {
+    fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
         Ok(self.cx.engine.freed_done(&[(*t, *b)])?)
     }
     fn forgettable(&mut self, c: &CommitId) -> Result<Option<bool>> {
@@ -888,10 +892,10 @@ impl Ground for Live<'_, '_> {
         }
         Ok(out)
     }
-    fn covered_drops(&mut self, c: &CommitId) -> Result<Vec<(Unit, osis_base::Ak)>> {
+    fn covered_drops(&mut self, c: &CommitId) -> Result<Vec<(Tid, osis_base::Ak)>> {
         Ok(self.cx.engine.held_fate(c)?.map(|f| f.drops.to_vec()).unwrap_or_default())
     }
-    fn drop_body(&mut self, c: &CommitId, t: &Unit, ak: &osis_base::Ak) -> Result<()> {
+    fn drop_body(&mut self, c: &CommitId, t: &Tid, ak: &osis_base::Ak) -> Result<()> {
         Ok(self.cx.engine.drop_body(c, t, ak)?)
     }
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
@@ -917,7 +921,7 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
 /// commit blobs, freed links and certificate blobs alike.
 fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId, by_key: bool, basis: Option<&osis_engine::sync::DeleteBasis>) -> Option<DeleteItem> {
     if by_key && let Some(d) = &keys.delete {
-        return Some(DeleteItem::sign(d, s, b));
+        return Some(DeleteItem::sign(d, &s.tid, b));
     }
     let basis = basis?;
     let role = |r: osis_crypto::RoleKey| match r {
@@ -928,5 +932,5 @@ fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId, by_k
     let dks = osis_blob::cover_levels(&basis.prefix, &basis.blind, &basis.held, |r| role(r).is_some())?;
     let levels: Vec<osis_blob::Level> = dks.iter().map(|x| x.0).collect();
     let key = role(osis_blob::key_for_levels(&levels).ok()?)?;
-    DeleteItem::sign_by(&key, &dks, basis.prefix.salt(), &basis.blind, s, b).ok()
+    DeleteItem::sign_by(&key, &dks, basis.prefix.salt(), &basis.blind, &s.tid, b).ok()
 }

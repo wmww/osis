@@ -29,7 +29,7 @@ use osis_engine::sync::Unit;
 use crate::store::{Source, Store};
 use crate::session::RequestId;
 use crate::types::{ConnId, Result, SourceClass};
-use osis_base::{BlobId, Mono, Tid};
+use osis_base::{BlobId, Mono};
 use osis_base::memo::Effects;
 use osis_blob::StepId;
 use osis_crypto::{Signature, SigningSecret, VerifyingKey};
@@ -63,10 +63,19 @@ pub trait Judge {
 
 impl Judge for osis_engine::Engine {
     fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
-        Ok(self.signers(s)?.deposit)
+        // deposits are of kept units alone (spec/sync-judgement.md §1)
+        if !s.is_kept() {
+            return Ok(None);
+        }
+        let h = self.unit_head(s);
+        Ok(self.signers(&h)?.deposit)
     }
     fn step_deposit_key(&mut self, s: &Unit, step: &StepId) -> Result<Option<SigningSecret>> {
-        Ok(self.read_credentials(s)?.and_then(|c| c.keys.get(step).and_then(|k| k.deposit.clone())))
+        if !s.is_kept() {
+            return Ok(None);
+        }
+        let h = self.unit_head(s);
+        Ok(self.read_credentials(&h)?.and_then(|c| c.keys.get(step).and_then(|k| k.deposit.clone())))
     }
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
         osis_engine::Engine::role_entry(self, s, b)

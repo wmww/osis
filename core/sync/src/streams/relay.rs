@@ -7,7 +7,7 @@
 use super::{Ctx, Streams};
 use osis_engine::sync::Unit;
 use crate::types::{ConnId, Entry};
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
 use osis_engine::sync::{Holding, RelayOpened};
 use osis_blob::Prefix;
 use osis_proto::{Event, Msg, RelaySource, RelayVerdict, Stream};
@@ -20,12 +20,12 @@ impl Streams {
         let acted = !relays.is_empty();
         for r in relays {
             let expiry = Prefix::parse(&r.bytes).ok().and_then(|p| p.expiry()).map(|t| t.0);
-            let from = self.relay_source(&r.unit_tid, None);
-            if self.relays.admit(&r.unit_tid, from, &r.blob, r.bytes.len(), expiry, ctx.now.0) != RelayVerdict::Push {
+            let from = self.relay_source(&r.unit, None);
+            if self.relays.admit(&r.unit, from, &r.blob, r.bytes.len(), expiry, ctx.now.0) != RelayVerdict::Push {
                 continue;
             }
-            let stamp = ctx.ground.stamp(&r.unit_tid, &r.blob, &r.wrap);
-            self.pass_on(ctx, None, r.unit_tid, r.blob, r.bytes, r.wrap, stamp);
+            let stamp = ctx.ground.stamp(&r.unit, &r.blob, &r.wrap);
+            self.pass_on(ctx, None, r.unit, r.blob, r.bytes, r.wrap, stamp);
         }
         Ok(acted)
     }

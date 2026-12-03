@@ -65,7 +65,7 @@ pub(crate) enum Act {
     /// Freed links).
     DropBlob(BlobId),
     /// A freed link deleted at a source keeping S unread whose stream shows it.
-    DeleteFreed { at: Source, head: StepId, blob: BlobId, thing: Unit },
+    DeleteFreed { at: Source, head: StepId, blob: BlobId, thing: Tid },
 }
 
 impl Act {
@@ -167,7 +167,7 @@ pub(crate) struct Mine<'a> {
     pub metas: &'a Stamped<(Unit, BodyId), BodyMeta>,
     /// Per (S, minting, thing) the header-only copy's place among the thing's mintings, as
     /// `Read::mintings` last settled them.
-    pub mints: &'a Stamped<(Unit, CommitId, Unit), Mint>,
+    pub mints: &'a Stamped<(Unit, CommitId, Tid), Mint>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S.
     pub arrived: &'a Stamped<(Unit, BodyId), u64>,
     /// Per commit, the pass place what its bodies read (`Ground::bodies`) last moved.
@@ -205,7 +205,7 @@ pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId) -> Result<boo
 /// Thing `t`'s mintings whose header-only copy is in S's required set as a minting of `t`
 /// (`BodyMeta::mints`), each by `rank` over every held minting of `t` and the own store of S.
 /// Empty: none is (no longer followed).
-pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(Unit, BodyId), BodyMeta>, s: &Unit, t: &Unit) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
+pub(crate) fn mintings(g: &mut impl Ground, metas: &Stamped<(Unit, BodyId), BodyMeta>, s: &Unit, t: &Tid) -> Result<Arc<BTreeMap<CommitId, Mint>>> {
     osis_base::costs::count("read: mintings", 1);
     let ms = g.mintings(t);
     let mut ranked = rank(&ms, |c| Ok(!g.own(s, &BodyId::unit(*c))?.is_empty()))?;
@@ -712,7 +712,7 @@ pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);
 /// unit read here carrying `t`, its own entry leaves and it is deleted at each source keeping
 /// S unread whose stream shows it. `true` with the acts: an entry of it is still known here (own,
 /// or at such a source).
-pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Unit) -> Result<Freed> {
+pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     osis_base::costs::count("read: freed", 1);
     let mut acts = BTreeSet::new();
     let mut known = false;
@@ -1029,7 +1029,7 @@ pub(crate) enum Local {
     /// Kept as it is.
     Kept,
     /// Parts to drop as covered (`Engine::covered_drops`).
-    Drop(Arc<Vec<(Unit, osis_base::Ak)>>),
+    Drop(Arc<Vec<(Tid, osis_base::Ak)>>),
     /// Forgotten now.
     Forget,
 }

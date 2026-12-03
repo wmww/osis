@@ -15,7 +15,7 @@ use osis_engine::sync::Unit;
 use super::{Env, ENTRY_OVERHEAD, TOMB_OVERHEAD};
 use crate::types::{Entry, Result};
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
-use osis_base::{BlobId, Tid, Time};
+use osis_base::{BlobId, Time};
 use osis_engine::sync::Holding;
 use osis_store::{Shred, Transaction};
 

@@ -52,7 +52,7 @@ use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cx, Entry, Position, RecordId, Result};
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::{BlobId, Mono, Tid, Time};
+use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
 use osis_engine::sync::Opened;
 use osis_proto::{Id, Msg, Wrap};
@@ -663,7 +663,12 @@ impl Ground for EngineGround<'_> {
     }
 
     fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let w = self.engine.signers(s).ok()?.stamp?;
+        // a thing unit carries no stamp (spec/sync-judgement.md §1)
+        if !s.is_kept() {
+            return None;
+        }
+        let h = self.engine.unit_head(s);
+        let w = self.engine.signers(&h).ok()?.stamp?;
         Some(osis_blob::sign_stamp(&w, &crate::types::unit_id(s), b, wrap, false))
     }
 
@@ -680,7 +685,8 @@ impl Ground for EngineGround<'_> {
     }
 
     fn head_write(&mut self, s: &Unit) -> Option<osis_crypto::VerifyingKey> {
-        Some(self.engine.read_credentials(s).ok()??.head.as_ref()?.keys.write)
+        let h = self.engine.unit_head(s);
+        Some(self.engine.read_credentials(&h).ok()??.head.as_ref()?.keys.write)
     }
 
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank {
@@ -715,7 +721,7 @@ impl Ground for EngineGround<'_> {
             // a genuine blob under any unit: its sections go into a fresh encryption as they came
             for x in store.naming(b)? {
                 if self.engine.blob_body(&x, b)?.is_some() && let Some(e) = store.entry(&x, b)? {
-                    held.push(osis_engine::sync::HeldBlob { unit_tid: x, wrap: e.wrap, bytes });
+                    held.push(osis_engine::sync::HeldBlob { unit: x, wrap: e.wrap, bytes });
                     break;
                 }
             }

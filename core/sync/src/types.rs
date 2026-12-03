@@ -61,13 +61,25 @@ pub fn class_of(h: Holding) -> SourceClass {
     }
 }
 
-/// What a side opened S by (spec/sync-opens.md §4).
+/// What a side opened an independent thing by (spec/sync-opens.md §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Credential {
     /// The sync proof of this sync key.
     SyncProof([u8; 32]),
+    /// The read proof of the step bearing this sync key.
+    ReadProof([u8; 32]),
     /// A claim key (its public key).
     ClaimKey([u8; 32]),
+}
+
+impl Credential {
+    /// The level an open by it is at (spec/sync-opens.md §4 The rule).
+    pub fn level(&self) -> osis_proto::Level {
+        match self {
+            Credential::ReadProof(_) => osis_proto::Level::Read,
+            Credential::SyncProof(_) | Credential::ClaimKey(_) => osis_proto::Level::Sync,
+        }
+    }
 }
 
 /// One entry of a store of S (spec/sync-store.md §5).

@@ -15,7 +15,7 @@
 use super::judge::{Act, PieceJudged};
 use osis_engine::sync::Unit;
 use osis_base::memo::Effects;
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId};
 use osis_engine::sync::BodyId;
 use osis_engine::sync::PieceLink;
 use std::collections::{BTreeMap, BTreeSet};

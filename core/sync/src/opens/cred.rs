@@ -83,6 +83,8 @@ pub fn beacon_of(m: &[u8; 32], s: &Tid, r: &[u8; 32]) -> [u8; 32] {
 pub enum Shown {
     /// A sync proof, with the sync key it is of.
     Proof([u8; 32], [u8; 32]),
+    /// A read proof, with the sync key its step bears.
+    ReadProof([u8; 32], [u8; 32]),
     /// A head claim key (its public key).
     ClaimKey([u8; 32]),
 }
@@ -91,14 +93,15 @@ impl Shown {
     /// The match value (spec/sync-opens.md §5 Beacon).
     pub fn matched(&self) -> &[u8; 32] {
         match self {
-            Shown::Proof(m, _) | Shown::ClaimKey(m) => m,
+            Shown::Proof(m, _) | Shown::ReadProof(m, _) | Shown::ClaimKey(m) => m,
         }
     }
 
-    /// What S opens by on a Hit on it.
+    /// What H opens by on a Hit on it.
     pub fn credential(&self) -> Credential {
         match self {
             Shown::Proof(_, k) => Credential::SyncProof(*k),
+            Shown::ReadProof(_, k) => Credential::ReadProof(*k),
             Shown::ClaimKey(k) => Credential::ClaimKey(*k),
         }
     }
@@ -109,6 +112,8 @@ impl Shown {
 pub enum Tested {
     /// A sync proof, with the sync key it is of.
     Proof([u8; 32], [u8; 32]),
+    /// A read proof, with the sync key its step bears.
+    ReadProof([u8; 32], [u8; 32]),
     /// A claim key, its secret half: the Hit carries an open signature by it; `sync` the sync key
     /// of the step it is a claim key at, which signs the answer.
     ClaimKey { key: SigningSecret, sync: [u8; 32] },
@@ -118,7 +123,7 @@ impl Tested {
     /// The match value (spec/sync-opens.md §5 Beacon).
     pub fn matched(&self) -> [u8; 32] {
         match self {
-            Tested::Proof(p, _) => *p,
+            Tested::Proof(p, _) | Tested::ReadProof(p, _) => *p,
             Tested::ClaimKey { key, .. } => key.verifying_key().to_bytes(),
         }
     }
@@ -126,6 +131,7 @@ impl Tested {
     pub fn credential(&self) -> Credential {
         match self {
             Tested::Proof(_, k) => Credential::SyncProof(*k),
+            Tested::ReadProof(_, k) => Credential::ReadProof(*k),
             Tested::ClaimKey { key, .. } => Credential::ClaimKey(key.verifying_key().to_bytes()),
         }
     }

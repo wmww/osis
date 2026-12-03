@@ -64,7 +64,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Up {
     pub conn: ConnId,
-    pub node: Option<Unit>,
+    pub node: Option<Tid>,
 }
 
 /// A source of S: a peer with S open on a connection up now (spec/sync-status.md §1).
@@ -74,7 +74,7 @@ pub struct Src {
     /// Its record, else the connection.
     pub at: Source,
     /// The node it proved: readers are counted by identity.
-    pub node: Option<Unit>,
+    pub node: Option<Tid>,
 }
 
 impl Src {
@@ -127,7 +127,7 @@ impl SyncStatus {
     }
 
     /// The readers among its sources, counted by the nodes proven (§1).
-    pub fn readers(&self) -> BTreeSet<Unit> {
+    pub fn readers(&self) -> BTreeSet<Tid> {
         self.sources.values().filter(|x| x.src.class == SourceClass::Reader).filter_map(|x| x.src.node).collect()
     }
 
@@ -225,7 +225,7 @@ pub trait Ground: Net {
     /// elsewhere (`Engine::counts_for_leave`): for a self-removal the engine waits on, only one
     /// whose proven node still holds a role on each thing left, with the leave applied
     /// (spec/sync-status.md §2); for any other commit, every source.
-    fn counts_for(&mut self, c: &CommitId, node: Option<Unit>) -> bool;
+    fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool;
     /// Some peer is to be waited for on S (`Opens::waited`); `own`: this account's own nodes
     /// count (a self-removal skips them). Stamped.
     fn waited(&mut self, s: &Unit, own: bool) -> Result<bool>;
@@ -610,7 +610,7 @@ impl Status {
                 g.set_pass_begun(&s, None)?;
             }
         }
-        for (s, (_, h)) in &set.ids {
+        for (s, h) in &set.ids {
             if self.holding.insert(*s, *h) != Some(*h) {
                 if h.opens() {
                     self.own_new.insert(*s);
@@ -1035,7 +1035,7 @@ impl Status {
     /// (notes/api-design.md: a wait on `Stranded` fails). Reads only.
     /// `ids_of`: the units carrying a thing (the engine's `carrying`); `others`: whether some
     /// other node may hold S (the engine's `others_may_hold`).
-    pub fn wait(&self, net: &impl Net, scope: Scope, ids_of: impl FnOnce(&Unit) -> Result<Vec<Unit>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
+    pub fn wait(&self, net: &impl Net, scope: Scope, ids_of: impl FnOnce(&Tid) -> Result<Vec<Unit>>, mut others: impl FnMut(&Unit) -> bool) -> Waiting {
         let ids: Vec<Unit> = match scope {
             Scope::All => self.holding.keys().copied().collect(),
             Scope::Thing(t) => match ids_of(&t) {
@@ -1046,7 +1046,9 @@ impl Status {
         };
         let stranded: Vec<Unit> = ids.iter().filter(|s| net.stranded(s) || self.strandings.contains_key(*s)).copied().collect();
         if !stranded.is_empty() {
-            return Waiting::Stranded(stranded);
+            let mut things: Vec<Tid> = stranded.iter().map(|u| u.tid).collect();
+            things.dedup();
+            return Waiting::Stranded(things);
         }
         match ids.iter().all(|s| !others(s) || self.of(s, net).is_some_and(|st| st.synced())) {
             true => Waiting::Done,

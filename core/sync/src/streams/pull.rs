@@ -13,7 +13,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
 use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::{BlobId, Mono, Tid};
+use osis_base::{BlobId, Mono};
 use osis_engine::sync::Holding;
 use osis_blob::{Class, Prefix, StepId};
 use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};

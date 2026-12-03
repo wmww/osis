@@ -8,7 +8,7 @@
 
 use crate::{ConnId, Input, Out};
 use osis_engine::sync::Unit;
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId};
 use osis_proto::{FrameDecoder, Msg};
 use std::collections::{BTreeMap, BTreeSet};
 

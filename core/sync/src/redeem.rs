@@ -378,7 +378,7 @@ impl Redemptions {
             // at a source of K's unit (spec/permissions.md §7), whatever else it is under (D,
             // which files K, has no source while the account has one node)
             let status = h.status;
-            let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&s, &c))) else { continue };
+            let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&osis_blob::Unit::thing(s), &c))) else { continue };
             self.held.unwant(&k);
             self.forget(h, &k)?;
             acted = true;

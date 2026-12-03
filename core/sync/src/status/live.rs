@@ -86,7 +86,7 @@ impl Ground for Live<'_, '_> {
         let rows = self.cx.store.with_read(|t| t.scan_local(BEGUN, b"", usize::MAX))?;
         let mut out = BTreeMap::new();
         for (k, v) in rows {
-            let s = k.get(BEGUN.len()..).and_then(|x| x.try_into().ok()).map(Tid::from_bytes);
+            let s = k.get(BEGUN.len()..).and_then(Unit::from_bytes);
             let at = v.as_slice().try_into().ok().map(u64::from_be_bytes).map(Time);
             let (Some(s), Some(at)) = (s, at) else { return Err(crate::types::Error::Store(osis_store::Error::Corrupt("status pass start row"))) };
             out.insert(s, at);
@@ -162,7 +162,7 @@ impl Ground for Live<'_, '_> {
     fn waited(&mut self, s: &Unit, own: bool) -> Result<bool> {
         self.opens.waited(self.cx.engine, self.cx.store, s, own)
     }
-    fn counts_for(&mut self, c: &CommitId, node: Option<Unit>) -> bool {
+    fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool {
         self.cx.engine.counts_for_leave(c, node.as_ref())
     }
     fn removal_done(&mut self, c: &CommitId) -> Result<()> {
@@ -178,7 +178,8 @@ impl Ground for Live<'_, '_> {
         Arc::new(self.leave.passes_wanted())
     }
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<osis_engine::sync::Stranding>>> {
-        Ok(self.cx.engine.stranded(s)?.map(Arc::new))
+        let h = self.cx.engine.unit_head(s);
+        Ok(self.cx.engine.stranded(&h)?.map(Arc::new))
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()

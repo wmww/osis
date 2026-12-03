@@ -197,10 +197,13 @@ impl Reports {
     fn step(&mut self, h: &mut Here<'_>, sessions: &mut Sessions, opens: &Opens) -> Result<bool> {
         if let Some(status) = h.status
             && !self.seen.due().is_empty()
-            && let Some((_, now)) = self.seen.settle(&(), || Arc::new(status.strandings().iter().map(|(s, x)| (*s, x.clone())).collect()))
         {
-            self.now = now;
-            self.dirty = true;
+            // a stranding is of the independent thing a read unit's head is (`Engine::stranded`)
+            let engine = &mut *h.engine;
+            if let Some((_, now)) = self.seen.settle(&(), || Arc::new(status.strandings().iter().map(|(s, x)| (engine.unit_head(s), x.clone())).collect())) {
+                self.now = now;
+                self.dirty = true;
+            }
         }
         self.forget_unread(h)?;
         let mut acted = false;

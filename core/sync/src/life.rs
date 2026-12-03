@@ -41,7 +41,7 @@ pub trait Hears {
     /// A loss by an `until` alone heard S out (spec/permissions.md §2): with a source of S, a
     /// complete pass of S begun after the loss ended (`passed`) and each own commit with an
     /// entry under S is held elsewhere; or no peer is to be waited for on S.
-    fn timed_heard(&mut self, engine: &mut Engine, s: &Tid, passed: bool) -> Result<bool>;
+    fn timed_heard(&mut self, engine: &mut Engine, s: &crate::types::Unit, passed: bool) -> Result<bool>;
 }
 
 #[derive(Clone)]

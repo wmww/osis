@@ -117,7 +117,7 @@ pub trait Ground {
     }
     /// Thing `t`'s held mintings with their standings and expiries (`Engine::mintings_of`,
     /// spec/commits.md §5 A thing's mintings travel with its record).
-    fn mintings(&mut self, t: &Unit) -> Arc<Vec<Minting>>;
+    fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>>;
     /// Falls of held parts on `c`'s aspects so far (`Engine::fall_mark`, summed over them).
     fn fall_mark(&mut self, s: &Unit, c: &BodyId) -> u64;
     fn credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>>;
@@ -263,7 +263,7 @@ pub trait Ground {
 
     /// The records S carries as certificates (spec/permissions.md §4 Logging certificates): what
     /// decides its record blobs.
-    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Unit>>> {
+    fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         let _ = s;
         Ok(Arc::default())
     }
@@ -281,7 +281,7 @@ pub trait Ground {
         Ok(())
     }
     /// Logs one record blob of records `tids` under S in the own store (a fresh encryption).
-    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<Unit>) -> Result<()> {
+    fn log_cert_blob(&mut self, s: &Unit, tids: &BTreeSet<Tid>) -> Result<()> {
         let _ = (s, tids);
         Ok(())
     }
@@ -336,16 +336,16 @@ pub trait Ground {
         Ok(())
     }
     /// Freed links judged freed since the last call (all of them at the first: a start).
-    fn freed_added(&mut self) -> Vec<(BlobId, Unit)> {
+    fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         Vec::new()
     }
     /// Freed link `b` of thing `t` is in the set.
-    fn freed_link(&mut self, b: &BlobId, t: &Unit) -> bool {
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
         let _ = (b, t);
         false
     }
     /// The units read here carrying thing `t` (`Engine::carrying`).
-    fn carrying(&mut self, t: &Unit) -> Result<BTreeSet<Unit>> {
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         let _ = t;
         Ok(BTreeSet::new())
     }
@@ -358,12 +358,12 @@ pub trait Ground {
     /// A Delete of freed link `b` of `t` on `conn`, by the head's delete key where its held
     /// prefix bore the link, else by level (spec/sync-compaction.md §1 Freed links): the
     /// request, if one went.
-    fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &StepId, b: &BlobId, t: &Unit) -> Result<Option<RequestId>> {
+    fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &StepId, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let _ = (conn, s, head, b, t);
         Ok(None)
     }
     /// Freed link `b` of `t` leaves the set: no entry of it is known here.
-    fn freed_done(&mut self, b: &BlobId, t: &Unit) -> Result<()> {
+    fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
         let _ = (b, t);
         Ok(())
     }
@@ -391,12 +391,12 @@ pub trait Ground {
         Ok(BTreeSet::new())
     }
     /// The held parts of `c` that drop as covered now (`Engine::covered_drops`).
-    fn covered_drops(&mut self, c: &CommitId) -> Result<Vec<(Unit, osis_base::Ak)>> {
+    fn covered_drops(&mut self, c: &CommitId) -> Result<Vec<(Tid, osis_base::Ak)>> {
         let _ = c;
         Ok(Vec::new())
     }
     /// Drops part `(t, ak)` of `c` as covered (`Engine::drop_body`).
-    fn drop_body(&mut self, c: &CommitId, t: &Unit, ak: &osis_base::Ak) -> Result<()> {
+    fn drop_body(&mut self, c: &CommitId, t: &Tid, ak: &osis_base::Ak) -> Result<()> {
         let _ = (c, t, ak);
         Ok(())
     }
@@ -436,7 +436,7 @@ pub enum PieceAt {
 pub struct CertBlobsMissing {
     /// The records of each rank S carries that no record blob of that rank in the own store
     /// carries all of: one blob of each set is logged.
-    pub missing: Vec<BTreeSet<Unit>>,
+    pub missing: Vec<BTreeSet<Tid>>,
     /// Certificate blobs of the kind noted under S that neither the own store holds nor any
     /// source's stream shows: their rows go.
     pub gone: BTreeSet<osis_base::BlobId>,
