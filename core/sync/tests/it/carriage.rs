@@ -73,8 +73,8 @@ fn contacts(n: usize) -> World {
 }
 
 // issues/dependent-carriage.md, split units (held-model `addresses_split_units_share_the_dependent`):
-// D is minted with T1 (node 0's), T2 (node 1's) holds read on T1, node 2 reads both and writes
-// T2's strong to D, then lets go of both. Nodes 0 and 1 each write D and each gets the other's
+// D is minted with T1 (node 0's), T2 (node 1's) holds write on T1, node 2 reads T1, writes T2 and
+// writes T2's strong to D, then lets go of both. Nodes 0 and 1 each write D and each gets the other's
 // write, though no node reads both T1 and T2 any more: D syncs under its own address between its
 // readers, found through T2's open (which covers D by T2's role there) and opened under T1's.
 #[test]
@@ -83,9 +83,9 @@ fn split_units_share_the_dependent_spec_sync_opens_4() {
     let (a0, a1, a2) = (account(&w, 0), account(&w, 1), account(&w, 2));
     let t1 = make(&mut w, 0, a0, a0);
     let t2 = make(&mut w, 1, a1, a1);
-    w.told(0, t1, t2, &grant(Role::Read)).unwrap();
+    w.told(0, t1, t2, &grant(Role::Write)).unwrap();
     w.told(0, t1, a2, &grant(Role::Read)).unwrap();
-    w.told(1, t2, a2, &grant(Role::Read)).unwrap();
+    w.told(1, t2, a2, &grant(Role::Write)).unwrap();
     let r2 = root(&mut w, 2);
     hold(&mut w, 2, r2, t1, true);
     hold(&mut w, 2, r2, t2, true);
@@ -151,7 +151,8 @@ fn a_locator_to_a_dependent_reads_it_also_after_promotion_spec_sync_set_4() {
 }
 
 // issues/dependent-carriage.md, a sync-only referrer (held-model
-// `addresses_a_sync_only_referrer_keeps_the_dependent_unread`): G (node 1's) holds sync on I and
+// `addresses_a_sync_only_referrer_keeps_the_dependent_unread`): G (node 1's, independent: a holder
+// is made independent before its first grant) holds sync on I and
 // strongly references D, minted with I. Node 1 keeps D unread: D's kept unit, served by node 0
 // (which reads D) toward node 1 as a keeper, holds D's write, which node 1 reads none of.
 #[test]
@@ -161,6 +162,8 @@ fn a_sync_only_referrer_keeps_the_dependent_unread_spec_sync_set_2() {
     let i = make(&mut w, 0, a0, a0);
     let d = make(&mut w, 0, i, i);
     let g = make(&mut w, 1, a1, a1);
+    w.write(1, |e| e.make_independent(&g)).unwrap();
+    w.run();
     w.told(0, i, g, &grant(Role::Sync)).unwrap();
     hold(&mut w, 1, g, d, true);
     set(&mut w, 0, d, "d1");
