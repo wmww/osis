@@ -48,8 +48,7 @@ fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
     root_strong(&mut w, 1, t, true);
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
     assert!(w.engine(1).closure_holds(&t));
-    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    assert_eq!(w.engine(1).sync_holder(&Unit::kept(s)).unwrap(), Some(Holding::Read), "T's own unit");
+    assert_eq!(w.engine(1).sync_holder(&Unit::thing(t)).unwrap(), Some(Holding::Read), "T's thing unit");
 }
 
 // spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `unit_tids_of`
@@ -194,17 +193,20 @@ fn granted_told(tell: bool) -> (World, Tid) {
     (w, t)
 }
 
-// spec/permissions.md §2, spec/sync-set.md §2 First entry: a grant nobody is told of is valid and
-// gives its holder's nodes nothing: Bob, holding T by a strong, reads nothing of it; told (a
-// locator), he enters T at Alice's node and reads it.
+// spec/permissions.md §2, spec/sync-set.md §2, spec/sync-opens.md §4 (Wanted; Admissible): a
+// grant gives its holder's nodes nothing until they hold its target or are told of it. Untold,
+// Bob holds nothing of T; holding T by a strong (wanted: its record unknown), he tests his claim
+// keys at T's head and reads it, told or not.
 #[test]
-fn an_untold_grant_holds_nothing_spec_sync_set_2() {
+fn an_untold_grant_holds_nothing_until_its_target_is_held_spec_sync_set_2() {
     for tell in [false, true] {
         let (mut w, t) = granted_told(tell);
+        if !tell {
+            assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), None, "untold, not held: Bob reads nothing of T");
+            assert!(w.engine(1).role_on(&t).is_none(), "untold, not held: Bob holds no grant on T");
+        }
         root_strong(&mut w, 1, t, true);
-        let read = w.engine(1).get(&t, &ak()).unwrap();
-        assert_eq!(read.is_some(), tell, "told {tell}: Bob reads T");
-        assert_eq!(w.engine(1).role_on(&t).is_some(), tell, "told {tell}: Bob holds T's grant");
+        assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "told {tell}: Bob reads T");
     }
 }
 

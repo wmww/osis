@@ -55,13 +55,20 @@ fn account(w: &World, i: usize) -> Tid {
     w.node(i).account.expect("an account")
 }
 
-/// Nodes with an account each, quiet.
+/// Nodes with an account each, quiet: strangers.
 fn nodes(n: usize) -> World {
     let mut w = World::new(0);
     for _ in 0..n {
         w.add_node();
     }
     w.run();
+    w
+}
+
+/// `nodes`, each holding the others' keys (`history::introduce`): a grant boxes its holder.
+fn contacts(n: usize) -> World {
+    let mut w = nodes(n);
+    crate::harness::history::introduce(&mut w);
     w
 }
 
@@ -72,7 +79,7 @@ fn nodes(n: usize) -> World {
 // readers, found through T2's open (which covers D by T2's role there) and opened under T1's.
 #[test]
 fn split_units_share_the_dependent_spec_sync_opens_4() {
-    let mut w = nodes(3);
+    let mut w = contacts(3);
     let (a0, a1, a2) = (account(&w, 0), account(&w, 1), account(&w, 2));
     let t1 = make(&mut w, 0, a0, a0);
     let t2 = make(&mut w, 1, a1, a1);
@@ -102,7 +109,7 @@ fn split_units_share_the_dependent_spec_sync_opens_4() {
 // node roots alone. Each gets the other's write.
 #[test]
 fn node_roots_share_the_dependent_spec_sync_set_2() {
-    let mut w = nodes(2);
+    let mut w = contacts(2);
     let j = w.pair(0);
     w.run();
     let (a0, a1) = (account(&w, 0), account(&w, 1));
@@ -149,7 +156,7 @@ fn a_locator_to_a_dependent_reads_it_also_after_promotion_spec_sync_set_4() {
 // (which reads D) toward node 1 as a keeper, holds D's write, which node 1 reads none of.
 #[test]
 fn a_sync_only_referrer_keeps_the_dependent_unread_spec_sync_set_2() {
-    let mut w = nodes(2);
+    let mut w = contacts(2);
     let (a0, a1) = (account(&w, 0), account(&w, 1));
     let i = make(&mut w, 0, a0, a0);
     let d = make(&mut w, 0, i, i);

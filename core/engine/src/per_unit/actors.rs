@@ -170,12 +170,14 @@ fn recorded(tx: &mut Tx<'_>, g: &Tid) -> Result<ct::SyncSteps> {
 }
 
 /// `g`'s unit here (spec/sync-store.md §2), its tid, at most one: where `g` is independent here
-/// (`Core::unit_here`), or followed (`followed`), as a hint then.
+/// (`Core::unit_here`), or followed (`followed`) or wanted (its record not held, so it may be
+/// independent: its claim keys are tested at a heard head, spec/sync-opens.md §4 Admissible), as
+/// a hint then.
 pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Vec<OwnedUnit>> {
     let m = recorded(tx, g)?;
     let hint = match tx.core.unit_here(g) {
         Some((_, hint)) => hint,
-        None if followed(tx.core, g) => true,
+        None if followed(tx.core, g) || tx.core.ix.closure.awaits_record(g) => true,
         None => return Ok(Vec::new()),
     };
     Ok(vec![owned(&m, g, hint)])
