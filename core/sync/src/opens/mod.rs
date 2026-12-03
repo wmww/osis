@@ -1378,10 +1378,15 @@ impl Opens {
                     continue;
                 }
                 let opens: Vec<(Tid, Level)> = self.record_on(c).map(|r| r.opens.iter().filter(|(_, o)| o.until.is_none()).map(|(h, o)| (*h, o.level)).collect()).unwrap_or_default();
+                // the thing unit of a stub in every open, since only the peer judges which covers
+                // its thing; any other in one open this side judges covers it
+                let stub = !s.is_kept() && now == Some(Holding::Stub);
                 for (h, level) in opens {
                     if let Some(item) = self.nameable(ctx, &h, level, &s) {
                         ctx.wire.push(c, Msg::Units { tid: h, kind: UnitsKind::Name, units: vec![item], more: false });
-                        break;
+                        if !stub {
+                            break;
+                        }
                     }
                 }
             }
