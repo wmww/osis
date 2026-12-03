@@ -2797,10 +2797,11 @@ fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n_spec_sync_judgement_2() 
 }
 
 // spec/sync-judgement.md §2 (outside the required set: only at the end of a complete pass begun
-// after what decides the commit's body under S last moved): a move of its bodies' inputs during
-// the wait (still not under S) waits for a pass begun after it.
+// after what decides the commit's body under S last moved): a body of the commit under another
+// unit moving decides nothing under S, so S's wait stands (a commit on k things moving one body
+// judges that one again, not k): a pass begun after the entry came and before the move ends it.
 #[test]
-fn a_move_of_its_bodies_inputs_restarts_the_wait_spec_sync_judgement_2() {
+fn a_move_of_another_units_body_leaves_the_wait_spec_sync_judgement_2() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     let c = cid(43);
@@ -2811,10 +2812,7 @@ fn a_move_of_its_bodies_inputs_restarts_the_wait_spec_sync_judgement_2() {
     w.g.bodies.insert(c, Arc::new([(S2, m)].into()));
     w.settle();
     w.pass(4);
-    assert_eq!(w.read.verdict(&S, &c), Some(Verdict::Unjudged), "a pass begun before the move counts not");
-    assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
-    w.pass(6);
-    assert_eq!(w.read.verdict(&S, &c), None);
+    assert_eq!(w.read.verdict(&S, &c), None, "the pass begun before S2's move ends S's wait");
     assert_eq!(w.g.unlogged.len(), 1);
 }
 

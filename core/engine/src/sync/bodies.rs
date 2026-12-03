@@ -1006,8 +1006,13 @@ impl Engine {
             }
         }
         // a fresh encryption: of every part held, as its body or in a held blob, whatever the body
+        // (of the body's things alone: what decides is theirs, below)
+        let things: BTreeSet<Tid> = body.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
         let held: BTreeSet<usize> = match self.core.ix.commits.get(c) {
-            Some(m) => m.hold_all().iter().enumerate().filter(|(_, x)| matches!(x, crate::engine::Hold::Body { .. })).map(|(ai, _)| ai).chain(opened).collect(),
+            Some(m) => {
+                let on: Vec<usize> = things.iter().flat_map(|t| osis_commit::aspects_on(&h.aspects, t, |a| &a.tid)).collect();
+                on.into_iter().filter(|ai| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).chain(opened).collect()
+            }
             None => return Ok(false),
         };
         let ctx = self.body_ctx(s)?;
@@ -1015,14 +1020,16 @@ impl Engine {
         let sealed: Vec<usize> = match copy || body.is_empty() {
             // one section of the body's parts under its blob key; a header alone, none
             true => body.clone(),
-            // per section (thing, role-class or not), sealed here or carried as held
+            // per section (thing, role-class or not), sealed here or carried as held: only the
+            // sections holding a part of the body decide (the blob carries the others or leaves
+            // them out), so a commit on k things costs each unit its own sections, not k
             false => {
                 let mut of_thing: BTreeMap<Tid, Vec<usize>> = BTreeMap::new();
                 let mut sections: BTreeMap<(Tid, bool), Vec<usize>> = BTreeMap::new();
-                for ai in &held {
-                    let Some(a) = h.aspects.get(*ai) else { continue };
-                    of_thing.entry(a.tid).or_default().push(*ai);
-                    sections.entry((a.tid, osis_schema::core_types::under_roles(a.ak.as_str()))).or_default().push(*ai);
+                for ai in things.iter().flat_map(|t| osis_commit::aspects_on(&h.aspects, t, |a| &a.tid)).filter(|ai| held.contains(ai)) {
+                    let Some(a) = h.aspects.get(ai) else { continue };
+                    of_thing.entry(a.tid).or_default().push(ai);
+                    sections.entry((a.tid, osis_schema::core_types::under_roles(a.ak.as_str()))).or_default().push(ai);
                 }
                 let mut sealed = carried;
                 for ((tid, roles), parts) in &sections {
