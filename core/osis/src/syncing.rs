@@ -87,16 +87,17 @@ pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
     let e = l.engine();
     let mut seen = std::collections::BTreeSet::new();
     for (s, st) in per_id {
-        let Some((things, _)) = syncs.get(&s) else { continue };
-        // how S stands is how each of its things stands under it
-        for t in things {
-            if actor.is_some_and(|a| !e.readable_by(&a, t)) {
-                continue;
-            }
-            seen.extend(st.sources.keys().copied());
-            let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count() };
-            merge(&mut units, *t, g);
+        if !syncs.contains_key(&s) {
+            continue;
         }
+        // how S stands is how its thing stands under it
+        let t = s.tid;
+        if actor.is_some_and(|a| !e.readable_by(&a, &t)) {
+            continue;
+        }
+        seen.extend(st.sources.keys().copied());
+        let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count() };
+        merge(&mut units, t, g);
     }
     if actor.is_some() {
         connected = seen.len();
@@ -180,15 +181,11 @@ impl Osis {
             osis_sync::types::Waiting::Pending => None,
             // a stranded unit fails the wait (notes/api-design.md), naming the things whose
             // units are stranded
-            osis_sync::types::Waiting::Stranded(ids) => Some(db.locked(|l| {
-                let mut things = Vec::new();
-                for s in &ids {
-                    things.extend(l.engine().sync_owners(s)?);
-                }
+            osis_sync::types::Waiting::Stranded(mut things) => {
                 things.sort();
                 things.dedup();
-                Err(Error::Stranded { things })
-            })),
+                Some(Err(Error::Stranded { things }))
+            }
             // spec/sync-status.md §3 has no wait sure never to end: sync's `Never` here is a part
             // of it not built yet, never an answer about the thing
             osis_sync::types::Waiting::Never(_) => Some(Err(Error::NotBuilt)),

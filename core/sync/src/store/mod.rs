@@ -243,6 +243,9 @@ pub(crate) struct Inner {
     holdings: BTreeMap<Unit, Holding>,
     /// The ID of each unit in `holdings` (spec/wire.md §8 Unit ID): what a peer names.
     ids: BTreeMap<osis_blob::UnitId, Unit>,
+    /// The kept unit ID of each thing whose thing unit is held read: what a keeper names a kept
+    /// unit this node may come to serve by (spec/sync-set.md §2 Kept units at readers).
+    kept_ids: BTreeMap<osis_blob::UnitId, osis_base::Tid>,
     caps: Caps,
     policy: Policy,
     mem: Memory,
@@ -494,7 +497,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), ids: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), ids: BTreeMap::new(), kept_ids: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -620,10 +623,17 @@ impl Store {
             if raised(was.as_ref(), now.as_ref()) {
                 g.mem.anew.wrote_added(s, true, true);
             }
+            if !s.is_kept() {
+                let kept = crate::types::unit_id(&Unit::kept(s.tid));
+                match now {
+                    Some(Holding::Read) => drop(g.kept_ids.insert(kept, s.tid)),
+                    _ => drop(g.kept_ids.remove(&kept)),
+                }
+            }
             match now {
                 Some(h) => {
                     g.ids.insert(crate::types::unit_id(s), *s);
-                    g.holdings.insert(*s, h.clone())
+                    g.holdings.insert(*s, *h)
                 }
                 None => {
                     g.ids.remove(&crate::types::unit_id(s));
@@ -666,6 +676,11 @@ impl Store {
     /// naming a unit not synced here is answered as for a unit not held.
     pub fn unit_of(&self, id: &osis_blob::UnitId) -> Option<Unit> {
         self.lock().ids.get(id).copied()
+    }
+
+    /// The thing read here whose kept unit has ID `id`, if any (not a stamped read).
+    pub fn read_kept_of(&self, id: &osis_blob::UnitId) -> Option<osis_base::Tid> {
+        self.lock().kept_ids.get(id).copied()
     }
 
     /// The units this node syncs, whole (a stamped read of all of them).

@@ -36,8 +36,11 @@ pub trait Ground {
     /// The units that entered the engine's sync set since `f`'s last read (its first: every
     /// one; `Engine::sync_held_added`; a superset is fine).
     fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>>;
-    /// S's entry of the engine's sync set (`Engine::sync_held`), read per unit.
+    /// S's entry of the engine's sync set (`Engine::sync_held`), read per unit; a kept unit
+    /// served toward keepers as `Engine::sync_holder` holds it.
     fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>>;
+    /// The things whose kept units this node serves toward keepers (`Engine::kept_served`).
+    fn kept_served(&mut self) -> BTreeSet<Tid>;
     /// S's entry in the units this node syncs (`Store::synced`).
     fn synced(&mut self, s: &Unit) -> Option<Holding>;
     /// Sets it (`Store::set_holdings`; `None`: not synced).
@@ -111,11 +114,13 @@ pub struct Leave {
     releasing: Stamped<Tid, (u64, Vec<Unit>)>,
     /// Judgements of a unit out of the sync set made (tests: what a change costs).
     judged: u64,
+    /// The kept units served toward keepers as last read: each that moves is judged again.
+    served: BTreeSet<Tid>,
 }
 
 impl Default for Leave {
     fn default() -> Leave {
-        Leave { set: Effects::new("leave: sync set"), set_feed: None, started: false, out: Effects::new("leave: out of the sync set"), leaving: Stamped::default(), releasing: Stamped::default(), judged: 0 }
+        Leave { set: Effects::new("leave: sync set"), set_feed: None, started: false, out: Effects::new("leave: out of the sync set"), leaving: Stamped::default(), releasing: Stamped::default(), judged: 0, served: BTreeSet::new() }
     }
 }
 
@@ -134,6 +139,11 @@ impl Leave {
         for s in g.held_added(&mut self.set_feed)? {
             self.set.want(s);
         }
+        let served = g.kept_served();
+        for t in served.symmetric_difference(&self.served) {
+            self.set.want(Unit::kept(*t));
+        }
+        self.served = served;
         for s in self.set.due() {
             let Some((was, now)) = self.set.try_settle(&s, || g.sync_held(&s))? else { continue };
             match now {
@@ -291,7 +301,13 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.sync_held_added(f)?)
     }
     fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        Ok(self.cx.engine.sync_held(s)?)
+        Ok(match s.is_kept() {
+            true => self.cx.engine.sync_holder(s)?,
+            false => self.cx.engine.sync_held(s)?,
+        })
+    }
+    fn kept_served(&mut self) -> BTreeSet<Tid> {
+        self.cx.engine.kept_served()
     }
     fn synced(&mut self, s: &Unit) -> Option<Holding> {
         self.cx.store.holding(s)

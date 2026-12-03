@@ -358,6 +358,10 @@ struct Conn {
     /// Units the peer named within an open of H this side's outstanding Offer may still make
     /// here.
     named_early: BTreeMap<Tid, Vec<UnitItem>>,
+    /// Things read here whose kept unit the peer, keeping it, named within an open covering
+    /// them, not yet a member: this side serves those kept units (spec/sync-set.md §2 Kept units
+    /// at readers) until the member forms or the connection ends.
+    founding: BTreeSet<Tid>,
 }
 
 /// The record's opens with their units' digests (spec/sync-opens.md §3 Agreement): an open's
@@ -775,6 +779,16 @@ impl Opens {
             None => None,
         };
         self.held.get(s).into_iter().flatten().filter_map(of).collect()
+    }
+
+    /// The things whose kept units this node serves toward keepers (spec/sync-set.md §2 Kept
+    /// units at readers): each held as a member, by a record in memory, of a peer that declared
+    /// the store class while this side reads its thing, and each a keeper named on a connection
+    /// up, not a member yet. Founded by keepers alone: a reader's naming founds nothing.
+    pub fn kept_served(&self) -> BTreeSet<Tid> {
+        let mut out: BTreeSet<Tid> = self.records.values().flat_map(|r| r.members.iter()).filter(|(u, m)| u.is_kept() && m.class == SourceClass::Store && m.own == SourceClass::Reader).map(|(u, _)| u.tid).collect();
+        out.extend(self.conns.values().flat_map(|c| c.founding.iter().copied()));
+        out
     }
 
     /// Whether S has a source (`sources_of`): moves only when that flips.
@@ -1463,6 +1477,7 @@ impl Opens {
             tested_ix: None,
             retest: BTreeSet::new(),
             named_early: BTreeMap::new(),
+            founding: BTreeSet::new(),
         };
         if bind.dialer {
             if !c.named.is_empty() {
@@ -2416,7 +2431,18 @@ impl Opens {
         };
         let mut answer = Vec::new();
         for item in units {
-            let Some(s) = ctx.store.unit_of(&item.unit) else { continue };
+            let Some(s) = ctx.store.unit_of(&item.unit) else {
+                // a keeper's kept unit of a thing read here: this side comes to serve it, and
+                // names it once it syncs it (spec/sync-set.md §2 Kept units at readers)
+                if item.class == Some(SourceClass::Store)
+                    && let Some(t) = ctx.store.read_kept_of(&item.unit)
+                    && ctx.holds.covers(&h, &t, Level::Sync)
+                    && let Some(c) = self.conns.get_mut(&conn)
+                {
+                    c.founding.insert(t);
+                }
+                continue;
+            };
             let Some(holding) = ctx.holds.holding(&s) else { continue };
             let own = crate::types::class_of(holding);
             let Some(class) = item.class else {
@@ -2551,6 +2577,9 @@ impl Opens {
         r.members.insert(s, Member { class, own, by: o.by, until: o.until, h });
         let rejoin = r.stopped.remove(&s).unwrap_or(Rejoin::From(None));
         if let Some(c) = self.conns.get_mut(&conn) {
+            if s.is_kept() {
+                c.founding.remove(&s.tid);
+            }
             c.reported.opened(s);
             if o.until.is_some() {
                 c.ending.insert(s);

@@ -192,6 +192,7 @@ impl osis_store::CipherStore for Inner {
             now: self.now,
             holdings: self.holdings.clone(),
             ids: self.ids.clone(),
+            kept_ids: self.kept_ids.clone(),
             caps: self.caps.clone(),
             policy: self.policy.clone(),
             ram: self.ram.test_copy()?,

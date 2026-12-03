@@ -823,6 +823,12 @@ impl Node {
             acted |= acts.by(Act::Store, osis_base::costs::scoped("driver store", || self.driver.store.settle(cx.engine, cx.store, cx.now))?);
             acted |= acts.by(Act::Unread, self.unread.settle(&mut cx)?);
             acted |= acts.by(Act::Opens, self.opens.settle(&mut cx, sessions, &self.unread, &mut moved)?);
+            // the kept units served toward keepers are the records' word (spec/sync-set.md §2)
+            let served = self.opens.kept_served();
+            if served != cx.engine.kept_served() {
+                cx.engine.set_kept_served(&served);
+                acted = true;
+            }
             self.moved(&mut moved, out);
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
