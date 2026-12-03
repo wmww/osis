@@ -223,7 +223,7 @@ impl WantedHeads {
 
     /// The things named, a key each.
     pub(crate) fn wanted(&self) -> Vec<Tid> {
-        self.by_x.iter().map(|(x, _)| *x).collect()
+        self.by_x.keys().copied().collect()
     }
 
     /// A cursor over the heads named from now on.

@@ -73,7 +73,7 @@ fn contacts(n: usize) -> World {
 }
 
 // issues/dependent-carriage.md, split units (held-model `addresses_split_units_share_the_dependent`):
-// D is minted with T1 (node 0's), T2 (node 1's) holds write on T1, node 2 reads T1, writes T2 and
+// D is minted with T1 (node 0's), T2 (node 1's, independent) holds write on T1, node 2 reads T1, writes T2 and
 // writes T2's strong to D, then lets go of both. Nodes 0 and 1 each write D and each gets the other's
 // write, though no node reads both T1 and T2 any more: D syncs under its own address between its
 // readers, found through T2's open (which covers D by T2's role there) and opened under T1's.
@@ -83,6 +83,8 @@ fn split_units_share_the_dependent_spec_sync_opens_4() {
     let (a0, a1, a2) = (account(&w, 0), account(&w, 1), account(&w, 2));
     let t1 = make(&mut w, 0, a0, a0);
     let t2 = make(&mut w, 1, a1, a1);
+    w.write(1, |e| e.make_independent(&t2)).unwrap();
+    w.run();
     w.told(0, t1, t2, &grant(Role::Write)).unwrap();
     w.told(0, t1, a2, &grant(Role::Read)).unwrap();
     w.told(1, t2, a2, &grant(Role::Write)).unwrap();
