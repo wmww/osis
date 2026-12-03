@@ -276,7 +276,7 @@ fn judge(g: &mut impl Ground, s: &Unit, leaving: &mut Stamped<Unit, Left>) -> Re
     let left = match leaving.get(s) {
         Some(x) => x.clone(),
         None => {
-            let Some(held) = g.synced(s).or_else(|| holder.clone()) else { return Ok(Wait::Not) };
+            let Some(held) = g.synced(s).or(holder) else { return Ok(Wait::Not) };
             let x = Left { held, since: g.pass_seq() };
             leaving.insert(*s, x.clone());
             x

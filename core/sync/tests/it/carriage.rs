@@ -84,7 +84,6 @@ fn split_units_share_the_dependent_spec_sync_opens_4() {
     hold(&mut w, 2, r2, t2, true);
     let d = make(&mut w, 0, t1, t1);
     w.run();
-    for n in 0..3 { eprintln!("DBG node {n} d={d} t1={t1} syncs {:?} known {:?}", w.store(n).syncs(), w.engine(n).get(&d, &value_ak()).map(|_| ())); }
     hold(&mut w, 2, t2, d, true);
     w.run();
     hold(&mut w, 2, r2, t1, false);

@@ -344,7 +344,7 @@ The timeline covers the **grant-class parts**: grant writes (writes to `roles.0`
 - **Redeem**:
   1. Derive L's keys from the seed.
   2. Ask Head of K's thing unit, open it by L's claim key at the head (spec/sync-opens.md §4), take K's secrets by L's claim (spec/sync-store.md §3), pull K's thing unit and L's boxes.
-  3. Wait until the held role history shows K's grant on the target (a client making a link delivers that grant under K's thing unit), and grant nothing without it.
+  3. Wait until the held role history shows K's grant on the target, and grant nothing without it. The grant is a role entry of the target: while it redeems, the redeemer follows the target in its sync set, found through K (K's open covers it; spec/sync-set.md §5).
   4. Then, signing as L, grant the **joiner** (the thing the redeemer joins for: an own thing or a thing its own things administer, such as its account) by may-grant (§2) to K with role r and seal K's secrets to it. L writes in commit form, in the transaction writing the joiner's strongs to K and the target (spec/sync-set.md §4), and deposits the commit under K's thing unit (spec/sync-deposits.md §1) unless r is write or above.
   - A redeemer keeps the seed until its grant is at a source of K's thing unit (a peer holds it, or the sharer's node applied it), proving L on every connection to the sharer's node until then, and SHOULD discard it then.
   - A thing holding K by a grant (a join by any node acting as it) writes no other: a redeem of the link then is done at once, and one under way stops.

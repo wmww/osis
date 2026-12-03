@@ -34,7 +34,7 @@ impl SyncsFollow {
         for s in ids {
             let now = store.holding(&s);
             let was = match &now {
-                Some(h) => self.seen.insert(s, h.clone()),
+                Some(h) => self.seen.insert(s, *h),
                 None => self.seen.remove(&s),
             };
             if was != now {

@@ -377,7 +377,7 @@ fn openings_of_a_pending_write_survive_a_restart_spec_crypto_5() {
 // and wrap of a body goes through `Engine::seal` and `wrap_secret`.
 
 /// g's unit and R's entry of `w` (`entry`) under it, as the sync store holds it.
-fn r_held(lp: &mut LocalPeer, g: Tid, w: CommitId, entry: &[SealedPackage]) -> (crate::sync::Unit, HeldBlob) {
+fn r_held(g: Tid, w: CommitId, entry: &[SealedPackage]) -> (crate::sync::Unit, HeldBlob) {
     let s = crate::sync::Unit::thing(g);
     let e = &entry.iter().find(|p| p.id == w).unwrap().entries[0];
     let wrap = e.wraps.iter().find(|(a, _)| *a == g).unwrap().1;
@@ -417,7 +417,7 @@ fn w_arrives(lp: &mut LocalPeer, g: Tid, w_commits: &BTreeSet<CommitId>, e_r: &o
 #[test]
 fn facade_fresh_encryption_withheld_without_the_removal_spec_crypto_5() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
-    let (s, held) = r_held(&mut lp, g, w, &entry);
+    let (s, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
     assert!(reads(&mut lp, V, g, "w"));
     assert!(!lp.peers[V].engine.epochs(&g).unwrap().read.is_established(&e_r));
@@ -439,7 +439,7 @@ fn facade_fresh_encryption_withheld_without_the_removal_spec_crypto_5() {
 #[test]
 fn facade_verbatim_wrap_withheld_without_the_removal_spec_crypto_5() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
-    let (s, held) = r_held(&mut lp, g, w, &entry);
+    let (s, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
     let id = osis_blob::blob_id(&held.bytes);
     if let Some(wrap) = lp.peers[V].engine.rewrap(&crate::sync::BodyId::unit(w), &id, &s, &held.wrap, &s).unwrap() {
@@ -551,7 +551,7 @@ fn cross_thing_copy_content_never_resealed_spec_crypto_5() {
         }
         assert!(lp.peers[V].engine.snapshot(&g, &x()).is_err(), "W arrived {arrived}: V snapshots w read from h's copy");
     }
-    let (_, held) = r_held(&mut lp, g, w, &entry);
+    let (_, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
     let (sealed, wrap) = lp.peers[V].engine.seal_body(&s, &crate::sync::BodyId::unit(w), &[copied, held], &mut rng).unwrap().expect("V seals w once it opened R's section under e_R, established");
     assert_eq!(m_opens_entry(&mut lp, g, w, &sealed.id, &sealed.blob, &wrap), (false, false));
@@ -609,7 +609,7 @@ fn planted_copy_unlocks_no_reseal_spec_crypto_5() {
     let planted = HeldBlob { unit: s, wrap: osis_crypto::wrap(&mk, &f.id, &f.key, 1).unwrap(), bytes: f.blob.clone() };
     let o = lp.peers[V].engine.open_entry(&s, &f.id, &planted.wrap, &planted.bytes, &[], u64::MAX).unwrap();
     assert!(matches!(o, crate::sync::Opened::Commit(c, _) if c == w) && !reads(&mut lp, V, g, "w"), "V takes the planted copy, its junk delta refused: {o:?}");
-    let (_, held) = r_held(&mut lp, g, w, &entry);
+    let (_, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
     assert!(reads(&mut lp, V, g, "w"));
     if let Some((sealed, wrap)) = lp.peers[V].engine.seal_body(&s, &crate::sync::BodyId::unit(w), &[planted, held], &mut rng).unwrap() {

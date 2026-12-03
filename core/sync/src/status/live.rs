@@ -101,7 +101,7 @@ impl Ground for Live<'_, '_> {
         })
     }
     fn syncs(&mut self) -> Arc<SyncSet> {
-        Arc::new(SyncSet { ids: self.cx.store.syncs(), ..SyncSet::default() })
+        Arc::new(SyncSet { ids: self.cx.store.syncs() })
     }
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
         Ok(self.cx.store.entries(s)?.into_iter().filter(|e| e.stamp.is_some()).map(|e| e.blob).collect())

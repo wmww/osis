@@ -822,6 +822,13 @@ impl LocalPeer {
     /// it holds the thing (a strong). Whether it wrote.
     #[allow(clippy::indexing_slicing)] // indices of the net
     pub fn tell_peer(&mut self, j: usize) -> Result<bool> {
+        // a locator is followed until its thing is held (spec/sync-set.md §5), as a redeemer lets
+        // it go
+        let e = &mut self.peers[j].engine;
+        let held: Vec<Tid> = e.core.followed_links.all().iter().filter(|(t, l)| l.is_none() && e.core.ix.closure.holds(t)).map(|(t, _)| *t).collect();
+        for t in held {
+            e.unfollow_link(&t);
+        }
         let me = self.peers[j].engine.tid();
         let holders: Vec<Tid> = std::iter::once(me).chain(self.peers[j].engine.settings_thing()?).collect();
         let root = self.peers[j].engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;

@@ -49,7 +49,7 @@
 - Nothing else makes a node hold a thing it is granted a role on: syncing it is the holder's own choice, a strong.
 
 ## 5. Source
-- A link's thing unit (K's) is in the redeemer's sync set while it redeems the link (spec/permissions.md §7): read once it holds a read secret of K, before that in the stub class (its role entries bring the claim giving the secret); a locator's target is wanted and the thing it names opened, until the link reaches the target and the node closure holds it.
+- A link's thing unit (K's) and its target's are in the redeemer's sync set while it redeems the link (spec/permissions.md §7): each read once it holds a read secret of it, before that in the stub class (role entries bring the claim giving the secret: K's by the link key, the target's by K); a locator's target is wanted and the thing it names opened, until the link reaches the target and the node closure holds it. A thing held so is kept as one in the node closure is, and is released only once no link being redeemed follows it.
 - A node MAY read and write a thing, with what the walk reaches only through it, through another node it is a client of (its source, spec/sync-transport.md §6).
 - A thing sourced at another node is read and written there, whatever else holds it; the copy this node holds never answers.
 - **The node thing is never sourced away**: it is never cut from the sync set.
