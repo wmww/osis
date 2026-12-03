@@ -392,11 +392,13 @@ fn tree_in_one_commit_spec_permissions_1() {
         w.at(t, untyped("t:x.0")).set(&Value::Int(i as i64)).unwrap();
     }
     w.commit().unwrap().unwrap();
-    // b reads x, and so y and z in its unit, and holds it: content of a thing outside the node
-    // closure waits (spec/commits.md §4 Outside the node closure)
+    // b reads x, and so y and z (their secrets derive from x's), and holds all three: content of
+    // a thing outside the node closure waits (spec/commits.md §4 Outside the node closure)
     deliver(&b, &a);
     crate::common::grant_shown(&a, x, b.author(), Role::Read, Default::default()).unwrap();
-    commit_with(&b, |w| w.hold(crate::common::home(&b), x));
+    commit_with(&b, |w| [x, y, z].into_iter().try_for_each(|t| w.hold(crate::common::home(&b), t)));
+    deliver(&a, &b);
+    // the commit came before the grant gave the secrets its sections open under: again
     deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {
         assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i]).map(|e| e.role), Some(Role::Admin), "its mint admin");

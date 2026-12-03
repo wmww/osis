@@ -7,7 +7,7 @@
 //! that holds `t`, an unreachable one stopping the search); else a sync unit in S = `t` and the
 //! sync units holding it here that is sourced at another node: that node, connected or not;
 //! else this engine. A write goes to one source and is refused while the thing is split
-//! (`split`): carried also by a sync unit that syncs here or is sourced at a second node.
+//! (`split`): a unit of it still syncs here, or it is sourced at a second node.
 //!
 //! Sync unit sources persist as the app record `sources` (a line `tid url#key` per sync unit), holding
 //! no secret: `connect_node` brings the connection after each open.
@@ -85,20 +85,13 @@ pub(crate) fn sourced_in(l: &mut Locked, t: Tid) -> Option<Address> {
     l.unit_sources.get(&t).cloned()
 }
 
-/// `t` is split (spec/sync-set.md §5): sourced at `at`, and carried by a sync unit that syncs here
-/// (under a unit of its own in the sync set, spec/sync-judgement.md §1) or is sourced at
-/// another node.
-fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<Option<Tid>> {
-    for g in [t] {
-        let elsewhere = match l.unit_sources.get(&g) {
-            Some(a) => a != at,
-            None => l.engine().syncs_here(&g)?,
-        };
-        if elsewhere {
-            return Ok(Some(g));
-        }
-    }
-    Ok(None)
+/// `t` is split (spec/sync-set.md §5): sourced at `at`, and its thing unit syncs here or it is
+/// sourced at another node.
+fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<bool> {
+    Ok(match l.unit_sources.get(&t) {
+        Some(a) => a != at,
+        None => l.engine().syncs_here(&t)?,
+    })
 }
 
 impl ReadOnly {
@@ -148,8 +141,8 @@ impl ReadOnly {
             && self.has_store()
         {
             for t in things {
-                if let Some(g) = self.locked(|l| split(l, *t, a))? {
-                    return Err(Error::Invalid(format!("{t} is read at {a} and also carried by {g}, which syncs elsewhere: move one of the sync units so the write reaches every holder")));
+                if self.locked(|l| split(l, *t, a))? {
+                    return Err(Error::Invalid(format!("{t} is read at {a} and still syncs here or at another node: a write goes once it syncs at one node")));
                 }
             }
         }
