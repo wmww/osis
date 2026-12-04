@@ -4,7 +4,12 @@
 ## In flight
 Nothing running. Tonight's findings, for Tess:
 - **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
-- **Dependent things**: the address design is being built on branch `cleat-addresses` (worktree .worktrees/wt1, claimed); notes/thing-addresses.md there holds its state and next steps. Carriage cases passing: locator, node roots; failing: split units (T1 claim blocks bound to a sync key no step on T1's path carries, untraced), sync-only referrer. Open there: stubs and wanted things named per open break the O(min) first-contact bound (fix direction: once per connection); a told stranger refused Head (unchecked against main). Unsolved by it: a grant to a dependent holder, promotion needing an admin. Held for Tess.
+- **Dependent things**: the address design (notes/thing-addresses.md on branch `cleat-addresses`, pushed; worktree .worktrees/wt1 still claimed, clean) is built partway and stopped for Tess. Tests there: osis-sync 518 pass / 139 fail, osis all pass, engine 3 fail. Where it stands:
+  - No design at all: a grant to a dependent holder (granter may not promote the holder; sealing through the independent failed on promotion fan-out; explicit actors, notes/actors-study.md, fix only this); promotion needs an admin (a may-grant writer is refused; a due promotion waits).
+  - Failing, cause unknown: carriage case split units (T1 claim blocks bound to a sync key no step on T1's path carries); sync-only referrer; delete keys up the record chain (argued, unchecked); a told stranger refused Head (unchecked against main).
+  - Needs Tess's call: a peer answering a wanted dependent names its record chain up to its independent so the asker can derive keys (follows the mint-admin chain for keys, not only roles).
+  - Designed, not built: stubs and wanted things named once per connection (named per open now breaks the O(min) first-contact bound).
+  - Passing: carriage cases locator and node roots. Commit cost ~89 B per thing touched (main 177 B, estimate was 40 B); at rest unchanged.
 - **Forks**: issues/forks.md, Trial build (model core/test/tla/rotation/ForkCarry.tla).
 
 ## Waiting on Tess
