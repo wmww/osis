@@ -158,7 +158,7 @@ pub enum Way {
 }
 
 /// What a part needs of one grant it rests on (§5.1 step 3): a role there, or that the grant lets
-/// its holder grant the role (the last grant of a may-grant grant's path).
+/// its holder grant the role (each grant of a may-grant grant's path).
 #[derive(Clone, Copy)]
 enum Need {
     Role(Lvl),
@@ -704,7 +704,7 @@ impl Walk {
     /// ordered before it, resting on its hop, not named, its least need there not met.
     fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, rt.e, true).met(rt.after(), rt.after_grant())
+        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, true).met(rt.after(), rt.after_grant())
     }
 
     /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
@@ -843,14 +843,13 @@ impl Walk {
         self.it(r).frontier.as_ref().is_some_and(|f| f.names(&jt.id.0, &jt.on))
     }
 
-    /// What `j` needs of `e` (§5.1 step 3): admin; a may-grant grant (`as_flag`: applied as one,
-    /// or not applied and one that may) its role, on its path's last grant as what the grant lets
-    /// grant; a finalize write.
-    fn need(&self, j: Slot, e: E, as_flag: bool) -> Need {
+    /// What `j` needs of a grant it rests on (§5.1 step 3): admin; a may-grant grant (`as_flag`:
+    /// applied as one, or not applied and one that may) its role as what the grant lets grant; a
+    /// finalize write.
+    fn need(&self, j: Slot, as_flag: bool) -> Need {
         let jt = self.it(j);
         match jt.flag_grant().filter(|_| as_flag) {
-            Some(r) if jt.hops.last() == Some(&e) => Need::Flag(Some(r)),
-            Some(r) => Need::Role(Some(r)),
+            Some(r) => Need::Flag(Some(r)),
             None if jt.finalize => Need::Role(Some(Role::Write)),
             None => Need::Role(ADMIN),
         }
@@ -861,10 +860,12 @@ impl Walk {
         it.hops.iter().all(|&h| self.at(h, it.key, it.ts) == ADMIN)
     }
 
-    /// Whether `it`'s path gives may-grant at its role just before its key (§2).
+    /// Whether `it`'s path gives may-grant at its role just before its key (§2): every hop, the
+    /// key hop among them, lets its holder grant the role. Invariant: a hop that gives the role
+    /// but neither admin nor the flag gives no may-grant through it, wherever it sits on the path.
     fn may_grant(&self, it: &Item) -> bool {
-        let (Some(r), Some((&last, before))) = (it.flag_grant(), it.hops.split_last()) else { return false };
-        self.lets(last, it.key, it.ts) >= Some(r) && before.iter().all(|&h| self.at(h, it.key, it.ts) >= Some(r))
+        let Some(r) = it.flag_grant() else { return false };
+        !it.hops.is_empty() && it.hops.iter().all(|&h| self.lets(h, it.key, it.ts) >= Some(r))
     }
 
     /// Walks component `c` again from its dirty key (`Comp::dirty`). The events given before any
@@ -1018,7 +1019,7 @@ impl Walk {
         let alone: Vec<Slot> = before
             .into_iter()
             .filter(|&j| {
-                let n = self.need(j, lt.e, self.it(j).how.is_none_or(|h| h == How::Flag));
+                let n = self.need(j, self.it(j).how.is_none_or(|h| h == How::Flag));
                 droppable(self, j) && !self.listed(l, j) && n.met(restored, rgrant) && !n.met(lt.after(), lt.after_grant())
             })
             .collect();

@@ -26,7 +26,7 @@ pub const D1: Thing = 15;
 /// A's direct grant on D1.
 pub const J: Thing = 16;
 /// A2's guests (minted with A2), holding read with the may-grant flag on T1 where X writes A2
-/// (`Setup::x_a2` 1, 2): the arrangement letting a writer of A2 add readers of T1 and no more
+/// (`Setup::x_a2` 1, 2): the arrangement letting a writer of A2 with the flag add readers of T1 and no more
 /// (notes/write-path.md §1 G3), reached from A2 by descent.
 pub const GU: Thing = 17;
 /// Readers outside A (nodes, not signers): holding only T1 and D1, only T2 (part of the evidence).
@@ -83,7 +83,7 @@ pub struct Setup {
     pub x_role: u8,
     /// H received it before its removal.
     pub x_role_seen: bool,
-    /// 0: X holds nothing on A2; 1: write on A2; 2: write, and K removes it as H does; 3: admin
+    /// 0: X holds nothing on A2; 1: write with the flag on A2; 2: as 1, and K removes it as H does; 3: admin
     /// on A2, and A2 admin on T1 (X administers T1 through A2 for good); 4: as 3, and B removes A2
     /// from T1 at the removal's tick, stating [A] (a removal of more than one hop); 5: as 1 but A2
     /// admin on T1, X's grant of G through [A2] at 4, and B lowering A2 on T1 to write with the
@@ -348,7 +348,12 @@ impl Sim {
         m.put((H, 1, &[], A, match until { Some(u) => grant(B, Role::Admin).until(u), None => grant(B, Role::Admin) }), 1, rng, false);
         let a2 = if s.x_a2 >= 3 { Role::Admin } else { Role::Write };
         if s.x_a2 > 0 {
-            m.put((K, 1, &[], A2, grant(X, if s.x_a2 == 5 { Role::Write } else { a2 })), 1, rng, false);
+            // X grants by may-grant through A2 (x_a2 1, 2, 5): its grant on A2 carries the flag
+            let g = match s.x_a2 {
+                1 | 2 | 5 => grant(X, Role::Write).may_grant(),
+                _ => grant(X, a2),
+            };
+            m.put((K, 1, &[], A2, g), 1, rng, false);
         }
         if s.mint > 0 {
             m.put((M, 1, &[A], T1, Kind::Content), 1, rng, false);
@@ -377,7 +382,7 @@ impl Sim {
             m.gg = Some(m.put((sharer, 2, &[A], T1, grant(GU, Role::Read).may_grant()), 2, rng, false));
         }
         if matches!(s.x_a2, 1 | 2 | 5) {
-            // a may-grant grant: X's path gives write on A2, and GU's read with the flag on T1
+            // a may-grant grant: X's path gives write with the flag on A2, and GU's read with the flag on T1
             // (A2's admin at 4 for the kiosk, which an offline B receives only at the settle)
             let t = if s.x_a2 == 5 { 4 } else { 2 };
             m.gi = Some(m.put((X, t, x_route(&s), T1, grant(G, Role::Read)), t, rng, false));
@@ -2077,7 +2082,7 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// `-leave` (a self-removal is never put in question), `-key-order` (the remover keeps
 /// the role writes in key order), `-audit-applied` (the audit puts in question the applied
 /// writes before it, not the held ones), `-no-flag` (a may-grant grant needs only a role on its
-/// path's last hop), `-last-hop` (only on its last hop), `-role-falls` (clearing the flag puts
+/// hops), `-flag-last` (the flag read on its last hop alone), `-last-hop` (only its last hop read), `-role-falls` (clearing the flag puts
 /// nothing in question), `-admin-falls` (only a fall from admin is judged and audits), `-purge-any-path`
 /// (a purge request holds the author right wherever its path gives write), `-purge-contains` (a
 /// request by author matches every delta whose chain holds that author); the variants `-facts`
@@ -2120,6 +2125,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-key-order" => Rules { key_order: true, ..f },
         "-no-flag" => Rules { flag_check: false, ..f },
         "-last-hop" => Rules { min_check: false, ..f },
+        "-flag-last" => Rules { flag_every: false, ..f },
         "-role-falls" => Rules { flag_falls: false, ..f },
         "-admin-falls" => Rules { any_fall: false, ..f },
         "-purge-any-path" => Rules { purge_chain: false, ..f },
@@ -2148,7 +2154,7 @@ pub fn tiny(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x701d, i as usize);
     let mut w = account();
     for _ in 0..n {
-        tiny_commit(&mut w, &mut rng, n, |h, rng, ts| {
+        tiny_commit(&mut w, &mut rng, n, false, |h, rng, ts| {
             match rng.below(5) {
                 0 | 1 => Kind::set(h, Role::Admin),
                 2 => Kind::set(h, Role::Admin).until(ts + 2),
@@ -2160,9 +2166,11 @@ pub fn tiny(i: u64, n: usize) -> World {
 }
 
 /// One commit of a small world: a random signer, `ts` in 1..=n, one part or (one in four) two
-/// or three on distinct holders other than the signer, each from `part` with its own list.
-fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, part: impl Fn(Thing, &mut Rng, u32) -> Kind) {
+/// or three on distinct holders other than the signer, each from `part` with its own list; on A,
+/// or (`t1`, one in three) on T1 through [A] (A's record grant giving admin).
+fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(Thing, &mut Rng, u32) -> Kind) {
     let parties = [H, B, N5, Z, N6];
+    let (on, path): (Thing, &[Thing]) = if t1 && rng.below(3) == 0 { (T1, &[A]) } else { (A, &[]) };
     let s = parties[rng.below(5)];
     let ts = 1 + rng.below(n) as u32;
     let k = if rng.below(4) == 0 { 2 + rng.below(2) } else { 1 };
@@ -2181,23 +2189,24 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, part: impl Fn(Thing, &mut
     match parts.len() {
         0 => {}
         1 => {
-            w.push(s, ts, &[], A, parts.pop().unwrap());
+            w.push(s, ts, path, on, parts.pop().unwrap());
         }
         _ => {
-            w.commit(s, ts, &[], A, parts);
+            w.commit(s, ts, path, on, parts);
         }
     }
 }
 
-/// A small world of may-grant on A (H its mint): as `tiny`, each write setting admin, none, write
-/// or read with the may-grant flag or without (write with it also until two ticks on), or
-/// finalizing its holder's grant. A writer holding the flag grants as a may-grant grant; a
-/// lowering in role or of the flag is judged (notes/write-path.md §1 G1 to G5).
+/// A small world of may-grant on A (H its mint) and on T1 through [A]: as `tiny`, each write
+/// setting admin, none, write or read with the may-grant flag or without (write with it also
+/// until two ticks on), or finalizing its holder's grant. A writer of A holding the flag grants on
+/// A and T1 as a may-grant grant, one without it on neither; a lowering in role or of the flag is
+/// judged (notes/write-path.md §1 G1 to G5).
 pub fn tiny_flags(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x1271, i as usize);
     let mut w = account();
     for _ in 0..n {
-        tiny_commit(&mut w, &mut rng, n, |h, rng, ts| match rng.below(8) {
+        tiny_commit(&mut w, &mut rng, n, true, |h, rng, ts| match rng.below(8) {
             0 => Kind::set(h, Role::Admin),
             1 => Kind::set(h, Role::None),
             2 => Kind::set(h, Role::Write).may_grant(),
@@ -2564,8 +2573,8 @@ impl TinyStats {
 
 /// The may-grant grants of `rd` its signer held no role to make (notes/write-path.md §1
 /// G1, G2), read from the reading's own history (`Reading::hist`), not from the walk's rule: each
-/// sets a grant with no current grant, its role below admin, every hop before its last (its key
-/// hop first) giving that role and the last giving admin or that role with the flag, at its `ts`.
+/// sets a grant with no current grant, its role below admin, every hop (its key hop first) giving
+/// admin or that role with the flag, at its `ts`.
 pub fn unright_flag_grants(w: &World, rd: &Reading) -> Vec<Id> {
     // grant `e`'s value and flag just before `i` in key order (a record grant starts at admin)
     let before = |e: Grant, i: Id| -> (Role, bool) {
@@ -2581,17 +2590,19 @@ pub fn unright_flag_grants(w: &World, rd: &Reading) -> Vec<Id> {
         .copied()
         .filter(|&i| {
             let Kind::Grant { role: r, .. } = w.commits[i].kind else { return true };
-            let Some((&last, hops)) = w.rests(i).split_last() else { return true };
-            let (lr, lf) = before(last, i);
             let held = before(w.sets(i).expect("a grant write"), i).0 > Role::None;
-            held || r >= Role::Admin || hops.iter().any(|&e| before(e, i).0 < r) || !(lr == Role::Admin || (lf && lr >= r))
+            let lets = |e: Grant| {
+                let (er, ef) = before(e, i);
+                er == Role::Admin || (ef && er >= r)
+            };
+            held || r >= Role::Admin || w.rests(i).is_empty() || !w.rests(i).iter().all(|&e| lets(e))
         })
         .collect()
 }
 
-/// The may-grant grants of `rd` standing past an applied explicit lowering of their path's last
-/// hop that does not list them and takes from the hop what they need there, its role with the
-/// flag (G5), read from the reading's own history (`Reading::hist`). The hop's value before the
+/// The may-grant grants of `rd` standing past an applied explicit lowering of a hop of their path
+/// that does not list them and takes from the hop what they need there, its role with the flag
+/// (G5), read from the reading's own history (`Reading::hist`). The hop's value before the
 /// lowering is read as written (its `until` and any self-removal after it aside), never above the
 /// value the walk audits against, so a grant this names was in question there.
 pub fn unaudited_flag_grants(w: &World, v: &View, rd: &Reading) -> Vec<Id> {
@@ -2603,13 +2614,15 @@ pub fn unaudited_flag_grants(w: &World, v: &View, rd: &Reading) -> Vec<Id> {
         .iter()
         .copied()
         .filter(|&j| {
-            let (Kind::Grant { role: r, .. }, Some(&last)) = (&w.commits[j].kind, w.rests(j).last()) else { return false };
-            let h = rd.hist.get(&last).map_or(&[][..], |h| &h[..]);
-            h.iter().enumerate().any(|(n, &(kl, val))| {
-                let l = kl.2;
-                let explicit = !w.leave(l) && !rd.by_flag.contains(&l) && !matches!(w.commits[l].kind, Kind::Grant { finalize: true, .. });
-                let prev = if n == 0 { if w.is_record(last) { Role::Admin } else { Role::None } } else { gives(h[n - 1].0 .2, h[n - 1].1 .0) };
-                kl > w.key(j) && explicit && w.cid(l) != w.cid(j) && !listed(w, v, l, j) && prev >= *r && gives(l, alive(val, w.commits[l].ts)) < *r
+            let Kind::Grant { role: r, .. } = &w.commits[j].kind else { return false };
+            w.rests(j).iter().any(|&e| {
+                let h = rd.hist.get(&e).map_or(&[][..], |h| &h[..]);
+                h.iter().enumerate().any(|(n, &(kl, val))| {
+                    let l = kl.2;
+                    let explicit = !w.leave(l) && !rd.by_flag.contains(&l) && !matches!(w.commits[l].kind, Kind::Grant { finalize: true, .. });
+                    let prev = if n == 0 { if w.is_record(e) { Role::Admin } else { Role::None } } else { gives(h[n - 1].0 .2, h[n - 1].1 .0) };
+                    kl > w.key(j) && explicit && w.cid(l) != w.cid(j) && !listed(w, v, l, j) && prev >= *r && gives(l, alive(val, w.commits[l].ts)) < *r
+                })
             })
         })
         .collect()

@@ -71,7 +71,7 @@ pub(crate) fn world() -> World {
     remove(&mut lp, 2, t1, pc);
     // may-grant grants: by a holder's flag and by one's own
     grant(&mut lp, 0, t4, h4, may_grant(Role::Write));
-    grant(&mut lp, 0, h4, pb, grant_of(Role::Write));
+    grant(&mut lp, 0, h4, pb, may_grant(Role::Write));
     grant(&mut lp, 1, t4, pd, grant_of(Role::Read));
     grant(&mut lp, 0, t4, pc, may_grant(Role::Write));
     grant(&mut lp, 2, t4, pb, grant_of(Role::Read));
@@ -399,8 +399,58 @@ fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path_spec_permissions
     }
 }
 
+// spec/permissions.md §2 Path's may-grant: every hop lets grant. H holds admin on T (both
+// independent); B writes H without the flag, C with it. B's grant on T is refused, though H
+// administers T; C's applies as a may-grant grant stating [H].
+#[test]
+fn a_flagless_writer_grants_nothing_through_an_admin_holder_spec_permissions_2() {
+    let (mut lp, ps) = people(4);
+    let (pa, pb, pc, pd) = (ps[0], ps[1], ps[2], ps[3]);
+    let t = thing_of(&mut lp, 0, pa);
+    let h = thing_of(&mut lp, 0, pa);
+    spread(&mut lp);
+    grant(&mut lp, 0, t, h, grant_of(Role::Admin));
+    grant(&mut lp, 0, h, pb, grant_of(Role::Write));
+    grant(&mut lp, 0, h, pc, may_grant(Role::Write));
+    let refused = lp.peers[1].engine.grant(&t, &pd, &grant_of(Role::Read));
+    assert!(matches!(refused, Err(osis_engine::Error::Permission { .. })), "{refused:?}");
+    grant(&mut lp, 2, t, pd, grant_of(Role::Read));
+    for i in 0..4 {
+        let (hd, st) = newest_write(&lp, i, t, pd);
+        assert_eq!(one_path(&hd), [h], "peer {i}");
+        assert_eq!(st, Some(osis_perm::paths::Status::MayGrant), "peer {i}");
+    }
+}
+
+// spec/permissions.md §2 Path's may-grant, through a record grant: T is minted with admin H. C
+// writes H directly without the flag, and through G (C admin of G, G a writer of H with the flag).
+// C's grant on T states the path whose every hop lets grant, [G, H], not the shorter [H].
+#[test]
+fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant_spec_permissions_2() {
+    let (mut lp, ps) = people(3);
+    let (pa, pc, pd) = (ps[0], ps[1], ps[2]);
+    let h = thing_of(&mut lp, 0, pa);
+    let g = thing_of(&mut lp, 0, pa);
+    spread(&mut lp);
+    let t = thing_of(&mut lp, 0, h);
+    spread(&mut lp);
+    // a holder other than its mint admin makes T independent (a dependent target is promoted by
+    // an admin alone)
+    let x = thing_of(&mut lp, 0, pa);
+    grant(&mut lp, 0, t, x, grant_of(Role::Read));
+    grant(&mut lp, 0, h, pc, grant_of(Role::Write));
+    grant(&mut lp, 0, h, g, may_grant(Role::Write));
+    grant(&mut lp, 0, g, pc, grant_of(Role::Admin));
+    grant(&mut lp, 1, t, pd, grant_of(Role::Read));
+    for i in 0..3 {
+        let (hd, st) = newest_write(&lp, i, t, pd);
+        assert_eq!(one_path(&hd), [g, h], "peer {i}");
+        assert_eq!(st, Some(osis_perm::paths::Status::MayGrant), "peer {i}");
+    }
+}
+
 // notes/principles.md Check scaling, spec/permissions.md §2 Path's may-grant: finding a
-// may-grant grant's path (`Need::MayGrant`: the role on every grant, the last giving admin or
+// may-grant grant's path (`Need::MayGrant`: the role on every grant, each giving admin or
 // carrying the flag) walks the things reaching its target, as many at 10n unrelated role commits held as at n.
 #[test]
 fn finding_a_may_grant_grants_path_does_not_grow_with_history_spec_wire_4() {
@@ -411,7 +461,7 @@ fn finding_a_may_grant_grants_path_does_not_grow_with_history_spec_wire_4() {
         let h = thing_of(&mut lp, 0, pa);
         spread(&mut lp);
         grant(&mut lp, 0, t, h, may_grant(Role::Write));
-        grant(&mut lp, 0, h, pb, grant_of(Role::Write));
+        grant(&mut lp, 0, h, pb, may_grant(Role::Write));
         for _ in 0..n {
             let x = thing_of(&mut lp, 0, pa);
             lp.peers[0].engine.grant(&x, &pb, &grant_of(Role::Read)).unwrap();

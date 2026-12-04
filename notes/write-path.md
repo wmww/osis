@@ -28,10 +28,10 @@ So no kind of thing signs: a node root is an ordinary thing minted with its node
 
 ### May-grant
 A grant's value is a role, an `until` and a may-grant flag. May-grant stays: without it link joiners are either unnamed or able to evict each other.
-- **G1.** A path gives may-grant on T at role r iff every hop gives at least r and its last hop gives admin or carries the flag.
+- **G1.** A path gives may-grant on T at role r iff every hop lets grant r: gives at least r, and gives admin or carries the flag.
 - **G2.** A grant write whose path does not give admin applies as a **may-grant grant** iff it adds a grant for a thing with no current grant on T and its path gives may-grant at its role. It carries no list, audits nothing and is never trusted.
-- **G3. A lower level is an arrangement**: to let a person add readers and no more, a thing holds read with the flag and the person writes that thing.
-- **G4.** A writer of a holder that holds admin on T grants on T by may-grant up to the chain's minimum, never as admin.
+- **G3. A lower level is an arrangement**: to let a person add readers and no more, a thing holds read with the flag and the person holds the flag on that thing.
+- **G4.** Admin on a hop lets that hop's holder grant, not those reaching it: a writer without the flag of a holder that holds admin on T grants nothing on T through it. Read at the last hop alone, the flag would let any writer of a thing add writers to all it administers, though not to the thing itself.
 - **G5.** A lowering takes its grant down in role or in the flag; clearing the flag puts in question the grants made by it. Judging only falls from admin let a removed writer's may-grant grant stand where nothing is trusted.
 
 ### The purge author

@@ -311,10 +311,14 @@ pub struct Rules {
     /// How a story node records its sides (`Sim::sides`; notes/write-path.md §1, First
     /// received).
     pub sides: Sides,
-    /// A may-grant grant needs its path's last hop to give admin or carry the flag
+    /// A may-grant grant needs each hop of its path it reads to give admin or carry the flag
     /// (notes/write-path.md §1 G1). False (control `-no-flag`): its role there suffices, so
     /// any writer grants.
     pub flag_check: bool,
+    /// The flag is read on every hop of a may-grant grant's path (G1). False (control
+    /// `-flag-last`): on its last hop alone, the role on the others, so a flagless writer of a
+    /// thing grants on what it administers.
+    pub flag_every: bool,
     /// A may-grant grant needs its role on every hop of its path before the last (G1). False
     /// (control `-last-hop`): the last hop alone is read, so a role above the path's minimum
     /// applies.
@@ -492,6 +496,7 @@ impl Rules {
             own_end: true,
             sides: Sides::Received,
             flag_check: true,
+            flag_every: true,
             min_check: true,
             flag_falls: true,
             any_fall: true,
@@ -796,6 +801,11 @@ impl World {
         let f = self.cut(frontier);
         self.push(signer, ts, path, on, Kind::set(holder, role).listing(f))
     }
+    /// `grant` with the may-grant flag.
+    pub fn grant_flagged(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
+        let f = self.cut(frontier);
+        self.push(signer, ts, path, on, Kind::set(holder, role).may_grant().listing(f))
+    }
     pub fn addendum(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
         self.push(signer, ts, path, on, Kind::Addendum { removal, list: list.iter().copied().collect() })
     }
@@ -1055,8 +1065,8 @@ impl Pass {
     }
 }
 
-/// The highest role a value lets its holder grant by may-grant, as the last hop of a path (G1):
-/// every role at admin, its role where it carries the flag, else none.
+/// The highest role a value lets its holder grant by may-grant, as a hop of a path (G1): every
+/// role at admin, its role where it carries the flag, else none.
 pub fn grantable(role: Role, flag: bool) -> Role {
     if role == Role::Admin || flag {
         role
@@ -1095,18 +1105,29 @@ pub fn flag_grant(w: &World, i: Id) -> Option<Role> {
 
 /// What write `i` needs of grant `e` (where its path holds `e`; a self-removal of `e` needs admin
 /// there): admin, unless it is a may-grant grant (`by_flag`: applied as one, or, for a held write
-/// this pass did not apply, one that may), which needs its role on its path's hops before the
-/// last (`Rules::min_check`) and its role with the flag on the last (`Rules::flag_check`; else
-/// its role there too). The key hop is a hop like any: the last where the path has no grant.
+/// this pass did not apply, one that may), which needs on each hop its role with the flag (G1;
+/// `flag_hop`). The key hop is a hop like any: the last where the path has no grant.
 fn need(w: &World, rules: &Rules, i: Id, e: Grant, by_flag: bool) -> Need {
     let hops = rest_of(w, rules, i);
     match (by_flag, flag_grant(w, i)) {
-        (true, Some(r)) if rules.flag_check && hops.last() == Some(&e) => Need::Flag(r),
-        (true, Some(_)) if !rules.min_check && hops.last() != Some(&e) => Need::Role(Role::None),
+        (true, Some(_)) if !reads_hop(rules, hops, e) => Need::Role(Role::None),
+        (true, Some(r)) if flag_hop(rules, hops, e) => Need::Flag(r),
         (true, Some(r)) => Need::Role(r),
         _ if matches!(w.commits[i].kind, Kind::Grant { finalize: true, .. }) => Need::Role(Role::Write),
         _ => Need::Role(Role::Admin),
     }
+}
+
+/// Whether a may-grant grant along `hops` reads hop `e` at all (G1; `Rules::min_check`: else the
+/// last alone).
+fn reads_hop(rules: &Rules, hops: &[Grant], e: Grant) -> bool {
+    rules.min_check || hops.last() == Some(&e)
+}
+
+/// Whether a may-grant grant along `hops` needs hop `e` to let grant its role, not only give it
+/// (G1; `Rules::flag_check`, `Rules::flag_every`: else the last alone).
+fn flag_hop(rules: &Rules, hops: &[Grant], e: Grant) -> bool {
+    rules.flag_check && (rules.flag_every || hops.last() == Some(&e))
 }
 
 struct Walk {
@@ -1340,13 +1361,12 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                         _ if path_role == Role::Admin => {}
                         Kind::Grant { holder, .. } => {
                             // a may-grant grant (G2): a holder with no current grant, its role
-                            // below admin, given by every hop, the last giving admin or the flag
+                            // below admin, given by every hop, each giving admin or the flag
                             // (the key hop a hop like any: the last where the path has no grant)
                             let Some(r) = flag_grant(w, i) else { continue };
-                            let Some((last, before)) = hops.split_last() else { continue };
-                            let gives = if rules.flag_check { p.grantable_at(*last, c.ts) } else { p.at(*last, c.ts) };
-                            let min = !rules.min_check || before.iter().all(|&e| p.at(e, c.ts) >= r);
-                            if p.at((*holder, c.on), c.ts) > Role::None || !min || gives < r {
+                            let gives = |e: Grant| if flag_hop(rules, hops, e) { p.grantable_at(e, c.ts) } else { p.at(e, c.ts) };
+                            let ok = !hops.is_empty() && hops.iter().all(|&e| !reads_hop(rules, hops, e) || gives(e) >= r);
+                            if p.at((*holder, c.on), c.ts) > Role::None || !ok {
                                 continue;
                             }
                             by_flag = true;
@@ -1557,7 +1577,7 @@ fn first_by_right(w: &World, p: &Pass, held: &Set, at: Role) -> BTreeMap<Grant, 
         }
         let key = w.key(i);
         let admin = w.rests(i).iter().all(|&h| role_at(w, p, h, key) == Role::Admin);
-        let flagged = flag_grant(w, i).is_some_and(|r| w.rests(i).split_last().is_some_and(|(l, b)| grantable_at(w, p, *l, key) >= r && b.iter().all(|&h| role_at(w, p, h, key) >= r)));
+        let flagged = flag_grant(w, i).is_some_and(|r| !w.rests(i).is_empty() && w.rests(i).iter().all(|&h| grantable_at(w, p, h, key) >= r));
         if admin || flagged {
             first.insert(e, key);
         }

@@ -543,7 +543,7 @@ impl<S: Store> Timeline<S> {
     /// since. An expiry by `until` is read from the grant itself.
     pub fn lowered_unaudited(&self, holder: &Tid, target: &Tid) -> bool {
         let v = self.now.get(&self.records, holder, target);
-        let (role, grant) = (v.map(|v| v.role), v.filter(|v| v.role == Role::Admin || v.may_grant).map(|v| v.role));
+        let (role, grant) = (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role));
         let (r, g) = self.paths.restored(&Holder::Thing(*holder), target);
         r > role || g > grant
     }
@@ -675,15 +675,10 @@ impl<S: Store> Timeline<S> {
 
     // ---- roles ----
 
-    fn with_roles<R>(&self, node: &Tid, at: At, f: impl FnOnce(&View<'_>, &BTreeMap<Tid, Role>) -> R) -> R {
-        let grants = self.edges_at(at.point);
-        let view = View::at(&grants, at.ts);
-        f(&view, &view.roles_from(node))
-    }
-
     /// The highest role at which a path from `node` gives may-grant on `thing` (§2).
     pub fn may_grant(&self, node: &Tid, thing: &Tid, at: At) -> Option<Role> {
-        self.with_roles(node, at, |view, best| view.may_grant(best, thing))
+        let grants = self.edges_at(at.point);
+        View::at(&grants, at.ts).may_grant_from(node).get(thing).copied()
     }
 
     /// Effective role (§1), read backward from `thing`.

@@ -588,7 +588,7 @@ fn lists_trust_seeds_disputes() {
             let mut w = account();
             w.grant(H, 1, &[], A, B, Admin, &[]);
             w.push(H, 1, &[A], T1, Kind::set(A2, Admin));
-            w.grant(K, 1, &[], A2, X, Write, &[]);
+            w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
             w.push(X, 4, &[A2], T1, Kind::set(G, Read));
             let kiosk = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
             (w, vec![vec![], vec![kiosk]])
@@ -612,11 +612,42 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
 
 // ---- May-grant and finalizes ----
 
+/// The model's `a_may_grant_grant_needs_the_flag_on_every_hop`: M holds admin on T (both minted by
+/// H); B writes M without the flag, X with it. Each grants on T through [M]: B's grant (Z read) and
+/// X's (K read).
+fn flag_every_hop() -> (World, Id, Id) {
+    const M: Thing = 41;
+    const T: Thing = 42;
+    let mut w = World::new(&[(H, M), (H, T)]);
+    w.grant(H, 1, &[], T, M, Admin, &[]);
+    w.grant(H, 1, &[], M, B, Write, &[]);
+    w.grant_flagged(H, 1, &[], M, X, Write, &[]);
+    w.grant_flagged(H, 1, &[], M, N5, Read, &[]);
+    let flagless = w.push(B, 2, &[M], T, Kind::set(Z, Read));
+    let flagged = w.push(X, 2, &[M], T, Kind::set(K, Read));
+    w.push(X, 2, &[M], T, Kind::set(A2, Write).may_grant());
+    w.push(X, 2, &[M], T, Kind::set(N6, Admin));
+    w.push(N5, 3, &[M], T, Kind::set(G, Read));
+    w.push(N5, 3, &[M], T, Kind::set(GU, Write));
+    (w, flagless, flagged)
+}
+
+// spec/permissions.md §2 Path's may-grant: every hop lets grant. A writer of M without the flag
+// grants nothing on T through M, though M administers T; one with the flag does, by the same path.
+#[test]
+fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
+    let (w, flagless, flagged) = flag_every_hop();
+    let (inp, p) = super::walk(&w, &View::all(&w));
+    assert_eq!(p.status(&inp.ids[&flagless]), Some(osis_perm::paths::Status::Unapplied));
+    assert_eq!(p.status(&inp.ids[&flagged]), Some(osis_perm::paths::Status::MayGrant));
+}
+
 #[test]
 fn may_grant_and_finalizes() {
     rows(&[
         // notes/write-path.md §1 G1, G2: a may-grant grant applies by its path's flag (controls
-        // `-no-flag`, `-last-hop`).
+        // `-no-flag`, `-flag-last`, `-last-hop`).
+        ("a_may_grant_grant_needs_the_flag_on_every_hop", || (flag_every_hop().0, vec![vec![]])),
         ("a_may_grant_grant_applies_by_its_paths_flag", || {
             let mut w = may_grant_world();
             w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
@@ -629,7 +660,7 @@ fn may_grant_and_finalizes() {
         ("a_may_grant_grant_needs_its_role_on_every_hop", || {
             let mut w = account();
             w.push(H, 1, &[A], T1, Kind::set(GU, Write).may_grant());
-            w.grant(K, 1, &[], A2, X, Read, &[]);
+            w.grant_flagged(K, 1, &[], A2, X, Read, &[]);
             w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
             (w, vec![vec![]])

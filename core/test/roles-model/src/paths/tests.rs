@@ -892,7 +892,7 @@ fn small_family_holds_large() {
 #[test]
 fn a_dead_grant_moves_no_may_grant_grantees_first_point_back() {
     let (mut w, ..) = paired();
-    w.grant(K, 1, &[], A2, X, Write, &[]);
+    w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
     w.grant(H, 1, &[A], T1, A2, Admin, &[]);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let dead = w.grant(X, 6, &[A], T1, Z, Write, &[]);
@@ -1193,7 +1193,8 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
 /// direct hops (`tiny_detached`): one reading under a relabelling. Controls: a lowering whose drops take its author's
 /// standing applying, a commit of several parts loses its path's authority (`self-taken`); in
 /// `tiny_flags`, `-no-flag` grants with no right (`may-grant right`) and `-role-falls` leaves a
-/// grant standing past the flag's clearing (`may-grant audited`).
+/// grant standing past the flag's clearing (`may-grant audited`); in `tiny_keys`, `-flag-last`
+/// grants through a flagless key hop (`may-grant right`).
 #[test]
 #[ignore = "property"]
 fn small_worlds_hold_plain() {
@@ -1216,7 +1217,7 @@ fn small_worlds_hold_plain() {
         assert!(st.fails.get(k).is_some_and(|n| *n > 0), "{k} {:?}", st.fails);
     }
     let keys = TinyMode { flags: false, detached: false, keys: true, honest: Honesty::None };
-    for (rules, k) in [(Rules { key_hop: false, ..Rules::fixed() }, "key audited"), (Rules { key_hop: false, ..Rules::fixed() }, "key right")] {
+    for (rules, k) in [(Rules { key_hop: false, ..Rules::fixed() }, "key audited"), (Rules { key_hop: false, ..Rules::fixed() }, "key right"), (Rules { flag_every: false, ..Rules::fixed() }, "may-grant right")] {
         let st = tiny_run_from(0, 3000, &rules, keys);
         assert!(st.fails.get(k).is_some_and(|n| *n > 0), "{k} {:?}", st.fails);
     }
@@ -1500,11 +1501,18 @@ fn a_remover_sides_with_its_own_removal() {
     assert!(!rd.applied.contains(&m.r) && rd.role(H, A) == Gone, "{rd:?}");
 }
 
+/// The story's grant by H of D1's write with the flag on T2 (by admin: a lowering of H to write,
+/// leaving H no flag, puts it in question).
+fn d1_share(w: &World) -> Id {
+    (0..w.commits.len()).find(|&i| w.sets(i) == Some((D1, T2))).expect("the story grants D1 on T2")
+}
+
 /// A thief heard first keeps the nodes that heard it until their users choose (accepted:
 /// notes/disputes.md). X, stolen, lowers H to write stamped 7, heard by H and B at 5 (move 25);
 /// H removes X at 6. B held the lowering, applying, before H's removal arrived, a write ordered
 /// before it that its list leaves out: B records the lowering (F2), its seeds take H's removal,
-/// and B is told of the counter-removal (F5, `countered`). Choosing H's removal drops the record
+/// and B is told of the counter-removal (F5, `countered`) and of H's share of T2 the lowering
+/// takes too (`d1_share`). Choosing H's removal drops the record
 /// of the lowering (F4) and reads as H does. Control `-choice-adds`: the lowering stays recorded,
 /// its seeds take the removal chosen, and the choice is void. Control `-untold`: B is told
 /// nothing, and H's removal is lost silently there (`dispute`).
@@ -1521,7 +1529,7 @@ fn a_thief_heard_first_keeps_a_node_until_its_user_chooses() {
     let vb = m.view_unchosen(B, &rules);
     let rd = judge(&m.w, &rules, &vb);
     assert!(vb.trust.contains(&down) && !rd.applied.contains(&m.r) && rd.role(H, A) == Write && rd.role(X, A) == Admin, "{:?} {rd:?}", vb.trust);
-    assert_eq!(countered(&m.w, &rules, &vb), vec![m.r]);
+    assert_eq!(countered(&m.w, &rules, &vb), vec![d1_share(&m.w), m.r]);
     let chosen = choose(&m.w, &rules, &vb, m.r);
     let rd = judge(&m.w, &rules, &chosen);
     assert!(!chosen.trust.contains(&down) && rd.applied.contains(&m.r) && rd.void.is_empty() && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{rd:?}");
@@ -1701,7 +1709,7 @@ fn guests() -> World {
     let mut w = account();
     w.push(H, 1, &[A], T1, Kind::set(A2, Write));
     w.push(H, 1, &[A], T1, Kind::set(GU, Role::Read).may_grant());
-    w.grant(K, 1, &[], A2, X, Write, &[]);
+    w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
     w
 }
 
@@ -1732,7 +1740,7 @@ fn a_may_grant_grant_applies_by_its_paths_flag() {
 fn a_may_grant_grant_needs_its_role_on_every_hop() {
     let mut w = account();
     w.push(H, 1, &[A], T1, Kind::set(GU, Write).may_grant());
-    w.grant(K, 1, &[], A2, X, Role::Read, &[]);
+    w.grant_flagged(K, 1, &[], A2, X, Role::Read, &[]);
     let read = w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read));
     let write = w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
     let rd = fixed(&w, &[]);
@@ -2477,30 +2485,37 @@ fn two_admins_leaving_at_once_leave_the_thing_adminless() {
     tiny_gates(&w, &[]);
 }
 
-/// A path's last hop giving admin gives may-grant (G1, G4): holder M holds admin on T, B holds
-/// write on M. B's grants on T through [M] apply as may-grant grants up to B's role on M (every hop
-/// giving it, the last admin): read and write apply, the write carrying the flag (G2: the new
-/// grant may), admin does not (it needs admin along the path). X, a reader of M, so grants
-/// readers and not writers (control `-last-hop`).
+/// A path gives may-grant where every hop lets grant (G1, G4): M holds admin on T (both minted by
+/// H, so no record grant joins them). B writes M without the flag: its grant on T through [M]
+/// applies nowhere, though M administers T (control `-flag-last`, the flag read on the last hop
+/// alone: it applies). X writes M with the flag: its grants through [M] apply as may-grant grants
+/// up to its role, read and write, the write carrying the flag (G2: the new grant may), admin not
+/// (it needs admin along the path). N5, a reader of M with the flag, grants readers and not
+/// writers (control `-last-hop`).
 #[test]
-fn a_writer_of_an_admin_holder_grants_up_to_its_own_role() {
+fn a_may_grant_grant_needs_the_flag_on_every_hop() {
     const M: Thing = 41;
     const T: Thing = 42;
     let mut w = World::new(&[(H, M), (H, T)]);
     w.grant(H, 1, &[], T, M, Admin, &[]);
     w.grant(H, 1, &[], M, B, Write, &[]);
-    let read = w.push(B, 2, &[M], T, Kind::set(Z, Role::Read));
-    let write = w.push(B, 2, &[M], T, Kind::set(N5, Write).may_grant());
-    let admin = w.push(B, 2, &[M], T, Kind::set(N6, Admin));
-    // a reader of M grants readers on T
-    w.grant(H, 1, &[], M, X, Role::Read, &[]);
-    let x_read = w.push(X, 3, &[M], T, Kind::set(K, Role::Read));
-    let x_write = w.push(X, 3, &[M], T, Kind::set(A2, Write));
+    w.grant_flagged(H, 1, &[], M, X, Write, &[]);
+    w.grant_flagged(H, 1, &[], M, N5, Role::Read, &[]);
+    let flagless = w.push(B, 2, &[M], T, Kind::set(Z, Role::Read));
+    let read = w.push(X, 2, &[M], T, Kind::set(K, Role::Read));
+    let write = w.push(X, 2, &[M], T, Kind::set(A2, Write).may_grant());
+    let admin = w.push(X, 2, &[M], T, Kind::set(N6, Admin));
+    let n_read = w.push(N5, 3, &[M], T, Kind::set(G, Role::Read));
+    let n_write = w.push(N5, 3, &[M], T, Kind::set(GU, Write));
     let rd = keyed(&w);
-    assert!(rd.by_flag.contains(&read) && rd.by_flag.contains(&write) && !rd.applied.contains(&admin), "{rd:?}");
-    assert!(rd.by_flag.contains(&x_read) && !rd.applied.contains(&x_write), "{rd:?}");
-    assert_eq!((rd.role(Z, T), rd.role(N5, T), rd.role(N6, T), rd.role(K, T), rd.role(A2, T)), (Role::Read, Write, Gone, Role::Read, Gone));
+    assert!(!rd.applied.contains(&flagless) && rd.by_flag.contains(&read) && rd.by_flag.contains(&write) && !rd.applied.contains(&admin), "{rd:?}");
+    assert!(rd.by_flag.contains(&n_read) && !rd.applied.contains(&n_write), "{rd:?}");
+    assert_eq!((rd.role(Z, T), rd.role(K, T), rd.role(A2, T), rd.role(N6, T), rd.role(G, T), rd.role(GU, T)), (Gone, Role::Read, Write, Gone, Role::Read, Gone));
     tiny_gates(&w, &[]);
+    let last = judge(&w, &Rules { flag_every: false, ..Rules::fixed() }, &View::all(&w));
+    assert!(last.by_flag.contains(&flagless) && last.role(Z, T) == Role::Read, "{last:?}");
+    let min = judge(&w, &Rules { min_check: false, ..Rules::fixed() }, &View::all(&w));
+    assert_eq!(min.role(GU, T), Write);
 }
 
 /// A thing detached from its folder (spec/permissions.md §1 Direct mark): H mints A (the folder),
@@ -2785,7 +2800,7 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
     let mut w = account();
     w.grant(H, 1, &[], A, B, Admin, &[]);
     w.push(H, 1, &[A], T1, Kind::set(A2, Admin));
-    w.grant(K, 1, &[], A2, X, Write, &[]);
+    w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
     let gi = w.push(X, 4, &[A2], T1, Kind::set(G, Role::Read));
     let kiosk = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
     for t in [&[][..], &[kiosk]] {
@@ -3133,7 +3148,7 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
 /// B has a side in that fight already: it records nothing for H's removal, reads by the walk
 /// (the removal without its role once H's admin ends) and is told of the removal, which chosen
 /// applies. Control `-both`: B records the removal beside the lowering, the lowering's seeds
-/// take it, both are void, and B is shown nothing.
+/// take it, both are void, and B is shown only H's share of T2 (`d1_share`).
 #[test]
 fn a_recorded_side_keeps_the_other_side_of_its_fight_unrecorded() {
     let mv = [Move { kind: 25, ts: 7, made: 5 }, Move { kind: 33, ts: 1, made: 7 }, Move { kind: 44, ts: 1, made: 9 }];
@@ -3145,7 +3160,7 @@ fn a_recorded_side_keeps_the_other_side_of_its_fight_unrecorded() {
         let rd = judge(&m.w, &rules, &v);
         assert!(v.trust.contains(&down) && !rd.applied.contains(&m.r), "{sides:?}: {:?} {rd:?}", v.trust);
         assert_eq!(v.trust.contains(&m.r), both, "{sides:?}");
-        assert_eq!(countered(&m.w, &rules, &v), if both { vec![] } else { vec![m.r] }, "{sides:?}");
+        assert_eq!(countered(&m.w, &rules, &v), if both { vec![d1_share(&m.w)] } else { vec![m.r] }, "{sides:?}");
         assert!(disputes(&m.w, &rules, &v).is_empty(), "{sides:?}");
         let rd = judge(&m.w, &rules, &choose(&m.w, &rules, &v, m.r));
         assert!(rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{sides:?}: {rd:?}");
@@ -3771,15 +3786,14 @@ fn an_idle_grant_after_its_grantors_removal_moves_no_first_point_back() {
 }
 
 /// As above for a may-grant grant (C2 by G1): a grant whose path gave may-grant only by a value
-/// ended at its key counts for nothing, the flag on its last hop (B holding write with the flag on A
-/// until 3, granting on A) or the role on a hop before it (B holding write on A until 3, granting
-/// on T1 through [A], whose record grant gives admin).
+/// ended at its key counts for nothing: B holds write with the flag on A until 3, granting on A, or
+/// on T1 through [A] (whose record grant gives admin).
 #[test]
 fn an_idle_may_grant_grant_with_no_right_moves_no_first_point_back() {
     for two in [false, true] {
         let mut w = account();
         let (path, on): (&[Thing], Thing) = if two { (&[A], T1) } else { (&[], A) };
-        let g = if two { Kind::set(B, Write) } else { Kind::set(B, Write).may_grant() };
+        let g = Kind::set(B, Write).may_grant();
         w.push(H, 1, &[], A, g.clone().until(3));
         let idle = w.push(B, 6, path, on, Kind::set(N6, Write).until(8));
         w.push(H, 7, &[], A, g);

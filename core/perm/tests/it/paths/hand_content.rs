@@ -174,13 +174,13 @@ fn a_re_grant_counts_from_the_latest_hops_first_point() {
 }
 
 // spec/permissions.md §5.2 Re-grant: a may-grant grant is made by right, so it is its grant's first
-// point: GU holds write on T1 with the flag, X (K's writer on A2, GU's mint) grants N5 write
+// point: GU holds write on T1 with the flag, X (K's writer on A2 with the flag, GU's mint) grants N5 write
 // through it; N5's write, cut by H's removal of N5, counts again once H grants N5 write back.
 #[test]
 fn a_may_grant_grant_is_made_by_right_for_the_re_grant() {
     let mut w = account();
     w.push(H, 1, &[A], T1, Kind::set(GU, Write).may_grant());
-    w.grant(K, 1, &[], A2, X, Write, &[]);
+    w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
     w.push(X, 2, &[A2, GU], T1, Kind::set(N5, Write));
     let early = w.content(N5, 3, &[], T1);
     w.grant(H, 5, &[A], T1, N5, Gone, &[]);

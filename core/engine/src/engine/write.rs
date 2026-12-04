@@ -397,8 +397,8 @@ pub(crate) fn path_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
     }
     match record_chain(*tid, |t| records(t).map(CreationRecord::record_link)).next() {
         Some(ChainStep::Up { admin, .. }) => {
-            // the record grant gives admin, so may-grant: the path to the mint admin needs the role alone
-            let (mut listed, marks, descent) = path_with(core, node, records, &admin, Need::Role(need.role()), ts)?;
+            // the record grant gives admin, so lets grant: the path to the mint admin needs the same
+            let (mut listed, marks, descent) = path_with(core, node, records, &admin, need, ts)?;
             // reached by a direct grant, the mint admin is listed; by descent, the descent goes on
             if !descent {
                 listed.push(admin);

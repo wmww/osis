@@ -378,7 +378,7 @@ pub fn may_grant_world() -> World {
     let mut w = m::account();
     w.push(m::H, 1, &[m::A], m::T1, Kind::set(m::A2, roles_model::Role::Write));
     w.push(m::H, 1, &[m::A], m::T1, Kind::set(m::GU, roles_model::Role::Read).may_grant());
-    w.grant(m::K, 1, &[], m::A2, m::X, roles_model::Role::Write, &[]);
+    w.grant_flagged(m::K, 1, &[], m::A2, m::X, roles_model::Role::Write, &[]);
     w
 }
 

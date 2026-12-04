@@ -39,6 +39,11 @@ impl Grant {
     pub fn kept_end() -> Grant {
         Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }
     }
+    /// Whether this value lets its holder grant what it gives (spec/permissions.md §5.1): it gives
+    /// admin or carries the may-grant flag.
+    pub fn lets_grant(&self) -> bool {
+        self.role == osis_base::Role::Admin || self.may_grant
+    }
     /// Whether this value is a removal's saying retain.
     pub fn says_retain(&self) -> bool {
         self.until == Some(osis_base::Time(0))

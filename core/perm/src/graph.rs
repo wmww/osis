@@ -358,24 +358,33 @@ impl<'a> View<'a> {
     /// Effective role of `x` on every thing it reaches (spec/permissions.md §1): the maximum
     /// over paths of the minimum role along the path; `x` is admin of itself.
     pub fn roles_from(&self, x: &Tid) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, &BTreeSet::new()).0
+        self.roles_walk(x, &BTreeSet::new(), false).0
     }
 
     /// `roles_from` over the edges not in `skip`, each named (target, holder).
     pub fn roles_from_without(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, skip).0
+        self.roles_walk(x, skip, false).0
+    }
+
+    /// The highest role at which a path from `x` gives may-grant on each thing it reaches
+    /// (spec/permissions.md §2 Path's may-grant): `roles_from` over the edges that let grant
+    /// (giving admin or carrying the flag). Invariant: a may-grant grant's every hop lets its
+    /// holder grant the role, so a flagless writer of a thing grants nothing through it, on it
+    /// or on what it reaches.
+    pub fn may_grant_from(&self, x: &Tid) -> BTreeMap<Tid, Role> {
+        self.roles_walk(x, &BTreeSet::new(), true).0
     }
 
     /// `roles_from`, not walking over a grant in `skip` (target, holder), and the earliest
-    /// `until` of a grant it followed.
-    fn roles_walk(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>) -> (BTreeMap<Tid, Role>, Option<Time>) {
+    /// `until` of a grant it followed; `lets`: only over grants that let grant.
+    fn roles_walk(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>, lets: bool) -> (BTreeMap<Tid, Role>, Option<Time>) {
         let mut expires: Option<Time> = None;
         let mut best: BTreeMap<Tid, Role> = BTreeMap::from([(*x, Role::Admin)]);
         for level in Role::ALL.into_iter().rev() {
             let mut stack: Vec<Tid> = best.iter().filter(|&(_, &r)| r == level).map(|(t, _)| *t).collect();
             while let Some(e) = stack.pop() {
                 self.each_target(&e, |t, grant| {
-                    if grant.alive_at(self.ts) && !skip.contains(&(*t, e)) {
+                    if grant.alive_at(self.ts) && !skip.contains(&(*t, e)) && (!lets || grant.lets_grant()) {
                         expires = earliest(expires, grant.until);
                         let (y, v) = (*t, level.min(grant.role));
                         if best.get(&y).is_none_or(|&b| v > b) {
@@ -423,8 +432,8 @@ impl<'a> View<'a> {
     }
 
     /// The ways into `y` giving at least `need` (`Ways`): breadth first, backward from `y`, over
-    /// edges alive at the view's `ts` each giving `need` or more (for `Need::MayGrant`, the edges
-    /// into `y` giving admin or carrying the flag: spec/permissions.md §2 Path's may-grant), holders
+    /// edges alive at the view's `ts` each giving `need` or more (for `Need::MayGrant`, each also
+    /// giving admin or carrying the flag: spec/permissions.md §2 Path's may-grant), holders
     /// taken in the order the grant state lists them; with the earliest `until` it followed. A
     /// mint ancestor two or more record grants up reaches a thing by its direct grant only as a hop
     /// marked direct (spec/permissions.md §1 Path, Direct mark): ways are the fewest
@@ -449,9 +458,9 @@ impl<'a> View<'a> {
             let parent = self.records.mint_admin(&t);
             let up: BTreeSet<Tid> = parent.into_iter().flat_map(|p| self.records.ancestors(p)).collect();
             let mut found: Vec<(Tid, bool)> = Vec::new();
-            let last = matches!(need, Need::MayGrant(_)) && t == *y;
+            let lets = matches!(need, Need::MayGrant(_));
             self.each_holder(&t, |m, e| {
-                let gives = e.role >= role && (!last || e.role == Role::Admin || e.may_grant);
+                let gives = e.role >= role && (!lets || e.lets_grant());
                 if e.alive_at(self.ts) && gives {
                     expires = earliest(expires, e.until);
                     found.push((*m, up.contains(m)));
@@ -467,19 +476,6 @@ impl<'a> View<'a> {
         osis_base::costs::count("perm: ways walked", next.len() as u64 + 1);
         (Ways { to: *y, next }, expires)
     }
-
-    /// The highest role at which a path from `x` into `n` gives may-grant, given `x`'s roles
-    /// (spec/permissions.md §2 Path's may-grant): over the edges into `n` giving admin or
-    /// carrying the flag, what `x` holds on the holder and the grant gives.
-    pub fn may_grant(&self, best: &BTreeMap<Tid, Role>, n: &Tid) -> Option<Role> {
-        let mut top = None;
-        self.each_holder(n, |m, e| {
-            if let (Some(&r), true) = (best.get(m), e.alive_at(self.ts) && (e.role == Role::Admin || e.may_grant)) {
-                top = top.max(Some(r.min(e.role)));
-            }
-        });
-        top
-    }
 }
 
 /// What a path must give on the thing it ends at (spec/permissions.md §1 Path, §2).
@@ -487,7 +483,7 @@ impl<'a> View<'a> {
 pub enum Need {
     /// At least this role on every grant.
     Role(Role),
-    /// May-grant at this role (§2 Path's may-grant): at least the role on every grant, the last
+    /// May-grant at this role (§2 Path's may-grant): at least the role on every grant, each
     /// giving admin or carrying the flag: what a may-grant grant of the role needs.
     MayGrant(Role),
 }
