@@ -1075,8 +1075,8 @@ pub fn grantable(role: Role, flag: bool) -> Role {
     }
 }
 
-/// What a write needs of one grant of its path: a role there, or (the last grant of a may-grant
-/// grant's path) that role with the flag there (G1).
+/// What a write needs of one grant of its path: a role there, or (a may-grant grant) that role
+/// with the flag there (G1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Need {
     Role(Role),
