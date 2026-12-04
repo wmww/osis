@@ -1,10 +1,10 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat.
+> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat; dependent things updated by Binnacle.
 
 ## In flight
 Nothing running. Tonight's findings, for Tess:
 - **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
-- **Dependent things**: the address design (notes/thing-addresses.md on branch `cleat-addresses`, pushed; worktree .worktrees/wt1 still claimed, clean) is built partway and stopped for Tess. Tests there: osis-sync 518 pass / 139 fail, osis all pass, engine 3 fail. Where it stands:
+- **Dependent things**: root causes and questions for Tess: notes/dependence-roots.md, by Binnacle. The address design (its note on branch `cleat-addresses`, pushed; worktree .worktrees/wt1 still claimed, clean) is built partway and stopped for Tess. Tests there: osis-sync 518 pass / 139 fail, osis all pass, engine 3 fail. Where it stands:
   - No design at all: a grant to a dependent holder (granter may not promote the holder; sealing through the independent failed on promotion fan-out; explicit actors, notes/actors-study.md, fix only this); promotion needs an admin (a may-grant writer is refused; a due promotion waits).
   - Failing, cause unknown: carriage case split units (T1 claim blocks bound to a sync key no step on T1's path carries); sync-only referrer; delete keys up the record chain (argued, unchecked); a told stranger refused Head (unchecked against main).
   - Needs Tess's call: a peer answering a wanted dependent names its record chain up to its independent so the asker can derive keys (follows the mint-admin chain for keys, not only roles).

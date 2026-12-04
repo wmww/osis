@@ -1,0 +1,40 @@
+# Dependent things: the root causes
+> Summary: Design study (not built): why being dependent changes behaviour, reduced to four root causes, the requirement each fix must meet (whoever causes a representation change can make it, nobody observes it), what each cause's options cost, and the questions for Tess. Faces: issues/dependent-things.md. Earlier studies it builds on: notes/thing-sync-study.md (addresses), notes/actors-study.md, the address build on branch `cleat-addresses` (its thing-addresses note).
+
+## The requirement
+Dependence is a representation: a compression of per-thing state (address, secrets, keyset, steps) into its independent's, so that millions of churning things under one admin cost close to their content (Tess: a design property, not Later). The model has no such concept, so a representation must be invisible:
+1. **Same behaviour**: every act allowed on D' is allowed on D with the same preconditions, and has the same outcome for every party: users, apps, other nodes, stores keeping data unread.
+2. **Changes made by whoever causes them**: an act that needs D's representation to change (promotion today) must be makeable by whoever may make the act, with what that party holds. Otherwise the act is refused or waits on a designated node.
+3. **Near-zero cost while nothing needs it**, and dropping all dependence (every thing pays independent cost, ~10-18 KB at rest and a rotation per thing per removal upstream) is not an option.
+
+Today promotion breaks 2 in every case: it is a rotation of all four roles plus a step, which only an admin of D may make, while what triggers it (a grant on D by a may-grant writer, a grant to D by anyone admin on the target, an invalidated promotion) is made by others.
+
+## Four root causes
+An independent audit of every spec rule (this session) found about a dozen behaviour, authority and privacy differences; all reduce to these.
+
+**1. No address.** D syncs only under units that happen to carry it. Faces: split units and every carriage case (writes silently stop crossing: data divergence, the most serious face), a strong from a sync-only holder, a weak to D, locators (which also name D's independent's tid in the clear), and in reverse, stores see a promotion (D' gets a unit).
+- Fix known: an address per thing, `kdf("address", tid)`, opens per independent (notes/thing-sync-study.md; built partway on `cleat-addresses`). Tens of bytes per thing at readers.
+- What it leaves: **unread keepers.** A node with sync on T keeps T's readable closure without reading it, so something sync-visible must say what that is. Either readers keep a bag per kept thing for it (today's cost, work in the size of a thing on attach and an entry per enclosing unit per commit, toward keepers only), or the keeper learns structure (address lists or the strong graph). A model-level privacy/cost trade: Tess's question 1 of notes/thing-sync-study.md. The branch chose bags.
+- Reconciliation: per open, O(min(held sets)) per changed reconnect; O(difference) techniques exist (range-based, rateless IBLT; Beelay uses RIBLT) but a phone holding a small part of a server's set has a lasting difference anyway.
+
+**2. Keys are all-or-nothing per thing, and the switch is an admin's.** D's four roles derive together; promotion makes all four random at once, so it needs an admin. Faces: a may-grant writer refused a grant on D; an invalidated promotion waits for an admin's pass; writes concurrent with a promotion encrypted under derived epochs (read by the mint admin's holders, not D''s other holders until a rotation).
+- Direction (not designed): **dependence per role, and derivation as the default even with extra holders.** A grant on D boxes D's derived secrets of the roles it gives to the new holder; no promotion. A role becomes random only when a departure requires that someone able to derive it can no longer, and that rotation is made by the departing act's writer, who may rotate that role on D' too. The mint admin's holders lose derivation only when the record grant is lowered, by an admin of D. Removal fan-out stays O(1) per independent while nothing departs from D itself.
+- Costs: extra holders of D re-boxed at each rotation of D's independent (a duty D' has too, as the cascade of required rotations). Open: steps and step keys are an admin's (spec/crypto.md §3), so a writer's sync rotation of D needs a rule; notes/actors-study.md (Half-baked) lists the opens and history points.
+
+**3. Sealing to a holder needs a public key that only the holder's rotators can publish.** Not a dependence problem at root: an independent thing that holds nothing publishes no KEM key either (spec/crypto.md §3 Published KEM keys), so a grant to it by a granter that may not rotate it leaves it out until one of its rotators syncs (KEM key due; notes/key-holding.md). Dependence makes it worse: the rotator must be an admin, and the act is a promotion. The options are a genuine choice:
+- (a) **Public key derivation**: pk_D = pk_I + H(pk_I, tid)·G (BIP32 non-hardened, Tor v3 blinding); anyone holding I's public key seals to D, only holders of I's secret open, and at D's promotion D's derived private key is handed to its new holders, so nothing is re-sealed. Zero bytes per thing. Works for X25519 only: no standard post-quantum KEM supports it (lattice "updatable PKE" shifts exist in research, one or a few hops). Pitfalls: a leaked child secret plus the parent's public key gives the parent's secret (so derive from a derivation-only key, not role secrets); children are publicly linkable to their parent.
+- (b) **A KEM key for every thing from birth**: ~1.2 KB per role for ML-KEM. Breaks requirement 3.
+- (c) **Seal through the independent, re-seal at promotion**: the re-seal is a write on every thing D holds a role on, which needs a role there that D's promoter may lack (built and dropped on the branch).
+- (d) **Explicit actors** (notes/actors-study.md): only a thing made an actor by its admin may be granted roles. A model change that turns the wait into a refusal; fixes only this cause.
+- (e) **Accept the wait**: breaks No designated node.
+
+**4. The creation record works as authority.** Derivation reads the fixed record chain, and rules built for it apply to independent things too, so the mint admin stays special: chain depth (a thing minted 64 links down is unwritable, independent or not), delete keys up the record chain, the stub by the record, evidence carrying every record up the chain, the record grant immune to audit, an adminless D still derived by the removed mint admin's holders (their access never ends), history floors through the mint admin. Survives any fix to 1-3. Direction: the record chain decides only where derived secrets come from, and only while the record grant stands; no rule of authority, depth or evidence reads it (notes/principles.md: how a thing came to exist matters to nothing afterwards).
+
+## Prior art
+No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access, made by the granter; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Tahoe derives storage indexes from secrets, Peergos uses unlinkable per-block tokens, Beelay reconciles document sets with RIBLT.
+
+## Questions for Tess, in order
+1. **Post-quantum and holders**: is a classical-only key for sealing to a dependent holder acceptable (3a), with post-quantum boxes once it has keys of its own? If not, which of 3b-3e is the model's answer?
+2. **Unread keepers**: bags (cost in the size of a thing, toward keepers only) or keepers learning structure? (notes/thing-sync-study.md, Open 1.)
+3. **Per-role dependence** (2) as the direction for targets, before it is modelled.
+4. **The record as authority** (4): agree the record chain should matter for derivation only, and the depth cap and delete keys up the chain go.

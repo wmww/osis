@@ -5,8 +5,8 @@
 
 D a dependent thing, D' the same thing independent. The promise: which of the two a thing is changes cost, never behaviour, and an independent thing's mint admin is an admin like any other.
 
-## Root cause (as far as known)
-D has no address: no unit and no keyset of its own. Whatever must find, carry, seal to or judge D goes through its independent's unit and keys, and what those reach depends on strongs and roles that are not D's. The spec writes the gaps as rules: spec/sync-set.md §2 Carriers (D's later writes reach its readers "through a bridge alone"), Dependent entry; spec/permissions.md §3 (a thing to be granted a role becomes independent first). The constraint that makes it hard (Tess): a dependent thing's near-zero overhead is itself a design property; millions of churning things under one admin must cost close to their content.
+## Root cause
+Four causes (notes/dependence-roots.md): D has no address; D's keys are all-or-nothing and the switch (promotion) is an admin's; sealing to a holder needs keys only its rotators publish; the creation record works as authority. The spec writes the gaps as rules: spec/sync-set.md §2 Carriers (D's later writes reach its readers "through a bridge alone"), Dependent entry; spec/permissions.md §3 (a thing to be granted a role becomes independent first). The constraint that makes it hard (Tess): a dependent thing's near-zero overhead is itself a design property; millions of churning things under one admin must cost close to their content.
 
 ## Faces
 - **Carriage**: holders reaching D from different units share no unit carrying it, and writes on D stop crossing between them (issues/dependent-carriage.md, cases 1-4).
@@ -18,6 +18,8 @@ D has no address: no unit and no keyset of its own. Whatever must find, carry, s
 - **Adminless D, a weak to D, `Osis::keys`**: each answers differently for D and D' (issues/behaviour-depends-on-own-keys.md, Fixable locally).
 - **The mint admin stays special**: the stub by the record, delete keys up the record chain, chain depth, the record naming it for good (issues/behaviour-depends-on-own-keys.md, The mint admin stays special).
 - **A strong from a sync-only holder**: not followed to a dependent target at all (issues/sync-only-reference.md).
+- **Writes concurrent with a promotion**: a writer that has not received it encrypts under derived epochs, read by the mint admin's holders and by none of D''s other holders until a rotation (spec/crypto.md §4 Established and current).
+- **A locator to D names its independent's tid** in the clear (spec/wire.md §10).
 
 ## Not a problem
 - Cost differences: bytes per thing, units per node, promotion cost growing with depth. That is what dependence is for; docs may state them without internal terms (issues/behaviour-depends-on-own-keys.md, Cost only).
