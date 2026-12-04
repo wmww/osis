@@ -203,6 +203,12 @@ instances=(
   "steps steps Steps C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
   "steps steps Steps C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
   "steps steps Steps C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
+  "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
+  "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
+  "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
+  "heads heads Heads HC_noroster.cfg fail:NoStale" # negative control: the store counts rotations unjudged
+  "heads heads Heads HC_placed.cfg fail:NoStale"   # negative control: stamps under any valid epoch, superseded too
+  "heads heads Heads HC_nocover.cfg fail:NoStale"  # negative control: a current epoch not covering a held lowering (a concurrent rotation boxed x)
   "netstream net MCStream S_loss.cfg pass"
   "netstream net MCStream S_restore.cfg pass"
   "netstream net MCStream S_copies.cfg pass"
@@ -322,7 +328,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|steps|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
