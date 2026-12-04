@@ -40,6 +40,8 @@ No surveyed system hides cheap from full. Keyhive gives every document its own k
 - **The record**: readers may learn what a thing was minted with, so long as the mint admin keeps no authority.
 - **Actors**: one-way is acceptable if needed. Candidate for un-making: as for a destroyed holder, every role it holds ends as at a removal, and each target's rotators rotate when next due (spec/permissions.md §3 Who rotates; issues/destroyed-holder-write-authority.md for that path's open gap), so un-making costs the admin doing it nothing per role held.
 
+- **May-grant**: liked, but its working in every case is less critical than other properties; narrowing it is acceptable where that fixes a problem.
+
 ## Delete keys up the record chain
 Stores never know a dependent thing: they keep units and check a Delete only against the commitment in the blob's prefix (spec/crypto.md §7), whoever's key it commits to. Which key is right is a reader's judgement (Checked keys). A write on D commits to delete keys of its delete base, its independent I (keys of I's steps, from I's admin and write secrets). Since a header cannot say whether its writer knew D had secrets of its own, readers accept a key of a step of **any thing up D's record chain**, for writes made after D has its own secrets too. So I's admins can purge D's writes at every store, for good, after I is removed from D: the mint admin keeps authority. Needed: a write on D commits only to keys of D's current authority (its own epochs, derived or random), and readers can judge that from what the write states; the epoch model makes "which era" a question of which epoch the write names, which may answer it. Not designed.
 
