@@ -4,6 +4,7 @@
 //! spec/permissions.md §5, §6). Slow and small on purpose; every query recomputes from scratch.
 //! Values are crdt-model fragments: crdt-model is the one model of values (join, prune, read,
 //! un-merge, strip, death, covering). README.md: input format; AMBIGUITIES.md: the choices the spec left; ASSUMPTIONS.md: what is cut.
+pub mod addresses;
 pub mod closure;
 pub mod box_cut;
 pub mod connlived;
@@ -16,6 +17,7 @@ pub mod gen;
 pub mod independent;
 pub mod model;
 pub mod overlap;
+pub mod reconcile;
 pub mod roles;
 pub mod strip;
 pub mod thing_history;
