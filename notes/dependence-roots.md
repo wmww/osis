@@ -19,7 +19,7 @@ An independent audit of every spec rule (this session) found about a dozen behav
 
 **2. Keys are all-or-nothing per thing, and the switch is an admin's.** D's four roles derive together; promotion makes all four random at once, so it needs an admin. Faces: a may-grant writer refused a grant on D; an invalidated promotion waits for an admin's pass; writes concurrent with a promotion encrypted under derived epochs (read by the mint admin's holders, not D''s other holders until a rotation).
 - Direction (not designed): **any grant on D still promotes it, but per role, by the granter.** A role of D is dependent while no grant gives it but the record grant; a grant promotes the roles the granter may rotate (sync to write for a writer, all four for an admin). A writer must never generate D's admin secret (it would hold it), so admin stays derived until an admin promotes it; correct, since the mint admin's admins are D's admins. Mirrors D', whose roles a writer rotates per role already. An invalidated promotion is redone by any rotator of those roles, not an admin alone.
-- Rejected for now: grants on D with no promotion (derived secrets boxed to the new holder, a counter per role re-derived at a departure). Not a goal in itself; it only saves cost on shared things, which may pay independent cost.
+- Superseded by epoch-level derivation (every epoch derived or random, chosen by its rotator; no promotion; to model). Rejected for now: grants on D with no promotion (derived secrets boxed to the new holder, a counter per role re-derived at a departure). Not a goal in itself; it only saves cost on shared things, which may pay independent cost.
 - Open: steps and step keys are an admin's (spec/crypto.md §3), so a writer promoting sync needs a rule, as a writer rotating sync on D' does.
 
 **3. Sealing to a holder needs a public key that only the holder's rotators can publish.** Not a dependence problem at root: an independent thing that holds nothing publishes no KEM key either (spec/crypto.md §3 Published KEM keys), so a grant to it by a granter that may not rotate it leaves it out until one of its rotators syncs (KEM key due; notes/key-holding.md). Dependence makes it worse: the rotator must be an admin, and the act is a promotion. The options are a genuine choice:
@@ -35,8 +35,14 @@ An independent audit of every spec rule (this session) found about a dozen behav
 ## Prior art
 No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access, made by the granter; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Tahoe derives storage indexes from secrets, Peergos uses unlinkable per-block tokens, Beelay reconciles document sets with RIBLT.
 
+## Tess's answers
+- **Unread keepers**: bags. A commit going to every sync unit it affects is expected and fine; keepers learning the structure of a unit, its dependents' included, is dispreferred. Left: attaching or detaching a thing costs work in its size toward keepers of the enclosing unit (issues/attach-pulls-unit-anew.md).
+- **The record**: readers may learn what a thing was minted with, so long as the mint admin keeps no authority.
+- **Actors**: one-way is acceptable if needed. Candidate for un-making: as for a destroyed holder, every role it holds ends as at a removal, and each target's rotators rotate when next due (spec/permissions.md §3 Who rotates; issues/destroyed-holder-write-authority.md for that path's open gap), so un-making costs the admin doing it nothing per role held.
+
+## Store-checkable authority
+Delete keys and steps are one problem. A store keeping data unread must check deletes and stamps without reading, so they are keyed to steps, and steps belong to an independent thing's unit. A dependent thing borrows its independent's (its delete base, spec/crypto.md §7), and since a header cannot say which era its writer was in, a reader accepts a delete key of a step of **any thing up the record chain** (Checked keys). So holders of a removed mint admin's step keys (any of its admins, for good) delete D's blobs at stores: the mint admin keeps authority. In the epoch model the same gap appears as cause 2's open point (who writes a step for a random sync epoch made by a writer). Needed: what a store checks for a thing whose epochs are derived, keyed to the thing's own epochs, not to things up its record chain. Not designed.
+
 ## Questions for Tess, in order
-1. **Explicit actors**: adopt (admin-only, promoting if needed)? Then: one-way, or un-made by ending the roles held?
-2. **Post-quantum**: with actors, sealing to a dependent holder is never needed, so 3a's classical-only key is moot unless actors are dropped.
-3. **Unread keepers**: bags (cost in the size of a thing, toward keepers only) or keepers learning structure? (notes/thing-sync-study.md, Open 1.)
-4. **Per-role promotion by the granter** (2), before it is modelled.
+1. **Explicit actors**: adopt (admin-only, promoting if needed), one-way if un-making as above fails?
+2. **Epoch-level derivation** (cause 2, replacing promotion): design and model it first.
