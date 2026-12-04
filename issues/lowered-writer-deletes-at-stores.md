@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, sync, tess-call
 
-A face of issues/waits-on-a-designated-node.md.
+A face of issues/waits-on-a-designated-node.md. Design that removes it (not built): notes/write-authority.md §1.
 
 **Open design problem:** both options as stated are broken. Option 1 is not "anyone holding the right now": at a store of another unit R carrying D it is "someone current on R who holds a D key", a rule that depends on which units carry the thing (a store cannot tell its own thing's blobs from a carried thing's). Option 3 leaves a lowered writer able to erase its own past writes at stores until it is removed. Option 2 may be too expensive. Wants a design pass.
 
