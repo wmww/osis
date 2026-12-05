@@ -240,6 +240,31 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
     assert_eq!(at1(&w), Some(head), "back: moved");
 }
 
+// spec/sync-store.md §3 (Head: a current epoch covering not every departure the node knows is
+// blocked at the head, and the node takes nothing under it), §6 (Stamp): node 2, an admin, removes
+// itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
+// (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
+// a head blocked whole left as it stood (the store kept taking node 2's stamps).
+#[test]
+fn a_head_blocked_whole_is_served_spec_sync_store_3() {
+    use crate::harness::history::{Gives, three};
+    use osis_engine::flows::grants::Lowering;
+    let (mut w, t, s) = three(Gives::Writes, 2);
+    let a2 = w.node(2).account.unwrap();
+    w.write(0, |e| e.grant(&t, &a2, &crate::harness::grant(Role::Admin))).unwrap();
+    w.run();
+    let before = w.store(1).head(&s).unwrap().expect("node 1 serves a head");
+    assert!(!before.write.is_empty(), "a head write key");
+    w.partition(0, 1);
+    w.partition(0, 2);
+    w.write(2, |e| e.lower(&t, &Lowering { holder: a2, new: None, retain: None })).unwrap();
+    w.run();
+    let judged = w.engine(1).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().head.clone();
+    assert!(judged.is_empty(), "every epoch blocked at node 1: {judged:?}");
+    let served = w.store(1).head(&s).unwrap().expect("a head");
+    assert!(served.write.is_empty() && served.delete.is_empty() && served.keys(osis_crypto::RoleKey::Sync).is_empty(), "served blocked, not the head before: {served:?}");
+}
+
 // spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t
 // unread and is removed; node 0 writes t after: node 1's store takes no entry of that write and
 // node 1 holds no sync secret its removal's rotation made.

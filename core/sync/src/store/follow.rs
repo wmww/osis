@@ -468,8 +468,9 @@ impl Follow {
         }
         for (s, t) in self.heads.due() {
             // a head this node judges no more (a hint: no current sync secret held) leaves the
-            // store's as it stands
-            let r = self.heads.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_tids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.head.is_empty()).map(|o| o.head.clone())))?;
+            // store's as it stands; one blocked whole (no epoch covering every departure known)
+            // is served, naming no key (spec/sync-store.md §3 Head)
+            let r = self.heads.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_tids(&t)?.iter().find(|o| o.id == s && !o.hint).map(|o| o.head.clone())))?;
             if let Some((_, Some(h))) = r {
                 store.serve_head(&s, &h)?;
                 charge_unvouched(engine, store, &s)?;
