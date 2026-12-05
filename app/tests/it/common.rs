@@ -52,8 +52,8 @@ pub fn sync(a: &Osis, b: &Osis) {
     }
 }
 
-/// Every commit `from` holds that `to` takes (another account's private commits it cannot use
-/// are refused; one account's own all apply). Of another account, `to`'s account is first made
+/// Every commit `from` holds that `to` takes, as one pass (`osis::internals::deliver`; another
+/// account's private commits it cannot use are refused; one account's own all apply). Of another account, `to`'s account is first made
 /// `from`'s contact (`from` grants it read on its profile by the keys `to` shows, as redeeming a
 /// contact link would, and `to` holds the profile): each then holds the other's current keys, so
 /// a grant either way seals to them, and what judges `from`'s writes stays at `to`
@@ -73,9 +73,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
             w.commit().unwrap();
         }
     }
-    let pks = from.engine(|e| e.commit_ids().iter().filter_map(|id| e.package(id).unwrap()).collect::<Vec<_>>());
-    for pk in pks {
-        let r = to.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()));
+    for r in osis::internals::deliver(from, to) {
         assert!(r.is_ok() || other, "{r:?}");
     }
 }

@@ -827,8 +827,8 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     // the client a reader of a thing of bob's, so its read keysets carry KEM keys (spec/crypto.md
     // §3): alice may grant it
     bob.grant(thing(&bob), actor, Role::Read, Default::default()).unwrap();
-    deliver(&bob, &alice);
     { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), actor).unwrap(); w.commit().unwrap(); }
+    deliver(&bob, &alice);
     crate::common::told(&bob, &alice, actor);
     let (grp, t) = (thing(&alice), thing(&alice));
     crate::common::grant_shown(&alice, grp, actor, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();

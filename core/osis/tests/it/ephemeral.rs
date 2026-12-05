@@ -130,6 +130,8 @@ fn rights_through_mint_admin_spec_permissions_1() {
     let t = w.create_held_actor().unwrap();
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
+    // b keeps t, so its record stays (spec/commits.md §5 What a held thing needs)
+    know(&b, t);
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);

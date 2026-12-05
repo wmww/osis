@@ -68,7 +68,7 @@ pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
     panic!("did not resolve");
 }
 
-/// Delivers every commit `from` holds to `to`, `to`'s node thing keeping `from`'s (a strong in
+/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to`'s node thing keeping `from`'s (a strong in
 /// its `holds.0`: spec/commits.md §5 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let (root, who) = (to.node(), from.author());
@@ -77,9 +77,8 @@ pub fn deliver(from: &Osis, to: &Osis) {
         w.hold(root, who).unwrap();
         w.commit().unwrap();
     }
-    let pks = from.engine(|e| e.commit_ids().iter().filter_map(|id| e.package(id).unwrap()).collect::<Vec<_>>());
-    for pk in pks {
-        to.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
+    for r in osis::internals::deliver(from, to) {
+        r.unwrap();
     }
 }
 

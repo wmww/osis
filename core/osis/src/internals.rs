@@ -24,6 +24,19 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
     db.engine(f)
 }
 
+/// Every commit `from` holds, taken in at `to` as one sync pass (spec/commits.md §5 Dropped when
+/// the pass that brought it ends): what came before ends its pass first, so what this one brings
+/// waits for its own end (`Engine::settle_needs`), when what nothing at `to` needs goes. The
+/// engine-level path of hand-delivering harnesses: `to`'s sync status, seeing no pass in flight,
+/// judges only lost needs meanwhile (`Engine::settle_lost`).
+pub fn deliver(from: &Osis, to: &Osis) -> Vec<osis_engine::Result<osis_engine::Ingested>> {
+    to.engine(|e| e.settle_needs()).expect("a pass end");
+    let pks = from.engine(|e| e.commit_ids().iter().filter_map(|id| e.package(id).expect("a held commit")).collect::<Vec<_>>());
+    let out = pks.into_iter().map(|pk| to.engine(|e| e.ingest(&pk.bytes, pk.blobs))).collect();
+    to.engine(|e| e.settle_needs()).expect("a pass end");
+    out
+}
+
 /// What a `ReadSet` listens to (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)
 /// and how often the last pass read each: a harness finds a read made twice by one node.
 pub fn read_counts(set: &crate::ReadSet) -> Vec<(String, u32)> {

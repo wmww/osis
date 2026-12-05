@@ -356,9 +356,10 @@ fn local_rights_check_spec_permissions_1() {
     let mut w = b.write();
     w.at(t, untyped("t:x.0")).set(&Value::Int(2)).unwrap();
     assert_eq!(w.commit(), Err(Error::UnknownThing { tid: t }));
+    // b keeps t (spec/commits.md §5 What a held thing needs) and knows it by its certificates; with
+    // no role it holds none of its content (spec/commits.md §4 Outside the node closure)
+    know(&b, t);
     deliver(&a, &b);
-    // b knows t by its certificates; with no role it holds none of its content (spec/commits.md
-    // §4 Outside the node closure)
     assert!(b.created(t).unwrap().is_some());
     assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), None);
     assert_eq!(b.role_on(t).unwrap(), None);

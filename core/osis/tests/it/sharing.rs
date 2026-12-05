@@ -209,12 +209,12 @@ fn disputes_listed_told_and_chosen_spec_permissions_5_1() {
     let g = a.commit_with(|w| w.create_held()).unwrap();
     crate::common::grant_shown(&a, g, b.author(), Role::Admin, Default::default()).unwrap();
     crate::common::grant_shown(&a, g, c.author(), Role::Read, Default::default()).unwrap();
-    deliver(&a, &b);
-    deliver(&a, &c);
     // each writes only what it holds
     { let mut w = b.write(); w.hold(b.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&a, &b, g);
     { let mut w = c.write(); w.hold(c.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    deliver(&a, &b);
+    deliver(&a, &c);
+    crate::common::told(&a, &b, g);
     crate::common::told(&a, &c, g);
     b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
     a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();

@@ -138,11 +138,14 @@ fn since_goes_by_arrival() {
     deliver(&bob, &alice);
     let c = create(&alice, &Options::default(), alice.node()).unwrap();
     alice.grant_keys(c, &alice.keys(bob.author()).unwrap(), Role::Write, Default::default()).unwrap();
-    deliver(&alice, &bob);
     // bob holds the chat: he writes only what he holds (spec/sync-set.md §2 Writing)
     let mut w = bob.write();
     w.hold(bob.node(), c).unwrap();
     w.commit().unwrap();
+    // its record arriving ends a pass of its unit at once, bob having no peer (spec/sync-status.md
+    // §1), before its grant: its settings, dropped then, come with the next delivery
+    deliver(&alice, &bob);
+    deliver(&alice, &bob);
     c0.advance(10);
     let late = post(&bob, c, "made offline");
     c0.advance(10);

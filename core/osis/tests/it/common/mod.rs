@@ -259,16 +259,12 @@ pub fn know(db: &Osis, who: Tid) {
     db.commit_with(|w| w.hold(root, who)).unwrap();
 }
 
-/// Delivers every commit `from` holds to `to` (the engine-level path `LocalPeer` uses), `to`
+/// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to`
 /// keeping `from`'s account (`know`).
 pub fn deliver(from: &Osis, to: &Osis) {
     know(to, from.author());
-    let pks = from.engine(|e| {
-        let ids = e.commit_ids();
-        ids.iter().filter_map(|id| e.package(id).unwrap()).collect::<Vec<_>>()
-    });
-    for pk in pks {
-        to.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
+    for r in osis::internals::deliver(from, to) {
+        r.unwrap();
     }
 }
 
