@@ -1697,7 +1697,6 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 // nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
-#[ignore = "issues/claim-open-ended-asymmetric.md"]
 #[test]
 fn a_sources_class_follows_what_the_peer_holds_spec_sync_opens_4() {
     use crate::harness::Step::*;
@@ -1988,7 +1987,7 @@ fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::o
     osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), tests: vec![osis_sync::opens::cred::Tested::ClaimKey { key: Box::new(claim.clone()), sync: head.pk() }], ..Default::default() }
 }
 
-// spec/sync-opens.md §4 (One open rule) and §6 (a claim key no longer a head claim key): a claim
+// spec/sync-opens.md §4 (One open rule) and §6 (the head moved past its sync key, or past the one its claim was bound to): a claim
 // key among the head claim keys opens S whole, proven by an open signature by it, its answer by
 // the replier's head sync key; one no longer a head claim key is ended, served up to its step's
 // end. A grantee holding no secret of S opens a store by its claim key, whole on both sides; the
@@ -2011,6 +2010,27 @@ fn a_claim_key_opens_whole_and_ends_at_a_head_move_spec_sync_opens_6() {
     p.b.table.set(K, Some(store_with(&s1, &[&s0])));
     p.b.settle();
     assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.until.is_some()), "ended at its step's end");
+}
+
+// spec/sync-opens.md §4 One open rule (a head claim key): the grantee opened K by its claim key
+// at the store's head; it then comes to read K at that head, so it tests proofs and no claim, but
+// the head did not move: its open stays whole (failed while a claim open no longer tested was
+// ended).
+#[test]
+fn a_claim_open_stays_whole_once_its_holder_holds_proofs_spec_sync_opens_4() {
+    let s0 = StepKeys::new(1, 0);
+    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(claimant(&s0, &claim)));
+    k.table.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
+    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
+    p.run();
+    assert!(p.a.open(p.ca, &K), "opened by the claim");
+    p.a.table.set(K, Some(reader(&s0, &[])));
+    p.a.settle();
+    let m = p.a.opens.members(p.ca)[&K].clone();
+    assert_eq!((m.by, m.until), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
 }
 
 // spec/sync-opens.md §5 (Proof an answer carries: for a claim an open signature by the sync key of
@@ -2246,6 +2266,28 @@ fn first_contact(n: u32, m: u32) -> (usize, Pair) {
     assert!((0..m).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the shared units are found");
     assert_eq!(p.a.opens.members(p.ca).len(), m as usize, "and no other");
     (units_named(&p.log), p)
+}
+
+// spec/sync-opens.md §3 Agreement (a difference of an open's units' digest): a's member U, found
+// within P, closes while the two are apart (U leaves P's cover and comes back), so no Lost tells
+// b. At the reconnect P's units differ: b closes its members found within P, each kept where its
+// stream holds it, and the listing finds U again: b rejoins it from there (failed while b kept U
+// open across the listing, so a, opening U anew, served b none of it before b's join it never
+// sent).
+#[test]
+fn a_units_digest_difference_rejoins_the_opens_members_from_where_they_stood_spec_sync_opens_3() {
+    let (_, mut p) = first_contact(2, 2);
+    let u = nth(0);
+    p.close();
+    p.a.table.set_unit(u, Some((osis_sync::types::Holding::Read, &[])));
+    p.a.settle();
+    p.a.table.set_unit(u, Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
+    p.a.settle();
+    p.b.moved.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &u) && p.b.open(p.cb, &u), "found again");
+    assert!(p.b.moved.contains(&Moved::Joined(p.cb, u, Rejoin::Held)), "b rejoined U from where its stream held it: {:?}", p.b.moved);
 }
 
 // spec/sync-opens.md §4 (Listing; Cost): at first contact the side naming fewer lists: the units

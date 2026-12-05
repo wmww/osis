@@ -243,7 +243,7 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // grants node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1
 // sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
 // keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.
-#[ignore = "issues/claim-open-ended-asymmetric.md"]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
 #[test]
 fn a_sync_chain_untold_is_kept_by_the_holders_claim_spec_sync_opens_4() {
     let mut w = crate::harness::contacts();

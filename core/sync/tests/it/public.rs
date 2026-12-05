@@ -280,7 +280,7 @@ fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
 // spec/permissions.md §3 (Lost access), §1: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
-#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
 #[test]
 fn the_public_granted_again_is_read_again_spec_permissions_3() {
     let mut w = crate::harness::contacts();

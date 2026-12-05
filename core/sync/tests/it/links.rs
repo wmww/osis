@@ -75,7 +75,6 @@ fn an_ended_link_is_not_redeemed_spec_permissions_7() {
 // 2 then redeems node 1's link. Node 2 already shares a stream with node 1, so K1 joins it
 // mid-stream and L's grant (roster) arrives before K1's keyset (fetched last: wrapped under the
 // epoch it supersedes); the join waits for the keyset, never fails for want of it.
-#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
     let mut w = three_nodes();

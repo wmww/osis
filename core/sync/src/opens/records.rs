@@ -165,6 +165,13 @@ fn encode_open(o: &Open) -> Vec<u8> {
     put_until(&mut w, o.until);
     w.extend_from_slice(&o.beacon);
     put_until(&mut w, o.found);
+    match o.bound {
+        Some(k) => {
+            w.push(1);
+            w.extend_from_slice(&k);
+        }
+        None => w.push(0),
+    }
     w
 }
 
@@ -180,8 +187,13 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     let until = get_until(&mut r)?;
     let beacon = r.a32()?;
     let found = get_until(&mut r)?;
+    let bound = match r.u8()? {
+        0 => None,
+        1 => Some(r.a32()?),
+        _ => return Err(corrupt()),
+    };
     r.end()?;
-    Ok(Open { level, by, until, beacon, found })
+    Ok(Open { level, by, beacon, bound, until, found })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its

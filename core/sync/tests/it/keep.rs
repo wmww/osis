@@ -42,7 +42,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
 // keys.
-#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
 #[test]
 fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     use crate::harness::Step::*;

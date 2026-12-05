@@ -75,6 +75,9 @@ pub struct Open {
     pub by: Credential,
     /// The beacon it was opened by.
     pub beacon: [u8; 32],
+    /// A claim key's: the head sync key its claim was bound to. It is of the head while that is
+    /// the head here (spec/sync-opens.md §4 One open rule), whatever this side tests since.
+    pub bound: Option<[u8; 32]>,
     /// Being ended: its members served up to this position.
     pub until: Option<Position>,
     /// This side's found position there (spec/sync-opens.md §4 Listing): every held-set log
@@ -797,6 +800,17 @@ impl Adm {
             Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
             Credential::ClaimKey(k) => self.shows.contains(&Shown::ClaimKey(*k)) || self.tests.iter().any(|t| matches!(t, Tested::ClaimKey { key, .. } if key.verifying_key().to_bytes() == *k)),
         }
+    }
+}
+
+/// Whether open `o` is of the head here (spec/sync-opens.md §4 One open rule): a claim key's
+/// while the head sync key its claim was bound to is the head (with no head here, as any
+/// credential), so gaining P's secrets raises it by testing and never ends it; any other by its
+/// credential (`Adm::of_head`).
+fn open_of_head(adm: &Adm, o: &Open) -> bool {
+    match o.by {
+        Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
+        _ => adm.of_head(&o.by),
     }
 }
 
@@ -2455,10 +2469,16 @@ impl Opens {
         for p in mine.symmetric_difference(&both) {
             self.remark(conn, p);
         }
-        // an open whose units' digest differs is listed again, the record's set standing until then
+        // an open whose units' digest differs is listed again, each side closing the members
+        // found within it, kept where its own stream holds each: a Lost lost with its connection
+        // lost what followed it too, so that is no later than where the peer stopped serving it
         for (p, d) in &digests {
             if theirs.get(p).is_some_and(|t| t != d) {
                 self.unfound(rid, *p);
+                let found: Vec<Unit> = self.records.get(&rid).map(|r| r.members.iter().filter(|(_, m)| m.via.contains(p)).map(|(s, _)| *s).collect()).unwrap_or_default();
+                for s in found {
+                    self.drop_member(conn, s, Some(Rejoin::Held), moved);
+                }
             }
         }
         self.find_all(ctx, conn);
@@ -3317,7 +3337,11 @@ impl Opens {
             if self.served_past(ctx, conn, &p, &adm, &by) {
                 continue;
             }
-            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, until: None, found: None }, moved) && self.agreed(conn) {
+            let bound = match cred.as_ref() {
+                Tested::ClaimKey { sync, .. } => Some(*sync),
+                Tested::Proof(..) | Tested::Read(_) => None,
+            };
+            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, bound, until: None, found: None }, moved) && self.agreed(conn) {
                 self.start_find(ctx, conn, p);
             }
         }
@@ -3406,7 +3430,8 @@ impl Opens {
         if self.served_past(ctx, conn, &p, &adm, &by) {
             return refuse;
         }
-        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, until: None, found: None }, moved).then_some(p);
+        let bound = answer_sig.is_some().then_some(adm.head).flatten();
+        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, until: None, found: None }, moved).then_some(p);
         (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, opened)
     }
 
@@ -3521,7 +3546,7 @@ impl Opens {
         let admissible = claimed || adm.shows.iter().any(|x| x.credential() == o.by) || adm.tests.iter().any(|t| t.credential() == o.by);
         if !admissible {
             self.close_open(ctx, rid, p, moved);
-        } else if !adm.of_head(&o.by) && o.until.is_none() {
+        } else if !open_of_head(&adm, &o) && o.until.is_none() {
             let until = ctx.holds.until(&p, &o.by);
             self.ending.insert((rid, p));
             let Some(r) = self.records.get_mut(&rid) else { return };
