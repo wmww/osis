@@ -1091,7 +1091,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         };
         let ((t1, c1), (t2, _)) = (thing(&mut lp), thing(&mut lp));
         let value = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        // each grant's commits (making the thing independent, then the grant)
+        // each grant's commits (giving the thing a unit of its own, then the grant)
         let mut grant = |t: &Tid| {
             let e = &mut lp.peers[0].engine;
             let cs = e.grant(t, &b, &value).unwrap().commits;
@@ -1188,7 +1188,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
                 let mut held = ActorEpochs::default();
                 held.sync.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
                 held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
-                let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0 };
+                let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0, derives: false };
                 let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[x as u64, i as u64]));
                 let rot = osis_keys::rotate(&t, &[Role::Sync, Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut rng).unwrap();
                 let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
@@ -1230,7 +1230,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
         let mut held = ActorEpochs::default();
         held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
-        let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0 };
+        let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0, derives: false };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
         let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
         let bytes = forge_role_commit(lp, by, t, &rec, &v);

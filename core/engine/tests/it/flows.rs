@@ -1667,7 +1667,7 @@ fn planted_epoch_blocks_no_removal_spec_crypto_4() {
     let mut v = osis_keys::ActorEpochs::default();
     v.read.set_secret(top, top_secret);
     v.read.set_established(top, osis_keys::Provenance::Fixed);
-    let rc = osis_keys::Recipient { holder: pa, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&lp.peers[0].engine.get_typed(&pa, &ct::KEYS).unwrap().unwrap()).unwrap(), floor: 0 };
+    let rc = osis_keys::Recipient { holder: pa, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&lp.peers[0].engine.get_typed(&pa, &ct::KEYS).unwrap().unwrap()).unwrap(), floor: 0, derives: false };
     let w = osis_keys::box_holder(&d, &v, &osis_keys::HistoryBoxes::new(), &rc, &BTreeSet::from([Role::Read]), &mut osis_crypto::SeededRng::from_u64(5)).unwrap().unwrap();
     let mut s = ct::Secrets::default();
     w.apply(&mut s);

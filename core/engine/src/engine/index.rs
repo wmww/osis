@@ -2,7 +2,7 @@
 //! would otherwise re-derive at every open by decoding every commit and re-judging every delta.
 //! Each applied commit's meta (header and dropped parts in its record's head; per part its
 //! validity, rotation role and overreach in a small table), the indexes derived from
-//! role bodies (box keys, epoch introductions, independent things, snapshots) and
+//! role bodies (box keys, epoch introductions, actors, snapshots) and
 //! perm's reading of each role commit's held parts (`PERM_PARTS`, written with the commit
 //! record) are written in the transaction that changes them, from the journal of the in-memory
 //! indexes.
@@ -40,8 +40,6 @@ const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
 const RETENTION: &[u8] = b"node/retention";
 const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
-/// Per independent thing, the steps its `sync.0` places (`Indexes::steps`): a fast open takes
-/// them as verified where they were placed, reading no step signature again.
 /// What each addendum commit says (`validity::AddendaParts`), by commit ID.
 pub(super) const ADDENDA: &[u8] = b"node/addenda";
 /// Per role commit, what perm's adaptation reads of its held `roles.0` parts (`validity::PermParts`): written with the commit record (`Tx::put_commit`), so an open

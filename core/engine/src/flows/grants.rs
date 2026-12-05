@@ -442,8 +442,9 @@ impl Engine {
     }
 
     /// Grants `holder` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2),
-    /// as an admin of the target or by a may-grant. Gives the target (and a dependent holder) secrets of
-    /// their own first where needed.
+    /// as an admin of the target or by a may-grant. Only an actor is granted (`Error::NotActor`); a
+    /// write or admin grant outside the target's mint admin keys the mint admin and rotates
+    /// derived write and admin epochs random first (spec/crypto.md §4 Derived epochs).
     pub fn grant(&mut self, target: &Tid, holder: &Tid, grant: &Grant) -> Result<Done> {
         self.grant_with(target, holder, grant, History::All)
     }

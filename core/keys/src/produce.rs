@@ -61,12 +61,14 @@ pub struct Recipient {
     pub role: Role,
     pub keys: HolderKeys,
     pub floor: u64,
+    /// It derives the thing's derived epochs (its mint admin): boxed none of them (`boxed_to`).
+    pub derives: bool,
 }
 
 impl Recipient {
     /// The public at `role` from `floor`: boxed in clear.
     pub fn public(role: Role, floor: u64) -> Recipient {
-        Recipient { holder: Tid::PUBLIC, role, keys: HolderKeys::default(), floor }
+        Recipient { holder: Tid::PUBLIC, role, keys: HolderKeys::default(), floor, derives: false }
     }
 }
 
@@ -248,8 +250,8 @@ fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -
 /// `actor` the rotator holds), the keyset listing every current and unsuperseded epoch but foreign ones, and the removal of the role's boxes at the epochs whose
 /// secret is held. No current secret is needed: an epoch the rotator cannot open is superseded
 /// unread, and a holder of its secret adds it to the new epoch's history (`history_adds`).
-/// `held` is the rotator's established view of the actor (a dependent thing's derived epochs for its
-/// making independent); `held_secrets` the actor's `secrets.0`. Records no holder
+/// `held` is the rotator's established view of the actor (derived epochs included);
+/// `held_secrets` the actor's `secrets.0`. Records no holder
 /// left out (`rotate_leaving_out`).
 pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], names: &Names, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
     rotate_leaving_out(actor, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), &Derive::default(), names, false, None, rng)
@@ -282,7 +284,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         // current and unsuperseded: an epoch whose names this node does not meet is current
         // wherever its secret is not held, so it counts for n and is listed
         let current: BTreeSet<Epoch> = re.current().into_iter().chain(re.unsuperseded()).collect();
-        // no epoch of any role at all: a dependent thing's first (spec/crypto.md §3), n counted
+        // no epoch of any role at all (none derived either: minted with a key), n counted
         // as 0; an actor with epochs of other roles but none current of this one cannot rotate it
         let n = match current.iter().map(Epoch::n).max() {
             Some(n) => n,
@@ -381,7 +383,8 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
     for m in holders {
         // the boxing rule (spec/crypto.md §4): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
-        let derived = |x: &&Rotated| derive.mint_admin == Some(m.holder) && derive.roles.contains_key(&x.role);
+        // a derived new epoch as `boxed_to` says
+        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role >= Role::Write || m.derives || derive.mint_admin == Some(m.holder));
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
             box_items(actor, m, &items, rng, &mut secrets)?;
@@ -566,8 +569,13 @@ fn box_at(
     let mut items = Vec::new();
     for &r in roles.iter().filter(|r| **r <= rcpt.role) {
         let re = held.role(r);
+        // a role whose current epochs are all derived ones the holder is never boxed boxes nothing
+        let current = re.current();
+        if !current.is_empty() && current.iter().all(|e| !crate::boxed_to(held, r, e, rcpt.derives)) {
+            continue;
+        }
         let mut any = false;
-        for e in re.current().into_iter().filter(|e| want(r, e) && re.allows(e, rcpt.floor)) {
+        for e in current.into_iter().filter(|e| crate::boxed_to(held, r, e, rcpt.derives) && want(r, e) && re.allows(e, rcpt.floor)) {
             if let Some(s) = re.secret(&e) {
                 items.push(Item { role: r, epoch: e, secret: s });
                 any = true;

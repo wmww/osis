@@ -16,7 +16,7 @@ pub mod open;
 pub mod produce;
 pub mod wrap;
 
-pub use covers::{Departure, GrantLog, GrantWrite, Holder, covers, pins, reseal_missing, reseal_needed, uncovered};
+pub use covers::{Departure, GrantLog, GrantWrite, Holder, boxed_to, covers, pins, reseal_missing, reseal_needed, uncovered};
 pub use members::{Grant, Keysets, Seal, boxing_keyless, key_access, seal_keyset, stale};
 pub use aspects::{KeysWrite, SecretsWrite, keyset, observe_secrets, snapshot_keyed, unvouched, Unvouched};
 pub use epoch::{ActorEpochs, Cap, Derivation, EpochInfo, Listed, Salt, MAX_FREE_N, MAX_READING, MAX_READING_PER_AUTHOR, Provenance, ROLES, RoleEpochs, SUITE, Unchecked, is_newer, newest_of};

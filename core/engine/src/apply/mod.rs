@@ -2464,10 +2464,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // the role commits given to the walk at once (held one by one, each update would judge the
     // grants anew)
     tx.core.update_timelines();
-    // which things are independent, before any box opens: what a box gives is judged by the
-    // node's role on its actor (`rotation::role_here`), which reads the actor a thing's secrets
-    // derive from (with every commit's validity; a rebuild's re-judging below re-derives what
-    // flips)
+    // which things are actors, before any box opens: a holder shown to be no actor holds
+    // nothing for keys (`keys::refresh_actors`; with every commit's validity, a rebuild's
+    // re-judging below re-derives what flips)
     let things: BTreeSet<Tid> = tx.core.ix.keyset_parts.keys().copied().collect();
     keys::refresh_actors(tx, &things)?;
     // a commit read before the record it needs (a nested grant write `ts`-ordered before its

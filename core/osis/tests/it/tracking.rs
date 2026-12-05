@@ -21,12 +21,12 @@ fn pumped(seed: u64) -> Osis {
     pumped_at(seed, &clock())
 }
 
-/// A dependent thing in the account's sync unit: many of them add no units.
+/// A thing minted under the account's home, in its unit: many of them add no units.
 fn thing(db: &Osis) -> Tid {
     things(db, 1)[0]
 }
 
-/// `n` dependent things (`thing`), made in one commit.
+/// `n` such things (`thing`), made in one commit.
 fn things(db: &Osis, n: usize) -> Vec<Tid> {
     let mut w = db.write();
     let ts = (0..n).map(|_| w.create_held_with_admin(crate::common::home(db)).unwrap()).collect();

@@ -119,7 +119,7 @@ mod tests {
     use crate::KemPublicKey;
 
     // spec/crypto.md §3: a signing key and a link key's role secrets follow from the seed alone;
-    // role secrets differ per role; a dependent thing's secrets differ per tid and role.
+    // role secrets differ per role; derived secrets differ per tid and role.
     #[test]
     fn seed_and_thing() {
         let seed = Secret32::from_bytes([5; 32]);

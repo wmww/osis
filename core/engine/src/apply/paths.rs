@@ -87,7 +87,7 @@ pub(crate) fn undecided(h: &Header, paths: Option<&Decided>) -> bool {
 /// nowhere here: per such thing, per thing up its record chain, the epochs of its own secrets
 /// whose roles secret is held (`Indexes::secrets`). What may open an entry, read from stamped
 /// containers alone (no state, no derivation): a `memo::Effects` following it is due exactly when
-/// one of them moves (a record learned up a chain, an independent thing's secrets).
+/// one of them moves (a record learned up a chain, a thing's secrets).
 fn openers(core: &Core, id: &osis_base::CommitId) -> Openers {
     let Some(m) = core.ix.commits.get(id) else { return Vec::new() };
     let Some(paths) = m.view.paths.as_deref() else { return Vec::new() };

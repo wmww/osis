@@ -296,24 +296,26 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
 }
 
 // spec/crypto.md §4 Derived epochs: things minted with admin G derive their epochs from G's, so
-// minting rotates nothing of G: its role commits stay put from n mints to 10n.
+// minting rotates nothing of G, and a thing nobody shared stores nothing for keys: no role commit
+// and no `keys.0` or `secrets.0` from n mints to 10n.
 #[test]
 fn minting_under_a_thing_rotates_it_not_spec_crypto_4() {
+    use osis::internals::schema::core_types as ct;
     let (alice, bob) = (db(1), db(2));
     mesh(&[&alice, &bob]);
     let g = alice.commit_with(|w| w.create_held()).unwrap();
-    // a grant makes G independent: keysets of its own
+    // G shared: keysets of its own
     crate::common::grant_shown(&alice, g, bob.author(), Role::Read, Default::default()).unwrap();
-    let on_g = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role() && h.aspects.iter().any(|a| a.tid == g))).count();
-    let before = on_g(&alice);
-    let mint = |n: usize| for _ in 0..n {
-        alice.commit_with(|w| w.create_held_with_admin(g)).unwrap();
-    };
-    mint(3);
-    let after_n = on_g(&alice);
-    assert_eq!(after_n, before, "no rotation of G for a mint");
-    mint(30);
-    assert_eq!(on_g(&alice), after_n, "no rotation of G per mint");
+    let roles = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).count();
+    let before = roles(&alice);
+    let mint = |n: usize| (0..n).map(|_| alice.commit_with(|w| w.create_held_with_admin(g)).unwrap()).collect::<Vec<_>>();
+    let keyless = |ts: &[osis::Tid]| ts.iter().all(|t| alice.engine(|e| e.get_typed(t, &ct::KEYS).unwrap().is_none() && e.get_typed(t, &ct::SECRETS).unwrap().is_none()));
+    let n = mint(3);
+    assert_eq!(roles(&alice), before, "no role commit for a mint");
+    assert!(keyless(&n), "nothing stored for keys");
+    let n10 = mint(30);
+    assert_eq!(roles(&alice), before, "no role commit per mint");
+    assert!(keyless(&n10), "nothing stored for keys at 10n");
 }
 
 /// Carries every node's commits to every other, then settles each.

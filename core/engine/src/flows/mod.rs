@@ -153,7 +153,7 @@ impl Core {
     }
 
     /// The mint admin of `tid` (spec/permissions.md §1): the next thing up its record chain,
-    /// whose secrets a dependent `tid` derives from (spec/crypto.md §3). None for a thing minted
+    /// whose epochs `tid`'s derived epochs derive from (spec/crypto.md §4 Derived epochs). None for a thing minted
     /// with a key or an unknown thing.
     pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
         self.created(tid)?.mint_admin()
@@ -206,8 +206,9 @@ impl Core {
     }
 }
 
-/// A recipient for boxes of `actor` to `holder` at `role`, from the holder's held `keys.0` (none
-/// held: boxed only by the holder's secrets this node holds).
+/// A recipient for boxes to `holder` at `role`, from the holder's held `keys.0` (none held: boxed
+/// only by the holder's secrets this node holds), as to a holder that is no mint admin of the
+/// thing boxed.
 pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Recipient> {
     let mk = match Core::keys_in(tx, &holder)? {
         Some(k) => HolderKeys::from_keys(&k)?,
@@ -219,7 +220,7 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
         Some(e) => mk.with_own(&e),
         None => mk,
     };
-    Ok(Recipient { holder, role, keys, floor: 0 })
+    Ok(Recipient { holder, role, keys, floor: 0, derives: false })
 }
 
 /// The unit of `tid` (its tid, spec/sync-store.md §2) where it is independent here

@@ -644,7 +644,7 @@ indexes! {
     pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
     pub gone: JMap<(Tid, Ak), Vec<Owned>>,
-    /// Independent things whose epochs this node holds.
+    /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
     pub secrets: JMap<Tid, ActorEpochs>,
     /// Things held destroyed (`Core::destroyed`), rows `records::DESTROYED`: kept where a
     /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
@@ -832,7 +832,7 @@ pub struct Core {
     /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
     /// roster.
     pub(crate) secrets_read: memo::Memo<Tid, Arc<osis_schema::core_types::Secrets>>,
-    /// `Engine::head_keys` per (independent thing, head) (`memo`): deriving them is some curve work.
+    /// `Engine::head_keys` per (thing, head) (`memo`): deriving them is some curve work.
     pub(crate) head_keys: memo::Memo<(Tid, osis_blob::HeadId), crate::per_unit::HeadKeys>,
     /// `Engine::read_credentials` per unit (`memo`): sync reads them at each entry it judges,
     /// and they derive a key per held sync secret.

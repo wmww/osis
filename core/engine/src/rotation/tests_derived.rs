@@ -145,7 +145,6 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
 // is boxed none of them, by a rotation or a re-seal: D nothing shared, M rotated, the re-seal
 // trigger finds nobody to box on D.
 #[test]
-#[ignore = "re-seal of the mint admin: issues/epochs-build-failures.md (filtering derived epochs out of the trigger hangs osis-sync holding::a_chain_*_after_a_later_rotation_*)"]
 fn the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
@@ -154,4 +153,39 @@ fn the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4() {
     rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read]), &[]).unwrap();
     lp.peers[0].engine.set_actor(&m, true).unwrap();
     assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
+}
+
+// spec/crypto.md §4 Derived epochs (Boxed; model depjoint `NoMLeak`): peer 0 derives D's admin
+// while peer 1, concurrently, grants H outside M admin (rotating it random). Both current once
+// joined, the derived one is boxed to H by no re-seal: its key gives M's admin scalar.
+#[test]
+fn a_derived_admin_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody_spec_crypto_4() {
+    let mut lp = synced(2);
+    let me = lp.peers[0].engine.tid();
+    let p1 = lp.peers[1].engine.tid();
+    let m = thing(&mut lp, 0, me);
+    lp.peers[0].engine.grant(&m, &p1, &grant(Role::Admin)).unwrap();
+    let d = thing(&mut lp, 0, m);
+    let h = thing(&mut lp, 0, me);
+    lp.peers[0].engine.set_actor(&h, true).unwrap();
+    for t in [m, d, h] {
+        lp.hold(t);
+    }
+    lp.sync_all().unwrap();
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Admin]), &[]).unwrap();
+    lp.peers[1].engine.grant(&d, &h, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    assert!(derived_current(&lp, 0, d, Role::Admin), "the derived admin epoch stays current beside the random one");
+    for i in 0..2 {
+        lp.peers[i].engine.reseal_after_pass(&d).unwrap();
+    }
+    lp.sync_all().unwrap();
+    for i in 0..2 {
+        let e = lp.peers[i].engine.epochs(&d).unwrap();
+        let s: ct::Secrets = lp.peers[i].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
+        for k in s.boxes.keys().filter(|k| k.holder == osis_base::Weak(h) && k.role >= Role::Write) {
+            let ep = osis_keys::aspects::from_schema(&k.epoch).unwrap();
+            assert!(!e.role(k.role).get(&ep).is_some_and(osis_keys::EpochInfo::is_derived), "H boxed at a derived {:?} epoch", k.role);
+        }
+    }
 }

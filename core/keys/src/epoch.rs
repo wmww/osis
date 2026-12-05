@@ -189,6 +189,12 @@ impl EpochInfo {
         self.reading.iter().chain(&self.roles_reading)
     }
 
+    /// A derived epoch (spec/crypto.md §4 Derived epochs): one the view derives, or a salt
+    /// rotation's own.
+    pub fn is_derived(&self) -> bool {
+        self.derived.is_some() || self.rotations.values().any(|l| l.salt.is_some())
+    }
+
     /// Its secret when it may be encrypted under (not reading-only).
     pub fn checked(&self) -> Option<&RoleSecret> {
         self.secret.as_ref().filter(|_| self.reading.is_empty())
@@ -1373,7 +1379,7 @@ mod tests {
     }
 
     // spec/crypto.md §3: derived epochs keep the mint admin's n below the cap, so each mint admin rotation
-    // gives a newer derived epoch (a dependent's units are stepped on it, spec/sync-store.md §6);
+    // gives a newer derived epoch;
     // base epochs past the cap (a writer of the mint admin jumped them) all derive at the cap, so a
     // thing's own chain starts at most at `MAX_FREE_N`; placeholders there stay distinct.
     #[test]

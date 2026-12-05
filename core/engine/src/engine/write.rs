@@ -1143,8 +1143,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     let core_schema = Arc::new(osis_schema::core_schema().clone());
     let memory = tx.txn.is_memory();
-    // minted once: a record held ahead of its minting is the one the rotation making it
-    // independent carries (`rotation::own_secrets_new`)
+    // minted once: a record held ahead of its minting is the one the rotation minting it an
+    // actor carries (`rotation::mint_actor`)
     for (t, rec) in &m.creates {
         if tx.core.created(t).is_some_and(|r| r != rec || tx.core.mintings(t).next().is_some()) && !tx.core.skip_writer_rules {
             return Err(Error::Misuse("thing already exists"));

@@ -24,15 +24,14 @@ impl World {
     /// Mint admin P (its secrets held: symmetric boxes), read holder M, write holder L.
     fn holders(&self) -> Vec<Recipient> {
         vec![
-            Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0 },
+            Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0, derives: false },
             actor_rcpt(self.m, Role::Read, &self.me),
             actor_rcpt(self.l, Role::Write, &self.le),
         ]
     }
 }
 
-// spec/crypto.md §3: making a dependent thing independent is a rotation of all three roles from
-// the derived epochs; the history boxes carry the derived secrets. §4 box forms: the mint admin gets
+// spec/crypto.md §4: a random rotation of every role from derived epochs; the history boxes carry the derived secrets. §4 box forms: the mint admin gets
 // symmetric boxes, an actor holder sealed boxes naming its keyset, a holder sealed
 // boxes naming none; one box per (role, epoch) each.
 #[test]

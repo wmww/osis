@@ -40,7 +40,7 @@ fn kdf_key(purpose: &str, secret: &[u8]) -> Zeroizing<[u8; 32]> {
 pub const PREFIX: &str = "osis v1 ";
 
 // kdf purposes (without `PREFIX`).
-/// Dependent thing role secrets from the mint admin's (spec/crypto.md §3); `thing_purpose` picks one.
+/// Derived epochs' role secrets from the mint admin's (spec/crypto.md §4 Derived epochs); `thing_purpose` picks one.
 pub const THING_SYNC: &str = "thing sync";
 pub const THING_READ: &str = "thing read";
 pub const THING_WRITE: &str = "thing write";

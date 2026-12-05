@@ -334,7 +334,7 @@ fn independence_from_a_jumped_mint_admin_establishes_at_holders() {
         pe.role_mut(r).set_established(ep(high, 0x20), Provenance::Fixed);
     }
     let me = actor_epochs(0x30);
-    let admin = Recipient { holder: p, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0 };
+    let admin = Recipient { holder: p, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0, derives: false };
     let holders = [admin, actor_rcpt(m, Role::Write, &me)];
     let rot = rotate(&a, &roles_up_to(Role::Admin), &ActorEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
     let mut s = Secrets::default();

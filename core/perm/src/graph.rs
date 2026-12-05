@@ -2,7 +2,7 @@
 //! the widest path over role edges, may-grant, the path search. Record grants
 //! (spec/permissions.md §1) are virtual: a mint admin's grant on its thing is read from the
 //! creation record (`Records`) unless a grant write set it (`Edges` holds the value written, or
-//! that it was removed), so dependent things cost the grant state nothing.
+//! that it was removed), so things nobody shared cost the grant state nothing.
 
 use crate::types::{earliest, mark, Grant};
 use osis_base::format::PathMarks;

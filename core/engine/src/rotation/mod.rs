@@ -960,8 +960,11 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         // those held; a node may lack a fork's). Every re-seal adds a box until the forks end,
         // so the trigger settles.
         // and only at an epoch the holder's floor allows (spec/crypto.md §4, the boxing rule)
+        // and none at a derived epoch to the mint admin, whose holders derive it (spec/crypto.md
+        // §4 Derived epochs, Boxed)
         let floor = floors::holder_floor(tx.core, a, &m);
-        let mut keep: BTreeSet<Role> = roles.into_iter().filter(|r| may.contains(r) && osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| epochs.role(*r).secret(e).is_some() && epochs.role(*r).allows(e, floor))).collect();
+        let derives = tx.core.mint_admin(a) == Some(m);
+        let mut keep: BTreeSet<Role> = roles.into_iter().filter(|r| may.contains(r) && osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| epochs.role(*r).secret(e).is_some() && epochs.role(*r).allows(e, floor) && osis_keys::boxed_to(&epochs, *r, e, derives))).collect();
         let Some(role) = holders.iter().find(|h| h.holder == m).map(|h| h.role) else { continue };
         if keep.is_empty() {
             continue;
@@ -1026,8 +1029,9 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
         Sealed::Boxed(r) => r,
         Sealed::Out => return Err(Error::Misuse("the holder has no key access or no keyset this node may seal it to")),
     };
-    let missing = |r: Role| osis_keys::reseal_missing(&a, &secrets, &epochs, &holder, r).iter().any(|e| epochs.role(r).secret(e).is_some());
-    let held = |r: Role| epochs.role(r).current().iter().any(|e| epochs.role(r).secret(e).is_some());
+    let boxed = |r: Role, e: &osis_crypto::Epoch| epochs.role(r).secret(e).is_some() && osis_keys::boxed_to(&epochs, r, e, rcpt.derives);
+    let missing = |r: Role| osis_keys::reseal_missing(&a, &secrets, &epochs, &holder, r).iter().any(|e| boxed(r, e));
+    let held = |r: Role| epochs.role(r).current().iter().any(|e| boxed(r, e));
     let roles: BTreeSet<Role> = roles
         .iter()
         .copied()

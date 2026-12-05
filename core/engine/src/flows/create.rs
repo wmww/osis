@@ -1,6 +1,6 @@
 //! Creating a thing (spec/permissions.md §1): its `created.0`, which names its mint admin, and
-//! the strong that holds it (spec/sync-set.md §2 Minting a thing). A dependent one derives its secrets from the mint
-//! admin's (spec/crypto.md §3).
+//! the strong that holds it (spec/sync-set.md §2 Minting a thing). Its epochs derive from the mint
+//! admin's until something rotates it random (spec/crypto.md §4 Derived epochs).
 
 use super::Done;
 use crate::engine::Engine;
