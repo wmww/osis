@@ -489,3 +489,65 @@ fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older
     lp.sync_all().unwrap();
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(2)));
 }
+
+/// The commits peer `i` holds beyond `before`.
+fn since(lp: &LocalPeer, i: usize, before: &[osis_base::CommitId]) -> Vec<osis_base::CommitId> {
+    lp.peers[i].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect()
+}
+
+// spec/permissions.md §3 (The mint admin's departure), spec/crypto.md §4 (Derived epochs;
+// Established and current): D minted with M, peer 0 admin of M; peer 1 reads M, so reads D
+// through M; peer 2 holds admin on D outside M. D's record grant is lowered (removed, or to
+// sync): by peer 0, a self-removal carrying no rotation, or by peer 2, rotating the roles M left
+// random. Concurrently the other writes under D's derived read epoch. Once a node holds the
+// lowering, no derived epoch of the roles M left is current there, so peer 2 writes again under
+// a random one (rotating first where none is). Peer 1 as it stood before the lowering, M's
+// secrets in hand and deriving still, opens the concurrent write and not the later one.
+#[test]
+fn lowering_the_record_grant_ends_derivation_for_the_mint_admins_readers_spec_permissions_3() {
+    for (by, to) in [(0, None), (0, Some(Role::Sync)), (2, None), (2, Some(Role::Sync))] {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+        let d = thing(&mut lp, 0, m);
+        for t in [m, d] {
+            lp.hold(t);
+        }
+        lp.peers[0].engine.grant(&m, &tids[1], &grant(Role::Read)).unwrap();
+        lp.peers[0].engine.grant(&d, &tids[2], &grant(Role::Admin)).unwrap();
+        write(&mut lp, 0, d, 1);
+        lp.sync_all().unwrap();
+        assert!(derived_current(&lp, 2, d, Role::Read), "by {by}, to {to:?}: D's read epoch derives from M");
+        assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "by {by}, to {to:?}: peer 1 reads D through M");
+        let stale = lp.peers[1].copy().unwrap();
+        let left: Vec<Role> = osis_keys::ROLES.into_iter().filter(|r| Some(*r) > to).collect();
+        let lowering = crate::flows::Lowering { holder: m, new: to.map(grant), retain: None };
+        lp.peers[by].engine.lower(&d, &lowering).unwrap();
+        for r in &left {
+            assert!(!derived_current(&lp, by, d, *r), "by {by}, to {to:?}: peer {by} counts a derived {r:?} epoch of D current");
+        }
+        // the other writer, concurrent with the lowering, under D's derived read epoch
+        let cw = 2 - by;
+        let before = lp.peers[cw].engine.commit_ids();
+        write(&mut lp, cw, d, 2);
+        assert!(derived_current(&lp, cw, d, Role::Read));
+        let c = lp.sealed(cw, &since(&lp, cw, &before)).unwrap();
+        lp.sync_all().unwrap();
+        for r in &left {
+            assert!(!derived_current(&lp, 2, d, *r), "by {by}, to {to:?}: peer 2 counts a derived {r:?} epoch of D current");
+        }
+        let before = lp.peers[2].engine.commit_ids();
+        write(&mut lp, 2, d, 3);
+        let later = since(&lp, 2, &before);
+        let l = lp.sealed(2, &later).unwrap();
+        let w = *later.last().unwrap();
+        for r in &left {
+            assert!(!derived_current(&lp, 2, d, *r), "by {by}, to {to:?}: peer 2 wrote under a derived {r:?} epoch of D");
+        }
+        let known = super::tests::held_by(&lp, 1, &[m]);
+        assert!(super::tests::leaked(&mut lp, 2, &[d], m, known).is_empty(), "by {by}, to {to:?}: D's read epoch opens by M's secrets");
+        lp.peers.push(stale);
+        assert!(lp.deliver_sealed(3, &c).unwrap().is_empty(), "by {by}, to {to:?}: peer 1 opens the concurrent write");
+        assert!(lp.deliver_sealed(3, &l).unwrap().contains(&w), "by {by}, to {to:?}: peer 1 opens the write after the lowering");
+    }
+}

@@ -690,7 +690,7 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 // epochs), grants Alice sync on T2 (T2 made independent) and removes T0's record grant. T0 holds no role on T2:
 // no reader of T0 reads T2, its mint admin account's nodes included, and every entry under T0's unit filed
 // again after the loss by a writer of T0 (who holds them all) gives none of T2's content back.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
+#[ignore = "issues/derived-reader-never-loses.md"]
 #[test]
 fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sync_set_2() {
     // in either order the entries are filed again in
@@ -826,7 +826,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants_spec_sync_set_2() {
 // lowers T1's record grant on T2 to sync. T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
 // she reads T1 still.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
+#[ignore = "issues/derived-reader-never-loses.md"]
 #[test]
 fn a_reader_down_a_chain_lowered_to_sync_reads_the_thing_no_more_spec_permissions_3() {
     let (mut w, t0, t1, t2) = record_chain_of_three(true);
