@@ -66,17 +66,16 @@ The epoch model's `S_all` (every action together) does not fit: stopped at 118M 
 ## Tess's answers
 - **Unread keepers**: bags; a commit going to every sync unit it affects is fine; keepers learning a unit's structure, its dependents' included, is dispreferred.
 - **The record**: readers may learn what a thing was minted with, so long as the mint admin keeps no authority.
-- **Actors**: one-way is acceptable if needed; un-making as a destroyed holder's is the candidate.
 - **May-grant**: liked, but its working in every case is less critical than other properties; narrowing it is acceptable where that fixes a problem. A path gives may-grant only where every hop gives admin or carries the flag (spec/permissions.md §2).
 
+- **Un-making actors**: allowed (as a destroyed holder's roles end).
+- **Heads**: any rotation moves the head, no admin steps.
+- **Costs** (the mint admin's KEM keys, re-boxes, write rotations after removals from the mint admin, holder stubs, a log entry per held-set change per peer sharing the open): fine.
+- **Sync through a holder**: a holder's sync secret gives a claim key, so roles held through a holder at sync work, if it works.
+
 ## Questions for Tess, in order
-1. **Adopt the design** as the direction, built in the order above?
-2. **Explicit actors** into the model (vision/): admin-only, one-way or un-made as a destroyed holder?
-3. **Store authority**: drop per-blob delete keys (purges through other bags by their writers), and let any rotation move the head (a malicious writer's junk key until an honest writer rotates)?
-4. **Costs**: the mint admin's KEM keyset once something minted with it is shared for writing outside it; a box per outside holder per rotation of the mint admin; a write rotation per removal from the mint admin on things with writers outside it; holders on a roster followed as stubs.
-5. **Narrow may-grant** where the grantee would wait: grants by a holder below write to an outside party on a thing whose sync epoch is derived need write (else the grantee waits for a writer)?
-6. **Sync-level claim keys**: should a holder's sync secret open what the holder has roles on, so roles held through a holder at sync work without a reader of it?
-7. **A change costs one log entry at every peer sharing its open**, relevant or not: acceptable?
+1. **Store authority**: drop per-blob delete keys? A purge of a thing reaches another bag's stores only through that bag's current writers; readers drop purged content at once either way, so what lingers is ciphertext at stores. Tess: a significant weakening of purge, unsure. Built last.
+2. **May-grant below write**: the wait for a writer seems avoidable (a granter that reads can compute the derived epochs' public keys and put them in the grant); being checked. Narrowing it is off the table: it would break read-only links (a joiner's grant is a may-grant grant).
 
 ## Prior art
 No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Beelay reconciles document sets with RIBLT; additive key derivation is BIP32's and Tor v3's.
