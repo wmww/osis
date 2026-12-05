@@ -184,8 +184,14 @@ fn sample(shape: Shape) -> usize {
         lp.sync(1, to).unwrap();
     }
     lp.sync_all().unwrap();
-    // what A, B and C send D (a reader of G: its sync set as it stands)
-    let synced = fresh.engine.sync_set().unwrap().ids.keys().copied().collect();
+    // D holds G's things as the others do; what A, B and C send D (a reader of G): the units it
+    // syncs as it stands and the things' own
+    let things = [g, item, item2, sub];
+    for t in &things[1..] {
+        fresh.engine.hold(osis_base::Strong(*t)).unwrap();
+    }
+    let mut synced: BTreeSet<osis_engine::sync::Unit> = fresh.engine.sync_set().unwrap().ids.keys().copied().collect();
+    synced.extend(things.map(osis_engine::sync::Unit::thing));
     let mut packs: BTreeMap<CommitId, Package> = BTreeMap::new();
     for i in [0, 1, 2] {
         for pk in lp.packages_under(i, &synced).unwrap() {
@@ -194,7 +200,6 @@ fn sample(shape: Shape) -> usize {
     }
     let base: Vec<Package> = base.iter().filter_map(|id| packs.get(id).cloned()).collect();
     let rest: Vec<Package> = packs.values().filter(|p| !base.iter().any(|q| q.id == p.id)).cloned().collect();
-    let things = [g, item, item2, sub];
     // the commits on the things (each node keeps its own roots' and the chains it needs)
     let ids: Vec<CommitId> = packs.iter().filter(|(_, p)| osis_commit::CommitBlob::decode(&p.bytes).is_ok_and(|b| b.header.aspects.iter().any(|a| things.contains(&a.tid)))).map(|(id, _)| *id).collect();
     let want = seen(&mut lp.peers[0], &ids, &things);
@@ -210,7 +215,6 @@ fn sample(shape: Shape) -> usize {
 // frontiers before (backdated), inside and after the writer's writes; children of the lowered
 // actor created in one commit, a grandchild in a later commit or in theirs; a lowering by an admin other than the
 // mint admin; a commit naming a former leaf; B's last write at the lowering's `ts` (§5.2, Position).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
 #[test]
 fn validity_alike_in_every_arrival_order_spec_permissions_5_2() {
     let cases = [(1, 0, 0, 1, 0, false), (1, 1, 2, 1, 0, false), (2, 1, 2, 2, 0, false), (2, 1, 0, 0, 0, false), (1, 0, 2, 0, 3, false), (2, 2, 2, 2, 0, true)];

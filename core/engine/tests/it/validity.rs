@@ -1533,13 +1533,11 @@ fn late_invalid_part_unmerges_alike_spec_crdt_4_6() {
 // attribute a change to Bob, and a change the snapshot makes at C's holder is the snapshot's
 // (its author, its ID). Carol's removal with a frontier not listing the snapshot restores
 // "real" where C is held and the earlier value where it is not.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
 #[test]
 fn differing_copies_join_by_copy_order_alike_spec_perm_5_2() {
     use osis_crdt::{Writer, create};
     let (mut lp, d, b, c) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x5fc1);
-    let base = packages_for_peer(&mut lp, 0, &mut obs);
     lp.advance(1_000);
     let real = put(&mut lp, 1, d, &REG, &s("real"));
     sync(&mut lp, 1, 0);
@@ -1550,6 +1548,8 @@ fn differing_copies_join_by_copy_order_alike_spec_perm_5_2() {
     let rpk = package_for_peer(&mut lp, 1, &mut obs, real);
     // a copy greater than "real" by the copy order, and one lesser
     for (forged_value, wins) in [("zzz forged", true), ("aaa", false)] {
+        // all but C, as 0 holds it now (Carol's removal last round rotated d)
+        let base: Vec<_> = packages_for_peer(&mut lp, 0, &mut obs).into_iter().filter(|p| p.id != real).collect();
         let mut w = Writer::new(h.ts, h.form.own_source(b, osis_base::CommitId([0; 32])), lo);
         let f = create(&mut w, &osis_crdt::AnyView, &s(forged_value)).unwrap();
         lp.advance(1_000);

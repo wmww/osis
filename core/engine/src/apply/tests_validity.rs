@@ -20,8 +20,8 @@ mod tests {
     // spec/wire.md §4 field 2: the split form judges as the clear form does for the same write:
     // a node writing its own thing, a thing minted with it as admin and a thing of another account it
     // writes, once in each form (`engine::write::FORCE_SPLIT`), every other node reading what it
-    // reads ends with the same values and the same verdicts; reopened, the same.
-    #[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
+    // reads ends with the same values and the same verdicts on the parts of the things it reads
+    // (a split entry it cannot open leaves that thing's parts unjudged there); reopened, the same.
     #[test]
     fn split_and_clear_forms_apply_alike_spec_wire_4() {
         let run = |split: bool| {
@@ -58,11 +58,13 @@ mod tests {
             (0..3).map(|i| {
                 let e = &mut lp.peers[i].engine;
                 let vals: Vec<_> = [t, g, o, x].iter().map(|y| e.get(y, &a).unwrap()).collect();
-                (vals, e.core.ix.commits.get(&id).map(|m| m.valid().to_vec()))
+                let h = e.header(&id);
+                let read: Vec<bool> = h.map(|h| h.aspects.iter().map(|x| e.closure_reads(&x.tid)).collect()).unwrap_or_default();
+                (vals, e.core.ix.commits.get(&id).map(|m| m.valid().iter().zip(&read).map(|(v, r)| r.then_some(*v)).collect::<Vec<_>>()))
             }).collect::<Vec<_>>()
         };
         let clear = run(false);
-        assert!(clear[1].0[1..].iter().all(Option::is_some) && clear[0].0[..2].iter().all(Option::is_some) && clear.iter().all(|(_, v)| v.is_some()), "{clear:?}");
+        assert!(clear[1].0[1..].iter().all(Option::is_some) && clear[0].0[..2].iter().all(Option::is_some) && clear.iter().all(|(_, v)| v.as_ref().is_some_and(|v| v.iter().flatten().all(|x| *x))), "{clear:?}");
         assert_eq!(run(true), clear);
     }
     use crate::local_peer::LocalPeer;

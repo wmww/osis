@@ -378,9 +378,9 @@ fn local_rights_check_spec_permissions_1() {
 }
 
 // spec/permissions.md §1 (record grant; names as mint admin), §5; notes/api.md Writes: one commit
-// creates A, B minted with admin A and C with admin B; another node applying the commit holds
-// all three. A thing minted with admin one the writer may not write is still refused.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
+// creates A, B minted with admin A and C with admin B; another node granted read on A and holding
+// all three reads them. A thing minted with admin one the writer may not write is still refused.
+#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): b holds x's derived read epoch 1 by the grant's history box, unestablished (it holds no epoch of x's mint admin and the box names none: spec/crypto.md §4 Re-box not built), so x's content under it stays unread (api.rs:405, None for Some(Int(0)))"]
 #[test]
 fn tree_in_one_commit_spec_permissions_1() {
     let a = db(1);
@@ -393,11 +393,11 @@ fn tree_in_one_commit_spec_permissions_1() {
         w.at(t, untyped("t:x.0")).set(&Value::Int(i as i64)).unwrap();
     }
     w.commit().unwrap().unwrap();
-    // b reads x, and so y and z in its unit, and holds it: content of a thing outside the node
-    // closure waits (spec/commits.md §4 Outside the node closure)
+    // b reads x, and so y and z by derived epochs, and holds them: content of a thing outside the
+    // node closure waits (spec/commits.md §4 Outside the node closure)
     deliver(&b, &a);
     crate::common::grant_shown(&a, x, b.author(), Role::Read, Default::default()).unwrap();
-    commit_with(&b, |w| w.hold(crate::common::home(&b), x));
+    commit_with(&b, |w| [x, y, z].into_iter().try_for_each(|t| w.hold(crate::common::home(&b), t)));
     deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {
         assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i]).map(|e| e.role), Some(Role::Admin), "its mint admin");

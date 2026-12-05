@@ -236,13 +236,13 @@ fn mixed_commit_not_absorbed_spec_crdt_8() {
     }
 }
 
-// interim (notes/dependence-proposal.md Build order), was (Counts as independent), spec/permissions.md §3: Y is a dependent thing of
-// g (minted with admin g, no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on Y
-// boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. R keeps Y dependent
-// as every node does: its writes on Y reach A (peer 0), and A's later writes reach R.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
+// spec/crypto.md §4 (Established and current), spec/permissions.md §3: Y is minted with admin g,
+// its epochs derived from g's (no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on
+// Y boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. No keyset
+// establishes that epoch, so no node takes it current: R's writes on Y reach A (peer 0), and A's
+// later writes reach R.
 #[test]
-fn box_on_a_dependent_thing_splits_nobody_spec_sync_set_2() {
+fn a_box_with_no_keyset_splits_nobody_spec_sync_set_2() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
     let y = {
         let mut m = Mutation::new();
@@ -265,10 +265,10 @@ fn box_on_a_dependent_thing_splits_nobody_spec_sync_set_2() {
     crate::flows::put_secrets(&mut m, y, &w, true).unwrap();
     lp.peers[1].engine.commit_hostile(m).unwrap().unwrap();
     lp.sync_all().unwrap();
-    // the invariant the issue is about: Y's secret actor stays g at every node
-    for i in 0..3 {
-        assert_eq!(lp.peers[i].engine.core.secret_actor(&y), Some(g), "peer {i} counts Y independent");
-    }
+    // every node seals Y under the same current read epochs, none the box's
+    let cur: Vec<Vec<osis_keys::Epoch>> = (0..3).map(|i| lp.peers[i].engine.epochs(&y).unwrap().read.current()).collect();
+    assert!(!cur[2].contains(&e), "R takes the boxed epoch current");
+    assert!(cur.iter().all(|c| *c == cur[0]), "nodes differ on Y's current read epochs: {cur:?}");
     put_on(&mut lp, 0, y, "by A", 1);
     lp.sync_all().unwrap();
     assert!(reads_key(&mut lp, 2, y, "by A"), "A's write on Y never reaches R");

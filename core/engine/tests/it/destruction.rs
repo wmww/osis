@@ -77,16 +77,18 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
 }
 
 // spec/commits.md §5 (Destruction: a destroyed thing keeps its record while a held thing needs
-// it: a thing relying on it, by a held creation record naming it mint admin): t, minted with the account as admin and
-// held from D, is u's mint admin; u is held from the node root. t destroyed and released from
-// the node closure keeps its record while u lives; u destroyed and released too, t keeps nothing
-// once the pass ends (it lost its last need), its chain topping at this node's own account.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (NotHeld at a write)"]
+// it: a thing relying on it, by a held creation record naming it mint admin): t, minted with the
+// node as admin and held from D, is u's mint admin; u is held from the node root and granted the
+// node admin directly, so it is read on once t is destroyed (a role through t gives no keys,
+// spec/crypto.md §4 Destroyed). t destroyed and released from the node closure keeps its record
+// while u lives; u destroyed and released too, t keeps nothing once the pass ends (it lost its
+// last need), its chain topping at the node.
 #[test]
 fn a_thing_relying_on_a_destroyed_thing_keeps_its_record_spec_commits_5() {
     let (mut lp, ps) = people(1);
     let t = thing_of(&mut lp, 0, ps[0]);
     let u = thing_of(&mut lp, 0, t);
+    lp.peers[0].engine.grant(&u, &ps[0], &crate::common::grant(osis_base::Role::Admin)).unwrap();
     lp.peers[0].engine.hold(Strong(u)).unwrap();
     purge(&mut lp, t);
     let e = &mut lp.peers[0].engine;

@@ -59,14 +59,14 @@ fn rotation_commit_to(lp: &mut LocalPeer, a: Tid, seed: u64, roles: BTreeSet<Rol
 // spec/crypto.md §4 (names): a rotation commit naming a commit the node does not hold yet (here
 // the rotation before it) is not current (nor established) at a node holding its secret until
 // that commit is applied; establishment is recomputed after a restart.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
 #[test]
 fn rotation_out_of_order_spec_crypto_4() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
     read_by_1(&mut lp, a);
-    let (c1, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from(Role::ALL), &Names::default());
+    // read alone: c2 lists the delete keys the grant's keysets place, which node 1 holds without c1
+    let (c1, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from([Role::Read]), &Names::default());
     let e1 = r1.rotated.iter().find(|x| x.role == Role::Read).unwrap().epoch;
     let v0 = lp.peers[0].engine.epochs(&a).unwrap();
     assert!(v0.read.is_established(&e1), "{:?}", v0.read);

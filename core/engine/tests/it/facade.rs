@@ -613,23 +613,19 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
     }
 }
 
-// spec/sync-store.md §2-§3 (Unit; Head): a thing given secrets of its own, by `make_independent`
-// or by its first grant, has its unit, and the first commit with a `secrets.0` part on it writes
-// its keysets, which its head is judged by.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
+// spec/crypto.md §3 (Actors), §4 (Derived epochs), spec/sync-store.md §3 (Head): a thing whose
+// epochs are derived, made an actor or granted write outside its mint admin, rotates random:
+// the first commit with a `secrets.0` part on it writes its keysets, which its head is judged by.
 #[test]
-fn own_secrets_and_the_unit_come_in_one_commit_spec_sync_store_2() {
+fn random_secrets_come_with_their_keysets_spec_crypto_4() {
     for by_grant in [false, true] {
         let (mut lp, ps) = people(2);
         let admin = lp.peers[0].engine.tid();
         let t = thing_of(&mut lp, 0, admin);
         let e = &mut lp.peers[0].engine;
-        assert_eq!(e.unit_tid_of(&t).unwrap(), None, "a dependent thing has none");
-        let done = if by_grant { e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap() } else { e.set_actor(&t, true).unwrap() };
-        assert!(e.unit_tid_of(&t).unwrap().is_some(), "a unit (by grant: {by_grant})");
+        let done = if by_grant { e.grant(&t, &ps[1], &grant_of(Role::Write)).unwrap() } else { e.set_actor(&t, true).unwrap() };
         let secrets = Ak::new("secrets.0").unwrap();
         let keys = Ak::new("keys.0").unwrap();
-        // the first commit with a secrets.0 part on t gives them (later ones box holders)
         let first = done.commits.iter().map(|c| e.header(c).unwrap()).find(|h| h.aspects.iter().any(|a| a.tid == t && a.ak == secrets)).expect("a commit gives t its secrets");
         assert!(first.aspects.iter().any(|a| a.tid == t && a.ak == keys), "the commit giving t secrets writes its keysets (by grant: {by_grant})");
     }
