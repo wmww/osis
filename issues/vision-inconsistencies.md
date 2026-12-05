@@ -1,0 +1,10 @@
+# Where the project and vision/ disagree
+> Summary: The standing list (CLAUDE.md, Vision) of places where spec, notes or code diverge from vision/, each with its source: a contradiction in vision, an instruction ahead of a vision update, or an agent's decision that vision is impractical. Each is addressed in time by changing vision (Tess) or the project.
+> Priority: normal
+> Tags: tess-call
+
+- **Actor chain** (vision/implementation.md, Terms): "starts with the commit's signer ... Each actor holds at least `write` on the next". The spec calls it the commit's path (notes/terms.md, Path); its first thing, signed as through a key grant, need not be an actor (a key holds that grant, not the thing). Source: the actor decision (Tess), ahead of a vision update.
+- **Dependent thing, Independent thing** (vision/implementation.md, Terms): neither exists; every role epoch is derived from the mint admin's or random (spec/crypto.md §3-§4; notes/dependence-proposal.md). Source: Tess adopted the design.
+- **Stubs** (vision/implementation.md, Stubs, and its Stub term): "a weak reference syncs a stub", "data held in a sync unit about a thing". In the spec a weak brings nothing, and a stub is a thing's role entries synced under its own address in the stub class, followed for a strong's target whose record is not held, a record chain, or a roster holder (spec/sync-set.md §2). Source: agents' decision (the address design): a stub carried inside another unit is what made dependent things behave differently.
+- **Sync unit** (vision/implementation.md, Terms): the spec keeps it as a kept unit's scope (what a node holding sync keeps), while readers sync every thing under its own address with every other reader (spec/sync.md §1). Source: agents' decision (the address design).
+- **Holders** (vision/abstract-model.md, Permissions: "Holders may be other things, keys or the public"): only actors among things (spec/crypto.md §3 Actors), mint admins included. Source: the actor decisions (Tess); the Actor term itself is updated.
