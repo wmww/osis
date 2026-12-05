@@ -39,6 +39,8 @@ fn accept(d: &Data, other: &Data, t: osis::Tid) {
 /// A tag Alice made in the app and shared with Bob (`role`).
 fn shared_tag(a: &Data, b: &Data, role: Role) -> osis::Tid {
     let tag = osis_kit::facets::create(a, "tag").unwrap();
+    // the tests grant notes to it, which the app does not do yet: only an actor is granted a role
+    a.db.set_actor(tag, true).unwrap();
     a.db.grant(tag, crate::common::account(&b.db).unwrap(), role, GrantOpts::default()).unwrap();
     tag
 }

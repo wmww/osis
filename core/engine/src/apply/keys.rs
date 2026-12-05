@@ -670,10 +670,9 @@ pub(crate) fn after_join(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]
         if let Some(Decoded::Delta(d)) = super::held_part(tx, &p.id, p.ai)? {
             w.extend(secrets_write(&d.fragment));
         }
-        let actor = p.actor;
-        edit_epochs(tx, actor, |e| {
+        edit_rotations(tx, p.actor, |e| {
             let _ = w.rotated(e, p.id, &p.keys);
-        });
+        })?;
     }
     if h.kind == Kind::RoleSnapshot {
         for (ai, d) in parts {
@@ -849,9 +848,23 @@ pub(crate) fn revalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
         keys = keys_write(&d.fragment);
     }
     tx.core.touch();
-    edit_epochs(tx, a.tid, |e| {
+    edit_rotations(tx, a.tid, |e| {
         let _ = secrets.rotated(e, *c, &keys);
-    });
+    })
+}
+
+/// `edit_epochs` with a rotation's keyset: one bringing a salt rotation reads `actor`'s
+/// `secrets.0` again, since its derived epoch's history box opens by the derived secret only
+/// once the salt is known (`Core::ingest_keyed`), and what it opens in turn.
+fn edit_rotations(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::ActorEpochs)) -> Result<()> {
+    let salts = |tx: &Tx<'_>| -> usize {
+        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.salt.is_some()).count()).sum::<usize>()).sum())
+    };
+    let before = salts(tx);
+    edit_epochs(tx, actor, f);
+    if salts(tx) > before && crate::apply::ingest_secrets_keys(tx, &actor, &[], &[])? {
+        crate::flows::reopen_dependents(tx, actor)?;
+    }
     Ok(())
 }
 

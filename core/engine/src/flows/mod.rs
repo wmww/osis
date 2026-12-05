@@ -316,22 +316,24 @@ pub(crate) fn reopen_dependents(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
         }
         // the pending commits with a box `m`'s secrets open, `m`'s own history boxes among them
         work.extend(crate::apply::keys::reread_pending(tx, &m)?);
-        // the things minted with admin `m` (or below) with boxes keyed to them: their derived epochs moved with
-        // `m`'s, and open the symmetric boxes sealed at them (spec/crypto.md §4 Seal)
-        work.extend(boxed_below(tx.core, &m));
+        // the things minted with admin `m` (or below) whose derived epochs moved with `m`'s: they
+        // open the symmetric boxes sealed at them (spec/crypto.md §4 Seal) and their salt
+        // rotations' history boxes (spec/crypto.md §4 Derived epochs)
+        work.extend(derived_below(tx.core, &m));
     }
     Ok(())
 }
 
 /// The things down `m`'s record chains (minted with admin `m`, or with admin one so minted) that some
-/// box is keyed to. O(the things minted below `m`).
-fn boxed_below(core: &crate::engine::Core, m: &Tid) -> Vec<Tid> {
+/// box is keyed to or that hold a `secrets.0`. O(the things minted below `m`).
+fn derived_below(core: &crate::engine::Core, m: &Tid) -> Vec<Tid> {
+    let secrets = osis_base::Ak::new("secrets.0").ok().and_then(|k| core.ix.aspect_things.get(&k));
     let (mut out, mut next) = (Vec::new(), vec![*m]);
     let mut seen = BTreeSet::from([*m]);
     while let Some(x) = next.pop() {
         for y in core.ix.held.mint_admin_of(&x) {
             if seen.insert(*y) {
-                if core.ix.boxes_to.get(y).is_some_and(|b| !b.is_empty()) {
+                if core.ix.boxes_to.get(y).is_some_and(|b| !b.is_empty()) || secrets.is_some_and(|s| s.contains(y)) {
                     out.push(*y);
                 }
                 next.push(*y);
