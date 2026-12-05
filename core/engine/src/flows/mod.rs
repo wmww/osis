@@ -129,10 +129,14 @@ pub(crate) const READER_FIELDS: [u64; 2] = [STEPS, DERIVED];
 /// the mint admin's secrets of that role, establishes the epoch by it, and a node keeping `a`
 /// unread moves its head by it. Entries stay once put: a superseded derived epoch stays
 /// established there (its secret carried on, a rotation wrapped under it). `new`: a rotation's
-/// new derived epochs, not yet in this node's view. Nothing where every entry is there already.
+/// new derived epochs, not yet in this node's view. Nothing where every entry is there already,
+/// nor by a node holding no secret of the epoch of the mint admin it would name (a holder
+/// outside it: only a holder through the mint admin names, spec/permissions.md §3).
 pub(crate) fn put_named(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWrite, new: &BTreeMap<Role, (osis_crypto::Epoch, osis_keys::Derivation)>) -> Result<()> {
     let Some(mint) = tx.core.mint_admin(&a) else { return Ok(()) };
     let epochs = tx.core.epochs(&a);
+    let base = tx.core.base_epochs(&a);
+    let derives = |r: Role, d: &osis_keys::Derivation| base.as_ref().is_some_and(|b| b.role(r).secret(&d.base).is_some());
     let held = tx.core.ix.named.get(&a).cloned().unwrap_or_default();
     for k in w.boxes.keys().filter(|k| k.holder.0 != mint) {
         let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
@@ -140,7 +144,7 @@ pub(crate) fn put_named(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWr
             Some((x, d)) if *x == e => Some(*d),
             _ => epochs.as_ref().and_then(|x| x.role(k.role).get(&e)).and_then(|i| i.derived),
         };
-        let Some(d) = d.filter(|d| held.get(&(k.role, e)) != Some(d)) else { continue };
+        let Some(d) = d.filter(|d| held.get(&(k.role, e)) != Some(d) && derives(k.role, d)) else { continue };
         let key = osis_keys::aspects::history_key(k.role, &e).to_value();
         let v = ct::Derivation { salt: d.salt, base: osis_keys::aspects::to_schema(&d.base) };
         m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(DERIVED), PathSeg::Key(key)], op: Op::Set(v.to_value()) })?;

@@ -725,25 +725,56 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
             return Some(Role::Admin);
         }
     }
+    // a named epoch of the mint admin at role r: r (its writer derives it, holding r through the
+    // mint admin, `through_mint_admin`)
+    let named = st.field(crate::flows::DERIVED).and_then(|f| match f.slot(osis_crdt::Encoding::Map) {
+        Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) => m.entries().filter_map(|(_, _, k, _)| ct::HistoryKey::from_value(&typed(k?, "history_key")?).ok()).map(|k| k.role).max(),
+        _ => None,
+    });
+    let reader = named.map_or(Role::Read, |r| r.max(Role::Read));
     if st.field_ids().next().is_some() && st.field_ids().all(|id| crate::flows::READER_FIELDS.contains(&id)) {
-        return Some(Role::Read);
+        return Some(reader);
     }
     // a writer touches only `flows::WRITER_FIELDS` (and the reader fields); every other field
     // needs admin (spec/crypto.md §3: by an admin)
     if st.field_ids().any(|id| !crate::flows::READER_FIELDS.contains(&id) && !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
-    let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write) };
+    let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write.max(reader)) };
     let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
     // a record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box records):
     // one beside none is no rotation, admin (else a writer's bare records, each live, grow the
     // current key commits without bound)
-    let mut top = Role::Write;
+    let mut top = Role::Write.max(reader);
     for (_, _, k, _) in m.entries() {
         let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
         top = top.max(role.filter(|r| st.field(osis_keys::aspects::keyset_field(*r)).is_some()).unwrap_or(Role::Admin));
     }
     Some(top)
+}
+
+/// Whether a `keys.0` delta writes `steps` or `derived` entries (spec/crypto.md §3, §4 Re-box):
+/// valid only along a path through the thing's mint admin (`through_mint_admin`).
+pub(crate) fn writes_reader_entries(f: &Fragment) -> bool {
+    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };
+    crate::flows::READER_FIELDS.iter().any(|id| st.field(*id).is_some())
+}
+
+/// Whether the path commit `h` states for `t` reaches it through `t`'s mint admin: its last
+/// thing (the signer, on the empty path) is on `t`'s record chain above `t` (spec/permissions.md
+/// §3: `steps` and `derived` entries are written by a holder of the mint admin, who derives
+/// them). Every node judges it alike: the path and the record chain are fixed.
+pub(crate) fn through_mint_admin(core: &Core, h: &Header, view: &View, t: &Tid) -> bool {
+    let Some(last) = chain(h, view, t).and_then(|c| c.last().copied()) else { return false };
+    let mut up = core.mint_admin(t);
+    for _ in 0..=osis_base::format::MAX_CHAIN_DEPTH {
+        match up {
+            Some(m) if m == last => return true,
+            Some(m) => up = core.mint_admin(&m),
+            None => return false,
+        }
+    }
+    false
 }
 
 /// The role a `secrets.0` delta needs (spec/permissions.md §3, spec/crypto.md §4): at least
@@ -795,6 +826,9 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
             && let Some(r) = rotation_required(a.ak.as_str(), d.fragment())
         {
             core.ix.rotation_role.upsert((*id, *ai), || r, |e| *e = (*e).max(r));
+        }
+        if h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") && writes_reader_entries(d.fragment()) {
+            core.ix.named_parts.insert((*id, *ai));
         }
     }
     if h.kind != Kind::Role {
@@ -1130,6 +1164,12 @@ impl<'a> Judge<'a> {
             if puts.peek().is_some() && puts.all(|(i, _)| grant(i)) {
                 return true;
             }
+        }
+        // `steps` and `derived` entries only by a holder of the mint admin: a reader outside it
+        // cannot derive them, so its entries are junk that would pin D's head at every node
+        // holding no secret of the mint admin's (spec/permissions.md §3)
+        if core.ix.named_parts.contains(&(*id, ai)) && !through_mint_admin(core, h, view, &a.tid) {
+            return false;
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it

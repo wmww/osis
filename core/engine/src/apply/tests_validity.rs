@@ -358,38 +358,57 @@ mod tests {
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
     // spec/permissions.md §3 (A `keys.0` delta writing `steps` and `derived` entries alone): a
-    // reader's delta putting and removing `steps` entries is valid; one resetting the field, or
-    // writing `steps` beside the admin keyset, needs admin. Failed when every field but a
-    // writer's needed admin.
+    // reader's delta putting and removing `steps` entries and naming an epoch of the mint admin
+    // is valid along a path through the mint admin M; the same by a reader of T outside M (who
+    // derives neither, so whose entries are junk pinning T's head where M's secrets are not
+    // held) is invalid; one resetting the field, or writing `steps`
+    // beside the admin keyset, needs admin. Failed when every field but a writer's needed admin,
+    // with `through_mint_admin` disabled, and with `role_path` stating the direct path.
     #[test]
-    fn steps_entries_need_read_spec_perm_3() {
+    fn steps_and_derived_entries_need_read_through_the_mint_admin_spec_perm_3() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
-        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let t = thing(&mut lp, a);
+        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+        let m = lp.peers[0].engine.new_actor(a).unwrap();
+        let t = thing(&mut lp, m);
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &b, &read).unwrap();
+        lp.peers[0].engine.grant(&m, &b, &read).unwrap();
+        lp.peers[0].engine.grant(&t, &c, &read).unwrap();
         lp.sync_all().unwrap();
         let key = |n: u8| osis_schema::Codec::to_value(&ct::Epoch { n: 1, nonce: [n; 32] });
         let steps = |path: Vec<osis_crdt::PathSeg>, op: osis_crdt::Op| osis_crdt::PathOp { path: [vec![osis_crdt::PathSeg::Field(crate::flows::STEPS)], path].concat(), op };
-        let write = |lp: &mut LocalPeer, ops: Vec<osis_crdt::PathOp>| {
-            let mut m = Mutation::new();
+        // an epoch of M far above any it holds
+        let fake = ct::Derivation { salt: [0; 16], base: ct::Epoch { n: 1 << 40, nonce: [9; 32] } };
+        let name = osis_crdt::PathOp {
+            path: vec![osis_crdt::PathSeg::Field(crate::flows::DERIVED), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&osis_keys::aspects::history_key(Role::Read, &osis_crypto::Epoch::new(1 << 40, [8; 32]).unwrap())))],
+            op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&fake)),
+        };
+        let write = |lp: &mut LocalPeer, by: usize, ops: Vec<osis_crdt::PathOp>| {
+            let mut mu = Mutation::new();
             for o in ops {
-                m.op(t, &ct::KEYS, o).unwrap();
+                mu.op(t, &ct::KEYS, o).unwrap();
             }
-            m.unchecked = true;
-            lp.peers[1].engine.core.skip_writer_rules = true;
-            lp.peers[1].commit(m).unwrap().unwrap()
+            mu.unchecked = true;
+            lp.peers[by].engine.core.skip_writer_rules = true;
+            lp.peers[by].commit(mu).unwrap().unwrap()
         };
         let put = |n: u8| steps(vec![osis_crdt::PathSeg::Key(key(n))], osis_crdt::Op::Set(Value::Bytes(vec![n; 32])));
-        let ok = write(&mut lp, vec![put(1), steps(vec![], osis_crdt::Op::Remove(key(2)))]);
-        let reset = write(&mut lp, vec![steps(vec![], osis_crdt::Op::Replace(Value::Map(Default::default())))]);
-        let marked = write(&mut lp, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
+        let ok = write(&mut lp, 1, vec![put(1), steps(vec![], osis_crdt::Op::Remove(key(2)))]);
+        let named = write(&mut lp, 1, vec![name.clone()]);
+        let outside = write(&mut lp, 2, vec![put(1)]);
+        let spoof = write(&mut lp, 2, vec![name]);
+        let reset = write(&mut lp, 1, vec![steps(vec![], osis_crdt::Op::Replace(Value::Map(Default::default())))]);
+        let marked = write(&mut lp, 1, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
+        // a reader of M granted T directly too states its path through M (`role_path`), not
+        // the shorter direct one
+        lp.peers[0].engine.grant(&t, &b, &read).unwrap();
         lp.sync_all().unwrap();
-        for (id, valid) in [(ok, true), (reset, false), (marked, false)] {
-            let h = lp.peers[2].engine.header(&id).unwrap();
+        let both = write(&mut lp, 1, vec![put(4)]);
+        lp.sync_all().unwrap();
+        for (id, valid, what) in [(ok, true, "steps through M"), (named, true, "a name through M"), (both, true, "steps by a reader of M and T"), (outside, false, "steps outside M"), (spoof, false, "a name outside M"), (reset, false, "a reset"), (marked, false, "beside a keyset")] {
+            let h = lp.peers[0].engine.header(&id).unwrap();
             let ki = h.aspect_index(&t, "keys.0").unwrap();
-            assert_eq!(lp.peers[2].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{id:?}");
+            assert_eq!(lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{what}");
         }
     }
     // spec/permissions.md §1 (The role-class aspects of a thing), spec/crypto.md

@@ -228,6 +228,8 @@ instances=(
   "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
   "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
+  "depcarry depcarry DepCarry C_spoof.cfg pass"          # ... x, a reader outside M, names a made-up epoch of M: invalid (spec/permissions.md §3)
+  "depcarry depcarry DepCarry E_spoof.cfg fail:Conv"     # negative control: a name by a writer outside M counts: D's head sticks at the made-up epoch
   "depcarry depcarry DepCarry C_pubkey.cfg pass"     # no re-box rules, M's public key record: Conv holds (E_split is the model's own gap)
   "depcarry depcarry DepCarry P_h.cfg fail:ProbeH"   # probe: h holds a write made knowing y's removal
   "depcarry depcarry DepCarry P_g.cfg fail:ProbeG"   # probe: g keeps such a write unread

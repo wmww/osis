@@ -2372,6 +2372,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 if d.overreach {
                     tx.core.ix.overreach.insert((id, ai));
                 }
+                if d.named {
+                    tx.core.ix.named_parts.insert((id, ai));
+                }
             }
             atomic::index_commit(tx.core, &id, &m.view);
             tx.core.put_meta(id, m);

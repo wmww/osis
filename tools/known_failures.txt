@@ -20,5 +20,6 @@ osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
+osis-engine/order::a_grant_pends_again_once_its_listed_step_falls_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/declined-grant-last-round.md judgements per round grow
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|keeps thing \d+ unread at head)

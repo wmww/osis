@@ -1,10 +1,11 @@
 # Carriage with keys (TLA+)
 > Summary: TLC model of carriage under the dependence proposal (notes/dependence-proposal.md, notes/carriage-design.md) with keys: opens per sharing point whose credentials are its epochs (derived, moving with each rotation of the mint admin, or random), claim keys of direct holders (a group's at sync), ended opens served up to the superseding entry, a per-peer cursor with listing after a dropped record. `NoServe` (no write made knowing a party's departure reaches it) and `Conv` (once nothing moves, every entitled node holds every write, readers can open it, all agree on D's head), with links that keep the writer away from h and g (no designated node); probes and negative controls.
 
-`DepCarry.tla`. D minted with M (key-minted). m admin of M (its only rotator) and of group R; y reader of M, removable from M; x direct reader of D, removable, may make a random rotation of D (as a direct writer, sealed to M by M's KEM key); g holds R at sync, R holds read on D, so g keeps D unread, removable from R; h may be granted read on D (told out of band). Points: M (covers M and D) and D (covers D). Commits move only by carriage: `Sync(a, b, P)` serves, in a's log order, what a's judgement of b's credentials of P allows, if b takes every commit served. Crypto as access over the boxes a node holds; a node derives D's epochs at each epoch of M it holds or that a box of D names. Roles read and sync rotate together; write authority and store heads are core/test/tla/depjoint's, finding by address held-model `reconcile`'s.
+`DepCarry.tla`. D minted with M (key-minted). m admin of M (its only rotator) and of group R; y reader of M, removable from M; x direct reader of D, removable, may make a random rotation of D (as a direct writer, sealed to M by M's KEM key) or spoof (box itself and R at a derived epoch naming an epoch of M that does not exist, of n above any real one); g holds R at sync, R holds read on D, so g keeps D unread, removable from R; h may be granted read on D (told out of band). Points: M (covers M and D) and D (covers D). Commits move only by carriage: `Sync(a, b, P)` serves, in a's log order, what a's judgement of b's credentials of P allows, if b takes every commit served. Crypto as access over the boxes a node holds; a node derives D's epochs at each epoch of M it holds or that a box of D names. Roles read and sync rotate together; write authority and store heads are core/test/tla/depjoint's, finding by address held-model `reconcile`'s.
 
 Rules, each a constant (TRUE in the design; FALSE is the control):
 - `ReboxHead`: a box of D at a derived epoch (re-box, grant, rotation) names M's epoch it derives from; a node holding D only moves D's head by it. It names no departure from M.
+- `NamedByM`: a commit of D naming an epoch of M is invalid unless its writer holds M (spec/permissions.md §3: `steps` and `derived` entries only along a path through the mint admin).
 - `ReboxFirst`: a node takes a write at a derived epoch only once it holds a box of D at that epoch or M's epoch itself; the writer logs one (its re-box) first.
 - `PubKey` (FALSE in the design, a probe): M's public key record brings M's rotations to D's holders, in no order.
 - `Claims`: a head claim (a box at a current epoch to a holder the peer acts for) opens whole; `SyncClaim`: a holder's sync secret gives its claim key.
@@ -35,9 +36,11 @@ Links (but `C_xh`): m–y, m–x, x–g, g–h, y–h: h and g reach m only thro
 | `C_y` | by hand: y removed from M, h granted | pass | 52,184 |
 | `C_xh` | by hand: h granted concurrently with x's random rotation (links m–x, x–h, m–y) | pass | 16,288 |
 | `C_drop` | by hand: as `C_y`, one record dropped | pass | 278,208 |
+| `C_spoof` | x spoofs, y removed from M | pass | 4,352 |
 | `C_pubkey` | no re-box rules, M's public key record (`PubKey`) | `Conv` holds: `E_split` is the model's gap, not the spec's | 1,255 |
 | `E_pubkey` | by hand: as `C_pubkey` with h granted | fails `NoServe`, as `E_carry`: the public key record gives the head but in no order | |
 | `P_h`, `P_g` | probes: h holds, g keeps, a write made knowing y's removal | fail (expected) | |
+| `E_spoof` | `NamedByM` off | fails `Conv`: x and g take the made-up epoch of M as M's newest, so D's head there sticks at an epoch nobody holds and no re-box of a real (lower) epoch moves it | |
 | `E_carry` | `ReboxFirst` off | fails `NoServe`: m writes at the new derived epoch before its re-box; h, granted before y's removal and holding D only, takes the write while its head is still at M's old epoch, and serves it to y | |
 | `E_split` | `ReboxHead` off | fails `Conv`: x and g never learn D's head moved | |
 | `E_claim` | no claim keys | fails `Conv`: x, behind after M rotates, is served by m only up to M's rotation | |
@@ -51,4 +54,4 @@ Links (but `C_xh`): m–y, m–x, x–g, g–h, y–h: h and g reach m only thro
 
 `C_yr2` and `E_until` (by hand): as `C_yr` with two writes; `E_until` (an ended open's cursor goes to the log's end) fails `Conv`, `C_yr2` passes (38,868 states). With one write no instance needs `CursorUntil`: the re-box is both the superseding entry and a head claim, so an ended open turns whole with nothing past its until.
 
-Not finished: y removed while x makes a random rotation with h granted (over 20 minutes at 14 workers, even without g), and two writes in `C_y`.
+Not finished: x spoofing with h granted (over 20 minutes at 12 workers); y removed while x makes a random rotation with h granted (over 20 minutes at 14 workers, even without g), and two writes in `C_y`.

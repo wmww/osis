@@ -536,6 +536,8 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
     let things: BTreeSet<Tid> = writes.iter().map(|w| w.tid).collect();
     let mut each: BTreeMap<Tid, osis_commit::Path> = BTreeMap::new();
     for t in things {
+        let named = plan.named_on.contains(&t);
+        let mint = plan.creates.get(&t).or_else(|| core.created(&t)).and_then(CreationRecord::mint_admin).filter(|m| *m != node);
         let found = match role_way(core, plan, &t, grants) {
             Some(RoleWay::Leave(h)) => path_with(core, node, records, &h, Need::Role(Role::Admin), plan.ts).map(|(mut listed, marks, _)| {
                 if h != node {
@@ -543,7 +545,11 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
                 }
                 (listed, marks)
             }),
-            Some(RoleWay::MayGrant(r)) => path_with(core, node, records, &t, Need::MayGrant(r), plan.ts).map(|(listed, marks, _)| (listed, marks)),
+            Some(RoleWay::MayGrant(r)) => match mint.filter(|_| named) {
+                Some(m) => through(core, node, records, m, Need::MayGrant(r), plan.ts),
+                None => path_with(core, node, records, &t, Need::MayGrant(r), plan.ts).map(|(listed, marks, _)| (listed, marks)),
+            },
+            None if named && mint.is_some() => role_with(core, node, records, &t, plan.ts).and_then(|r| through(core, node, records, mint?, Need::Role(r), plan.ts)),
             None => {
                 let need = if plan.kind.is_compaction() { writes.iter().filter(|w| w.tid == t).map(|w| snapshot_role(w.ak.as_str())).max() } else { role_with(core, node, records, &t, plan.ts) };
                 let found = need.and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts));
@@ -568,6 +574,15 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
     // writer past them (`skip_writer_rules`: grant writes on several things) states the empty one
     debug_assert!(one.is_some() || each.is_empty() || core.skip_writer_rules, "a role commit's things are reached along one path: {each:?}");
     Ok(one)
+}
+
+/// The path from `node` into a thing through its mint admin `m` giving `need`, `m` listed last
+/// (its record grant the last hop): a commit writing the thing's `steps` or `derived` entries
+/// states it (spec/permissions.md §3), as a grant the signer gives itself does.
+fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts: Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks)> {
+    let (mut listed, marks, _) = path_with(core, node, records, &m, need, ts)?;
+    listed.push(m);
+    Some((listed, marks))
 }
 
 #[cfg(test)]
@@ -775,6 +790,9 @@ pub(crate) struct CommitPlan {
     pub own_cover: bool,
     /// The adminless mark, where the commit needs it (`Engine::leaving_adminless`).
     pub adminless: bool,
+    /// The things whose `steps` or `derived` entries it writes: their paths go through their
+    /// mint admin (`role_path`; `validity::through_mint_admin`).
+    pub named_on: BTreeSet<Tid>,
 }
 
 /// A fresh header blind.
@@ -1230,7 +1248,9 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     // under `Engine::leaving_adminless`, a grant write may carry the adminless mark (`build`)
     let adminless = tx.core.leave_adminless && kind == Kind::Role && m.aspects.keys().any(|(_, ak)| crate::apply::validity::grant_ak(ak.as_str()));
-    let base = CommitPlan { kind, ts, actor: m.actor.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless };
+    // the things whose `steps` or `derived` entries it writes: stated through their mint admin
+    let named_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(o.path.first(), Some(osis_crdt::PathSeg::Field(f)) if crate::flows::READER_FIELDS.contains(f)))).map(|((t, _), _)| *t).collect();
+    let base = CommitPlan { kind, ts, actor: m.actor.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless, named_on };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.actor, ts)?;
     }

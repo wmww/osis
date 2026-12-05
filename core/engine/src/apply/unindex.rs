@@ -192,6 +192,7 @@ pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usi
         core.ix.held.touch_commit(*c);
     }
     core.ix.overreach.remove(&(*c, ai));
+    core.ix.named_parts.remove(&(*c, ai));
 }
 
 /// Judges the forgotten marks on the aspects marked this transaction (`Core::forgotten_due`). A

@@ -13,7 +13,8 @@
 \*   m  admin of M (M's only rotator), so admin and writer of D; admin of group R
 \*   y  reader of M, so of D through it; m may remove y from M
 \*   x  direct reader of D; m may remove it; it may make a random rotation of D
-\*      (as a direct writer would, sealed to M by M's KEM key)
+\*      (as a direct writer would, sealed to M by M's KEM key); it may spoof: box
+\*      D's holders at a derived epoch naming an epoch of M that does not exist
 \*   g  holds group R at sync only; R holds read on D, so g keeps D unread;
 \*      m may remove g from R (R rotates)
 \*   h  m may grant it read on D (told out of band)
@@ -23,11 +24,13 @@
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS MaxW, MaxDrop,
-  Acts,       \* subset of {"remy","remx","remg","granth","xrot"}
+  Acts,       \* subset of {"remy","remx","remg","granth","xrot","spoof"}
   Links,      \* pairs of nodes that connect (both ways)
   \* rules (TRUE in the design) and controls
   ReboxHead,  \* a box of D at a derived epoch states M's epoch it derives from: D's
               \* holders move D's head by it
+  NamedByM,   \* a box names an epoch of M only where its writer holds M (a commit naming
+              \* one by any other writer is invalid)
   ReboxFirst, \* a node takes a write at a derived epoch only once it holds a box of D
               \* at that epoch (a re-box, grant or rotation) or M's epoch itself; the
               \* writer logs one first
@@ -44,6 +47,9 @@ CONSTANTS MaxW, MaxDrop,
               \* the judging node knows (as a store takes stamps); else ended there
 
 NONE == 0
+\* the epoch of M a spoof names (epochs of M are ids of M's rotations): no
+\* commit's id, above any M rotates to
+FAKE == 99
 UNSET == [k |-> "unset", u |-> 0]
 Nodes == {"m", "y", "x", "g", "h"}
 Points == {"M", "D"}
@@ -84,10 +90,12 @@ Granted == \E i \in 1..Len(cs) : cs[i].kind = "grant"
 
 \* ---- a node's view ----
 MKn(n) == Of(n, "mrot")
-DCom(n) == {i \in Kn(n) : cs[i].unit = "D"}
+\* a commit of D naming an epoch of M by a writer not holding M is invalid
+Invalid(i) == NamedByM /\ cs[i].by \notin {"m", "y"} /\ \E b \in cs[i].boxes : b[2][1] = "d"
+DCom(n) == {i \in Kn(n) : cs[i].unit = "D" /\ ~Invalid(i)}
 \* the epochs of M n knows: M's rotations it holds, and those D's boxes name
 \* (D's genesis always; re-boxes, grants and rotations under ReboxHead)
-Named(i) == {bx[2][3] : bx \in {b \in cs[i].boxes : b[2][1] = "d"}}
+Named(i) == IF Invalid(i) THEN {} ELSE {bx[2][3] : bx \in {b \in cs[i].boxes : b[2][1] = "d"}}
 NamedBy(n, k) == {i \in DCom(n) : (ReboxHead \/ cs[i].kind = "dgen") /\ k \in Named(i)}
 MNames(n) == MKn(n) \cup UNION {Named(i) : i \in {j \in DCom(n) : ReboxHead \/ cs[j].kind = "dgen"}}
 \* where n first learnt M's epoch k
@@ -117,7 +125,7 @@ Deps(n) == (IF \E i \in DL(n) : "x" \in cs[i].names THEN {"x"} ELSE {})
            \cup (IF \E i \in RKn(n) : "g" \in cs[i].names THEN {"g"} ELSE {})
 CoversT(s, t) ==
   CASE t = "x" -> "x" \in cs[s[2]].names
-    [] t = "y" -> IF s[1] = "d" THEN "y" \in cs[s[3]].names ELSE "y" \in cs[cs[s[2]].mk].names
+    [] t = "y" -> IF s[1] = "d" THEN s[3] \in DOMAIN cs /\ "y" \in cs[s[3]].names ELSE "y" \in cs[cs[s[2]].mk].names
     [] t = "g" -> ~SyncDue \/ "g" \in cs[s[2]].names
 Covers(n, s) == \A t \in Deps(n) : CoversT(s, t)
 \* the commits of n recording departure t
@@ -243,6 +251,15 @@ XRot ==
          s == <<"r", id, NONE>>
      IN New("x", Com("D", "drot", "x", Deps("x"), {}, {}, HBox(Out("x"), s, "x"),
                      "rand", CurM("x"), CurL("x"), NONE, {}))
+\* x's spoof: boxes itself and R at the epoch of its current salt lineage derived
+\* from a made-up epoch of M (FAKE) above any real one
+Spoof ==
+  /\ "spoof" \in Acts /\ "x" \notin Deps("x")
+  /\ ~\E i \in 1..Len(cs) : cs[i].kind = "spoof"
+  /\ \E L \in CurL("x") :
+       /\ cs[L].lin = "salt"
+       /\ New("x", Com("D", "spoof", "x", {}, {}, {}, {<<p, <<"d", L, FAKE>>>> : p \in {<<"N", "x">>, <<"R", RCur("x")>>}},
+                       "-", NONE, {}, NONE, {}))
 \* m grants h read: boxes h at the current epochs (and the past ones), told to h
 GrantH ==
   /\ "granth" \in Acts /\ ~Granted
@@ -270,7 +287,7 @@ Duty == Due \/ Rebox
 Carriage == \E a, b \in Nodes : PubKeyRec(a, b) \/ \E P \in Points : Sync(a, b, P)
 Next ==
   \/ Carriage \/ Duty \/ Write
-  \/ RemY \/ RemG \/ RemX \/ XRot \/ GrantH
+  \/ RemY \/ RemG \/ RemX \/ XRot \/ GrantH \/ Spoof
   \/ \E a, b \in Nodes : Drop(a, b)
 
 Spec == Init /\ [][Next]_vars
