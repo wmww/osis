@@ -196,6 +196,21 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
     may_take(core, a) || r == Role::Sync && holds_sync(core, a)
 }
 
+/// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/permissions.md
+/// §3 No secret taken back: deriving is taking): where it may take it (`may_take_role`), or where
+/// `a`'s grants as held, counted or not (`held_role`), give it `r`'s secrets, or it holds no
+/// timeline of `a` (whose role entries the derived secrets open), or an own self-removal on `a`
+/// waits for sync (`sync::held::wait_if_own`: the node seals it under the units it leaves): a
+/// thing whose units the node opens before it holds them, or one let go and not yet released,
+/// still derives (its release drops it), and a lowered record grant held ends it.
+/// Invariant: once the role commits held of `a` give the node no role at `r`, it derives no
+/// secret of `r` of `a` beyond an own self-removal's wait; what derivation read is dropped by the
+/// lost-access drop (`content_unread`).
+pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
+    let Some(on) = core.timelines().on(a) else { return true };
+    held_role(core, a) >= Some(if r == Role::Sync { Role::Sync } else { Role::Read }) || may_take_role(core, a, r) || core.ix.held_wait.iter().any(|c| on.grants().role_commit(c).is_some())
+}
+
 /// Whether the node holds secrets of `a` no current role of its there covers (lost access): a
 /// sync secret below sync (`holds_at`), any other below read (`may_hold`). A sync secret the node
 /// holds with no role giving it is judged by its roles only where its epoch does not cover every
@@ -209,12 +224,26 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
 /// decides it.
 fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     let core = &*tx.core;
+    if content_unread(core, a) {
+        return Ok(true);
+    }
     let Some(e) = core.ix.secrets.get(a) else { return Ok(false) };
     if ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any() && !holds_at(core, a, Role::Read)) {
         return Ok(true);
     }
     let held: Vec<osis_crypto::Epoch> = e.role(Role::Sync).held().map(|(k, _)| k).collect();
     Ok(!sync_kept(tx, a, &held)?)
+}
+
+/// Whether the node holds content of `a` that `a`'s grants as held no longer give it read on
+/// (`held_role`; spec/permissions.md §3 Lost access: it drops every local unit it can no longer
+/// read), outside a kept copy: content read by secrets derived from its mint admin's, which no
+/// record of `a`'s secrets shows once the derivation stops (`may_take_role`). By the grants as
+/// held, counted or not: a thing let go loses no role, its release drops it. Judged among the
+/// held actors: the lowering that ends the derivation comes with a rotation of `a`, whose
+/// `secrets.0` entries a node still holding `a` reads into a record of `a`'s secrets.
+fn content_unread(core: &Core, a: &Tid) -> bool {
+    held_role(core, a) < Some(Role::Read) && crate::retention::forget::copy_of(core, a).is_none() && crate::retention::needed::holds_content(core, a)
 }
 
 /// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): each
@@ -269,7 +298,7 @@ pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
 /// The role giving what the node holds of `a`: read for read secrets (a lowering to sync with
 /// times ahead is no loss by time), sync for a sync-only holder.
 fn held_need(core: &Core, a: &Tid) -> Role {
-    let reads = core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any()));
+    let reads = core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any())) || crate::retention::needed::holds_content(core, a);
     if reads { Role::Read } else { Role::Sync }
 }
 

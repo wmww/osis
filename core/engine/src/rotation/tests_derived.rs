@@ -551,3 +551,32 @@ fn lowering_the_record_grant_ends_derivation_for_the_mint_admins_readers_spec_pe
         assert!(lp.deliver_sealed(3, &l).unwrap().contains(&w), "by {by}, to {to:?}: peer 1 opens the write after the lowering");
     }
 }
+
+// spec/permissions.md §3 (Lost access; No secret taken back: deriving is taking): D minted with
+// M; peer 1 reads M, so reads D through M alone; peer 2 holds admin on D. Peer 2 (rotating) or
+// peer 0 (a self-removal carrying no rotation) removes D's record grant, or lowers it to sync: peer 1 derives no read secret of D any more and, once it
+// drops what it lost, holds none of D's content.
+#[test]
+fn a_mint_admins_reader_drops_the_thing_once_its_record_grant_is_lowered_spec_permissions_3() {
+    for (by, to) in [(0, None), (0, Some(Role::Sync)), (2, None), (2, Some(Role::Sync))] {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+        let d = thing(&mut lp, 0, m);
+        for t in [m, d] {
+            lp.hold(t);
+        }
+        lp.peers[0].engine.grant(&m, &tids[1], &grant(Role::Read)).unwrap();
+        lp.peers[0].engine.grant(&d, &tids[2], &grant(Role::Admin)).unwrap();
+        write(&mut lp, 0, d, 1);
+        lp.sync_all().unwrap();
+        assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "by {by}, to {to:?}: peer 1 reads D through M");
+        lp.peers[by].engine.lower(&d, &crate::flows::Lowering { holder: m, new: to.map(grant), retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        let e = lp.peers[1].engine.epochs(&d).unwrap();
+        assert!(e.role(Role::Read).epochs().all(|(_, i)| i.secret.is_none()), "by {by}, to {to:?}: peer 1 derives D's read secrets");
+        lp.peers[1].engine.drop_lost_secrets().unwrap();
+        assert_eq!(reads(&mut lp, 1, d), None, "by {by}, to {to:?}: peer 1 reads D no more");
+        assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "by {by}, to {to:?}: peer 1 holds D's content");
+    }
+}

@@ -1005,9 +1005,11 @@ impl ActorEpochs {
     /// a salt rotation's are made so by `settle_derived` once its rotation epoch is established
     /// (its history box, whose names judge it, opens with the derived secret added here).
     /// `lapsed`: the roles at which the record grant does not stand: their derived epochs are
-    /// not current.
-    pub fn add_derived(&mut self, base: &ActorEpochs, tid: &Tid, lapsed: impl Fn(Role) -> bool) {
+    /// not current. `takes`: the roles whose secrets the holder may take (deriving is taking,
+    /// spec/permissions.md §3 No secret taken back): at any other, the epochs come without secrets.
+    pub fn add_derived(&mut self, base: &ActorEpochs, tid: &Tid, lapsed: impl Fn(Role) -> bool, takes: impl Fn(Role) -> bool) {
         for r in ROLES {
+            let takes = takes(r);
             let salts: BTreeSet<Salt> = std::iter::once(Salt::ZERO).chain(self.role(r).map.values().flat_map(|i| i.rotations.values().filter_map(|l| l.salt))).collect();
             // each salt rotation's own epoch, by salt
             let own: BTreeSet<([u8; 16], Epoch)> = self.role(r).map.iter().flat_map(|(e, i)| i.rotations.values().filter_map(|l| Some((l.salt?.salt, *e)))).collect();
@@ -1019,7 +1021,7 @@ impl ActorEpochs {
                         continue;
                     }
                     let into = self.role_mut(r).observe(de);
-                    into.secret = into.secret.take().or(info.secret);
+                    into.secret = into.secret.take().or(info.secret.filter(|_| takes));
                     if into.reading.is_empty() || info.reading.is_empty() {
                         into.reading = info.reading;
                     }
@@ -1072,7 +1074,7 @@ impl ActorEpochs {
     /// (`add_derived` on an empty view).
     pub fn derived(base: &ActorEpochs, tid: &Tid) -> ActorEpochs {
         let mut a = ActorEpochs::default();
-        a.add_derived(base, tid, |_| false);
+        a.add_derived(base, tid, |_| false, |_| true);
         a
     }
 

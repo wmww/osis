@@ -690,7 +690,7 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 // epochs), grants Alice sync on T2 (T2 made independent) and removes T0's record grant. T0 holds no role on T2:
 // no reader of T0 reads T2, its mint admin account's nodes included, and every entry under T0's unit filed
 // again after the loss by a writer of T0 (who holds them all) gives none of T2's content back.
-#[ignore = "issues/derived-reader-never-loses.md"]
+#[ignore = "issues/units-stop-at-once.md: nodes 0 and 1 never get node 2's removal"]
 #[test]
 fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sync_set_2() {
     // in either order the entries are filed again in
@@ -823,23 +823,27 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants_spec_sync_set_2() {
 }
 
 // spec/sync-set.md §2 (T's keys open), spec/permissions.md §3 (Lost access): as above, T1 independent; Bob
-// lowers T1's record grant on T2 to sync. T0 reads T2 by no chain: Alice reads T2 no more and holds
+// lowers T1's record grant on T2 to sync, or removes it (Alice then holds no secret of T2 by any
+// box: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
 // she reads T1 still.
-#[ignore = "issues/derived-reader-never-loses.md"]
 #[test]
-fn a_reader_down_a_chain_lowered_to_sync_reads_the_thing_no_more_spec_permissions_3() {
-    let (mut w, t0, t1, t2) = record_chain_of_three(true);
-    assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())));
-    lower_record_grant(&mut w, 1, t2, t1, Some(Role::Sync));
-    w.run();
-    for t in [t0, t1] {
-        let s = Unit::thing(t);
-        refile(&mut w, 1, 0, &s, false);
+fn a_reader_down_a_chain_lowered_reads_the_thing_no_more_spec_permissions_3() {
+    for to in [Some(Role::Sync), None] {
+        let (mut w, t0, t1, t2) = record_chain_of_three(true);
+        strong(&mut w, 0, None, t2, true);
+        w.run();
+        assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())));
+        lower_record_grant(&mut w, 1, t2, t1, to);
+        w.run();
+        for t in [t0, t1] {
+            let s = Unit::thing(t);
+            refile(&mut w, 1, 0, &s, false);
+        }
+        assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "to {to:?}: Alice reads T1");
+        assert_eq!(value(&mut w, 0, &t2), None, "to {to:?}: Alice reads T2 no more");
+        assert!(!holds_value(&mut w, 0, &t2), "to {to:?}: Alice holds T2's value");
     }
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
-    assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
 }
 
 // spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept unread with its

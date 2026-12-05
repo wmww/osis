@@ -73,7 +73,7 @@ impl Core {
         }
         let mut e = record.unwrap_or_default();
         if let Some(b) = base {
-            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r));
+            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r), |r| crate::rotation::may_derive(self, tid, r));
         }
         e.establish(&self.names_held(tid));
         if let Some(b) = base {
@@ -247,7 +247,7 @@ impl Core {
         // back it would grow the record on every partial read and shrink again on a whole one
         if let (Some(b), None) = (&base, unchecked) {
             let mut scratch = epochs.clone();
-            scratch.add_derived(b, actor, |_| false);
+            scratch.add_derived(b, actor, |_| false, |_| true);
             let _ = osis_keys::open_histories(actor, secrets, alts, &mut scratch, unchecked);
             for r in ROLES {
                 for (e, i) in scratch.role(r).epochs() {
@@ -320,7 +320,7 @@ impl Core {
             let Some(e) = self.ix.secrets.get(actor) else { break };
             let mut view = e.clone();
             if let Some(b) = &base {
-                view.add_derived(b, actor, |_| false);
+                view.add_derived(b, actor, |_| false, |_| true);
             }
             let candidates: Vec<Value> = ROLES
                 .iter()

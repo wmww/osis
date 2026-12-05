@@ -247,7 +247,7 @@ fn derived_rotation_moves_with_the_mint_admin() {
     let at = |base: &ActorEpochs, lapsed: bool| {
         let mut v = ActorEpochs::default();
         rot.secrets.rotated(&mut v, osis_base::CommitId([7; 32]), &rot.keys).unwrap();
-        v.add_derived(base, &d, |_| lapsed);
+        v.add_derived(base, &d, |_| lapsed, |_| true);
         open_histories(&d, &secrets, &Default::default(), &mut v, None);
         v.establish(&AllHeld);
         v.settle_derived(base);
