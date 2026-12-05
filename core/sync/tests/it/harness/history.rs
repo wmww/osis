@@ -1391,7 +1391,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
                 // §6 Steps, Register), it takes what they log. Not a node that lied in its own log:
                 // its readers never saw it hold the rotation commits a step needs, so none
-                // registers the step there (spec/sync-store.md §6 Steps; spec/sync.md §4, a peer's
+                // registers the step there (notes/dependence-proposal.md; interim; spec/sync.md §4, a peer's
                 // word changes only what that peer holds)
                 let hides_log = w.lied_log.contains(&i);
                 if let Some(s) = &ids[k]

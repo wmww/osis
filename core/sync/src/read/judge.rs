@@ -987,7 +987,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
         // given as it is (pulled where stamped under the source's head, else deposited), but not
         // to a source on an earlier step of the recorded path: the path is registered there
-        // first (spec/sync-store.md §6 Steps), and what this node holds stamped under a later step
+        // first (notes/dependence-proposal.md; interim), and what this node holds stamped under a later step
         // is taken as it is once the source stands there. A role commit goes there all the same:
         // registering waits on the source holding the ones the step depends on, and an entry of
         // it may be stamped under no step the source will stand on (a later head's, or a step

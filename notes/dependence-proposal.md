@@ -42,6 +42,7 @@ Dependent and independent things, promotion, the admin's promotion pass and ever
 - **Purges through other bags**: a purge of a thing reaches the stores of another bag carrying it only through that bag's current writers. A store follows only its own bag's thing's roles and must not learn which thing a blob serves; per-blob keys that keep a non-writer's direct reach all leave removed parties a window, and the one private O(1) form costs a new proof system (notes/purge-options.md).
 - **A malicious current writer** can delete entries of its bag at stores and publish a junk write key until an honest writer rotates: availability only, recovered by holders.
 - **Costs above O(change)**: first contact O(smaller shared set); a role through a holder found in O(holders on a roster) worst case; a shared thing pays a box per outside holder per rotation of its mint admin, and a thing with a writer outside its mint admin (its write epoch random, sealed to the mint admin) a write rotation by any of its writers after each removal from the mint admin, its stores taking no stamp until then (as an independent thing held by the mint admin at write today); attaching a thing costs its size toward keepers of the enclosing bag.
+- With the record grant lowered to sync, the mint admin's readers (sync holders of D) know D's derived step secrets, so they can write claims on D, which otherwise only readers can (spec/sync-store.md §3 Step key).
 - Signing stays classical (Ed25519, as the suite is); post-quantum KEM boxes are unchanged, since derived epochs are never sealed to.
 
 ## Checked together
@@ -55,12 +56,13 @@ The epoch model's `S_all` (every action together) does not fit: stopped at 118M 
 - Carriage with the rest: the joint model has no addresses or opens.
 - Sync and admin epochs, floors and forks of the mint admin in the joint model (sync and forks are in their own models).
 - A writer's sync rotation under derived epochs with an outside grantee below write (write-authority question 3).
-- Sync-level claim keys: a role through a holder held at sync only is found only by a node reading that holder (Tess: a holder's sync secret gives a claim key; spec-keys writes it), against the model's "roles may be used indirectly".
+- Sync-level claim keys: a holder boxed at read gets a claim at its sync keyset too (spec/sync-store.md §3 Claims), so a node holding only its sync secrets finds it; not modelled.
+- Interim delete keys (spec/crypto.md §7): a derived admin epoch's delete key needs the mint admin's admin keyset, which a store of an outside sync holder lacks, so a Delete by the head delete key is unavailable there until admin rotates random.
 - The branch's ~5 failures where a removed reader is still served: its own code, untraced; the restart must test it.
 
 ## Build order
-1. Spec: keys (spec/crypto.md §3-§4 epochs, §7 out), permissions §3, store heads (spec/sync-store.md §2-§3, §6); carriage is written (spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5). Carriage joins the joint model next.
-2. Keys and heads in the engine and perm; delete keys and steps out.
+1. Spec: keys, actors and heads are written (spec/crypto.md §3-§4, §7 interim; spec/permissions.md §1-§3; spec/sync-store.md §2-§4, §6; spec/wire.md §4, §7-§8); carriage is written (spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5). Carriage joins the joint model next.
+2. Keys and heads in the engine and perm, schema/core.osis with them (`keys.0`: `actor`, `steps`, keyset salt, offset, salts, public keys; `sync.0` out); delete keys and steps out. Code citations of removed rules are marked `notes/dependence-proposal.md; interim`.
 3. Carriage restarted from main in the order of notes/carriage-design.md (Build order), reusing the branch's walk and `Unit` keying as reference.
 
 ## Tess's answers
@@ -73,9 +75,16 @@ The epoch model's `S_all` (every action together) does not fit: stopped at 118M 
 - **Costs** (the mint admin's KEM keys, re-boxes, write rotations after removals from the mint admin, holder stubs, a log entry per held-set change per peer sharing the open): fine.
 - **Sync through a holder**: a holder's sync secret gives a claim key, so roles held through a holder at sync work, if it works.
 
+## May-grant below write: no wait at the grant
+Checked against the spec rules. A reader G with may-grant grants an outside actor H read or sync on D whose epochs are derived:
+- G holds D's current derived read and sync epochs, so its may-grant grant boxes H at each (spec/permissions.md §2); a grant below write keys no mint admin and rotates nothing.
+- H's first claim needs the step key of a derived sync epoch, which no store can compute; G, a reader, computes it and puts it in D's `keys.0` `steps`, which a may-grant grant may (spec/crypto.md §3, spec/sync-store.md §3). Stores serve it in Head.
+- So H reads at once. What still waits on a writer, none of it at the grant: a store of H's node keeping D's kept unit unread cannot compute a derived write key, so writers find derived write blocked and rotate write random before they next stamp, that store taking deposits meanwhile (spec/crypto.md §4 Derived epochs, Boxed); after each rotation of the mint admin H is re-boxed by a writer (accepted cost); a sync-only granter still cannot compute a step key, so its grantee waits for a reader, as before.
+- Cost: a `steps` entry is unverifiable at stores, so a hostile may-grant reader can put a junk one and deny first claims at that epoch until it moves (availability only).
+
 ## Questions for Tess, in order
 1. **Store authority**: drop per-blob delete keys? Recommended: yes, option (a) of notes/purge-options.md: a bag's current writers delete at its stores. A removed party loses delete power at once, with no window and at O(1); what a purger that holds a carrying bag below write loses is direct reach there, its purge waiting for one of that bag's writers (readers drop purged content at once either way). Every per-blob alternative keeps a removed party's power for a window; the comparison, costs and the "pick two" check are there. Built last.
-2. **May-grant below write**: the wait for a writer seems avoidable (a granter that reads can compute the derived epochs' public keys and put them in the grant); being checked. Narrowing it is off the table: it would break read-only links (a joiner's grant is a may-grant grant).
+2. **The word actor**: the spec now uses it for a kind of thing (only actors are granted roles), where vision/abstract-model.md defines an actor as a thing that authorizes an action (issues/actors-term.md).
 
 ## Prior art
 No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Beelay reconciles document sets with RIBLT; additive key derivation is BIP32's and Tor v3's.

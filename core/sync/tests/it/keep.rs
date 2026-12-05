@@ -11,7 +11,7 @@ use osis_engine::sync::Holding;
 
 // spec/sync-judgement.md §3 (Own store: stamped when it writes S, a pulled entry stamped in place;
 // Giving a body), spec/sync-store.md §6 (Taking a stamped entry: a stamp under a
-// superseded write key is refused; Steps: the registrar logs the rotation stamped under the
+// superseded write key is refused), notes/dependence-proposal.md; interim (steps: the registrar logs the rotation stamped under the
 // source's head): node 0 (admin) writes t three times and a large value while node 1, keeping t's unit S unread,
 // is off, then rotates t's write secret, issuing a step. Each own entry of node 0 stands stamped under
 // the new head, the rotations the step registers under the step before it. With node 0 off,
@@ -97,7 +97,7 @@ fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgem
     }
 }
 
-// spec/sync-store.md §6 (Steps: each role commit a recorded step depends on is waited on by one
+// notes/dependence-proposal.md; interim (each role commit a recorded step depends on is waited on by one
 // step, stamped under its parent; Taking a stamped entry: one under a superseded write key goes
 // as a deposit), spec/sync-judgement.md §3 (Giving a body): node 0 rotates t's write secret twice
 // while node 1, keeping t's unit S unread, is off, issuing two steps; the second's write epoch
@@ -355,7 +355,7 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
     assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
 }
 
-// spec/sync-store.md §6 (Steps: a reader registers at each source keeping S unread the steps after
+// notes/dependence-proposal.md; interim (a reader registers at each source keeping S unread the steps after
 // the source's step), spec/sync-opens.md §6 (whether or not a connection holds its record):
 // node 0 rotates t's write secret, issuing a step, while node 1 (keeping S
 // unread) is apart from every reader, its record held by no connection; once they meet again the

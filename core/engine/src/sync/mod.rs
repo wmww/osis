@@ -147,7 +147,7 @@ pub struct HeldBlob {
     pub bytes: Vec<u8>,
 }
 
-/// The steps of a unit from a root to its head (spec/sync-store.md §5 Path).
+/// The steps of a unit from a root to its head (notes/dependence-proposal.md; interim).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Path {
     pub steps: Vec<Step>,
@@ -857,7 +857,7 @@ impl Engine {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
     }
 
-    /// The step due of `s` here (spec/sync-store.md §6 Steps, spec/permissions.md §3): `Some` with
+    /// The step due of `s` here (notes/dependence-proposal.md; interim): `Some` with
     /// the role commits it would register (the rotations of the newest sync, write and admin
     /// epochs and of those they supersede) when this node is an admin of S's thing holding an
     /// epoch newer than its recorded head registers. Sync issues it

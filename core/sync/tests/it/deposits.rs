@@ -652,7 +652,7 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
     }
 }
 
-// spec/sync-store.md §3 (Steps: a step counts), §6 (A store moves): two admin nodes of one account (0
+// spec/sync-store.md §6 (A store moves), notes/dependence-proposal.md; interim (a step counts): two admin nodes of one account (0
 // and 2), apart, each rotate S's sync secret and step S, so the store of a sync grantee of another
 // account (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path
 // does not take; node 2's later step (C, removing node 1) lists past the other sibling (B) only.
@@ -705,7 +705,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, osis_base::Tid)) 
     })
 }
 
-// spec/sync-opens.md §6 (ended: its `until` at a reader), spec/sync-store.md §6 (Steps: a step
+// spec/sync-opens.md §6 (ended: its `until` at a reader), (notes/dependence-proposal.md; interim: a step
 // waits on the rotations of the epochs it registers): node 0 removes node 1's sync grant and
 // rotates the admin secret before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
@@ -722,7 +722,7 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
-// spec/sync-store.md §3 (Steps: a step counts by a valid `sync.0` write recording it), §6: node 0
+// notes/dependence-proposal.md; interim (a step counts by a valid `sync.0` write recording it), spec/sync-store.md §6: node 0
 // makes T and gives node 2's account admin and node 1's sync (node 1 keeps S unread). Apart from
 // node 0, node 2 steps S twice (rotating sync), the second time after node 0 removed it. Joined
 // to node 1 alone, which holds the removal, node 2's steps count there for nothing: node 1 stays
@@ -769,7 +769,7 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() 
     }
 }
 
-// spec/sync-store.md §3 (Steps), §6 (Role entries: taken on their own
+// spec/sync-store.md §6 (Role entries: taken on their own
 // signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).

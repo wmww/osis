@@ -77,7 +77,7 @@ fn a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it_spec_sync_set_1() {
     lp.peers[0].engine.check_closure();
 }
 
-// spec/sync-set.md §2 Stub, spec/permissions.md §4 Stub, Copies, spec/wire.md §4 Sync-only cut:
+// spec/sync-set.md §2 Stub, spec/permissions.md §4 Stub, Copies, notes/dependence-proposal.md; interim (sync-only cut):
 // G's sync unit strongs X, which G holds only sync on and whose keys G's do not open: G's unit
 // carries X's stub as its sync-only cut (X's unit alone: no certificate copy of any part on
 // X), none of X's content, nor anything of a grant on X to another holder Z. Granted nothing on

@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(core.wrong_keys(&h), BTreeSet::from([t]));
     }
 
-    // spec/crypto.md §7 (Checked keys; First steps): a thing minted with a key lists, in its
+    // spec/crypto.md §7 (Checked keys), notes/dependence-proposal.md; interim (First steps): a thing minted with a key lists, in its
     // minting, keys no step recorded before places, and they count there alone: the same header
     // after a step is recorded (a re-minting by its key, which may since be lowered), or signed
     // by another key, is checked as any, and a key no step places is wrong.

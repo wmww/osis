@@ -2905,7 +2905,7 @@ mod tests {
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 
-    // spec/permissions.md §1 (record grant; record chain; max_chain_depth), §5: a writer mints A with admin X, B with admin A and C with admin B in one
+    // spec/permissions.md §1 (record grant; record chain), §5: a writer mints A with admin X, B with admin A and C with admin B in one
     // commit; the commit is valid wherever applied. With a mint admin the writer may not write,
     // the same chain fails the local check, as does a chain of new things past MAX_CHAIN_DEPTH.
     #[test]

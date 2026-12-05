@@ -87,7 +87,7 @@ fn a_granter_that_may_not_rotate_the_holder_leaves_it_out_spec_permissions_2() {
     assert_eq!(boxed_roles(&mut lp, 1, g, h), below, "boxed up to write, left out of admin");
 }
 
-// spec/crypto.md §3 (KEM key due: a first role, any role): a writer of H grants H read on G,
+// notes/dependence-proposal.md; interim (KEM key due: a first role, any role): a writer of H grants H read on G,
 // rotating H's roles up to write in; H's admin keyset stays bare. Peer 0, H's admin, learns of
 // the grant and runs KEM key due: H's admin keyset comes to carry one too, though H holds only
 // read. Fails with KEM keys only up to the role held.

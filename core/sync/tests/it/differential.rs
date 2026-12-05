@@ -224,7 +224,7 @@ fn a_refused_removal_removes_no_one() {
 }
 
 // spec/sync-judgement.md §6 (Stops: it shows only the sync proofs of the secrets it holds that no
-// step of its path bears), spec/sync-store.md §6 (Steps: at once at a source that keeps nothing):
+// step of its path bears), (notes/dependence-proposal.md; interim: at once at a source that keeps nothing):
 // node 2's account holds sync on node 0's thing, read by node 1's; node 2's is removed (node 2
 // stops past its keys), then node 1's (a second step), then node 2's is granted sync again. Node 2
 // takes the grant and stands at the readers' head, registered on at once from its step past its

@@ -1727,7 +1727,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         lp.peers[n].engine.check_index();
     }
 
-    // spec/crypto.md §3 (independent): a thing is independent while a valid `keys.0` part wrote a
+    // notes/dependence-proposal.md; interim: a thing is independent while a valid `keys.0` part wrote a
     // keyset, §4 (Reading-only secrets): secrets of an invalid commit are kept for reading only: admin A of G grants
     // X on G's dependent thing T (T's first `keys.0`, a rotation from derived epochs) after G's mint
     // admin removed A. Once A's grant is invalid, every node derives T from G again (encrypting under

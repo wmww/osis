@@ -1,5 +1,5 @@
 //! What sync signs entries with and what a step waits on (spec/sync-deposits.md,
-//! spec/sync-store.md §6 Steps): the role keys of a unit's head held here, the units a
+//! notes/dependence-proposal.md; interim): the role keys of a unit's head held here, the units a
 //! delivery names, and the role commits a step waits on.
 
 use super::Signers;

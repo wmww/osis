@@ -14,7 +14,7 @@ use crate::identity::Identity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The recorded path of a thing from its steps (spec/sync-store.md §5 Path): root to head, the head
+/// The recorded path of a thing from its steps (notes/dependence-proposal.md; interim): root to head, the head
 /// being the newest recorded step (`head_of`). `None` when no step's path verifies.
 pub(crate) fn recorded_path(steps: &BTreeMap<StepId, Step>) -> Option<Path> {
     let head = head_of(steps)?;

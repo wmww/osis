@@ -1,5 +1,5 @@
 # Write authority checked by keys
-> Summary: Design study (not built): every key-checked authority over a thing's writes (stamps, deletes at stores, the head) follows the current roles of the thing whose bag a store keeps, never a record chain: per-blob delete keys go (a bag's current writers delete, as they stamp), admin-issued steps go (a rotation commit moves the head, a writer's included), and a derived write epoch's public key comes from its parent's by additive derivation, read only by keepers that read the parent. Verdict, costs, the one fundamental limit, needs from the epoch model, questions for Tess. Model: core/test/tla/heads.
+> Summary: Why store authority follows the current roles of the thing whose bag a store keeps: heads by current covering epochs (spec'd: spec/sync-store.md §3) and additive derived write keys (spec'd: spec/crypto.md §4), with the reasons and model findings; and the open proposal to drop per-blob delete keys (a bag's current writers delete, as they stamp), its one fundamental limit and its question for Tess. Model: core/test/tla/heads.
 
 Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's epoch is derived from the mint admin's epoch or random, chosen by its rotator; no dependent/independent state; derivation only while the record grant stands. **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not).
 
@@ -21,36 +21,21 @@ Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's e
 - notes/sync-reasons.md (Delete keys) records why levels exist: a thing's admin who only reads S could delete at S's stores (Tess: "signatures over hashed tokens"). This design gives that up: question 1.
 
 ## 2. The head: current epochs, no steps
-- **The head** of T's bag is T's current epochs as every holder judges them from T's role entries, stores included (they already hold and judge them, spec/sync-judgement.md §6): write epochs for stamps and deletes, sync epochs for opens, deposits and claims. A rotation commit moves it at each holder that applies it, a writer's as much as an admin's. Forks: every current epoch counts; listing picks the newest (n, then nonce).
-- **Unblocked**: a store takes a stamp, Delete or open only under a current epoch that covers every departure from that role it holds (spec/crypto.md §4 Covers). Found by the model (`HC_nocover`): a writer rotating concurrently with a lowering boxes the lowered writer at an epoch that stays current. A rotator holding the departure finds the epoch blocked and rotates (existing rule), and the head moves again.
-- **Steps go**: `sync.0`, step IDs and the step forest, the step keys in `keys.0` and "an admin writes the step keys", the admin's issue duty and "a step is due", the head by depth, registering a step after its rotation commits are logged (TLC R9: the rotation commit is now the head move). What replaces them: Head answers T's current keysets; an older sync epoch's proof is served up to the rotation commit that superseded it; the step key moves into the sync keyset, written by its rotator (a writer or admin, so a reader). A write keyset carries its write public key. Since nothing checks a historic key any more, current keysets suffice: `sync.0`'s permanent growth (~290 B per rotation) goes.
-- **The gap this closes, real today for every independent thing** (checked against the spec text, spec/permissions.md §3 Unit role keys, spec/sync-store.md §6 Steps; not run): only an admin issues a step, so a writer's rotation moves no head until an admin is online. Meanwhile a removed sync holder keeps opening and keeping S at stores (spec/sync-judgement.md §6 Stops waits for the head), a lowered writer keeps stamping (role entries past the caps included) and deleting at level 3, and a granter seals to keysets the removed party holds (core/test/tla/rotation StepKeys `SK_writer_all`, the stated cost). No narrowing of may-grant or writer rotation is needed for it.
-- **Junk keys**: a writer can now publish a write key whose secret it boxes to nobody else, making itself the only stamper until an honest writer, finding no secret it holds for a current epoch, rotates (model: `Junk`, `Follow` holds). Before, only an admin's step placed keys. Bounded writer harm: question 2.
-- **Reworked, not done here**: StepKeys (sealing a holder by keysets its steps bind, learnt by Head) becomes keysets bound by their rotation commits; the Steps and Entry models; notes/sync-access.md.
+The rules are spec/sync-store.md §3 Head. Why:
+- **Covering, found by the model** (`HC_nocover`): a writer rotating concurrently with a lowering boxes the lowered writer at an epoch that stays current; a store taking stamps under any current epoch keeps taking that writer's.
+- **The gap it closed**: with admin-issued steps a writer's rotation moved no head until an admin was online, so a removed sync holder kept opening and a lowered writer kept stamping meanwhile.
+- **Junk keys**: a writer can publish a write key whose secret it boxes to nobody else, making itself the only stamper until an honest writer, finding no secret it holds for a current epoch, rotates (model: `Junk`, `Follow` holds). Availability only.
+- **Reworked, not done here**: StepKeys (sealing a holder by keysets its steps bind) becomes keysets bound by their rotation commits; the Steps and Entry models; notes/sync-access.md.
 
-## 3. Derived epochs: which public keys, checked by whom
+## 3. Derived write keys: why additive is sound
+The rule is spec/crypto.md §4 Derived epochs (write and delete keys; May derive).
 - With §1 and §2, the only public keys anyone without the secret checks are a write epoch's write key (stores of T's bag) and a sync epoch's step key (sync-only claimants and their stores). Admin epochs need none; read epochs a KEM key only where published for actors.
-- **Write key of a derived epoch**: scalar a_T = a_M + t, public A_T = A_M + t·B, t = H(A_M, tid, counter) mod ℓ, signing with the scalar directly (as Tor v3 blinding; the current delete signature already signs with a non-seed scalar). A keeper of T in the cheap case holds sync on T only through M, so it holds M's sync secret, reads M's keyset and computes A_T: zero bytes per thing. If the epoch model gives a cheap thing no bag of its own (its writes ride in M's bag and those of things reading it), nothing needs public derivation at all.
 - **Soundness for this use**:
   - A child scalar plus the parent's public key gives the parent's scalar (a_M = a_T − t), so every sibling's. A derived write epoch must never reach a holder that lacks its parent. Symmetric secrets (read, sync, and the seed material of everything else) stay hardened kdf outputs and may be boxed anywhere.
   - **Nonces**: Ed25519's deterministic nonce comes from a secret prefix; the child needs its own (kdf of the parent's, tid, counter), else one message signed under parent and child shares r and two equations give the scalar. That stamps cover the unit tid must not be what saves it.
   - Related keys: EdDSA hashes the public key into the challenge, and additive tweaks hashed from the parent public key are the BIP32 non-hardened and Tor v3 setting, analysed as secure for Schnorr-type signatures (Das, Erwig, Faust, Loss, Riahi, "The Exact Security of BIP32 Wallets", CCS 2021). A child that is the identity or of small order has negligible probability; strict verification rejects it anyway.
   - Linkability: anyone with A_M and the tid links A_T to M. Only T's keepers compute A_T, and they hold T's record already. Nothing new.
   - The §7 blind commitments go with §1. Had they stayed: a blob committing to a parent and a child key under one salt and blind would sign one digest with one nonce under two scalars, recovering the key.
-- **Rule for the epoch model**: a derived epoch of role r is blocked (spec/crypto.md §4 Encrypting under) at a node that knows a holder of T at sync or above outside the record grant whose node could not compute its public key, or a holder of r outside it (secrecy, above). A writer rotates write to random before it next stamps, which is the act that needs the key; the outside keeper takes deposits until then. Sync likewise for the step key, by a writer or admin.
-- **Step key** (X25519, kdf of the sync and read roles secrets) has no public derivation. In the cheap case nobody claims. A grant by a may-grant holder below write to an outside party on a thing whose sync epoch is derived leaves the grantee waiting for a writer to rotate sync, as a sync-only granter's grantee waits for a reader today. Narrowing that may-grant (Tess allows it) would remove the wait: question 3.
 
-## 4. Stamps on kept bags
-T's bag is stamped by T's current writers under T's current unblocked write epoch: random, from T's keyset; derived, computed by the keeper from M's keyset (§3). A commit on D goes to every bag carrying D, each stamped by that bag's writers; nothing of D's keys or roles appears at T's stores, so keepers learn no structure.
-
-## Needs from the epoch model
-- A derived epoch is a function of (parent epoch, tid, per-role counter); the counter and the derived/random choice live in T's role entries, absent in the cheap case.
-- Derivation stands only while the record grant does; the lowering's rotation goes random.
-- Derived write keys additive as in §3 (own nonce prefix); every other derived secret hardened.
-- The §3 blocked rule.
-- Whether a cheap thing has a bag of its own at keepers.
-
-## Questions for Tess
+## Question for Tess
 1. **Drop per-blob delete keys**: deletes at a bag's stores by its thing's current writers only (compared with the alternatives in notes/purge-options.md). A purge of a thing reaches another bag's stores through that bag's writers, and a malicious writer can delete any entry of its bag at stores (availability, recovered by holders). Adopt?
-2. **Rotations move the head; no admin steps**: a writer's rotation takes effect at stores at once, closing today's gap; a malicious writer can publish a junk write key until an honest writer rotates. Adopt?
-3. **May-grant across derivation**: a may-grant holder below write granting an outside party on a thing whose sync epoch is derived: the grantee waits for a writer, or such grants need write. Which?

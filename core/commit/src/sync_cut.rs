@@ -56,7 +56,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    // spec/wire.md §4 (sync-only cut): round-trips; bytes not canonical, or holders not ascending,
+    // spec: none, notes/dependence-proposal.md; interim (sync-only cut): round-trips; bytes not canonical, or holders not ascending,
     // repeated or naming the thing, are bad input; its shape tells it from a commit blob's plaintext
     #[test]
     fn a_sync_only_cut_round_trips_spec_wire_4() {

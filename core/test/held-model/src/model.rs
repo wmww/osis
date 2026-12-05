@@ -520,7 +520,7 @@ fn miskeyed(world: &World, placed: &StepKeys, c: &Commit) -> BTreeSet<ThingId> {
     out
 }
 
-/// spec/crypto.md §7 First steps: `c` is `t`'s minting by its record's key (it carries `t`'s
+/// notes/dependence-proposal.md; interim, First steps: `c` is `t`'s minting by its record's key (it carries `t`'s
 /// `created.0`, `t` is minted with a key and `c` is signed as `t`: no key grant is modelled), and
 /// no step on `t`'s record chain is recorded before it.
 fn first_steps(world: &World, placed: &StepKeys, c: &Commit, t: ThingId, chain: &[ThingId]) -> bool {

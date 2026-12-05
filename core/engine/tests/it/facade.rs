@@ -60,7 +60,7 @@ fn caps_read_from_the_nodes_entry_spec_sync_store_5() {
     assert_eq!(c.things.get(&t).map(|x| (x.entries, x.bytes)), Some((3, 4)));
 }
 
-// spec/sync-store.md §6 (Steps: an admin issues a step when it holds an epoch newer than its
+// spec: none, notes/dependence-proposal.md; interim (an admin issues a step when it holds an epoch newer than its
 // recorded head registers, a child of that head, after logging the rotation commits it registers):
 // nothing is due until a removal rotates; then the step is due, naming the removal's rotation
 // among what it registers, and its issue records a child of the recorded head at the new sync
@@ -264,7 +264,7 @@ fn a_crash_between_drop_and_clear_is_done_again_spec_perm_3() {
 }
 
 
-// spec/sync-store.md §6 (steps: registered only once the source holds the role commits its epochs
+// spec: none, notes/dependence-proposal.md; interim (steps: registered only once the source holds the role commits its epochs
 // depend on): a root's needs are the rotations of its epochs, held here.
 #[test]
 fn a_step_needs_its_epochs_rotations_spec_sync_store_6() {

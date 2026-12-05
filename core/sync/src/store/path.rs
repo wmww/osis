@@ -1,4 +1,4 @@
-//! Paths per unit (spec/sync-store.md §3, §5 Path): the steps from a root to the head this store
+//! Paths per unit (notes/dependence-proposal.md; interim): the steps from a root to the head this store
 //! serves, the path S's `sync.0` records here, at a reader and a node keeping S unread alike
 //! (`Store::serve_path`). A head move logs a head event.
 

@@ -1177,7 +1177,7 @@ fn record_then_grant_chain_applies_spec_perm_1() {
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
 }
 
-// spec/permissions.md §1 (`MAX_CHAIN_DEPTH`): n0 is mint admin of a chain of things down to one
+// notes/dependence-proposal.md; interim (`MAX_CHAIN_DEPTH`): n0 is mint admin of a chain of things down to one
 // link past the cap. A descent runs within the cap (spec/permissions.md §1 Record chain): a grant
 // on C to the thing at the cap lets n0 write C, the write applying at n0 and a receiver; through
 // the thing one link past it no path gives the role, and the write is refused.

@@ -292,7 +292,7 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
     assert_eq!(alice.at(o, k()).get().unwrap(), None, "alice reads no O");
 }
 
-// spec/crypto.md §3 (KEM key due): G, independent (granted), coming to hold admin for keys, by a thing minted with
+// spec: none, notes/dependence-proposal.md; interim (KEM key due): G, independent (granted), coming to hold admin for keys, by a thing minted with
 // admin G, makes a KEM key due on G once; its rotation writes the KEM key, so further mints make
 // none due. G's role commits stay put from n mints to 10n.
 #[test]

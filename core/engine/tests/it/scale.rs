@@ -1953,7 +1953,7 @@ fn deep_independence(d: usize) -> Work {
     w
 }
 
-// spec/permissions.md §3 (a dependent holder for keys of a thing becoming independent), notes/test-scale.md Scale:
+// spec: none, notes/dependence-proposal.md; interim (a dependent holder for keys of a thing becoming independent), notes/test-scale.md Scale:
 // making the bottom of a chain of d dependents independent makes the d things above it
 // independent, each rotation boxing the one above and judging the box chain over it once (its
 // keysets walked, the roles read back from it): the work per rotation grows with the depth, so

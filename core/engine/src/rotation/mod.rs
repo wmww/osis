@@ -746,7 +746,7 @@ fn finalize_due(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, done:
 /// three roles from its derived epochs (those of the next actor up its record chain: rotated
 /// first where this node can, the history boxes carry them), boxed to its current holders (its
 /// mint admin included; not one whose grant this node may finalize, `ended_holders`), with a
-/// `keys.0` carrying the keysets (spec/permissions.md §3, Own secrets
+/// `keys.0` carrying the keysets (notes/dependence-proposal.md; interim: Own secrets
 /// add only). Nothing when it has them already.
 pub(crate) fn own_secrets(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     if let Some((c, rot)) = own_secrets_rot(tx, t, None, None, done)? {

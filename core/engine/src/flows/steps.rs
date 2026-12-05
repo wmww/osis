@@ -1,4 +1,4 @@
-//! Units as role writes (spec/sync-store.md §2-§4, §6 Steps): a thing's steps in `sync.0`, the
+//! Units as role writes (notes/dependence-proposal.md; interim, steps): a thing's steps in `sync.0`, the
 //! root or child recorded when it is made independent, the steps an admin issues after rotations (registered at a node keeping the unit
 //! unread once it holds the role commits they register: sync orders that).
 
@@ -102,7 +102,7 @@ pub(crate) struct Due {
     pub(crate) epochs: std::sync::Arc<ActorEpochs>,
 }
 
-/// Whether this node issues a step of `g` now (spec/sync-store.md §6 Steps, spec/permissions.md
+/// Whether this node issues a step of `g` now (spec/permissions.md
 /// §3 next-step triggers): it is an admin of `g` and a step is due over its recorded head
 /// (`due_at`). The step is a child of the recorded head, never of a step it has not recorded.
 pub(crate) fn step_due(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<Due>> {
@@ -128,7 +128,7 @@ fn step_into(tx: &mut Tx<'_>, m: &mut Mutation, g: Tid) -> Result<Option<Step>> 
 }
 
 impl Engine {
-    /// Issues the step of `t` (spec/sync-store.md §6 Steps): the step due (`step_due`). `None` when
+    /// Issues the step of `t` (notes/dependence-proposal.md; interim): the step due (`step_due`). `None` when
     /// none is due or a role is blocked here (the step comes with the rotation that is made). Sync
     /// calls it once the rotations it registers are logged (`Engine::due_step`).
     pub fn issue_step(&mut self, t: &Tid) -> Result<Option<Step>> {

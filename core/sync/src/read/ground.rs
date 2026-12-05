@@ -148,7 +148,7 @@ pub trait Ground {
     /// Whether entry `e` of `c`'s body under S stands as this node's log of it
     /// (spec/sync-judgement.md §3 Own store: stamped where it writes S): where it holds S's head
     /// write key, one stamped under that key, but a role commit a recorded step waits on, stamped
-    /// under that step's parent where it holds its write key (spec/sync-store.md §6 Steps: one step
+    /// under that step's parent where it holds its write key (notes/dependence-proposal.md; interim: one step
     /// waits on it), own or a peer's alike; anywhere else, any entry held.
     fn stands(&mut self, s: &Tid, c: &BodyId, e: &Entry) -> Result<bool> {
         let _ = (s, c, e);
@@ -417,7 +417,7 @@ pub trait Ground {
         Ok(())
     }
     /// Whether this node's step of S is due and each role commit it registers is logged under S
-    /// in the own store (spec/sync-store.md §6 Steps: issued after logging the rotations it
+    /// in the own store (notes/dependence-proposal.md; interim: issued after logging the rotations it
     /// registers, so they are stamped under the head a store keeping S unread holds).
     fn step_ready(&mut self, s: &Tid) -> Result<bool> {
         let _ = s;

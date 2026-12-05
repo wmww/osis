@@ -1745,7 +1745,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
 }
 
 // spec/sync-judgement.md §3 (giving a body: nothing but role commits given at a source on an
-// earlier step of its recorded path), spec/sync-store.md §6 (Steps): a non-writer whose `sync.0`
+// earlier step of its recorded path), notes/dependence-proposal.md; interim: a non-writer whose `sync.0`
 // records step 1 gives K, standing at step 0, nothing until K stands at step 1.
 #[test]
 fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement_3() {
@@ -1760,7 +1760,7 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
-// spec/sync-store.md §6 (Steps: registering waits on the source holding the role commits the step
+// notes/dependence-proposal.md; interim (registering waits on the source holding the role commits the step
 // depends on; Taking a stamped entry: one under a superseded write key goes as a deposit): a
 // non-writer at step 1 gives K, standing at step 0, a role commit it holds unstamped, so the
 // registration it waits on can pass.
@@ -2936,7 +2936,7 @@ fn a_copy_holding_no_named_delta_leaves_for_a_header_copy_spec_sync_judgement_2(
     assert!(!w.sent().any(|m| *m == Sent::Delete(KC, new)), "the header-only copy deleted at K");
 }
 
-// spec/sync-store.md §6 Steps: a step due with the rotations it registers logged is issued at once,
+// notes/dependence-proposal.md; interim: a step due with the rotations it registers logged is issued at once,
 // whatever connections are open.
 #[test]
 fn a_ready_step_is_issued_at_once_spec_sync_store_6() {
