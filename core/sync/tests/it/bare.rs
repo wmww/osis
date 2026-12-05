@@ -43,7 +43,7 @@ fn held() -> (World, Tid) {
         e.commit(m).unwrap();
     });
     w.run();
-    let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
+    let s = t;
     assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps T unread");
     (w, s)
 }

@@ -3,7 +3,7 @@
 //! core/test/tla/rotation/ForkRot.tla.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, independent_thing, newest_read, rotate_as, rotate_leaving_out, synced};
+use super::tests::{grant, sealable_actor, newest_read, rotate_as, rotate_leaving_out, synced};
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use osis_base::{Role, Tid};
@@ -21,8 +21,8 @@ fn fork_on_m() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
     let (lp, (m, a, kp, kq)) = LocalPeer::cached("rotation::tests_foreign::fork_on_m", || {
         let mut lp = synced(3);
         let (p, q) = (lp.peers[P].engine.tid(), lp.peers[Q].engine.tid());
-        let m = independent_thing(&mut lp, 2);
-        let a = independent_thing(&mut lp, 2);
+        let m = sealable_actor(&mut lp, 2);
+        let a = sealable_actor(&mut lp, 2);
         for t in [m, a] {
             for h in [p, q] {
                 lp.peers[2].engine.grant(&t, &h, &grant(Role::Admin)).unwrap();
@@ -168,7 +168,7 @@ fn foreign_epoch_blocks_and_stays_current_spec_crypto_4() {
         super::blocked_epoch(tx, &tx.core.tid(), &a, Role::Read, &ep, &deps, super::Walk::Encrypt)
     });
     assert!(blocked.unwrap(), "eP is blocked at Q");
-    let x = independent_thing(&mut lp, Q);
+    let x = sealable_actor(&mut lp, Q);
     lp.peers[Q].engine.grant(&a, &x, &grant(Role::Read)).unwrap();
     assert!(boxed_at(&mut lp, Q, a, ep, x).is_some(), "the grant boxes X at eP");
     lp.advance(1000);
@@ -217,9 +217,9 @@ fn fork_below_g() -> (LocalPeer, Tid, Tid, Tid) {
     let (lp, (m, a, g)) = LocalPeer::cached("rotation::tests_foreign::fork_below_g", || {
         let mut lp = synced(3);
         let (p, q) = (lp.peers[P].engine.tid(), lp.peers[Q].engine.tid());
-        let m = independent_thing(&mut lp, 2);
-        let a = independent_thing(&mut lp, 2);
-        let g = independent_thing(&mut lp, 2);
+        let m = sealable_actor(&mut lp, 2);
+        let a = sealable_actor(&mut lp, 2);
+        let g = sealable_actor(&mut lp, 2);
         for t in [m, a, g] {
             for h in [p, q] {
                 lp.peers[2].engine.grant(&t, &h, &grant(Role::Admin)).unwrap();
@@ -333,7 +333,7 @@ fn fork_with_one_role_rotators() -> (LocalPeer, Tid, Tid, Tid, Epoch) {
     let (lp, (m, a, g, eq)) = LocalPeer::cached("rotation::tests_foreign::fork_with_one_role_rotators", || {
         let mut lp = synced(5);
         let ids: Vec<Tid> = (0..5).map(|i| lp.peers[i].engine.tid()).collect();
-        let (m, a, g) = (independent_thing(&mut lp, 2), independent_thing(&mut lp, 2), independent_thing(&mut lp, 2));
+        let (m, a, g) = (sealable_actor(&mut lp, 2), sealable_actor(&mut lp, 2), sealable_actor(&mut lp, 2));
         for t in [m, a, g] {
             for i in [P, Q] {
                 lp.peers[2].engine.grant(&t, &ids[i], &grant(Role::Admin)).unwrap();

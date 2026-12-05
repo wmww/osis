@@ -3,7 +3,7 @@
 //! seeded rng; delivery is explicit and order is the caller's. `Package` is plaintext (a test of
 //! what arrives regardless of keys), its parts noted opened under the receiver's newest current
 //! read epoch of their thing as if sealed so (`Engine::note_delivered`); `SealedPackage` is what a
-//! unit carries: each body sealed and wrapped under its independent's read secret as node-sync
+//! unit carries: each body sealed and wrapped under its things' read secrets as node-sync
 //! places it, opened only with the read secrets the receiver holds.
 
 use crate::engine::{Config, Engine};
@@ -29,7 +29,7 @@ pub struct Package {
 }
 
 /// A commit as units carry it (spec/sync-store.md §1-§3): its one sealed blob with a wrap under
-/// each independent among its parts, and the blobs the commit references (already sealed
+/// each thing among its parts, and the blobs the commit references (already sealed
 /// under link keys). Readers the sender holds no current read secret for get no wrap.
 #[derive(Clone, Debug)]
 pub struct SealedPackage {
@@ -38,8 +38,8 @@ pub struct SealedPackage {
     pub blobs: Vec<(BlobId, Vec<u8>)>,
 }
 
-/// The sealed blob with its wraps: per independent among the commit's parts, the wrap under
-/// that actor's read secret (as a unit of it would carry it).
+/// The sealed blob with its wraps: per thing among the commit's parts, the wrap under
+/// that thing's read secret (as a unit of it would carry it).
 #[derive(Clone, Debug)]
 pub struct SealedEntry {
     pub id: BlobId,
@@ -425,7 +425,7 @@ impl Engine {
         let Some(b) = self.body(id)? else { return Ok(None) };
         let Some(s) = self.seal(&b, osis_blob::Class::of_marker(self.header(id).and_then(|h| h.ephemeral)), &[], rng)? else { return Ok(None) };
         let mut wraps = Vec::new();
-        for a in self.independents(id) {
+        for a in self.part_things(id) {
             if self.run(|tx| crate::rotation::blocked_roles_of(tx, &tx.core.tid(), &a, crate::rotation::Walk::Log))?.contains(&osis_base::Role::Read) {
                 continue;
             }
@@ -435,12 +435,12 @@ impl Engine {
         Ok(Some(SealedPackage { id: *id, entries: vec![SealedEntry { id: s.id, blob: s.blob, wraps }], blobs: pk.blobs }))
     }
 
-    /// The independents of a held commit's parts, distinct, in part order.
-    pub fn independents(&mut self, id: &CommitId) -> Vec<osis_base::Tid> {
+    /// The things of a held commit's parts, distinct, in part order.
+    pub fn part_things(&mut self, id: &CommitId) -> Vec<osis_base::Tid> {
         let Some(h) = self.header(id) else { return Vec::new() };
         let mut out = Vec::new();
         for a in &h.aspects {
-            let r = self.core.reader_of(&a.tid);
+            let r = a.tid;
             if !out.contains(&r) {
                 out.push(r);
             }
@@ -635,9 +635,9 @@ pub(crate) fn holding(pk: &Package, b: &CommitBlob, parts: &BTreeSet<usize>) -> 
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Account {
-    /// A: minted with the node thing as mint admin, independent at its minting.
+    /// A: minted with the node thing as mint admin.
     pub thing: Tid,
-    /// A's profile: minted with admin A, independent; read by A's contacts.
+    /// A's profile: minted with admin A; read by A's contacts.
     pub profile: Tid,
 }
 
@@ -812,7 +812,6 @@ impl LocalPeer {
         let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         for i in (0..self.peers.len()).filter(|i| *i != j) {
-            // a grant is on an independent thing (a dependent one shows its independent's roster)
             let e = &self.peers[i].engine;
             let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.created(t).is_some()).collect();
             for t in due {

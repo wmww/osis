@@ -136,7 +136,7 @@ fn several_writers_grow_nothing_spec_commits_5() {
 /// holds then, and what reading S's head costs there (`head_reads`).
 fn keysets_after_rotations(w: &mut World, n: usize) -> (Vec<usize>, Vec<u64>) {
     let t = w.history.things[0].0;
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     let kept = w.engine(1).kept_sync_secrets(&s).len();
     for i in 1..=n {
         w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
@@ -157,7 +157,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
     for i in 0..3 {
         let ask = |w: &mut World| {
             let _ = (w.store(i).head(s).unwrap(), w.store(i).head_id(s).unwrap());
-            let _ = w.engine(i).unit_tids(&s.tid).unwrap();
+            let _ = w.engine(i).unit_head(&s.tid).unwrap();
         };
         ask(w);
         osis_base::costs::take();
@@ -350,7 +350,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
     assert!(at_store(&mut w), "node 3 holds the write");
@@ -428,7 +428,7 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     let head_move = |w: &mut World, n: usize| {
         for i in 0..n {
             w.write(0, |e| {
@@ -1244,7 +1244,7 @@ fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
     w.cap = crate::harness::WIDE_CAP;
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     let k = w.node(2).account.unwrap();
     let mut at_store = Vec::new();
     for _ in 0..5 {

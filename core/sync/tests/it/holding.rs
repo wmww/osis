@@ -208,7 +208,7 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     w.run();
     strong(&mut w, 1, None, t, true);
     w.run();
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit"));
+    let s = Unit::kept(t);
     let before = w.store(1).entries(&s).unwrap().len();
     w.write(0, |e| e.set_actor(&t, true)).unwrap();
     w.write(0, |e| {
@@ -698,7 +698,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
         let (mut w, (alice, _, t0)) = alice_reads_t0();
         let t2 = unlinked_t2(&mut w, t0, alice);
         w.run();
-        let s0 = Unit::thing(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
+        let s0 = Unit::thing(t0);
         for refiled in [false, true] {
             for i in [0, 1, 2] {
                 assert_eq!(value(&mut w, i, &t0), Some(Value::Str("t0".into())), "back {back}, refiled {refiled}: node {i} reads T0");
@@ -753,7 +753,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again_spec_permissions_
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
     w.write(2, |e| e.lower(&t2, &osis_engine::flows::Lowering { holder: t0, new: None, retain: None })).unwrap();
     w.run();
-    let s0 = Unit::thing(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
+    let s0 = Unit::thing(t0);
     refile(&mut w, 2, 0, &s0, false);
     assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
     assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
@@ -834,7 +834,7 @@ fn a_reader_down_a_chain_lowered_to_sync_reads_the_thing_no_more_spec_permission
     lower_record_grant(&mut w, 1, t2, t1, Some(Role::Sync));
     w.run();
     for t in [t0, t1] {
-        let s = Unit::thing(w.engine(1).unit_tid_of(&t).unwrap().unwrap());
+        let s = Unit::thing(t);
         refile(&mut w, 1, 0, &s, false);
     }
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
@@ -857,7 +857,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart_spec_permissions_3
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept unread");
     assert!(!holds_value(&mut w, 1, &t), "lowered: holds T's value");
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     refile(&mut w, 0, 1, &s, false);
     w.power_off(1);
     w.power_on(1);
@@ -884,7 +884,7 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly_spec_sync_set_2() {
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
     w.write(1, |e| e.lower(&t2, &osis_engine::flows::Lowering { holder: t0, new: None, retain: None })).unwrap();
     w.run();
-    let s0 = Unit::thing(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
+    let s0 = Unit::thing(t0);
     refile(&mut w, 1, 0, &s0, false);
     assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
     assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Unread), "kept unread by her sync grant");
@@ -1007,7 +1007,7 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
     w.heal();
     w.run();
     assert!(w.engine(1).roster(&t1).contains_key(&t0), "Bob holds the sibling's grant");
-    let ids: Vec<_> = (0..3).map(|i| w.engine(i).unit_tid_of(&t1).unwrap()).collect();
+    let ids: Vec<_> = (0..3).map(|i| w.engine(i).unit_head(&t1).unwrap().map(|_| t1)).collect();
     assert!(ids[0].is_some() && ids.iter().all(|x| *x == ids[0]), "one unit for T1 at every node: {ids:?}");
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
     assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's: {}", w.why_role(0, &t1));
@@ -1332,7 +1332,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
 #[test]
 fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
-    let s0 = Unit::thing(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
+    let s0 = Unit::thing(t0);
     let mut sealed = 0;
     for id in &chain {
         if !w.engine(1).sync_body(&s0, id).unwrap().is_some_and(|m| m.certificate) {
@@ -1353,8 +1353,8 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
 #[test]
 fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();
-    let s0 = Unit::thing(w.engine(1).unit_tid_of(&t0).unwrap().unwrap());
-    let s3 = Unit::thing(w.engine(1).unit_tid_of(&t3).unwrap().unwrap());
+    let s0 = Unit::thing(t0);
+    let s3 = Unit::thing(t3);
     let mut passed = 0;
     for id in &chain {
         for b in w.engine(1).commit_blobs(&id.commit).unwrap().iter() {

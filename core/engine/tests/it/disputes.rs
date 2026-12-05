@@ -238,7 +238,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     f.lp.peers[3].engine.take_wakes();
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 3), (false, true), "b's side");
-    let s = f.lp.peers[3].engine.unit_tid_of(&f.t).unwrap().unwrap();
+    let s = f.t;
     assert!(f.lp.peers[3].engine.take_wakes().pulled_anew.contains(&osis_engine::sync::Unit::thing(s)), "the other side is fetched anew");
     send_carried(&mut f.lp, 1, 3, &g);
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");

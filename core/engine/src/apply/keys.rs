@@ -33,7 +33,7 @@ pub(crate) fn map(f: Option<&Fragment>) -> Option<&osis_crdt::Map> {
 }
 
 /// Notes `boxes_to` for a `secrets.0` delta of any validity (the boxes keyed to each holder, for
-/// `flows::reopen_dependents`; a load notes every held part alike).
+/// `flows::reopen_from`; a load notes every held part alike).
 pub(crate) fn note_boxes_to(core: &mut Core, actor: &Tid, delta: &Fragment) {
     for (bk, k) in written_boxes(delta) {
         core.ix.boxes_to.insert(bk.holder.0, (*actor, k.clone()));
@@ -766,12 +766,12 @@ pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, actor: Tid, now_val
 /// Opens, for reading only, the boxes and history boxes of held role commit `id`'s invalid
 /// `secrets.0` delta on `actor` (spec/crypto.md §4 Reading-only secrets: a box proves itself by what it opens,
 /// a box opens whether or not its commit counts), then what that opens in turn
-/// (`flows::reopen_dependents`: the history boxes of `actor`'s other invalid commits, the boxes
+/// (`flows::reopen_from`: the history boxes of `actor`'s other invalid commits, the boxes
 /// sealed to `actor`). What it gives is never encrypted under, and goes with the commit
 /// (`unindex`) or once an applied valid box carries it.
 pub(crate) fn read_invalid(tx: &mut Tx<'_>, id: &CommitId, author: Tid, actor: Tid, delta: &Fragment) -> Result<()> {
     if read_invalid_delta(tx, id, author, actor, delta)? {
-        crate::flows::reopen_dependents(tx, actor)?;
+        crate::flows::reopen_from(tx, actor)?;
     }
     Ok(())
 }
@@ -787,7 +787,7 @@ fn read_invalid_delta(tx: &mut Tx<'_>, id: &CommitId, author: Tid, actor: Tid, d
 }
 
 /// The invalid `secrets.0` deltas on `actor` held (`read_invalid`), opened again: an opener of
-/// theirs came to be held, `actor` itself included (`flows::reopen_dependents`). O(the commits
+/// theirs came to be held, `actor` itself included (`flows::reopen_from`). O(the commits
 /// invalid there). Whether anything was learned.
 pub(crate) fn reread_invalid(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
     let ak = osis_base::Ak::new("secrets.0").map_err(|_| crate::Error::Misuse("ak"))?;
@@ -889,7 +889,7 @@ fn edit_rotations(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::Ac
     let before = salts(tx);
     edit_epochs(tx, actor, f);
     if salts(tx) > before && crate::apply::ingest_secrets_keys(tx, &actor, &[], &[])? {
-        crate::flows::reopen_dependents(tx, actor)?;
+        crate::flows::reopen_from(tx, actor)?;
     }
     Ok(())
 }
@@ -929,7 +929,7 @@ pub(crate) fn read_pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob
         // what boxes to `a` opens with it, as for an invalid box (`read_invalid`): the same
         // secrets whatever the order the commits came in
         if read_for_reading(tx, &a, &s, from) {
-            crate::flows::reopen_dependents(tx, a)?;
+            crate::flows::reopen_from(tx, a)?;
         }
     }
     Ok(())
@@ -957,7 +957,7 @@ pub(crate) fn note_pending_openers(core: &mut Core, id: &CommitId, mut openers: 
 
 /// The pending commits whose boxes `opener`'s secrets may open (`Indexes::pend_opened`), their
 /// boxes read again for reading (`read_for_reading`), after `opener` learned secrets
-/// (`flows::reopen_dependents`). O(those commits' `secrets.0` parts). The actors that learned.
+/// (`flows::reopen_from`). O(those commits' `secrets.0` parts). The actors that learned.
 pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid) -> Result<Vec<Tid>> {
     let ids: Vec<CommitId> = tx.core.ix.pend_opened.get(opener).into_iter().flatten().copied().collect();
     let mut learned = Vec::new();

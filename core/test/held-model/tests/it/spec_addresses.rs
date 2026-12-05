@@ -1,5 +1,5 @@
-//! Every thing has an address (held_model::addresses; notes/carriage-design.md): the cases of
-//! issues/dependent-carriage.md and issues/public-read-through-holders.md as hand worlds, and
+//! Every thing has an address (held_model::addresses; notes/carriage-design.md): the carriage
+//! cases an address per thing answers as hand worlds, and
 //! random histories against the oracle, each control failing.
 use held_model::addresses::*;
 
@@ -106,7 +106,7 @@ fn addresses_node_roots_share_the_dependent() {
     }
 }
 
-/// Case 3 and issues/public-read-through-holders.md: P is public, D minted with P; a stranger
+/// Case 3, the public's read: P is public, D minted with P; a stranger
 /// (node 1) redeems a locator to D naming P and reads it, and still reads it once D is promoted
 /// (the public reads through P's record grant). Without the public's role through holders it
 /// stops reading at the promotion.

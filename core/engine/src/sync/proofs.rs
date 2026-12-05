@@ -252,8 +252,10 @@ impl Engine {
     /// The proven thing among `proven` whose proven role on read unit `s`'s thing is write or
     /// above (spec/permissions.md §4: whom a Stranded message goes to).
     pub fn writer_of(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<Option<Tid>> {
-        let Some((t, _)) = self.read_unit(s)? else { return Ok(None) };
-        let a = self.core.reader_of(&t);
+        if self.read_head(s)?.is_none() {
+            return Ok(None);
+        }
+        let a = s.tid;
         Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Write)).map(|p| p.thing))
     }
 
@@ -282,7 +284,7 @@ impl Engine {
             return Ok(true);
         }
         Ok(things.iter().any(|t| {
-            let a = self.core.reader_of(t);
+            let a = *t;
             proven.iter().any(|p| !self.core.is_own(&p.thing) && self.core.proven_role(p, &a).is_some())
         }))
     }
@@ -297,7 +299,7 @@ impl Engine {
             return Ok(true);
         }
         Ok(things.iter().any(|t| {
-            let a = self.core.reader_of(t);
+            let a = *t;
             !self.core.held_here_only(&a, &mut BTreeSet::new())
         }))
     }

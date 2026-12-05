@@ -19,7 +19,7 @@ fn setup() -> (World, Tid, Unit, CommitId) {
         let mut w = world_of(0, 2, 2);
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
         let t = w.history.things[0].0;
-        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        let s = Unit::kept(t);
         let c = w.write(0, |e| {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("v".into())).unwrap();

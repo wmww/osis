@@ -3,7 +3,7 @@
 //! and this node's caps.
 
 use crate::sync::Unit;
-use super::{Caps, Holding, OwnedUnit, ReadCredentials, SyncSet, ThingCaps, ThingSync};
+use super::{Caps, Holding, UnitHead, ReadCredentials, SyncSet, ThingCaps, ThingSync};
 use crate::engine::Engine;
 use crate::error::Result;
 use osis_base::{Role, Tid};
@@ -248,18 +248,19 @@ impl Engine {
     }
 
     /// What a reader of `s` opens and acts with: per thing whose read secrets open `s`
-    /// (`opening_things`, each one judged), its head, the keys held there and the sync secrets
+    /// (`opening_thing`, each one judged), its head, the keys held there and the sync secrets
     /// held. `None` when `s` is no unit this node reads.
     pub(crate) fn read_credentials_now(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
-        let opening = self.opening_things(s)?;
-        let things = if opening.is_empty() { self.sync_things_of(s)? } else { opening.clone() };
-        if things.is_empty() {
+        let opening = self.opening_thing(s)?;
+        let thing = opening.or(self.unit_thing(s)?);
+        if thing.is_none() {
             return Ok(None);
         }
         let mut c = ReadCredentials::default();
-        for t in &opening {
-            let Some(o) = self.owned_units(t)? else { continue };
-            self.credentials_of(&mut c, t, &o)?;
+        if let Some(t) = opening
+            && let Some(o) = self.unit_head(&t)?
+        {
+            self.credentials_of(&mut c, &t, &o)?;
         }
         // claim keys at the step keys of its head and the heard one, of each sync epoch no held
         // secret opens by proof
@@ -278,7 +279,7 @@ impl Engine {
         at.sort();
         at.dedup();
         if !at.is_empty() {
-            let claimants = self.claimants(&things);
+            let claimants = self.claimants(thing);
             for (sync, step_key) in &at {
                 c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, step_key)).map(|x| (*sync, x)));
             }
@@ -290,12 +291,12 @@ impl Engine {
     /// derives a head sync key (spec/sync-opens.md §4 Admissible, tests): of each holder it
     /// reaches S's thing through (`claimants`), the public's among them, at each head step key.
     pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
-        let things = self.sync_things_of(s)?;
-        let claimants = self.claimants(&things);
+        let thing = self.unit_thing(s)?;
+        let claimants = self.claimants(thing);
         Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, sk)).collect::<Vec<_>>()).collect())
     }
 
-    /// The holders whose claims this node tries on `s`'s things `things` (spec/sync-opens.md §4
+    /// The holders whose claims this node tries on `s`'s thing `thing` (spec/sync-opens.md §4
     /// Admissible, tests): every actor whose read or sync keysets it holds (its own things, those
     /// boxed to it, its link keys), whichever roster names them: a holder
     /// chain to a thing is learned only from the thing's roster at its head, which a node trying
@@ -303,14 +304,14 @@ impl Engine {
     /// there (at any step), or where it holds `s` without reading it (at its head). Brute force:
     /// claims are tried only while no held secret opens the head (`read_credentials_now`), and a
     /// node holds the keysets of the few actors it holds roles through.
-    pub(crate) fn claimants(&mut self, things: &[Tid]) -> super::Claimants {
+    pub(crate) fn claimants(&mut self, thing: Option<Tid>) -> super::Claimants {
         let me = self.core.tid();
         let mut keys: Vec<(Option<Tid>, osis_crypto::KemSecret)> = Vec::new();
         let mut public = false;
         let mut public_at_head = false;
-        for t in things {
+        for t in thing.iter() {
             public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
-            public |= self.core.key_holders(&self.core.reader_of(t)).iter().any(|(m, _)| m.is_public());
+            public |= self.core.key_holders(t).iter().any(|(m, _)| m.is_public());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),
@@ -348,7 +349,7 @@ impl Engine {
     }
 
     /// Adds what thing `t` of `s` (owning it as `o`) opens and acts with to `c`.
-    fn credentials_of(&mut self, c: &mut ReadCredentials, t: &Tid, o: &OwnedUnit) -> Result<()> {
+    fn credentials_of(&mut self, c: &mut ReadCredentials, t: &Tid, o: &UnitHead) -> Result<()> {
         c.head = Some(o.head.clone());
         c.keys = self.head_keys(t, &o.head)?;
         if let Some(e) = self.core.epochs(t) {
@@ -371,8 +372,9 @@ impl Engine {
     /// else its newest held: what orders the wraps of `s`'s entries (`osis_blob::wrap_order`).
     pub fn current_read_secrets(&mut self, s: &Unit) -> Result<Vec<Secret32>> {
         let mut out = Vec::new();
-        for t in self.opening_things(s)? {
-            let Some(e) = self.core.epochs(&t) else { continue };
+        if let Some(t) = self.opening_thing(s)?
+            && let Some(e) = self.core.epochs(&t)
+        {
             let read = e.role(Role::Read);
             let current: Vec<Secret32> = read.current().into_iter().filter_map(|ep| Some(read.secret(&ep)?.secret().clone())).collect();
             match current.is_empty() {
@@ -394,8 +396,9 @@ impl Engine {
         if role == Role::Sync {
             ranked.insert(*e);
         }
-        for t in self.opening_things(s)? {
-            let Some(ep) = self.core.epochs(&t) else { continue };
+        if let Some(t) = self.opening_thing(s)?
+            && let Some(ep) = self.core.epochs(&t)
+        {
             commits.extend(ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()));
             if role != Role::Sync {
                 ranked.extend(ep.role(Role::Sync).epochs().filter(|(_, i)| i.rotations.keys().any(|c| commits.contains(c))).flat_map(|(_, i)| i.superseded_epochs()));
@@ -418,8 +421,9 @@ impl Engine {
     /// copies by their commit's blobs, record blobs by those noted under `s` at such a rank.
     fn certificate_blobs_ranked(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
         let mut out = Vec::new();
-        for t in self.opening_things(s)? {
-            let Some(ep) = self.core.epochs(&t) else { continue };
+        if let Some(t) = self.opening_thing(s)?
+            && let Some(ep) = self.core.epochs(&t)
+        {
             // `e` and what it supersedes, transitively
             let sync = ep.role(Role::Sync);
             let mut held = BTreeSet::from([*e]);
@@ -440,51 +444,33 @@ impl Engine {
         Ok(out)
     }
 
-    /// The thing whose recorded path `s` is (an entry of its `sync.0`, no hint), read here or by
-    /// the read secrets of it still held (`opening_things`: a unit sync still syncs after it
-    /// left the sync set), with that record. A rule reading S's steps or its actor's keys acts on
-    /// it alone; a unit only a followed link names records no path, so none.
-    pub(crate) fn read_unit(&mut self, s: &Unit) -> Result<Option<(Tid, OwnedUnit)>> {
-        for t in self.opening_things(s)? {
-            if let Some(o) = self.owned_units(&t)?.filter(|o| !o.hint) {
-                return Ok(Some((t, o)));
-            }
-        }
-        Ok(None)
+    /// `s`'s established head where `s`'s thing is read here or by the read secrets of it still
+    /// held (`opening_thing`: a unit sync still syncs after it left the sync set). A rule reading
+    /// the thing's keys at its head acts on it alone.
+    pub(crate) fn read_head(&mut self, s: &Unit) -> Result<Option<UnitHead>> {
+        let Some(t) = self.opening_thing(s)? else { return Ok(None) };
+        Ok(self.unit_head(&t)?.filter(|o| o.established))
     }
 
-    /// `s`'s things and how this node holds `s`: every thing owning `s` (`sync_things_of`) whose
-    /// `thing_sync` lists it, read while any reads it (`rows::fold`). The sync set's entry for
-    /// `s` when the closure holds them.
+    /// How this node holds `s`, where `s`'s thing (`unit_thing`) lists it (`thing_sync`): the
+    /// sync set's entry for `s`.
     pub fn sync_holder(&mut self, s: &Unit) -> Result<Option<super::Held>> {
         let mut m = BTreeMap::new();
-        for t in self.sync_things_of(s)? {
-            if let Some((_, h)) = self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s) {
-                m.insert(t, h);
-            }
+        if let Some(t) = self.unit_thing(s)?
+            && let Some((_, h)) = self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s)
+        {
+            m.insert(t, h);
         }
         Ok(super::rows::fold(&m))
     }
 
-    /// The thing of `s`'s things whose `sync.0` records `s` (no hint), with that record: what a
-    /// rule reading S's steps acts on. A unit only a followed link names records no path, so none.
-    pub(crate) fn recorded_owner(&mut self, s: &Unit) -> Result<Option<(Tid, OwnedUnit)>> {
-        for t in self.sync_things_of(s)? {
-            if let Some(o) = self.owned_units(&t)?.filter(|o| !o.hint) {
-                return Ok(Some((t, o)));
-            }
-        }
-        Ok(None)
-    }
-
-    /// The held sync secrets of kept-unread `s`'s things, by epoch: those its boxes give and
+    /// The held sync secrets of kept-unread `s`'s thing, by epoch: those its boxes give and
     /// those held from the node's own reading (a node lowered to sync keeps its sync secrets,
-    /// `rotation::lost`); every one of its things alike (spec/sync.md §3 Kept units, Held
-    /// sync secrets).
+    /// `rotation::lost`) (spec/sync.md §3 Kept units, Held sync secrets).
     pub fn kept_sync_secrets(&mut self, s: &Unit) -> Vec<(osis_crypto::Epoch, osis_crypto::Secret32)> {
-        let Ok(things) = self.sync_things_of(s) else { return Vec::new() };
+        let Ok(thing) = self.unit_thing(s) else { return Vec::new() };
         let mut out = Vec::new();
-        for t in things {
+        if let Some(t) = thing {
             if let Some(e) = self.core.epochs(&t) {
                 out.extend(e.role(osis_base::Role::Sync).held_newest_first().into_iter().map(|(ep, x)| (ep, x.secret().clone())));
             }
@@ -497,9 +483,9 @@ impl Engine {
         out
     }
 
-    /// `s`'s thing, where it has a unit here (`owned_units`).
-    pub(crate) fn sync_things_of(&mut self, s: &Unit) -> Result<Vec<Tid>> {
-        Ok(if self.owned_units(&s.tid)?.is_none() { Vec::new() } else { vec![s.tid] })
+    /// `s`'s thing, where it has units here (`unit_head`).
+    pub fn unit_thing(&mut self, s: &Unit) -> Result<Option<Tid>> {
+        Ok(self.unit_head(&s.tid)?.map(|_| s.tid))
     }
 
     /// The thing holding this node's settings (spec/sync-set.md §1): the one its node root's

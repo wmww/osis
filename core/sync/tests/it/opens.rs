@@ -1810,7 +1810,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
         w.cap = crate::harness::WIDE_CAP;
         let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, one), Grant(0, 0, 2, Gives::Reads), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+        let s = t;
         // node 1 keeping t unread: the nodes share t's kept unit
         let s = if matches!(one, Gives::Reads) { Unit::thing(s) } else { Unit::kept(s) };
         let before = write_value(&mut w, t, &s, 1);
@@ -1910,7 +1910,7 @@ fn a_removed_reader_meeting_a_reader_first_takes_its_removal_alone_spec_sync_ope
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     let before = write_value(&mut w, t, &s, 1);
     w.advance(1000);
     assert!(!before.is_empty() && before.is_subset(&held_of(&w, 2, &s)), "node 2 reads t");
@@ -1966,7 +1966,7 @@ fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     let before = write_value(&mut w, t, &s, 1);
     w.advance(1000);
     assert!(!before.is_empty() && before.is_subset(&held_of(&w, 1, &s)) && before.is_subset(&held_of(&w, 2, &s)));
@@ -2240,7 +2240,7 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     w.told(0, t, bob, &grant(Role::Sync)).unwrap();
     holds(&mut w, 1, t);
     w.run();
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), osis_engine::sync::Holding::Unread)));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "Bob keeps S");
     remove(&mut w, 0, t, bob);

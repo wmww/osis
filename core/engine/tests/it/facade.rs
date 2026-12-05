@@ -21,10 +21,10 @@ fn read_credentials_spec_sync_opens_4() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
-    let ds = Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     assert_eq!(ds.tid, d);
-    let ids = e.unit_tids(&d).unwrap().unwrap();
-    assert!(!ids.hint);
+    let ids = e.unit_head(&d).unwrap().unwrap();
+    assert!(ids.established);
     let head = ids.head.clone();
     let sync = e.epochs(&d).unwrap().sync.newest_held().map(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key()).unwrap();
     assert_eq!(head.keys(osis_crypto::RoleKey::Sync), vec![&sync], "its current sync epoch");
@@ -75,7 +75,7 @@ fn any_rotation_moves_the_head_spec_sync_store_3() {
     lp.peers[0].engine.grant(&t, &ps[2], &grant_of(Role::Read)).unwrap();
     lp.hold(t);
     lp.sync_all().unwrap();
-    let head = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.unit_tids(&t).unwrap().unwrap().head.clone();
+    let head = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.unit_head(&t).unwrap().unwrap().head.clone();
     let before = head(&mut lp, 0);
     assert_eq!(head(&mut lp, 1), before, "one head at the admin and the writer");
     lp.peers[1].engine.rotate_leaving_out(&t, &[Role::Write], &[]).unwrap().expect("the writer rotates write");
@@ -379,7 +379,7 @@ fn history_completes_with_a_pass_spec_sync_status_3() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
-    let ds = Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     assert_eq!(e.passes_wanted().unwrap().get(&ds), Some(&0), "one pass, whenever");
     assert!(!e.history_complete(&d).unwrap());
     let now = e.begin_pass();
@@ -427,7 +427,7 @@ fn record_blob_framed(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_bas
 #[test]
 fn a_record_blob_of_another_prefix_is_bad_spec_wire_3() {
     let (mut lp, d) = crate::flows::account_two_nodes();
-    let ds = Unit::thing(lp.peers[0].engine.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     let a = lp.peers[0].engine.tid();
     let u = thing_of(&mut lp, 0, a);
     let real = lp.peers[0].engine.core.created(&u).cloned().unwrap();
@@ -448,7 +448,7 @@ fn a_record_blob_of_another_prefix_is_bad_spec_wire_3() {
 #[test]
 fn a_forged_record_in_a_record_blob_names_no_other_thing_spec_wire_3() {
     let (mut lp, d) = crate::flows::account_two_nodes();
-    let ds = Unit::thing(lp.peers[0].engine.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     let u = unshared_thing(&mut lp, d);
     let real = lp.peers[0].engine.core.created(&u).cloned().unwrap();
     assert!(lp.peers[1].engine.core.created(&u).is_none(), "u not spread");
@@ -487,7 +487,7 @@ fn unshared_thing(lp: &mut LocalPeer, admin: Tid) -> Tid {
 #[test]
 fn a_held_strong_awaits_its_things_record_spec_commits_4() {
     let (mut lp, d) = crate::flows::account_two_nodes();
-    let ds = Unit::thing(lp.peers[0].engine.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     let u = unshared_thing(&mut lp, d);
     lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
     assert!(lp.peers[1].engine.core.created(&u).is_none() && !lp.peers[1].engine.closure_holds(&u), "u unknown at peer 1");
@@ -512,7 +512,7 @@ fn later_write_on(lp: &mut LocalPeer, u: Tid) {
 /// records learned, loose left, whether the genuine one was learned once awaited).
 fn junk_records(n: usize) -> (usize, usize, usize, bool) {
     let (mut lp, d) = crate::flows::account_two_nodes();
-    let ds = Unit::thing(lp.peers[0].engine.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     let u = unshared_thing(&mut lp, d);
     let real = lp.peers[0].engine.core.created(&u).cloned().unwrap();
     let junk: Vec<osis_base::CreationRecord> = (0..n).map(|i| osis_base::CreationRecord::with_admin(d, { let mut x = [9u8; 32]; x[..8].copy_from_slice(&(i as u64).to_be_bytes()); x })).collect();
@@ -557,7 +557,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes_spec_commits_4() {
     let b = p.engine.tid();
     let t = thing_of(&mut lp, 0, a);
     lp.peers[0].engine.set_actor(&t, true).unwrap();
-    let s0 = Unit::thing(lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap());
+    let s0 = Unit::thing(t);
     let rec = p.engine.core.created(&b).cloned().unwrap();
     let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&rec));
     assert!(matches!(lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
@@ -582,7 +582,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
         let b = lp.peers[1].engine.tid();
         let t = thing_of(&mut lp, 0, a);
         lp.peers[0].engine.set_actor(&t, true).unwrap();
-        let s0 = Unit::thing(lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap());
+        let s0 = Unit::thing(t);
         let u = thing_of(&mut lp, 1, b);
         let rb = lp.peers[1].engine.core.created(&b).cloned().unwrap();
         let ru = lp.peers[1].engine.core.created(&u).cloned().unwrap();
@@ -686,7 +686,7 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     let (mut lp, ps) = people(2);
     let g = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&g, true).unwrap();
-    let gs = Unit::thing(lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap());
+    let gs = Unit::thing(g);
     lp.advance(1000);
     // a rotation of admin and write places the keys D's writes list
     let step = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().expect("rotated");
@@ -701,7 +701,7 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     let d = thing_of(&mut lp, 0, g);
     lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
     let e = &mut lp.peers[0].engine;
-    let ds = Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let ds = Unit::thing(d);
     e.follow().unwrap();
     assert_eq!(fx.due(), vec![()], "due after follow alone");
     let Some((Some(_), now)) = fx.settle(&(), || ids(e)) else { panic!("moved") };

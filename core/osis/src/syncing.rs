@@ -183,7 +183,7 @@ impl Osis {
             osis_sync::types::Waiting::Stranded(ids) => Some(db.locked(|l| {
                 let mut things = Vec::new();
                 for s in &ids {
-                    things.extend(l.engine().sync_owners(s)?);
+                    things.extend(l.engine().unit_thing(s)?);
                 }
                 things.sort();
                 things.dedup();

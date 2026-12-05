@@ -220,7 +220,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve_spec_com
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     // the framed blob logged newest at node 0, so the reader fetches it first (spec/sync-streams.md
     // §4 Fill order), before it knows the lists
     w.partition(0, 1);

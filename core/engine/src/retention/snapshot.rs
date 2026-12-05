@@ -1418,8 +1418,8 @@ fn held_sources(core: &Core, tid: &Tid, ak: &Ak) -> BTreeSet<osis_crdt::Source> 
 }
 
 /// Whether `ak` is ever compacted (spec/commits.md §2): not `roles.0` or `signers.0`
-/// (`never_compacted`), `created.0`, `addenda.0` or a signal (no state). `keys.0`, `secrets.0`
-/// and `sync.0` are, by an admin.
+/// (`never_compacted`), `created.0`, `addenda.0` or a signal (no state). `keys.0` and `secrets.0`
+/// are, by an admin.
 pub(crate) fn compacted(ak: &Ak) -> bool {
     let a = ak.as_str();
     !osis_schema::core_types::never_compacted(a) && a != "created.0" && !osis_schema::core_types::is_addenda(a) && !ak.signal()

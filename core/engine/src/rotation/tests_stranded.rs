@@ -3,7 +3,7 @@
 //! asks for writes only what differs.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, granted, independent_thing, synced};
+use super::tests::{grant, granted, sealable_actor, synced};
 use super::Reseal;
 use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
@@ -13,9 +13,9 @@ use std::collections::BTreeSet;
 fn holder_on_g() -> (LocalPeer, Tid, Tid) {
     let (lp, (g, t)) = LocalPeer::cached("rotation::tests_stranded::holder_on_g", || {
         let mut lp = synced(3);
-        let t = independent_thing(&mut lp, 2);
+        let t = sealable_actor(&mut lp, 2);
         lp.sync_all().unwrap();
-        let g = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&g, &t, &grant(Role::Read)).unwrap();
         lp.sync_all().unwrap();
         (lp, (g, t))
@@ -70,7 +70,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain_spec_permissions_4(
 #[test]
 fn holder_keys_take_nothing_off_the_chain_spec_permissions_4() {
     let (mut lp, _, t) = holder_on_g();
-    let x = independent_thing(&mut lp, 2);
+    let x = sealable_actor(&mut lp, 2);
     let keys = lp.peers[2].engine.holder_keys(&x).unwrap();
     let on_x = |c: &CommitId| lp.peers[2].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == x));
     let mut ids = ids_of(&keys);
@@ -101,7 +101,7 @@ fn an_asked_reseal_writes_only_what_differs_spec_permissions_3() {
 #[test]
 fn holder_keys_take_no_grant_write_off_the_chain_spec_permissions_4() {
     let (mut lp, _, t) = holder_on_g();
-    let x = independent_thing(&mut lp, 2);
+    let x = sealable_actor(&mut lp, 2);
     lp.sync_all().unwrap();
     let p1 = lp.peers[1].engine.tid();
     let c = lp.peers[2].engine.grant(&x, &p1, &grant(Role::Read)).unwrap().commits[0];
@@ -153,7 +153,7 @@ fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached("rotation::tests_stranded::until_granted", || {
         let mut lp = synced(2);
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
-        let g = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
         let until = lp.peers[0].engine.now().0 + 1_000;
         lp.peers[0].engine.grant(&g, &tids[1], &osis_schema::core_types::Grant { until: Some(osis_base::Time(until)), ..grant(Role::Read) }).unwrap();
         lp.sync_all().unwrap();
@@ -191,7 +191,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until_spec_crypto_4() {
 /// Peer 1 writes again an independent thing W it makes, unknown to peer 0 (D): (W, D, D's
 /// bytes). D pends at peer 0 for W's record.
 fn on_unknown(lp: &mut LocalPeer, v: &str) -> (Tid, CommitId, Vec<u8>) {
-    let w = independent_thing(lp, 1);
+    let w = sealable_actor(lp, 1);
     let mut m = crate::Mutation::new();
     m.set(w, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Str(v.into())).unwrap();
     let e1 = &mut lp.peers[1].engine;

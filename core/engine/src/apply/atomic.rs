@@ -629,7 +629,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // drops what it lost once sync is done waiting
     crate::sync::held::wait_if_own(tx, &id, &rosters)?;
     if origin == Origin::Remote && h.kind.is_role() {
-        crate::sync::held::note_arrival(tx, &id, &h)?;
+        crate::sync::held::note_arrival(tx, &h)?;
     }
     // a memory commit is ephemeral state to watchers; sync carries its bodies as any
     // commit's
@@ -725,7 +725,7 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 }
 
 /// The applied commits among `judged` whose every held part is unjudgeable now pend
-/// (spec/commits.md §4 Unjudgeable): a step's `sync.0` write or a grant write on a stated path
+/// (spec/commits.md §4 Unjudgeable): a grant write on a stated path
 /// may fall after a commit applied. Each is forgotten as never received, the parts of it that
 /// waited alone with it, and named for redelivery: sync opens its entries again
 /// (`Engine::take_redeliver`), so it pends as a commit arriving unjudgeable does, carried by
@@ -842,7 +842,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let flipped = rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/permissions.md §3)
     if meta.origin == Origin::Remote && h.kind.is_role() {
-        crate::sync::held::note_arrival(tx, id, &h)?;
+        crate::sync::held::note_arrival(tx, &h)?;
     }
     if grants {
         let rosters: BTreeSet<Tid> = h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect();
@@ -986,7 +986,7 @@ pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, actor: &Tid, boxes: &[Value],
 fn observe_secrets_keys(tx: &mut Tx<'_>, actor: &Tid, boxes: &[Value], history: &[Value]) -> Result<()> {
     if ingest_secrets_keys(tx, actor, boxes, history)? {
         // boxes sealed to this actor elsewhere open now (role flows hook)
-        crate::flows::reopen_dependents(tx, *actor)?;
+        crate::flows::reopen_from(tx, *actor)?;
     }
     #[cfg(test)]
     if tx.core.check_ingest {

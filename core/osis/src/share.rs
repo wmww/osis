@@ -688,8 +688,8 @@ impl Osis {
     /// A locator of `target`: a link that holds no secret and grants nothing, naming `target` and
     /// the nodes `make_link`'s would. Whoever holds it can `redeem` it and reach `target` there if it may: everyone while
     /// the public reads it (`grant` to `Tid::PUBLIC`), and a holder of a role on it (an account's
-    /// new node, a grantee told of its grant) at any node reading it. `Invalid` while `target` has
-    /// no keys of its own here yet.
+    /// new node, a grantee told of its grant) at any node reading it. `Invalid` while `target`'s
+    /// record is not held here.
     pub fn locator(&self, target: Tid) -> Result<Link> {
         if let Some(at) = self.process_at("locator")? {
             return self.forward(&at, crate::port::method::LOCATOR, (target,));
@@ -697,7 +697,7 @@ impl Osis {
         self.local_at(target, "locator")?;
         let peers = self.link_peers();
         let link = self.engine(|e| e.locator(&target, peers))?;
-        let link = link.ok_or_else(|| Error::Invalid(format!("{target} has no keys of its own yet")))?;
+        let link = link.ok_or_else(|| Error::Invalid(format!("{target} is not held here")))?;
         Ok(Link(link.to_text().map_err(bad("link"))?))
     }
 

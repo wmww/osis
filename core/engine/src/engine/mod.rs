@@ -587,7 +587,7 @@ indexes! {
     /// Pending commits per opener of their `secrets.0` boxes, as their boxes were last read
     /// (`apply::keys::read_pending_boxes`): each actor a part is on (its history boxes) and each
     /// box's holder, so a pending box is read again once its opener learns secrets
-    /// (`flows::reopen_dependents`). Derived from the pending rows (the open's `reopen_all` reads
+    /// (`flows::reopen_from`). Derived from the pending rows (the open's `reopen_all` reads
     /// each), never persisted.
     pub pend_opened: JSetMap<Tid, CommitId>,
     /// `pend_opened`'s keys per pending commit.
@@ -1267,15 +1267,15 @@ pub struct Core {
     pub memory_waits: BTreeSet<CommitId>,
     /// The blob waits: kept walks of what waiting commits lack, indexed by blob (`walks::Walks`).
     pub(crate) walks: crate::apply::walks::Walks,
-    /// `Engine::owned_units` per thing (`memo`).
-    pub(crate) unit_tids: memo::Memo<Tid, Option<crate::sync::OwnedUnit>>,
+    /// `Engine::unit_head` per thing (`memo`).
+    pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
     /// The sync set per unit (`sync::rows`), followed per thing.
     pub(crate) sync_rows: crate::sync::rows::SyncRows,
     /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
     pub(crate) pass_wanted: memo::Cutoff<crate::sync::Unit, Option<u64>>,
-    /// `Engine::read_things_of` per unit asked (`memo::Cutoff`), refreshed by `follow` and
+    /// `Engine::read_thing` per unit asked (`memo::Cutoff`), refreshed by `follow` and
     /// before the memos reading it.
-    pub(crate) read_things: memo::Cutoff<crate::sync::Unit, Arc<Vec<Tid>>>,
+    pub(crate) read_things: memo::Cutoff<crate::sync::Unit, Option<Tid>>,
     /// `Engine::setting_wants` (`memo`).
     pub(crate) setting_wants: memo::Memo<(), Arc<BTreeMap<crate::sync::Unit, u64>>>,
     /// `Engine::own_commits` per unit asked, followed per candidate (`sync::own`).
@@ -1890,7 +1890,7 @@ impl Core {
             // which `keys_opens` rows there are, true of them whatever a rollback undoes
             opens_on: _,
             held_fates: _,
-            unit_tids: _,
+            unit_heads: _,
             sync_rows: _,
             pass_wanted: _,
             read_things: _,
@@ -2305,7 +2305,7 @@ impl Core {
             memory_room: None,
             memory_waits: BTreeSet::new(),
             walks: Default::default(),
-            unit_tids: memo::Memo::new("units of"),
+            unit_heads: memo::Memo::new("unit heads"),
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
             read_things: memo::Cutoff::new("sync: read things"),

@@ -153,9 +153,9 @@ fn rotation_missing_again_binds_nothing_spec_crypto_4() {
     assert!(blocked_at(&mut lp, 3, t).is_empty(), "covered by its own rotation");
 }
 
-/// An independent thing of peer `i`'s whose keysets carry KEM keys from the first
-/// (`LocalPeer::sealable`): a holder other peers grant roles to.
-pub(crate) fn independent_thing(lp: &mut LocalPeer, i: usize) -> Tid {
+/// An actor of peer `i`'s whose keysets carry KEM keys from the first (`LocalPeer::sealable`):
+/// a holder other peers grant roles to.
+pub(crate) fn sealable_actor(lp: &mut LocalPeer, i: usize) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
     let g = lp.peers[i].engine.new_thing(&mut m, me);
@@ -166,7 +166,7 @@ pub(crate) fn independent_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     g
 }
 
-/// An independent thing of peer `i`'s that others hold roles on.
+/// A thing of peer `i`'s that others hold roles on.
 pub(crate) fn target_thing(lp: &mut LocalPeer, i: usize) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
@@ -389,8 +389,8 @@ fn rotate_unboxed(lp: &mut LocalPeer, i: usize, a: Tid, roles: &[Role], keep: Op
 fn regrant_after_tag_removal_spec_crypto_4() {
     let mut lp = synced(2);
     let bob = lp.peers[1].engine.tid();
-    let tag = independent_thing(&mut lp, 0);
-    let n = independent_thing(&mut lp, 0);
+    let tag = sealable_actor(&mut lp, 0);
+    let n = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&tag, &bob, &grant(Role::Write)).unwrap();
     lp.peers[0].engine.grant(&n, &tag, &grant(Role::Write)).unwrap();
     lp.peers[0].engine.lower(&n, &Lowering { holder: tag, new: None, retain: None }).unwrap();
@@ -409,7 +409,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read_spec_permissions_3
     for late in [false, true] {
         let mut lp = synced(2);
         let (a, n) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let g = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
         let grant: BTreeSet<_> = lp.peers[0].engine.grant(&g, &n, &grant(Role::Read)).unwrap().commits.into_iter().collect();
         let r = lp.peers[0].engine.rotate_boxing_only(&[g], &[Role::Read], &[a, n]).unwrap().unwrap();
         let e = newest_read(&lp, 0, g).unwrap();
@@ -448,7 +448,7 @@ fn a_sync_holder_takes_the_sync_secret_in_any_order_spec_permissions_3() {
     for lowering_first in [false, true] {
         let mut lp = synced(2);
         let b = lp.peers[1].engine.tid();
-        let g = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
         lp.sync(0, 1).unwrap();
         let granted = lp.peers[0].engine.grant(&g, &b, &grant(Role::Read)).unwrap().commits;
         let lower = lp.peers[0].engine.lower(&g, &Lowering { holder: b, new: Some(grant(Role::Sync)), retain: None }).unwrap().commits;
@@ -526,7 +526,7 @@ impl Arrival {
     fn play(steps: &[Step]) -> Arrival {
         let mut lp = synced(5);
         let tids: Vec<Tid> = (0..5).map(|i| lp.peers[i].engine.tid()).collect();
-        let g = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&g, &tids[1], &grant(Role::Admin)).unwrap();
         lp.peers[0].engine.grant(&g, &tids[2], &grant(Role::Write)).unwrap();
         for b in 1..3 {
@@ -561,7 +561,7 @@ impl Arrival {
         // what A sends N and O, by commit ID: what each syncs, and `g`'s units where it reads
         // `g` (it syncs them once it holds `g`'s record); the orders permute `all`, the union,
         // and each receiver takes those it is sent
-        let gs: BTreeSet<crate::sync::Unit> = lp.peers[0].engine.unit_tids(&g).map(|_| crate::sync::Unit::thing(g)).into_iter().collect();
+        let gs: BTreeSet<crate::sync::Unit> = lp.peers[0].engine.unit_head(&g).map(|_| crate::sync::Unit::thing(g)).into_iter().collect();
         let sent: Vec<Vec<crate::local_peer::Package>> = [(3, n_in), (4, false)]
             .into_iter()
             .map(|(i, reads)| {
@@ -1479,7 +1479,7 @@ fn named_commit_without_its_grant_write_unmet_spec_crypto_4() {
 fn audit_dropped_grant_named_spec_crypto_4() {
     let mut lp = synced(4);
     let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
-    let o = independent_thing(&mut lp, 0);
+    let o = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&o, &tids[1], &grant(Role::Admin)).unwrap();
     let mut m = Mutation::new();
     let g = lp.peers[0].engine.new_thing(&mut m, o);
@@ -1524,7 +1524,7 @@ fn newest_event_names_departure_spec_crypto_4() {
         let mut lp = LocalPeer::new(3, 0, Time(1_700_000_000_000)).unwrap();
         lp.sync_all().unwrap();
         let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-        let o = independent_thing(&mut lp, 0);
+        let o = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&o, &tids[1], &grant(Role::Admin)).unwrap();
         let (g, m) = loop {
             let mut m = Mutation::new();
@@ -1880,7 +1880,7 @@ fn ended_holder_not_resealed_spec_permissions_2() {
 fn forks_with_ended_grant_finalize_after_reseal_spec_permissions_2() {
     let mut lp = synced(4);
     let (b, d, x) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
-    let g = independent_thing(&mut lp, 0);
+    let g = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&g, &b, &grant(Role::Write)).unwrap();
     lp.peers[0].engine.grant(&g, &d, &grant(Role::Write)).unwrap();
     let until = Time(lp.peers[0].engine.core.now().0 + 100);
@@ -1949,7 +1949,7 @@ fn blocked_epoch_history_carries_nothing_new_spec_crypto_4() {
 #[test]
 fn epochs_are_derived_once_per_change_of_what_they_read() {
     let mut lp = synced(2);
-    let (t, other) = (independent_thing(&mut lp, 0), independent_thing(&mut lp, 0));
+    let (t, other) = (sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0));
     let w = lp.peers[1].engine.tid();
     let derived = |lp: &mut LocalPeer| {
         osis_base::costs::take();
@@ -2315,8 +2315,8 @@ fn raise_by_author_removed_since_lowers_spec_crypto_4() {
 fn raise_invalid_through_holder_resealed_spec_crypto_4() {
     let mut lp = synced(4);
     let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
-    let g = independent_thing(&mut lp, 0);
-    let k = independent_thing(&mut lp, 3);
+    let g = sealable_actor(&mut lp, 0);
+    let k = sealable_actor(&mut lp, 3);
     lp.grant_through(3, k, tids[1], &grant(Role::Admin));
     lp.sync_all().unwrap();
     lp.grant_through(0, g, k, &grant(Role::Admin));
@@ -2409,7 +2409,7 @@ fn raise_name_over_older_raise_resealed(r: Role) {
 fn drop_over_older_raise_resealed_spec_crypto_4() {
     let mut lp = synced(6);
     let tids: Vec<Tid> = (0..6).map(|i| lp.peers[i].engine.tid()).collect();
-    let o = independent_thing(&mut lp, 0);
+    let o = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&o, &tids[1], &grant(Role::Admin)).unwrap();
     let mut m = Mutation::new();
     let g = lp.peers[0].engine.new_thing(&mut m, o);
@@ -2565,7 +2565,7 @@ fn through_holder() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::CommitId>)
     let mut lp = synced(6);
     let tids: Vec<Tid> = (0..6).map(|i| lp.peers[i].engine.tid()).collect();
     let g = target_thing(&mut lp, 0);
-    let k = independent_thing(&mut lp, 5);
+    let k = sealable_actor(&mut lp, 5);
     lp.peers[5].engine.grant(&k, &tids[3], &grant(Role::Admin)).unwrap();
     lp.sync_all().unwrap();
     lp.grant_through(0, g, k, &grant(Role::Admin));
@@ -2613,7 +2613,7 @@ fn departs_mark_void_elsewhere_through_holder_spec_crypto_4() {
 fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
     let mut lp = synced(n);
     let (o, w1, w2) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-    let h = independent_thing(&mut lp, 0);
+    let h = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&h, &w1, &grant(Role::Write)).unwrap();
     lp.peers[0].engine.grant(&h, &w2, &grant(Role::Write)).unwrap();
     let t = {
@@ -2623,7 +2623,7 @@ fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
         lp.hold(t);
         t
     };
-    let d = independent_thing(&mut lp, 0);
+    let d = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&d, &w1, &grant(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&d, &w2, &grant(Role::Read)).unwrap();
     if n > 3 {

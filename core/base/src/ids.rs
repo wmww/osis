@@ -242,8 +242,8 @@ impl CreationRecord {
     pub fn link_key_of(&self) -> Option<Tid> {
         self.key().and(self.link)
     }
-    /// The mint admin (spec/permissions.md §1): the next thing up the record chain, whose
-    /// secrets a dependent thing derives from (none for a thing minted with a key).
+    /// The mint admin (spec/permissions.md §1): the next thing up the record chain, from whose
+    /// epochs the thing's derived epochs derive (none for a thing minted with a key).
     pub fn mint_admin(&self) -> Option<Tid> {
         match self.minted_with {
             MintedWith::Admin(a) => Some(a),

@@ -15,7 +15,7 @@
 //! ones too.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{commit_ids, grant, independent_thing, held_by, newest_read, openable, synced};
+use super::tests::{commit_ids, grant, sealable_actor, held_by, newest_read, openable, synced};
 use crate::Mutation;
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
@@ -59,7 +59,7 @@ fn shape(d: usize) -> Shape {
     let (lp, (g, xs)) = LocalPeer::cached(&format!("rotation::tests_carried::shape/{d}"), || {
         let mut lp = synced(4);
         let (w, r) = (lp.peers[W].engine.tid(), lp.peers[R].engine.tid());
-        let mut xs: Vec<Tid> = (0..d).map(|_| independent_thing(&mut lp, B)).collect();
+        let mut xs: Vec<Tid> = (0..d).map(|_| sealable_actor(&mut lp, B)).collect();
         lp.sync_all().unwrap();
         let xd = *xs.last().unwrap();
         lp.peers[B].engine.grant(&xd, &w, &grant(Role::Write)).unwrap();
@@ -70,7 +70,7 @@ fn shape(d: usize) -> Shape {
             lp.refer(B, xs[i + 1], xs[i]);
         }
         lp.sync_all().unwrap();
-        let g = independent_thing(&mut lp, A);
+        let g = sealable_actor(&mut lp, A);
         lp.peers[A].engine.grant(&g, &xs[0], &grant(Role::Write)).unwrap();
         lp.refer(B, xs[0], g);
         lp.sync_all().unwrap();
@@ -441,11 +441,11 @@ fn reader_removal_stays_below_spec_crypto_4() {
 fn route_shape() -> (LocalPeer, Tid, Tid, Tid) {
     let (lp, (a, m, s)) = LocalPeer::cached("rotation::tests_carried::route_shape", || {
         let mut lp = synced(3);
-        let s = independent_thing(&mut lp, 2);
-        let m = independent_thing(&mut lp, 1);
+        let s = sealable_actor(&mut lp, 2);
+        let m = sealable_actor(&mut lp, 1);
         lp.sync_all().unwrap();
         lp.grant_through(1, m, s, &grant(Role::Write));
-        let a = independent_thing(&mut lp, 0);
+        let a = sealable_actor(&mut lp, 0);
         lp.sync_all().unwrap();
         lp.grant_through(0, a, m, &grant(Role::Read));
         lp.sync_all().unwrap();

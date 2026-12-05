@@ -70,7 +70,7 @@ impl Engine {
         if osis_blob::blob_id(bytes) != *blob {
             return Ok(RelayOpened::Bad);
         }
-        let things = self.read_things_of(s)?;
+        let things = self.read_thing(s)?;
         let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap)) else { return Ok(RelayOpened::NotOpen) };
         let opened = match self.open_commit(bytes, &key) {
             Ok(o) => o,

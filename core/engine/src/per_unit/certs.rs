@@ -1,7 +1,6 @@
 //! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
-//! A thing granted outside its mint admin has random epochs of its own (`rotation::randomize`, interim).
 
 use crate::sync::Unit;
 use super::blobs::Body;
@@ -422,8 +421,7 @@ impl Engine {
     }
 
     /// `t`'s public key record (spec/permissions.md §4): its record and current key commits
-    /// cut to keys, each a certificate copy with its evidence (the steps placing the
-    /// keys it lists among them: a reader judges it) and the lowerings its keysets carry
+    /// cut to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
     /// (spec/permissions.md §4), added to `out`.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
         out.records.insert(*t);
@@ -601,12 +599,12 @@ mod tests {
     }
 
     /// Peer 0 mints A, grants peer 1 admin on it; peer 1 rotates A to keyset k; peer 0 mints T
-    /// with admin A and makes it independent. Returns the peers, A, T, k and the rotation.
+    /// with admin A and makes it an actor. Returns the peers, A, T, k and the rotation.
     fn under_a_rotated_by_another() -> (LocalPeer, Tid, Tid, osis_crypto::Epoch, osis_base::CommitId) {
-        use crate::rotation::tests::{grant, independent_thing, synced};
+        use crate::rotation::tests::{grant, sealable_actor, synced};
         let mut lp = synced(3);
         let p1 = lp.peers[1].engine.tid();
-        let a = independent_thing(&mut lp, 0);
+        let a = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&a, &p1, &grant(Role::Admin)).unwrap();
         lp.sync(0, 1).unwrap();
         // read and sync only: a rotation of write or admin would place the keys T's minting lists
@@ -633,7 +631,7 @@ mod tests {
 
     // held-model copy_cut `hand(true)` (spec/permissions.md §4 Copies: keys and the evidence of
     // their parts): peer 1, granted admin on A by peer 0, rotates A to keyset k. T, minted with
-    // admin A, made independent, is granted write to peer 2, which reads nothing of A and holds
+    // admin A, made an actor, is granted write to peer 2, which reads nothing of A and holds
     // only T's bodies and T's certificates (each copy cut). Peer 2 rotates T and boxes A at k, as
     // a node holding every copy whole does: A's keys copy is judged by peer 1's grant, its
     // evidence. Fails with no evidence closed over the keys copies (the rotation unjudgeable: A

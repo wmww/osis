@@ -13,8 +13,8 @@ use osis_blob::Head;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A held commit as one blob (spec/sync-judgement.md §1): every held part, each sealed to its thing's
-/// independent (`Engine::seal`).
+/// A held commit as one blob (spec/sync-judgement.md §1): every held part, each sealed to its thing
+/// (`Engine::seal`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
     pub commit: CommitId,
@@ -333,16 +333,13 @@ impl Engine {
     /// salt and blob ID): one section per thing (its role parts, `osis_schema::core_types::under_roles`, in one of their own under
     /// the epoch's roles secret, spec/crypto.md §4 Roles secrets) among the commit's held parts that may go under
     /// an epoch of this node's choosing (`opened::passes_on`, spec/crypto.md §5 Passing on), each
-    /// under that thing's read secret (a dependent thing's derives from its mint admin's by tid,
-    /// spec/crypto.md §3, so a thing made independent later opens its earlier sections by
-    /// its history; `wrap_secret`: the newest current epoch, a rotation's under the epoch it
+    /// under that thing's read secret (`wrap_secret`: the newest current epoch, a rotation's under the epoch it
     /// supersedes); for the other parts the sections of `extra` (held sections of the commit,
     /// opened or not) copied verbatim where none of their parts is held stripped or dropped. A part neither covers
     /// is left out (one another wrote that this node read only under an epoch not established
     /// here; a thing's own record, whose current secret it lacks, which travels as a
     /// certificate copy), unless the body needs it (`b.parts`): then `None`, nothing is sealed
-    /// now. A dependent thing's derived epoch sealed under is noted (`note_sealed`, spec/crypto.md
-    /// §4 Current).
+    /// now. A derived epoch sealed under is noted (`note_sealed`, spec/crypto.md §4 Current).
     pub fn seal(&mut self, b: &Body, class: osis_blob::Class, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<Option<Sealed>> {
         let pt = self.body_plaintext(b)?;
         if pt.is_empty() {
@@ -608,25 +605,25 @@ impl Engine {
     }
 
     /// The parts of commit `id` (its held parts, or `parts`) the actor of `ctx` may read
-    /// (spec/sync-judgement.md §1): those on things whose independent it may read.
+    /// (spec/sync-judgement.md §1): those on things it may read.
     pub fn readable_parts(&mut self, ctx: &BodyCtx, id: &CommitId, parts: &[usize]) -> Vec<usize> {
         let Some(h) = self.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Vec::new() };
         parts.iter().filter(|ai| h.aspects.get(**ai).is_some_and(|a| self.reads(ctx, &a.tid))).copied().collect()
     }
 
     /// The parts of copy `c`, opened under a unit of `g`, that the unit carries no more
-    /// (spec/sync-judgement.md §1: a unit carries the parts its thing's independent may read,
-    /// and certificate copies of role-class parts on any thing): content (`is_content`) on a thing
-    /// under an independent thing that `g`'s independent may not read now, left by a
+    /// (spec/sync-judgement.md §1: a unit carries the parts its thing may read, and certificate
+    /// copies of role-class parts on any thing): content (`is_content`) on a thing `g` may not
+    /// read now, left by a
     /// removal since the per-unit copy was logged (spec/permissions.md §3). With any,
     /// `open_entry` takes none of the copy (`Opened::NotOpen`): those parts come from a body under
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of an actor it cannot read now.
     /// Content is left out here; a role-class part is taken because each is judged as it is used:
-    /// `secrets.0` boxes by `rotation::may_take` as they open; `sync.0`, `roles.0`, `keys.0`,
+    /// `secrets.0` boxes by `rotation::may_take` as they open; `roles.0`, `keys.0`,
     /// `listing.0` and `account.0` are certificate material.
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {
-        let actor = self.core.reader_of(g);
+        let actor = *g;
         let h = &c.header;
         let stale = |a: &osis_commit::AspectEntry| osis_schema::core_types::is_content(a.ak.as_str()) && self.core.created(&a.tid).is_some() && !self.actor_reads(&actor, &a.tid);
         c.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some_and(stale)).collect()
@@ -644,14 +641,14 @@ impl Engine {
     }
 
     /// The parts of `h` a unit of `ctx`'s sync unit carries in its bodies (spec/sync-judgement.md
-    /// §1): those on things of the sync unit its independent may read. A part on any other thing that
+    /// §1): those on things of the sync unit its thing may read. A part on any other thing that
     /// evidence needs goes there as a certificate copy (spec/permissions.md §4).
     pub fn body_carried(&mut self, ctx: &BodyCtx, h: &osis_commit::Header) -> std::collections::BTreeSet<usize> {
         h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&self.core, &a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }
 
     /// The body of commit `id` a unit of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
-    /// with the parts its independent may read among those inside the sync unit,
+    /// with the parts its thing may read among those inside the sync unit,
     /// when there are any; else, for a lasting commit, its header alone.
     pub fn commit_bodies_under(&mut self, ctx: &BodyCtx, id: &CommitId) -> Result<Vec<Body>> {
         self.bodies_under(ctx, id, false)
@@ -849,7 +846,7 @@ impl Engine {
         // spec/crypto.md §5 Passing on: every part it carries is content of the header)
         if let Some((c, _)) = c
             && let Some(e) = self.epochs(g)
-            && !self.header_passes(c, &super::opened::Wrapping { thing: *g, actor: self.core.reader_of(g), floor: e.role(role).floor(&ep) })?
+            && !self.header_passes(c, &super::opened::Wrapping { thing: *g, actor: *g, floor: e.role(role).floor(&ep) })?
         {
             return Ok(None);
         }
@@ -885,7 +882,7 @@ impl Engine {
         let Some((ep, k)) = giving.or_else(plain) else { return Ok(None) };
         // spec/crypto.md §4 Encrypting under: wrapping is encrypting under the epoch, so none
         // under one blocked here (a rotation's own wrap excepted: it is what unblocks it)
-        if !own_wrap && self.wrap_blocked(&self.core.reader_of(g), c.map(|x| x.0), role)? {
+        if !own_wrap && self.wrap_blocked(g, c.map(|x| x.0), role)? {
             return Ok(None);
         }
         Ok(Some((ep, k)))
@@ -935,9 +932,7 @@ impl Engine {
         })
     }
 
-    /// Held read secrets of an independent thing, newest first; then those derived from its mint
-    /// admin's (a thing made independent: the rotation that gave it its own is wrapped under the
-    /// derived epoch, spec/crypto.md §5).
+    /// Held read secrets of a thing, derived and random, newest first.
     /// Each epoch's roles secret follows its secret (spec/crypto.md §4, Roles secrets), and one
     /// held without its secret stands alone.
     pub fn opening_secrets_of(&self, g: &Tid) -> Vec<Secret32> {
@@ -1174,8 +1169,8 @@ mod tests {
 
     // spec/crypto.md §4 Roles secrets, §5 Wrap: a role commit's role section and wrap go under
     // the sync roles secret, so a node holding only sync secrets of the thing opens them, and
-    // the read secret does not: the promotion (giving sync epochs: under the derived sync epoch
-    // it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
+    // the read secret does not: making it an actor (giving sync epochs: under the derived sync
+    // epoch it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
     // role parts go under a read epoch, or a key grant goes in a read section.
     #[test]
     fn role_parts_open_by_the_sync_secret_alone_spec_crypto_4() {
@@ -1187,11 +1182,11 @@ mod tests {
         let t = e.new_thing(&mut m, me);
         e.commit(m).unwrap().unwrap();
         let derived = e.core.epochs(&t).unwrap();
-        let promoted = *e.set_actor(&t, true).unwrap().commits.last().unwrap();
+        let made = *e.set_actor(&t, true).unwrap().commits.last().unwrap();
         let own = e.core.epochs(&t).unwrap();
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
         let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
-        for (c, epochs, ak) in [(promoted, derived, "keys.0"), (keyed, own, "signers.0")] {
+        for (c, epochs, ak) in [(made, derived, "keys.0"), (keyed, own, "signers.0")] {
             let body = e.body(&c).unwrap().unwrap();
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();
             let w = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().unwrap();

@@ -77,7 +77,7 @@ pub struct CommitBuilder {
 
 /// The split form a commit states (spec/wire.md §4 `Split`): its purge author (`None`: the
 /// signer) and, per thing it writes, the things its path lists with the hops it marks direct, and
-/// the read roles secret of the thing's independent at the epoch its sections are sealed under
+/// the thing's read roles secret at the epoch its sections are sealed under
 /// (spec/crypto.md §5 Path entry).
 #[derive(Clone, Debug)]
 pub struct SplitWrite {

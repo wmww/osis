@@ -211,7 +211,7 @@ impl Engine {
     pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_cert_records()?;
         let mut out = BTreeSet::new();
-        for t in self.read_things_of(s)? {
+        if let Some(t) = self.read_thing(s)? {
             out.extend(self.core.cert_records.rows.get(&t).into_iter().flat_map(|x| x.iter().copied()));
         }
         Ok(Arc::new(out))
@@ -225,11 +225,9 @@ impl Engine {
     /// in none.
     pub fn record_ranks(&mut self, s: &Unit) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
         let carried = self.certificate_records(s)?;
-        let things = self.read_things_of(s)?;
+        let Some(t) = self.read_thing(s)? else { return Ok(BTreeMap::new()) };
         let mut out: BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>> = BTreeMap::new();
         for x in carried.iter() {
-            let t = things.iter().find(|t| self.core.cert_records.rows.get(*t).is_some_and(|row| row.contains(x))).or(things.first()).copied();
-            let Some(t) = t else { continue };
             let one = BTreeSet::from([*x]);
             let Some((rank, _)) = self.cert_wrap_under(&t, None, Cert::Records(&one))? else { continue };
             out.entry(rank).or_default().insert(*x);
@@ -366,12 +364,8 @@ impl Engine {
     /// Whether a record blob can be sealed under `s` now (a current read epoch of its thing to
     /// wrap under; none while, say, a rotation is owed before encrypting).
     pub fn cert_wrap(&mut self, s: &Unit) -> Result<bool> {
-        for t in self.read_things_of(s)? {
-            if self.cert_wraps(&t, None)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let Some(t) = self.read_thing(s)? else { return Ok(false) };
+        self.cert_wraps(&t, None)
     }
 
     /// The certificate blobs noted under `s` (sealed here or opened), each with what it carries.
@@ -388,12 +382,8 @@ impl Engine {
     /// One record blob of `records` (those held here) under `s` and its wrap (`seal_cert_blob`).
     /// `None` when none is held or no epoch is.
     pub fn seal_records(&mut self, s: &Unit, records: &BTreeSet<Tid>, rng: &mut dyn NodeRng) -> Result<Option<(BlobId, Vec<u8>, Wrap)>> {
-        // under the thing reading `s` whose certificates these are, else any reading it (a
-        // record proves itself by its hash)
-        let things = self.read_things_of(s)?;
-        self.follow_cert_records()?;
-        let thing = things.iter().find(|t| self.core.cert_records.rows.get(*t).is_some_and(|row| row.is_superset(records))).copied();
-        let Some(t) = thing.or_else(|| things.first().copied()) else { return Ok(None) };
+        // under the thing reading `s` (a record proves itself by its hash)
+        let Some(t) = self.read_thing(s)? else { return Ok(None) };
         let recs: Vec<osis_base::CreationRecord> = records.iter().filter_map(|x| self.core.created(x).cloned()).collect();
         if recs.is_empty() {
             return Ok(None);

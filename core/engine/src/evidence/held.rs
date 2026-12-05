@@ -1,6 +1,6 @@
 //! The derivation's input from the engine's held set (notes/evidence-derivation.md, The engine's
 //! input): per held copy (commit, thing) its parts on that thing, and the record
-//! edges. Read from the index and the held `sync.0` bodies; nothing is kept.
+//! edges. Read from the index; nothing is kept.
 //!
 //! `Engine::check_evidence` is the engine side of the joint property (spec/permissions.md §4;
 //! held-model `World::joint`), tests only: per thing, a reader holding the thing's bodies plus

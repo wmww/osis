@@ -1066,7 +1066,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     let held_back = [grant.id, xc.id, c];
     // what 1 and 0 send 2, again while what it syncs grows; x's units among them, as 2
     // syncs once it holds x's record (held back here)
-    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_tids(&x).unwrap().map(|_| osis_engine::sync::Unit::thing(x)).into_iter().collect();
+    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_head(&x).unwrap().map(|_| osis_engine::sync::Unit::thing(x)).into_iter().collect();
     let mut seen = xs.clone();
     let mut pks: Vec<_> = Vec::new();
     loop {

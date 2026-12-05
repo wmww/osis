@@ -344,7 +344,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_perm
     w.power_off(1);
     w.power_on(1);
     w.run();
-    let s = osis_engine::sync::Unit::thing(w.engine(1).unit_tid_of(&a).unwrap().unwrap());
+    let s = osis_engine::sync::Unit::thing(a);
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 

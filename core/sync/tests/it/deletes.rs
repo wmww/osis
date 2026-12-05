@@ -30,7 +30,7 @@ pub(crate) fn four() -> (World, Tid, Unit) {
         w.cap = crate::harness::WIDE_CAP;
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Grant(0, 0, 3, Gives::Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+        let s = t;
         (w, (t, s))
     });
     (w, t, Unit::kept(s))
@@ -445,7 +445,7 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing_spec_commits_5() {
     let (mut w, t, c, _) = replaced_beside_a_kept_part();
     // t is a dependent of the account: its sync unit's unit is the account's
     let a = w.node(0).account.unwrap();
-    let s = Unit::thing(w.engine(0).unit_tid_of(&a).unwrap().unwrap());
+    let s = Unit::thing(a);
     let n = w.pair(0);
     w.run();
     assert!(w.engine(n).holds_commit(&c), "the new node holds the commit");
@@ -517,7 +517,7 @@ fn covers_cover(purge_on_replace: bool) {
         e.commit(m).unwrap()
     });
     w.run();
-    let s = Unit::thing(w.engine(1).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
     assert!(!w.engine(0).read_facts(&s, &osis_engine::sync::BodyId::unit(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
@@ -661,7 +661,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let s = Unit::thing(w.engine(3).unit_tid_of(&c).unwrap().unwrap());
+    let s = Unit::thing(c);
     for i in 0..4 {
         for j in i + 1..4 {
             w.partition(i, j);
@@ -717,7 +717,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling_spec_sync_judg
     set_value(&mut w, 1, t, "v1");
     w.run();
     // t is a dependent of the account: its sync unit's unit is the account's
-    let s = Unit::thing(w.engine(1).unit_tid_of(&d).unwrap().unwrap());
+    let s = Unit::thing(d);
     assert!(!w.engine(2).holds_commit(&c), "node 2 is cut off");
     w.heal();
     w.run();

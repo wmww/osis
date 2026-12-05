@@ -272,7 +272,7 @@ impl Core {
     /// the boxes keyed `boxes` and history boxes keyed `history` (key values), then the history
     /// box of every epoch with a secret held, repeatedly, as `open_histories` would reach them
     /// over the whole state. Boxes outside `boxes` were opened when they joined (an opener's new
-    /// secrets reopen the boxes keyed to it, `flows::reopen_dependents`). O(touched entries +
+    /// secrets reopen the boxes keyed to it, `flows::reopen_from`). O(touched entries +
     /// held epochs), not O(boxes). Returns whether anything new was learned.
     pub(crate) fn ingest_keyed(&mut self, actor: &Tid, st: &osis_crdt::Fragment, boxes: &[Value], history: &[Value]) -> bool {
         use osis_crdt::PathSeg;

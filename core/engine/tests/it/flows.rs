@@ -940,7 +940,7 @@ fn nodes_and_alice() -> (LocalPeer, Tid, Tid, Tid) {
 
 /// The head of actor `a`'s unit at peer `k` (spec/sync-store.md §3).
 fn head_of(lp: &mut LocalPeer, k: usize, a: &Tid) -> std::sync::Arc<osis_blob::Head> {
-    lp.peers[k].engine.unit_tids(a).unwrap().unwrap().head.clone()
+    lp.peers[k].engine.unit_head(a).unwrap().unwrap().head.clone()
 }
 
 // spec/permissions.md §3, spec/crypto.md §4 (Holders; Stale): the cascade: node d1

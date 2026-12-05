@@ -41,7 +41,7 @@ impl Engine {
         Ok(match self.sync_holder(s)? {
             Some(x) => Some(x),
             None => {
-                let things: BTreeSet<_> = self.opening_things(s)?.into_iter().collect();
+                let things: BTreeSet<_> = self.opening_thing(s)?.into_iter().collect();
                 (!things.is_empty()).then_some((things, Holding::Read))
             }
         })

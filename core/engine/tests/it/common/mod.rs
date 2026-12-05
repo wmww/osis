@@ -406,7 +406,7 @@ pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::l
 /// once it holds `t`'s record. `packages_to` without its copy of the world.
 pub fn packages_reading(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) -> Vec<Package> {
     let mut synced = lp.synced(to).unwrap();
-    synced.extend(lp.peers[from].engine.unit_tids(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
+    synced.extend(lp.peers[from].engine.unit_head(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
     lp.packages_under(from, &synced).unwrap()
 }
 

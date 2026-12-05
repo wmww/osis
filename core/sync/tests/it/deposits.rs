@@ -669,7 +669,7 @@ fn a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6() {
     use osis_base::Role;
 
     let (mut w, (t, s)) = sibling_world();
-    let head = |w: &mut crate::harness::World, i: usize| w.engine(i).unit_tids(&t).unwrap().unwrap().head.id();
+    let head = |w: &mut crate::harness::World, i: usize| w.engine(i).unit_head(&t).unwrap().unwrap().head.id();
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
     w.run();
     let a = head(&mut w, 0);
@@ -697,7 +697,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
         let mut w = world_of(0, 2, 3);
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
-        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        let s = Unit::kept(t);
         assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
         assert!(!w.store(1).entries(&s).unwrap().is_empty(), "and holds its entries");
         w.partition(0, 2);
@@ -740,7 +740,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_
         let mut w = world_of(0, 3, 3);
         let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        let s = Unit::kept(t);
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         w.run();
@@ -755,12 +755,12 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_
             w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
         }
         w.run();
-        let ours = Some(w.engine(0).unit_tids(&t).unwrap().unwrap().head.id());
+        let ours = Some(w.engine(0).unit_head(&t).unwrap().unwrap().head.id());
         assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), ours, "node 1 on node 0's head");
         // node 2, unaware, rotates again
         w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
         w.run();
-        let theirs = Some(w.engine(2).unit_tids(&t).unwrap().unwrap().head.id());
+        let theirs = Some(w.engine(2).unit_head(&t).unwrap().unwrap().head.id());
         assert_ne!(theirs, ours);
         w.rejoin(1, 2);
         w.run();
@@ -785,7 +785,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Syncs), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     for i in [1, 2] {
         assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
     }
@@ -827,7 +827,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 3, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::kept(t);
     let c = w.node(2).account.unwrap();
     w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
     // the stores' peer budget, by each one's entry in its account's `caps^.0`
@@ -909,7 +909,7 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
         w.cap = crate::harness::WIDE_CAP;
         let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
         let t = w.history.things[0].0;
-        let s = Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        let s = Unit::kept(t);
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
@@ -983,7 +983,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     let c = w.node(2).account.unwrap();
     w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
     let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());

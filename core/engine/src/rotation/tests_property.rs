@@ -11,7 +11,7 @@
 //! forks, departures, forgeries, cycles); every feature stays on its own draws.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{Key, Rng, Via, grant, independent_thing, openable, opens_by, opens_from, opens_in, self_opened, synced};
+use super::tests::{Key, Rng, Via, grant, sealable_actor, openable, opens_by, opens_from, opens_in, self_opened, synced};
 use super::tests_departs::{Forge, leave};
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
@@ -451,13 +451,13 @@ fn rotation_history(seed: u64) -> Reached {
     let tids: Vec<Tid> = (0..N).map(|i| lp.peers[i].engine.tid()).collect();
     // actors: G (peer 0's); with holders, one or two more, some of peer 2's, granted
     // roles on each other around a cycle
-    let mut actors = vec![(independent_thing(&mut lp, 0), 0)];
+    let mut actors = vec![(sealable_actor(&mut lp, 0), 0)];
     let cycle = emphasis == 3 || rng.next(6) == 0;
     if cycle {
         let two = rng.next(2) == 0;
         for _ in 0..1 + rng.next(2) {
             let o = if two && rng.next(2) == 0 { 2 } else { 0 };
-            actors.push((independent_thing(&mut lp, o), o));
+            actors.push((sealable_actor(&mut lp, o), o));
         }
     }
     lp.sync_all().unwrap();
@@ -1118,8 +1118,8 @@ fn step(run: &mut Run, i: usize, f: impl FnOnce(&mut Run)) {
 fn handed_keyset_opens_boxes_its_author_never_received_spec_crypto_4() {
     let mut lp = synced(N);
     let (a, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-    let g = independent_thing(&mut lp, 0);
-    let m = independent_thing(&mut lp, 0);
+    let g = sealable_actor(&mut lp, 0);
+    let m = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&g, &m, &grant(Role::Admin)).unwrap();
     lp.peers[0].engine.grant(&m, &a, &grant(Role::Admin)).unwrap();
     lp.peers[0].engine.grant(&g, &d, &grant(Role::Admin)).unwrap();
@@ -1177,8 +1177,8 @@ fn removal_rotates_once(run: &mut Run, g: Tid, role: Role, holder: Tid, at: u64,
 fn a_removal_boxes_none_it_removes_spec_permissions_3() {
     let mut lp = synced(N);
     let (d, a) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
-    let g = independent_thing(&mut lp, 0);
-    let m = independent_thing(&mut lp, 1);
+    let g = sealable_actor(&mut lp, 0);
+    let m = sealable_actor(&mut lp, 1);
     lp.sync_all().unwrap();
     lp.peers[0].engine.grant(&g, &m, &grant(Role::Sync)).unwrap();
     lp.peers[1].engine.grant(&m, &d, &grant(Role::Sync)).unwrap();
@@ -1213,9 +1213,9 @@ fn a_removal_boxes_none_it_removes_spec_permissions_3() {
 fn a_removal_boxes_none_it_removes_through_the_upward_cascade_spec_permissions_3() {
     let mut lp = synced(N);
     let (x, m) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
-    let g = independent_thing(&mut lp, 0);
-    let h = independent_thing(&mut lp, 0);
-    let y = independent_thing(&mut lp, 0);
+    let g = sealable_actor(&mut lp, 0);
+    let h = sealable_actor(&mut lp, 0);
+    let y = sealable_actor(&mut lp, 0);
     lp.sync_all().unwrap();
     lp.peers[0].engine.grant(&h, &x, &grant(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
@@ -1243,7 +1243,7 @@ fn a_removal_boxes_none_it_removes_through_the_upward_cascade_spec_permissions_3
 fn a_removal_boxes_none_it_removes_through_a_finalize_first_spec_permissions_3() {
     let mut lp = synced(N);
     let (e, m) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
-    let g = independent_thing(&mut lp, 0);
+    let g = sealable_actor(&mut lp, 0);
     lp.sync_all().unwrap();
     lp.peers[0].engine.grant(&g, &e, &grant(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&g, &m, &grant(Role::Read)).unwrap();
@@ -1269,8 +1269,8 @@ fn a_grant_concurrent_with_a_rotation_entitles_its_grantee_spec_crypto_4() {
     for after in [false, true] {
         let mut lp = synced(N);
         let (w, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-        let g = independent_thing(&mut lp, 0);
-        let m = independent_thing(&mut lp, 0);
+        let g = sealable_actor(&mut lp, 0);
+        let m = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&g, &m, &grant(Role::Read)).unwrap();
         lp.peers[0].engine.grant(&g, &w, &grant(Role::Write)).unwrap();
         lp.peers[0].engine.grant(&m, &w, &grant(Role::Read)).unwrap();
@@ -1349,8 +1349,8 @@ fn lowered_granter(first: bool) -> (Run, Tid, Tid, Tid) {
 fn lowered_granter_built(first: bool) -> (Run, Tid, Tid, Tid) {
     let mut lp = synced(N);
     let (a, x) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-    let g = independent_thing(&mut lp, 0);
-    let m = independent_thing(&mut lp, 0);
+    let g = sealable_actor(&mut lp, 0);
+    let m = sealable_actor(&mut lp, 0);
     lp.peers[0].engine.grant(&g, &m, &grant(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&m, &a, &grant(Role::Admin)).unwrap();
     lp.sync_all().unwrap();

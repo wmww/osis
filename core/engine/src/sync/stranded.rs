@@ -140,8 +140,10 @@ impl Engine {
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {
-        let Some((t, _)) = self.read_unit(s)? else { return Ok(None) };
-        let Some(e) = self.core.epochs(&t) else { return Ok(None) };
+        if self.read_head(s)?.is_none() {
+            return Ok(None);
+        }
+        let Some(e) = self.core.epochs(&s.tid) else { return Ok(None) };
         let read = e.role(Role::Read);
         let current = read.current();
         if current.is_empty() || current.iter().any(|ep| read.secret(ep).is_some()) {
@@ -152,8 +154,8 @@ impl Engine {
 
     /// The report of this node stranded on read unit `s`, naming a sync key of its head. `None` for a unit not read here.
     fn stranding(&mut self, s: &Unit) -> Result<Option<Stranding>> {
-        let Some((t, o)) = self.read_unit(s)? else { return Ok(None) };
-        let actor = self.core.reader_of(&t);
+        let Some(o) = self.read_head(s)? else { return Ok(None) };
+        let actor = s.tid;
         let holder = self.own_holder(&actor);
         let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
         Ok(Some(Stranding { actor, holder, step, keys: self.current_keys(&holder)? }))
@@ -204,16 +206,20 @@ impl Engine {
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the actor's next complete
     /// pass (`pass_end`). Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
-        let Some((t, _)) = self.read_unit(s)? else { return Ok(false) };
-        let actor = self.core.reader_of(&t);
+        if self.read_head(s)?.is_none() {
+            return Ok(false);
+        }
+        let actor = s.tid;
         self.take_stranded_from(s, holder, keys, Carrier::Report { actor, unit_tid: s.tid, holder: *holder })
     }
 
     /// `take_stranded` of a report carried by `from`: a Stranded message's report itself (the
     /// newest on its unit replacing the one before, `carriers::report_taken`).
     pub(crate) fn take_stranded_from(&mut self, s: &Unit, holder: &Tid, keys: &Certificates, from: Carrier) -> Result<bool> {
-        let Some((t, _)) = self.read_unit(s)? else { return Ok(false) };
-        let a = self.core.reader_of(&t);
+        if self.read_head(s)?.is_none() {
+            return Ok(false);
+        }
+        let a = s.tid;
         if !self.may_reseal(&a, holder) {
             return Ok(false);
         }

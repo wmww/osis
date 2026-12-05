@@ -33,7 +33,7 @@ pub const ENTRY_CHARGE: usize = 1024;
 
 /// Whether the trigger compacts `ak`: an aspect ever compacted (`snapshot::compacted`) of
 /// ordinary retention (content or the thing's setting) or role-class (`keys.0`, `secrets.0`,
-/// `sync.0`, by an admin, their replaced bodies past `ROLE_KEEP`), not `purge.0`.
+/// by an admin, their replaced bodies past `ROLE_KEEP`), not `purge.0`.
 pub(crate) fn compactable(ak: &Ak) -> bool {
     let a = ak.as_str();
     super::snapshot::compacted(ak) && (osis_schema::core_types::is_role_class(a) || osis_commit::retention::fixed_purge_by(a).is_none())
@@ -267,7 +267,7 @@ impl Trigger {
         self.est.entry(k).or_default().owed = true;
     }
 
-    /// This node may now write on `t` (a role, its minting or delete keys arrived): each aspect
+    /// This node may now write on `t` (a role or its minting arrived): each aspect
     /// of `t` owed a weighing (`owe`) is weighed at the next step. O(log aspects) plus `t`'s
     /// estimates; nothing for an aspect not owed one.
     pub(crate) fn wake(&mut self, t: &Tid) {

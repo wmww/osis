@@ -3,7 +3,7 @@
 //! party's nodes hold or can open from the actor's `secrets.0` (a new node of it included).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{Key, grant, granted, independent_thing, newest_read, openable, rotate_leaving_out};
+use super::tests::{Key, grant, granted, sealable_actor, newest_read, openable, rotate_leaving_out};
 use crate::flows::grants::History;
 use crate::local_peer::LocalPeer;
 use osis_base::{Role, Tid};
@@ -580,7 +580,7 @@ fn reaches_via(lp: &mut LocalPeer, i: usize, actors: &[Tid], g: Tid, x: Tid) -> 
 #[test]
 fn cut_through_a_holder_spec_crypto_4() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Read)]);
-    let t = independent_thing(&mut lp, 2);
+    let t = sealable_actor(&mut lp, 2);
     lp.peers[2].engine.grant(&t, &tids[3], &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
     rot(&mut lp, 0, g);

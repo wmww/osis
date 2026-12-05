@@ -724,7 +724,7 @@ pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::Tid) {
         steps.extend(std::iter::repeat_n(Step::Run, runs));
         let _ = super::play(&mut w, &steps, String::new());
         let t = w.history.things[0].0;
-        let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+        let s = t;
         (w, (t, s))
     });
     (w, t, s)
@@ -1324,7 +1324,7 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
 /// store of one it keeps unread stands at the head an online reader records.
 fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
     let things = w.history.things.clone();
-    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_tid_of(t).ok().flatten())).collect();
+    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     for i in on {
         let Some(acct) = w.node(i).account else {
@@ -1424,7 +1424,7 @@ fn readers_heads(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<BTreeSet<
     let mut out = BTreeSet::new();
     for i in on {
         let reads = w.engine(i).sync_set().expect("sync set").ids.get(&Unit::thing(*s)).is_some_and(|(_, h)| *h == Holding::Read);
-        if reads && let Some(o) = w.engine(i).unit_tids(t).expect("units").iter().find(|o| !o.hint) {
+        if reads && let Some(o) = w.engine(i).unit_head(t).expect("units").iter().find(|o| o.established) {
             out.insert(o.head.id());
         }
     }
@@ -1487,7 +1487,7 @@ fn invalid_clauses(w: &mut World) {
     let things = w.history.things.clone();
     for i in on {
         for s in w.store(i).held_ids().expect("units") {
-            let thing = things.iter().position(|(t, _)| w.engine(i).unit_tid_of(t).ok().flatten() == Some(s.tid));
+            let thing = things.iter().position(|(t, _)| w.engine(i).unit_head(t).ok().flatten().is_some() && *t == s.tid);
             for e in w.store(i).entries(&s).expect("entries") {
                 let Some(c) = w.engine(i).blob_body(&s, &e.blob).expect("body") else { continue };
                 if w.engine(i).holds_commit(&c.commit) {

@@ -52,7 +52,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = osis_blob::Unit::kept(t);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
@@ -73,7 +73,7 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = osis_blob::Unit::kept(t);
     let _ = crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run], String::new());
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
@@ -108,7 +108,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     let mut w = world_of(0, 3, 3);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = osis_blob::Unit::thing(t);
     let (under, records) = widest_rank(&mut w, &s, 0);
     assert!(!records.is_empty(), "S carries records");
     let held = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
@@ -168,7 +168,7 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let s = osis_blob::Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = osis_blob::Unit::thing(t);
     let (under, _) = widest_rank(&mut w, &s, 0);
     let won = record_blobs(&mut w, &s, 0, under);
     assert_eq!(won.len(), 1, "one record blob of the rank at the writer: {won:?}");
@@ -238,7 +238,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
     let a0 = w.node(0).account.unwrap();
     w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
     w.run();
-    let head = w.engine(0).unit_tids(&t).unwrap().unwrap().head.id();
+    let head = w.engine(0).unit_head(&t).unwrap().unwrap().head.id();
     let at1 = |w: &World| w.store(1).head_id(&s).unwrap();
     assert_ne!(at1(&w), Some(head), "away: not moved");
     w.heal();
@@ -267,7 +267,7 @@ fn a_head_blocked_whole_is_served_spec_sync_store_3() {
     w.partition(0, 2);
     w.write(2, |e| e.lower(&t, &Lowering { holder: a2, new: None, retain: None })).unwrap();
     w.run();
-    let judged = w.engine(1).unit_tids(&t).unwrap().unwrap().head.clone();
+    let judged = w.engine(1).unit_head(&t).unwrap().unwrap().head.clone();
     assert!(judged.is_empty(), "every epoch blocked at node 1: {judged:?}");
     let served = w.store(1).head(&s).unwrap().expect("a head");
     assert!(served.write.is_empty() && served.keys(osis_crypto::RoleKey::Sync).is_empty(), "served blocked, not the head before: {served:?}");

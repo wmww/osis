@@ -915,8 +915,8 @@ impl World {
     }
 
     /// Debug: per node, how it syncs thing `t`, one line each: the units its sync store syncs
-    /// with `t` among their things and how (`Store::syncs`), those `t` owns by its held `sync.0`
-    /// (`Engine::unit_tids`, `hint` marked) and those carrying it (`Engine::carrying`). Units as
+    /// with `t` among their things and how (`Store::syncs`), `t`'s own unit where it has a head
+    /// (`Engine::unit_head`, "hint" where not established) and those carrying it (`Engine::carrying`). Units as
     /// the trace prints them, so a reader syncing another unit than its writers shows at once.
     pub fn unit_tids_of(&mut self, t: &Tid) -> String {
         (0..self.nodes.len()).map(|i| self.sync_line(i, t)).collect::<Vec<_>>().join("\n")
@@ -928,7 +928,7 @@ impl World {
         let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, (_, h))| format!("{} {h:?}", s(&x))).collect();
         let e = self.engine(i);
         osis_base::costs::paused(|| {
-            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&Unit::thing(*t)), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
+            let owned: Vec<String> = e.unit_head(t).map(|v| v.iter().map(|o| format!("{}{}", s(&Unit::thing(*t)), if !o.established { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             let carrying: Vec<String> = e.carrying(t).map(|v| v.iter().map(s).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             format!("n{i}: syncs [{}]; owns [{}]; carrying [{}]", synced.join(", "), owned.join(", "), carrying.join(", "))
         })

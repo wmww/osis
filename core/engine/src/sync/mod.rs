@@ -448,13 +448,14 @@ impl Holding {
     }
 }
 
-/// A thing's units here, with its head (spec/sync-store.md §3).
+/// A thing's head here (spec/sync-store.md §3), where it has units here.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnedUnit {
+pub struct UnitHead {
     pub head: Arc<Head>,
-    /// A hint: held while the node holds no sync secret of a current sync epoch of the thing's
-    /// own (spec/sync-store.md §4).
-    pub hint: bool,
+    /// Whether the head is established: the thing's record is held and, kept unread, a secret of
+    /// a current sync epoch of it (spec/sync-store.md §4). What signs, stamps and reads the
+    /// thing's keys acts on an established head alone.
+    pub established: bool,
 }
 
 /// A sync secret of a unit's thing held here, by what it opens and signs with (spec/sync-store.md
@@ -647,13 +648,13 @@ impl Engine {
         Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.held_fates, |e, c| e.held_fate_now(c))? | moved)
     }
 
-    /// Brings the read things kept per unit (`read_things_of`) and the per-thing rows up to
+    /// Brings the read things kept per unit (`read_thing`) and the per-thing rows up to
     /// date: whether any moved. Before each memo reading them is asked (`follow_bodies`,
     /// `read_credentials`, `dial_peers`, `may_hold`, `others_may_hold`), so a row derived again
     /// to the same value leaves the memo's answer standing (a row not refreshed reruns it).
     pub(crate) fn follow_read_things(&mut self) -> Result<bool> {
         let moved = self.follow_thing_rows()?;
-        Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_things, |e, s| e.read_things_now(s))? | moved)
+        Ok(osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_things, |e, s| e.read_thing_now(s))? | moved)
     }
 
     /// The reads the per-commit and per-body rows (`Core::sync_bodies`, `sync_body_rows`,
@@ -821,23 +822,11 @@ impl Engine {
         self.carrying_now(t, false)
     }
 
-    /// Unit `s`'s things here (`sync_things_of`): its owner, or the followed link's thing it
-    /// names.
-    pub fn sync_owners(&mut self, s: &Unit) -> Result<Vec<Tid>> {
-        self.sync_things_of(s)
-    }
-
-    /// `thing`'s units here with its head (spec/sync-store.md §2-§3; `Core::unit_here`: a hint
-    /// while kept unread holding no current sync secret).
-    pub fn unit_tids(&mut self, thing: &Tid) -> Result<Option<OwnedUnit>> {
-        self.owned_units(thing)
-    }
-
     /// Every read secret an entry of `s` is tried under (`open_entry`): held, current or not, its
     /// thing's and those derived from its mint admin's. A parked entry waits on these alone.
     pub fn opening_secrets(&mut self, s: &Unit) -> Result<Vec<osis_crypto::Secret32>> {
         let mut out = Vec::new();
-        for t in self.opening_things(s)? {
+        if let Some(t) = self.opening_thing(s)? {
             out.extend(self.opening_secrets_of(&t));
         }
         Ok(out)

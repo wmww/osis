@@ -92,14 +92,11 @@ impl Engine {
     /// `s`'s scope: the sync units of the things reading it and the authors this node writes as
     /// (its account, itself, the link key of a link it follows: a join, spec/permissions.md §7).
     fn own_scope(&mut self, s: &Unit) -> Result<Option<Scope>> {
-        let things = self.read_things_of(s)?;
-        if things.is_empty() {
-            return Ok(None);
-        }
+        let Some(thing) = self.read_thing(s)? else { return Ok(None) };
         let members = self.scope(s)?.iter().copied().collect();
         let links = self.core.followed_links.all().values().filter_map(|l| *l);
         let authors = std::iter::once(self.core.tid()).chain(links).collect();
-        Ok(Some(Scope { things: things.into_iter().collect(), members, authors }))
+        Ok(Some(Scope { things: [thing].into(), members, authors }))
     }
 
     /// Whether `c` is an own commit with a body under `s` (spec/sync-status.md §2): written here
@@ -107,7 +104,7 @@ impl Engine {
     /// (`waiting_removals`, a sibling's among them), and with a body under `s`.
     fn own_under(&mut self, s: &Unit, c: &CommitId) -> Result<bool> {
         let waits = self.core.ix.held_wait.contains(c);
-        for t in self.read_things_of(s)? {
+        if let Some(t) = self.read_thing(s)? {
             let ctx = self.reading_ctx(s, &t)?;
             // an author asked per key: one link followed or let go moves only its key's commits
             let own = waits || {

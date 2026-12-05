@@ -7,7 +7,7 @@
 //! down (spec/crypto.md §4, Covers) and the self-removal reading (spec/permissions.md §2).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, independent_thing, newest_read, send_skipping, synced};
+use super::tests::{grant, sealable_actor, newest_read, send_skipping, synced};
 use crate::flows::Lowering;
 use crate::Mutation;
 use crate::local_peer::LocalPeer;
@@ -27,7 +27,7 @@ fn shape(w_role: Role) -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached(&format!("rotation::tests_departs::shape/{w_role:?}"), || {
         let mut lp = synced(3);
         let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-        let g = independent_thing(&mut lp, A);
+        let g = sealable_actor(&mut lp, A);
         lp.peers[A].engine.grant(&g, &tids[W], &grant(w_role)).unwrap();
         lp.peers[A].engine.grant(&g, &tids[X], &grant(Role::Admin)).unwrap();
         lp.sync_all().unwrap();
@@ -189,11 +189,11 @@ fn self_removal_uncovered_spec_crypto_4() {
 fn leaver_through_keyless_grant_spec_crypto_4() {
     let mut lp = synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-    let g = independent_thing(&mut lp, A);
+    let g = sealable_actor(&mut lp, A);
     lp.peers[A].engine.grant(&g, &tids[W], &grant(Role::Write)).unwrap();
     lp.peers[A].engine.grant(&g, &tids[X], &grant(Role::Admin)).unwrap();
     lp.sync_all().unwrap();
-    let h = independent_thing(&mut lp, W);
+    let h = sealable_actor(&mut lp, W);
     lp.peers[W].engine.grant(&h, &g, &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
     lp.peers[A].clock.advance(1);
@@ -221,7 +221,7 @@ fn dropped_lowering_takes_nothing_spec_crypto_4() {
     let none = BTreeSet::new();
     let mut lp = synced(4);
     let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
-    let g = independent_thing(&mut lp, o);
+    let g = sealable_actor(&mut lp, o);
     for t in &tids[1..] {
         lp.peers[o].engine.grant(&g, t, &grant(Role::Admin)).unwrap();
     }
@@ -264,8 +264,8 @@ fn dropped_lowering_takes_nothing_spec_crypto_4() {
 fn holder_lowered_by_its_own_admin_spec_crypto_4() {
     let mut lp = synced(3);
     let p2 = lp.peers[2].engine.tid();
-    let a = independent_thing(&mut lp, 0);
-    let m = independent_thing(&mut lp, 1);
+    let a = sealable_actor(&mut lp, 0);
+    let m = sealable_actor(&mut lp, 1);
     lp.sync_all().unwrap();
     lp.grant_through(0, a, m, &grant(Role::Admin));
     lp.grant_through(0, a, p2, &grant(Role::Read));
@@ -305,8 +305,8 @@ fn holder_lowered_by_its_own_admin_spec_crypto_4() {
 fn a_mint_admins_removal_of_its_holder_is_a_self_removal_spec_permissions_2() {
     for account in [false, true] {
         let mut lp = synced(2);
-        let a = independent_thing(&mut lp, 0);
-        let m = if account { lp.peers[1].engine.tid() } else { independent_thing(&mut lp, 1) };
+        let a = sealable_actor(&mut lp, 0);
+        let m = if account { lp.peers[1].engine.tid() } else { sealable_actor(&mut lp, 1) };
         lp.sync_all().unwrap();
         lp.peers[0].engine.grant(&a, &m, &grant(Role::Admin)).unwrap();
         lp.sync_all().unwrap();
@@ -375,8 +375,8 @@ fn stripped_history_entry_leaves_nothing_spec_crypto_4() {
 fn a_removal_of_ones_own_absent_grant_states_the_empty_path_spec_permissions_2() {
     let mut lp = synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-    let g = independent_thing(&mut lp, A);
-    let h = independent_thing(&mut lp, A);
+    let g = sealable_actor(&mut lp, A);
+    let h = sealable_actor(&mut lp, A);
     lp.peers[A].engine.grant(&g, &h, &grant(Role::Write)).unwrap();
     lp.peers[A].engine.grant(&h, &tids[W], &grant(Role::Admin)).unwrap();
     lp.sync_all().unwrap();

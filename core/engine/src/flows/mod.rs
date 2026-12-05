@@ -292,16 +292,10 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
     Ok(Recipient { holder, role, keys, floor: 0, derives: false })
 }
 
-/// The unit of `tid` (its tid, spec/sync-store.md §2) where it is independent here
-/// (`Core::unit_here`).
-pub(crate) fn unit_tid_of(tx: &mut Tx<'_>, tid: &Tid) -> Result<Option<Tid>> {
-    Ok(tx.core.unit_here(tid).map(|_| *tid))
-}
-
 /// The units this node holds for `t`: its thing unit, or its kept unit where it keeps it
 /// unread, while its record is held or it is followed.
 pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<crate::sync::Unit>> {
-    if crate::per_unit::actors::held_units(tx, t)?.is_none() {
+    if crate::per_unit::actors::unit_head_now(tx, t)?.is_none() {
         return Ok(Vec::new());
     }
     Ok(vec![if tx.core.ix.closure.kept(t) { crate::sync::Unit::kept(*t) } else { crate::sync::Unit::thing(*t) }])
@@ -321,14 +315,6 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-impl Engine {
-    /// The unit of `t` (`flows::unit_tid_of`).
-    pub fn unit_tid_of(&mut self, t: &Tid) -> Result<Option<Tid>> {
-        let g = *t;
-        self.read(|tx| unit_tid_of(tx, &g))
-    }
-}
-
 /// `secrets.0` of `actor`, decoded (`Core::secrets_read`).
 pub(crate) fn secrets_in(tx: &mut Tx<'_>, actor: &Tid) -> Result<Arc<Secrets>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, actor, |tx| secrets_decoded(tx, actor).map(Arc::new))
@@ -344,7 +330,7 @@ pub(crate) fn secrets_alts(tx: &mut Tx<'_>, actor: &Tid) -> Result<osis_keys::Hi
 }
 
 /// What `actor`'s whole `secrets.0` state gives under the secrets held now (`SecretsRead::State`),
-/// then what that opens in turn (`reopen_dependents`). Whether anything was learned. The read of
+/// then what that opens in turn (`reopen_from`). Whether anything was learned. The read of
 /// an actor whose state moved (`apply::observe_state`), of one whose roles came to give what they
 /// kept out (`retake`), and of every actor at a load (`reopen_all`), live and rebuilt alike.
 pub(crate) fn observe_secrets(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
@@ -353,7 +339,7 @@ pub(crate) fn observe_secrets(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
     tx.core.touch();
     let learned = tx.core.ingest_secrets(actor, &s, crate::engine::secrets::SecretsRead::State, &alts);
     if learned {
-        reopen_dependents(tx, *actor)?;
+        reopen_from(tx, *actor)?;
     }
     Ok(learned)
 }
@@ -366,7 +352,7 @@ pub(crate) fn observe_secrets(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
 /// pending commit's boxes, a take-up). Terminates without a step cap: an actor is pushed only
 /// when its held epochs grew, and they only grow, bounded by the boxes held (a cap would leave
 /// secrets of deep holder chains unopened).
-pub(crate) fn reopen_dependents(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
+pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
     let mut work = vec![learned];
     while let Some(m) = work.pop() {
         // what `m`'s secrets open of its own `secrets.0`
@@ -445,18 +431,18 @@ pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
 }
 
 /// Opener `h` taken up (a link key): the boxes keyed to it open, and what they
-/// give opens the boxes keyed to that in turn (`reopen_dependents`); boxes the node's roles kept out are taken where the
+/// give opens the boxes keyed to that in turn (`reopen_from`); boxes the node's roles kept out are taken where the
 /// roles as `h` give them (`retake`). O(what `h` opens), never the held actors or the node
 /// closure.
 fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
-    reopen_dependents(tx, h)?;
+    reopen_from(tx, h)?;
     retake(tx).map(drop)
 }
 
 /// The open's sweep (`Engine::load`), O(the held actors) as an open is: re-opens every
 /// held `secrets.0` to a fixpoint, listing again the boxes the node's roles keep out
 /// (`Waits::untaken`, in memory). What an actor learns reopens its dependents at once
-/// (`reopen_dependents`, so a holder chain opens in one sweep whatever its tid order);
+/// (`reopen_from`, so a holder chain opens in one sweep whatever its tid order);
 /// sweeps repeat until one learns nothing (held epochs only grow, so no round cap is needed).
 pub(crate) fn reopen_all(tx: &mut Tx<'_>) -> Result<()> {
     let secrets_ak = ak("secrets.0")?;

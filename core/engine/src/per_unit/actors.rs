@@ -6,7 +6,7 @@ use osis_base::memo::{Memo, Stamped};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
 use osis_base::{Tid, Role};
-use crate::sync::OwnedUnit;
+use crate::sync::UnitHead;
 use osis_crypto::{RoleKey, role_key};
 use osis_blob::{Head, HeadSync};
 use crate::identity::Identity;
@@ -49,7 +49,8 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
 }
 
 impl Core {
-    /// Whether this node holds a sync secret of `g`'s own (without one its unit is a hint).
+    /// Whether this node holds a sync secret of `g` (without one, kept unread, its head is not
+    /// established).
     pub(crate) fn holds_own_sync(&self, g: &Tid) -> bool {
         self.epochs(g).is_some_and(|e| e.sync.holds_any()) || self.unread(g).holds_any()
     }
@@ -62,22 +63,12 @@ impl Core {
         self.holds_own_sync(g) && !others
     }
 
-    /// Whether `g`'s units here are a hint (spec/sync-store.md §2): kept unread
-    /// (`holds_sync_alone`) holding the secret of no current sync epoch. `None` where its record
+    /// Whether `g`'s head here is established (spec/sync-store.md §4): not kept unread
+    /// (`holds_sync_alone`) without the secret of a current sync epoch. `None` where its record
     /// is not held.
-    pub(crate) fn unit_here(&self, g: &Tid) -> Option<bool> {
+    pub(crate) fn head_established(&self, g: &Tid) -> Option<bool> {
         self.created(g)?;
-        let hint = self.holds_sync_alone(g) && {
-            let e = self.epochs(g);
-            !e.is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some()))
-        };
-        Some(hint)
-    }
-
-    /// The actor whose read role reads `t`'s deltas: `t` itself (spec/crypto.md §4: every thing's
-    /// epochs are its own, derived or random).
-    pub fn reader_of(&self, t: &Tid) -> Tid {
-        *t
+        Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
     }
 
     /// The thing whose epochs `t`'s secrets are: `t`, where its record is held (spec/crypto.md §4;
@@ -122,22 +113,22 @@ impl Engine {
         (*self.core.timelines().keyless()).clone()
     }
 
-    /// `g`'s unit here (`held_units`), with its head. Derived once per write of what it reads
-    /// (`Core::unit_tids`), a destroyed thing's too.
-    pub(crate) fn owned_units(&mut self, g: &Tid) -> Result<Option<OwnedUnit>> {
-        Memo::get_in(self, |e| &e.core.unit_tids, g, |e| e.read(|tx| held_units(tx, g)))
+    /// `g`'s head here (`unit_head_now`). Derived once per write of what it reads
+    /// (`Core::unit_heads`), a destroyed thing's too.
+    pub fn unit_head(&mut self, g: &Tid) -> Result<Option<UnitHead>> {
+        Memo::get_in(self, |e| &e.core.unit_heads, g, |e| e.read(|tx| unit_head_now(tx, g)))
     }
 }
 
-/// `g`'s units here with its head (spec/sync-store.md §2-§3): where its record is held, or it is
-/// followed (`followable`), as a hint then.
-pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<OwnedUnit>> {
-    let hint = match tx.core.unit_here(g) {
-        Some(hint) => hint,
-        None if followable(tx.core, g) => true,
+/// `g`'s head here (spec/sync-store.md §2-§3), where it has units here: where its record is
+/// held, or it is followed (`followable`), not established then.
+pub(crate) fn unit_head_now(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<UnitHead>> {
+    let established = match tx.core.head_established(g) {
+        Some(x) => x,
+        None if followable(tx.core, g) => false,
         None => return Ok(None),
     };
-    Ok(Some(OwnedUnit { head: Arc::new(head_of(tx, g)?), hint }))
+    Ok(Some(UnitHead { head: Arc::new(head_of(tx, g)?), established }))
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,

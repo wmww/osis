@@ -11,8 +11,8 @@ impl Engine {
     /// established here.
     pub fn signers(&mut self, s: &Unit) -> Result<Signers> {
         let mut out = Signers::default();
-        if let Some((t, o)) = self.recorded_owner(s)? {
-            let k = self.head_keys(&t, &o.head)?;
+        if let Some(o) = self.unit_head(&s.tid)?.filter(|o| o.established) {
+            let k = self.head_keys(&s.tid, &o.head)?;
             out.stamp = k.write;
             out.deposit = k.deposit;
         }

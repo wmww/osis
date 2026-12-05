@@ -20,9 +20,6 @@ fn minting_an_account_spec_permissions_8() {
     assert_eq!(e.mint_admin(&acc.profile), Some(acc.thing));
     assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).unwrap().contains(&acc.profile), "in A's sync unit");
     assert_eq!(e.role_on(&acc.profile), Some(Role::Admin));
-    for t in [acc.thing, acc.profile] {
-        assert!(e.unit_tid_of(&t).unwrap().is_some(), "independent: a unit of its own");
-    }
     assert!(e.closure_holds(&acc.thing));
     assert_eq!(e.role_on(&acc.thing), Some(Role::Admin));
     e.check_closure();

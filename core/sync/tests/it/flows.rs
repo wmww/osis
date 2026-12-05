@@ -175,7 +175,6 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let mut w = world_of(0, 2, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, p) = (w.history.things[0].0, w.history.things[1].0);
-    assert!(w.engine(0).unit_tid_of(&p).unwrap().is_none(), "p is dependent");
     let before: Vec<osis_base::CommitId> = w.history.values.values().copied().collect();
     let now = w.engine(0).get(&p, &value_ak()).unwrap().expect("a current value");
     let a1 = w.node(1).account.unwrap();
@@ -192,7 +191,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let _ = crate::harness::play(&mut w, &[NewIn(0, 0), Run], String::new());
     let q = w.history.things[2].0;
     assert!(w.engine(1).get(&q, &value_ak()).unwrap().is_some(), "q, made after the cut");
-    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = Unit::thing(t);
     let records = w.engine(0).certificate_records(&s).unwrap();
     assert!(records.contains(&p) && !records.contains(&q), "p's record goes as a certificate, q's in its minting");
 }

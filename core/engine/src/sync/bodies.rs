@@ -497,7 +497,7 @@ impl Engine {
     /// a part on `x` in its sync unit body (`body_carried`). Only then does `s` carry a
     /// certificate copy on `x`, and a held copy of parts on `x` alone is that copy's blob.
     fn outside(&mut self, s: &Unit, x: &Tid) -> Result<bool> {
-        for t in self.read_things_of(s)? {
+        if let Some(t) = self.read_thing(s)? {
             let ctx = self.reading_ctx(s, &t)?;
             if ctx.holds(&self.core, x) && self.reads(&ctx, x) {
                 return Ok(false);
@@ -507,7 +507,7 @@ impl Engine {
     }
 
     /// The bodies of commit `c` under read unit `s`, judged for each thing reading `s`
-    /// (`read_things_of`) and joined (`join_body`): the sync unit body (key `None`: a closure
+    /// (`read_thing`) and joined (`join_body`): the sync unit body (key `None`: a closure
     /// body, else a header the certificates name alone, while no copy carries it), and per thing
     /// outside the sync unit (`outside`) the certificate copies of the parts on it the
     /// certificates name (spec/permissions.md §4 Copies).
@@ -517,7 +517,7 @@ impl Engine {
             let was = out.remove(&on);
             out.insert(on, join_body(was, meta));
         };
-        for t in self.read_things_of(s)? {
+        if let Some(t) = self.read_thing(s)? {
             let (closure, copies, header) = self.bodies_for(s, &t, c)?;
             let mut copied = false;
             for (x, meta) in copies {
@@ -541,7 +541,7 @@ impl Engine {
     /// reads, and, where they hold a part the walk does not read, one of them all); and the
     /// header-only copy its certificates name (a rotation, a request, a minting), which goes
     /// where no other body of the commit does. Only a commit with a part certificates
-    /// are made of (a role-class part, `sync.0` steps placing listed delete keys among them; a
+    /// are made of (a role-class part or a
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
         let ctx = self.reading_ctx(s, t)?;
@@ -586,7 +586,7 @@ impl Engine {
     /// The thing reading `s` whose body `b` `s` carries (`bodies_for`), under whose keys that
     /// body is sealed, logged and promoted.
     fn body_thing(&mut self, s: &Unit, b: &BodyId) -> Result<Option<Tid>> {
-        for t in self.read_things_of(s)? {
+        if let Some(t) = self.read_thing(s)? {
             let (closure, copies, header) = self.bodies_for(s, &t, &b.commit)?;
             let has = match b.on {
                 None => closure.is_some() || header.is_some(),
@@ -611,7 +611,7 @@ impl Engine {
             let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
                 let mut walk = false;
-                for t in self.read_things_of(s)? {
+                if let Some(t) = self.read_thing(s)? {
                     walk |= self.certified_of(&row.commit, &t)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
                 }
                 on = Some(CopyOf { thing: *x, walk });
@@ -626,39 +626,31 @@ impl Engine {
         Ok(last.map(|b| BodyMeta { parts: b.parts.iter().copied().collect(), expires: b.expires.map(Time), order: b.order, copy: b.to_unit, certificate: false, header_only: b.parts.is_empty(), mints: BTreeSet::new() }))
     }
 
-    /// The things reading `s` here: those of `s`'s things (`sync_things_of`) whose
-    /// `ThingSync::Read` lists it. What arrives under `s` is judged for each. Kept per unit
-    /// from its first ask (`Core::read_things`, a `memo::Cutoff`): what it is derived from (the
-    /// things naming `s`, their units and holdings) moves at every link or `sync.0`
-    /// of them, its answer far less often, and every judgement at `s` reads it.
-    pub(crate) fn read_things_of(&mut self, s: &Unit) -> Result<Vec<Tid>> {
-        Ok(osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_things, s, |e, s| e.read_things_now(s))?.to_vec())
+    /// `s`'s thing where this node reads `s` (`unit_thing`, its `ThingSync::Read` listing `s`):
+    /// what arrives under `s` is judged for it. Kept per unit from its first ask
+    /// (`Core::read_things`, a `memo::Cutoff`): what it is derived from (the thing's units and
+    /// holding) moves at every link of it, its answer far less often, and every judgement at `s`
+    /// reads it.
+    pub(crate) fn read_thing(&mut self, s: &Unit) -> Result<Option<Tid>> {
+        osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_things, s, |e, s| e.read_thing_now(s))
     }
 
-    /// `read_things_of` derived anew.
-    pub(crate) fn read_things_now(&mut self, s: &Unit) -> Result<Arc<Vec<Tid>>> {
-        let mut out = Vec::new();
-        for t in self.sync_things_of(s)? {
-            if matches!(self.thing_sync(&t)?, ThingSync::Read(ids) if ids.contains(s)) {
-                out.push(t);
-            }
-        }
-        Ok(Arc::new(out))
+    /// `read_thing` derived anew.
+    pub(crate) fn read_thing_now(&mut self, s: &Unit) -> Result<Option<Tid>> {
+        let Some(t) = self.unit_thing(s)? else { return Ok(None) };
+        Ok(matches!(self.thing_sync(&t)?, ThingSync::Read(ids) if ids.contains(s)).then_some(t))
     }
 
-    /// The things whose read secrets open and act for `s` here: those reading it, else those of
-    /// its things whose read secrets are held. Sync keeps syncing a unit that left its sync
-    /// set until a complete pass after it left (spec/sync-set.md §3: opening what arrives by the
-    /// read secrets of S's thing it still holds), so what a reader of `s` acts with stands as
-    /// long as those secrets do; a lost reader's go with its drop, which waits for that pass.
-    pub(crate) fn opening_things(&mut self, s: &Unit) -> Result<Vec<Tid>> {
-        let read = self.read_things_of(s)?;
-        if !read.is_empty() {
-            return Ok(read);
+    /// `s`'s thing where its read secrets open and act for `s` here: it reads `s`, or a read
+    /// secret of it is held. Sync keeps syncing a unit that left its sync set until a complete
+    /// pass after it left (spec/sync-set.md §3: opening what arrives by the read secrets of S's
+    /// thing it still holds), so what a reader of `s` acts with stands as long as those secrets
+    /// do; a lost reader's go with its drop, which waits for that pass.
+    pub(crate) fn opening_thing(&mut self, s: &Unit) -> Result<Option<Tid>> {
+        if let Some(t) = self.read_thing(s)? {
+            return Ok(Some(t));
         }
-        let mut out = self.sync_things_of(s)?;
-        out.retain(|t| self.core.epochs(t).is_some_and(|e| e.role(osis_base::Role::Read).holds_any()));
-        Ok(out)
+        Ok(self.unit_thing(s)?.filter(|t| self.core.epochs(t).is_some_and(|e| e.role(osis_base::Role::Read).holds_any())))
     }
 
     /// The facts the judgement of `c`'s body under `s` reads (spec/sync-judgement.md §2): whether
@@ -676,8 +668,8 @@ impl Engine {
         // dropped here: no part of the body held (a part dropped beside a held one leaves the
         // body judged by what is held)
         let dropped = if b.parts.iter().all(|ai| m.dropped(*ai).is_some()) { b.parts.iter().find_map(|ai| m.dropped(*ai).map(|d| d.why)) } else { None };
-        // Invariant: a part judged on missing evidence (unjudgeable: a record, a grant write or
-        // the step placing a listed delete key not held) is never judged invalid for it
+        // Invariant: a part judged on missing evidence (unjudgeable: a record or a grant write
+        // not held) is never judged invalid for it
         // (spec/commits.md §4 Unjudgeable): held so, it waits, and its body stays logged
         let bad = |ai: usize| m.dropped_invalid(ai) || (m.holds(ai) && !m.valid_at(ai) && !crate::apply::unjudgeable(&self.core, c, &h, &m.view, ai));
         // a request holding a right over some delta is in force whatever its parts are
@@ -1069,7 +1061,7 @@ impl Engine {
             if !self.core.ix.blob_parts.get(&id).is_some_and(|x| x.commit == b.commit && !x.copy) {
                 continue;
             }
-            let Ok(things) = self.read_things_of(&h.unit) else { continue };
+            let Ok(things) = self.read_thing(&h.unit) else { continue };
             let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &id, &h.wrap)) else { continue };
             let Ok(o) = self.open_commit(&h.bytes, &key) else { continue };
             if o.commit.id() != b.commit {
@@ -1106,7 +1098,7 @@ impl Engine {
         for h in held {
             let b = osis_blob::blob_id(&h.bytes);
             let Some(row) = self.core.ix.blob_parts.get(&b).filter(|x| x.commit == *c && !x.copy).cloned() else { continue };
-            let Ok(things) = self.read_things_of(&h.unit) else { continue };
+            let Ok(things) = self.read_thing(&h.unit) else { continue };
             let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &b, &h.wrap)) else { continue };
             let Ok((_, pt)) = osis_blob::open_commit(&h.bytes, &key) else { continue };
             let Ok(env) = osis_commit::Envelope::decode(&pt) else { continue };
@@ -1181,7 +1173,7 @@ impl Engine {
             return Ok(None);
         }
         let Some(tt) = self.body_thing(to, id)? else { return Ok(None) };
-        let from_things = self.read_things_of(from)?;
+        let from_things = self.read_thing(from)?;
         let Some((key, order)) = from_things.iter().find_map(|t| self.opening_secrets_of(t).iter().find_map(|x| osis_crypto::unwrap_order(x, b, from_wrap).ok())) else { return Ok(None) };
         let parts: Vec<usize> = self.blob_parts(b).map(|p| p.into_iter().collect()).unwrap_or_default();
         let w = match certificate {
@@ -1217,7 +1209,7 @@ impl Engine {
             return Ok(Opened::Linked);
         }
         // judged for each of `s`'s things: the one whose held read secret opens the wrap
-        let things = self.opening_things(s)?;
+        let things = self.opening_thing(s)?;
         let unwrapped = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k)));
         let (t, key, section) = match unwrapped {
             Some((t, key)) => (t, key, None),
@@ -1236,7 +1228,7 @@ impl Engine {
     /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept unread here: a role
     /// entry (spec/crypto.md §4 Roles secrets), fetched to be opened (`take_unread_entry`).
     pub fn unread_wrap_opens(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap) -> Result<bool> {
-        Ok(self.sync_things_of(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
+        Ok(self.unit_thing(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
     }
 
     /// Entry `blob` of S kept unread here, its bytes `bytes`: a role entry, its wrap under a
@@ -1250,7 +1242,7 @@ impl Engine {
             return Ok(Opened::NotOpen);
         }
         // its wrap under a held sync roles secret: a role entry (spec/crypto.md §4 Roles secrets)
-        let things = self.sync_things_of(s)?;
+        let things = self.unit_thing(s)?;
         if let Some((t, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k))) {
             return self.opened_entry(s, blob, wrap, bytes, 0, t, &key, &[]);
         }
@@ -1286,7 +1278,7 @@ impl Engine {
             }
         };
         let id = opened.commit.id();
-        // spec/permissions.md §3 (Lost access): a copy carrying content of a thing the independent of S's thing
+        // spec/permissions.md §3 (Lost access): a copy carrying content of a thing S's thing
         // may not read now (left by a removal since it was logged) gives nothing: none of it is
         // taken (its parts come from a body under their own thing's unit)
         if opened.copy && !self.copy_stale(&t, &opened.commit).is_empty() {
@@ -1374,7 +1366,7 @@ impl Engine {
         let ctx = self.reading_ctx(s, &t)?;
         let Some(b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(Promote::Never) };
         let Some(h) = self.header(c) else { return Ok(Promote::NotYet) };
-        let actor = self.core.reader_of(&t);
+        let actor = t;
         if crate::engine::write::role_of(&self.core, &h.signer, &actor, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
             return Ok(Promote::Never);
         }

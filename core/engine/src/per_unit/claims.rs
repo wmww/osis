@@ -202,17 +202,15 @@ impl Engine {
     /// things `things` held and of their current sync epochs (`Core::current_step_keys`), the
     /// heard head's, and `more` (a store's head's); with those of a head sync epoch (its own
     /// heads', the heard one's, `more`).
-    fn step_keys(&mut self, s: &Unit, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
+    fn step_keys(&mut self, s: &Unit, t: &Tid, more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
         head.extend(self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
         let mut all = head.clone();
-        for t in things {
-            if let Some(o) = self.owned_units(t)? {
-                head.extend(o.head.step_keys().copied());
-            }
-            all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
-            all.extend(self.core.current_step_keys(t));
+        if let Some(o) = self.unit_head(t)? {
+            head.extend(o.head.step_keys().copied());
         }
+        all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
+        all.extend(self.core.current_step_keys(t));
         all.extend(head.iter().copied());
         Ok((all, head))
     }
@@ -231,10 +229,9 @@ impl Engine {
         }
         // the claim pages at hand, by blob ID (spec/wire.md §5 Claim pages)
         let pages: BTreeMap<osis_base::BlobId, (ClaimBlock, [u8; 16])> = pages.iter().filter_map(|p| osis_blob::read_page(p)).map(|(id, b, salt)| (id, (b, salt))).collect();
-        let things = self.sync_things_of(s)?;
-        let Some(thing) = things.first().copied() else { return Ok(None) };
-        let (steps, head) = self.step_keys(s, &things, head)?;
-        let claimants = self.claimants(&things);
+        let Some(thing) = self.unit_thing(s)? else { return Ok(None) };
+        let (steps, head) = self.step_keys(s, &thing, head)?;
+        let claimants = self.claimants(Some(thing));
         for block in prefix.blocks() {
             if !block.verifies(&s.tid, prefix.salt()) {
                 continue;

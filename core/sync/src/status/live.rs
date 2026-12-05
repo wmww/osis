@@ -189,10 +189,10 @@ impl Ground for Live<'_, '_> {
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.cx.engine.note_complete_pass(s, began)?;
         // what a complete pass's end decides (spec/permissions.md §3 Complete pass, §5.5): the
-        // engine re-seals, adds history and makes S's actor's owed rotations once every unit
-        // of that actor had one
-        for actor in self.cx.engine.sync_owners(s)? {
-            self.cx.engine.pass_end(&actor)?;
+        // engine re-seals, adds history and makes S's thing's owed rotations once every unit
+        // of it had one
+        if let Some(t) = self.cx.engine.unit_thing(s)? {
+            self.cx.engine.pass_end(&t)?;
         }
         // what the pass brought that nothing held needs goes (spec/commits.md §5 What a held
         // thing needs)

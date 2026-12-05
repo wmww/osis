@@ -1428,7 +1428,7 @@ fn a_part_outside_the_node_closure_waits_beside_one_in_it_spec_commits_4() {
 // releases it; a second write on Y then waits until the pass end, which judges Y in no sync unit
 // peer 1 syncs (it holds Y's minting commit): not carried, it goes. Each step counts the same work.
 #[test]
-#[ignore = "issues/node-root-independent.md"]
+#[ignore = "issues/node-root-in-shared-commits.md"]
 fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure_spec_commits_5() {
     let work = |n: usize| {
         let (mut lp, _, y) = minted_with_y(n, false);
@@ -1518,7 +1518,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let ids: BTreeSet<osis_base::CommitId> = [c, d].into();
         // W's record alone, as a record blob under X's unit (spec/wire.md §3)
         let rec_w = lp.peers[0].engine.core.created(&w).cloned().unwrap();
-        let sx = lp.peers[0].engine.unit_tid_of(&x).unwrap().unwrap();
+        let sx = x;
         let record = crate::facade::record_blob_by_hand(&mut lp, 0, &x, &[rec_w]);
         (lp, (w, d, steps, blobs, ids, sx, record))
     });

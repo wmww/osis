@@ -84,33 +84,22 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Role commit `c`, applied from elsewhere in this transaction (or late parts of it), arrived:
+/// A role commit with header `h`, applied from elsewhere in this transaction (or late parts of it), arrived:
 /// each thing whose `roles.0`, `secrets.0` or `keys.0` it writes, each thing whose re-seal
 /// trigger names a holder whose `keys.0` it writes (its keysets are what Seal boxes that holder
 /// at: a holder left out is re-sealed once one exists, spec/crypto.md §4 Seal; a holder's
-/// routine re-key makes no pass of the things it is named on due), and each dependent thing
-/// it writes a grant to (a holder that may be due secrets of its own, spec/permissions.md §3),
-/// its record held, gives its actor (`reader_of`: a dependent thing's units are its
-/// independent's) the next pass place (a part on a thing whose record is not held is on nothing
-/// here).
-pub(crate) fn note_arrival(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result<()> {
+/// routine re-key makes no pass of the things it is named on due), its record held, gets the
+/// next pass place (a part on a thing whose record is not held is on nothing here).
+pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<()> {
     let held = |tx: &Tx<'_>, t: &Tid| tx.core.created(t).is_some();
-    let mut actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| tx.core.reader_of(&a.tid)).collect();
+    let mut actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| a.tid).collect();
     let keyed: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     for m in keyed {
-        // a thing with no grants of its own and no secrets of its own here boxes its mint admin
-        // nothing (its epochs derive from the mint admin's): its trigger names no holder
-        let on: Vec<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none()).map(|x| tx.core.reader_of(&x)).collect();
+        // a thing with no grants but its record grant and no random epochs here boxes its mint
+        // admin nothing (its epochs derive from the mint admin's): its trigger names no holder
+        let on: Vec<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none()).collect();
         for a in on {
             if crate::rotation::reseal_candidates(tx, &a)?.iter().any(|(h, _)| *h == m) {
-                actors.insert(a);
-            }
-        }
-    }
-    if let Some(rc) = tx.core.timelines().role_commit(c) {
-        for m in rc.ops.iter().filter_map(|op| op.holder.thing()) {
-            let a = tx.core.reader_of(&m);
-            if a != m && held(tx, &m) {
                 actors.insert(a);
             }
         }
@@ -307,7 +296,7 @@ impl Engine {
         // carries (spec/commits.md §5)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
         for t in &things {
-            let a = self.core.reader_of(t);
+            let a = *t;
             since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Kem(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
         }
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))

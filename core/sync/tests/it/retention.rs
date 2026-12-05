@@ -23,7 +23,7 @@ fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
         w.horizon_ms = 60_000;
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
         let t = w.history.things[0].0;
-        let s = osis_engine::sync::Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+        let s = osis_engine::sync::Unit::kept(t);
         let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() })].into_iter().collect();
         let set = |w: &mut World, v: &str| {
             w.write(0, |e| {
@@ -108,7 +108,7 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
-    let s = osis_engine::sync::Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = osis_engine::sync::Unit::thing(t);
     let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "keys.0"))).collect();
     assert!(!writes.is_empty(), "u's unit is written");
     let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());

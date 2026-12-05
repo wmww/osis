@@ -100,7 +100,7 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1(
     lp.share(0, d);
     lp.sync_all().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let s = crate::sync::Unit::thing(d);
     let body = e.sync_body(&s, &crate::sync::BodyId::unit(made)).unwrap().expect("X's minting under D's unit");
     assert!(body.header_only && body.copy, "a header-only copy");
     for (b, copy) in [(7, true), (8, false)] {
@@ -157,7 +157,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
         let (mut lp, d) = two_nodes();
         let (t, c) = wide_commit(&mut lp, d, 3000);
         assert!(!lp.peers[0].engine.header_list_blobs(&c).unwrap().is_empty(), "the aspect list goes by link");
-        let s = crate::sync::Unit::thing(lp.peers[1].engine.unit_tid_of(&d).unwrap().unwrap());
+        let s = crate::sync::Unit::thing(d);
         let (b, wrap, bytes) = framed_entry(&mut lp, d, &c, junk);
         let lists: Vec<(BlobId, Vec<u8>)> = {
             let e = &mut lp.peers[0].engine;
@@ -363,7 +363,7 @@ fn a_seal_is_kept_only_for_the_blob_it_makes() {
     m.set(d, &ak("u:v.0"), &Value::Str("v".into())).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let s = crate::sync::Unit::thing(d);
     let mut rng = osis_crypto::SeededRng::from_u64(1);
     let (sealed, _) = e.seal_body(&s, &super::BodyId::unit(c), &[], &mut rng).unwrap().expect("sealed");
     let b = sealed.id;

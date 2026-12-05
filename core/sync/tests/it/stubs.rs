@@ -86,7 +86,7 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// How node `i` holds `t`'s unit as node 0 knows it (`None`: not in its sync set).
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    w.engine(0).unit_tids(t).unwrap().expect("a unit");
+    w.engine(0).unit_head(t).unwrap().expect("a unit");
     let ids = &w.engine(i).sync_set().unwrap().ids;
     [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t)].iter().find_map(|u| ids.get(u)).map(|h| h.1)
 }
