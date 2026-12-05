@@ -471,9 +471,8 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
     [(one, at_one), (w, at_ten)]
 }
 
-/// A round: node 0 mints a dependent thing with its account D as admin held from D, a dependent
-/// thing minted with its node root as admin held from it, and one minted with its node thing
-/// (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
+/// A round: node 0 mints a dependent thing with its account D as admin held from D, and one minted
+/// with its node thing (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
@@ -486,13 +485,11 @@ fn own_round(w: &mut World) {
     };
     let ts = w.write(0, |e| {
         let mut ts = Vec::new();
-        for from in [d, root] {
-            let mut m = Mutation::new();
-            let t = m.create(e.thing_record(from, None));
-            strong(&mut m, from, t, true);
-            e.commit(m).unwrap();
-            ts.push((t, from));
-        }
+        let mut m = Mutation::new();
+        let t = m.create(e.thing_record(d, None));
+        strong(&mut m, d, t, true);
+        e.commit(m).unwrap();
+        ts.push((t, d));
         ts.push((e.create_with_admin(&p).unwrap().0, root));
         for (t, _) in &ts {
             let mut m = Mutation::new();
@@ -1136,7 +1133,7 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
 fn a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
+    let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     assert!(w.engine(1).closure_holds(&u), "node 1 holds U");
     let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());

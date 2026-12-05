@@ -86,7 +86,7 @@ fn a_reference_in_a_chunked_element_counts_as_one_inline_spec_data_model_6() {
     let a = ak("x:a.0");
     for over in [false, true] {
         let mut lp = net(2, 0);
-        let s = new_thing(&mut lp, 0);
+        let s = crate::common::new_actor_thing(&mut lp, 0);
         lp.share(0, s);
         lp.sync_all().unwrap();
         let reader = lp.peers[1].engine.tid();
@@ -149,7 +149,7 @@ fn a_strong_in_a_chunked_element_of_held_history_holds_its_target_spec_data_mode
     use osis_crdt::{Op, PathOp};
     let a = ak("x:a.0");
     let mut lp = net(2, 0);
-    let s = new_thing(&mut lp, 0);
+    let s = crate::common::new_actor_thing(&mut lp, 0);
     let mut m = Mutation::new();
     m.set(s, &ct::RETENTION, &r2_setting(true)).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
@@ -592,7 +592,8 @@ fn core_aspects_hold_nothing_spec_data_model_8() {
     let e = &mut lp.peers[0].engine;
     let d = e.node_root().unwrap();
     let mut m = Mutation::new();
-    let x = e.new_thing(&mut m, d);
+    let me = e.tid();
+    let x = e.new_actor_in(&mut m, me);
     let y = e.new_thing(&mut m, x);
     m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(y)) }).unwrap();
     let g = e.new_thing(&mut m, e.tid());

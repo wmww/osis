@@ -273,19 +273,19 @@ impl<'d> Write<'d> {
         i
     }
 
-    /// A new thing with admin `admin` (its mint admin), stored with this commit: a thing
-    /// the acting thing may write (`Permission` at commit otherwise). The mint admin is an ordinary
-    /// admin, removable like any other (spec/permissions.md §1).
+    /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor
+    /// (`NotActor` at commit otherwise: only an actor holds a role) the acting thing may write
+    /// (`Permission` at commit otherwise). The mint admin is an ordinary admin, removable like any
+    /// other (spec/permissions.md §1).
     ///
     /// With `expires` the thing ends then, whole, at every node, and nothing can keep it longer:
     /// the expiry is part of what makes its tid. This commit expires with it, so its other writes
     /// go then too (`Invalid` at once when the time is not in the future, and at commit beside
     /// another expiry).
     ///
-    /// With a thing as admin (usually the one that holds it), whoever reads that thing reads it, and
-    /// until it is first shared directly it may be up to ten times lighter to make and sync than one
-    /// with a node thing (`node()`) or another thing that holds roles as admin. A thin client's thing goes with the client, so it is
-    /// refused as admin (`Invalid` at commit).
+    /// Whoever reads `admin` (usually the thing that holds it) reads it, and until it is first
+    /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
+    /// A thin client's thing goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
     /// The same write must hold it: a strong to it from a thing this node holds or from its
     /// node root (`hold`), else the commit is `Invalid`. It syncs with

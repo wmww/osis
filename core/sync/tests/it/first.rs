@@ -22,7 +22,7 @@ fn closure(n: usize) -> World {
         let mut w = if n == N { world_of(0, 3, 3) } else { closure(N) };
         let mut steps = Vec::new();
         if n == N {
-            steps.extend([New(0), Grant(0, 0, 1, Gives::Syncs)]);
+            steps.extend([New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Syncs)]);
         }
         for k in w.history.things.len().max(1)..=n {
             steps.extend([NewIn(0, 0), Rotate(0, k)]);

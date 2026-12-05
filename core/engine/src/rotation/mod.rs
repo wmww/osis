@@ -537,8 +537,7 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 }
 
 /// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it
-/// derives from (spec/crypto.md §4 Derived epochs, May derive): `a` is no actor and is not
-/// keyed at the role (its current keyset of it carries no KEM key), its record grant stands at
+/// derives from (spec/crypto.md §4 Derived epochs, May derive): `a` is no actor, its record grant stands at
 /// the role, this node holds an established current epoch of the mint admin's role not blocked
 /// at it, and, at write, `a` has no holder for keys outside the mint admin (so a derived write
 /// epoch, whose write key is additive, never reaches a holder whose node could recover the mint
@@ -550,15 +549,13 @@ pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> R
         return Ok(out);
     }
     let Some(base) = tx.core.epochs(&m) else { return Ok(out) };
-    let keys = Core::keys_in(tx, a)?;
     let outside: Vec<Tid> = tx.core.key_holders(a).into_iter().map(|(h, _)| h).filter(|h| *h != m).collect();
     let me = tx.core.tid();
     let blocked = blocked_roles(tx, &me, &m)?;
     out.mint_admin = Some(m);
     for r in roles.iter().copied() {
-        let keyed = keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some());
         let reaches_outside = r == Role::Write && !outside.is_empty();
-        if keyed || reaches_outside || blocked.contains(&r) || !tx.core.record_grant_gives(a, r) {
+        if reaches_outside || blocked.contains(&r) || !tx.core.record_grant_gives(a, r) {
             continue;
         }
         let re = base.role(r);
@@ -809,27 +806,6 @@ fn finalize_due(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, done:
     flows::grants::finalize_in(tx, who, a, &ended, &Keep::kept(keep, &a), done)
 }
 
-/// Keys `t`'s mint admin M at `roles` (spec/crypto.md §4 Derived epochs, Keyed mint admin): each
-/// of them whose current keyset carries no KEM key, or that has no keyset (nothing rotated it),
-/// rotated by `who`, random, publishing KEM keys, before any commit of `t` sealing to M there.
-pub(crate) fn key_mint_admin(tx: &mut Tx<'_>, who: Tid, t: Tid, roles: &BTreeSet<Role>, done: &mut Done) -> Result<()> {
-    let Some(m) = tx.core.mint_admin(&t) else { return Ok(()) };
-    if tx.core.is_actor(&m) {
-        return Ok(());
-    }
-    let unkeyed: BTreeSet<Role> = {
-        let keys = Core::keys_in(tx, &m)?;
-        let may = may_rotate(tx.core, &who, &m);
-        roles.iter().copied().filter(|r| may.contains(r) && !keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, *r)).is_some_and(|ks| ks.kem_key.is_some())).collect()
-    };
-    if !unkeyed.is_empty() {
-        tx.random.push(m);
-        tx.publishing.push(m);
-        rotate_roles(tx, who, m, &unkeyed, done)?;
-    }
-    Ok(())
-}
-
 /// Makes `t` an actor, or no longer one (spec/crypto.md §3 Actors): an admin's write of its
 /// `actor.0`, making one with a rotation of all four roles, random, its keysets publishing KEM
 /// keys, un-making one alone. Nothing when it is already so.
@@ -867,6 +843,7 @@ pub(crate) fn mint_actor(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: 
     let creates = BTreeMap::from([(t, rec.clone())]);
     let signer = if rec.key().is_some() { t } else { tx.core.tid() };
     crate::engine::write::check_authority(tx.core, signer, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
+    crate::engine::write::check_mint_admin(tx.core, &rec)?;
     let (c, rot) = actor_rot(tx, t, Some(rec), seed, done)?;
     recorded(tx, t, c, &rot, done)?;
     Ok(t)

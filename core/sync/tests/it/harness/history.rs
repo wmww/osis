@@ -1512,10 +1512,12 @@ pub fn size() -> (usize, usize, usize, u64) {
 pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -> Vec<Step> {
     let mut rng = SeededRng::from_u64(seed ^ 0x6869_7374);
     let mut pick = |m: usize| (rng.next_u64() % m.max(1) as u64) as usize;
-    /// A sketch of a thing: its mint admin's account, whether it is independent, the roles given.
+    /// A sketch of a thing: its mint admin's account, whether it is independent, whether an admin
+    /// made it an actor (so things may be minted with it), the roles given.
     struct Sketch {
         account: usize,
         independent: bool,
+        actor: bool,
         given: BTreeMap<Holder, Gives>,
     }
     let mut acct: Vec<usize> = (0..n).map(|j| j % accounts.max(1)).collect();
@@ -1542,12 +1544,12 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
         let s = match roll {
             _ if things.is_empty() || (roll < 10 && things.len() < 5) => {
                 let ws = if things.is_empty() { Vec::new() } else { writers(&things, k) };
-                if !ws.is_empty() && pick(3) == 0 {
+                if !ws.is_empty() && pick(3) == 0 && things[k].actor {
                     let i = ws[pick(ws.len())];
-                    things.push(Sketch { account: acct[i], independent: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[i], independent: false, actor: false, given: BTreeMap::new() });
                     Step::NewIn(i, k)
                 } else {
-                    things.push(Sketch { account: acct[node], independent: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[node], independent: false, actor: false, given: BTreeMap::new() });
                     Step::New(node)
                 }
             }
@@ -1637,9 +1639,15 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
             }
             71..=73 if things[k].independent => {
                 let ws = writers(&things, k);
-                if ws.is_empty() { Step::Run } else { Step::Rotate(ws[pick(ws.len())], k) }
+                if ws.is_empty() {
+                    Step::Run
+                } else {
+                    let i = ws[pick(ws.len())];
+                    things[k].actor |= admins(&things, k).contains(&i);
+                    Step::Rotate(i, k)
+                }
             }
-            74 if acct.len() < n + 1 => {
+            74 | 75 if acct.len() < n + 1 => {
                 acct.push(acct[node]);
                 Step::Pair(node)
             }

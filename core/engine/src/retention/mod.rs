@@ -2065,9 +2065,7 @@ mod tests {
             let none = osis_schema::PurgeBy::Writer;
             let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
             // bob writes `t` by his write on its mint admin `g`: `t`'s epochs derive from g's epochs
-            let mut m = Mutation::new();
-            let g = lp.peers[0].engine.new_thing(&mut m, alice);
-            lp.peers[0].commit(m).unwrap();
+            let g = lp.peers[0].engine.new_actor(alice).unwrap();
             lp.hold(g);
             lp.peers[0].engine.grant(&g, &bob, &grant(Role::Write)).unwrap();
             let mut m = Mutation::new();

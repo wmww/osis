@@ -18,11 +18,22 @@ fn make(w: &mut World, v: &str) -> Tid {
     make_in(w, a, v)
 }
 
+/// `make`, minted an actor: things may be minted with it as admin.
+fn make_actor(w: &mut World, v: &str) -> Tid {
+    let a = w.node(0).account.expect("an account");
+    make_as(w, a, v, true)
+}
+
 /// Node 0 makes a thing minted with `admin`, holding `v`, held by a strong from `admin`.
 fn make_in(w: &mut World, admin: Tid, v: &str) -> Tid {
+    make_as(w, admin, v, false)
+}
+
+fn make_as(w: &mut World, admin: Tid, v: &str, actor: bool) -> Tid {
     w.write(0, |e| {
         let mut m = Mutation::new();
-        let t = m.create(e.thing_record(admin, None));
+        let rec = e.thing_record(admin, None);
+        let t = if actor { m.create_actor(rec) } else { m.create(rec) };
         m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
         m.op(admin, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
@@ -314,7 +325,7 @@ fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
 fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
-    let x = make(&mut w, "x");
+    let x = make_actor(&mut w, "x");
     set_role(&mut w, x, Tid::PUBLIC, Some(Role::Sync));
     let u = make_in(&mut w, x, "u");
     tell(&mut w, u, a, Role::Read);

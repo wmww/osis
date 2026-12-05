@@ -293,7 +293,13 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     let a = osis::internals::create(cfg(1, sa, &c)).unwrap();
     let b = osis::internals::create(cfg(2, sb, &c)).unwrap();
     deliver(&b, &a);
-    let g = a.commit_with(|w| w.create_held_with_admin(a.node())).unwrap();
+    // an actor, as an account is
+    let g = a.commit_with(|w| {
+        let g = w.create_actor(a.node())?;
+        w.hold(a.node(), g)?;
+        Ok(g)
+    })
+    .unwrap();
     grant_shown(&a, g, b.node(), osis::Role::Admin, Default::default()).unwrap();
     let settle_on = |d: &Osis| {
         let root = d.engine(|e| e.node_root().unwrap());
@@ -361,6 +367,8 @@ pub trait Held {
     fn create_held(&mut self) -> Result<Tid>;
     /// A thing minted with admin `admin`, held where it lives: by `admin`'s `holds.0`.
     fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid>;
+    /// `create_held`, minted an actor: things may be minted with it as admin.
+    fn create_held_actor(&mut self) -> Result<Tid>;
 }
 
 impl Held for Write<'_> {
@@ -372,6 +380,13 @@ impl Held for Write<'_> {
     fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid> {
         let t = self.create(admin, None)?;
         self.hold(admin, t)?;
+        Ok(t)
+    }
+
+    fn create_held_actor(&mut self) -> Result<Tid> {
+        let home = home(self.db());
+        let t = self.create_actor(home)?;
+        self.hold(home, t)?;
         Ok(t)
     }
 }

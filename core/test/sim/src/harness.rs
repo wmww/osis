@@ -383,6 +383,12 @@ impl Sim {
         Ok(t)
     }
 
+    /// Node `i` makes `t` an actor (spec/crypto.md §3 Actors), so things may be minted with it.
+    pub fn make_actor(&mut self, i: usize, t: Tid) -> Res<()> {
+        let r = self.engine(i)?.set_actor(&t, true);
+        r.map(|_| ()).map_err(|e| self.fail(e.to_string()))
+    }
+
     /// Node `i` writes the grant of node `j`'s account on `thing` (spec/permissions.md §2), telling
     /// node `j` (a locator); node `j` holds `thing` from its node root, as a node keeps and writes only what it holds
     /// (spec/sync-set.md §2).

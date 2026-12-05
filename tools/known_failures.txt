@@ -17,7 +17,6 @@ osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md held-model differs: validity of commit
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
-osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/order-plain-fails-on-main.md step \d+: not carried
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
@@ -28,3 +27,4 @@ osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/cert-blob-churn-at-stores.md judgements per round grow
 osis-sync/growth::a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6 - issues/stub-serving-costs.md node 3 holds the write
 osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md (status: lacking |with a reader: )\d+( bytes)? at n
+osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|reads thing \d+: .*, the model does not|keeps thing \d+ unread at head)

@@ -1150,30 +1150,26 @@ mod tests {
     use super::*;
     
 
-    // spec/crypto.md §4 Derived epochs, spec/wire.md §4 Section: a record chain of two things
-    // nothing rotated, O minted with the node as admin, T with O: O's epochs derive from the
-    // node's, T's from O's, each under the zero salt; a section on T lists both hops, one on O
-    // the node, one on the node (minted with a key: random) nothing.
+    // spec/crypto.md §4 Derived epochs, spec/wire.md §4 Section: T minted with actor O, O with the
+    // node, nothing of T rotated: T's epochs derive from O's random ones under the zero salt; a
+    // section on T lists that hop, one on O (random) nothing.
     #[test]
     fn derives_through_a_mint_admin_spec_crypto_3() {
         use crate::Mutation;
         let mut lp = crate::local_peer::LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
         let me = e.tid();
-        let (o, _) = e.create_with_admin(&me).unwrap();
+        let o = e.new_actor(me).unwrap();
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, o);
         m.set(t, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
         e.commit(m).unwrap().unwrap();
-        let node = e.core.epochs(&me).unwrap();
         let of_o = e.core.epochs(&o).unwrap();
-        let (eo, et) = (of_o.read.newest().unwrap(), e.core.epochs(&t).unwrap().read.newest().unwrap());
-        assert_eq!(of_o.read.get(&eo).and_then(|i| i.derived).map(|d| d.base), node.read.newest());
-        // the node thing is minted with a key: random epochs, where the list ends
-        let z = osis_crypto::ZERO_SALT;
-        assert_eq!(e.section_chain(&t, Role::Read, &et), vec![(o, z), (me, z)]);
-        assert_eq!(e.section_chain(&o, Role::Read, &eo), vec![(me, z)]);
-        assert!(e.section_chain(&me, Role::Read, &node.read.newest().unwrap()).is_empty());
+        let of_t = e.core.epochs(&t).unwrap();
+        let (eo, et) = (of_o.read.newest().unwrap(), of_t.read.newest().unwrap());
+        assert_eq!(of_t.read.get(&et).and_then(|i| i.derived).map(|d| d.base), Some(eo));
+        assert_eq!(e.section_chain(&t, Role::Read, &et), vec![(o, osis_crypto::ZERO_SALT)]);
+        assert!(e.section_chain(&o, Role::Read, &eo).is_empty());
     }
 
     // spec/crypto.md §4 Roles secrets, §5 Wrap: a role commit's role section and wrap go under

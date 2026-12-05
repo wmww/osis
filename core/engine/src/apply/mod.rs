@@ -2862,21 +2862,18 @@ mod tests {
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 
-    // spec/permissions.md §1 (record grant; record chain), §5: a writer mints A with admin X, B with admin A and C with admin B in one
-    // commit; the commit is valid wherever applied. With a mint admin the writer may not write,
-    // the same chain fails the local check.
+    // spec/permissions.md §1 (record grant), §5: a writer of X mints A, B and C with admin X in one
+    // commit; the commit is valid wherever applied. It gets no admin on them by doing so, and with
+    // a mint admin it may not write the same minting fails the local check.
     #[test]
-    fn tree_created_in_one_commit_spec_perm_1() {
+    fn things_minted_in_one_commit_spec_perm_1() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a0, a1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
         let reg = Ak::new("x:a.0").unwrap();
         let mut things = Vec::new();
         for _ in 0..2 {
-            let mut m = Mutation::new();
-            let t = lp.peers[0].engine.new_thing(&mut m, a0);
-            m.set(t, &reg, &Value::Int(0)).unwrap();
-            lp.peers[0].commit(m).unwrap();
+            let t = lp.peers[0].engine.new_actor(a0).unwrap();
             lp.hold(t);
             things.push(t);
         }
@@ -2887,11 +2884,9 @@ mod tests {
         let p1 = &mut lp.peers[1];
         p1.engine.hold(osis_base::Strong(x)).unwrap();
         let mut m = Mutation::new();
-        let a = p1.engine.new_thing(&mut m, x);
-        let b = p1.engine.new_thing(&mut m, a);
-        let c = p1.engine.new_thing(&mut m, b);
-        for (i, t) in [a, b, c].into_iter().enumerate() {
-            m.set(t, &reg, &Value::Int(i as i64 + 1)).unwrap();
+        let made: Vec<osis_base::Tid> = (0..3).map(|_| p1.engine.new_thing(&mut m, x)).collect();
+        for (i, t) in made.iter().enumerate() {
+            m.set(*t, &reg, &Value::Int(i as i64 + 1)).unwrap();
         }
         let id = p1.commit(m).unwrap().unwrap();
         let pk = p1.engine.package(&id).unwrap().unwrap();
@@ -2899,33 +2894,21 @@ mod tests {
         let p0 = &mut lp.peers[0];
         assert!(p0.engine.core.ix.commits.get(&id).unwrap().valid().iter().all(|v| *v));
         assert!(p0.engine.pending().is_empty());
-        for (i, t) in [a, b, c].into_iter().enumerate() {
-            assert!(p0.engine.creation(&t).is_some());
-            assert_eq!(p0.engine.get(&t, &reg).unwrap(), Some(Value::Int(i as i64 + 1)));
+        for (i, t) in made.iter().enumerate() {
+            assert!(p0.engine.creation(t).is_some());
+            assert_eq!(p0.engine.get(t, &reg).unwrap(), Some(Value::Int(i as i64 + 1)));
         }
-        // a writer of X gets no admin on what it creates below X: no grants there
+        // a writer of X gets no admin on what it mints with X: no grants there
         let adm = ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
-        for depth in [1, 3] {
-            let p1 = &mut lp.peers[1];
-            let mut m = Mutation::new();
-            let mut cur = x;
-            for _ in 0..depth {
-                cur = m.create(p1.engine.thing_record(cur, None));
-            }
-            m.op(cur, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(a1))], op: Op::Set(adm.to_value()) }).unwrap();
-            assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })), "depth {depth}");
-        }
-        // with admin Y (no role there) the chain is refused
         let p1 = &mut lp.peers[1];
         let mut m = Mutation::new();
-        let a = p1.engine.new_thing(&mut m, y);
-        p1.engine.new_thing(&mut m, a);
+        let t = m.create(p1.engine.thing_record(x, None));
+        m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(a1))], op: Op::Set(adm.to_value()) }).unwrap();
         assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })));
+        // with admin Y (no role there) the minting is refused
         let mut m = Mutation::new();
-        let a = p1.engine.new_thing(&mut m, x);
-        let b = p1.engine.new_thing(&mut m, y);
-        p1.engine.new_thing(&mut m, a);
-        p1.engine.new_thing(&mut m, b);
+        p1.engine.new_thing(&mut m, x);
+        p1.engine.new_thing(&mut m, y);
         assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })));
     }
 

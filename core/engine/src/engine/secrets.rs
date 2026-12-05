@@ -91,11 +91,11 @@ impl Core {
     }
 
     /// Whether `tid`'s record grant stands at `r` or above (spec/crypto.md §4 Established and
-    /// current: else its derived epochs of `r` are not current). The mint admin destroyed, it
-    /// stands nowhere (Holders, Destroyed).
+    /// current: else its derived epochs of `r` are not current). The mint admin destroyed or
+    /// un-made, it stands nowhere (Holders, Destroyed; §3 Actors).
     pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
         let Some(m) = self.mint_admin(tid) else { return false };
-        !self.destroyed(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
+        !self.destroyed(&m) && !self.unmade(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
     }
 
     /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).

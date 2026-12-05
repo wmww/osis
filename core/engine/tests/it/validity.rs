@@ -34,7 +34,7 @@ fn setup() -> (LocalPeer, Tid, Tid, Tid) {
 fn setup_built() -> (LocalPeer, Tid, Tid, Tid) {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
-    let d = new_thing(&mut lp, 0);
+    let d = crate::common::new_actor_thing(&mut lp, 0);
     let (b, c) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Write)), None);
     set_grant(&mut lp.peers[0].engine, d, c, Some(grant(Role::Write)), None);
@@ -1072,18 +1072,13 @@ fn descent_longer_than_max_chain_depth_gives_spec_perm_1() {
     lp.sync_all().unwrap();
     let mut up = lp.peers[0].engine.tid();
     let root = lp.peers[0].engine.node_root().unwrap();
-    for i in 0..=MAX_CHAIN_DEPTH {
+    // each an actor: only an actor is a mint admin or granted a role (spec/permissions.md §1, §2)
+    for _ in 0..=MAX_CHAIN_DEPTH {
         let mut m = Mutation::new();
-        up = lp.peers[0].engine.new_thing(&mut m, up);
+        up = lp.peers[0].engine.new_actor_in(&mut m, up);
         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(up)) }).unwrap();
         lp.peers[0].commit(m).unwrap();
-        // random epochs: a derived epoch reaches at most `MAX_CHAIN_DEPTH` links (spec/wire.md §4)
-        if i == 1 {
-            lp.peers[0].engine.set_actor(&up, true).unwrap();
-        }
     }
-    // only an actor is granted a role (spec/permissions.md §2)
-    lp.peers[0].engine.set_actor(&up, true).unwrap();
     let c = new_thing(&mut lp, 1);
     share(&mut lp, 1, c);
     lp.sync_all().unwrap();
@@ -1118,7 +1113,7 @@ fn chain_found_past_owned_flood_spec_perm_4() {
     for _ in 0..21 {
         let mut m = Mutation::new();
         for _ in 0..200 {
-            let a = lp.peers[0].engine.new_thing(&mut m, n0);
+            let a = lp.peers[0].engine.new_actor_in(&mut m, n0);
             lp.peers[0].engine.new_thing(&mut m, a);
         }
         lp.peers[0].commit(m).unwrap();
@@ -3675,7 +3670,7 @@ fn two_paths_world() -> (LocalPeer, Tid, Tid, Tid) {
     let (lp, (h, d, p)) = LocalPeer::cached("validity::two_paths_world", || {
         let mut lp = net(3, 0);
         lp.sync_all().unwrap();
-        let (h, d, p) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
+        let (h, d, p) = (new_thing(&mut lp, 0), crate::common::new_actor_thing(&mut lp, 0), crate::common::new_actor_thing(&mut lp, 0));
         let (b, c) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
         set_grant(&mut lp.peers[0].engine, h, b, Some(grant(Role::Write)), None);
         set_grant(&mut lp.peers[0].engine, d, h, Some(grant(Role::Write)), None);
@@ -4616,7 +4611,7 @@ fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section_spec_crypt
 fn a_destruction_beside_a_write_through_another_actor_reaches_a_dependents_holder_spec_wire_4() {
     let (mut lp, _, d, _) = two_paths_world();
     let me = lp.peers[1].engine.tid();
-    let o = crate::flows::thing_of(&mut lp, 1, me);
+    let o = crate::flows::actor_of(&mut lp, 1, me);
     let q = crate::flows::thing_of(&mut lp, 1, o);
     let c = lp.peers[2].engine.tid();
     lp.peers[1].engine.grant(&q, &c, &grant(Role::Read)).unwrap();
@@ -4847,7 +4842,7 @@ fn a_writes_path_is_a_function_of_the_held_grants_spec_wire_4() {
 fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster_spec_wire_4() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
-    let (h, d, p) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
+    let (h, d, p) = (new_thing(&mut lp, 0), crate::common::new_actor_thing(&mut lp, 0), new_thing(&mut lp, 0));
     let b = lp.peers[1].engine.tid();
     set_grant(&mut lp.peers[0].engine, h, b, Some(grant(Role::Write)), None);
     for t in [d, p] {
@@ -4900,6 +4895,7 @@ fn the_engine_states_one_path_for_a_creation_spec_wire_4() {
     // with a mint admin Bob holds by a grant
     let b = lp.peers[1].engine.tid();
     set_grant(&mut lp.peers[0].engine, t, b, Some(grant(Role::Admin)), None);
+    lp.peers[0].engine.set_actor(&t, true).unwrap();
     lp.sync_all().unwrap();
     let mut m = Mutation::new();
     let x = lp.peers[1].engine.new_thing(&mut m, t);
@@ -4963,7 +4959,7 @@ fn a_path_opened_by_read_secrets_waits_once_they_are_lost_spec_wire_4() {
 #[test]
 fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost_spec_wire_4() {
     let (mut lp, _, _, p) = two_paths_world();
-    let a = new_thing(&mut lp, 0);
+    let a = crate::common::new_actor_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
     set_grant(&mut lp.peers[0].engine, a, b, Some(grant(Role::Write)), None);
     let mut m = Mutation::new();

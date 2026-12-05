@@ -4,10 +4,8 @@
 //! `rotate_due`).
 //!
 //! Invariant: every keyset of a thing carries a KEM key wherever something may seal to it
-//! without its secret: it is an actor (only an actor is granted a role), its role is keyed
-//! (spec/crypto.md §4 Keyed mint admin), or it is granted a role in this transaction; and
-//! wherever the keyset it
-//! supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
+//! without its secret: it is an actor (only an actor holds a role), or it is granted a role in
+//! this transaction; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
 //! learned of keeps its holder sealable). Nothing seals to a keyset without one
 //! (`members::sealing_at`: no candidate, so a newer KEM-less keyset leaves the holder out rather
 //! than sealing at an older one, which a party removed since may hold).
@@ -24,9 +22,7 @@ use std::collections::BTreeSet;
 /// Whether a keyset of role `r` of `t` written now carries its KEM key (spec/crypto.md §3,
 /// Published KEM keys), judged by what this node holds and what the transaction gives things
 /// (`Tx::publishing`): an actor (minted with a key, or marked), or its current keyset of `r`
-/// carrying one (sticky: a keyed role of a mint admin, or a holder granted beside this node's
-/// knowledge, stays sealable). A mint admin's record grants alone publish nothing: a thing
-/// minted with it as admin costs it nothing.
+/// carrying one (sticky: a holder granted beside this node's knowledge stays sealable).
 pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     let cheap = tx.core.is_actor(t) || tx.publishing.contains(t);
     Ok(cheap || carries(tx, t, r)?)

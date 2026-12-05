@@ -1,8 +1,9 @@
 //! Derived epochs in the engine (spec/crypto.md §4 Derived epochs; model core/test/tla/depjoint):
 //! a rotation with nothing outside the mint admin derives; a write grant outside it rotates the
-//! derived write epoch random and keys the mint admin, so no derived write epoch reaches the
-//! grantee (`E_recon`, `E_unkeyed`), while a derived admin epoch is boxed to it; a random rotation seals an unkeyed mint admin symmetrically;
-//! a salt rotation is wrapped under no epoch of its own salt; only actors are granted roles.
+//! derived write epoch random, so no derived write epoch reaches the grantee (`E_recon`), while a
+//! derived admin epoch is boxed to it; a random rotation seals the mint admin symmetrically; a
+//! salt rotation is wrapped under no epoch of its own salt; only actors hold roles, by a grant or
+//! as mint admin.
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, rotate_as, synced};
@@ -33,16 +34,15 @@ fn kem_roles(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role> {
     osis_keys::ROLES.into_iter().filter(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.kem_key.is_some())).collect()
 }
 
-// spec/crypto.md §4 Derived epochs (May derive, Boxed, Keyed mint admin): D minted with M, M with
-// the node. A rotation of D's write with every holder through M derives it (a salt rotation);
-// granting an actor H outside M write rotates D's write random first and keys M at the roles up
-// to write first (M had no keyset), so H is boxed at no derived write epoch and D's random
-// write epoch is sealed to M.
+// spec/crypto.md §4 Derived epochs (May derive, Boxed): D minted with actor M, M with the node. A
+// rotation of D's write with every holder through M derives it (a salt rotation); granting an
+// actor H outside M write rotates D's write random first, so H is boxed at no derived write epoch
+// and D's random write epoch is boxed to M.
 #[test]
 fn a_write_grant_outside_the_mint_admin_boxes_no_derived_write_epoch_spec_crypto_4() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     let h = thing(&mut lp, 0, me);
     lp.peers[0].engine.set_actor(&h, true).unwrap();
@@ -50,7 +50,7 @@ fn a_write_grant_outside_the_mint_admin_boxes_no_derived_write_epoch_spec_crypto
     assert!(derived_current(&lp, 0, d, Role::Write), "derived with nothing outside M");
     let keys: ct::Keys = lp.peers[0].engine.get_typed(&d, &ct::KEYS).unwrap().unwrap();
     assert!(keys.write.as_ref().is_some_and(|ks| ks.salt.is_some() && ks.kem_key.is_none()), "a salt rotation, no KEM key");
-    assert!(kem_roles(&mut lp, 0, m).is_empty());
+    assert_eq!(kem_roles(&mut lp, 0, m), osis_keys::ROLES.into(), "M, an actor, publishes KEM keys");
     lp.peers[0].engine.grant(&d, &h, &grant(Role::Write)).unwrap();
     assert!(!derived_current(&lp, 0, d, Role::Write), "rotated random before the grant");
     let e = lp.peers[0].engine.epochs(&d).unwrap();
@@ -59,8 +59,6 @@ fn a_write_grant_outside_the_mint_admin_boxes_no_derived_write_epoch_spec_crypto
         let ep = osis_keys::aspects::from_schema(&k.epoch).unwrap();
         assert_ne!(e.role(k.role).provenance(&ep), Some(Provenance::Derived), "H boxed at a derived epoch");
     }
-    assert!(BTreeSet::from([Role::Sync, Role::Read, Role::Write]).is_subset(&kem_roles(&mut lp, 0, m)), "M keyed up to write");
-    // M, nothing rotated, had no keyset: keyed before D's random write epoch, which seals to it
     for w in e.role(Role::Write).current() {
         assert!(s.boxes.keys().any(|k| k.holder == osis_base::Weak(m) && k.role == Role::Write && osis_keys::aspects::from_schema(&k.epoch).ok() == Some(w)), "M boxed at D's write epoch");
     }
@@ -87,24 +85,56 @@ fn only_actors_are_granted_roles_spec_crypto_3() {
     assert!(!lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h), "no actor holds nothing for keys");
 }
 
-// spec/crypto.md §4 Seal: a random rotation of D (making it an actor) by a rotator holding its
-// mint admin M's secret boxes M symmetrically at M's current epoch, derived from the node's (M
-// nothing rotated: no keyset, no KEM key), and keys nothing of M.
+// spec/permissions.md §1 (Mint admin), spec/crypto.md §3 Actors: minting with a thing that is
+// no actor as mint admin is refused at once, by a commit or as an actor alike.
 #[test]
-fn a_random_rotation_seals_an_unkeyed_mint_admin_symmetrically_spec_crypto_4() {
+fn minting_with_a_mint_admin_that_is_no_actor_is_refused_spec_perm_1() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let t = thing(&mut lp, 0, me);
+    let e = &mut lp.peers[0].engine;
+    let mut m = Mutation::new();
+    e.new_thing(&mut m, t);
+    assert!(matches!(e.commit(m), Err(crate::Error::NotActor(x)) if x == t));
+    assert!(matches!(e.new_actor(t), Err(crate::Error::NotActor(x)) if x == t));
+    e.set_actor(&t, true).unwrap();
+    let mut m = Mutation::new();
+    e.new_thing(&mut m, t);
+    e.commit(m).unwrap();
+}
+
+// spec/crypto.md §3 Actors, §4 Holders (Destroyed): a mint admin made no actor holds nothing for
+// keys by its record grant, as a destroyed one: it is no holder of D for keys and D's derived
+// epochs are not current.
+#[test]
+fn a_mint_admin_made_no_actor_holds_nothing_for_keys_spec_crypto_3() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    let derived = |lp: &LocalPeer| lp.peers[0].engine.epochs(&d).is_some_and(|e| e.read.current().iter().any(|x| e.read.provenance(x) == Some(Provenance::Derived)));
+    assert!(lp.peers[0].engine.core.key_holders(&d).iter().any(|(x, _)| *x == m));
+    assert!(derived(&lp), "D's read derived from M's");
+    lp.peers[0].engine.set_actor(&m, false).unwrap();
+    assert!(!lp.peers[0].engine.core.key_holders(&d).iter().any(|(x, _)| *x == m), "M holds D by nothing for keys");
+    assert!(!derived(&lp), "D's derived read epochs are not current");
+}
+
+// spec/crypto.md §4 Seal: a random rotation of D (making it an actor) by a rotator holding its
+// mint admin M's secret boxes M symmetrically at M's current epoch.
+#[test]
+fn a_random_rotation_seals_the_mint_admin_symmetrically_spec_crypto_4() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     lp.peers[0].engine.set_actor(&d, true).unwrap();
-    assert!(lp.peers[0].engine.get(&m, &osis_base::Ak::new("keys.0").unwrap()).unwrap().is_none(), "M keyed nothing");
     let em = lp.peers[0].engine.epochs(&m).unwrap();
     let s: ct::Secrets = lp.peers[0].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
     for r in osis_keys::ROLES {
         let at = em.role(r).newest_held().unwrap().0;
-        assert_eq!(em.role(r).provenance(&at), Some(Provenance::Derived));
         let b = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(m) && k.role == r).map(|(_, b)| b);
-        assert!(matches!(b, Some(ct::SecretBox::Symmetric(x)) if osis_keys::aspects::from_schema(&x.epoch).ok() == Some(at)), "M boxed at {r:?} symmetrically at its derived epoch");
+        assert!(matches!(b, Some(ct::SecretBox::Symmetric(x)) if osis_keys::aspects::from_schema(&x.epoch).ok() == Some(at)), "M boxed at {r:?} symmetrically at its current epoch");
     }
 }
 
@@ -116,10 +146,9 @@ fn a_random_rotation_seals_an_unkeyed_mint_admin_symmetrically_spec_crypto_4() {
 fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
-    // M random (an actor), two epochs of it held
-    lp.peers[0].engine.set_actor(&m, true).unwrap();
+    // two epochs of M held
     rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
     // a reader outside M gives D a unit of its own (interim), which the rotations are wrapped at
     let h = thing(&mut lp, 0, me);
@@ -151,10 +180,10 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
 fn the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read]), &[]).unwrap();
-    lp.peers[0].engine.set_actor(&m, true).unwrap();
+    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read]), &[]).unwrap();
     assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
 }
 
@@ -166,7 +195,7 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
     let mut lp = synced(2);
     let me = lp.peers[0].engine.tid();
     let p1 = lp.peers[1].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     lp.peers[0].engine.grant(&m, &p1, &grant(Role::Admin)).unwrap();
     let d = thing(&mut lp, 0, m);
     let h = thing(&mut lp, 0, me);
@@ -230,7 +259,7 @@ fn store_outside(n: usize) -> (LocalPeer, Tid, Tid) {
     let mut lp = synced(n);
     let me = lp.peers[0].engine.tid();
     let p1 = lp.peers[1].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     for t in [m, d] {
         lp.hold(t);
@@ -317,7 +346,7 @@ fn read_outside(v: i64) -> (LocalPeer, Tid, Tid) {
     let mut lp = synced(2);
     let me = lp.peers[0].engine.tid();
     let p1 = lp.peers[1].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     for t in [m, d] {
         lp.hold(t);
@@ -364,7 +393,7 @@ fn a_reader_outside_the_mint_admin_establishes_derived_epochs_by_their_names_spe
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)));
 }
 
-// spec/crypto.md §4 Derived epochs (Boxed, Keyed mint admin), notes/epoch-derivation.md (shared
+// spec/crypto.md §4 Derived epochs (Boxed), notes/epoch-derivation.md (shared
 // things pay per rotation of M): sharing D with one holder outside M, read or write, then writing
 // it, costs D one rotation, its write's to random (a derived write epoch is blocked once a holder
 // outside M holds sync, and is never boxed outside M); read and sync stay derived.
@@ -374,7 +403,7 @@ fn sharing_outside_the_mint_admin_costs_one_write_rotation_spec_crypto_4() {
         let mut lp = synced(2);
         let me = lp.peers[0].engine.tid();
         let p1 = lp.peers[1].engine.tid();
-        let m = thing(&mut lp, 0, me);
+        let m = lp.peers[0].engine.new_actor(me).unwrap();
         let d = thing(&mut lp, 0, m);
         lp.peers[0].engine.grant(&d, &p1, &grant(role)).unwrap();
         write(&mut lp, 0, d, 1);
@@ -444,7 +473,7 @@ fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older
     let mut lp = synced(2);
     let me = lp.peers[0].engine.tid();
     let p1 = lp.peers[1].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     for t in [m, d] {
         lp.hold(t);

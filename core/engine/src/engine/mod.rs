@@ -3203,6 +3203,12 @@ impl Engine {
         self.core.mint_admin(tid)
     }
 
+    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): only an actor holds a role, by a
+    /// grant or as mint admin.
+    pub fn is_actor(&self, tid: &Tid) -> bool {
+        self.core.is_actor(tid)
+    }
+
     /// This node's tid: its node thing, which it writes as.
     pub fn tid(&self) -> Tid {
         self.core.tid()
@@ -3943,13 +3949,13 @@ mod tests {
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
         let mut failed = 0;
-        let new_thing = |e: &mut super::Engine, admin: Tid| {
+        let new_thing = |e: &mut super::Engine, admin: Tid, actor: bool| {
             let mut m = Mutation::new();
-            let t = e.new_thing(&mut m, admin);
+            let t = if actor { e.new_actor_in(&mut m, admin) } else { e.new_thing(&mut m, admin) };
             write(&mut m, t, "new");
             e.commit(m).map(|_| t)
         };
-        let g = failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, a));
+        let g = failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, a, true));
         lp.hold(g);
         failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &b, &grant(Role::Write)));
         failing(&mut lp.peers[0], &mut failed, |e| e.grant(&g, &c, &grant(Role::Admin)));
@@ -3962,7 +3968,7 @@ mod tests {
         });
         lp.sync(1, 0).unwrap();
         lp.advance(1_000);
-        failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, g));
+        failing(&mut lp.peers[0], &mut failed, |e| new_thing(e, g, false));
         failing(&mut lp.peers[0], &mut failed, |e| e.lower(&g, &crate::flows::Lowering { holder: b, new: None, retain: None }));
         // received in reverse: most wait for what they depend on, then apply together
         // what g's unit carries

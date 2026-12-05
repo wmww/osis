@@ -21,6 +21,18 @@ fn make(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
     })
 }
 
+/// `make`, minted an actor: things may be minted with it as admin.
+fn make_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
+    w.write(i, |e| {
+        let mut m = Mutation::new();
+        let t = m.create_actor(e.thing_record(admin, None));
+        m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
+        strong(&mut m, admin, t);
+        e.commit(m).unwrap();
+        t
+    })
+}
+
 fn strong(m: &mut Mutation, from: Tid, to: Tid) {
     m.op(from, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(to)) }).unwrap();
 }
@@ -44,7 +56,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
-    let x = make(&mut w, 0, a, "x1");
+    let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
     for g in [p, x] {
         w.write(0, |e| e.grant(&g, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
@@ -138,7 +150,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
 fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it_spec_sync_set_2() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x1");
+    let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
     w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
@@ -185,7 +197,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
 fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x1");
+    let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
     let y = make(&mut w, 0, a, "y1");
     w.write(0, |e| e.grant(&y, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
@@ -362,7 +374,7 @@ fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_se
 fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role_spec_sync_set_4() {
     let mut w = contacts();
     let (a, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let x = make(&mut w, 0, a, "x1");
+    let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
     w.write(0, |e| e.grant(&x, &a1, &grant(Role::Read))).unwrap();
     w.run();

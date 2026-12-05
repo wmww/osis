@@ -54,7 +54,7 @@ pub(crate) fn fight(n: usize) -> Fight {
 fn fight_built(n: usize) -> Fight {
     let (mut lp, ps) = people(n);
     let (a, b, c) = (ps[0], ps[1], ps[2]);
-    let t = thing_of(&mut lp, 2, c);
+    let t = crate::flows::actor_of(&mut lp, 2, c);
     lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
     lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
     // the other peers read t: content of a thing outside a node closure waits (spec/commits.md §4)
@@ -311,7 +311,7 @@ fn letting_go_a_creation_rereads_what_waits_for_it_spec_permissions_5_1() {
 fn planted_removal_counts_from_when_it_applies_spec_permissions_5_1() {
     let (mut lp, ps) = people(3);
     let (a, b, c) = (ps[0], ps[1], ps[2]);
-    let t = thing_of(&mut lp, 2, c);
+    let t = crate::flows::actor_of(&mut lp, 2, c);
     lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
     lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
@@ -437,7 +437,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again_spec_syn
     let e2 = &mut f.lp.peers[2].engine;
     let rec = e2.thing_record(t, None);
     let mut m = osis_engine::Mutation::new();
-    let z = m.create(rec);
+    let z = m.create_actor(rec);
     strong(&mut m, z);
     e2.commit(m).unwrap().unwrap();
     e2.grant(&z, &a, &grant_of(Role::Write)).unwrap();

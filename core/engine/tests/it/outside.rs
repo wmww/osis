@@ -37,7 +37,7 @@ fn base_n(n: usize) -> ((LocalPeer, Tid), Vec<Tid>) {
     let (mut lp, ps) = crate::flows::accounts(n);
     let e0 = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let x = e0.new_thing(&mut m, ps[0]);
+    let x = e0.new_actor_in(&mut m, ps[0]);
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     crate::common::told(&mut lp, 0, 1, x);

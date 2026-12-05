@@ -5,7 +5,7 @@
 //! stated paths does (`walk_afresh`).
 
 use crate::common;
-use crate::flows::{grant_of, follow, people, spread, thing_of};
+use crate::flows::{grant_of, follow, people, spread, thing_of, actor_of};
 use common::*;
 use osis_base::{Role, Tid};
 use osis_engine::flows::{Lowering, LinkSpec};
@@ -48,7 +48,7 @@ fn may_grant(role: Role) -> ct::Grant {
 pub(crate) fn world() -> World {
     let (mut lp, ps) = people(4);
     let (pa, pb, pc, pd) = (ps[0], ps[1], ps[2], ps[3]);
-    let mut things: Vec<Tid> = (0..13).map(|_| thing_of(&mut lp, 0, pa)).collect();
+    let mut things: Vec<Tid> = (0..13).map(|i| if i == 12 { actor_of(&mut lp, 0, pa) } else { thing_of(&mut lp, 0, pa) }).collect();
     let &[t1, h1, t3, k1, k2, k3, t5, h5, t4, h4, t6, t7, g8] = &things[..] else { unreachable!() };
     let t8 = thing_of(&mut lp, 0, g8);
     things.push(t8);
@@ -429,7 +429,7 @@ fn a_flagless_writer_grants_nothing_through_an_admin_holder_spec_permissions_2()
 fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant_spec_permissions_2() {
     let (mut lp, ps) = people(3);
     let (pa, pc, pd) = (ps[0], ps[1], ps[2]);
-    let h = thing_of(&mut lp, 0, pa);
+    let h = actor_of(&mut lp, 0, pa);
     let g = thing_of(&mut lp, 0, pa);
     spread(&mut lp);
     let t = thing_of(&mut lp, 0, h);
@@ -489,7 +489,7 @@ fn finding_a_may_grant_grants_path_does_not_grow_with_history_spec_wire_4() {
 #[test]
 fn a_detached_things_owner_states_a_marked_hop_spec_wire_4() {
     let (mut lp, ps) = people(2);
-    let g = thing_of(&mut lp, 0, ps[0]);
+    let g = actor_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 0, g);
     spread(&mut lp);
     let mut m = Mutation::new();
@@ -536,7 +536,7 @@ fn a_detached_things_owner_states_a_marked_hop_spec_wire_4() {
 fn finding_a_marked_path_does_not_grow_with_history_spec_wire_4() {
     let walked = |n: usize| {
         let (mut lp, ps) = people(2);
-        let g = thing_of(&mut lp, 0, ps[0]);
+        let g = actor_of(&mut lp, 0, ps[0]);
         let t = thing_of(&mut lp, 0, g);
         spread(&mut lp);
         grant(&mut lp, 0, t, ps[0], grant_of(Role::Admin));

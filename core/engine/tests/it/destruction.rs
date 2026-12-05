@@ -3,7 +3,7 @@
 //! any thing. Across nodes: osis-sync's `destruction::` tests; the reference reading: held-model.
 
 use crate::common::{REG, s};
-use crate::flows::{people, thing_of};
+use crate::flows::{people, thing_of, actor_of};
 use osis_base::format::ROLE_KEEP_MS;
 use osis_base::{CommitId, Strong, Tid, Value};
 use osis_crdt::{Op, PathOp};
@@ -40,12 +40,13 @@ fn keeps(lp: &mut LocalPeer, t: &Tid) -> bool {
     e.core.created(t).is_some()
 }
 
-/// A dependent thing minted with admin D with a value, held by a strong in D's `holds.0`.
+/// A dependent thing minted with the node thing as admin with a value, held by a strong in the
+/// node root D's `holds.0`.
 fn dependent_of_d(lp: &mut LocalPeer) -> Tid {
     let e = &mut lp.peers[0].engine;
     let d = e.node_root().unwrap();
     let mut m = Mutation::new();
-    let t = m.create(e.thing_record(d, None));
+    let t = m.create(e.thing_record(e.tid(), None));
     m.set(t, &REG, &s("new")).unwrap();
     m.op(d, &ct::HOLDS, holds(t, true)).unwrap();
     e.commit(m).unwrap();
@@ -86,7 +87,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
 #[test]
 fn a_thing_relying_on_a_destroyed_thing_keeps_its_record_spec_commits_5() {
     let (mut lp, ps) = people(1);
-    let t = thing_of(&mut lp, 0, ps[0]);
+    let t = actor_of(&mut lp, 0, ps[0]);
     let u = thing_of(&mut lp, 0, t);
     lp.peers[0].engine.grant(&u, &ps[0], &crate::common::grant(osis_base::Role::Admin)).unwrap();
     lp.peers[0].engine.hold(Strong(u)).unwrap();

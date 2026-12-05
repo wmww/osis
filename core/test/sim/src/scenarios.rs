@@ -63,6 +63,7 @@ pub fn two_nodes(seed: u64) -> Res<Report> {
     let cfg = Config { nodes: 2, clocks: clocks(&mut d, 2, 30_000, 100), net: lossy(), ..Config::default() };
     let mut sim = Sim::new("two_nodes", seed, cfg)?;
     let account = sim.create_thing(0, None)?;
+    sim.make_actor(0, account)?;
     sim.grant(0, account, 1, Role::Admin)?;
     sim.create_thing(0, Some(account))?;
     sim.run(200)?;

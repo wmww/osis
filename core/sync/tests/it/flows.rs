@@ -173,7 +173,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     use crate::harness::Step::*;
     use crate::harness::history::{value_ak, world_of};
     let mut w = world_of(0, 2, 2);
-    let _ = crate::harness::play(&mut w, &[New(0), NewIn(0, 0), Write(0, 1), Run], String::new());
+    let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, p) = (w.history.things[0].0, w.history.things[1].0);
     assert!(w.engine(0).unit_tid_of(&p).unwrap().is_none(), "p is dependent");
     let before: Vec<osis_base::CommitId> = w.history.values.values().copied().collect();

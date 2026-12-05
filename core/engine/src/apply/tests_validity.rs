@@ -35,7 +35,7 @@ mod tests {
             lp.peers[0].engine.grant(&g, &b, &grant).unwrap();
             let o = {
                 let mut m = Mutation::new();
-                let o = lp.peers[1].engine.new_thing(&mut m, b);
+                let o = lp.peers[1].engine.new_actor_in(&mut m, b);
                 m.set(o, &osis_base::Ak::new("x:a.0").unwrap(), &Value::Int(2)).unwrap();
                 lp.peers[1].commit(m).unwrap();
                 lp.hold(o);

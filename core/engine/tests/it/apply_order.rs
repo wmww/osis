@@ -106,7 +106,7 @@ fn sample(shape: Shape) -> usize {
         lp.sync_all().unwrap();
         let (a, b, c, d) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
         let mut m = Mutation::new();
-        let g = lp.peers[0].engine.new_thing(&mut m, a);
+        let g = lp.peers[0].engine.new_actor_in(&mut m, a);
         m.set(g, &reg(), &Value::Str("g".into())).unwrap();
         lp.peers[0].commit(m).unwrap();
         lp.hold(g);
@@ -123,7 +123,8 @@ fn sample(shape: Shape) -> usize {
     let b = lp.peers[1].engine.tid();
     lp.advance(1_000);
     let mut m = Mutation::new();
-    let item = lp.peers[0].engine.new_thing(&mut m, g);
+    // an actor where something is minted with it: its minting a commit of its own
+    let item = if shape.sub > 0 { lp.peers[0].engine.new_actor_in(&mut m, g) } else { lp.peers[0].engine.new_thing(&mut m, g) };
     let item2 = lp.peers[0].engine.new_thing(&mut m, g);
     m.set(item, &reg(), &Value::Str("v0".into())).unwrap();
     m.set(item2, &reg(), &Value::Str("w0".into())).unwrap();
@@ -213,12 +214,13 @@ fn sample(shape: Shape) -> usize {
 
 // spec/permissions.md §5 (validity is a deterministic function of the commits a node holds), §5.2 (names its commit, whatever their order), spec/crdt.md §4.6:
 // frontiers before (backdated), inside and after the writer's writes; children of the lowered
-// actor created in one commit, a grandchild in a later commit or in theirs; a lowering by an admin other than the
+// actor created in one commit, a grandchild in a later commit or in theirs (its admin minted an
+// actor in a commit of its own, so one more commit and five times the orders); a lowering by an admin other than the
 // mint admin; a commit naming a former leaf; B's last write at the lowering's `ts` (§5.2, Position).
 #[test]
 fn validity_alike_in_every_arrival_order_spec_permissions_5_2() {
     let cases = [(1, 0, 0, 1, 0, false), (1, 1, 2, 1, 0, false), (2, 1, 2, 2, 0, false), (2, 1, 0, 0, 0, false), (1, 0, 2, 0, 3, false), (2, 2, 2, 2, 0, true)];
     for (writes, at, by, sub, tail, tie) in cases {
-        assert_eq!(sample(Shape { writes, at, by, sub, tail, tie }), 24);
+        assert_eq!(sample(Shape { writes, at, by, sub, tail, tie }), if sub > 0 { 120 } else { 24 });
     }
 }

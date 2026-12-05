@@ -62,7 +62,7 @@ fn world(role: Option<Role>) -> World {
     let net = ManualNet::new(c.clone());
     let (a, addr) = node(&net, 1, &c);
     let mut w = a.write();
-    let t = w.create_held().unwrap();
+    let t = w.create_held_actor().unwrap();
     w.at(t, v()).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
     let (client, secret) = a.add_client(a.node(), None).unwrap();
@@ -470,7 +470,7 @@ fn a_write_on_a_split_thing_is_refused_spec_sync_set_5() {
     ready(b.connect_node(&login(&w))).unwrap();
     let t = {
         let mut x = b.write();
-        let g = x.create_held().unwrap();
+        let g = x.create_held_actor().unwrap();
         let t = x.create(g, None).unwrap();
         x.hold(g, t).unwrap();
         x.commit().unwrap();
@@ -582,7 +582,12 @@ fn every_op(db: &Osis, t: Tid) -> Tid {
 fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
     let w = world(Some(Role::Admin));
     w.a.register_schema("t.osis", "revision 1;\naspect x:l.0: list<int>;\n").unwrap();
-    let here = w.a.commit_with(|x| x.create_held_with_admin(w.t)).unwrap();
+    let here = w.a.commit_with(|x| {
+        let h = x.create_actor(w.t)?;
+        x.hold(w.t, h)?;
+        Ok(h)
+    })
+    .unwrap();
     w.a.grant(here, w.client, Role::Admin, osis::GrantOpts::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let n_here = every_op(&w.a, here);

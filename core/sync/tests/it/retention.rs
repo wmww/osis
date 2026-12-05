@@ -106,7 +106,7 @@ fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
 #[test]
 fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2() {
     let mut w = world_of(0, 2, 2);
-    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
+    let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let s = osis_engine::sync::Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
     let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "keys.0"))).collect();

@@ -114,7 +114,7 @@ fn what_a_thing_costs_as_the_app_mints_it() {
     let (a, b) = (Node { db: a, store: sa }, Node { db: b, store: sb });
     let root = crate::common::home(&a.db);
     let mut w = a.db.write();
-    let home = w.create(root, None).unwrap();
+    let home = w.create_actor(root).unwrap();
     w.hold(root, home).unwrap();
     w.commit().unwrap();
     deliver(&a.db, &b.db);

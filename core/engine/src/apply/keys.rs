@@ -1089,6 +1089,17 @@ mod tests {
         t
     }
 
+    /// `thing_of`, minted an actor: things may be minted with it as admin.
+    fn actor_of(lp: &mut LocalPeer, i: usize, admin: Tid) -> Tid {
+        let e = &mut lp.peers[i].engine;
+        let t = e.new_actor(admin).unwrap();
+        let mut m = Mutation::new();
+        m.set(t, &osis_base::Ak::new("x:reg.0").unwrap(), &Value::Str("new".into())).unwrap();
+        e.commit(m).unwrap().unwrap();
+        lp.hold(t);
+        t
+    }
+
     fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
         for id in ids {
             let pk = lp.peers[from].engine.package(id).unwrap().unwrap();
@@ -1173,8 +1184,8 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let me = lp.peers[0].engine.tid();
         let b = lp.peers[1].engine.tid();
         let grant = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        let u = lp.peers[0].engine.new_actor(me).unwrap();
         let mut m = Mutation::new();
-        let u = lp.peers[0].engine.new_thing(&mut m, me);
         m.set(u, &osis_base::Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
         lp.peers[0].commit(m).unwrap();
         lp.hold(u);
@@ -1794,7 +1805,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
         let (me, b, c) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 2));
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-        let g = thing_of(&mut lp, 0, me);
+        let g = actor_of(&mut lp, 0, me);
         lp.peers[0].engine.grant(&g, &b, &grant(Role::Read)).unwrap();
         lp.peers[0].engine.grant(&g, &c, &grant(Role::Read)).unwrap();
         let t = thing_of(&mut lp, 0, g);

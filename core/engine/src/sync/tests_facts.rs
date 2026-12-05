@@ -36,7 +36,7 @@ fn two_nodes() -> (LocalPeer, Tid) {
         let mut lp = LocalPeer::new(2, 0, T0).unwrap();
         let me = lp.peers[0].engine.tid();
         let mut m = Mutation::new();
-        let d = lp.peers[0].engine.new_thing(&mut m, me);
+        let d = lp.peers[0].engine.new_actor_in(&mut m, me);
         lp.peers[0].commit(m).unwrap();
         // each node learns the other's node thing by syncing it
         lp.sync_all().unwrap();
@@ -91,6 +91,8 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1(
     let mut m = Mutation::new();
     let x = lp.peers[0].engine.new_thing(&mut m, me);
     let made = lp.peers[0].commit(m).unwrap().unwrap();
+    // made an actor after its minting, so things may be minted with it
+    lp.peers[0].engine.set_actor(&x, true).unwrap();
     let mut m = Mutation::new();
     let d = lp.peers[0].engine.new_thing(&mut m, x);
     lp.peers[0].commit(m).unwrap();

@@ -104,12 +104,11 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if !holder.is_public() && !tx.core.is_actor(&holder) {
         return Err(Error::NotActor(holder));
     }
-    // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): the mint admin's
-    // roles up to the granted one keyed, and write rotated random first where its current epochs
-    // are derived, so no derived write epoch reaches the holder (its node could recover the mint
-    // admin's scalar from its additive write key)
+    // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): write rotated
+    // random first where its current epochs are derived, so no derived write epoch reaches the
+    // holder (its node could recover the mint admin's scalar from its additive write key)
     if grant.role >= Role::Write && tx.core.mint_admin(&target).is_some_and(|m| m != holder) {
-        outside_write(tx, who, target, grant.role, &mut done)?;
+        outside_write(tx, who, target, &mut done)?;
     }
     // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
@@ -408,13 +407,9 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
 }
 
 /// Before a grant of `role` (write or admin) on `target` to a holder outside its mint admin M
-/// (spec/crypto.md §4 Derived epochs: Keyed mint admin, Boxed): M's roles at or below `role`
-/// whose current keysets carry no KEM key rotated, random, publishing KEM keys (`who`, the
-/// granter, always may: through M it holds that role on M, otherwise its own role came by such a
-/// grant, which keyed M); then `target`'s write rotated random where its current epochs include
-/// a derived one.
-fn outside_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done) -> Result<()> {
-    rotation::key_mint_admin(tx, who, target, &roles_up_to(role), done)?;
+/// (spec/crypto.md §4 Derived epochs, Boxed): `target`'s write rotated random where its current
+/// epochs include a derived one.
+fn outside_write(tx: &mut Tx<'_>, who: Tid, target: Tid, done: &mut Done) -> Result<()> {
     let derived = tx.core.epochs(&target).is_some_and(|e| e.write.current().iter().any(|x| e.write.provenance(x) == Some(osis_keys::Provenance::Derived)));
     tx.random.push(target);
     if derived {

@@ -38,8 +38,8 @@ pub enum Error {
     /// A role commit would leave this thing, which has a standing admin, with none, and does not
     /// carry the adminless mark (spec/permissions.md §1, The last admin). Local.
     LeavesNoAdmin(Tid),
-    /// A grant names a thing that is no actor here (spec/crypto.md §3 Actors: only an actor is
-    /// granted a role). Local.
+    /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
+    /// (spec/crypto.md §3 Actors: only an actor holds a role). Local.
     NotActor(Tid),
 }
 
@@ -61,7 +61,7 @@ osis_base::impl_error!(Error {
     PastBound { bound } => ("past the read bound ({bound} bytes)"),
     NotHeld(t) => ("{t} would be held by nothing: write a strong to it from a held thing in the same write"),
     LeavesNoAdmin(t) => ("this would leave {t} with no admin"),
-    NotActor(t) => ("{t} is no actor: only an actor is granted a role"),
+    NotActor(t) => ("{t} is no actor: only an actor holds a role"),
 });
 
 impl Classified for Error {

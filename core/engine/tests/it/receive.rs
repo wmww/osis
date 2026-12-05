@@ -136,7 +136,7 @@ fn a_removal_ordered_before_a_part_is_evidence_spec_commits_4() {
     let a = lp.peers[0].engine.tid();
     sync(&mut lp, 0, 1);
     sync(&mut lp, 2, 1);
-    let t = new_thing(&mut lp, 1);
+    let t = crate::common::new_actor_thing(&mut lp, 1);
     // 2 reads t
     let r = lp.peers[2].engine.tid();
     set_grant(&mut lp.peers[1].engine, t, r, Some(grant(Role::Read)), None);

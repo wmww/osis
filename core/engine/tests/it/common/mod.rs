@@ -189,9 +189,19 @@ pub fn net_off(n: usize, seed: u64) -> LocalPeer {
 /// A thing minted at `e` with admin `admin`, `from`'s strong to it and `writes` on it, in one
 /// commit: (the thing, the commit).
 pub fn mint_from(e: &mut Engine, admin: Tid, from: Tid, writes: &[(&Aspect<Value>, &str)]) -> (Tid, CommitId) {
+    mint_as(e, admin, from, writes, false)
+}
+
+/// `mint_from`, the thing minted an actor (its minting a commit of its own ahead): things may be
+/// minted with it as admin.
+pub fn mint_actor_from(e: &mut Engine, admin: Tid, from: Tid, writes: &[(&Aspect<Value>, &str)]) -> (Tid, CommitId) {
+    mint_as(e, admin, from, writes, true)
+}
+
+fn mint_as(e: &mut Engine, admin: Tid, from: Tid, writes: &[(&Aspect<Value>, &str)], actor: bool) -> (Tid, CommitId) {
     let rec = e.thing_record(admin, None);
     let mut m = Mutation::new();
-    let t = m.create(rec);
+    let t = if actor { m.create_actor(rec) } else { m.create(rec) };
     for (a, v) in writes {
         m.set(t, *a, &s(v)).unwrap();
     }
@@ -209,10 +219,19 @@ pub fn new_thing(lp: &mut LocalPeer, i: usize) -> Tid {
 
 /// `new_thing` whose setting also keeps `extra` (each AK's history beside `test_setting`'s).
 pub fn new_thing_keeping(lp: &mut LocalPeer, i: usize, extra: &[(&str, osis_schema::History)]) -> Tid {
+    new_as(lp, i, extra, false)
+}
+
+/// `new_thing`, minted an actor: things may be minted with it as admin.
+pub fn new_actor_thing(lp: &mut LocalPeer, i: usize) -> Tid {
+    new_as(lp, i, &[], true)
+}
+
+fn new_as(lp: &mut LocalPeer, i: usize, extra: &[(&str, osis_schema::History)], actor: bool) -> Tid {
     let p = lp.peer(i).unwrap();
     let admin = p.engine.settings_thing().unwrap().unwrap_or_else(|| p.engine.tid());
     let mut m = Mutation::new();
-    let t = p.engine.new_thing(&mut m, admin);
+    let t = if actor { p.engine.new_actor_in(&mut m, admin) } else { p.engine.new_thing(&mut m, admin) };
     m.set(t, &REG, &s("new")).unwrap();
     let mut x = test_setting();
     x.rules.extend(setting(extra).rules);

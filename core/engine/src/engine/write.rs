@@ -123,8 +123,7 @@ impl Mutation {
     }
 
     /// Records a new thing minted as an actor (spec/crypto.md §3 Actors): its record in the
-    /// rotation making it one, a commit ahead of this one in the same transaction (`Engine::write`
-    /// alone writes it).
+    /// rotation making it one, a commit ahead of this one in the same transaction.
     pub fn create_actor(&mut self, record: CreationRecord) -> Tid {
         let t = record.tid();
         self.actors.push(record);
@@ -240,7 +239,7 @@ impl Mutation {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.creates.is_empty() && self.aspects.is_empty() && self.purge.is_empty() && self.purge_named.is_empty() && self.undoes.is_none()
+        self.creates.is_empty() && self.actors.is_empty() && self.aspects.is_empty() && self.purge.is_empty() && self.purge_named.is_empty() && self.undoes.is_none()
     }
 }
 
@@ -666,6 +665,15 @@ pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, actor: &T
     if node == *actor || role_with(core, node, records, actor, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *actor, needs: Role::Write }) }
 }
 
+/// A thing is minted only with an actor (or a key) as mint admin (spec/permissions.md §1): the
+/// writer's check, `NotActor` naming any other.
+pub(crate) fn check_mint_admin(core: &Core, rec: &CreationRecord) -> Result<()> {
+    match rec.mint_admin() {
+        Some(m) if !core.is_actor(&m) && !core.skip_writer_rules => Err(Error::NotActor(m)),
+        _ => Ok(()),
+    }
+}
+
 /// `created.0` of `rec`: one write of its record by a writer at `ts` under `src` from counter
 /// `lo`, and the next unused counter.
 pub(crate) fn mint_created(rec: &CreationRecord, ts: Ts, src: Source, lo: u64) -> Option<(Fragment, u64)> {
@@ -1058,6 +1066,24 @@ impl Engine {
         self.new_expiring_thing(m, admin, None)
     }
 
+    /// Tests: `new_thing` minted an actor (spec/crypto.md §3 Actors), so things may be minted
+    /// with it as admin: its minting goes in a commit of its own ahead of `m`'s (`Engine::commit`).
+    #[doc(hidden)]
+    pub fn new_actor_in(&mut self, m: &mut Mutation, admin: Tid) -> Tid {
+        let t = m.create_actor(self.thing_record(admin, None));
+        self.hold_where_it_lives(m, t, admin);
+        t
+    }
+
+    /// Tests: `new_actor_in`, committed.
+    #[doc(hidden)]
+    pub fn new_actor(&mut self, admin: Tid) -> Result<Tid> {
+        let mut m = Mutation::new();
+        let t = self.new_actor_in(&mut m, admin);
+        self.commit(m)?;
+        Ok(t)
+    }
+
     /// Tests: `new_thing` ending at `expires`; `m` expires then.
     #[doc(hidden)]
     pub fn new_expiring_thing(&mut self, m: &mut Mutation, admin: Tid, expires: Option<Time>) -> Tid {
@@ -1086,7 +1112,7 @@ impl Engine {
     #[doc(hidden)]
     #[allow(clippy::expect_used)] // tests: an op on a static core aspect
     pub fn hold_where_it_lives(&self, m: &mut Mutation, t: Tid, admin: Tid) {
-        let holder = if admin != self.core.tid() && (m.creates.contains_key(&admin) || self.closure_holds(&admin)) {
+        let holder = if admin != self.core.tid() && (m.creates.contains_key(&admin) || m.actors.iter().any(|r| r.tid() == admin) || self.closure_holds(&admin)) {
             Some(admin)
         } else {
             self.core.node_root
@@ -1102,17 +1128,20 @@ impl Engine {
         crate::identity::thing_record(admin, expires.map(|t| t.0), &mut *self.rng)
     }
 
-    /// Commits `m` as one commit; `None` when it changes nothing. `Clash` when its deltas cannot
-    /// share one (spec/commits.md §5, §6).
+    /// Commits `m` as one commit, each thing it mints as an actor in a rotation commit of its own
+    /// ahead of it (spec/permissions.md §3); `None` when it changes nothing. `Clash` when its
+    /// deltas cannot share one (spec/commits.md §5, §6).
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.run(|tx| commit_in(tx, m))
     }
 }
 
-/// Commits `m` in `tx` as one commit (`one_commit`); none when it changes nothing.
-pub(crate) fn commit_in(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>> {
-    if !m.actors.is_empty() {
-        return Err(Error::Misuse("a thing minted as an actor is written by `Engine::write`"));
+/// Commits `m` in `tx` as one commit (`one_commit`), the things it mints as actors first
+/// (`acting::mint_actors_in`); none when it changes nothing.
+pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
+    let actors = std::mem::take(&mut m.actors);
+    if !actors.is_empty() {
+        super::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
     }
     commit_mutation(tx, m)
 }
@@ -1259,6 +1288,12 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
         (am.purge_by, am.expires) = (Some(r), e);
         aspects.push(((tid, ak), am));
+    }
+    // after the authority checks: a writer with no role on the mint admin is told so first
+    if !m.unchecked {
+        for rec in base.creates.values() {
+            check_mint_admin(tx.core, rec)?;
+        }
     }
     let entries: Vec<(Tid, &Ak, &PurgeBy, Option<u64>)> = aspects.iter().filter_map(|((t, ak), am)| Some((*t, ak, am.purge_by.as_ref()?, am.expires))).collect();
     let expires = one_commit(&entries, "Write them as separate commits")?;

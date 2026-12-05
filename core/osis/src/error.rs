@@ -34,8 +34,8 @@ pub enum Error {
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
-    /// A grant names a thing that is no actor: only an actor is granted a role
-    /// (`Write::create_actor`, `Osis::set_actor`).
+    /// A grant, or a `Write::create`, names as holder or admin a thing that is no actor: only an
+    /// actor holds a role (`Write::create_actor`, `Osis::set_actor`).
     NotActor { tid: Tid },
     /// What was asked cannot be done as asked: a malformed argument (value, link, keys, path, op,
     /// purge-by), or writes that cannot share a commit. The text says which.
@@ -73,7 +73,7 @@ osis_base::impl_error!(Error {
     NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
     Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
-    NotActor { tid } => ("{tid} is no actor: only an actor is granted a role"),
+    NotActor { tid } => ("{tid} is no actor: only an actor holds a role"),
     Invalid(m) => ("invalid: {m}"),
     Storage(m) => ("storage: {m}"),
     InUse => ("store in use by another process or another open node"),

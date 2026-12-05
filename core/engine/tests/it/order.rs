@@ -447,7 +447,8 @@ fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<Co
             let holds = |lp: &LocalPeer, b: usize, x: &Tid| write(lp, b, x) && holding[b].contains(&(*x, aspect_of(op)));
             pick(lp, by, t, &holds).map(|(by, t)| Compact { by, t, op })
         }
-        New { by, admin, write: w } => pick(lp, by, admin, &write).map(|(by, admin)| New { by, admin, write: w }),
+        // only an actor is a mint admin (spec/permissions.md §1)
+        New { by, admin, write: w } => pick(lp, by, admin, &|lp, b, x| write(lp, b, x) && lp.peers[b].engine.is_actor(x)).map(|(by, admin)| New { by, admin, write: w }),
         Nested { by, other, t, k, text, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| Nested { by, other, t, k, text, compact, also }),
         NestedItem { by, other, t, k, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| NestedItem { by, other, t, k, compact, also }),
         Message { by, t, v } => pick(lp, by, t, &write).map(|(by, t)| Message { by, t, v }),
@@ -783,6 +784,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
     m.set(g, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.now(), false)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(g);
+    lp.peers[0].engine.set_actor(&g, true).unwrap();
     set_grant(&mut lp.peers[0].engine, g, ids[1], Some(grant(Role::Write)), None);
     set_grant(&mut lp.peers[0].engine, g, ids[2], Some(grant(Role::Admin)), None);
     let grant = grant_fresh(&mut lp, 0, g);

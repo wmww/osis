@@ -134,7 +134,7 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
 #[test]
 fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
     use crate::harness::history::{Gives, Holder};
-    let script = [Step::New(0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
+    let script = [Step::New(0), Step::Rotate(0, 0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
     holds_on(0, 2, 3, &script, String::new(), false);
 }
 

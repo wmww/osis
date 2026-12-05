@@ -670,8 +670,8 @@ impl Osis {
 
     /// Makes a share link to `target` with `role` (read or above: `Invalid` below). Anyone
     /// holding the link can redeem it until `until` or `end_link`. The link's thing is minted
-    /// with admin `admin` (as `Write::create`'s), a thing this node is an admin of (`Permission`
-    /// otherwise): every node holding `admin` holds the link, and any of its admins lists and
+    /// with admin `admin` (as `Write::create`'s: an actor, `NotActor` otherwise), a thing this node
+    /// is an admin of (`Permission` otherwise): every node holding `admin` holds the link, and any of its admins lists and
     /// ends it (`links`, `end_link`). A person's links take their account, so each of its
     /// nodes sees and ends them.
     pub fn make_link(&self, target: Tid, role: Role, admin: Tid, opts: LinkOpts) -> Result<Link> {
@@ -738,9 +738,10 @@ impl Osis {
         Ok(t)
     }
 
-    /// Makes `t` an actor, or no longer one (`actor`): only an actor is granted a role (a grant to
-    /// anything else is refused with `NotActor`), and one made no actor holds nothing by the
-    /// roles granted it from then on. Needs admin on `t`. A node's own thing is minted one;
+    /// Makes `t` an actor, or no longer one (`actor`): only an actor holds a role (a grant to
+    /// anything else, or a `Write::create` with it as admin, is refused with `NotActor`), and one
+    /// made no actor holds nothing by its roles from then on, its admin over what was minted with
+    /// it included. Needs admin on `t`. A node's own thing is minted one;
     /// `Write::create_actor` mints a thing as one.
     pub fn set_actor(&self, t: Tid, actor: bool) -> Result<()> {
         if let Some(at) = self.process_at("set_actor")? {

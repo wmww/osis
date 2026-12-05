@@ -24,7 +24,7 @@ fn build(n: usize, roles: &[Role]) -> (LocalPeer, Tid) {
     lp.sync_all().unwrap();
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
-    let t = lp.peers[0].engine.new_thing(&mut m, me);
+    let t = lp.peers[0].engine.new_actor_in(&mut m, me);
     m.set(t, &ak("x:a.0"), &Value::Int(0)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(t);

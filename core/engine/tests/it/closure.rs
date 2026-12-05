@@ -33,6 +33,19 @@ fn make(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
     t
 }
 
+/// `make` with this node's own thing as admin.
+fn make_own(e: &mut Engine, from: Tid) -> Tid {
+    let me = e.tid();
+    make(e, me, from)
+}
+
+/// `make`, minted an actor: things may be minted with it as admin.
+fn make_actor(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
+    let (t, _) = crate::common::mint_actor_from(e, admin, from, &[]);
+    e.check_closure();
+    t
+}
+
 // spec/sync-set.md §1, §2: a new account's node holds its node root, its node thing (by the node
 // root's strong), the account and the profile. A dependent thing minted with the
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
@@ -75,8 +88,8 @@ fn work(n: usize, setup: impl Fn(&mut Engine, Tid, usize) -> (Tid, Tid)) -> u64 
 fn removal_costs_what_it_held_spec_sync_set_2() {
     // D -> x1..xn, each xi -> t: the tree grant of t is x1's, made first
     let fan = |e: &mut Engine, d: Tid, n: usize| {
-        let xs: Vec<Tid> = (0..n).map(|_| make(e, d, d)).collect();
-        let t = make(e, d, xs[0]);
+        let xs: Vec<Tid> = (0..n).map(|_| make_own(e, d)).collect();
+        let t = make_own(e, xs[0]);
         for x in &xs[1..] {
             strong(e, *x, t, true);
         }
@@ -92,31 +105,31 @@ fn removal_costs_what_it_held_spec_sync_set_2() {
     };
     // D -> v -> chain of n, and D -> u -> v made after
     let shallow = |e: &mut Engine, d: Tid, n: usize| {
-        let v = make(e, d, d);
+        let v = make_own(e, d);
         let mut at = v;
         for _ in 0..n {
-            at = make(e, d, at);
+            at = make_own(e, at);
         }
-        let u = make(e, d, d);
+        let u = make_own(e, d);
         strong(e, u, v, true);
         (d, v)
     };
     // D -> t first, then D -> c1 -> .. -> cn -> t
     let deep = |e: &mut Engine, d: Tid, n: usize| {
-        let t = make(e, d, d);
+        let t = make_own(e, d);
         let mut at = d;
         for _ in 0..n {
-            at = make(e, d, at);
+            at = make_own(e, at);
         }
         strong(e, at, t, true);
         (d, t)
     };
     // D -> c1 -> .. -> cn
     let subtree = |e: &mut Engine, d: Tid, n: usize| {
-        let c = make(e, d, d);
+        let c = make_own(e, d);
         let mut at = c;
         for _ in 1..n {
-            at = make(e, d, at);
+            at = make_own(e, at);
         }
         (d, c)
     };
@@ -140,12 +153,12 @@ fn a_strong_nothing_carries_is_named_spec_sync_set_2() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let (root, d) = (e.node_root().unwrap(), e.node_root().unwrap());
-    let x = make(e, d, d);
+    let x = make_own(e, d);
     let y = Tid::from_bytes([7; 15]);
     let mut m = Mutation::new();
     m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
     e.commit(m).unwrap();
-    let z = make(e, d, x);
+    let z = make_own(e, x);
     assert!(!e.closure_holds(&y) && e.closure_holds(&z));
     assert_eq!(e.not_carried_among(&x, &[y, z].into()).unwrap(), vec![y]);
     assert_eq!(e.not_carried().unwrap(), vec![(x, y)]);
@@ -167,13 +180,12 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
     let (mut lp, d) = alone();
     let e = &mut lp.peers[0].engine;
     for _ in 0..n {
-        make(e, d, d);
+        make_own(e, d);
     }
     // minted with the node thing: the node enters it by its record grant's piece (a thing
     // minted with the local node root would have no carrier, interim (notes/dependence-proposal.md Build order): was First entry)
     let me = e.tid();
-    let a = make(e, me, d);
-    e.set_actor(&a, true).unwrap();
+    let a = make_actor(e, me, d);
     for _ in 0..m {
         make(e, a, a);
     }
@@ -196,10 +208,10 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
 fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
     let (n, m) = (6, 60);
     let enter = |e: &mut Engine, d: Tid, _: Tid| {
-        make(e, d, d);
+        make_own(e, d);
     };
     let leave = |e: &mut Engine, d: Tid, _: Tid| {
-        let x = make(e, d, d);
+        let x = make_own(e, d);
         osis_base::costs::take();
         strong(e, d, x, false);
     };
@@ -225,10 +237,9 @@ fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
     // what leaves and comes back
     let (mut lp, d) = alone();
     let e = &mut lp.peers[0].engine;
-    let x = make(e, d, d);
+    let x = make_own(e, d);
     let me = e.tid();
-    let a = make(e, me, d);
-    e.set_actor(&a, true).unwrap();
+    let a = make_actor(e, me, d);
     let y = make(e, a, a);
     e.set_sourced([a].into(), &Default::default()).unwrap();
     e.check_closure();
@@ -262,10 +273,7 @@ fn sync_units_are_the_models_plain_spec_sync_set_2() {
         let e = &mut lp.peers[0].engine;
         let (d, p) = (e.node_root().unwrap(), e.tid());
         // model things 0..3 independent (minted with the node thing as admin and made independent, held by D), 3..7 dependent, minted with admin independent i % 3
-        let mut tids: Vec<Tid> = (0..3).map(|_| make(e, p, d)).collect();
-        for t in &tids {
-            e.set_actor(t, true).unwrap();
-        }
+        let mut tids: Vec<Tid> = (0..3).map(|_| make_actor(e, p, d)).collect();
         let mut kinds = vec![hc::Kind::Independent; 3];
         let mut edges = hc::Edges::new();
         for i in 0..4 {
@@ -368,10 +376,7 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
     assert!(e.closure_holds(&d), "the node root");
-    let (x, u) = (make(e, p, d), make(e, p, d));
-    for t in [x, u] {
-        e.set_actor(&t, true).unwrap();
-    }
+    let (x, u) = (make_actor(e, p, d), make_actor(e, p, d));
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
     assert!(try_make(e, u, Some(x)).is_ok_and(|t| e.closure_holds(&t)), "dependent on U, referenced by X");
@@ -400,10 +405,9 @@ fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
-    let x = make(e, p, d);
-    let y = make(e, p, x);
+    let x = make_actor(e, p, d);
+    let y = make_actor(e, p, x);
     let b = make(e, y, y);
-    e.set_actor(&x, true).unwrap();
     e.grant(&y, &x, &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;
@@ -426,17 +430,17 @@ fn adding_costs_what_it_adds_and_a_cycle_goes_whole_spec_sync_set_2() {
         let (mut lp, d) = alone();
         let e = &mut lp.peers[0].engine;
         for _ in 0..n {
-            make(e, d, d);
+            make_own(e, d);
         }
         osis_base::costs::take();
-        make(e, d, d);
+        make_own(e, d);
         osis_base::costs::take().into_iter().filter(|(k, _, _)| k.starts_with("closure:")).map(|(_, _, c)| c).sum::<u64>()
     };
     assert_eq!(add(6), add(60));
     let (mut lp, d) = alone();
     let e = &mut lp.peers[0].engine;
-    let c1 = make(e, d, d);
-    let c2 = make(e, d, c1);
+    let c1 = make_own(e, d);
+    let c2 = make_own(e, c1);
     strong(e, c2, c1, true);
     strong(e, d, c1, false);
     assert!(!e.closure_holds(&c1) && !e.closure_holds(&c2));
@@ -452,7 +456,7 @@ fn a_released_thing_goes_with_its_writes_spec_sync_set_3() {
     let e = &mut lp.peers[0].engine;
     let reg = crate::common::REG;
     let log = crate::common::LOG;
-    let (x, y) = (make(e, d, d), make(e, d, d));
+    let (x, y) = (make_own(e, d), make_own(e, d));
     for t in [x, y] {
         let mut m = Mutation::new();
         m.set(t, &reg, &Value::Str("v".into())).unwrap();
@@ -619,7 +623,7 @@ fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
 #[test]
 fn a_commit_waiting_for_a_part_keeps_what_it_is_on_spec_commits_5() {
     let mut lp = crate::common::net(1, 0);
-    let g = crate::common::new_thing(&mut lp, 0);
+    let g = crate::common::new_actor_thing(&mut lp, 0);
     let mut r = crate::common::reader(&mut lp, 0, g, 1);
     let (u, done) = lp.peers[0].engine.create_with_admin(&g).unwrap();
     let c = *done.commits.last().unwrap();
@@ -716,7 +720,7 @@ fn a_node_writes_only_what_it_holds_spec_sync_set_2() {
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
     let d0 = e0.node_root().unwrap();
-    let t = make(e0, d0, d0);
+    let t = make_own(e0, d0);
     e0.grant(&t, &ps[1], &crate::flows::grant_of(osis_base::Role::Write)).unwrap();
     let ids = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &ids);
@@ -745,7 +749,7 @@ fn own_things_are_released_whole_spec_sync_set_3() {
     let e = &mut lp.peers[0].engine;
     let root = e.node_root().unwrap();
     let p = e.tid();
-    let c = make(e, root, root);
+    let c = make_own(e, root);
     let b = e.create_with_admin(&p).unwrap().0;
     for t in [b, c] {
         let mut m = Mutation::new();
@@ -790,8 +794,8 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held_spec_data_mo
             let at = format!("fire {fire}, flag {holds}, {end:?}");
             let (mut lp, d) = alone();
             let e = &mut lp.peers[0].engine;
-            let t = make(e, d, d);
-            let x = make(e, d, d);
+            let t = make_own(e, d);
+            let x = make_own(e, d);
             let mut m = Mutation::new();
             m.set(t, &ct::RETENTION, &setting(holds)).unwrap();
             e.commit(m).unwrap();
@@ -919,7 +923,7 @@ fn a_strong_in_held_history_needs_its_target_spec_commits_5() {
     crate::flows::send_carried(&mut lp, 1, 0, &theirs);
     let e0 = &mut lp.peers[0].engine;
     let d0 = e0.node_root().unwrap();
-    let t = make(e0, d0, d0);
+    let t = make_own(e0, d0);
     let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
     let mut m = Mutation::new();
     m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() }).unwrap();
@@ -941,7 +945,7 @@ fn a_strong_in_held_history_needs_its_target_spec_commits_5() {
 fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held_spec_sync_set_3() {
     let (mut lp, _) = people(1);
     let d = lp.peers[0].engine.node_root().unwrap();
-    let (x, t) = (make(&mut lp.peers[0].engine, d, d), make(&mut lp.peers[0].engine, d, d));
+    let (x, t) = (make_own(&mut lp.peers[0].engine, d), make_own(&mut lp.peers[0].engine, d));
     let now = lp.peers[0].engine.now().0;
     let mut m = Mutation::new();
     m.set(x, &crate::common::REG, &Value::Str("v".into())).unwrap();
@@ -966,7 +970,7 @@ fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held_spec_sync_set_
 #[test]
 fn a_retained_copy_stays_once_released_spec_commits_5() {
     let (mut lp, ps) = people(2);
-    let x = crate::flows::thing_of(&mut lp, 0, ps[0]);
+    let x = crate::flows::actor_of(&mut lp, 0, ps[0]);
     let e0 = &mut lp.peers[0].engine;
     let y = make(e0, x, x);
     let mut m = Mutation::new();
@@ -1066,7 +1070,7 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
         let (mut lp, ps) = people(2);
         let e0 = &mut lp.peers[0].engine;
         let mut m = Mutation::new();
-        let x = e0.new_thing(&mut m, ps[0]);
+        let x = e0.new_actor_in(&mut m, ps[0]);
         e0.commit(m).unwrap();
         e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
         let d1 = lp.peers[1].engine.node_root().unwrap();
@@ -1133,11 +1137,11 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     let (mut lp, ps) = people(2);
     let d1 = lp.peers[1].engine.node_root().unwrap();
     for _ in 0..n {
-        make(&mut lp.peers[1].engine, d1, d1);
+        make_own(&mut lp.peers[1].engine, d1);
     }
     let e0 = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let y = e0.new_thing(&mut m, ps[0]);
+    let y = e0.new_actor_in(&mut m, ps[0]);
     m.set(y, &crate::common::REG, &Value::Str("y".into())).unwrap();
     e0.commit(m).unwrap();
     let mut m = Mutation::new();
@@ -1197,10 +1201,10 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgemen
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let x = e0.new_thing(&mut m, ps[0]);
+    let x = e0.new_actor_in(&mut m, ps[0]);
     m.set(x, &crate::common::REG, &Value::Str("x".into())).unwrap();
     e0.commit(m).unwrap();
-    let y = make(e0, x, x);
+    let y = make_actor(e0, x, x);
     let z = make(e0, y, x);
     let mut m = Mutation::new();
     m.set(y, &crate::common::REG, &Value::Str("y".into())).unwrap();
@@ -1246,10 +1250,10 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let x = e0.new_thing(&mut m, ps[0]);
+    let x = e0.new_actor_in(&mut m, ps[0]);
     m.set(x, &crate::common::REG, &Value::Str("x".into())).unwrap();
     e0.commit(m).unwrap();
-    let y = make(e0, x, x);
+    let y = make_actor(e0, x, x);
     make(e0, y, x);
     let mut m = Mutation::new();
     m.set(y, &crate::common::REG, &Value::Str("y".into())).unwrap();
@@ -1305,7 +1309,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgeme
     let (mut lp, x) = x_read_at_1();
     let since = |lp: &LocalPeer, seen: &[osis_base::CommitId]| -> Vec<osis_base::CommitId> { lp.peers[0].engine.commit_ids().into_iter().filter(|c| !seen.contains(c)).collect() };
     let seen = lp.peers[0].engine.commit_ids();
-    let (y, _) = crate::common::mint_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "y")]);
+    let (y, _) = crate::common::mint_actor_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "y")]);
     make(&mut lp.peers[0].engine, y, x);
     let made = since(&lp, &seen);
     let seen = lp.peers[0].engine.commit_ids();
@@ -1491,7 +1495,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         let (mut lp, ps) = people(2);
         let e0 = &mut lp.peers[0].engine;
         let mut m = Mutation::new();
-        let x = e0.new_thing(&mut m, ps[0]);
+        let x = e0.new_actor_in(&mut m, ps[0]);
         m.set(x, &crate::common::REG, &Value::Str("x".into())).unwrap();
         e0.commit(m).unwrap();
         e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();

@@ -68,11 +68,7 @@ impl Engine {
         }
         if eph_ops.is_empty() {
             let local = self.core.node_root.and_then(|r| local_part(&mut m, r));
-            let actors = std::mem::take(&mut m.actors);
             let id = self.run(|tx| {
-                if !actors.is_empty() {
-                    crate::engine::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
-                }
                 let mut id = commit_in(tx, m)?;
                 if let Some(p) = local {
                     let other = commit_in(tx, p)?;

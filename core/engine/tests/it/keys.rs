@@ -199,7 +199,7 @@ fn link_key_opens_deep_holder_chain_spec_crypto_4() {
         // each holder refers to what it holds: the reader finds the chain by references
         lp.grant_through(0, w[1], w[0], &read);
     }
-    let sharer = new_thing(&mut lp, 0);
+    let sharer = crate::common::new_actor_thing(&mut lp, 0);
     let spec = osis_engine::flows::LinkSpec { target: chain[0], role: Role::Read, until: None, peers: Vec::new(), single_use: false };
     let (link, _, _) = lp.peers[0].engine.create_link(&sharer, &spec).unwrap();
     sync(&mut lp, 0, 1);

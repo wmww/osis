@@ -245,11 +245,10 @@ impl Core {
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
     /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Destroyed); nor is a
-    /// holder by grant that is no actor (spec/crypto.md §3 Actors): its roles end as a destroyed
-    /// holder's. The record grant stands without it.
+    /// holder that is no actor (spec/crypto.md §3 Actors), by a grant or the record grant: its
+    /// roles end as a destroyed holder's.
     pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
-        let mint = self.mint_admin(actor);
-        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && (Some(*m) == mint || m.is_public() || !self.unmade(m))).collect()
+        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && !self.unmade(m)).collect()
     }
 
     /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): its `actor.0` is

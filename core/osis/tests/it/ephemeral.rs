@@ -127,7 +127,7 @@ fn rights_through_mint_admin_spec_permissions_1() {
     let (a, _c) = setup(3);
     let (b, _c2) = setup(4);
     let mut w = a.write();
-    let t = w.create_held().unwrap();
+    let t = w.create_held_actor().unwrap();
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     deliver(&a, &b);
@@ -146,7 +146,8 @@ fn rights_through_mint_admin_spec_permissions_1() {
     // a's own chain under t: admin through t
     let (x, y) = a
         .commit_with(|w| {
-            let x = w.create_held_with_admin(t)?;
+            let x = w.create_actor(t)?;
+            w.hold(t, x)?;
             let y = w.create_held_with_admin(x)?;
             Ok((x, y))
         })

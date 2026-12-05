@@ -255,7 +255,7 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
     let (alice, bob, carol) = (db(1), db(2), db(3));
     let all = [&alice, &bob, &carol];
     mesh(&all);
-    let (g, h) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    let (g, h) = alice.commit_with(|w| Ok((w.create_held_actor()?, w.create_held()?))).unwrap();
     crate::common::grant_shown(&alice, h, bob.author(), Role::Write, Default::default()).unwrap();
     alice.set_actor(h, true).unwrap();
     alice.grant(g, h, Role::Write, Default::default()).unwrap();
@@ -303,7 +303,7 @@ fn minting_under_a_thing_rotates_it_not_spec_crypto_4() {
     use osis::internals::schema::core_types as ct;
     let (alice, bob) = (db(1), db(2));
     mesh(&[&alice, &bob]);
-    let g = alice.commit_with(|w| w.create_held()).unwrap();
+    let g = alice.commit_with(|w| w.create_held_actor()).unwrap();
     // G shared: keysets of its own
     crate::common::grant_shown(&alice, g, bob.author(), Role::Read, Default::default()).unwrap();
     let roles = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).count();

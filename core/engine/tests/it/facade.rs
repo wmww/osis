@@ -3,7 +3,7 @@
 //! the spec rule it serves, over `LocalPeer` (commits carried by hand).
 
 use crate::common::{REG, s};
-use crate::flows::{grant_of, people, spread, thing_of};
+use crate::flows::{grant_of, people, spread, thing_of, actor_of};
 use osis_base::{Ak, Role, Tid};
 use osis_crypto::SeededRng;
 use osis_engine::flows::Lowering;
@@ -684,7 +684,7 @@ fn a_link_followed_enters_alone_spec_sync_set_2() {
 #[test]
 fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() {
     let (mut lp, ps) = people(2);
-    let g = thing_of(&mut lp, 0, ps[0]);
+    let g = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&g, true).unwrap();
     let gs = Unit::thing(lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap());
     lp.advance(1000);

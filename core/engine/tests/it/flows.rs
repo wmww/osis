@@ -82,9 +82,18 @@ pub(crate) fn follow(lp: &mut LocalPeer, link: &osis_blob::ShareLink) {
 /// A thing whose mint admin is actor `admin`, written by peer `i`, held by every peer
 /// (`LocalPeer::hold`): each keeps what it receives of it once it reads it.
 pub(crate) fn thing_of(lp: &mut LocalPeer, i: usize, admin: Tid) -> Tid {
+    made_of(lp, i, admin, false)
+}
+
+/// `thing_of`, minted an actor: things may be minted with it as admin.
+pub(crate) fn actor_of(lp: &mut LocalPeer, i: usize, admin: Tid) -> Tid {
+    made_of(lp, i, admin, true)
+}
+
+fn made_of(lp: &mut LocalPeer, i: usize, admin: Tid, actor: bool) -> Tid {
     let e = &mut lp.peers[i].engine;
     let mut m = Mutation::new();
-    let t = e.new_thing(&mut m, admin);
+    let t = if actor { e.new_actor_in(&mut m, admin) } else { e.new_thing(&mut m, admin) };
     m.set(t, &REG, &s("new")).unwrap();
     e.commit(m).unwrap().unwrap();
     lp.hold(t);
@@ -233,6 +242,7 @@ fn a_section_of_a_thing_not_held_leaves_nothing_on_disk_spec_sync_judgement_1() 
     };
     let pb = lp.peers[1].engine.tid();
     let (t, _) = make(&mut lp, pb, d, "t", None);
+    lp.peers[1].engine.set_actor(&t, true).unwrap();
     let (x, _) = make(&mut lp, t, t, "x", None);
     lp.peers[1].engine.grant(&t, &pa, &grant_of(Role::Read)).unwrap();
     lp.hold_at(0, t);
@@ -1389,17 +1399,18 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
 #[test]
 fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     let (mut lp, ps) = people(3);
-    let h = thing_of(&mut lp, 0, ps[0]);
+    let h = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&h, &ps[1], &grant_of(Role::Write)).unwrap();
-    let t = thing_of(&mut lp, 0, h);
+    let t = actor_of(&mut lp, 0, h);
     let doc = thing_of(&mut lp, 0, t);
     spread(&mut lp);
+    let t_keys = lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap();
     lp.peers[0].engine.grant(&doc, &ps[2], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
     let (done, _) = lp.peers[0].engine.ensure_rotated(&doc).unwrap();
     assert_eq!(done.commits.len(), 1, "the derived write epoch goes random once");
     spread(&mut lp);
-    assert!(lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap().is_none(), "T rotates nothing");
+    assert_eq!(lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap(), t_keys, "T rotates nothing");
     for i in 0..2 {
         let (done, _) = lp.peers[i].engine.ensure_rotated(&doc).unwrap();
         assert!(done.commits.is_empty(), "peer {i}: no rotation of the doc is due");
@@ -2330,6 +2341,7 @@ fn chat_by_record_spec_perm_1() {
     assert_eq!(sealed_write(&mut lp, 3, o, "member"), BTreeSet::from([1]));
     // a thing minted with admin O, which account 1 holds: O's admin grants on it
     lp.peers[1].engine.hold(osis_base::Strong(o)).unwrap();
+    lp.peers[1].engine.set_actor(&o, true).unwrap();
     let t = thing_of(&mut lp, 1, o);
     lp.peers[1].engine.grant(&t, &ps[3], &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
@@ -2546,7 +2558,7 @@ fn concurrent_leaves_leave_no_admin_spec_perm_1() {
 fn a_removal_by_audit_keeps_what_its_writer_holds_spec_perm_1() {
     let (mut lp, ps) = people(3);
     let (p, y, z) = (ps[0], ps[1], ps[2]);
-    let g = thing_of(&mut lp, 0, p);
+    let g = actor_of(&mut lp, 0, p);
     lp.peers[0].engine.grant(&g, &y, &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
     let t = thing_of(&mut lp, 1, g);

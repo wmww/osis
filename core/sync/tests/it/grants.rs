@@ -14,11 +14,20 @@ fn ak() -> Ak {
 
 /// A thing node `i` mints with its account as admin, which holds it, with value `v`.
 fn make(w: &mut World, i: usize, v: &str) -> Tid {
+    make_as(w, i, v, false)
+}
+
+/// `make`, minted an actor: things may be minted with it as admin.
+fn make_actor(w: &mut World, i: usize, v: &str) -> Tid {
+    make_as(w, i, v, true)
+}
+
+fn make_as(w: &mut World, i: usize, v: &str, actor: bool) -> Tid {
     let v = v.to_owned();
     let d = w.node(i).account.unwrap();
     w.write(i, |e| {
         let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, d);
+        let t = if actor { e.new_actor_in(&mut m, d) } else { e.new_thing(&mut m, d) };
         m.set(t, &ak(), &Value::Str(v)).unwrap();
         m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
         e.commit(m).unwrap();
@@ -477,7 +486,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_s
 #[test]
 fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
     let mut w = contacts();
-    let t0 = make(&mut w, 1, "t0");
+    let t0 = make_actor(&mut w, 1, "t0");
     let t1 = w.write(1, |e| {
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, t0);

@@ -386,10 +386,13 @@ pub enum Cmd {
 
 #[derive(Args, Debug, Clone)]
 pub struct CreateArgs {
-    /// Mint admin (default: `me`, the account). Its readers read the new thing, and until first
-    /// shared directly it costs less than a thing of its own
+    /// Mint admin, an actor (default: `me`, the account). Its readers read the new thing, and
+    /// until first shared directly it costs less than a thing of its own
     #[arg(long, value_name = "A")]
     pub admin: Option<String>,
+    /// Mint it an actor: it may hold roles, and things may be minted with it as admin
+    #[arg(long, conflicts_with_all = ["expires_in", "expires_at"])]
+    pub actor: bool,
     /// The thing whose holds.0 holds it by a strong (default: the --admin thing)
     #[arg(long = "in", value_name = "H")]
     pub in_: Option<String>,

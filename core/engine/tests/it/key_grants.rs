@@ -4,7 +4,7 @@
 //! the walk rests what it signs on that grant as on any grant.
 
 use crate::common::*;
-use crate::flows::{grant_of, people, spread, thing_of};
+use crate::flows::{grant_of, people, spread, thing_of, actor_of};
 use osis_base::{Role, SignKey, Tid};
 use osis_engine::local_peer::LocalPeer;
 use osis_engine::Mutation;
@@ -167,7 +167,7 @@ fn a_key_grant_holding_a_floor_grants_nothing_spec_data_model_9() {
 fn a_key_hops_grant_is_evidence_of_what_the_key_signs_spec_permissions_4() {
     use osis_engine::evidence::Reason;
     let (mut lp, ps) = people(2);
-    let t = thing_of(&mut lp, 0, ps[0]);
+    let t = actor_of(&mut lp, 0, ps[0]);
     let d = thing_of(&mut lp, 0, t);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
     let k = key_of(&lp, 1);
