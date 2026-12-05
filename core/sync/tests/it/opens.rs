@@ -294,6 +294,38 @@ fn a_stub_coming_to_read_rejoins_from_the_start_spec_sync_opens_6() {
     }
 }
 
+// spec/sync-opens.md §6 (Where it stopped): as above, a's member ended as a stub and a comes to
+// read S, but b closes it first, its Lost naming b's `until`: a still rejoins from the start (failed
+// while a received Lost's cursor stood for a member a had declared a stub).
+#[test]
+fn a_stub_coming_to_read_rejoins_from_the_start_whatever_the_peers_lost_names_spec_sync_opens_6() {
+    use osis_sync::types::Holding;
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let creds = |h: Holding, at: &StepKeys, older: &[StepKeys]| osis_sync::opens::holds::Creds { holding: Some(h), ..reader(at, older) };
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    a.table.set(S, Some(creds(Holding::Stub, &s0, &[])));
+    b.table.set(S, Some(creds(Holding::Read, &s0, &[])));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
+    p.a.table.until = 3;
+    p.a.table.set(S, Some(creds(Holding::Stub, &s1, std::slice::from_ref(&s0))));
+    p.a.settle();
+    p.a.table.set(S, Some(creds(Holding::Read, &s1, std::slice::from_ref(&s0))));
+    p.a.settle();
+    assert!(p.a.opens.members(p.ca)[&S].until.is_some(), "ended at a, so not closed for its class");
+    p.a.moved.clear();
+    p.b.table.until = 5;
+    p.b.table.set(S, Some(creds(Holding::Read, &s1, std::slice::from_ref(&s0))));
+    p.b.settle();
+    p.b.reported(p.cb, S, 7);
+    assert!(!p.b.open(p.cb, &S), "b closed it at its until");
+    p.run();
+    assert!(p.a.open(p.ca, &S), "open again as a reader");
+    assert!(p.a.moved.contains(&Moved::Joined(p.ca, S, Rejoin::From(None))), "rejoined from the start: {:?}", p.a.moved);
+}
+
 // spec/sync-opens.md §3 (agreement): a member only one side's record holds closes there, with
 // no position kept, and is tested again: the two sides open it again.
 #[test]

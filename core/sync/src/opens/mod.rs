@@ -3682,12 +3682,7 @@ impl Opens {
     /// opens covering it, so it is found again from where it stopped.
     fn close_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, why: Close, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s).cloned() else { return };
-        // a member this side held as a stub was served role entries alone: where its stream stood
-        // says nothing of the rest, so once this side holds S otherwise, whatever closes it keeps
-        // nothing (spec/sync-opens.md §6)
-        let own_now = self.naming.get(&s).map(|n| crate::types::class_of(n.holding));
-        let moved_on = m.own == SourceClass::Stub && own_now != Some(SourceClass::Stub);
-        let why = if moved_on && matches!(why, Close::Class | Close::Until) { Close::AtOnce } else { why };
+        let why = if self.stub_moved_on(&m, &s) && matches!(why, Close::Class | Close::Until) { Close::AtOnce } else { why };
         if let (Close::Until, Some(u), Some(c)) = (why, m.until, self.conns.get_mut(&conn)) {
             for p in &m.via {
                 let at = c.served.entry(*p).or_insert(u);
@@ -3706,6 +3701,13 @@ impl Opens {
         if let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) {
             self.sweep_opens(ctx, rid);
         }
+    }
+
+    /// Whether member S was declared a stub here and this side holds S otherwise now: it was
+    /// served S's role entries alone, so where it stopped says nothing of the rest and whatever
+    /// closes it keeps nothing (spec/sync-opens.md §6 Where it stopped).
+    fn stub_moved_on(&self, m: &Member, s: &Unit) -> bool {
+        m.own == SourceClass::Stub && self.naming.get(s).map(|n| crate::types::class_of(n.holding)) != Some(SourceClass::Stub)
     }
 
     /// Names S again within each live open of `conn` that covers it here.
@@ -3786,6 +3788,7 @@ impl Opens {
                     codes.push(Code::OK);
                     // where it stopped for the peer, read before the member goes
                     answer.push((s, self.stopped_for_peer(ctx, conn, &s, m.until)));
+                    let stop = if self.stub_moved_on(&m, &s) { None } else { stop };
                     self.drop_member(conn, s, stop, moved);
                     again.push(s);
                 }
