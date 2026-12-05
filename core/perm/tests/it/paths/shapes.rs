@@ -155,7 +155,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
     let rep = commit(2, ms(2), Y, vec![grant(A, &[], Z, admin, Some(&[])), grant(A, &[], Z, Some(Grant::new(Role::Read)), Some(&[])), grant(A, &[], 77, admin, Some(&[]))]);
     let p = robust(&records(), &[gy.clone(), rep], &mut rng);
     assert!((0..3).all(|i| p.status(&WriteId(cid(2), i)) == Some(Status::Unapplied)));
-    // holders holding each other, and a record cycle (descent bounded by MAX_CHAIN_DEPTH)
+    // holders holding each other, and a record cycle
     let cyc = super::hand_records([(t(A), t(H)), (t(20), t(21)), (t(21), t(20))]);
     let holders = [
         gy.clone(),

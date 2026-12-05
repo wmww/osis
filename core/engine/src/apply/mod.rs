@@ -998,8 +998,7 @@ fn thing_wait(
     if record(&a.tid).is_none() || core.destroyed(&a.tid) && destroyed() {
         return Some(Reason::UnknownCreated(a.tid));
     }
-    // a chain deeper than `MAX_CHAIN_DEPTH` is not waited for further: its deltas are invalid
-    // (`validity::too_deep`, spec/permissions.md §1)
+    // every record up its chain, as far as the walk goes (`osis_base::record_chain`)
     for step in osis_base::record_chain(a.tid, |t| chain_rec(t, core).map(|r| r.record_link())) {
         match step {
             ChainStep::Unknown(t) => return Some(Reason::MissingChain(t)),
@@ -1038,9 +1037,7 @@ fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &CommitId, whole:
     if !matches!(h.path, osis_commit::Paths::One(_)) {
         return Vec::new();
     }
-    // nothing written on a thing too deep applies (spec/permissions.md §1): judged as it is
-    let deep = |t: &Tid| matches!(osis_base::record_chain(*t, |x| chain_rec(x, core).map(|r| r.record_link())).end(), ChainStep::TooDeep);
-    let whole: Vec<(usize, Decoded)> = whole.iter().filter(|(ai, _)| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()) && !deep(&a.tid))).cloned().collect();
+    let whole: Vec<(usize, Decoded)> = whole.iter().filter(|(ai, _)| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()))).cloned().collect();
     let perm = validity::PermParts::of(h, &whole);
     let known = !core.ix.unresolved.contains(id) && perm.grants.iter().all(|(ai, es)| validity::resolved(core, h, id, *ai, es));
     let record = |t: &Tid| chain_rec(t, core);
@@ -2907,7 +2904,7 @@ mod tests {
 
     // spec/permissions.md §1 (record grant; record chain), §5: a writer mints A with admin X, B with admin A and C with admin B in one
     // commit; the commit is valid wherever applied. With a mint admin the writer may not write,
-    // the same chain fails the local check, as does a chain of new things past MAX_CHAIN_DEPTH.
+    // the same chain fails the local check.
     #[test]
     fn tree_created_in_one_commit_spec_perm_1() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
@@ -2983,24 +2980,6 @@ mod tests {
         p1.engine.new_thing(&mut m, a);
         p1.engine.new_thing(&mut m, b);
         assert!(matches!(p1.commit(m), Err(crate::Error::Permission { .. })));
-        // a chain of new things: at the cap it commits, one deeper is refused before signing
-        for (extra, ok) in [(0, true), (1, false)] {
-            let p0 = &mut lp.peers[0];
-            let before = p0.engine.commit_ids().len();
-            let mut m = Mutation::new();
-            // from the account: its root would be a step of the chain
-            let mut cur = p0.engine.tid();
-            for _ in 0..osis_base::format::MAX_CHAIN_DEPTH + extra {
-                cur = p0.engine.new_thing(&mut m, cur);
-            }
-            m.set(cur, &reg, &Value::Int(7)).unwrap();
-            let r = p0.commit(m);
-            assert_eq!(r.is_ok(), ok, "{r:?}");
-            if !ok {
-                assert!(matches!(r, Err(crate::Error::Permission { tid, .. }) if tid == cur));
-                assert_eq!(p0.engine.commit_ids().len(), before);
-            }
-        }
     }
 
     /// Whether `sigs` are the signature of commit `id` (header `h`) by its key (`commit_key`), from

@@ -1648,15 +1648,7 @@ impl Core {
             return None;
         }
         let touched = self.ix.held.take_touched();
-        let mut commits = self.ix.held.take_touched_commits();
-        // a record that came or went moves whether the things below it have a held chain, an
-        // input of the reading of every commit on them (`validity::too_deep`)
-        let moved = self.timelines.records_moved(&self.ix.held, &touched);
-        if !moved.is_empty() {
-            for t in self.ix.held.below(&moved) {
-                commits.extend(self.on_thing(&t));
-            }
-        }
+        let commits = self.ix.held.take_touched_commits();
         let mut tl = std::mem::take(&mut self.timelines);
         let changed = tl.update(&*self, &commits, &touched);
         self.timelines = tl;

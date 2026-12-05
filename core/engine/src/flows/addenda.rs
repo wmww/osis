@@ -36,7 +36,7 @@
 //! party's commits after R are not candidates (ordered after R, or received after its `ts` or
 //! after R: a remover's clock running ahead lengthens nothing).
 
-use crate::engine::write::{MayWrite, may_write_on, within_depth, writable_split};
+use crate::engine::write::{MayWrite, may_write_on, writable_split};
 use crate::engine::{Core, Engine, Step, Tx};
 use crate::error::Result;
 use crate::events::{Diagnostic, DiagnosticKind};
@@ -339,8 +339,7 @@ fn decide(tx: &mut Tx<'_>, r: &CommitId) -> Result<(Owes, BTreeSet<Tid>)> {
         if !may_vouch(own_role(tx.core, n), &needs) {
             continue;
         }
-        let depth = tx.core.skip_writer_rules || within_depth(tx.core, &|_| None, &n);
-        if tx.core.ix.closure.holds(&n) && depth && may_write_on(tx, &n)? == MayWrite::Yes {
+        if tx.core.ix.closure.holds(&n) && may_write_on(tx, &n)? == MayWrite::Yes {
             out.insert(n, lists);
         }
     }
@@ -400,7 +399,7 @@ pub(crate) fn missed(tx: &mut Tx<'_>) -> Result<Option<String>> {
         }
         let Some(g) = fresh else { continue };
         let owes: BTreeMap<Tid, BTreeSet<CommitId>> = unvouched(tx.core, &r, &g, me).into_iter().filter(|(n, (_, needs))| may_vouch(tx.core.role_now(&me, n), needs)).map(|(n, (lists, _))| (n, lists)).collect();
-        let a = writable_split(tx, me, owes, ct::ADDENDA_AK, Some(Role::Write))?;
+        let a = writable_split(tx, me, owes, Some(Role::Write))?;
         let due = tx.core.addenda_owed.fx.wants(&r) && tx.core.addenda_owed.fx.current(&r).is_none();
         if !a.now.is_empty() && !due {
             return Ok(Some(format!("removal {r:?}, its decide settled, owes addenda on {:?}", a.now.keys().collect::<Vec<_>>())));

@@ -219,14 +219,6 @@ impl Held {
         set
     }
 
-    /// Whether `t`'s record chain ends at a thing minted with a key within `MAX_CHAIN_DEPTH` links, mint-admin
-    /// links counted, by the records held (spec/permissions.md §1): nothing written on a thing
-    /// failing it applies; unknown fails (forgetting a record never makes a deep part count).
-    /// Reads each record of the chain. O(`MAX_CHAIN_DEPTH`).
-    pub fn chain_held(&self, t: &Tid) -> bool {
-        matches!(osis_base::record_chain(*t, |x| self.created(x).map(CreationRecord::record_link)).end(), osis_base::ChainStep::Key(_))
-    }
-
     fn set_created(&mut self, t: Tid, r: Option<CreationRecord>) -> Option<CreationRecord> {
         self.records_read.wrote_added(&t, r.is_some(), !self.created.contains_key(&t));
         let old = match r {
@@ -709,11 +701,6 @@ impl<'a> On<'a> {
 }
 
 impl Timelines {
-    /// Of `things`, those whose record `held` holds and the walk does not, or the other way.
-    pub(crate) fn records_moved(&self, held: &Held, things: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-        things.iter().filter(|t| held.created(t).is_some_and(|r| r.tid() == **t) != self.of.records().link(t).is_some()).copied().collect()
-    }
-
     /// The first of `ids` the walk does not hold as `held` reads it now (`Timeline::reads_now`),
     /// unstamped: debug checks that no input of a reading moved without a touch.
     #[cfg(debug_assertions)]

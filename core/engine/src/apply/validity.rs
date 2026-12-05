@@ -493,17 +493,10 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
 
 /// The grant writes the grant parts `parts` of commit `id` (view `h`) make, per thing they are on,
 /// whatever the keys it lists, and whether every reset there names a held write (`grant_ops`).
-/// Nothing written on a thing too deep applies (spec/permissions.md §1): none there. Its record
-/// chain is held whole at apply (`apply::thing_wait`) and a record goes only with every part on
-/// its thing, once nothing held needs it, a thing it minted included (`retention::needed`), so
-/// this never changes while the part is held.
 pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> Vec<(Tid, Vec<GrantOp>, bool)> {
     let mut out = Vec::new();
     for (ai, es) in &parts.grants {
         let Some(a) = h.aspects.get(*ai) else { continue };
-        if too_deep(core, &a.tid) {
-            continue;
-        }
         let Some(g) = Grants::of(a.ak.as_str()) else { continue };
         let (v, k) = grant_ops(core, &a.tid, g, es, Owned::of_view(h, id, *ai).as_ref());
         out.push((a.tid, v, k));
@@ -687,7 +680,7 @@ pub(crate) fn writes_unreached(core: &Core, h: &Header, id: &CommitId, ai: usize
     let end = along.last().copied().unwrap_or(h.signer);
     let point = Point { ts: h.ts, node: h.signer, commit: *id };
     let g = Grants::of(a.ak.as_str());
-    let ops = match g.filter(|_| known && !too_deep(core, &a.tid)) {
+    let ops = match g.filter(|_| known) {
         Some(g) => grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).0,
         None => Vec::new(),
     };
@@ -707,7 +700,7 @@ pub(crate) fn writes_unreached(core: &Core, h: &Header, id: &CommitId, ai: usize
 /// Whether every reset of the `roles.0` entries `es` of aspect `ai` of commit `id` names a write
 /// held here (`grant_ops`).
 pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
-    h.aspects.get(ai).is_none_or(|a| too_deep(core, &a.tid) || Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
+    h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
 }
 
 /// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: a writer
@@ -927,14 +920,6 @@ fn resolve(tx: &mut Tx<'_>, ids: BTreeSet<CommitId>) -> Result<()> {
     Ok(())
 }
 
-/// Whether `t`'s record chain is not known to end at a thing minted with a key within `MAX_CHAIN_DEPTH` links,
-/// mint-admin links counted (spec/permissions.md §1): deeper, or a creation record on it is not
-/// held (unknown counts as invalid, so forgetting a record never makes a deep delta valid).
-/// O(`MAX_CHAIN_DEPTH`).
-pub(crate) fn too_deep(core: &Core, t: &Tid) -> bool {
-    !core.ix.held.chain_held(t)
-}
-
 /// Is aspect `ai` of a held commit whose view is `view` (its purge author, the paths known here)
 /// valid (spec/permissions.md §5.2)?
 pub(crate) fn part_valid(core: &Core, h: &Header, view: &crate::engine::View, id: &CommitId, ai: usize) -> bool {
@@ -1017,7 +1002,7 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
     let mut parts = Vec::with_capacity(h.aspects.len());
     for (ai, a) in h.aspects.iter().enumerate() {
         let ak = a.ak.as_str();
-        let read = !void && !perm_ak(ak) && !too_deep(core, &a.tid);
+        let read = !void && !perm_ak(ak);
         let Some((path, direct, purge_author)) = stated(h, view, &a.tid).filter(|_| read) else {
             parts.push(none(a));
             continue;
@@ -1131,11 +1116,6 @@ impl<'a> Judge<'a> {
     fn by_path(&mut self, h: &Header, view: &View, id: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> bool {
         let core = self.core;
         let ak = a.ak.as_str();
-        // a thing more than `MAX_CHAIN_DEPTH` record links below its top: nothing written on
-        // it applies (spec/permissions.md §1); judged per delta from creation records alone
-        if too_deep(core, &a.tid) {
-            return false;
-        }
         // a grant write is judged by the timeline
         if grant_ak(ak) {
             return true;

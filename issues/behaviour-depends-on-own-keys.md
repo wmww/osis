@@ -17,7 +17,6 @@ The rule: no API behaviour depends on it. Docs may state the cost difference whe
 ## The mint admin stays special
 - **A stub by the record** (spec/sync-set.md §2 Stubs): a unit holding M's record of X carries X's stub for good, whatever became of the record grant, so a reader holding the record without its removal does not judge X dependent and read it. Its certificate copies are whole grant-class parts: a commit writing M's grant beside other grants on X shows those grants too (a lone `lower` shows nothing more).
 - **Delete keys up the record chain** (spec/crypto.md §7 Checked keys, argued): a key of M's steps stays right for D''s deltas, so writes of its dependent era (and any writer listing M's key) are deleted at stores only by holders of M's step keys, M removed from D' or not.
-- **Depth** (to study): a delta more than `MAX_CHAIN_DEPTH` (64) links down its record chain is invalid (spec/permissions.md §1), however many of the things between are independent. Minting such a thing is not refused; nothing can write it.
 - **The record names the mint admin for good** (to study): every holder of the record learns which admin the thing was minted with after that admin is gone.
 
 ## Cost only

@@ -58,7 +58,7 @@ impl Engine {
             check_authority(&self.core, *actor, records, t, created, ts)?;
         }
         for p in &m.purge {
-            check_role(&self.core, *actor, records, p.tid(), p.ak().as_str(), Role::Write, ts)?;
+            check_role(&self.core, *actor, records, p.tid(), Role::Write, ts)?;
         }
         Ok(())
     }

@@ -1249,7 +1249,7 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
         (true, false) => Some(crate::engine::write::required_role(ak.as_str())),
         (false, _) => Some(crate::engine::write::snapshot_role(ak.as_str())),
     };
-    crate::engine::write::may_write(tx, node, tid, ak.as_str(), need, ts)
+    crate::engine::write::may_write(tx, node, tid, need, ts)
 }
 
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this

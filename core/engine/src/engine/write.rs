@@ -289,7 +289,6 @@ pub(crate) fn role_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
         Some(ChainStep::Up { admin, .. }) => role_with(core, node, records, &admin, ts),
         Some(ChainStep::Key(k)) => (k == node).then_some(Role::Admin),
         Some(ChainStep::Unknown(t)) => role_of(core, &node, &t, ts),
-        // a deeper chain is invalid anyway (`within_depth`)
         Some(ChainStep::TooDeep) | None => None,
     }
 }
@@ -298,13 +297,13 @@ pub(crate) fn role_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
 /// held yet (`records`: those the commit creates) take their mint admin's, through mint admins
 /// the commit creates too.
 pub(crate) fn check_authority(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, ak: &str, ts: Ts) -> Result<()> {
-    check_role(core, node, records, tid, ak, required_role(ak), ts)
+    check_role(core, node, records, tid, required_role(ak), ts)
 }
 
 /// `check_authority` needing role `need`.
-pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, ak: &str, need: Role, ts: Ts) -> Result<()> {
+pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, need: Role, ts: Ts) -> Result<()> {
     let role = role_with(core, node, records, tid, ts);
-    if role >= Some(need) && (ak == CREATED.ak() || core.skip_writer_rules || within_depth(core, records, tid)) {
+    if role >= Some(need) {
         return Ok(());
     }
     Err(Error::Permission { tid: *tid, needs: need })
@@ -321,23 +320,23 @@ pub(crate) enum MayWrite {
     No,
 }
 
-/// Whether `node` may write `ak` of held thing `tid` at `ts` needing role `need` (`None`: a write
+/// Whether `node` may write on held thing `tid` at `ts` needing role `need` (`None`: a write
 /// needing none, a listing): the checks `commit_in` and `framing_for` make of a write there, asked
 /// first by every write this node makes on its own (answers, covers), so a write it may not make
 /// yet waits and never fails the transaction around it.
-pub(crate) fn may_write(tx: &mut Tx<'_>, node: Tid, tid: &Tid, ak: &str, need: Option<Role>, ts: Ts) -> Result<MayWrite> {
+pub(crate) fn may_write(tx: &mut Tx<'_>, node: Tid, tid: &Tid, need: Option<Role>, ts: Ts) -> Result<MayWrite> {
     if !tx.core.exists(tid) {
         return Ok(MayWrite::No);
     }
     if let Some(need) = need
-        && check_role(tx.core, node, &|_| None, tid, ak, need, ts).is_err()
+        && check_role(tx.core, node, &|_| None, tid, need, ts).is_err()
     {
         return Ok(MayWrite::No);
     }
     may_write_on(tx, tid)
 }
 
-/// `by_thing` split by when `node` may write `ak` on each (`may_write`, at the next stamp); the
+/// `by_thing` split by when `node` may write on each (`may_write`, at the next stamp); the
 /// things it may never write on are left out.
 pub(crate) struct Writable<V> {
     /// Held: written now.
@@ -349,11 +348,11 @@ pub(crate) struct Writable<V> {
     pub(crate) later: bool,
 }
 
-pub(crate) fn writable_split<V>(tx: &mut Tx<'_>, node: Tid, by_thing: BTreeMap<Tid, V>, ak: &str, need: Option<Role>) -> Result<Writable<V>> {
+pub(crate) fn writable_split<V>(tx: &mut Tx<'_>, node: Tid, by_thing: BTreeMap<Tid, V>, need: Option<Role>) -> Result<Writable<V>> {
     let ts = tx.core.hlc.peek();
     let mut w = Writable { now: BTreeMap::new(), unheld: BTreeMap::new(), later: false };
     for (t, v) in by_thing {
-        match may_write(tx, node, &t, ak, need, ts)? {
+        match may_write(tx, node, &t, need, ts)? {
             MayWrite::Yes if tx.core.ix.closure.holds(&t) => {
                 w.now.insert(t, v);
             }
@@ -666,13 +665,6 @@ fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_cryp
 // Interim (issues/stated-path-certificates.md): the writer reads its stated paths alone
 pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, actor: &Tid, ts: Ts) -> Result<()> {
     if node == *actor || role_with(core, node, records, actor, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *actor, needs: Role::Write }) }
-}
-
-/// Whether `tid`'s record chain, through the records not yet held, reaches a thing minted with a key
-/// within `MAX_CHAIN_DEPTH` links (spec/permissions.md §1: a write deeper is invalid).
-pub(crate) fn within_depth(core: &Core, records: Records<'_>, tid: &Tid) -> bool {
-    let end = record_chain(*tid, |t| records(t).or_else(|| core.created(t)).map(CreationRecord::record_link)).end();
-    matches!(end, ChainStep::Key(_))
 }
 
 /// `created.0` of `rec`: one write of its record by a writer at `ts` under `src` from counter
@@ -1421,7 +1413,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         if !m.unchecked && !tx.core.skip_writer_rules
             && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment)
         {
-            check_role(tx.core, node, &|t| plan.creates.get(t), &tid, ak.as_str(), need, ts)?;
+            check_role(tx.core, node, &|t| plan.creates.get(t), &tid, need, ts)?;
         }
         if form == Form::Commit {
             next_ctr = range.hi;

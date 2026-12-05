@@ -1,7 +1,7 @@
 //! A part's members and hops (spec/permissions.md §1 Path): one definition read by the walk
 //! (which interns the grants) and by content.
 
-use osis_base::format::{MAX_CHAIN_DEPTH, PathMarks};
+use osis_base::format::PathMarks;
 use osis_base::{Holder, SignKey, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +21,8 @@ pub(crate) struct Shape {
 
 /// The grants joining consecutive members `p`, `q` (spec/permissions.md §1 Hops): the record grants
 /// from `p` down to `q` where `p` is on `q`'s record chain, else their direct grant. A record
-/// holding a key ends the chain.
+/// holding a key ends the chain; a record cycle (none where tids hash their records) ends once
+/// the descent is longer than `mint`.
 pub(crate) fn joins(mint: &BTreeMap<Tid, Holder>, p: Tid, q: Tid) -> Vec<(Holder, Tid)> {
     let mut down = vec![];
     let mut t = q;
@@ -31,7 +32,7 @@ pub(crate) fn joins(mint: &BTreeMap<Tid, Holder>, p: Tid, q: Tid) -> Vec<(Holder
             down.reverse();
             return down;
         }
-        if down.len() >= MAX_CHAIN_DEPTH {
+        if down.len() > mint.len() {
             break;
         }
         t = m;

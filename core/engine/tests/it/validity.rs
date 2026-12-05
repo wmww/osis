@@ -1177,50 +1177,37 @@ fn record_then_grant_chain_applies_spec_perm_1() {
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
 }
 
-// notes/dependence-proposal.md; interim (`MAX_CHAIN_DEPTH`): n0 is mint admin of a chain of things down to one
-// link past the cap. A descent runs within the cap (spec/permissions.md §1 Record chain): a grant
-// on C to the thing at the cap lets n0 write C, the write applying at n0 and a receiver; through
-// the thing one link past it no path gives the role, and the write is refused.
+// spec/permissions.md §1 Path: a descent has no length bound. n0 is mint admin of a chain of
+// things `MAX_CHAIN_DEPTH` + 1 links long; a grant on C to its deepest thing lets n0 write C down
+// the whole chain, the write applying at n0 and a receiver.
 #[test]
-fn record_chain_depth_grant_chain_spec_perm_1() {
+fn descent_longer_than_max_chain_depth_gives_spec_perm_1() {
     use osis_base::format::MAX_CHAIN_DEPTH;
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let mut up = lp.peers[0].engine.tid();
     let root = lp.peers[0].engine.node_root().unwrap();
-    let mut chain = Vec::new();
     for i in 0..=MAX_CHAIN_DEPTH {
         let mut m = Mutation::new();
         up = lp.peers[0].engine.new_thing(&mut m, up);
         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(up)) }).unwrap();
-        // the thing past the cap opens nothing here, so nothing holds it: made past the writer's rules
-        if i == MAX_CHAIN_DEPTH {
-            lp.peers[0].engine.commit_hostile(m).unwrap();
-        } else {
-            lp.peers[0].commit(m).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        // epochs of its own: a derived epoch reaches at most `MAX_CHAIN_DEPTH` links (spec/crypto.md §4)
+        if i == 1 {
+            lp.peers[0].engine.make_independent(&up).unwrap();
         }
-        chain.push(up);
     }
-    let (at_cap, past) = (chain[MAX_CHAIN_DEPTH - 1], chain[MAX_CHAIN_DEPTH]);
-    for (k, holder) in [at_cap, past].into_iter().enumerate() {
-        let c = new_thing(&mut lp, 1);
-        share(&mut lp, 1, c);
-        lp.sync_all().unwrap();
-        grant_write(&mut lp.peers[1].engine, c, holder, Some(grant(Role::Admin)), None);
-        let p0 = lp.peers[0].engine.tid();
-        set_grant(&mut lp.peers[1].engine, c, p0, Some(grant(Role::Read)), None);
-        lp.sync_all().unwrap();
-        let r = write_reg(&mut lp, 0, c, "n0");
-        if k == 1 {
-            // a descent runs within `MAX_CHAIN_DEPTH` record grants: past it the path gives nothing
-            assert!(matches!(r, Err(osis_engine::Error::Permission { .. })), "past the cap: {r:?}");
-            continue;
-        }
-        r.unwrap().unwrap();
-        sync(&mut lp, 0, 2);
-        for i in [0, 2] {
-            assert_eq!(lp.peers[i].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")), "case {k} peer {i}");
-        }
+    let c = new_thing(&mut lp, 1);
+    share(&mut lp, 1, c);
+    lp.sync_all().unwrap();
+    grant_write(&mut lp.peers[1].engine, c, up, Some(grant(Role::Admin)), None);
+    let p0 = lp.peers[0].engine.tid();
+    set_grant(&mut lp.peers[1].engine, c, p0, Some(grant(Role::Read)), None);
+    lp.sync_all().unwrap();
+    write_reg(&mut lp, 0, c, "n0").unwrap().unwrap();
+    sync(&mut lp, 0, 2);
+    for i in [0, 2] {
+        assert_eq!(lp.peers[i].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")), "peer {i}");
     }
 }
 

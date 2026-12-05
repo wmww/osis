@@ -91,13 +91,14 @@ pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 pub const DEPOSITS_WAITING: usize = 32;
 /// See `DEPOSITS_WAITING`, in bytes: that many recommended budget entries of 32 KiB.
 pub const DEPOSITS_WAITING_BYTES: usize = DEPOSITS_WAITING * 32 * 1024;
-/// Most mint-admin links from a thing up its record chain to the thing minted with a key at its top
-/// (spec/wire.md §2, spec/permissions.md §1). fixed.
+/// Most hops in a section's derivation list (spec/wire.md §2, §4 Section; spec/crypto.md §4
+/// Derived epochs). The record-chain walk stops there too (`record_chain`,
+/// issues/record-chain-walk-bound.md). fixed.
 pub const MAX_CHAIN_DEPTH: usize = 64;
 /// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1).
 /// Resource bound against hostile input: each listed thing costs a reader a point query per hop
 /// and, while unjudgeable, a wait on its record. 0: no write through a holder; unbounded: a junk
-/// path parks a commit on as many records as its writer lists. Matches `MAX_CHAIN_DEPTH`. fixed.
+/// path parks a commit on as many records as its writer lists. fixed.
 pub const MAX_PATH_THINGS: usize = 64;
 
 /// The hops of a stated path marked direct (spec/wire.md §4 `marks`; spec/permissions.md §1 Path, Direct mark):
