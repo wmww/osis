@@ -10,11 +10,12 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 | Class | Seeds failing on main |
 |---|---|
 | A stub the model does not follow | full size 18 |
-| A thing kept unread behind its readers' head | small `881276323559` (tools/known_failures.txt) |
+| A thing kept unread behind its readers' head | small `881276323559`, 3 (tools/known_failures.txt) |
 | A caught-up reader lacks a must-hold body at quiet | small `684376802703` (tools/known_failures.txt) |
 | A dependent no reader of its unit can bridge | small `229264942808` (tools/known_failures.txt) |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | An engine Corrupt at the end of a history | none now |
+| A node reads a thing the model does not | small seed 1 (cause unchecked; seen once the harness mints only with actors: `NewIn` waits for an admin's `Rotate`) |
 
 ## A stub the model does not follow (full size 18)
 "node 0's sync set holds thing 4 as Some(Stub), the model None". Node 0 holds thing 4 (minted by node 2 in a thing node 0's account reads by a grant; the public reads it too) as a stub alone, its node closure no reader of it; the model has it neither held nor followed. Not the sync-set rule for things the node closure reads (fails alike with it undone). Undiagnosed: start from which of held-model's stub routes (`View::followed`: opened keys, a held signal, a unit's reference or chain) should name thing 4, and which node rule brought it.
