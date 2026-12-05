@@ -1136,7 +1136,7 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
     let mut lp = net_one(2); // 1 a node of 0's account
     let us: Vec<Tid> = (0..m).map(|_| new_thing(&mut lp, 0)).collect();
     sync(&mut lp, 0, 1);
-    // things minted with the account as admin (a node thing's dependents are its node's alone)
+    // things minted with the account or an earlier one as mint admin, each an actor so it may be one
     let me = crate::common::account_of(&mut lp);
     let mut things = us.clone();
     let mut ids = Vec::new();
@@ -1148,9 +1148,11 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
             _ => things[m + rng.below((things.len() - m) as u64) as usize],
         };
         let mut mu = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut mu, admin);
+        let t = lp.peers[0].engine.new_actor_in(&mut mu, admin);
         mu.set(t, &REG, &s("new")).unwrap();
         ids.push(lp.peers[0].commit(mu).unwrap().unwrap());
+        // node 1 holds it from its node root, so its commits are kept there whenever they come
+        lp.hold_at(1, t);
         things.push(t);
     }
     for (i, u) in us.iter().enumerate() {
@@ -1163,8 +1165,7 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
         }
         ids.push(lp.peers[0].commit(mu).unwrap().unwrap());
     }
-    let pks = packages_for(&mut lp, 0, 1);
-    let mut order: Vec<_> = ids.iter().map(|c| pks.iter().find(|p| p.id == *c).unwrap().clone()).collect();
+    let mut order: Vec<_> = ids.iter().map(|c| lp.peers[0].engine.package(c).unwrap().unwrap()).collect();
     for i in (1..order.len()).rev() {
         order.swap(i, rng.below(i as u64 + 1) as usize);
     }

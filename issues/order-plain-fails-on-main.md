@@ -13,5 +13,7 @@ Causes of the others untraced.
 ## Step 3 piece 1 breakage
 Seen at offset 751915677372, each failing alike on origin/main at 7497e453fb: sims and differential "node N reads thing M unlike the reference", closure "step N: not carried", waits "failed: seed N" at every seed, order `OSIS_ORDER_SEED=751915677375` "an addenda trigger missed". Listed in tools/known_failures.txt until carriage (notes/dependence-proposal.md Build order 3) lands whole.
 
+The waits property mints actors now (mint admins must be) and gives node 1 each commit whole, held from its node root: node 1 still reads none of the minted things (every seed, `left` None where the writer reads values), with every commit given. Untraced.
+
 ## Fixed histories since piece 4
 Since `rotation::randomize` went (step 3 piece 4), `order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4` fails "letting go of role commits giving nothing (5) moved a read: <tid> roles.0" (order.rs:5216), the pattern above, and `order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4` "#19: no part valid at its author" (order.rs:5254). Both histories rest on a grant made unjudgeable by a delete key a fallen keyset placed (interim delete keys); with derived read and sync epochs the keysets placing keys differ, so the second no longer reaches that case. Causes untraced.
