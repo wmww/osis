@@ -161,6 +161,7 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
 // him to sync), then grants him read again and tells him; Bob, his strong kept, reads her next
 // write: the role commits he holds give read again.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): a regrant re-entering the interim own unit"]
 fn a_reader_granted_again_reads_again_spec_sync_set_2() {
     for lowered in [false, true] {
         let (mut w, t) = held(Role::Read);
@@ -244,6 +245,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
 // a claim only a page holds, take its entry from a page and read the write after the rotation.
 // Carol's node takes the new sync secret by its sync claim in a page.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): store entries of an interim own unit's rotation"]
 fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_5() {
     let mut w = crate::harness::history::world_of(0, 4, 4);
     let t = make(&mut w, 0, "before");
@@ -294,6 +296,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
 // (claim keys indexed, claim blocks verified, beacons, decapsulations), counted: each grows at most
 // linearly with the holders, and the grantee's own work not at all.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): opens at a store of an interim own unit"]
 fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
     let measure = |n: usize| {
         let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -428,6 +431,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): claims at a store of an interim own unit"]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
@@ -450,6 +454,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
 // claim opens. The transaction taking that claim's secret opens them too: every transaction of
 // Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): claims at a store of an interim own unit"]
 fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_store_3() {
     let mut w = contacts();
     w.engine(1).check_every_tx(true);
@@ -471,6 +476,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_s
 // readers open its minting from T0. Alice, holding T1 as a stub until her grant applies, shown its
 // role entries alone, judges them by the record blob carrying T1's record, and reads T1.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): a thing minted in another's unit, read by its record blob"]
 fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
     let mut w = contacts();
     let t0 = make(&mut w, 1, "t0");

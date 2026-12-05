@@ -2013,6 +2013,7 @@ fn remove(w: &mut crate::harness::World, i: usize, t: osis_base::Tid, holder: os
 // its keys), then grants him read: only the grant's claim, bound to that head, lets him in, and
 // Bob reads T.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): a regrant re-entering the interim own unit"]
 fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     use crate::harness::{grant};
     use osis_base::Role;

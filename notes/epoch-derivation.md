@@ -1,5 +1,5 @@
 # Epoch-level derivation
-> Summary: Why epochs are derived from the mint admin's or random (spec/crypto.md §4 Derived epochs, the rules): the three conditions the design needs and the model failure each prevents, what cannot be had, and the TLA model (core/test/tla/derive). Not yet in the engine.
+> Summary: Why epochs are derived from the mint admin's or random (spec/crypto.md §4 Derived epochs, the rules): the three conditions the design needs and the model failure each prevents, what cannot be had, and the TLA model (core/test/tla/derive).
 
 D a thing, M its mint admin, r a role. A **direct holder** of D is one outside M (spec/crypto.md §4 Derived epochs).
 

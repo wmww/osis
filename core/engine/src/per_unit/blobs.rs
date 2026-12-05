@@ -316,9 +316,10 @@ impl Engine {
             for r in [Role::Read, Role::Sync] {
                 for (_, s) in e.role(r).held() {
                     let mut s = s.secret().clone();
-                    for k in (0..=i).rev() {
-                        let below = if k == 0 { *t } else { chain[k - 1].0 };
-                        s = osis_crypto::thing_role_secret(&s, r, &below, &chain[k].1);
+                    // each hop from `chain[i]` down to `t`, the thing below it deriving
+                    for (k, hop) in chain.iter().enumerate().take(i + 1).rev() {
+                        let below = k.checked_sub(1).and_then(|j| chain.get(j)).map_or(*t, |h| h.0);
+                        s = osis_crypto::thing_role_secret(&s, r, &below, &hop.1);
                     }
                     let roles = osis_crypto::roles_secret(&s);
                     for x in if r == Role::Read { vec![s, roles] } else { vec![roles] } {

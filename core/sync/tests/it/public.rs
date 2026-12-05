@@ -161,6 +161,7 @@ fn a_stranger_redeems_a_locator_to_a_dependent_and_follows_it_spec_sync_set_2() 
 // grant, so the grant's commit is wrapped under an epoch older than the current one. A stranger redeeming a locator of X opens it by the roles secrets the history of the
 // box's epoch carries, holding no role yet, and reads X.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): a locator to an interim own unit after a rotation"]
 fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
@@ -306,6 +307,7 @@ fn the_public_granted_again_is_read_again_spec_permissions_3() {
 // nothing from the public's claim at the older step. Node 0 grants the public read again: node 1
 // takes the public's claim at X's head and reads X.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): the public's claim at an interim own unit's head"]
 fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_store_3() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();

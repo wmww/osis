@@ -5,7 +5,7 @@
 use crate::common::{REG, s};
 use crate::flows::{account_two_nodes, grant_of, people};
 use osis_base::Role;
-use osis_base::{CommitId, Tid, costs};
+use osis_base::{Tid, costs};
 use osis_engine::local_peer::LocalPeer;
 use osis_base::Value;
 use osis_crdt::{Op, PathOp};

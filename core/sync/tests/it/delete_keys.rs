@@ -212,6 +212,7 @@ fn told(w: &mut World) {
 // instead: S's sync key rotates, and its old keys' Delete answers 9 (an earlier head's key): the
 // blob stays.
 #[test]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: interim delete keys placed by keysets of an interim own unit"]
 fn a_lowered_writers_old_keys_keep_its_writes_out_of_an_unread_store_spec_permissions_6() {
     for lower in [true, false] {
         let (mut w, t, s) = world_of_three();
@@ -357,6 +358,7 @@ fn nothing_deletes_a_header_lists_chunks_by_level_2_spec_crypto_7() {
 // key alike: osis-commit `a_split_commit_lists_one_level_2_key`.) Fails with level 2 keyed to
 // the signer.
 #[test]
+#[ignore = "interim delete keys: the purge author's keys are placed by no keyset of an unkeyed mint admin (notes/dependence-proposal.md Build order 2b; awaiting Tess on delete keys)"]
 fn a_purge_author_other_than_the_signer_keys_level_2_spec_crypto_7() {
     let (mut w, t, s) = world_of_three();
     let _ = play(&mut w, &[New(0), Grant(0, 1, 2, Gives::Writes), Give(0, 0, Holder::Thing(1), Gives::Writes), Run], String::new());

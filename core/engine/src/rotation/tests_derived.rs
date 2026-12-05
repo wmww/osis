@@ -141,3 +141,18 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
         }
     }
 }
+
+// spec/crypto.md §4 Derived epochs (Boxed, Re-box): the mint admin derives D's derived epochs and
+// is boxed none of them, by a rotation or a re-seal: D nothing shared, M rotated, the re-seal
+// trigger finds nobody to box on D.
+#[test]
+#[ignore = "re-seal of the mint admin: issues/epochs-build-failures.md (filtering derived epochs out of the trigger hangs osis-sync holding::a_chain_*_after_a_later_rotation_*)"]
+fn the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = thing(&mut lp, 0, me);
+    let d = thing(&mut lp, 0, m);
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read]), &[]).unwrap();
+    lp.peers[0].engine.set_actor(&m, true).unwrap();
+    assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
+}

@@ -449,15 +449,10 @@ impl Engine {
     }
 
     /// Opens what it can of a sealed package with the read secrets held (`opening_secrets_of`,
-    /// `unwrap_any`, `open_commit`, as node-sync opens a unit entry) and ingests what opened;
-    /// the results, empty when nothing opened (no wrap opened, or no section).
-    #[cfg(test)]
-    pub(crate) fn open_package(&mut self, pk: &SealedPackage) -> Result<Vec<Ingested>> {
-        Ok(self.open_package_counted(pk)?.0)
-    }
-
-    /// `open_package`, with the records taken from sections of things not held here
-    /// (`OpenedBlob::records`, taken with the ingest as `open_entry` does) that were new.
+    /// `unwrap_any`, `open_commit`, as node-sync opens a unit entry) and ingests what opened:
+    /// the results, empty when nothing opened (no wrap opened, or no section), with the records
+    /// taken from sections of things not held here (`OpenedBlob::records`, taken with the ingest
+    /// as `open_entry` does) that were new.
     fn open_package_counted(&mut self, pk: &SealedPackage) -> Result<(Vec<Ingested>, usize)> {
         let mut out = Vec::new();
         let mut learned = 0;
