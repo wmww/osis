@@ -21,3 +21,6 @@ osis-engine/validity::differing_copies_join_by_copy_order_alike_spec_perm_5_2 - 
 osis-engine/rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer holds W.s boxes
 osis-engine/rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer lacks X1.s keyset
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
+osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md held-model differs: validity of commit
