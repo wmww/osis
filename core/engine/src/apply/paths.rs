@@ -23,20 +23,32 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
     if let Some(k) = key {
         return h.open_path(i, k);
     }
+    // the roles secrets held (spec/crypto.md §5: a reader tries every one), read from the held
+    // secrets alone, never the established view: a load decides paths before the walk is given
+    // what it loaded. Of each thing up the chain, and of `t` derived under the zero salt from the
+    // first one whose secrets are held (a thing nothing rotated has no secrets of its own,
+    // spec/crypto.md §4 Derived epochs)
+    let try_all = |e: &osis_keys::ActorEpochs| {
+        let mut eps: Vec<_> = e.read.epochs().map(|(ep, _)| *ep).collect();
+        eps.reverse();
+        eps.into_iter().find_map(|ep| e.read.roles_secret(&ep).and_then(|s| h.open_path(i, &osis_commit::path_key(&s, &h.blind, t))))
+    };
+    // the things below the first one whose secrets are held, `t` first; `None` once past it
+    let mut below = Some(Vec::new());
     for cur in up_chain(core, t) {
-        // the roles secrets held (spec/crypto.md §5: a reader tries every one), read from the held
-        // secrets alone, never the established view: a load decides paths before the walk is
-        // given what it loaded
-        if let Some(e) = core.ix.secrets.get(&cur).cloned().or_else(|| core.link_key_epochs(&cur)) {
-            let mut eps: Vec<_> = e.read.epochs().map(|(ep, _)| *ep).collect();
-            eps.reverse();
-            for ep in eps {
-                if let Some(s) = e.read.roles_secret(&ep)
-                    && let Some(p) = h.open_path(i, &osis_commit::path_key(&s, &h.blind, t))
-                {
+        match core.ix.secrets.get(&cur).cloned().or_else(|| core.link_key_epochs(&cur)) {
+            Some(e) => {
+                if let Some(p) = try_all(&e) {
                     return Some(p);
                 }
+                if let Some(b) = below.take().filter(|b| !b.is_empty()) {
+                    let derived = b.iter().rev().fold(e, |e, x| osis_keys::ActorEpochs::derived(&e, x));
+                    if let Some(p) = try_all(&derived) {
+                        return Some(p);
+                    }
+                }
             }
+            None => below.iter_mut().for_each(|b| b.push(cur)),
         }
     }
     None

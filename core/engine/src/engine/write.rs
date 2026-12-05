@@ -606,14 +606,37 @@ fn forced_split(things: usize) -> bool {
 /// that the signer holds a role on what it writes is what "written by the signer" shows. Else what
 /// `q` adds, for a thing `t` one hop past its end (not the end itself), is `t`'s last grant, read by
 /// the readers of every other thing `w` written.
-/// They read it already where that grant is `t`'s record grant (by descent) and `w` descends from
-/// `t` (`w`'s readers hold `w`'s record chain, `t`'s record on it).
+/// They read it already where `t` derives its read secret from `w` (`w` on `t`'s record chain,
+/// each hop up to `w` read by derived epochs: `w`'s readers read `t` whole, roster and record), or
+/// where that grant is `t`'s record grant (by descent) and `w` descends from `t` (`w`'s readers
+/// hold `w`'s record chain, `t`'s record on it).
 fn clear_tells_nothing(core: &Core, plan: &CommitPlan, q: &osis_commit::Path, each: &BTreeMap<Tid, (osis_commit::Path, bool)>) -> bool {
     let Some(end) = q.things.last() else { return true };
     let rec = |t: &Tid| plan.creates.get(t).or_else(|| core.created(t)).cloned();
-    // `t` on `w`'s record chain
-    let on_chain = |w: &Tid, t: &Tid| record_chain(*w, |x| rec(x).map(|r| r.record_link())).filter_map(|s| s.thing()).any(|cur| cur == *t);
-    each.iter().filter(|(t, _)| *t != end).all(|(t, (_, by_record))| each.keys().filter(|w| *w != t).all(|w| *by_record && on_chain(w, t)))
+    // `w` on `t`'s record chain, `t` included; with `derived`, stopping past the first thing whose
+    // read is not derived from its mint admin's
+    let on_chain = |t: &Tid, w: &Tid, derived: bool| {
+        for cur in record_chain(*t, |x| rec(x).map(|r| r.record_link())).filter_map(|s| s.thing()) {
+            if cur == *w {
+                return true;
+            }
+            if derived && !plan.creates.contains_key(&cur) && !reads_derived(core, &cur) {
+                return false;
+            }
+        }
+        false
+    };
+    each.iter().filter(|(t, _)| *t != end).all(|(t, (_, by_record))| each.keys().filter(|w| *w != t).all(|w| on_chain(t, w, true) || (*by_record && on_chain(w, t, false))))
+}
+
+/// Whether `t`'s current read epochs here are all derived from its mint admin's (spec/crypto.md
+/// §4 Derived epochs): its mint admin's readers read it. A thing minted with a key, or one with a
+/// random current read epoch, reads by its own.
+fn reads_derived(core: &Core, t: &Tid) -> bool {
+    if core.mint_admin(t).is_none() {
+        return false;
+    }
+    core.epochs(t).is_none_or(|e| e.read.current().iter().all(|x| e.read.provenance(x) == Some(osis_keys::Provenance::Derived)))
 }
 
 /// The read roles secret the path key of thing `t` (written by commit `plan`) is derived from

@@ -303,8 +303,29 @@ pub(crate) fn reopen_dependents(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
         }
         // the pending commits with a box `m`'s secrets open, `m`'s own history boxes among them
         work.extend(crate::apply::keys::reread_pending(tx, &m)?);
+        // the things minted under `m` with boxes keyed to them: their derived epochs moved with
+        // `m`'s, and open the symmetric boxes sealed at them (spec/crypto.md §4 Seal)
+        work.extend(boxed_below(tx.core, &m));
     }
     Ok(())
+}
+
+/// The things down `m`'s record chains (minted under it, or under one minted under it) that some
+/// box is keyed to. O(the things minted below `m`).
+fn boxed_below(core: &crate::engine::Core, m: &Tid) -> Vec<Tid> {
+    let (mut out, mut next) = (Vec::new(), vec![*m]);
+    let mut seen = BTreeSet::from([*m]);
+    while let Some(x) = next.pop() {
+        for y in core.ix.held.mint_admin_of(&x) {
+            if seen.insert(*y) {
+                if core.ix.boxes_to.get(y).is_some_and(|b| !b.is_empty()) {
+                    out.push(*y);
+                }
+                next.push(*y);
+            }
+        }
+    }
+    out
 }
 
 /// What `actor`'s held `secrets.0` gives under the secrets held now, its whole state aside: the

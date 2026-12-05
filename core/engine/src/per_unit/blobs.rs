@@ -1017,8 +1017,11 @@ impl Engine {
             return Ok(GivingWrap::Lacking);
         }
         // role parts go under the sync roles secret (spec/crypto.md §4 Roles secrets); any other
-        // part needs the read secret
-        let held = |s: &Epoch| if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() };
+        // part needs the read secret. Never an epoch of a salt it gives: a salt rotation's
+        // epochs at earlier epochs of the mint admin are what it supersedes, but derive from a
+        // salt only the commit tells (spec/crypto.md §4 Derived epochs)
+        let salts: BTreeSet<[u8; 16]> = given.iter().filter_map(|e| re.get(e)?.derived.map(|d| d.salt)).collect();
+        let held = |s: &Epoch| (if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() }) && !re.get(s).and_then(|i| i.derived).is_some_and(|d| salts.contains(&d.salt));
         Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
     }
 

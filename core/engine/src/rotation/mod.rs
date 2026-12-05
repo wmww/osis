@@ -835,12 +835,6 @@ pub(crate) fn give_unit(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> 
     if tx.core.own_unit(&t) {
         return Ok(());
     }
-    // its random epochs are sealed to the mint admin at each role the record grant gives, which
-    // needs a keyset of it there (notes/dependence-proposal.md Build order 2b: a rotator through
-    // the mint admin sealing to one nothing rotated)
-    let me = tx.core.tid();
-    let at: BTreeSet<Role> = ROLES.into_iter().filter(|r| tx.core.record_grant_gives(&t, *r)).collect();
-    key_mint_admin(tx, me, t, &at, done)?;
     let (c, rot) = actor_rot(tx, t, None, None, None, done)?;
     recorded(tx, t, c, &rot, done)
 }

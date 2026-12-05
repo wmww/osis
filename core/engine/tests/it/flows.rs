@@ -1330,11 +1330,11 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
     assert!(lp.peers[1].engine.epochs(&c).is_none_or(|e| e.read.secret(&top).is_none()), "o0 does not");
 }
 
-// spec/permissions.md §3, spec/crypto.md §4 (orphaned): a doc whose mint admin is a dependent thing T
-// in holder H becomes independent on its first grant; T gets its own first, so the rotation
-// boxes T and H's writer reads and writes the doc. Left out (T has no keyset), the doc's write
-// epoch was orphaned at that writer, whose rotation was orphaned at the admin: they rotated it
-// back and forth for good.
+// spec/crypto.md §4 Seal: a doc whose mint admin is a thing T minted under H goes random at its
+// first grant; the rotation boxes T symmetrically at T's derived epochs (no keyset of T needed,
+// none written), so H's writer reads and writes the doc. Left out, the doc's write epoch was
+// orphaned at that writer, whose rotation was orphaned at the admin: they rotated it back and
+// forth for good.
 #[test]
 fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     let (mut lp, ps) = people(3);
@@ -1345,9 +1345,7 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     spread(&mut lp);
     lp.peers[0].engine.grant(&doc, &ps[2], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
-    for i in 0..3 {
-        assert!(lp.peers[i].engine.get(&t, &ak("keys.0")).unwrap().is_some(), "peer {i}: T is independent");
-    }
+    assert!(lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap().is_none(), "T rotates nothing");
     for i in 0..2 {
         let (done, _) = lp.peers[i].engine.ensure_rotated(&doc).unwrap();
         assert!(done.commits.is_empty(), "peer {i}: no rotation of the doc is due");

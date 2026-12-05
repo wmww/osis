@@ -1,7 +1,8 @@
 //! Derived epochs in the engine (spec/crypto.md §4 Derived epochs; model core/test/tla/depjoint):
 //! a rotation with nothing outside the mint admin derives; a write grant outside it rotates the
 //! derived write epoch random and keys the mint admin, so no derived write epoch reaches the
-//! grantee (`E_recon`, `E_unkeyed`); only actors are granted roles.
+//! grantee (`E_recon`, `E_unkeyed`); a random rotation seals an unkeyed mint admin symmetrically;
+//! a salt rotation is wrapped under no epoch of its own salt; only actors are granted roles.
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, rotate_as, synced};
@@ -81,4 +82,62 @@ fn only_actors_are_granted_roles_spec_crypto_3() {
     lp.peers[0].engine.set_actor(&h, false).unwrap();
     assert!(!lp.peers[0].engine.core.is_actor(&h));
     assert!(!lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h), "no actor holds nothing for keys");
+}
+
+// spec/crypto.md §4 Seal: a random rotation of D (making it an actor) by a rotator holding its
+// mint admin M's secret boxes M symmetrically at M's current epoch, derived from the node's (M
+// nothing rotated: no keyset, no KEM key), and keys nothing of M.
+#[test]
+fn a_random_rotation_seals_an_unkeyed_mint_admin_symmetrically_spec_crypto_4() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = thing(&mut lp, 0, me);
+    let d = thing(&mut lp, 0, m);
+    lp.peers[0].engine.set_actor(&d, true).unwrap();
+    assert!(lp.peers[0].engine.get(&m, &osis_base::Ak::new("keys.0").unwrap()).unwrap().is_none(), "M keyed nothing");
+    let em = lp.peers[0].engine.epochs(&m).unwrap();
+    let s: ct::Secrets = lp.peers[0].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
+    for r in osis_keys::ROLES {
+        let at = em.role(r).newest_held().unwrap().0;
+        assert_eq!(em.role(r).provenance(&at), Some(Provenance::Derived));
+        let b = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(m) && k.role == r).map(|(_, b)| b);
+        assert!(matches!(b, Some(ct::SecretBox::Symmetric(x)) if osis_keys::aspects::from_schema(&x.epoch).ok() == Some(at)), "M boxed at {r:?} symmetrically at its derived epoch");
+    }
+}
+
+// spec/crypto.md §5 Who wraps under what (Exception): a salt rotation of D is wrapped under the
+// epoch it supersedes, never one of its own salt: the salt derives an epoch at each epoch of M,
+// the older ones superseded at once, but only the commit tells the salt. One of those ties the
+// superseded epoch's n half the time; ten rotations.
+#[test]
+fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = thing(&mut lp, 0, me);
+    let d = thing(&mut lp, 0, m);
+    // M random (an actor), two epochs of it held
+    lp.peers[0].engine.set_actor(&m, true).unwrap();
+    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+    // a reader outside M gives D a unit of its own (interim), which the rotations are wrapped at
+    let h = thing(&mut lp, 0, me);
+    lp.peers[0].engine.set_actor(&h, true).unwrap();
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
+    assert!(lp.peers[0].engine.core.own_unit(&d));
+    for _ in 0..10 {
+        let new = rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let view = e.epochs(&d).unwrap();
+        let c = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.aspects.iter().any(|a| a.tid == d))).max_by_key(|c| e.header(c).unwrap().ts).unwrap();
+        let parts: Vec<usize> = (0..e.header(&c).unwrap().aspects.len()).collect();
+        let wrap = e.wrap_secret(&d, Some((&c, &parts))).unwrap().expect("wrapped");
+        // the wrap goes under a sync roles secret (the commit carries role parts) or a read secret
+        let opens = |x: &osis_crypto::Epoch| view.sync.checked_roles(x).as_ref() == Some(&wrap) || view.read.secret(x).is_some_and(|s| *s.secret() == wrap);
+        assert!(view.sync.epochs().chain(view.read.epochs()).any(|(x, _)| opens(x)), "wrapped under an epoch of D");
+        for (r, n) in [Role::Sync, Role::Read].into_iter().zip(new) {
+            let salt = view.role(r).get(&n).and_then(|i| i.derived).expect("a salt rotation").salt;
+            for (x, _) in view.role(r).epochs().filter(|(_, i)| i.derived.is_some_and(|dd| dd.salt == salt)) {
+                assert!(!opens(x), "wrapped under {x:?} of its own salt");
+            }
+        }
+    }
 }

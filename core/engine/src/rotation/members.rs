@@ -452,7 +452,26 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         // stale: `m` is left out (blocked by a box), never sealed where a party removed since may be
         let bare: BTreeSet<Epoch> = held.valid.keys().filter(|k| tx.core.keyset(m, r, k).is_none_or(|x| x.kem_in.is_none()) && own.as_ref().is_none_or(|e| !e.role(r).is_established(k) || e.role(r).secret(k).is_none())).copied().collect();
         let skip: BTreeSet<Epoch> = tainted(tx, m, r)?.union(&foreign).chain(&bare).copied().collect();
-        let Seal::At(ks) = osis_keys::seal_keyset(&held, &anchors, &skip) else { break };
+        let seal = osis_keys::seal_keyset(&held, &anchors, &skip);
+        // a holder whose current secret this node holds (a mint admin, its rotator going
+        // through it) is boxed symmetrically at its newest current epoch where Seal's keysets give
+        // none or one this node holds superseded: a derived epoch has no keyset, and moves with
+        // its own mint admin's (spec/crypto.md §4 Seal)
+        let newest = own.as_ref().and_then(|e| e.role(r).newest_held().map(|(k, s)| (k, s.secret().clone()))).filter(|(k, _)| !skip.contains(k));
+        let by_view = match (&seal, &newest) {
+            (_, None) => None,
+            (Seal::Out, Some(n)) => Some(n.clone()),
+            (Seal::At(ks), Some(n)) => own.as_ref().filter(|e| ks.iter().any(|k| e.role(r).superseded(k))).map(|_| n.clone()),
+        };
+        if let Some((k, secret)) = by_view {
+            if !seal_blocked(tx, who, a, m, r, &BTreeSet::from([k]), &deps)?.is_empty() {
+                break;
+            }
+            secrets.insert(r, (k, secret));
+            top = Some(r);
+            continue;
+        }
+        let Seal::At(ks) = seal else { break };
         if !seal_blocked(tx, who, a, m, r, &ks, &deps)?.is_empty() {
             break;
         }
@@ -486,7 +505,7 @@ fn seal_blocked(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, r: Role, ks: &BTre
     let mut why = BTreeMap::new();
     for k in ks {
         // stale: Seal gives it only where the keyset listing it is foreign (no candidate)
-        if out.contains_key(k) || osis_keys::stale(k, &held, &BTreeSet::new()) {
+        if out.contains_key(k) || osis_keys::stale(k, &held, &BTreeSet::new()) || stale_unwritten(tx.core, m, r, k, &held).is_some() {
             why.insert(*k, super::Block::Box);
         } else if let Some((b, _)) = super::blocking(tx, who, m, r, k, deps, super::Walk::Encrypt)? {
             why.insert(*k, b);
@@ -576,7 +595,10 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     for (m, k) in named {
         let held = keysets_of(tx, &m, r, Some(&k))?;
         let tainted = tainted(tx, &m, r)?;
-        if osis_keys::stale(&k, &held, &tainted) {
+        if let Some(c) = stale_unwritten(tx.core, &m, r, &k, &held) {
+            hit = true;
+            causes.extend(c);
+        } else if osis_keys::stale(&k, &held, &tainted) {
             hit = true;
             for (j, _) in held.valid.iter().filter(|(_, l)| l.contains(&k)) {
                 causes.extend(keyset_commit(tx.core, &m, r, j));
@@ -597,6 +619,35 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
         }
     }
     Ok(hit.then_some(causes))
+}
+
+/// Stale by supersession alone (spec/crypto.md §4 Stale): a box naming epoch `k` of `m` that no
+/// held keyset writes (a derived epoch: none is written for it) is stale where this node holds
+/// `k` superseded, as its keysets cannot say; with the causes, the rotation commits superseding
+/// it, up the record chain where it moved with its mint admin's epoch. `None` where not.
+///
+/// Invariant: a departure from `m`'s mint admin G covered by G's rotation moves `m`'s derived
+/// epoch, so a box to `m` at the old one, which the departed party derives, blocks its epoch
+/// once that rotation is held here. Who writes the inputs: `m`'s and G's rotators (their
+/// keysets and history boxes, judged as any).
+fn stale_unwritten(core: &Core, m: &Tid, r: Role, k: &Epoch, held: &Keysets) -> Option<BTreeSet<CommitId>> {
+    if held.valid.contains_key(k) || held.invalid.contains(k) {
+        return None;
+    }
+    let (mut causes, mut at) = (BTreeSet::new(), Some((*m, *k)));
+    let mut hit = false;
+    while let Some((x, e)) = at.take() {
+        let view = core.epochs(&x)?;
+        let role = view.role(r);
+        if !role.superseded(&e) {
+            break;
+        }
+        hit = true;
+        let by: Vec<Epoch> = role.epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(&e)).map(|(j, _)| *j).collect();
+        causes.extend(by.iter().filter_map(|j| keyset_commit(core, &x, r, j)));
+        at = role.get(&e).and_then(|i| i.derived).zip(core.mint_admin(&x)).map(|(d, g)| (g, d.base));
+    }
+    hit.then_some(causes)
 }
 
 /// Whether `a`'s epoch `e` of role `r` boxes a holder past its key access to `a`, by a box of

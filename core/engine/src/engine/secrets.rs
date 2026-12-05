@@ -214,11 +214,13 @@ impl Core {
         let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != actor).collect();
         // the public's boxes are open: every node reads them, holding nothing (spec/crypto.md §4
         // Boxes), as far as `may_take_role` below lets the public's role give them
-        let open = ActorEpochs::default();
-        let openers: Vec<(Tid, &ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { &open } else { self.ix.secrets.get(t)? }))).collect();
+        // a holder opens by its view: a mint admin's derived epochs open the symmetric boxes
+        // sealed at them (spec/crypto.md §4 Seal), with no secrets of its own held
+        let open = Arc::new(ActorEpochs::default());
+        let openers: Vec<(Tid, Arc<ActorEpochs>)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { open.clone() } else { self.epochs(t)? }))).collect();
         // a held link key opens by its seed's secrets, held nowhere else
         let links: Vec<(Tid, ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, self.link_key_epochs(t)?))).collect();
-        for (m, e) in openers.iter().map(|(m, e)| (m, *e)).chain(links.iter().map(|(m, e)| (m, e))) {
+        for (m, e) in openers.iter().map(|(m, e)| (m, &**e)).chain(links.iter().map(|(m, e)| (m, e))) {
             let _ = osis_keys::ingest_with(actor, secrets, alts, &Opener { holder: *m, epochs: e }, &mut epochs, unchecked);
         }
         // with no box to open (a thing minted with a key: its secrets this store's alone), the
