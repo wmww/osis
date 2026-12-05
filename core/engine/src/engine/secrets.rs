@@ -98,12 +98,13 @@ impl Core {
 
     /// The delete base of `tid` (spec/crypto.md §7), interim (notes/dependence-proposal.md Build
     /// order 2a: steps go, and with them the base): the nearest thing up its record chain, itself
-    /// first, with a unit of its own (`Core::own_unit`), the keysets placing the delete keys listed;
-    /// one minted with a key at the latest.
+    /// first, whose newest current admin and write keysets place the delete keys listed (a derived
+    /// epoch's keyset places none: its keys are additive, spec/crypto.md §4); one minted with a key
+    /// at the latest.
     pub(crate) fn delete_base(&self, tid: &Tid) -> Option<DeleteBase> {
         for step in self.record_chain(tid) {
             let cur = step.thing()?;
-            if self.own_unit(&cur) || matches!(step, ChainStep::Key(_)) {
+            if matches!(step, ChainStep::Key(_)) || self.listed_keys(&cur).iter().all(Option::is_some) {
                 return Some(DeleteBase(cur, self.link_key_epochs(&cur).map(Arc::new).or_else(|| self.epochs(&cur))));
             }
         }
