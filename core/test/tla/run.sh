@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, steps, heads, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -225,6 +225,21 @@ instances=(
   "depjoint depjoint DepJoint E_reconstale.cfg fail:NoStale"   # ... and the removed grantee derives the next one from M's scalar
   "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
   "depjoint depjoint DepJoint E_unkeyed.cfg fail:Live"         # negative control: grants outside M do not key M
+  "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
+  "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
+  "depcarry depcarry DepCarry P_h.cfg fail:ProbeH"   # probe: h holds a write made knowing y's removal
+  "depcarry depcarry DepCarry P_g.cfg fail:ProbeG"   # probe: g keeps such a write unread
+  "depcarry depcarry DepCarry E_carry.cfg fail:NoServe"      # negative control: D's commits at a derived epoch do not carry M's rotation
+  "depcarry depcarry DepCarry E_split.cfg fail:Conv"         # ... and D-only holders never learn D's head moved
+  "depcarry depcarry DepCarry E_claim.cfg fail:Conv"         # negative control: no claim keys: a direct holder behind never catches up
+  "depcarry depcarry DepCarry E_syncclaim.cfg fail:Conv"     # negative control: no sync-level claim key: g, holding R at sync, never catches up
+  "depcarry depcarry DepCarry E_hist.cfg fail:Conv"          # negative control: grants and rotations box no past epochs
+  "depcarry depcarry DepCarry E_points.cfg fail:Conv"        # negative control: opens only of key-minted things: h never opens D
+  "depcarry depcarry DepCarry E_cover.cfg fail:NoServe"      # negative control: a current epoch not covering a known departure opens whole
+  "depcarry depcarry DepCarry E_syncdue.cfg fail:NoServe"    # negative control: a departure from R at sync makes no rotation of D due
+  "depcarry depcarry DepCarry E_until.cfg fail:Conv"         # negative control: an ended open's cursor goes to the log's end
+  "depcarry depcarry DepCarry E_listing.cfg fail:Conv"       # negative control: a dropped record resumes at the log's end
+  "depcarry depcarry DepCarry E_credlog.cfg fail:NoServe"    # negative control: an open judged once per record, not at credential changes
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
@@ -350,7 +365,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

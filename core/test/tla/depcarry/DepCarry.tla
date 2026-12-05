@@ -1,0 +1,279 @@
+---- MODULE DepCarry ----
+\* Carriage together with keys under the dependence proposal
+\* (notes/dependence-proposal.md, notes/carriage-design.md): opens per sharing
+\* point whose credentials are the point's epochs (derived or random), moving
+\* at each rotation of the mint admin and at salt and random rotations; claim
+\* keys of direct holders, a group's sync-level claim key among them; ended
+\* opens served up to the superseding entry; a per-peer cursor (the change
+\* log) with listing after a dropped record.
+\*
+\* Thing D minted with M (key-minted). Sharing points: M, and D (it has direct
+\* grants from the start). An open of M covers M and D (record grant); an open
+\* of D covers D. Parties, one node each:
+\*   m  admin of M (M's only rotator), so admin and writer of D; admin of group R
+\*   y  reader of M, so of D through it; m may remove y from M
+\*   x  direct reader of D; m may remove it; it may make a random rotation of D
+\*      (as a direct writer would, sealed to M by M's KEM key)
+\*   g  holds group R at sync only; R holds read on D, so g keeps D unread;
+\*      m may remove g from R (R rotates)
+\*   h  m may grant it read on D (told out of band)
+\* Units: "M" (M's rotations), "D" (D's role commits and content), "R".
+\* Delivery only by carriage: Sync(a, b, P) moves what a serves b under its
+\* judgement of b's credentials of point P, in a's log order.
+EXTENDS Naturals, FiniteSets, Sequences, TLC
+
+CONSTANTS MaxW, MaxDrop,
+  Acts,       \* subset of {"remy","remx","remg","granth","xrot"}
+  Links,      \* pairs of nodes that connect (both ways)
+  \* rules (TRUE in the design) and controls
+  Carry,      \* a D commit made at (or boxing at) a derived epoch at M's epoch k carries M_k
+  Claims,     \* claim keys of direct holders open whole at a head claim
+  SyncClaim,  \* a holder's sync secret gives its claim key (g opens by R's)
+  Hist,       \* a grant boxes the past epochs too (derived ones included)
+  SyncDue,    \* a departure through a holder at sync makes D's rotation due before a write
+  CursorUntil,\* an ended open's cursor stops at its until (else at the log's end)
+  Listing,    \* a dropped record lists from the start (else resumes at the log's end)
+  CredLog,    \* a credential change re-judges an open (else judged once per record)
+  PointsD,    \* D opens as a sharing point (else only key-minted M)
+  OpenCover   \* a credential opens whole only while its epoch covers every departure
+              \* the judging node knows (as a store takes stamps); else ended there
+
+NONE == 0
+UNSET == [k |-> "unset", u |-> 0]
+Nodes == {"m", "y", "x", "g", "h"}
+Points == {"M", "D"}
+Cov(P) == IF P = "M" THEN {"M", "D"} ELSE {"D"}
+
+VARIABLES cs, log, cur, st, drops
+vars == <<cs, log, cur, st, drops>>
+
+\* a commit: kind "mrot" | "rrot" | "dgen" | "drot" | "rebox" | "grant" | "write"
+Com(unit, kind, by, names, boxed, sboxed, boxes, lin, mk, lists, carries, ep, gone) ==
+  [unit |-> unit, kind |-> kind, by |-> by, names |-> names, boxed |-> boxed,
+   sboxed |-> sboxed, boxes |-> boxes, lin |-> lin, mk |-> mk, lists |-> lists,
+   carries |-> carries, ep |-> ep, gone |-> gone]
+
+\* ids: 1 M_0 (m, y), 2 R_0 (m reads, g at sync), 3 D's genesis: salt lineage 3
+\* at M_1, direct holders x and R (at R_2), carrying M_1
+Init ==
+  /\ cs = << Com("M", "mrot", "m", {}, {"m", "y"}, {}, {}, "-", NONE, {}, {}, NONE, {}),
+            Com("R", "rrot", "m", {}, {"m"}, {"g"}, {}, "-", NONE, {}, {}, NONE, {}),
+            Com("D", "dgen", "m", {}, {}, {}, {<<<<"N", "x">>, <<"d", 3, 1>>>>, <<<<"R", 2>>, <<"d", 3, 1>>>>},
+                "salt", NONE, {}, {1}, NONE, {}) >>
+  /\ log = [n \in Nodes |-> CASE n = "m" -> <<1, 2, 3>>
+                              [] n = "y" -> <<1, 3>>
+                              [] n = "x" -> <<1, 3>>
+                              [] n = "g" -> <<2, 1, 3>>
+                              [] n = "h" -> <<>>]
+  /\ cur = [k \in Nodes \X Nodes \X Points |-> 0]
+  /\ st = [k \in Nodes \X Nodes \X Points |-> UNSET]
+  /\ drops = 0
+
+Max(S) == CHOOSE v \in S : \A w \in S : w <= v
+Min(S) == CHOOSE v \in S : \A w \in S : v <= w
+Kn(n) == {log[n][i] : i \in 1..Len(log[n])}
+Pos(n, id) == CHOOSE i \in 1..Len(log[n]) : log[n][i] = id
+Of(n, k) == {i \in Kn(n) : cs[i].kind = k}
+Done(k, tok) == \E i \in 1..Len(cs) : cs[i].kind = k /\ tok \in cs[i].names
+Granted == \E i \in 1..Len(cs) : cs[i].kind = "grant"
+
+\* ---- a node's view ----
+MKn(n) == Of(n, "mrot")
+CurM(n) == Max(MKn(n))
+MSec(n) == {k \in MKn(n) : n \in cs[k].boxed}
+RKn(n) == Of(n, "rrot")
+RCur(n) == IF RKn(n) = {} THEN 2 ELSE Max(RKn(n))
+\* R's keysets n holds: as a reader of R, or at sync
+RRead(n) == {v \in RKn(n) : n \in cs[v].boxed}
+RSync(n) == {v \in RKn(n) : n \in cs[v].boxed \cup cs[v].sboxed}
+DL(n) == Of(n, "dgen") \cup Of(n, "drot")
+CurL(n) == {L \in DL(n) : ~\E L2 \in DL(n) : L \in cs[L2].lists}
+Sec(L, k) == IF cs[L].lin = "salt" THEN <<"d", L, k>> ELSE <<"r", L, NONE>>
+CurD(n) == IF DL(n) = {} THEN {} ELSE {Sec(L, CurM(n)) : L \in CurL(n)}
+DCom(n) == {i \in Kn(n) : cs[i].unit = "D"}
+\* the recipient is n, or R at a keyset n holds at sync
+For(n, rcp) == IF rcp[1] = "N" THEN rcp[2] = n ELSE rcp[2] \in RSync(n)
+NHeld(n) ==
+  UNION {{b[2] : b \in {bb \in cs[i].boxes : For(n, bb[1])}} : i \in DCom(n)}
+  \cup {<<"d", L, k>> : L \in {L2 \in DL(n) : cs[L2].lin = "salt"}, k \in MSec(n)}
+  \cup {<<"r", L, NONE>> : L \in {L2 \in DL(n) : cs[L2].lin = "rand" /\ cs[L2].mk \in MSec(n)}}
+Follows(n, P) == IF P = "M" THEN MSec(n) # {} ELSE DL(n) # {} \/ NHeld(n) # {}
+
+\* departures known at n (tokens = parties)
+Deps(n) == (IF \E i \in DL(n) : "x" \in cs[i].names THEN {"x"} ELSE {})
+           \cup (IF \E i \in MKn(n) : "y" \in cs[i].names THEN {"y"} ELSE {})
+           \cup (IF \E i \in RKn(n) : "g" \in cs[i].names THEN {"g"} ELSE {})
+CoversT(s, t) ==
+  CASE t = "x" -> "x" \in cs[s[2]].names
+    [] t = "y" -> IF s[1] = "d" THEN "y" \in cs[s[3]].names ELSE "y" \in cs[cs[s[2]].mk].names
+    [] t = "g" -> ~SyncDue \/ "g" \in cs[s[2]].names
+Covers(n, s) == \A t \in Deps(n) : CoversT(s, t)
+\* the commits of n recording departure t
+DepCom(n, t) == {i \in Kn(n) : t \in cs[i].names /\ cs[i].kind = (CASE t = "x" -> "drot" [] t = "y" -> "mrot" [] t = "g" -> "rrot")}
+Usable(n) == {s \in CurD(n) \cap NHeld(n) : Covers(n, s)}
+\* direct holders of D in n's view, R at its current keyset
+Out(n) == (IF \E i \in Kn(n) : cs[i].kind = "grant" THEN {<<"N", "h">>} ELSE {})
+          \cup (IF "x" \in Deps(n) THEN {} ELSE {<<"N", "x">>}) \cup {<<"R", RCur(n)>>}
+
+\* ---- judging an open ----
+DSecKnown(a, s) == s[2] \in DL(a) /\ (s[1] = "d" => s[3] \in MKn(a))
+SupPos(a, s) ==
+  Min({Pos(a, L2) : L2 \in {L3 \in DL(a) : s[2] \in cs[L3].lists}}
+      \cup (IF s[1] = "d" THEN {Pos(a, k) : k \in {k2 \in MKn(a) : k2 > s[3]}} ELSE {}))
+\* a head claim at a that b can make: a box at a current epoch to a holder b acts for
+ClaimAt(a, b) ==
+  Claims /\ \E i \in DCom(a) : \E bx \in cs[i].boxes :
+    /\ bx[2] \in CurD(a) /\ (OpenCover => Covers(a, bx[2]))
+    /\ IF bx[1][1] = "N" THEN bx[1][2] = b ELSE bx[1][2] \in (IF SyncClaim THEN RSync(b) ELSE RRead(b))
+Judge(a, b, P) ==
+  IF ~(Follows(a, P) /\ Follows(b, P) /\ (P = "D" => PointsD)) THEN [k |-> "none", u |-> 0]
+  ELSE IF P = "M" THEN
+    LET cr == MSec(b) \cap MKn(a) IN
+    IF CurM(a) \in cr THEN [k |-> "whole", u |-> 0]
+    ELSE IF cr # {} THEN [k |-> "ended", u |-> Max({Min({Pos(a, k2) : k2 \in {k3 \in MKn(a) : k3 > k1}}) : k1 \in cr})]
+    ELSE [k |-> "none", u |-> 0]
+  ELSE
+    LET cr == {s \in NHeld(b) : DSecKnown(a, s)}
+        whole(s) == s \in CurD(a) /\ (OpenCover => Covers(a, s))
+        end(s) == Min((IF s \in CurD(a) THEN {} ELSE {SupPos(a, s)})
+                      \cup (IF OpenCover THEN {Pos(a, i) : i \in UNION {DepCom(a, t) : t \in {t2 \in Deps(a) : ~CoversT(s, t2)}}} ELSE {}))
+    IN
+    IF (\E s \in cr : whole(s)) \/ ClaimAt(a, b) THEN [k |-> "whole", u |-> 0]
+    ELSE IF cr # {} THEN [k |-> "ended", u |-> Max({end(s) : s \in cr})]
+    ELSE [k |-> "none", u |-> 0]
+JudgeC(a, b, P) == IF ~CredLog /\ st[<<a, b, P>>] # UNSET THEN st[<<a, b, P>>] ELSE Judge(a, b, P)
+
+\* what a serves b under P from log positions lo+1..hi: covered commits b
+\* lacks, each preceded by the copies it carries
+RECURSIVE SetSeq(_)
+SetSeq(S) == IF S = {} THEN <<>> ELSE LET v == Min(S) IN <<v>> \o SetSeq(S \ {v})
+RECURSIVE Build(_, _, _, _, _, _)
+Build(a, P, i, hi, have, acc) ==
+  IF i > hi THEN acc
+  ELSE LET id == log[a][i] IN
+       IF cs[id].unit \in Cov(P) /\ id \notin have
+       THEN Build(a, P, i + 1, hi, have \cup cs[id].carries \cup {id},
+                  acc \o SetSeq(cs[id].carries \ have) \o <<id>>)
+       ELSE Build(a, P, i + 1, hi, have, acc)
+
+Sync(a, b, P) ==
+  /\ {a, b} \in Links
+  /\ LET j == JudgeC(a, b, P)
+         hi == IF j.k = "whole" THEN Len(log[a]) ELSE j.u
+         lo == cur[<<a, b, P>>]
+         new == Build(a, P, lo + 1, hi, Kn(b), <<>>)
+         nc == IF j.k = "whole" \/ ~CursorUntil THEN Len(log[a]) ELSE IF hi > lo THEN hi ELSE lo
+     IN /\ j.k # "none"
+        /\ new # <<>>
+        /\ log' = [log EXCEPT ![b] = @ \o new]
+        /\ cur' = [cur EXCEPT ![<<a, b, P>>] = nc]
+        /\ st' = IF CredLog THEN st ELSE [st EXCEPT ![<<a, b, P>>] = j]
+  /\ UNCHANGED <<cs, drops>>
+
+\* a record dropped (both sides: no pair key matches): listing from the start
+\* (control: resume at the log's end, as if compacted to now)
+Drop(a, b) ==
+  /\ {a, b} \in Links /\ drops < MaxDrop
+  /\ cur' = [k \in DOMAIN cur |-> IF {k[1], k[2]} = {a, b}
+                                  THEN (IF Listing THEN 0 ELSE Len(log[k[1]])) ELSE cur[k]]
+  /\ st' = [k \in DOMAIN st |-> IF {k[1], k[2]} = {a, b} THEN UNSET ELSE st[k]]
+  /\ drops' = drops + 1
+  /\ UNCHANGED <<cs, log>>
+
+\* ---- writes by nodes ----
+New(n, c) ==
+  /\ cs' = Append(cs, c)
+  /\ log' = [log EXCEPT ![n] = @ \o SetSeq(c.carries \ Kn(n)) \o <<Len(cs) + 1>>]
+  /\ UNCHANGED <<cur, st, drops>>
+\* a rotation boxes its holders at the new epoch, with the history box (the
+\* rotator's earlier epochs)
+HBox(out, s, n) == {<<p, s2>> : p \in out, s2 \in {s} \cup (IF Hist THEN NHeld(n) ELSE {})}
+CarryOf(s) == IF Carry /\ s[1] = "d" THEN {s[3]} ELSE {}
+
+RemY ==
+  /\ "remy" \in Acts /\ ~Done("mrot", "y")
+  /\ New("m", Com("M", "mrot", "m", {"y"}, {"m"}, {}, {}, "-", NONE, {}, {}, NONE, {}))
+RemG ==
+  /\ "remg" \in Acts /\ ~Done("rrot", "g")
+  /\ New("m", Com("R", "rrot", "m", {"g"}, {"m"}, {}, {}, "-", NONE, {}, {}, NONE, {}))
+
+\* a rotation of D by m (derived, a fresh salt) naming dep and every departure
+\* it knows, boxing the direct holders
+MRotD(dep) ==
+  LET id == Len(cs) + 1
+      s == <<"d", id, CurM("m")>>
+      out == IF dep = "x" THEN Out("m") \ {<<"N", "x">>} ELSE Out("m")
+  IN New("m", Com("D", "drot", "m", Deps("m") \cup (IF dep = "x" THEN {"x"} ELSE {}), {}, {},
+                  HBox(out, s, "m"), "salt", NONE, CurL("m"), CarryOf(s), NONE, {}))
+RemX == "remx" \in Acts /\ ~Done("drot", "x") /\ MRotD("x")
+\* due: m holds no current epoch covering every departure it knows
+Due == Usable("m") = {} /\ Deps("m") # {} /\ MRotD("-")
+\* x's random rotation, sealed to M by its KEM key at the epoch x knows
+XRot ==
+  /\ "xrot" \in Acts /\ "x" \notin Deps("x")
+  /\ ~\E i \in 1..Len(cs) : cs[i].by = "x"
+  /\ LET id == Len(cs) + 1
+         s == <<"r", id, NONE>>
+     IN New("x", Com("D", "drot", "x", Deps("x"), {}, {}, HBox(Out("x"), s, "x"),
+                     "rand", CurM("x"), CurL("x"), IF Carry THEN {CurM("x")} ELSE {}, NONE, {}))
+\* m grants h read: boxes h at the current epochs (and the past ones), told to h
+GrantH ==
+  /\ "granth" \in Acts /\ ~Granted
+  /\ LET ss == (CurD("m") \cap NHeld("m")) \cup (IF Hist THEN NHeld("m") ELSE {})
+         c == Com("D", "grant", "m", {}, {}, {}, {<<<<"N", "h">>, s>> : s \in ss}, "-", NONE, {},
+                  IF Carry THEN {CurM("m")} ELSE {}, NONE, {})
+     IN /\ cs' = Append(cs, c)
+        /\ log' = [log EXCEPT !["m"] = @ \o SetSeq(c.carries \ Kn("m")) \o <<Len(cs) + 1>>,
+                              !["h"] = @ \o SetSeq(c.carries \ Kn("h")) \o <<Len(cs) + 1>>]
+        /\ UNCHANGED <<cur, st, drops>>
+\* m re-boxes the direct holders lacking a current epoch not blocked at it (moved
+\* with M, or a rotation the box missed)
+Lacking(s) == {p \in Out("m") : ~\E i \in DCom("m") : <<p, s>> \in cs[i].boxes}
+Rebox ==
+  /\ \E s \in CurD("m") \cap NHeld("m") :
+       /\ Covers("m", s) /\ Lacking(s) # {}
+       /\ New("m", Com("D", "rebox", "m", {}, {}, {}, {<<p, s>> : p \in Lacking(s)}, "-", NONE, {},
+                       CarryOf(s), NONE, {}))
+\* content by m under a usable epoch, recording the departures it knows
+Write ==
+  /\ Cardinality({i \in 1..Len(cs) : cs[i].kind = "write"}) < MaxW
+  /\ \E s \in Usable("m") :
+       New("m", Com("D", "write", "m", {}, {}, {}, {}, "-", NONE, {}, CarryOf(s), s, Deps("m")))
+
+Duty == Due \/ Rebox
+Carriage == \E a, b \in Nodes, P \in Points : Sync(a, b, P)
+Next ==
+  \/ Carriage \/ Duty \/ Write
+  \/ RemY \/ RemG \/ RemX \/ XRot \/ GrantH
+  \/ \E a, b \in Nodes : Drop(a, b)
+
+Spec == Init /\ [][Next]_vars
+
+\* ---- properties ----
+Writes == {i \in 1..Len(cs) : cs[i].kind = "write"}
+\* no service after removal: content written knowing a party's departure never
+\* reaches that party's node
+NoServe == \A w \in Writes : \A p \in cs[w].gone : w \notin Kn(p)
+\* entitled at the end (global truth); readers must hold each write's epoch
+Entitled == {"m"} \cup (IF Done("mrot", "y") THEN {} ELSE {"y"})
+            \cup (IF Done("drot", "x") THEN {} ELSE {"x"})
+            \cup (IF Done("rrot", "g") THEN {} ELSE {"g"})
+            \cup (IF Granted THEN {"h"} ELSE {})
+\* nodes linked to m through entitled nodes (the others cannot be reached)
+RECURSIVE Grow(_)
+Grow(S) == LET T == S \cup {n \in Entitled : \E k \in S : {k, n} \in Links} IN IF T = S THEN S ELSE Grow(T)
+Reach == Grow({"m"})
+Readers == Reach \ {"g"}
+Quiet == ~ENABLED (Carriage \/ Duty)
+\* convergence: once nothing moves, every entitled node holds every write (a
+\* reader can open it) and all agree on D's current epochs
+Conv == Quiet =>
+  /\ \A n \in Reach : Writes \subseteq Kn(n) /\ CurD(n) = CurD("m")
+  /\ \A n \in Readers : \A w \in Writes : cs[w].ep \in NHeld(n)
+\* probes (must fail): h or g holds a write made knowing y's removal
+ProbeH == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("h")
+ProbeG == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("g")
+\* a compact view of a trace (cfg ALIAS Alias)
+Alias == [log |-> log, cs |-> [i \in 1..Len(cs) |-> <<cs[i].kind, cs[i].by, cs[i].names, cs[i].boxes, cs[i].lists, cs[i].carries, cs[i].ep, cs[i].gone>>],
+          cur |-> {<<k, cur[k]>> : k \in {k2 \in DOMAIN cur : cur[k2] > 0}}]
+====
