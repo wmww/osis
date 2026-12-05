@@ -1,5 +1,5 @@
 # A reader can name a false epoch of the mint admin
-> Summary: Any reader of D may write `keys.0` `derived` entries (spec/permissions.md §3), and a node holding no secret of M's role takes a named epoch of M as M's, current until one of greater n is named (spec/crypto.md §4 Re-box). A hostile reader naming an epoch of M of huge n pins D's derived epochs at every store and outside holder of D to one nobody holds: no stamp verifies, no secret opens, honest re-boxes (lower n) never supersede it. Not among the stated Limits.
+> Summary: Any reader of D may write `keys.0` `derived` entries (spec/permissions.md §3), and a node holding no secret of M's role takes a named epoch of M as M's, current until one of greater n is named (spec/crypto.md §4 Re-box). A hostile reader naming an epoch of M of huge n pins D's derived epochs at every store and outside holder of D to one nobody holds: no stamp verifies, no secret opens, honest re-boxes (lower n) never supersede it. notes/dependence-proposal.md Limits does not list it.
 > Priority: normal
 > Tags: security, spec, engine
 
