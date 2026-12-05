@@ -311,7 +311,8 @@
 //! # use osis::{Config, GrantOpts, MemStore, Osis, Role, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
-//! let (g, team) = (w.create(db.node(), None)?, w.create(db.node(), None)?);
+//! // only an actor is granted a role
+//! let (g, team) = (w.create(db.node(), None)?, w.create_actor(db.node())?);
 //! # w.hold(db.node(), g)?;
 //! # w.hold(db.node(), team)?;
 //! w.at(g, osis::core::NAME).set(&"Trip".to_string())?;
