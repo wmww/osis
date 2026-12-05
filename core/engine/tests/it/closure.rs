@@ -559,7 +559,8 @@ fn a_take_up_costs_what_the_opener_opens_spec_sync_set_2() {
         e.check_closure();
         (take_up, link)
     };
-    let (small, large) = (work(5), work(50));
+    // from 10: at 5 a fixed few edges fewer are woken
+    let (small, large) = (work(10), work(100));
     eprintln!("take-up and create_link work at n, 10n: {small:?} {large:?}");
     // the work does not grow with n (it moves by a few edges woken either way)
     assert!(large.0 <= small.0 && large.1 <= small.1, "{small:?} at n, {large:?} at 10n");

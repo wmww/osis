@@ -12,7 +12,6 @@ held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:O
 osis-sync/deposits::stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_store_6 - issues/store-stamp-revert-uncharged.md within node 2.s budget
 held-model/spec_addresses::addresses_histories_large - issues/addresses-control-fails-nothing.md public_through_holders: false.* fails nothing
 osis-engine/apply::keys::tests::a_parked_commits_box_opens_once_its_opener_is_held_spec_crypto_4 - issues/keyset-placing-pends.md Pending
-osis-engine/closure::a_take_up_costs_what_the_opener_opens_spec_sync_set_2 - issues/keyset-placing-pends.md at 10n
 osis-engine/disputes::a_part_never_received_dropped_as_invalid_is_fetched_once_valid - issues/keyset-placing-pends.md valid: fetched
 osis-engine/disputes::late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1 - issues/keyset-placing-pends.md valid again
 osis-engine/disputes::a_part_missing_again_that_turns_invalid_drops_as_invalid - issues/keyset-placing-pends.md nothing to fetch

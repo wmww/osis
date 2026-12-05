@@ -337,7 +337,7 @@ mod tests {
     // before H's: it records nothing, the dispute told with no side, and reads the walk's side.
     // As roles-model `a_remover_sides_with_its_own_removal`.
     #[test]
-    #[ignore = "hangs since keysets place delete keys (notes/dependence-proposal.md, Build order 2a, open: cause guessed, a placing cycle)"]
+    #[ignore = "hangs since keysets place delete keys (notes/dependence-proposal.md, Build order 2a, open: a placing cycle)"]
     fn a_remover_sides_with_its_own_counter_removal_spec_permissions_5_1() {
         let (mut lp, g, tids) = removed_h();
         assert!(!lp.peers[1].engine.roster(&g).contains_key(&tids[1]), "H removed at H");
