@@ -827,12 +827,21 @@ pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -
     recorded(tx, t, c, &rot, done)
 }
 
-/// Gives `t` a unit of its own (interim: notes/dependence-proposal.md Build order 2a, 3, until
-/// every thing syncs under its own address): an admin's rotation of all four roles with the step
-/// registering them, before its first holder outside its mint admin, who could not open the unit
-/// carrying it. Nothing where it has one.
-pub(crate) fn give_unit(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    if tx.core.own_unit(&t) {
+/// Whether `t`'s `keys.0` holds a keyset of a random epoch, or `t` was minted with a key
+/// (`randomize`).
+pub(crate) fn random_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
+    if tx.core.created(t).is_some_and(|r| r.key().is_some()) {
+        return Ok(true);
+    }
+    let keys = crate::engine::Core::keys_in(tx, t)?;
+    Ok(keys.is_some_and(|k| osis_keys::ROLES.iter().any(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.salt.is_none()))))
+}
+
+/// An admin's random rotation of all four roles of `t` (interim: notes/dependence-proposal.md
+/// Build order, step 3 piece 4), before its first holder outside its mint admin, who could not
+/// open its derived epochs. Nothing where its epochs are random already (`random_keys`).
+pub(crate) fn randomize(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
+    if random_keys(tx, &t)? {
         return Ok(());
     }
     let (c, rot) = actor_rot(tx, t, None, None, None, done)?;

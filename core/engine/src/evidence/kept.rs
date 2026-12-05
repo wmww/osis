@@ -7,7 +7,6 @@
 use super::held::{Ev, copy_parts};
 use crate::Engine;
 use crate::error::Result;
-use crate::sync::units::Ctx;
 use osis_base::memo::{Effects, Feed, Quiet, Unrecorded};
 use osis_base::{CommitId, Tid};
 use std::sync::Arc;
@@ -20,7 +19,6 @@ type Parts = Arc<super::held::CopyParts>;
 struct Feeds {
     held: Feed<CommitId>,
     read: Feed<Tid>,
-    members: Feed<(Ctx, Tid)>,
 }
 
 /// The derivation, handed to each ask's reader. A copy of the engine gets one of its own: its
@@ -41,8 +39,6 @@ pub(crate) struct Kept {
     copies: Effects<CommitId, Parts>,
     /// Per read thing (`SyncRows::read`), whether it is one: a unit of the derivation.
     sids: Effects<Tid, bool>,
-    /// Per (read thing, thing), whether the first's sync unit holds the second.
-    units: Effects<(Tid, Tid), bool>,
     quiet: Quiet,
     /// Commits whose copies were read (`held::copy_parts`) so far: what a count test reads.
     pub(crate) read: u64,
@@ -58,7 +54,6 @@ impl Default for Kept {
             feeds: None,
             copies: Effects::new("evidence: copies"),
             sids: Effects::new("evidence: units"),
-            units: Effects::new("evidence: units"),
             quiet: Quiet::default(),
             read: 0,
             #[cfg(debug_assertions)]
@@ -69,7 +64,7 @@ impl Default for Kept {
 
 impl Kept {
     fn idle(&self) -> bool {
-        self.copies.idle() && self.sids.idle() && self.units.idle()
+        self.copies.idle() && self.sids.idle()
     }
 }
 
@@ -105,17 +100,17 @@ impl Engine {
     }
 
     fn follow_evidence(&mut self, k: &mut Kept) -> Result<()> {
-        let Kept { ev, feeds, copies, sids, units, read: copies_read, .. } = k;
+        let Kept { ev, feeds, copies, sids, read: copies_read, .. } = k;
         let ev = Arc::make_mut(&mut ev.0);
-        let (held, read, members) = match feeds.as_mut() {
-            Some(f) => (f.held.added(), f.read.added(), f.members.added()),
+        let (held, read) = match feeds.as_mut() {
+            Some(f) => (f.held.added(), f.read.added()),
             None => {
                 let (ix, rows) = (&self.core.ix, &self.core.sync_rows);
-                *feeds = Some(Feeds { held: ix.commits.feed(), read: rows.read.feed(), members: ix.closure.member_feed() });
-                (ix.commits.keys().copied().collect(), rows.read.iter().copied().collect(), Vec::new())
+                *feeds = Some(Feeds { held: ix.commits.feed(), read: rows.read.feed() });
+                (ix.commits.keys().copied().collect(), rows.read.iter().copied().collect())
             }
         };
-        // the units: a read thing, with its unit as it stands; a unit's later members by the feed
+        // the units: a read thing's thing unit, its scope the thing (spec/sync-set.md §2)
         for g in read {
             sids.want(g);
         }
@@ -123,28 +118,10 @@ impl Engine {
             let Some((_, now)) = sids.settle(&g, || self.core.sync_rows.read.contains(&g)) else { continue };
             if now {
                 ev.add_sid(g);
-                units.want((g, g));
-                for t in self.core.ix.closure.members(&Ctx::Read(g)).into_iter().flatten() {
-                    units.want((g, *t));
-                }
+                ev.join(&g, g);
             } else {
                 ev.remove_sid(&g);
                 sids.unwant(&g);
-            }
-        }
-        for (c, t) in members {
-            if let Ctx::Read(g) = c {
-                units.want((g, t));
-            }
-        }
-        for (g, t) in units.due() {
-            let holds = || self.core.sync_rows.read.contains(&g) && self.core.ix.closure.unit_holds(&g, &t);
-            let Some((_, now)) = units.settle(&(g, t), holds) else { continue };
-            if now {
-                ev.join(&g, t);
-            } else {
-                ev.leave(&g, t);
-                units.unwant(&(g, t));
             }
         }
         // the copies
@@ -172,7 +149,10 @@ impl Engine {
     /// set and the read things' units (`held::derive`), and `ev`'s own check (tests, debug builds).
     pub(crate) fn kept_differs(&mut self, ev: &Ev) -> Result<Option<String>> {
         let read: Vec<Tid> = self.core.sync_rows.read.iter().copied().collect();
-        let sids: Vec<(Tid, Vec<Tid>)> = read.iter().map(|g| (*g, self.sync_unit(g).iter().copied().collect())).collect();
+        let mut sids: Vec<(Tid, Vec<Tid>)> = Vec::new();
+        for g in &read {
+            sids.push((*g, vec![*g]));
+        }
         let anew = self.evidence(&sids)?;
         if let Err(e) = ev.check() {
             return Ok(Some(e));

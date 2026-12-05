@@ -496,7 +496,7 @@ impl Sim {
         let ours = check::held(self.engine(from)?);
         let lacks = |c: &CommitId| theirs.get(c).is_none_or(|gaps| ours.get(c).is_some_and(|mine| gaps.difference(mine).next().is_some()));
         let ids: Vec<CommitId> = self.engine(from)?.commit_ids().into_iter().filter(lacks).collect();
-        let synced: BTreeSet<osis_base::Tid> = match self.engine(to)?.sync_set() {
+        let synced: BTreeSet<osis_engine::sync::Unit> = match self.engine(to)?.sync_set() {
             Ok(s) => s.ids.keys().copied().collect(),
             Err(e) => {
                 self.engine_err(to, "sync set", e)?;
@@ -804,9 +804,9 @@ impl Sim {
                 // §4: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
                 let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.closure_holds(&l.followed())).map(|l| l.unit_tid()).collect();
-                let stub = |(s, h): (&osis_base::Tid, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(s);
-                let stubs: BTreeSet<osis_base::Tid> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
-                let whole: BTreeSet<osis_base::Tid> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
+                let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);
+                let stubs: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
+                let whole: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
                 for p in self.missing(a, b)? {
                     let e = self.engine(a)?;
                     let roles: BTreeSet<usize> = e.header(&p.id).map(|h| h.aspects.iter().enumerate().filter(|(_, x)| ct::is_role_class(x.ak.as_str())).map(|(ai, _)| ai).collect()).unwrap_or_default();

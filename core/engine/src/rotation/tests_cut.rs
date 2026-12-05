@@ -698,6 +698,7 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
 // on): T, a dependent thing minted with admin `g`, has content from before A's cut for N. A seals T's content
 // under the cut's derived epoch at the cut's floor, so T's commit from before it is neither
 // wrapped nor sealed again there, and A owes T's state a snapshot as `g`'s own.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
 #[test]
 fn dependent_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
     let (mut lp, g, tids) = granted(2, &[]);

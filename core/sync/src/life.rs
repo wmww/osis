@@ -32,6 +32,7 @@
 //! held actor. A restart settles every key afresh.
 
 use crate::types::Result;
+use crate::types::Unit;
 use osis_base::memo::{Effects, Feed};
 use osis_base::Tid;
 use osis_engine::Engine;
@@ -41,7 +42,7 @@ pub trait Hears {
     /// A loss by an `until` alone heard S out (spec/permissions.md §2): with a source of S, a
     /// complete pass of S begun after the loss ended (`passed`) and each own commit with an
     /// entry under S is held elsewhere; or no peer is to be waited for on S.
-    fn timed_heard(&mut self, engine: &mut Engine, s: &Tid, passed: bool) -> Result<bool>;
+    fn timed_heard(&mut self, engine: &mut Engine, s: &Unit, passed: bool) -> Result<bool>;
 }
 
 #[derive(Clone)]

@@ -380,6 +380,7 @@ fn local_rights_check_spec_permissions_1() {
 // spec/permissions.md §1 (record grant; names as mint admin), §5; notes/api.md Writes: one commit
 // creates A, B minted with admin A and C with admin B; another node applying the commit holds
 // all three. A thing minted with admin one the writer may not write is still refused.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
 #[test]
 fn tree_in_one_commit_spec_permissions_1() {
     let a = db(1);

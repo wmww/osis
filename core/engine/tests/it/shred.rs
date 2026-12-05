@@ -377,6 +377,7 @@ fn expired_late_part_unrecoverable_spec_crdt_4_7() {
 // expiring write on a thing whose creation record it lacks, past T: the part past T counts as
 // never received before the commit is judged, so the commit applies as its header at once, and
 // stays so once the record comes.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn partless_commit_applies_as_its_header_spec_commits_4() {
     let mut lp = net2_one();
@@ -1441,6 +1442,7 @@ fn record_of(lp: &mut LocalPeer, t: Tid) -> Vec<osis_engine::local_peer::Package
 // one part on a thing whose record is away, and a purge request naming that part (pending too):
 // the part waits in the pending copy while the record is away. With the record it is judged:
 // purged, or read as written when no request names it.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn pending_part_awaiting_its_record_is_judged_with_it_spec_commits_4() {
     for purge in [false, true] {

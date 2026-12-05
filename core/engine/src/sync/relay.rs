@@ -2,6 +2,7 @@
 //! ephemeral signal writes sealed per read unit, and a received relay-only blob opened and
 //! delivered. Nothing of either is held.
 
+use crate::sync::Unit;
 use super::ThingSync;
 use crate::error::Result;
 use crate::per_unit::Body;
@@ -14,7 +15,7 @@ use std::collections::BTreeSet;
 /// An own relay-only commit sealed for one unit: the blob ID, the blob and its wrap there.
 #[derive(Clone, Debug)]
 pub struct Relay {
-    pub unit_tid: Tid,
+    pub unit: Unit,
     pub blob: BlobId,
     pub bytes: Vec<u8>,
     pub wrap: Wrap,
@@ -42,14 +43,10 @@ impl Engine {
         let mut out = Vec::new();
         for c in self.take_signals() {
             let h = &c.blob.header;
-            let mut things = BTreeSet::new();
-            for a in &h.aspects {
-                things.insert(a.tid);
-                things.extend(self.units_holding(&a.tid));
-            }
+            let things: BTreeSet<Tid> = h.aspects.iter().map(|a| a.tid).collect();
             for g in things {
                 let ThingSync::Read(ids) = self.thing_sync(&g)? else { continue };
-                let ctx = self.body_ctx(&g);
+                let ctx = self.body_ctx(&Unit::thing(g))?;
                 let parts: Vec<usize> = c.blob.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some_and(|a| ctx.holds(&self.core, &a.tid))).collect();
                 if parts.is_empty() {
                     continue;
@@ -59,7 +56,7 @@ impl Engine {
                 let Some(w) = self.wrap_secret(&g, Some((&c.id, &parts)))? else { continue };
                 let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, 0)?;
                 for s in ids {
-                    out.push(Relay { unit_tid: s, blob: sealed.id, bytes: sealed.blob.clone(), wrap });
+                    out.push(Relay { unit: s, blob: sealed.id, bytes: sealed.blob.clone(), wrap });
                 }
             }
         }
@@ -69,7 +66,7 @@ impl Engine {
     /// A relay-only blob received under read S (spec/sync-compaction.md §2 Delivery): opened by
     /// its wrap with a held read secret, verified like an ephemeral commit, its valid signal
     /// parts told to listeners once; nothing of it kept.
-    pub fn open_relay(&mut self, s: &Tid, blob: &BlobId, wrap: &Wrap, bytes: &[u8]) -> Result<RelayOpened> {
+    pub fn open_relay(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8]) -> Result<RelayOpened> {
         if osis_blob::blob_id(bytes) != *blob {
             return Ok(RelayOpened::Bad);
         }

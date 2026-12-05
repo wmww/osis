@@ -6,7 +6,8 @@
 //! could build: it signs nothing, so it lies only in its own log and its own answers. The
 //! network itself never alters content (`Loss` is content-blind).
 
-use osis_base::{BlobId, Tid};
+use osis_base::BlobId;
+use osis_blob::UnitName;
 use osis_proto::msg::flow;
 use osis_proto::{Code, Event, Flow, FrameDecoder, Msg, OfferItem, Stream, encode_frame};
 use osis_sync::{ConnId, Out};
@@ -47,13 +48,13 @@ pub struct Liar {
     pub lie: Lie,
     conns: BTreeMap<ConnId, Frames>,
     /// `full` told, per (connection, S).
-    told: BTreeSet<(ConnId, Tid)>,
+    told: BTreeSet<(ConnId, UnitName)>,
     /// Messages the lie sends next on each connection.
     owed: BTreeMap<ConnId, Vec<Msg>>,
 }
 
 /// Each (S, entry added) of a message.
-fn added(m: &Msg) -> Vec<(Tid, BlobId)> {
+fn added(m: &Msg) -> Vec<(UnitName, BlobId)> {
     let events = match m {
         Msg::Stream(s) => &s.events,
         Msg::PullReply(r) => &r.events,
@@ -70,7 +71,7 @@ fn added_id(e: &Event) -> Option<BlobId> {
 }
 
 /// A Stream with no cursor carrying `events`.
-fn bare_stream(events: Vec<(Tid, Event)>) -> Msg {
+fn bare_stream(events: Vec<(UnitName, Event)>) -> Msg {
     Msg::Stream(Box::new(Stream { events, cursor: None, report: false, seq: 0 }))
 }
 
@@ -80,7 +81,7 @@ impl Liar {
     }
 
     /// The node hears `bytes` on `conn`; `role(S, blob)` says whether an entry is a role entry.
-    pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&Tid, &BlobId) -> bool) {
+    pub fn heard(&mut self, conn: ConnId, bytes: &[u8], role: &dyn Fn(&UnitName, &BlobId) -> bool) {
         if !matches!(self.lie, Lie::Full | Lie::RefuseRoles | Lie::Declare { .. }) {
             return;
         }
@@ -133,7 +134,7 @@ impl Liar {
         }
     }
 
-    fn log(&self, events: Vec<(Tid, Event)>) -> Vec<(Tid, Event)> {
+    fn log(&self, events: Vec<(UnitName, Event)>) -> Vec<(UnitName, Event)> {
         events
             .into_iter()
             .filter_map(|(s, e)| match (self.lie, e) {

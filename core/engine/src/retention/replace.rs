@@ -301,7 +301,6 @@ pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let core = &*tx.core;
     let mut moved: BTreeSet<Tid> = core.ix.secrets.before().into_keys().copied().collect();
     moved.extend(core.ix.actors.logged());
-    moved.extend(core.ix.own_units.logged());
     for (id, old) in core.ix.commits.before() {
         let Some(m) = core.ix.commits.get(id).or(old) else { continue };
         moved.extend(m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "created.0" | "keys.0" | "secrets.0")).map(|a| a.tid));

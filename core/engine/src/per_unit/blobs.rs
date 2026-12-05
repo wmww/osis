@@ -1,6 +1,7 @@
 //! Bodies, sealing, wraps, stamps, deposits and delete keys (spec/sync-store.md §1-§3, §5;
 //! spec/crypto.md §5, §7): what a commit becomes under a unit, and the role keys a peer's head calls for.
 
+use crate::sync::Unit;
 use osis_base::memo::Memo;
 use crate::engine::Engine;
 use crate::error::{Error, Result};
@@ -144,21 +145,22 @@ fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_comm
 /// Frames one claim page of the blob being framed and gives its blob ID (`framed`).
 pub(crate) use osis_blob::PageFrame;
 
-/// A sync unit as `Engine::commit_bodies_under` sees it.
+/// A unit as `Engine::commit_bodies_under` sees it: its thing, the actor its keys are, and its
+/// scope (`Engine::sync_unit`), read whole once.
 pub struct BodyCtx {
-    /// The sync unit's thing: its members are asked one at a time (`holds`), so a judgement
-    /// moves with the things it names, never with the unit's other members.
-    pub unit: Tid,
+    pub unit: Unit,
+    /// The unit's thing: whose keys its readers hold.
     pub actor: Tid,
+    scope: std::sync::Arc<std::collections::BTreeSet<Tid>>,
 }
 
 impl BodyCtx {
-    /// Whether the sync unit holds `t`.
-    pub(crate) fn holds(&self, core: &crate::engine::Core, t: &Tid) -> bool {
-        core.ix.closure.unit_holds(&self.unit, t)
+    /// Whether the unit's scope holds `t`.
+    pub(crate) fn holds(&self, _core: &crate::engine::Core, t: &Tid) -> bool {
+        self.scope.contains(t)
     }
 
-    /// Whether a commit (its `View`) may have bodies under the units of this sync unit's thing.
+    /// Whether a commit (its `View`) may have bodies under this unit.
     pub(crate) fn touches(&self, core: &crate::engine::Core, v: &crate::engine::View) -> bool {
         v.aspects.iter().any(|a| self.holds(core, &a.tid))
     }
@@ -553,9 +555,10 @@ impl Engine {
         Ok(c.encode())
     }
 
-    /// What `commit_bodies_under` needs of a sync unit's root: the unit and its actor.
-    pub fn body_ctx(&mut self, g: &Tid) -> BodyCtx {
-        BodyCtx { unit: *g, actor: self.secret_actor_row(g).unwrap_or(*g) }
+    /// What `commit_bodies_under` needs of a unit: the unit, its thing and its scope.
+    pub fn body_ctx(&mut self, g: &Unit) -> Result<BodyCtx> {
+        let scope = self.scope(g)?;
+        Ok(BodyCtx { unit: *g, actor: g.tid, scope })
     }
 
     /// `Core::secret_actor` of `t`, a read of its row (`Core::secret_actors`): what each body on
@@ -630,7 +633,7 @@ impl Engine {
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {
         let actor = self.core.reader_of(g);
         let h = &c.header;
-        let stale = |a: &osis_commit::AspectEntry| osis_schema::core_types::is_content(a.ak.as_str()) && self.core.secret_actor(&a.tid).is_some_and(|x| self.core.own_unit(&x)) && !self.actor_reads(&actor, &a.tid);
+        let stale = |a: &osis_commit::AspectEntry| osis_schema::core_types::is_content(a.ak.as_str()) && self.core.created(&a.tid).is_some() && !self.actor_reads(&actor, &a.tid);
         c.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some_and(stale)).collect()
     }
 
@@ -735,8 +738,8 @@ impl Engine {
         Ok(self.wrap_under(g, c, role)?.map(|(_, k)| k))
     }
 
-    /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob, a
-    /// sync-only cut: `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
+    /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob:
+    /// `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
     /// `g` (spec/crypto.md §5 Who wraps under what). One a node keeping `g` unread reads
     /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
     /// roles secret of its rank, the least epoch a held commit giving sync epochs whose evidence
@@ -765,14 +768,13 @@ impl Engine {
 
     /// The role whose epochs certificate `cert` of `g`'s units (carrying `parts` of its
     /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
-    /// (`Certs::walk`; a sync-only cut always), else read.
+    /// (`Certs::walk`), else read.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();
         let walked = match cert {
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
-            Cert::SyncCut => true,
         };
         Ok(if walked { Role::Sync } else { Role::Read })
     }
@@ -797,7 +799,6 @@ impl Engine {
         Ok(match cert {
             Cert::Copy(c) => least(plain, ranks.commits.get(c)),
             Cert::Records(rs) => rs.iter().fold(plain, |a, r| least(a, ranks.records.get(r))),
-            Cert::SyncCut => plain,
         })
     }
 
@@ -1088,8 +1089,6 @@ pub enum Cert<'a> {
     Copy(&'a CommitId),
     /// A record blob of these records.
     Records(&'a BTreeSet<Tid>),
-    /// A sync-only cut: in no commit's evidence.
-    SyncCut,
 }
 
 /// The ranks of the certificates of a thing's units that the evidence of a commit giving read
@@ -1250,7 +1249,7 @@ mod tests {
         };
         assert_eq!(held(e), [true; 5], "D's rows are followed");
         e.unhold(osis_base::Strong(d)).unwrap();
-        let left = e.left_closure().into_keys().collect();
+        let left = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
         assert!(e.core.created(&d).is_none(), "D released: {}", e.why_kept(&d));

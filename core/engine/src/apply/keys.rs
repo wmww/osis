@@ -407,17 +407,15 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
 }
 
 /// Re-reads whether each of `things` is an actor (spec/crypto.md §3 Actors): its current `keys.0`
-/// marks it so (`Indexes::actors`); and whether it has a unit of its own (`Indexes::own_units`:
-/// a held commit's valid `keys.0` part wrote a keyset). Called once a keyset part is noted, after
+/// marks it so (`Indexes::actors`). Called once a keyset part is noted, after
 /// validity flips and at load: the mark is written only with keysets (an admin's rotation of all
 /// four roles). A held keyset part whose commit is forgotten goes from `keyset_parts`.
 pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
-        let mut own = false;
         for id in ids {
             match tx.core.ix.commits.get(&id) {
-                Some(m) => own |= m.view.aspect(t, "keys.0").is_some_and(|ai| m.valid_at(ai)),
+                Some(_) => {}
                 None => {
                     tx.core.touch();
                     tx.core.ix.keyset_parts.remove(t, &id);
@@ -425,16 +423,7 @@ pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSe
                 }
             }
         }
-        // a salt rotation's keysets alone give none (interim, as `Core::own_unit`)
         let keys = crate::engine::Core::keys_in(tx, t)?;
-        own &= keys.as_ref().is_some_and(|k| osis_keys::ROLES.iter().any(|r| osis_keys::aspects::keyset_of(k, *r).is_some_and(|ks| ks.salt.is_none())));
-        if own != tx.core.ix.own_units.contains(t) {
-            tx.core.touch();
-            match own {
-                true => tx.core.ix.own_units.insert(*t),
-                false => tx.core.ix.own_units.remove(t),
-            };
-        }
         let actor = keys.is_some_and(|k| k.actor);
         if actor != tx.core.ix.actors.contains(t) {
             tx.core.touch();

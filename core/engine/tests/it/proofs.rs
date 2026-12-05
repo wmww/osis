@@ -82,7 +82,7 @@ fn the_proven_role_is_capped_by_the_path_spec_sync_opens_2() {
     let pr = lp.peers[0].engine.proving().unwrap();
     let c = pr.provers.iter().find(|p| p.path == vec![t]).expect("a claim of t").claim();
     let e = &mut lp.peers[3].engine;
-    let sid = e.unit_tid_of(&s).unwrap().expect("s's unit");
+    let sid = osis_engine::sync::Unit::thing(e.unit_tid_of(&s).unwrap().expect("s's unit"));
     let p = e.proven(&[c], &pr.copies).unwrap();
     assert_eq!(role_of(&p, &t), Some(Role::Read));
     assert_eq!(e.writer_of(&sid, &p).unwrap(), None, "read on t: no writer of s");

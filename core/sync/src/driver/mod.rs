@@ -21,6 +21,7 @@ pub mod links;
 pub use dials::{DISCOVERED_KEEP, MAX_PEERS, REDIAL_MS};
 
 use crate::deposits::Deposits;
+use crate::types::Unit;
 use crate::redeem::Redemptions;
 use crate::stranded::Reports;
 use crate::opens::{Moved, Opens, Reported};
@@ -34,7 +35,7 @@ use dials::{Dials, NodePeers, Why};
 use crate::unread::Unread;
 use crate::leave::Leave;
 use crate::life::Life;
-use osis_base::{Mono, Tid, Time};
+use osis_base::{Mono, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::Address;
@@ -356,7 +357,7 @@ impl Node {
     /// Tests only: entries of a read S that wait for a read secret yet are not parked
     /// (`store::Follow::lost_parks`).
     #[doc(hidden)]
-    pub fn lost_parks(&mut self) -> Result<Vec<(Tid, osis_base::BlobId)>> {
+    pub fn lost_parks(&mut self) -> Result<Vec<(Unit, osis_base::BlobId)>> {
         self.driver.store.lost_parks(&mut self.engine, &self.store)
     }
 
@@ -368,12 +369,12 @@ impl Node {
 
     /// How every unit held or shared stands, as of the last step (spec/sync-status.md §3).
     /// O(units × their sources): `status_of` reads one.
-    pub fn status(&self) -> BTreeMap<Tid, SyncStatus> {
+    pub fn status(&self) -> BTreeMap<Unit, SyncStatus> {
         self.status.all(&self.net())
     }
 
     /// How S stands, as of the last step: O(its sources).
-    pub fn status_of(&self, s: &Tid) -> Option<SyncStatus> {
+    pub fn status_of(&self, s: &Unit) -> Option<SyncStatus> {
         self.status.of(s, &self.net())
     }
 
@@ -1045,7 +1046,7 @@ struct LifeHears<'a> {
 
 impl crate::life::Hears for LifeHears<'_> {
 
-    fn timed_heard(&mut self, engine: &mut Engine, s: &Tid, passed: bool) -> Result<bool> {
+    fn timed_heard(&mut self, engine: &mut Engine, s: &Unit, passed: bool) -> Result<bool> {
         if !self.opens.waited(engine, self.store, s, true)? {
             return Ok(true);
         }

@@ -416,9 +416,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::Yes)?;
         }
         tx.core.ix.actors.remove(t);
-        tx.core.ix.own_units.remove(t);
         tx.core.ix.secrets.remove(t);
-        crate::per_unit::unread::forget(tx, t)?;
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
         crate::sync::held::forget_actor(tx, t)?;
         if tx.core.created(t).is_some() {

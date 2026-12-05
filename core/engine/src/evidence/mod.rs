@@ -471,6 +471,12 @@ where
         self.sids.keys().copied()
     }
 
+    /// Unit `sid`'s things as registered (`join`).
+    pub fn unit_of(&self, sid: &T) -> Option<&BTreeSet<T>> {
+        self.read_all();
+        self.sids.get(sid).map(|s| &s.unit)
+    }
+
     /// The held copies with their parts.
     pub fn copies(&self) -> &HeldCopies<C, T, S, H> {
         self.read_all();

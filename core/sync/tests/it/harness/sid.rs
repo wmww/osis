@@ -2,6 +2,7 @@
 //! head of one set of role secrets, one epoch per role.
 
 use osis_base::Tid;
+use osis_blob::Unit;
 use osis_blob::{Head, HeadId, HeadSync};
 use osis_crypto::{RoleKey, Secret32, SigningSecret, VerifyingKey, X25519Secret, role_key};
 
@@ -17,17 +18,18 @@ pub struct Keys {
 /// One head of a unit: its keys and step key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
+    pub unit: Unit,
     pub head: Head,
     pub keys: Keys,
     pub step_key: [u8; 32],
 }
 
 impl Step {
-    fn of(id: Tid, sync: &Secret32, write: &Secret32, admin: &Secret32, step_key: [u8; 32]) -> Step {
+    fn of(id: Unit, sync: &Secret32, write: &Secret32, admin: &Secret32, step_key: [u8; 32]) -> Step {
         let vk = |r, s| role_key(r, s).verifying_key();
         let keys = Keys { sync: vk(RoleKey::Sync, sync), write: vk(RoleKey::Write, write), delete: vk(RoleKey::Delete, admin), deposit: vk(RoleKey::Deposit, sync) };
-        let head = Head::new(id, vec![HeadSync { sync: Some(keys.sync), deposit: Some(keys.deposit), step_keys: vec![step_key] }], vec![keys.write], vec![keys.delete]);
-        Step { head, keys, step_key }
+        let head = Head::new(id.tid, vec![HeadSync { sync: Some(keys.sync), deposit: Some(keys.deposit), step_keys: vec![step_key] }], vec![keys.write], vec![keys.delete]);
+        Step { unit: id, head, keys, step_key }
     }
 
     pub fn id(&self) -> HeadId {
@@ -39,7 +41,7 @@ impl Step {
 /// role, so the first head bears its first keys.
 #[derive(Clone)]
 pub struct Sid {
-    pub id: Tid,
+    pub id: Unit,
     pub sync: Secret32,
     pub write: Secret32,
     pub admin: Secret32,
@@ -54,9 +56,16 @@ fn step_key(n: u64) -> [u8; 32] {
 }
 
 impl Sid {
+    /// A thing unit of thing `[b; 15]`: for a node reading it.
     pub fn new(b: u8) -> Sid {
+        Sid::of(Unit::thing(Tid::from_bytes([b; 15])), b)
+    }
+    /// A kept unit of thing `[b; 15]`: for a node keeping it unread.
+    pub fn kept(b: u8) -> Sid {
+        Sid::of(Unit::kept(Tid::from_bytes([b; 15])), b)
+    }
+    fn of(id: Unit, b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
-        let id = Tid::from_bytes([b; 15]);
         let root = Step::of(id, &g, &g, &g, step_key(0));
         Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }
     }
@@ -104,6 +113,6 @@ pub trait Serve {
 
 impl Serve for osis_sync::Store {
     fn serve(&mut self, step: &Step) {
-        self.serve_head(&step.head.unit_tid, &step.head).unwrap();
+        self.serve_head(&step.unit, &step.head).unwrap();
     }
 }

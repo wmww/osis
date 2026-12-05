@@ -7,7 +7,7 @@
 //! leaving unit is synced everywhere until `leave` stops it.
 
 use crate::store::Store;
-use osis_base::Tid;
+use crate::types::Unit;
 use osis_base::memo::Feed;
 pub use osis_engine::sync::Held;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,15 +16,15 @@ use std::collections::{BTreeMap, BTreeSet};
 /// since its last settle, O(moved). Its first settle lists every one.
 #[derive(Clone, Default)]
 pub struct SyncsFollow {
-    feed: Option<Feed<Tid>>,
-    seen: BTreeMap<Tid, Held>,
+    feed: Option<Feed<Unit>>,
+    seen: BTreeMap<Unit, Held>,
 }
 
 impl SyncsFollow {
     /// The units whose entry moved since the last call, each with its entry then and now
     /// (`None`: not synced).
-    pub fn settle(&mut self, store: &Store) -> Vec<(Tid, Option<Held>, Option<Held>)> {
-        let ids: BTreeSet<Tid> = match self.feed.as_mut() {
+    pub fn settle(&mut self, store: &Store) -> Vec<(Unit, Option<Held>, Option<Held>)> {
+        let ids: BTreeSet<Unit> = match self.feed.as_mut() {
             Some(f) => f.added().into_iter().collect(),
             None => {
                 self.feed = Some(store.syncs_feed());

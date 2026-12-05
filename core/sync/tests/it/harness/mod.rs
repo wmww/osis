@@ -25,7 +25,7 @@ use osis_base::{Clock, ManualClock, Tid, Time};
 use osis_crypto::{RngCore, SeededRng};
 use osis_engine::Engine;
 use osis_proto::FrameDecoder;
-use osis_blob::Address;
+use osis_blob::{Address, Unit};
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot};
 use osis_sync::{ConnId, Input, Links, Node, NodeKey, Out, Store, SyncConfig, apply};
 use netmap::{NetMap, Route, Uplink, Who};
@@ -410,7 +410,7 @@ impl Net {
             if self.count_fetched && (kind == "Fetch" || kind == "FetchReply") {
                 match osis_proto::Msg::decode(&body) {
                     Ok(osis_proto::Msg::Fetch { id, ids, .. }) => {
-                        let asked = ids.iter().flat_map(|(s, bs)| bs.iter().map(move |b| (*b, store.holding(s)))).collect();
+                        let asked = ids.iter().flat_map(|(s, bs)| bs.iter().map(move |b| (*b, store.unit_named(s).and_then(|u| store.holding(&u))))).collect();
                         self.asks.insert((from, conn, id), asked);
                     }
                     Ok(osis_proto::Msg::FetchReply { id, items }) => {
@@ -916,7 +916,7 @@ impl World {
         let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, (_, h))| format!("{} {h:?}", s(&x))).collect();
         let e = self.engine(i);
         osis_base::costs::paused(|| {
-            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&o.id), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
+            let owned: Vec<String> = e.unit_tids(t).map(|v| v.iter().map(|o| format!("{}{}", s(&Unit::thing(*t)), if o.hint { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             let carrying: Vec<String> = e.carrying(t).map(|v| v.iter().map(s).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
             format!("n{i}: syncs [{}]; owns [{}]; carrying [{}]", synced.join(", "), owned.join(", "), carrying.join(", "))
         })
@@ -947,7 +947,7 @@ impl World {
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
         out.push(format!("  {}", self.sync_line(i, t)));
-        let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+        let ss: BTreeSet<Unit> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
         out.extend(members.into_iter().map(|l| format!("    {l}")));
@@ -963,7 +963,7 @@ impl World {
     pub fn members_of(&self, t: &Tid) -> String {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {
-            let ss: BTreeSet<osis_base::Tid> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+            let ss: BTreeSet<Unit> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
             let lines = self.open_members(i, &ss);
             if lines.is_empty() {
                 out.push(format!("n{i}: no open member"));
@@ -975,7 +975,7 @@ impl World {
 
     /// Node `i`'s open members of `ss`, a line each (`members_of`).
     #[cfg(debug_assertions)]
-    fn open_members(&self, i: usize, ss: &BTreeSet<osis_base::Tid>) -> Vec<String> {
+    fn open_members(&self, i: usize, ss: &BTreeSet<Unit>) -> Vec<String> {
         let mut out = Vec::new();
         for (&(_, conn), &(peer, _)) in self.net.links.range((i, ConnId(0))..).take_while(|((n, _), _)| *n == i) {
             for (s, m) in self.node(i).node.opens().members(conn) {
@@ -1035,7 +1035,7 @@ impl World {
         t
     }
 
-    pub fn status(&self, i: usize) -> std::collections::BTreeMap<osis_base::Tid, osis_sync::status::SyncStatus> {
+    pub fn status(&self, i: usize) -> std::collections::BTreeMap<Unit, osis_sync::status::SyncStatus> {
         self.node(i).node.status()
     }
 
@@ -1086,7 +1086,7 @@ impl World {
             match &input {
                 Input::Bytes { conn, bytes } => {
                     let nodes = &self.nodes;
-                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().entry(s, b).ok().flatten().is_some_and(|e| e.role)));
+                    l.heard(*conn, bytes, &|s, b| nodes.iter().any(|n| n.node.store().unit_named(s).is_some_and(|u| n.node.store().entry(&u, b).ok().flatten().is_some_and(|e| e.role))));
                 }
                 Input::Closed { conn } | Input::Down { conn, .. } => l.closed(*conn),
                 _ => {}
@@ -1176,7 +1176,7 @@ impl World {
         for k in t.things() {
             let Some((tid, _)) = self.history.things.get(k).copied() else { continue };
             things.push(tid.to_string());
-            things.push(trace::short(&tid));
+            things.push(trace::short(&Unit::thing(tid)));
         }
         t.flush(self.id, self.deliveries, self.now().0.saturating_sub(START.0), &things);
         self.tracer = Some(t);
@@ -1370,7 +1370,7 @@ impl World {
 
     /// The bodies of commits node `i` holds that its read judges must-hold, under `s` or every S
     /// (each a body `Engine::sync_bodies` names): read's verdicts, not every held commit's bodies.
-    fn musts(&mut self, i: usize, s: Option<&osis_base::Tid>) -> Vec<(osis_base::Tid, osis_engine::sync::BodyId)> {
+    fn musts(&mut self, i: usize, s: Option<&Unit>) -> Vec<(Unit, osis_engine::sync::BodyId)> {
         let held: BTreeSet<osis_base::CommitId> = self.engine(i).commit_ids().into_iter().collect();
         let musts = self.node(i).node.read().must_bodies();
         musts
@@ -1385,14 +1385,14 @@ impl World {
     fn certified(&mut self, i: usize, ts: &BTreeSet<osis_base::Tid>) -> BTreeSet<osis_base::CommitId> {
         let mut out = BTreeSet::new();
         for t in ts {
-            let c = self.engine(i).certificates(t).unwrap();
+            let c = self.engine(i).certificates(&Unit::thing(*t)).unwrap();
             out.extend(c.commits.keys().chain(c.headers.iter()).chain(c.mintings.keys()).copied());
         }
         out
     }
 
     /// The blobs of body `id` under `s` as node `i` opened or sealed them (`Engine::blob_body`).
-    fn body_blobs(&mut self, i: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
+    fn body_blobs(&mut self, i: usize, s: &Unit, id: &osis_engine::sync::BodyId) -> Vec<osis_base::BlobId> {
         let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
         blobs.iter().copied().filter(|b| self.engine(i).blob_body(s, b).unwrap() == Some(*id)).collect()
     }
@@ -1492,7 +1492,7 @@ impl World {
     /// What holder `i` and reader `j` each hold of commit `c` under `s`, for a failing must-hold
     /// check: the reader's verdict and read facts, the commit's missing parts, and per blob each
     /// side's entry and whether the engine holds the body.
-    fn lost_body(&mut self, i: usize, j: usize, s: &osis_base::Tid, id: &osis_engine::sync::BodyId) -> String {
+    fn lost_body(&mut self, i: usize, j: usize, s: &Unit, id: &osis_engine::sync::BodyId) -> String {
         let c = &id.commit;
         let mut out = format!("\n  body {id:?}");
         if let Some(h) = self.engine(i).header(c) {

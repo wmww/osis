@@ -21,7 +21,6 @@ With history:
 - issues/memory-per-commit.md: live heap linear in commits held.
 
 With holders:
-- issues/chain-holders-cost.md: holders² × roster per grant.
 - issues/holder-key-churn.md: a removal from m holders costs the network m² (rule).
 - issues/chat-add-cost.md: a joiner judges every member's role commits first.
 

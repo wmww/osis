@@ -6,6 +6,7 @@
 //! are built, this is where opens' rules run end to end.
 
 use osis_base::Tid;
+use osis_blob::Unit;
 use osis_crypto::kdf::{beacon, sync_proof};
 use osis_crypto::{RoleKey, NodeRng, Secret32, SeededRng, SigningSecret, role_key, role_key_seed};
 use osis_blob::HeadId;
@@ -75,13 +76,13 @@ pub fn store_no_head(steps: &[&StepKeys]) -> Creds {
 /// An honest side's view of what it holds (the `Holds` seam), set by the test.
 pub struct Table {
     pub rng: SeededRng,
-    pub creds: BTreeMap<Tid, Arc<Creds>>,
-    due: BTreeSet<Tid>,
+    pub creds: BTreeMap<Unit, Arc<Creds>>,
+    due: BTreeSet<Unit>,
     pub until: Position,
     /// The heads Head answers gave (`Holds::hear_head`).
-    pub heard: BTreeMap<Tid, osis_blob::WireHead>,
+    pub heard: BTreeMap<Unit, osis_blob::WireHead>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
-    pub heads_answered: BTreeSet<Tid>,
+    pub heads_answered: BTreeSet<Unit>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
     pub deposited: Code,
 }
@@ -92,7 +93,7 @@ impl Table {
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
-    pub fn set(&mut self, s: Tid, c: Option<Creds>) {
+    pub fn set(&mut self, s: Unit, c: Option<Creds>) {
         match c {
             Some(c) => self.creds.insert(s, Arc::new(c)),
             None => self.creds.remove(&s),
@@ -110,16 +111,16 @@ impl Holds for Table {
     fn rng(&mut self) -> &mut dyn NodeRng {
         &mut self.rng
     }
-    fn due(&mut self) -> Vec<Tid> {
+    fn due(&mut self) -> Vec<Unit> {
         std::mem::take(&mut self.due).into_iter().collect()
     }
-    fn creds(&mut self, s: &Tid) -> Option<Arc<Creds>> {
+    fn creds(&mut self, s: &Unit) -> Option<Arc<Creds>> {
         self.creds.get(s).cloned()
     }
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn until(&mut self, _s: &Tid, _by: &Credential) -> Position {
+    fn until(&mut self, _s: &Unit, _by: &Credential) -> Position {
         self.until
     }
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
@@ -128,10 +129,10 @@ impl Holds for Table {
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited
     }
-    fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
+    fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead) {
         self.heard.insert(*s, head);
     }
-    fn answers_head(&mut self, s: &Tid, _proven: &Proven) -> bool {
+    fn answers_head(&mut self, s: &Unit, _proven: &Proven) -> bool {
         self.heads_answered.contains(s)
     }
 }
@@ -232,14 +233,14 @@ impl Side {
     }
 
     /// The peer reported position `pos` for S (streams' word).
-    pub fn reported(&mut self, conn: ConnId, s: Tid, pos: Position) {
+    pub fn reported(&mut self, conn: ConnId, s: Unit, pos: Position) {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.reported(&mut ctx, Reported::Member(conn, s, Some((pos, pos.to_be_bytes().to_vec()))), &mut self.moved);
         self.settle();
     }
 
     /// The peer joined S from the start and the join merged: S follows the peer's stream.
-    pub fn join_merged(&mut self, conn: ConnId, s: Tid) {
+    pub fn join_merged(&mut self, conn: ConnId, s: Unit) {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.reported(&mut ctx, Reported::Member(conn, s, None), &mut self.moved);
         self.opens.reported(&mut ctx, Reported::Merged(conn, s), &mut self.moved);
@@ -263,7 +264,7 @@ impl Side {
         std::mem::take(&mut self.pipe.sent)
     }
 
-    pub fn open(&self, conn: ConnId, s: &Tid) -> bool {
+    pub fn open(&self, conn: ConnId, s: &Unit) -> bool {
         self.opens.members(conn).contains_key(s)
     }
 }
@@ -421,8 +422,8 @@ impl Adv {
 
     /// Adv's Hit on match value `m` of S, as it would compute it (with the honest side's pair key
     /// unknown to it unless it holds the record: `r`).
-    pub fn hit(&self, m: &[u8; 32], s: &Tid, r: &[u8; 32]) -> [u8; 32] {
-        self.bind.hit(m, s, &beacon(m, s.as_bytes(), r))
+    pub fn hit(&self, m: &[u8; 32], s: &Unit, r: &[u8; 32]) -> [u8; 32] {
+        self.bind.hit(m, s, &beacon(m, &s.to_bytes(), r))
     }
 }
 
@@ -462,9 +463,9 @@ impl Adv {
     }
 
     /// Sends a whole filter showing match values `ms` of S.
-    pub fn filter(&mut self, h: &mut Side, ms: &[[u8; 32]], s: &Tid) {
+    pub fn filter(&mut self, h: &mut Side, ms: &[[u8; 32]], s: &Unit) {
         let r = self.r();
-        let bs: Vec<[u8; 32]> = ms.iter().map(|m| beacon(m, s.as_bytes(), &r)).collect();
+        let bs: Vec<[u8; 32]> = ms.iter().map(|m| beacon(m, &s.to_bytes(), &r)).collect();
         let f = osis_proto::filter::filter_width(bs.len());
         let mut v: Vec<u64> = bs.iter().map(|b| osis_proto::filter::beacon_value(b, f)).collect();
         v.sort_unstable();
@@ -482,13 +483,13 @@ impl Adv {
     }
 
     /// Adv's Hit on match value `m` of S on this connection.
-    pub fn hit_on(&self, m: &[u8; 32], s: &Tid) -> [u8; 32] {
+    pub fn hit_on(&self, m: &[u8; 32], s: &Unit) -> [u8; 32] {
         self.hit(m, s, &self.r())
     }
 
     /// The tag Adv answers a Hit on `m` with (computable by anyone holding `m`).
-    pub fn tag_on(&self, m: &[u8; 32], s: &Tid) -> [u8; 32] {
-        self.bind.tag(m, s, &beacon(m, s.as_bytes(), &self.r()))
+    pub fn tag_on(&self, m: &[u8; 32], s: &Unit) -> [u8; 32] {
+        self.bind.tag(m, s, &beacon(m, &s.to_bytes(), &self.r()))
     }
 }
 

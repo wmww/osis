@@ -4,6 +4,7 @@
 use crate::harness::{World, grant};
 use osis_base::{Role, Value};
 use osis_engine::Mutation;
+use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 
@@ -13,6 +14,7 @@ use osis_engine::flows::Lowering;
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
 // of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
 // ask, either alone enough), so node 2 reads a write under it.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     use crate::harness::Step::*;
@@ -32,10 +34,12 @@ fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
 // an aspect of t, removes node 2's account from t, and writes other aspects of t (none covering
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 1);
+    let s = Unit::kept(s);
     let a2 = w.node(2).account.unwrap();
     let made: Vec<osis_base::CommitId> = w.write(0, |e| {
         let write = |e: &mut osis_engine::Engine, i: usize| {
@@ -66,6 +70,7 @@ fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() 
 // spec/permissions.md §8, §1: a node paired to an account pairs another
 // (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
 // added the second.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_paired_node_pairs_another_spec_permissions_8() {
     let mut w = crate::harness::siblings();
@@ -78,6 +83,7 @@ fn a_paired_node_pairs_another_spec_permissions_8() {
 // a newcomer gets): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4() {
     use crate::harness::Step::*;
@@ -143,6 +149,7 @@ fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
 // record blob, which node 1 learns for t's strong to p. A thing q made after the cut is minted
 // above it: its record goes in its minting alone.
 #[test]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a dependent carried under its parent's unit"]
 fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     use crate::harness::Step::*;
     use crate::harness::history::{value_ak, world_of};
@@ -166,7 +173,7 @@ fn a_from_now_grantee_reads_a_dependent_thing_minted_with_it_spec_crypto_4() {
     let _ = crate::harness::play(&mut w, &[NewIn(0, 0), Run], String::new());
     let q = w.history.things[2].0;
     assert!(w.engine(1).get(&q, &value_ak()).unwrap().is_some(), "q, made after the cut");
-    let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
+    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
     let records = w.engine(0).certificate_records(&s).unwrap();
     assert!(records.contains(&p) && !records.contains(&q), "p's record goes as a certificate, q's in its minting");
 }

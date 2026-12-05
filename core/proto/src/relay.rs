@@ -4,7 +4,7 @@
 
 use crate::msg::Code;
 use osis_base::format::{MAX_DRIFT_MS, MAX_RELAY_BLOB};
-use osis_base::Tid;
+use osis_blob::UnitName;
 use osis_base::BlobId;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -58,15 +58,15 @@ pub const MAX_RELAY_SEEN: usize = 1 << 16;
 #[derive(Clone, Debug)]
 pub struct RelayGate {
     pub limits: RelayLimits,
-    seen: HashSet<(Tid, BlobId)>,
-    by_expiry: BTreeSet<(u64, Tid, BlobId)>,
+    seen: HashSet<(UnitName, BlobId)>,
+    by_expiry: BTreeSet<(u64, UnitName, BlobId)>,
     window: u64,
-    used: HashMap<Tid, (u32, u64)>,
+    used: HashMap<UnitName, (u32, u64)>,
     /// What each source used of its unit's rate this window.
-    shares: HashMap<(Tid, Option<u64>), (u32, u64)>,
+    shares: HashMap<(UnitName, Option<u64>), (u32, u64)>,
     /// Per unit, the greatest expiry forgotten past `MAX_RELAY_SEEN` (one per unit that
     /// overflowed; a past floor drops nothing an unexpired blob could be).
-    floor: HashMap<Tid, u64>,
+    floor: HashMap<UnitName, u64>,
 }
 
 impl Default for RelayGate {
@@ -85,7 +85,7 @@ impl RelayGate {
     /// `2 × MAX_DRIFT` ahead (a writer's `ts` at most `MAX_DRIFT` ahead, plus its window) is
     /// refused; a repeat within its window, or one expiring at or below the unit's floor, is
     /// `Seen`; past the unit's rate, or past `from`'s equal share of it, code 4.
-    pub fn admit(&mut self, unit_tid: &Tid, from: RelaySource, blob_id: &BlobId, size: usize, expiry: Option<u64>, now: u64) -> RelayVerdict {
+    pub fn admit(&mut self, unit: &UnitName, from: RelaySource, blob_id: &BlobId, size: usize, expiry: Option<u64>, now: u64) -> RelayVerdict {
         if size > MAX_RELAY_BLOB {
             return RelayVerdict::Refused(Code::TOO_LARGE);
         }
@@ -102,7 +102,7 @@ impl RelayGate {
             self.by_expiry.pop_first();
             self.seen.remove(&(first.1, first.2));
         }
-        if self.seen.contains(&(*unit_tid, *blob_id)) || self.floor.get(unit_tid).is_some_and(|f| t <= *f) {
+        if self.seen.contains(&(*unit, *blob_id)) || self.floor.get(unit).is_some_and(|f| t <= *f) {
             return RelayVerdict::Seen;
         }
         let w = now / self.limits.window_ms.max(1);
@@ -114,15 +114,15 @@ impl RelayGate {
         let size = size as u64;
         let of = from.of.max(1);
         let (count, bytes) = (self.limits.count.div_ceil(of as u32), self.limits.bytes.div_ceil(of as u64));
-        let used = self.used.get(unit_tid).copied().unwrap_or((0, 0));
-        let share = self.shares.get(&(*unit_tid, from.peer)).copied().unwrap_or((0, 0));
+        let used = self.used.get(unit).copied().unwrap_or((0, 0));
+        let share = self.shares.get(&(*unit, from.peer)).copied().unwrap_or((0, 0));
         if used.0 >= self.limits.count || used.1.saturating_add(size) > self.limits.bytes || share.0 >= count || share.1.saturating_add(size) > bytes {
             return RelayVerdict::Refused(Code::RATE_LIMITED);
         }
-        self.used.insert(*unit_tid, (used.0 + 1, used.1.saturating_add(size)));
-        self.shares.insert((*unit_tid, from.peer), (share.0 + 1, share.1.saturating_add(size)));
-        self.seen.insert((*unit_tid, *blob_id));
-        self.by_expiry.insert((t, *unit_tid, *blob_id));
+        self.used.insert(*unit, (used.0 + 1, used.1.saturating_add(size)));
+        self.shares.insert((*unit, from.peer), (share.0 + 1, share.1.saturating_add(size)));
+        self.seen.insert((*unit, *blob_id));
+        self.by_expiry.insert((t, *unit, *blob_id));
         if self.seen.len() > MAX_RELAY_SEEN
             && let Some(first) = self.by_expiry.pop_first()
         {
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn replay_pushed_once_and_bounded_spec_sync_store_6() {
         let mut g = RelayGate::new(RelayLimits { count: 3, bytes: 1 << 20, window_ms: 60_000 });
-        let l = Tid::from_bytes([1; 15]);
+        let l = UnitName([1; 33]);
         let t = Some(NOW + MAX_DRIFT_MS);
         assert_eq!(g.admit(&l, ME, &id(0), 100, t, NOW), RelayVerdict::Push);
         for _ in 0..1000 {
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(g.admit(&l, ME, &id(1), 100, t, NOW), RelayVerdict::Push);
         assert_eq!(g.admit(&l, ME, &id(2), 100, t, NOW), RelayVerdict::Push);
         assert_eq!(g.admit(&l, ME, &id(3), 100, t, NOW), RelayVerdict::Refused(Code::RATE_LIMITED), "the unit's rate");
-        assert_eq!(g.admit(&Tid::from_bytes([2; 15]), ME, &id(3), 100, t, NOW), RelayVerdict::Push, "per unit");
+        assert_eq!(g.admit(&UnitName([2; 33]), ME, &id(3), 100, t, NOW), RelayVerdict::Push, "per unit");
         assert_eq!(g.admit(&l, ME, &id(3), 100, t, NOW + 60_000), RelayVerdict::Push, "next window");
         // past its expiry the pair is forgotten (and the blob refused as expired)
         assert_eq!(g.admit(&l, ME, &id(0), 100, t, NOW + MAX_DRIFT_MS), RelayVerdict::Refused(Code::EXPIRED));
@@ -185,14 +185,14 @@ mod tests {
     #[test]
     fn remembered_pairs_bounded_by_a_floor_spec_sync_store_6() {
         let mut g = RelayGate::new(RelayLimits { count: u32::MAX, bytes: u64::MAX, window_ms: 60_000 });
-        let l = Tid::from_bytes([1; 15]);
+        let l = UnitName([1; 33]);
         for n in 0..(MAX_RELAY_SEEN as u32 + 10) {
             assert_eq!(g.admit(&l, ME, &id(n), 10, Some(NOW + 1_000 + u64::from(n)), NOW), RelayVerdict::Push);
         }
         assert_eq!(g.remembered(), MAX_RELAY_SEEN);
         assert_eq!(g.admit(&l, ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Seen, "the earliest went: replayed, it is at the floor");
         assert_eq!(g.admit(&l, ME, &id(u32::MAX), 10, Some(NOW + 1_009), NOW), RelayVerdict::Seen, "a new blob at or below the floor");
-        assert_eq!(g.admit(&Tid::from_bytes([2; 15]), ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Push, "the floor is per unit");
+        assert_eq!(g.admit(&UnitName([2; 33]), ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Push, "the floor is per unit");
         assert_eq!(g.admit(&l, ME, &id(MAX_RELAY_SEEN as u32 + 5), 10, Some(NOW + 1_000 + MAX_RELAY_SEEN as u64 + 5), NOW), RelayVerdict::Seen);
         assert_eq!(g.admit(&l, ME, &id(u32::MAX - 1), 10, Some(NOW + 1_010 + MAX_RELAY_SEEN as u64), NOW), RelayVerdict::Push, "above the floor");
     }
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn a_flooding_source_leaves_the_others_their_share_spec_sync_store_6() {
         let mut g = RelayGate::new(RelayLimits { count: 10, bytes: 1 << 20, window_ms: 60_000 });
-        let l = Tid::from_bytes([1; 15]);
+        let l = UnitName([1; 33]);
         let t = Some(NOW + MAX_DRIFT_MS);
         let (flood, honest) = (RelaySource { peer: Some(1), of: 2 }, RelaySource { peer: Some(2), of: 2 });
         let pushed = (0..100u32).filter(|n| g.admit(&l, flood, &id(*n), 100, t, NOW) == RelayVerdict::Push).count();

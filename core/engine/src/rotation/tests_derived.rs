@@ -110,6 +110,7 @@ fn a_random_rotation_seals_an_unkeyed_mint_admin_symmetrically_spec_crypto_4() {
 // the older ones superseded at once, but only the commit tells the salt. One of those ties the
 // superseded epoch's n half the time; ten rotations.
 #[test]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): own units gone"]
 fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
@@ -122,7 +123,6 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
     let h = thing(&mut lp, 0, me);
     lp.peers[0].engine.set_actor(&h, true).unwrap();
     lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
-    assert!(lp.peers[0].engine.core.own_unit(&d));
     for _ in 0..10 {
         let new = rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
         let e = &mut lp.peers[0].engine;

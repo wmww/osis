@@ -1,6 +1,7 @@
 //! Claims (spec/sync-store.md §3): the claim blocks an encryption of a commit boxing holders on an
 //! independent thing carries, and the step secrets and claim keys they are found by.
 
+use crate::sync::Unit;
 use crate::engine::{Core, Engine};
 use crate::error::Result;
 use osis_base::{Role, Tid};
@@ -70,10 +71,8 @@ impl Engine {
         }
         let mut out = Vec::new();
         for (x, ais) in by {
-            if !self.core.own_unit(&x) {
-                continue;
-            }
-            let Some((unit_tid, false)) = self.core.unit_here(&x) else { continue };
+            // its thing unit (spec/sync.md §1), named by its tid
+            let unit_tid = x;
             let section = seals.iter().find_map(|s| match s {
                 SectionSeal::Keyed { ais: sa, key, .. } if sa.iter().any(|a| ais.contains(a)) => Some(key.clone()),
                 _ => None,
@@ -167,22 +166,22 @@ pub(crate) type Took = Option<(Tid, Secret32, Secret32)>;
 impl Engine {
     /// Takes the head a Head answer gave for `s` (`Core::heard`): the step keys this node
     /// computes claim keys at beside its own. The same again moves nothing.
-    pub fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
-        if self.core.heard.get(s).is_some_and(|h| **h == head) {
+    pub fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead) {
+        if self.core.heard.get(&s.tid).is_some_and(|h| **h == head) {
             return;
         }
-        self.core.heard.insert(*s, std::sync::Arc::new(head));
+        self.core.heard.insert(s.tid, std::sync::Arc::new(head));
     }
 
     /// The step keys of `s` this node finds claims at: those of every sync keyset of `s`'s
     /// things `things` held, the heard head's, and `more` (a store's head's); with those of a
     /// head sync epoch (its own heads', the heard one's, `more`).
-    fn step_keys(&mut self, s: &Tid, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
+    fn step_keys(&mut self, s: &Unit, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
-        head.extend(self.core.heard.get(s).iter().flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
+        head.extend(self.core.heard.get(&s.tid).iter().flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
         let mut all = head.clone();
         for t in things {
-            for o in self.owned_units(t)?.iter().filter(|o| o.id == *s) {
+            if let Some(o) = self.owned_units(t)? {
                 head.extend(o.head.step_keys().copied());
             }
             all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
@@ -198,7 +197,7 @@ impl Engine {
     /// `head`: the step keys of a head of `s` known beside this node's own; `pages`: the bytes of
     /// the blob's claim pages held (spec/wire.md §5 Claim pages), a claim in a page not given not
     /// found.
-    pub(crate) fn take_claims(&mut self, s: &Tid, bytes: &[u8], head: &[[u8; 32]], pages: &[Vec<u8>]) -> Result<Took> {
+    pub(crate) fn take_claims(&mut self, s: &Unit, bytes: &[u8], head: &[[u8; 32]], pages: &[Vec<u8>]) -> Result<Took> {
         let Ok(Some(prefix)) = osis_blob::clear_prefix(bytes) else { return Ok(None) };
         if prefix.blocks().is_empty() || osis_blob::is_claim_page(bytes) {
             return Ok(None);
@@ -208,24 +207,24 @@ impl Engine {
         let things = self.sync_things_of(s)?;
         let Some(thing) = things.first().copied() else { return Ok(None) };
         let (steps, head) = self.step_keys(s, &things, head)?;
-        let claimants = self.claimants(s, &things);
+        let claimants = self.claimants(&things);
         for block in prefix.blocks() {
-            if !block.verifies(s, prefix.salt()) {
+            if !block.verifies(&s.tid, prefix.salt()) {
                 continue;
             }
             // its claims: inline, or those of each page it names that verifies under S by the
             // same sync key
-            let paged = block.pages().iter().filter_map(|id| pages.get(id)).filter(|(b, salt)| b.sync_pk() == block.sync_pk() && b.verifies(s, salt));
+            let paged = block.pages().iter().filter_map(|id| pages.get(id)).filter(|(b, salt)| b.sync_pk() == block.sync_pk() && b.verifies(&s.tid, salt));
             let claims: Vec<&osis_blob::Claim> = block.claims().iter().chain(paged.flat_map(|(b, _)| b.claims())).collect();
             for step_key in &steps {
                 // the public's claim key held without reading S: at the head alone
                 let public = claimants.public || (claimants.public_at_head && head.contains(step_key));
                 for (_, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
-                    let Some(key) = crate::sync::claim_key_at(k, s, step_key) else { continue };
+                    let Some(key) = crate::sync::claim_key_at(k, &s.tid, step_key) else { continue };
                     let key = key.verifying_key().to_bytes();
                     let Some(c) = claims.iter().find(|c| c.key == key) else { continue };
                     let keys = match k {
-                        Some(kem) => osis_crypto::open_w(kem, s, &c.key, &c.w),
+                        Some(kem) => osis_crypto::open_w(kem, &s.tid, &c.key, &c.w),
                         None => osis_crypto::read_public_w(&c.w),
                     };
                     if let Some(k) = keys {

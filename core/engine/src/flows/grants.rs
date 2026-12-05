@@ -104,13 +104,14 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if !holder.is_public() && !tx.core.is_actor(&holder) {
         return Err(Error::NotActor(holder));
     }
-    // a unit of its own before a holder outside its mint admin, who could not open the one
-    // carrying it (interim: notes/dependence-proposal.md Build order 2a, 3)
-    if tx.core.mint_admin(&target).is_some_and(|m| m != holder) && !tx.core.own_unit(&target) {
+    // random epochs before a holder outside its mint admin, who could not open the derived ones
+    // (interim, until a box at a derived epoch names its epoch of the mint admin and its re-box
+    // rules are built: notes/dependence-proposal.md Build order, step 3 piece 4)
+    if tx.core.mint_admin(&target).is_some_and(|m| m != holder) && !rotation::random_keys(tx, &target)? {
         if !admin {
             return Err(Error::Permission { tid: target, needs: Role::Admin });
         }
-        rotation::give_unit(tx, target, &mut done)?;
+        rotation::randomize(tx, target, &mut done)?;
     }
     // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): the mint admin's
     // roles up to the granted one keyed, and each granted role at or above write whose current

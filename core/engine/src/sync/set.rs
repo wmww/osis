@@ -2,6 +2,7 @@
 //! the node closure filtered by the secrets held, the recorded path and the keys held per step;
 //! and this node's caps.
 
+use crate::sync::Unit;
 use super::{Caps, Holding, OwnedUnit, ReadCredentials, SyncSet, ThingCaps, ThingSync};
 use crate::engine::Engine;
 use crate::error::Result;
@@ -12,11 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl Engine {
-    /// Whether this node holds a read secret of `t` (spec/sync.md §3: read exactly while one is held).
-    fn holds_read(&self, t: &Tid) -> bool {
-        self.core.epochs(t).is_some_and(|e| e.role(Role::Read).holds_any())
-    }
-
     /// The things the sync set is judged over: the node closure (spec/sync-set.md §2) walked
     /// through no thing sourced at another node (§5, `Closure::synced`), with the links being
     /// redeemed. A memo of
@@ -80,7 +76,7 @@ impl Engine {
 
     fn caught_up_fresh(&mut self, g: &Tid) -> Result<bool> {
         let mut ids = self.carrying_now(g, true)?;
-        for x in self.sync_unit(g).iter() {
+        for x in self.sync_unit(g)?.iter() {
             if self.in_sync_things(x)? {
                 ids.extend(self.carrying_now(x, true)?);
             }
@@ -94,67 +90,35 @@ impl Engine {
         Ok(true)
     }
 
-    /// How this node syncs thing `t` of `sync_things`: its unit read while a read secret of
-    /// it is held or the node closure reads it; an independent thing and neither is unsyncable;
-    /// a dependent thing has none of its own. Reads `t`'s keys and its place in the node closure.
+    /// How this node syncs thing `t` of `sync_things` (spec/sync-set.md §2 Sync set): its thing
+    /// unit while it is held read or followed as a stub, or followed by a link; its kept unit
+    /// while it is kept unread. Reads `t`'s place in the node closure.
     pub(crate) fn thing_sync_now(&mut self, t: &Tid) -> Result<ThingSync> {
-        // read: by its own secrets, independent by a box alone (a grantee holds no rotation that
-        // made a granted epoch current: it is a body under the unit the box opens), or held
-        // whole in a unit whose keys open it, its box not yet held: its role entries bring it
-        // (spec/sync-set.md §2 Sync set)
-        if self.core.own_unit(t) && (self.holds_read(t) || self.core.ix.closure.reads(t)) {
-            // its unit, its tid (spec/sync-store.md §2 Unit)
-            let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
-            if !ids.is_empty() {
-                return Ok(ThingSync::Read(ids));
-            }
-        }
-        // kept unread: the node closure keeps it unread (spec/sync-set.md §2: a strong reaches it
-        // at sync); a thing held as a stub alone is followed as one, whatever secrets it holds
-        if self.kept_unread(t) {
-            // the unit kept for it (interim (notes/dependence-proposal.md Build order): was Kept for T)
-            let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
-            if !ids.is_empty() {
-                return Ok(ThingSync::Unread(ids));
-            }
-        }
-        // a link followed, where no secret held syncs it: its unit read while followed,
-        // whatever is held of K yet, while it is K's (`followable`)
-        if crate::per_unit::actors::followable(&self.core, t) {
-            let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
-            if !ids.is_empty() {
-                return Ok(ThingSync::Read(ids));
-            }
-        }
-        // held as a stub by a sync-only cut: the unit it names is followed (spec/sync.md §3
-        // Kept for T), its holders' claim keys open it (spec/permissions.md §4 Stub)
-        if self.core.cut_taken(t) && self.core.ix.closure.stub_only(t) {
-            let owned = self.owned_units(t)?;
-            let ids: Vec<Tid> = owned.iter().map(|o| o.id).filter(|s| *s == (*t)).collect();
-            if !ids.is_empty() {
-                return Ok(ThingSync::Read(ids));
-            }
-        }
-        Ok(if self.core.own_unit(t) { ThingSync::Unsyncable } else { ThingSync::Dependent })
+        use crate::sync::units::Class;
+        Ok(match self.core.ix.closure.class(t) {
+            Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
+            Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t)]),
+            None if crate::per_unit::actors::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),
+            None => ThingSync::Unsyncable,
+        })
     }
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held
-    /// (spec/sync.md §3): read by a read secret of a thing the node closure reads, or followed;
-    /// as a stub where it is held as a stub alone (interim (notes/dependence-proposal.md Build order): was Holding a stub: its role
-    /// entries alone), whatever it holds of it; kept unread by a sync secret alone. Reads `t`'s keys.
-    pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Tid, Holding)>> {
+    /// (spec/sync.md §3): its thing unit read, or as a stub where it is held as a stub alone (its
+    /// role entries alone); its kept unit kept unread.
+    pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Unit, Holding)>> {
         let read = if self.core.ix.closure.stub_only(t) { Holding::Stub } else { Holding::Read };
         Ok(match self.thing_sync(t)? {
             ThingSync::Read(ids) => ids.into_iter().map(|s| (s, read)).collect(),
             ThingSync::Unread(ids) => ids.into_iter().map(|s| (s, Holding::Unread)).collect(),
-            ThingSync::Unsyncable | ThingSync::Dependent => Vec::new(),
+            ThingSync::Unsyncable => Vec::new(),
         })
     }
 
     /// The sync set, whole (`sync_things` and `thing_holdings` of each), each unit's entry
     /// folded as `rows` folds it.
     pub(crate) fn sync_set_now(&mut self) -> Result<Arc<SyncSet>> {
-        let mut by_sync: BTreeMap<Tid, BTreeMap<Tid, Holding>> = BTreeMap::new();
+        let mut by_sync: BTreeMap<Unit, BTreeMap<Tid, Holding>> = BTreeMap::new();
         let mut set = SyncSet::default();
         let things = self.sync_things()?;
         osis_base::costs::count("sync: set folded", things.len() as u64);
@@ -173,7 +137,7 @@ impl Engine {
     /// What a reader of `s` opens and acts with: per thing whose read secrets open `s`
     /// (`opening_things`, each one judged), its head, the keys held there and the sync secrets
     /// held. `None` when `s` is no unit this node reads.
-    pub(crate) fn read_credentials_now(&mut self, s: &Tid) -> Result<Option<Arc<ReadCredentials>>> {
+    pub(crate) fn read_credentials_now(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
         let opening = self.opening_things(s)?;
         let things = if opening.is_empty() { self.sync_things_of(s)? } else { opening.clone() };
         if things.is_empty() {
@@ -181,7 +145,7 @@ impl Engine {
         }
         let mut c = ReadCredentials::default();
         for t in &opening {
-            let Some(o) = self.owned_units(t)?.iter().find(|o| o.id == *s).cloned() else { continue };
+            let Some(o) = self.owned_units(t)? else { continue };
             self.credentials_of(&mut c, t, &o)?;
         }
         // claim keys at the step keys of its head and the heard one, of each sync epoch no held
@@ -193,7 +157,7 @@ impl Engine {
                 at.extend(e.step_keys.iter().map(|k| (e.sync.map(|x| x.to_bytes()), *k)));
             }
         }
-        for (k, ss) in self.core.heard.get(s).iter().flat_map(|h| h.sync.iter()) {
+        for (k, ss) in self.core.heard.get(&s.tid).iter().flat_map(|h| h.sync.iter()) {
             if !held.contains(&k.to_bytes()) {
                 at.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)));
             }
@@ -201,9 +165,9 @@ impl Engine {
         at.sort();
         at.dedup();
         if !at.is_empty() {
-            let claimants = self.claimants(s, &things);
+            let claimants = self.claimants(&things);
             for (sync, step_key) in &at {
-                c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, step_key)).map(|x| (*sync, x)));
+                c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, step_key)).map(|x| (*sync, x)));
             }
         }
         Ok(Some(Arc::new(c)))
@@ -212,20 +176,19 @@ impl Engine {
     /// The claim keys a node keeping `s` unread tests at `head`, where none of its sync secrets
     /// derives a head sync key (spec/sync-opens.md §4 Admissible, tests): of each holder it
     /// reaches S's thing through (`claimants`), the public's among them, at each head step key.
-    pub fn unread_claim_keys(&mut self, s: &Tid, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
+    pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
         let things = self.sync_things_of(s)?;
-        let claimants = self.claimants(s, &things);
-        Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, sk)).collect::<Vec<_>>()).collect())
+        let claimants = self.claimants(&things);
+        Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, sk)).collect::<Vec<_>>()).collect())
     }
 
     /// The holders this node reaches `s`'s things `things` through (spec/sync-opens.md §4
     /// Admissible, tests): its own things (its node thing, the things it holds a grant on, its
     /// link keys), each holder of a thing's independent it holds a read secret of (by the role
-    /// entries held), each thing naming `s` to it (a sync-only cut's unit's thing and the chain
-    /// holders it names, a holder whose claim gave it a sync secret, a
+    /// entries held), each thing naming `s` to it (a holder whose claim gave it a sync secret, a
     /// followed link's key), and the public where it redeems a locator or the public holds a role there (at any
     /// step), or where it holds `s` without reading it (at its head).
-    pub(crate) fn claimants(&mut self, s: &Tid, things: &[Tid]) -> super::Claimants {
+    pub(crate) fn claimants(&mut self, things: &[Tid]) -> super::Claimants {
         let me = self.core.tid();
         let mut holders: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
         let mut keys: Vec<(Option<Tid>, osis_crypto::KemSecret)> = Vec::new();
@@ -239,13 +202,6 @@ impl Engine {
                     true => public = true,
                     false => drop(holders.insert(m)),
                 }
-            }
-            // a held stub's carrying unit's thing, and the chain holders it names: the thing a
-            // sync-only cut of `s`'s thing came under, and its holders
-            let cuts = self.core.ix.sync_cuts_of.get(t).into_iter().flatten().filter(|_| (*t) == *s);
-            for c in cuts.filter_map(|b| self.core.ix.sync_cuts.get(b)) {
-                holders.insert(c.under);
-                holders.extend(c.cut.holders.iter().copied());
             }
             // the things whose references bring it into the node closure: a holder its keys
             // reach it through, whose claim it is found by before it holds the role entries
@@ -272,7 +228,7 @@ impl Engine {
 
     /// The write key this node stamps entries of `s` with: its head's, held established
     /// (`read_credentials`' keys).
-    pub fn stamp_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
+    pub fn stamp_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
         Ok(self.read_credentials(s)?.and_then(|c| c.keys.write.clone()))
     }
 
@@ -293,7 +249,7 @@ impl Engine {
 
     /// The read secrets of each thing opening `s` at its current epochs (history-less floors),
     /// else its newest held: what orders the wraps of `s`'s entries (`osis_blob::wrap_order`).
-    pub fn current_read_secrets(&mut self, s: &Tid) -> Result<Vec<Secret32>> {
+    pub fn current_read_secrets(&mut self, s: &Unit) -> Result<Vec<Secret32>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             let Some(e) = self.core.epochs(&t) else { continue };
@@ -310,7 +266,7 @@ impl Engine {
     /// The held valid rotation commits of read unit `s`'s things whose established epoch
     /// supersedes sync epoch `e` (spec/sync-opens.md §6: an ended member's `until`); empty when
     /// `s` is not read here or none does.
-    pub fn rotations_superseding(&mut self, s: &Tid, e: &Epoch) -> Result<Vec<CommitId>> {
+    pub fn rotations_superseding(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<CommitId>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             let Some(ep) = self.core.epochs(&t) else { continue };
@@ -325,7 +281,7 @@ impl Engine {
     /// member's `until`): the entries of the evidence that the rotations superseding `e` need, each
     /// opening under a roles secret a holder of `e` holds. Certificate copies and header-only
     /// copies by their commit's blobs, record blobs by those noted under `s` at such a rank.
-    pub fn certificate_blobs_ranked(&mut self, s: &Tid, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+    pub fn certificate_blobs_ranked(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             let Some(ep) = self.core.epochs(&t) else { continue };
@@ -353,10 +309,10 @@ impl Engine {
     /// the read secrets of it still held (`opening_things`: a unit sync still syncs after it
     /// left the sync set), with that record. A rule reading S's steps or its actor's keys acts on
     /// it alone; a unit only a followed link names records no path, so none.
-    pub(crate) fn read_unit(&mut self, s: &Tid) -> Result<Option<(Tid, OwnedUnit)>> {
+    pub(crate) fn read_unit(&mut self, s: &Unit) -> Result<Option<(Tid, OwnedUnit)>> {
         for t in self.opening_things(s)? {
-            if let Some(o) = self.owned_units(&t)?.iter().find(|o| o.id == *s && !o.hint) {
-                return Ok(Some((t, o.clone())));
+            if let Some(o) = self.owned_units(&t)?.filter(|o| !o.hint) {
+                return Ok(Some((t, o)));
             }
         }
         Ok(None)
@@ -365,7 +321,7 @@ impl Engine {
     /// `s`'s things and how this node holds `s`: every thing owning `s` (`sync_things_of`) whose
     /// `thing_sync` lists it, read while any reads it (`rows::fold`). The sync set's entry for
     /// `s` when the closure holds them.
-    pub fn sync_holder(&mut self, s: &Tid) -> Result<Option<super::Held>> {
+    pub fn sync_holder(&mut self, s: &Unit) -> Result<Option<super::Held>> {
         let mut m = BTreeMap::new();
         for t in self.sync_things_of(s)? {
             if let Some((_, h)) = self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s) {
@@ -377,10 +333,10 @@ impl Engine {
 
     /// The thing of `s`'s things whose `sync.0` records `s` (no hint), with that record: what a
     /// rule reading S's steps acts on. A unit only a followed link names records no path, so none.
-    pub(crate) fn recorded_owner(&mut self, s: &Tid) -> Result<Option<(Tid, OwnedUnit)>> {
+    pub(crate) fn recorded_owner(&mut self, s: &Unit) -> Result<Option<(Tid, OwnedUnit)>> {
         for t in self.sync_things_of(s)? {
-            if let Some(o) = self.owned_units(&t)?.iter().find(|o| o.id == *s && !o.hint) {
-                return Ok(Some((t, o.clone())));
+            if let Some(o) = self.owned_units(&t)?.filter(|o| !o.hint) {
+                return Ok(Some((t, o)));
             }
         }
         Ok(None)
@@ -390,7 +346,7 @@ impl Engine {
     /// those held from the node's own reading (a node lowered to sync keeps its sync secrets,
     /// `rotation::lost`); every one of its things alike (spec/sync.md §3 Kept units, Held
     /// sync secrets).
-    pub fn kept_sync_secrets(&mut self, s: &Tid) -> Vec<(osis_crypto::Epoch, osis_crypto::Secret32)> {
+    pub fn kept_sync_secrets(&mut self, s: &Unit) -> Vec<(osis_crypto::Epoch, osis_crypto::Secret32)> {
         let Ok(things) = self.sync_things_of(s) else { return Vec::new() };
         let mut out = Vec::new();
         for t in things {
@@ -406,10 +362,9 @@ impl Engine {
         out
     }
 
-    /// `s`'s thing, its tid, where it has unit `s` here (`owned_units` lists it).
-    pub(crate) fn sync_things_of(&mut self, s: &Tid) -> Result<Vec<Tid>> {
-        let t = *s;
-        Ok(if self.owned_units(&t)?.is_empty() { Vec::new() } else { vec![t] })
+    /// `s`'s thing, where it has a unit here (`owned_units`).
+    pub(crate) fn sync_things_of(&mut self, s: &Unit) -> Result<Vec<Tid>> {
+        Ok(if self.owned_units(&s.tid)?.is_none() { Vec::new() } else { vec![s.tid] })
     }
 
     /// The thing holding this node's settings (spec/sync-set.md §1): the one its node root's

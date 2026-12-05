@@ -48,7 +48,8 @@ pub fn messages() -> VecFile {
     cases.push(
         case("fixture", "spec/wire.md §8, §11.2")
             .with("about", "the unit of the messages below: osis-proto examples::Fixture::new(0x10) (tid 10.., write 11.., admin 12.., the step key from 15.., sync 18..); opens and connection proofs are signed for the challenge and static key below")
-            .with("unit", hex(f.unit_tid.as_bytes()))
+            .with("tid", hex(f.unit_tid.as_bytes()))
+            .with("unit", hex(&f.unit.0))
             .with("head", hex(&osis_base::cbor::encode(&osis_blob::wire_head_value(&f.head.wire()))))
             .with("challenge", hex(&CHALLENGE))
             .with("static-key", hex(&STATIC_KEY)),
@@ -60,7 +61,7 @@ pub fn messages() -> VecFile {
     }
     // Rejections: `reject` names the broken rule, `answer` the Error code sent back to a request
     // (a reply or push is dropped instead).
-    let unit_tid = bytes(15, 0x0a);
+    let unit_tid = Value::Bytes([[0].as_slice(), &[0x0a; 32]].concat());
     let id = bytes(32, 0x01);
     let item = Value::List(vec![bytes(32, 1), Value::List(vec![]), bytes(64, 3)]);
     let list = |v: &Value, n: usize| Value::List(vec![v.clone(); n]);

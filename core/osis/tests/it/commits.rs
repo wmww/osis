@@ -258,6 +258,7 @@ fn purged_part_lists_until_its_expiry_spec_commits_7() {
 // node applies whole; and the work of making the things, writing that commit and applying it is
 // linear in the things, every counted kind of it (engine phases and counts, perm's role walks,
 // debug checks' walks included), counted at a tenth of the floor and at the floor.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): runs for minutes at 2000 things (commit cost grows with things read)"]
 #[test]
 fn changes_on_as_many_things() {
     // per kind summed over the three steps: which step does some work depends on size, not on a

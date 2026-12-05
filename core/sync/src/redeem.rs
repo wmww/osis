@@ -44,7 +44,7 @@
 //! Pairing (spec/permissions.md §8) hands over the account's locator: redeemed like any, so a
 //! node paired and restarted before it entered the account still dials the pairer.
 
-use crate::types::{Cx, Here, Result, Waiting};
+use crate::types::{Cx, Here, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
 use osis_engine::Engine;
@@ -378,7 +378,7 @@ impl Redemptions {
             // at a source of K's unit (spec/permissions.md §7), whatever else it is under (D,
             // which files K, has no source while the account has one node)
             let status = h.status;
-            let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&s, &c))) else { continue };
+            let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&Unit::thing(s), &c))) else { continue };
             self.held.unwant(&k);
             self.forget(h, &k)?;
             acted = true;

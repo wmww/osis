@@ -100,7 +100,7 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1(
     lp.share(0, d);
     lp.sync_all().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = e.unit_tid_of(&d).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
     let body = e.sync_body(&s, &crate::sync::BodyId::unit(made)).unwrap().expect("X's minting under D's unit");
     assert!(body.header_only && body.copy, "a header-only copy");
     for (b, copy) in [(7, true), (8, false)] {
@@ -157,7 +157,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
         let (mut lp, d) = two_nodes();
         let (t, c) = wide_commit(&mut lp, d, 3000);
         assert!(!lp.peers[0].engine.header_list_blobs(&c).unwrap().is_empty(), "the aspect list goes by link");
-        let s = lp.peers[1].engine.unit_tid_of(&d).unwrap().unwrap();
+        let s = crate::sync::Unit::thing(lp.peers[1].engine.unit_tid_of(&d).unwrap().unwrap());
         let (b, wrap, bytes) = framed_entry(&mut lp, d, &c, junk);
         let lists: Vec<(BlobId, Vec<u8>)> = {
             let e = &mut lp.peers[0].engine;
@@ -188,13 +188,14 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
 // sections: the higher blob ID loses, or either where it may not stand. Unopened sections the
 // other lacks: spare, unless the other lacks a part this one holds. A part only a blob carries
 // that the other adds: needed, and not once that part is overwritten.
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): kept units at readers"]
 #[test]
 fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
     use super::Loss::{Needed, Spare};
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;
-    let s = e.unit_tid_of(&d).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
     let copy = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S").copy;
     let h = e.header(&c).unwrap();
     let on = |k: &str| h.aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
@@ -223,6 +224,7 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
 // S's body of a commit is a per-unit copy (a grant: a role part on a thing other than S's
 // actor), a shared blob of the same parts beside the copy is its duplicate whatever its ID, and
 // leaves the own log as spare; the copy never loses to it.
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): kept units at readers"]
 #[test]
 fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     use super::Loss::Spare;
@@ -232,7 +234,7 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     let e = &mut lp.peers[0].engine;
     let done = e.grant(&t, &other, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
-    let s = e.unit_tid_of(&d).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
     let body = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S");
     assert!(body.copy, "a grant's body is a per-unit copy");
     let mut noted = |b: u8, copy: bool| {
@@ -358,7 +360,7 @@ fn a_seal_is_kept_only_for_the_blob_it_makes() {
     m.set(d, &ak("u:v.0"), &Value::Str("v".into())).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let e = &mut lp.peers[0].engine;
-    let s = e.unit_tid_of(&d).unwrap().unwrap();
+    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
     let mut rng = osis_crypto::SeededRng::from_u64(1);
     let (sealed, _) = e.seal_body(&s, &super::BodyId::unit(c), &[], &mut rng).unwrap().expect("sealed");
     let b = sealed.id;

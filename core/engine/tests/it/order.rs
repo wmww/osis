@@ -1611,7 +1611,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     // read only for a while is sent too; the probe as it took the
     // setup's packs the first time kept for a written history
     let setup = written.then(|| format!("{seed}/{addenda}/{}/{tops:?}/{:?}/{:?}", now.0, access.iter().map(|(t, pk)| (*t, pk.id)).collect::<Vec<_>>(), packs[..base].iter().map(|pk| pk.id).collect::<Vec<_>>()));
-    let synced: BTreeSet<osis_base::Tid> = {
+    let synced: BTreeSet<osis_engine::sync::Unit> = {
         let mut build = || {
             let mut probe = under_test(reader.copy().unwrap(), now);
             for pk in &packs[..base] {
@@ -1623,7 +1623,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             None => build(),
             Some(key) => kept(&format!("order::probe/{key}"), build),
         };
-        let mut ever: BTreeSet<osis_base::Tid> = probe.engine.sync_set().unwrap().ids.keys().copied().collect();
+        let mut ever: BTreeSet<osis_engine::sync::Unit> = probe.engine.sync_set().unwrap().ids.keys().copied().collect();
         for pk in packs[base..].iter().chain(&packs) {
             let _ = probe.receive(&pk.bytes, pk.blobs.clone());
             ever.extend(probe.engine.sync_set().unwrap().ids.keys().copied());
@@ -1813,7 +1813,7 @@ fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
 }
 
 /// The units node `p` syncs (`Engine::sync_set`).
-fn synced(p: &mut Peer) -> BTreeSet<osis_base::Tid> {
+fn synced(p: &mut Peer) -> BTreeSet<osis_engine::sync::Unit> {
     p.engine.sync_set().map(|s| s.ids.keys().copied().collect()).unwrap_or_default()
 }
 
@@ -1865,7 +1865,7 @@ fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::Blob
 /// invalidating it) stays, one never held goes: what a node holds would follow arrival order.
 fn pass_end(p: &mut Peer) {
     p.engine.role_duties().unwrap();
-    let left: BTreeSet<Tid> = p.engine.left_closure().into_keys().collect();
+    let left: BTreeSet<Tid> = p.engine.left_closure();
     p.engine.released(&left).unwrap();
     p.engine.settle_needs().unwrap();
 }

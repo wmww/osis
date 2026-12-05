@@ -35,12 +35,12 @@ pub use rows::{Source, Tombstone, Usage};
 
 /// The members a log read serves: each with its `until` (none: not served).
 pub trait Members {
-    fn until(&self, s: &Tid) -> Option<Option<Position>>;
+    fn until(&self, s: &Unit) -> Option<Option<Position>>;
     fn is_empty(&self) -> bool;
 }
 
-impl Members for BTreeMap<Tid, Option<Position>> {
-    fn until(&self, s: &Tid) -> Option<Option<Position>> {
+impl Members for BTreeMap<Unit, Option<Position>> {
+    fn until(&self, s: &Unit) -> Option<Option<Position>> {
         self.get(s).copied()
     }
     fn is_empty(&self) -> bool {
@@ -49,11 +49,12 @@ impl Members for BTreeMap<Tid, Option<Position>> {
 }
 
 use crate::types::{Credential, Cursor, Entry, Position, RecordId, Result};
+use crate::types::Unit;
 use entries::Removal;
 use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
-use osis_base::{BlobId, Tid, Time};
+use osis_base::{BlobId, Time};
 use osis_engine::sync::{Caps, Held, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
@@ -159,7 +160,7 @@ impl Stand {
 /// What the operations of one transaction see and change beside its rows.
 pub(crate) struct Env<'a> {
     pub now: Time,
-    pub holdings: &'a BTreeMap<Tid, Held>,
+    pub holdings: &'a BTreeMap<Unit, Held>,
     pub caps: &'a Caps,
     pub policy: &'a Policy,
     pub mem: &'a mut Memory,
@@ -197,13 +198,13 @@ fn raised(was: Option<&Held>, now: Option<&Held>) -> bool {
 }
 
 impl Env<'_> {
-    pub(crate) fn holding(&self, s: &Tid) -> Option<Holding> {
+    pub(crate) fn holding(&self, s: &Unit) -> Option<Holding> {
         self.holdings.get(s).map(|(_, h)| *h)
     }
 
     /// The caps of S: per thing of S its own, else the policy's; S kept for several things keeps
     /// what the largest allows (it serves each).
-    fn caps_of(&self, s: &Tid) -> (u64, u64) {
+    fn caps_of(&self, s: &Unit) -> (u64, u64) {
         let policy = (self.policy.entries, self.policy.bytes);
         let Some((things, _)) = self.holdings.get(s) else { return policy };
         things.iter().map(|t| self.caps.things.get(t).map_or(policy, |c| (c.entries, c.bytes))).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))).unwrap_or(policy)
@@ -241,7 +242,10 @@ pub(crate) struct Inner {
     /// The engine's transaction, open between its blob calls.
     open: Option<Suspended>,
     now: Time,
-    holdings: BTreeMap<Tid, Held>,
+    holdings: BTreeMap<Unit, Held>,
+    /// The units of `holdings` by their names on the wire (spec/wire.md §8): a peer naming one
+    /// this node does not sync is answered as for a unit not held.
+    names: BTreeMap<crate::types::UnitName, Unit>,
     caps: Caps,
     policy: Policy,
     mem: Memory,
@@ -249,17 +253,17 @@ pub(crate) struct Inner {
     total: Option<Total>,
     /// The units kept unread at a head whose sync key this node holds no box for
     /// (spec/sync-judgement.md §6): they take no entry, as with no head (`unread` sets them).
-    unheld: BTreeSet<Tid>,
+    unheld: BTreeSet<Unit>,
     /// The units kept unread that are full (spec/sync-streams.md §4 Full): per cap that
     /// refused, what it refused (rows `R/`, loaded at open).
-    room: BTreeMap<(Tid, Cap), Refused>,
+    room: BTreeMap<(Unit, Cap), Refused>,
     /// Each key of `room` followed: whether the cap now has room for that least entry, every
     /// entry it refused expired, or S is no longer kept unread; due only once what that reads
     /// moves (`room_fits`).
-    room_fx: Effects<(Tid, Cap), bool>,
+    room_fx: Effects<(Unit, Cap), bool>,
     /// The full units ended since the last `room_grew` by their last room mark going
     /// (`unmark`): their rows went then, `room_grew` reports them.
-    room_gone: BTreeSet<Tid>,
+    room_gone: BTreeSet<Unit>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
     /// Held entries of read units refused for room since the last `take_refused`, their
@@ -271,7 +275,7 @@ pub(crate) struct Inner {
 /// commit may cost, and the entry's expiry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomRefusal {
-    pub s: Tid,
+    pub s: Unit,
     pub need: u64,
     pub expires: Option<Time>,
 }
@@ -291,7 +295,7 @@ impl Inner {
     /// need and the latest expiry that cap refused (`Store::room_grew`), and each of `from` with
     /// no room mark of S gets one standing (an owed one stays owed: its pull from the start shows
     /// the entry again), a record's in the same transaction (a connection's in the memory part).
-    fn wait_room(&mut self, s: &Tid, cap: Cap, need: u64, expires: Option<Time>, from: &[Source]) -> Result<()> {
+    fn wait_room(&mut self, s: &Unit, cap: Cap, need: u64, expires: Option<Time>, from: &[Source]) -> Result<()> {
         let expires = expires.map_or(u64::MAX, |t| t.0);
         let r = match self.room.get(&(*s, cap)) {
             Some(r) => Refused { need: r.need.min(need), expires: r.expires.max(expires) },
@@ -323,7 +327,7 @@ impl Inner {
     }
 
     /// Whether S is full (rows `R/`).
-    fn full(&self, s: &Tid) -> bool {
+    fn full(&self, s: &Unit) -> bool {
         self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).next().is_some()
     }
 
@@ -331,7 +335,7 @@ impl Inner {
     /// room mark left (none passed what it refused) is full no longer, its `R/` rows going in it
     /// too (spec/sync-streams.md §4 Full), reported at the next `room_grew`. O(S's room marks
     /// read: one).
-    fn unmark(&mut self, s: &Tid, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
+    fn unmark(&mut self, s: &Unit, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
         let conns_left = self.read_in(true, |t, _| Ok(source::with_row(t, s, ROOM_AT, b"", usize::MAX)?.iter().any(|c| !srcs.contains(c))))?;
         let full = self.full(s);
         let ended = self.write(|t, _| {
@@ -353,13 +357,13 @@ impl Inner {
 
     /// `src`'s room mark of S (in the source's own part, `source::home`): whether owed; none
     /// where it has none.
-    fn mark(&mut self, s: &Tid, src: Source) -> Result<Option<bool>> {
+    fn mark(&mut self, s: &Unit, src: Source) -> Result<Option<bool>> {
         self.read_in(source::home(src), |t, _| Ok(source::get(t, src, ROOM_AT, s, b"")?.map(|v| v == [rows::ROOM_OWED])))
     }
 
     /// S full under no cap, in memory (its `R/` rows go with `remove_room_rows`).
-    fn forget_room(&mut self, s: &Tid) {
-        let keys: Vec<(Tid, Cap)> = self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect();
+    fn forget_room(&mut self, s: &Unit) {
+        let keys: Vec<(Unit, Cap)> = self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect();
         for k in &keys {
             self.room.remove(k);
             self.room_fx.unwant(k);
@@ -404,7 +408,7 @@ impl Inner {
     }
 
     /// Entry `b` of S, with whether the memory part holds it.
-    fn find(&mut self, s: &Tid, b: &BlobId) -> Result<Option<(bool, EntryRow)>> {
+    fn find(&mut self, s: &Unit, b: &BlobId) -> Result<Option<(bool, EntryRow)>> {
         for memory in [true, false] {
             if let Some(r) = self.read_in(memory, |t, _| entries::get(t, s, b))? {
                 return Ok(Some((memory, r)));
@@ -418,7 +422,7 @@ impl Inner {
         Ok([self.read_in(false, &mut f)?, self.read_in(true, &mut f)?])
     }
 
-    fn holding(&self, s: &Tid) -> Option<Holding> {
+    fn holding(&self, s: &Unit) -> Option<Holding> {
         self.mem.syncs.read(s);
         self.holdings.get(s).map(|(_, h)| *h)
     }
@@ -492,7 +496,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -572,7 +576,7 @@ impl Store {
 
     /// Tests: the units this node syncs, whole (`set_holdings` of what differs).
     pub fn set_sync_set(&mut self, set: &SyncSet) -> Result<()> {
-        let moved: Vec<(Tid, Option<Held>)> = {
+        let moved: Vec<(Unit, Option<Held>)> = {
             let g = self.lock();
             g.holdings.keys().chain(set.ids.keys()).filter(|s| g.holdings.get(s) != set.ids.get(s)).map(|s| (*s, set.ids.get(s).cloned())).collect()
         };
@@ -587,10 +591,10 @@ impl Store {
     /// fetched anew (spec/sync-judgement.md §6 Read and unread move), marked durably (`N/`) until
     /// streams moved every source's place of S back to the start (`reset_anew`), so a restart
     /// between still fetches it (`anew_feed`).
-    pub fn set_holdings(&mut self, moved: &[(Tid, Option<Held>)]) -> Result<()> {
+    pub fn set_holdings(&mut self, moved: &[(Unit, Option<Held>)]) -> Result<()> {
         let mut g = self.lock();
         let unread = |h: Option<&Held>| h.is_some_and(|(_, h)| *h == Holding::Unread);
-        let anew: Vec<Tid> = moved.iter().filter(|(s, now)| raised(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
+        let anew: Vec<Unit> = moved.iter().filter(|(s, now)| raised(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
         if !anew.is_empty() {
             // a dropped copy's mark stands as it is: it is fetched anew once judged (`set_unheld`);
             // S's first sync starts anew, a listing of what it holds now
@@ -619,8 +623,14 @@ impl Store {
                 g.mem.anew.wrote_added(s, true, true);
             }
             match now {
-                Some(h) => g.holdings.insert(*s, h.clone()),
-                None => g.holdings.remove(s),
+                Some(h) => {
+                    g.names.insert(s.name(), *s);
+                    g.holdings.insert(*s, h.clone())
+                }
+                None => {
+                    g.names.remove(&s.name());
+                    g.holdings.remove(s)
+                }
             };
         }
         if !recount.is_empty() {
@@ -650,32 +660,38 @@ impl Store {
     }
 
     /// How this node syncs S (stamped read).
-    pub fn holding(&self, s: &Tid) -> Option<Holding> {
+    pub fn holding(&self, s: &Unit) -> Option<Holding> {
         self.lock().holding(s)
     }
 
+    /// The unit this node syncs named `n` on the wire (spec/wire.md §8), if any: what a peer's
+    /// message naming a unit is read as; one not synced here is answered as for a unit not held.
+    pub fn unit_named(&self, n: &crate::types::UnitName) -> Option<Unit> {
+        self.lock().names.get(n).copied()
+    }
+
     /// S's entry in the units this node syncs: its things and how it is held (stamped read).
-    pub fn synced(&self, s: &Tid) -> Option<Held> {
+    pub fn synced(&self, s: &Unit) -> Option<Held> {
         let g = self.lock();
         g.mem.syncs.read(s);
         g.holdings.get(s).cloned()
     }
 
     /// The units this node syncs, whole (a stamped read of all of them).
-    pub fn syncs(&self) -> BTreeMap<Tid, Held> {
+    pub fn syncs(&self) -> BTreeMap<Unit, Held> {
         let g = self.lock();
         g.mem.syncs.read_all();
         g.holdings.clone()
     }
 
     /// A cursor over the units whose entry moves from now on (`set_holdings`).
-    pub fn syncs_feed(&self) -> osis_base::memo::Feed<Tid> {
+    pub fn syncs_feed(&self) -> osis_base::memo::Feed<Unit> {
         self.lock().mem.syncs.feed()
     }
 
     // Reads
 
-    pub fn entry(&self, s: &Tid, b: &BlobId) -> Result<Option<Entry>> {
+    pub fn entry(&self, s: &Unit, b: &BlobId) -> Result<Option<Entry>> {
         Ok(self.lock().find(s, b)?.map(|(_, r)| entries::to_entry(*b, &r)))
     }
 
@@ -683,7 +699,7 @@ impl Store {
     /// domain: the one door for checking a held entry's stamp. The verdict kept where it entered
     /// (`rows::Vouch`) answers when it is one of these checks'; else the stamp is checked, and
     /// nothing is kept (a read writes nothing, so moves no reader).
-    pub fn stamp_under(&self, s: &Tid, b: &BlobId, keys: &[osis_crypto::VerifyingKey]) -> Result<bool> {
+    pub fn stamp_under(&self, s: &Unit, b: &BlobId, keys: &[osis_crypto::VerifyingKey]) -> Result<bool> {
         let mut g = self.lock();
         let Some((_, row)) = g.find(s, b)? else { return Ok(false) };
         let Some(stamp) = row.stamp else { return Ok(false) };
@@ -694,10 +710,10 @@ impl Store {
     }
 
     /// Every entry of S, durable then ephemeral (stamped reads: memo-safe). O(entries of S).
-    pub fn entries(&self, s: &Tid) -> Result<Vec<Entry>> {
+    pub fn entries(&self, s: &Unit) -> Result<Vec<Entry>> {
         let parts = self.lock().each(|t, _| {
             let mut out = Vec::new();
-            for (k, v) in t.scan_local(&[rows::ENTRY, s.as_bytes()].concat(), b"", usize::MAX)? {
+            for (k, v) in t.scan_local(&[rows::ENTRY, &s.to_bytes()].concat(), b"", usize::MAX)? {
                 let (_, b) = rows::tail_ids(&k)?;
                 out.push(entries::to_entry(b, &EntryRow::decode(&v, entries::class_of(t))?));
             }
@@ -708,17 +724,17 @@ impl Store {
 
     /// The deposited (unstamped) entries of S, durable then ephemeral (stamped reads). O(S's
     /// deposits), which its deposit budget and the peer budgets bound.
-    pub fn deposits(&self, s: &Tid) -> Result<Vec<Entry>> {
-        Ok(self.all_of(&[rows::DEPOSITED, s.as_bytes()].concat())?.into_iter().map(|(_, e)| e).collect())
+    pub fn deposits(&self, s: &Unit) -> Result<Vec<Entry>> {
+        Ok(self.all_of(&[rows::DEPOSITED, &s.to_bytes()].concat())?.into_iter().map(|(_, e)| e).collect())
     }
 
     /// Every deposited entry held, with its unit (a start's listing). O(deposits held).
-    pub fn all_deposits(&self) -> Result<Vec<(Tid, Entry)>> {
+    pub fn all_deposits(&self) -> Result<Vec<(Unit, Entry)>> {
         self.all_of(rows::DEPOSITED)
     }
 
     /// The entries an index under `prefix` (keys `prefix s b`) lists, durable then ephemeral.
-    fn all_of(&self, prefix: &[u8]) -> Result<Vec<(Tid, Entry)>> {
+    fn all_of(&self, prefix: &[u8]) -> Result<Vec<(Unit, Entry)>> {
         let parts = self.lock().each(|t, _| {
             let mut out = Vec::new();
             for (k, _) in t.scan_local(prefix, b"", usize::MAX)? {
@@ -747,7 +763,7 @@ impl Store {
 
     /// A reader's cursor over the entries added, removed (reading absent) or whose wrap, stamp
     /// or deposited flag changed from now on (`(S, blob)`, in order).
-    pub fn entry_feed(&self) -> osis_base::memo::Feed<(Tid, BlobId)> {
+    pub fn entry_feed(&self) -> osis_base::memo::Feed<(Unit, BlobId)> {
         self.lock().mem.fed.feed()
     }
 
@@ -759,12 +775,12 @@ impl Store {
 
     /// The blobs an entry or tombstone of S names and no entry or tombstone of another unit
     /// does (durable or in memory): what S's shred takes from this node whole (`Engine::shredding`).
-    pub fn alone_under(&self, s: &Tid) -> Result<Vec<BlobId>> {
+    pub fn alone_under(&self, s: &Unit) -> Result<Vec<BlobId>> {
         let mut g = self.lock();
         let [of_d, of_m] = g.each(|t, _| {
             let mut of_s = BTreeSet::new();
             for p in [rows::ENTRY, rows::TOMB] {
-                for (k, _) in t.scan_local(&[p, &s.as_bytes()[..]].concat(), b"", usize::MAX)? {
+                for (k, _) in t.scan_local(&[p, &s.to_bytes()[..]].concat(), b"", usize::MAX)? {
                     of_s.insert(rows::tail_ids(&k)?.1);
                 }
             }
@@ -789,7 +805,7 @@ impl Store {
     }
 
     /// The units whose entries name blob `b` (durable or in memory).
-    pub fn naming(&self, b: &BlobId) -> Result<Vec<Tid>> {
+    pub fn naming(&self, b: &BlobId) -> Result<Vec<Unit>> {
         let mut out = self.lock().each(|t, _| entries::naming(t, b))?.concat();
         out.sort();
         out.dedup();
@@ -798,12 +814,12 @@ impl Store {
 
     /// The units holding a durable tombstone of blob `b` (each within `TOMBSTONE_LIFETIME`:
     /// the sweep lifts it then).
-    pub fn tombstoned_under(&self, b: &BlobId) -> Result<Vec<Tid>> {
+    pub fn tombstoned_under(&self, b: &BlobId) -> Result<Vec<Unit>> {
         self.lock().read(|t, _| entries::tombed(t, b))
     }
 
     /// A cursor over the units shredded from now on (`shred`).
-    pub fn shred_feed(&self) -> osis_base::memo::Feed<Tid> {
+    pub fn shred_feed(&self) -> osis_base::memo::Feed<Unit> {
         self.lock().mem.shreds.feed()
     }
 
@@ -813,7 +829,7 @@ impl Store {
     /// each one owed from now on (`set_unheld`, `set_holdings`, `serve_head`, `room_grew`,
     /// `refused_may_be_gone`), with whether the marks were
     /// read (a failure: the caller fails its step). O(the marks) to make.
-    pub fn anew_feed(&self) -> (osis_base::memo::Feed<Tid>, Result<()>) {
+    pub fn anew_feed(&self) -> (osis_base::memo::Feed<Unit>, Result<()>) {
         let mut g = self.lock();
         let feed = g.mem.anew.feed();
         let owed = g.read(|t, _| anew_marks(t, true)).map(|owed| {
@@ -831,13 +847,13 @@ impl Store {
         Ok(d.or(m))
     }
 
-    pub fn tombstone(&self, s: &Tid, b: &BlobId) -> Result<Option<Tombstone>> {
+    pub fn tombstone(&self, s: &Unit, b: &BlobId) -> Result<Option<Tombstone>> {
         let [d, m] = self.lock().each(|t, _| entries::tombstone(t, s, b))?;
         Ok(d.or(m))
     }
 
     /// What S uses: durable and in memory.
-    pub fn usage(&self, s: &Tid) -> Result<(Usage, Usage)> {
+    pub fn usage(&self, s: &Unit) -> Result<(Usage, Usage)> {
         let [d, m] = self.lock().each(|t, _| entries::usage(t, s))?;
         Ok((d, m))
     }
@@ -853,7 +869,7 @@ impl Store {
 
     /// What entry `b` of S counts toward its part's caps (`entries::count`): none for a role
     /// entry or none held.
-    pub(crate) fn counted(&self, s: &Tid, b: &BlobId) -> Result<u64> {
+    pub(crate) fn counted(&self, s: &Unit, b: &BlobId) -> Result<u64> {
         let mut g = self.lock();
         let Some((memory, r)) = g.find(s, b)? else { return Ok(0) };
         let add = g.read_in(memory, |_, env| Ok(entries::count(memory, env, b, &r, true)))?;
@@ -866,7 +882,7 @@ impl Store {
     /// §2 Caps, at a node for what it reads): S's memory cap less what S's ephemeral entries
     /// count, each at least its bytes and an entry of a commit from another node at what it
     /// costs held (`set_memory_charge`). Own entries count their bytes too (local policy).
-    pub fn memory_room(&self, s: &Tid) -> Result<u64> {
+    pub fn memory_room(&self, s: &Unit) -> Result<u64> {
         let mut g = self.lock();
         let used = g.read_in(true, |t, _| entries::usage(t, s))?.bytes;
         Ok(g.policy.memory_bytes.saturating_sub(used))
@@ -882,19 +898,19 @@ impl Store {
 
     /// Whether entry `e`'s stamp verifies under a head write key of S (a relay-only entry at a
     /// node keeping S unread, spec/sync-store.md §6 Relay-only).
-    pub fn stamp_vouches(&self, s: &Tid, e: &Entry) -> Result<bool> {
+    pub fn stamp_vouches(&self, s: &Unit, e: &Entry) -> Result<bool> {
         let Some(stamp) = e.stamp else { return Ok(false) };
         self.lock().read(|t, env| Ok(head_vouch(t, env, s, &e.blob, &e.wrap, &stamp, None)?.is_some()))
     }
 
     /// The head S serves.
-    pub fn head(&self, s: &Tid) -> Result<Option<Arc<Head>>> {
+    pub fn head(&self, s: &Unit) -> Result<Option<Arc<Head>>> {
         self.lock().read(|t, env| head::head(t, env, s))
     }
 
     /// S's head claim keys (spec/sync-store.md §3 Bound): the claim keys of its entries' blocks
     /// bound to a head sync key; none with no head.
-    pub fn head_claim_keys(&self, s: &Tid) -> Result<Vec<[u8; 32]>> {
+    pub fn head_claim_keys(&self, s: &Unit) -> Result<Vec<[u8; 32]>> {
         self.lock().read(|t, env| {
             let mut out = Vec::new();
             for k in head::head(t, env, s)?.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)) {
@@ -905,7 +921,7 @@ impl Store {
     }
 
     /// S's entries with a claim block bound to a head sync key (spec/sync-store.md §3 Bound).
-    pub fn head_bound_entries(&self, s: &Tid) -> Result<Vec<BlobId>> {
+    pub fn head_bound_entries(&self, s: &Unit) -> Result<Vec<BlobId>> {
         self.lock().read(|t, env| {
             let mut out = Vec::new();
             for k in head::head(t, env, s)?.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)) {
@@ -919,7 +935,7 @@ impl Store {
     /// head: what a stopped S still tests for its claims, keeping none (spec/sync-judgement.md §6
     /// Stops). A head sync epoch whose sync key this node does not know binds any block: its
     /// claims are found by claim key alone.
-    pub fn stopped_bound(&self, s: &Tid, bytes: &[u8]) -> Result<bool> {
+    pub fn stopped_bound(&self, s: &Unit, bytes: &[u8]) -> Result<bool> {
         let mut g = self.lock();
         if !g.unheld.contains(s) {
             return Ok(false);
@@ -927,7 +943,7 @@ impl Store {
         g.read(|t, env| {
             let Some(h) = head::head(t, env, s)? else { return Ok(false) };
             if h.sync.iter().any(|e| e.sync.is_none()) {
-                return Ok(osis_blob::clear_prefix(bytes).ok().flatten().is_some_and(|p| p.blocks().iter().any(|x| x.verifies(s, p.salt()))));
+                return Ok(osis_blob::clear_prefix(bytes).ok().flatten().is_some_and(|p| p.blocks().iter().any(|x| x.verifies(&s.tid, p.salt()))));
             }
             Ok(h.keys(osis_crypto::RoleKey::Sync).iter().any(|k| claims::binds(s, bytes, &k.to_bytes())))
         })
@@ -937,21 +953,21 @@ impl Store {
     /// §3 Bound).
     /// The claim pages entry `b` of S names (spec/wire.md §5 Claim pages), as indexed from its
     /// bytes: they go with it.
-    pub fn pages_of(&self, s: &Tid, b: &BlobId) -> Result<Vec<BlobId>> {
+    pub fn pages_of(&self, s: &Unit, b: &BlobId) -> Result<Vec<BlobId>> {
         self.lock().read(|t, _| claims::pages_of(t, s, b))
     }
 
     /// The entry of S whose blocks name claim page `p`, if one is indexed here.
-    pub fn page_owner(&self, s: &Tid, p: &BlobId) -> Result<Option<BlobId>> {
+    pub fn page_owner(&self, s: &Unit, p: &BlobId) -> Result<Option<BlobId>> {
         self.lock().read(|t, _| claims::page_owner(t, s, p))
     }
 
-    pub fn entries_bound_to(&self, s: &Tid, pk: &[u8; 32]) -> Result<Vec<BlobId>> {
+    pub fn entries_bound_to(&self, s: &Unit, pk: &[u8; 32]) -> Result<Vec<BlobId>> {
         self.lock().read(|t, _| claims::entries_bound_to(t, s, pk))
     }
 
     /// The ID of the head S serves.
-    pub fn head_id(&self, s: &Tid) -> Result<Option<HeadId>> {
+    pub fn head_id(&self, s: &Unit) -> Result<Option<HeadId>> {
         Ok(self.head(s)?.map(|h| h.id()))
     }
 
@@ -963,14 +979,14 @@ impl Store {
     /// `uncharge`d; a new one past `from`'s peer budget is not kept (5). Refused: a tombstoned
     /// blob ID (never logged again under it), an expired or malformed blob, a relay-only one
     /// (never held).
-    pub fn log(&mut self, s: &Tid, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
+    pub fn log(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
         self.log_checked(s, e, bytes, from, None, false)
     }
 
     /// `log` of an entry that gives this node something held (spec/sync-store.md §5 Peer budget):
     /// charged to no one, `from` kept as the peer that brought it, charged to it once the entry
     /// neither gives nor vouches (`charge_unvouched`).
-    pub fn log_given(&mut self, s: &Tid, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
+    pub fn log_given(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
         self.log_checked(s, e, bytes, from, None, true)
     }
 
@@ -980,7 +996,7 @@ impl Store {
     /// S's thing as the engine judges it, which the served head may not follow yet) replaces a
     /// held one that is not (stamped in place on a head move). A held stamp's kept verdict
     /// answers for it, and the new one is checked once.
-    pub fn take_stamp(&mut self, s: &Tid, b: &BlobId, wrap: &crate::types::Wrap, stamp: &osis_crypto::Signature, head: Option<osis_crypto::VerifyingKey>, from: Source) -> Result<()> {
+    pub fn take_stamp(&mut self, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, stamp: &osis_crypto::Signature, head: Option<osis_crypto::VerifyingKey>, from: Source) -> Result<()> {
         let Some(e) = self.entry(s, b)? else { return Ok(()) };
         if e.stamp == Some(*stamp) || e.wrap != *wrap || self.blob_len(b)?.is_none() {
             return Ok(());
@@ -1005,7 +1021,7 @@ impl Store {
 
     /// `log`, with the verdict on `e`'s stamp under S's head already checked (`checked`), else
     /// checked here for a peer's stamp; `given`: it gives something held (`log_given`).
-    fn log_checked(&mut self, s: &Tid, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>, checked: Option<Option<Vouch>>, given: bool) -> Result<Code> {
+    fn log_checked(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>, checked: Option<Option<Vouch>>, given: bool) -> Result<Code> {
         let mut g = self.lock();
         let b = e.blob;
         let found = match &bytes {
@@ -1089,7 +1105,7 @@ impl Store {
 
     /// Drops entry `b` of S by this node's own judgement (spec/sync-judgement.md §3 Own store),
     /// leaving a tombstone with `note` (what the entry was). Whether it was held.
-    pub fn drop_entry(&mut self, s: &Tid, b: &BlobId, note: Vec<u8>) -> Result<bool> {
+    pub fn drop_entry(&mut self, s: &Unit, b: &BlobId, note: Vec<u8>) -> Result<bool> {
         let mut g = self.lock();
         let tomb = Tombstone { at: g.now, deleted: false, note };
         let memory = g.find(s, b)?.is_some_and(|(m, _)| m);
@@ -1098,7 +1114,7 @@ impl Store {
 
     /// Drops entry `b` of S, judged outside S's required set here, with no tombstone: judged so
     /// wrongly, it is logged or pulled again once required. Whether it was held.
-    pub fn unlog_entry(&mut self, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn unlog_entry(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         let mut g = self.lock();
         let Some((memory, _)) = g.find(s, b)? else { return Ok(false) };
         g.write_in(memory, |t, env| entries::remove(t, env, s, b, Removal::Untombed))
@@ -1106,7 +1122,7 @@ impl Store {
 
     /// Ends S's tombstone of `b` (spec/sync-judgement.md §4: a part counting missing again lifts
     /// this node's own tombstones). Whether there was one.
-    pub fn lift_tombstone(&mut self, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn lift_tombstone(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         let mut g = self.lock();
         Ok(g.write_in(true, |t, env| entries::lift(t, env, s, b))? | g.write(|t, env| entries::lift(t, env, s, b))?)
     }
@@ -1116,7 +1132,7 @@ impl Store {
     /// spec/sync-store.md §5 Peer budget), charged to the peer that brought it, as an unstamped
     /// one. Past that peer's budget, or with its peer gone, it is not kept (no tombstone: fetched
     /// again where present). Whether it was kept.
-    pub fn charge_unvouched(&mut self, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn charge_unvouched(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         let mut g = self.lock();
         let Some((memory, old)) = g.find(s, b)? else { return Ok(false) };
         let next = g.read(|t, env| unvouched(t, env, s, b, &old))?;
@@ -1129,7 +1145,7 @@ impl Store {
     }
 
     /// Entry `b` of S gives this node something held: its charge to the peer that brought it ends.
-    pub fn uncharge(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    pub fn uncharge(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         // its claim pages with it (spec/wire.md §5 Claim pages: a page gives what its blob does)
         for p in self.pages_of(s, b)? {
             self.uncharge(s, &p)?;
@@ -1143,20 +1159,20 @@ impl Store {
     }
 
     /// Whether a source was recorded holding entry `b` of S (`set_elsewhere`).
-    pub fn elsewhere(&self, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn elsewhere(&self, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.lock().find(s, b)?.is_some_and(|(_, r)| r.elsewhere))
     }
 
     /// Records that a source holds entry `b` of S (spec/sync-status.md §2: kept while the entry
     /// is), in the entry's row. Nothing for an entry not held.
-    pub fn set_elsewhere(&mut self, s: &Tid, b: &BlobId) -> Result<()> {
+    pub fn set_elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let mut g = self.lock();
         let Some((memory, old)) = g.find(s, b)? else { return Ok(()) };
         g.write_in(memory, |t, env| entries::change(t, env, s, b, &old, EntryRow { elsewhere: true, ..old.clone() }))
     }
 
     /// S's served head, as the engine judges it; a head move logs a head event.
-    pub fn serve_head(&mut self, s: &Tid, h: &Head) -> Result<()> {
+    pub fn serve_head(&mut self, s: &Unit, h: &Head) -> Result<()> {
         let mut g = self.lock();
         let moved = g.write(|t, env| head::serve(t, env, s, h))?;
         // refusals told under the old head are shown again (`anew_feed`)
@@ -1176,7 +1192,7 @@ impl Store {
     /// sources whose place passes the entry once it settles, `wait_room`). A deposited entry of its blob ID takes the
     /// stamp; a stamped one changes nothing, and one held with this wrap and stamp is taken (0) unjudged:
     /// shown again (a pull from the start), it is no refusal under a head that moved since.
-    pub fn take_stamped(&mut self, s: &Tid, e: &Entry, bytes: Vec<u8>, from: &[Source]) -> Result<Code> {
+    pub fn take_stamped(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>, from: &[Source]) -> Result<Code> {
         let mut g = self.lock();
         if g.holding(s) != Some(Holding::Unread) {
             return Ok(Code::DECLINED);
@@ -1242,7 +1258,7 @@ impl Store {
     /// `from` (the sources whose place passes the entry), so it is fetched again there once the
     /// cap has `need` (`room_grew`; one past the whole cap never), as at a node keeping S unread
     /// (spec/sync-streams.md §4 Full).
-    pub fn refused_room(&mut self, s: &Tid, bytes: &[u8], need: u64, from: &[Source]) -> Result<()> {
+    pub fn refused_room(&mut self, s: &Unit, bytes: &[u8], need: u64, from: &[Source]) -> Result<()> {
         let mut g = self.lock();
         let expires = Prefix::parse(bytes).ok().and_then(|p| p.expiry());
         g.wait_room(s, Cap::Memory, need, expires, from)
@@ -1253,7 +1269,7 @@ impl Store {
     /// each time it is applied). It is not held: dropped with no tombstone, and its refusal
     /// queued for the sources passing it (`take_refused`, `mark_refused`), as one refused when
     /// pulled (`refused_room`).
-    pub fn refused_held(&mut self, s: &Tid, b: &BlobId, need: u64) -> Result<()> {
+    pub fn refused_held(&mut self, s: &Unit, b: &BlobId, need: u64) -> Result<()> {
         let Some(e) = self.entry(s, b)? else { return Ok(()) };
         self.unlog_entry(s, b)?;
         self.lock().refused.push(RoomRefusal { s: *s, need, expires: e.expires });
@@ -1282,7 +1298,7 @@ impl Store {
     /// signature, a relay-only, oversized, malformed or expired blob, a unit not synced.
     pub fn take_deposit(&mut self, d: &DepositItem, from: Option<Source>) -> Result<Code> {
         let mut g = self.lock();
-        let s = d.unit_tid;
+        let Some(s) = g.names.get(&d.unit).copied() else { return Ok(Code::DECLINED) };
         let Some(holding) = g.holding(&s) else { return Ok(Code::DECLINED) };
         let b = osis_blob::blob_id(&d.blob);
         let Ok((class, expires)) = check_blob(&d.blob, &b).and_then(|x| kept(x, g.now)) else { return Ok(Code::DECLINED) };
@@ -1297,7 +1313,7 @@ impl Store {
             if held {
                 return Ok(Err(Code::OK));
             }
-            let Some(signed) = head.keys(osis_crypto::RoleKey::Deposit).into_iter().find_map(|k| osis_blob::verify_deposit(k, &s, &b, &d.wrap, &d.sig).ok()) else { return Ok(Err(Code::DECLINED)) };
+            let Some(signed) = head.keys(osis_crypto::RoleKey::Deposit).into_iter().find_map(|k| osis_blob::verify_deposit(k, &d.unit, &b, &d.wrap, &d.sig).ok()) else { return Ok(Err(Code::DECLINED)) };
             let role = signed == osis_blob::Signed::RoleEntry;
             let mut claims = 0;
             for k in head.keys(osis_crypto::RoleKey::Sync) {
@@ -1341,13 +1357,13 @@ impl Store {
     /// verifying under the keys of the head served before only is 9, any other 1. 13: S not held; 14: S read.
     /// One transaction for the durable items; each reads only its blob's prefix: a blob the
     /// engine makes on demand (`rows::BlobRow`) has its prefix in `made` (`take_delete_made`).
-    pub fn take_delete(&mut self, s: &Tid, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
+    pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
         self.take_delete_made(s, items, by, &BTreeMap::new())
     }
 
     /// `take_delete`, with the prefixes of the blobs the engine makes on demand (read through
     /// `blob_bytes` by the caller).
-    pub fn take_delete_made(&mut self, s: &Tid, items: &[DeleteItem], by: Option<&Credential>, made: &BTreeMap<BlobId, Prefix>) -> Result<Vec<Code>> {
+    pub fn take_delete_made(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>, made: &BTreeMap<BlobId, Prefix>) -> Result<Vec<Code>> {
         let mut g = self.lock();
         let all = |c: Code| Ok(vec![c; items.len()]);
         match g.holding(s) {
@@ -1355,7 +1371,7 @@ impl Store {
             Some(Holding::Read | Holding::Stub) => return all(Code::DECLINED),
             Some(Holding::Unread) => {}
         }
-        let public: Vec<[u8; 32]> = g.read(|t, env| Ok(head::head(t, env, s)?.iter().flat_map(|h| h.step_keys().map(|k| osis_crypto::public_claim_key(s, k).verifying_key().to_bytes()).collect::<Vec<_>>()).collect()))?;
+        let public: Vec<[u8; 32]> = g.read(|t, env| Ok(head::head(t, env, s)?.iter().flat_map(|h| h.step_keys().map(|k| osis_crypto::public_claim_key(&s.tid, k).verifying_key().to_bytes()).collect::<Vec<_>>()).collect()))?;
         if by.is_none_or(|c| public.iter().any(|k| *c == Credential::ClaimKey(*k))) {
             return all(Code::NOT_OPEN);
         }
@@ -1383,7 +1399,7 @@ impl Store {
                     Some(p) => Some(p),
                     None => read_prefix(t, &b)?.or_else(|| made.get(&b).cloned()),
                 };
-                let code = if d.verify(&head, prefix.as_ref()).is_ok() {
+                let code = if d.verify(&s.name(), &head, prefix.as_ref()).is_ok() {
                     if mem_held {
                         ephemeral.push(b);
                         Code::OK
@@ -1395,7 +1411,7 @@ impl Store {
                     } else {
                         Code::REFUSED
                     }
-                } else if before.as_deref().is_some_and(|h| d.verify(h, prefix.as_ref()).is_ok()) {
+                } else if before.as_deref().is_some_and(|h| d.verify(&s.name(), h, prefix.as_ref()).is_ok()) {
                     Code::NOT_HEAD_KEY
                 } else {
                     Code::REFUSED
@@ -1430,7 +1446,7 @@ impl Store {
                     first = false;
                 }
                 for e in r.events {
-                    let s = e.event.unit_tid();
+                    let s = e.event.unit();
                     if let Some(until) = members.until(&s)
                         && served(t, &e, until)?
                     {
@@ -1446,7 +1462,7 @@ impl Store {
 
     /// Up to `max` events of S alone after `from` (a join: from the start with none), `until` as
     /// in `read_log`. Costs S's events after `from`, however many other units hold.
-    pub fn read_sync(&self, s: &Tid, until: Option<Position>, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
+    pub fn read_sync(&self, s: &Unit, until: Option<Position>, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
         self.lock().read(|t, _| {
             let mut r = t.log_read_sync(s, from.map(Vec::as_slice), max)?;
             let mut keep = Vec::with_capacity(r.events.len());
@@ -1462,12 +1478,12 @@ impl Store {
 
     /// The memory part of the log of S after counter `after`: each ephemeral entry's latest event
     /// (`true`: present), and the counter read to.
-    pub fn read_memory(&self, s: &Tid, after: u64, max: usize) -> (Vec<(u64, BlobId, bool)>, u64) {
+    pub fn read_memory(&self, s: &Unit, after: u64, max: usize) -> (Vec<(u64, BlobId, bool)>, u64) {
         self.lock().mem.events(s, after, max)
     }
 
     /// The memory log's events after counter `after` (`memory_mark`), each with its unit.
-    pub fn memory_since(&self, after: u64) -> Vec<(u64, Tid)> {
+    pub fn memory_since(&self, after: u64) -> Vec<(u64, Unit)> {
         self.lock().mem.since(after)
     }
 
@@ -1489,12 +1505,12 @@ impl Store {
 
     /// The position entry `b` of S was first logged at, while the log holds it: what a member
     /// ended at `until` may still fetch (spec/sync-streams.md §4).
-    pub fn first_logged(&self, s: &Tid, b: &BlobId) -> Result<Option<Position>> {
+    pub fn first_logged(&self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         self.lock().read(|t, _| Ok(t.log_entry_first(s, b)?))
     }
 
     /// The position of S's head event in the log (none: no head logged).
-    pub fn head_at(&self, s: &Tid) -> Result<Option<Position>> {
+    pub fn head_at(&self, s: &Unit) -> Result<Option<Position>> {
         self.lock().read(|t, _| Ok(t.log_head_at(s)?))
     }
 
@@ -1508,7 +1524,7 @@ impl Store {
     /// The units with a usage or a path here (`U/`, `H/`): every one whose store holds
     /// something. O(those); read at a start (spec/sync-set.md §3: what left while the node was
     /// down still holds its rows).
-    pub fn held_ids(&self) -> Result<BTreeSet<Tid>> {
+    pub fn held_ids(&self) -> Result<BTreeSet<Unit>> {
         self.lock().read(|t, _| {
             let mut out = BTreeSet::new();
             for p in [rows::USAGE, rows::HEAD] {
@@ -1522,11 +1538,11 @@ impl Store {
 
     /// Leaving S (spec/sync-set.md §3): every row of S goes, wraps and keys shredded, with S's
     /// log events, its usage, and S in every peer record (the one transaction that stops it).
-    pub fn shred(&mut self, s: &Tid) -> Result<()> {
+    pub fn shred(&mut self, s: &Unit) -> Result<()> {
         let mut g = self.lock();
         let empty = |t: &mut Transaction<'_>, env: &mut Env<'_>| -> Result<()> {
             drop_entries(t, env, s)?;
-            for (k, _) in t.scan_local(&[rows::TOMB, s.as_bytes()].concat(), b"", usize::MAX)? {
+            for (k, _) in t.scan_local(&[rows::TOMB, &s.to_bytes()].concat(), b"", usize::MAX)? {
                 let (_, b) = rows::tail_ids(&k)?;
                 entries::lift(t, env, s, &b)?;
             }
@@ -1559,12 +1575,12 @@ impl Store {
     /// Whether S's first sync here ended (spec/sync-streams.md §5): a source's stream of S stood
     /// at the end of a listing from the start since S was last shredded or raised here. Stamped
     /// (row `F/`).
-    pub fn first_synced(&self, s: &Tid) -> Result<bool> {
+    pub fn first_synced(&self, s: &Unit) -> Result<bool> {
         self.lock().read(|t, _| Ok(t.get_local(&rows::first_key(s))?.is_some()))
     }
 
     /// S's first sync here ended: kept until S is shredded or raised (`first_synced`).
-    pub fn set_first_synced(&mut self, s: &Tid) -> Result<()> {
+    pub fn set_first_synced(&mut self, s: &Unit) -> Result<()> {
         let k = rows::first_key(s);
         let mut g = self.lock();
         if g.read(|t, _| Ok(t.get_local(&k)?.is_some()))? {
@@ -1579,7 +1595,7 @@ impl Store {
     /// Streams moved the places of S at `srcs` back to the start (`f`, its writes): in one
     /// transaction the `N/` mark goes and so do those sources' room marks (`unmark`: S full with
     /// none left is full no longer).
-    pub(crate) fn reset_anew(&mut self, s: &Tid, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
+    pub(crate) fn reset_anew(&mut self, s: &Unit, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
         self.lock().unmark(s, srcs, |t| {
             f(t)?;
             t.remove_local(&rows::anew_key(s), Shred::No).map(drop)
@@ -1588,14 +1604,14 @@ impl Store {
 
     /// In `t`: whether S's pull anew is owed at every source (a dropped copy, a raise to read)
     /// rather than only at those whose rows say so (`ANEW_SOME`, or no mark).
-    pub(crate) fn anew_everywhere(t: &mut Transaction<'_>, s: &Tid) -> std::result::Result<bool, osis_store::Error> {
+    pub(crate) fn anew_everywhere(t: &mut Transaction<'_>, s: &Unit) -> std::result::Result<bool, osis_store::Error> {
         Ok(t.get_local(&rows::anew_key(s))?.is_some_and(|v| v != rows::ANEW_SOME))
     }
 
     /// The room marks of S (spec/sync-streams.md §4 Full): each source whose place passed an
     /// entry of S refused for room, and whether S is owed a pull from the start there. O(S's
     /// marks).
-    pub fn room_marks(&self, s: &Tid) -> Result<Vec<(Source, bool)>> {
+    pub fn room_marks(&self, s: &Unit) -> Result<Vec<(Source, bool)>> {
         let mut g = self.lock();
         let mut out = Vec::new();
         for memory in [true, false] {
@@ -1612,12 +1628,12 @@ impl Store {
 
     /// Whether S is full: it refused an entry for room that has not grown since, and some
     /// source's room mark of S stands (spec/sync-streams.md §4 Full).
-    pub fn waits_room(&self, s: &Tid) -> bool {
+    pub fn waits_room(&self, s: &Unit) -> bool {
         self.lock().full(s)
     }
 
     /// Whether S takes nothing until judged again: its copy dropped past its keys (`set_unheld`).
-    pub fn unheld(&self, s: &Tid) -> bool {
+    pub fn unheld(&self, s: &Unit) -> bool {
         self.lock().unheld.contains(s)
     }
 
@@ -1628,7 +1644,7 @@ impl Store {
     /// cap counts, the caps, S's holding, the clock past a latest expiry). The units full no
     /// longer, those whose last room mark went since the last call (`unmark`) included, each not
     /// full again since.
-    pub fn room_grew(&mut self) -> Result<Vec<Tid>> {
+    pub fn room_grew(&mut self) -> Result<Vec<Unit>> {
         let mut g = self.lock();
         let mut fx = std::mem::replace(&mut g.room_fx, Effects::new(ROOM_JUDGED));
         let judged = judge_rooms(&mut g, &mut fx);
@@ -1646,7 +1662,7 @@ impl Store {
     /// the start there (`N/` `ANEW_SOME` over none, the `anew` feed), in one transaction before
     /// that source's place passes what showed it. Nothing where `src` holds no standing mark of
     /// S: a source whose place passed nothing refused shows nothing of it.
-    pub fn refused_may_be_gone(&mut self, s: &Tid, src: Source) -> Result<()> {
+    pub fn refused_may_be_gone(&mut self, s: &Unit, src: Source) -> Result<()> {
         let mut g = self.lock();
         if g.mark(s, src)? != Some(false) {
             return Ok(());
@@ -1665,7 +1681,7 @@ impl Store {
     /// `src` lists S from the start (spec/sync-streams.md §4 Full): what it shows of S is shown
     /// again, so its room mark of S goes (`unmark`), before any of the listing is judged; what it
     /// refuses again marks it again.
-    pub fn listed_from_start(&mut self, s: &Tid, src: Source) -> Result<()> {
+    pub fn listed_from_start(&mut self, s: &Unit, src: Source) -> Result<()> {
         let mut g = self.lock();
         if g.mark(s, src)?.is_none() {
             return Ok(());
@@ -1680,7 +1696,7 @@ impl Store {
     /// anew (`anew_feed`): its sources' positions passed the entries dropped. The drop is marked
     /// durably (`N/`) until streams moved every source's place of S back to the start
     /// (`reset_anew`), so a restart between finds S unheld, to be judged again.
-    pub fn set_unheld(&mut self, s: &Tid, unheld: bool) -> Result<()> {
+    pub fn set_unheld(&mut self, s: &Unit, unheld: bool) -> Result<()> {
         let mut g = self.lock();
         if !unheld {
             if g.unheld.remove(s) {
@@ -1741,7 +1757,7 @@ impl Store {
         }
         // a record's room marks went with it: each full S is judged again (rare: brute force)
         if !evicted.is_empty() {
-            let full: BTreeSet<Tid> = g.room.keys().map(|(s, _)| *s).collect();
+            let full: BTreeSet<Unit> = g.room.keys().map(|(s, _)| *s).collect();
             for s in full {
                 g.unmark(&s, &[], |_| Ok(()))?;
             }
@@ -1762,7 +1778,7 @@ impl Store {
     /// a peer's record keeps no presence of it, and it is relisted at the next join, living at
     /// most its drift window.
     fn gone_from(t: &mut Transaction<'_>, env: &mut Env<'_>, src: Source) -> Result<()> {
-        let heir = |t: &mut Transaction<'_>, env: &Env<'_>, s: &Tid, b: &BlobId, size: Option<u64>| if t.is_memory() { Ok(None) } else { heir(t, env, src, s, b, size) };
+        let heir = |t: &mut Transaction<'_>, env: &Env<'_>, s: &Unit, b: &BlobId, size: Option<u64>| if t.is_memory() { Ok(None) } else { heir(t, env, src, s, b, size) };
         for (k, _) in t.scan_local(&[rows::CHARGED, &rows::source_bytes(src)].concat(), b"", usize::MAX)? {
             let (s, b) = rows::tail_ids(&k)?;
             let Some(old) = entries::get(t, &s, &b)? else { continue };
@@ -1786,7 +1802,7 @@ impl Store {
 
     /// Writes (or with `None` removes) the row `src` keeps of S in its own part, written at `at`:
     /// it ages out after `TOMBSTONE_LIFETIME` (`settle_at`).
-    fn source_put(&mut self, src: Source, s: &Tid, tag: u8, key: &[u8], val: Option<(Time, Vec<u8>)>) -> Result<()> {
+    fn source_put(&mut self, src: Source, s: &Unit, tag: u8, key: &[u8], val: Option<(Time, Vec<u8>)>) -> Result<()> {
         self.lock().write_in(source::home(src), |t, _| {
             match val {
                 Some((at, v)) => source::put_aging(t, src, tag, s, key, at, v)?,
@@ -1796,21 +1812,21 @@ impl Store {
         })
     }
 
-    fn source_get(&self, src: Source, s: &Tid, tag: u8, key: &[u8]) -> Result<Option<Vec<u8>>> {
+    fn source_get(&self, src: Source, s: &Unit, tag: u8, key: &[u8]) -> Result<Option<Vec<u8>>> {
         self.lock().read_in(source::home(src), |t, _| Ok(source::get(t, src, tag, s, key)?))
     }
 
     /// The stand of "logged again once" for `body` at `src` (spec/sync-judgement.md §4).
-    pub fn stand(&self, src: Source, s: &Tid, body: &[u8]) -> Result<Option<Stand>> {
+    pub fn stand(&self, src: Source, s: &Unit, body: &[u8]) -> Result<Option<Stand>> {
         self.source_get(src, s, STAND, body)?.map(|v| Stand::decode(&v)).transpose()
     }
 
-    pub fn set_stand(&mut self, src: Source, s: &Tid, body: &[u8], stand: Option<&Stand>) -> Result<()> {
+    pub fn set_stand(&mut self, src: Source, s: &Unit, body: &[u8], stand: Option<&Stand>) -> Result<()> {
         self.source_put(src, s, STAND, body, stand.map(|x| (x.at, x.encode())))
     }
 
     /// This node saw entry `b` of S deleted at `src`, now (spec/sync-judgement.md §3 Neither).
-    pub fn saw_deleted(&mut self, src: Source, s: &Tid, b: &BlobId) -> Result<()> {
+    pub fn saw_deleted(&mut self, src: Source, s: &Unit, b: &BlobId) -> Result<()> {
         let now = self.lock().now;
         self.source_put(src, s, SEEN, &b.0, Some((now, now.0.to_be_bytes().to_vec())))?;
         Ok(())
@@ -1818,13 +1834,13 @@ impl Store {
 
     /// Every delete this node saw at a source within `TOMBSTONE_LIFETIME`, of every source: a
     /// start judges what each showed deleted as what each shows present. O(rows).
-    pub fn deletes_seen_all(&self) -> Result<Vec<(Source, Tid, BlobId)>> {
+    pub fn deletes_seen_all(&self) -> Result<Vec<(Source, Unit, BlobId)>> {
         let rows = self.lock().each(|t, _| Ok(source::tag_rows(t, SEEN)?))?;
         Ok(rows.into_iter().flatten().filter_map(|(src, s, k)| Some((src, s, BlobId(k.try_into().ok()?)))).collect())
     }
 
     /// Whether this node saw entry `b` of S deleted at `src` within `TOMBSTONE_LIFETIME`.
-    pub fn seen_deleted(&self, src: Source, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn seen_deleted(&self, src: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.source_get(src, s, SEEN, &b.0)?.is_some())
     }
 
@@ -1858,7 +1874,8 @@ impl Store {
             for (k, _) in due(t, rows::AGING, now.0.checked_sub(TOMBSTONE_LIFETIME_MS))? {
                 let at = time_of(&k)?;
                 let mut r = R::new(k.get(rows::AGING.len() + 8..).unwrap_or_default());
-                let (s, tag, key) = (Tid::from_bytes(r.array()?), r.u8()?, r.bytes()?.to_vec());
+                let s = Unit::from_bytes(&r.array::<{ osis_blob::UNIT_LEN }>()?).ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("sync store aging row")))?;
+                let (tag, key) = (r.u8()?, r.bytes()?.to_vec());
                 let src = r.source()?.ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("sync store aging row")))?;
                 t.remove_local(&k, Shred::No)?;
                 // a row written again since ages from its new time
@@ -1928,7 +1945,7 @@ fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> 
         return Ok(true);
     }
     Ok(match e.event {
-        NodeEvent::Added(s, b) | NodeEvent::Deleted { unit_tid: s, blob: b, .. } => t.log_entry_first(&s, &b)?.is_some_and(|f| f <= until),
+        NodeEvent::Added(s, b) | NodeEvent::Deleted { unit: s, blob: b, .. } => t.log_entry_first(&s, &b)?.is_some_and(|f| f <= until),
         NodeEvent::Head(_) => false,
     })
 }
@@ -1936,7 +1953,7 @@ fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> 
 /// The verdict on `stamp` of entry `b` of S under `wrap` by a head write key of S, in either
 /// domain (`kept`, a verdict on exactly this wrap and stamp, answering when it is that key's):
 /// none when it does not verify.
-fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, wrap: &[u8], stamp: &osis_crypto::Signature, kept: Option<Vouch>) -> Result<Option<Vouch>> {
+fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, wrap: &[u8], stamp: &osis_crypto::Signature, kept: Option<Vouch>) -> Result<Option<Vouch>> {
     let Some(head) = head::head(t, env, s)? else { return Ok(None) };
     if head.write.iter().any(|k| rows::answers(kept, k)) {
         return Ok(kept);
@@ -1945,8 +1962,8 @@ fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, w
 }
 
 /// Removes every entry of S in `t`'s part, as expired (no event). O(S's entries).
-fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<()> {
-    for (k, _) in t.scan_local(&[rows::ENTRY, s.as_bytes()].concat(), b"", usize::MAX)? {
+fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<()> {
+    for (k, _) in t.scan_local(&[rows::ENTRY, &s.to_bytes()].concat(), b"", usize::MAX)? {
         entries::remove(t, env, s, &rows::tail_ids(&k)?.1, Removal::Expired)?;
     }
     Ok(())
@@ -1956,7 +1973,7 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid) -> Result<(
 /// a peer's record, not `src`, known to hold it, with room for its `size` when it
 /// is charged. Else nobody: the entry goes, and a stream that passed it would not bring it
 /// again. O(records that showed it).
-fn heir(t: &mut Transaction<'_>, env: &Env<'_>, src: Source, s: &Tid, b: &BlobId, size: Option<u64>) -> Result<Option<Source>> {
+fn heir(t: &mut Transaction<'_>, env: &Env<'_>, src: Source, s: &Unit, b: &BlobId, size: Option<u64>) -> Result<Option<Source>> {
     for rec in t.records_with_row(s, rows::tag::PRESENT, &b.0, usize::MAX)? {
         let to = Source::Record(rec);
         if to == src {
@@ -1975,7 +1992,7 @@ fn heir(t: &mut Transaction<'_>, env: &Env<'_>, src: Source, s: &Tid, b: &BlobId
 /// What `Store::charge_unvouched` makes of entry row `old`: kept as it is (`Some(None)`: its own,
 /// charged or still vouching), kept charged to the peer that brought it (`Some(Some(row))`), or
 /// not kept (`None`).
-fn unvouched(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, old: &EntryRow) -> Result<Option<Option<EntryRow>>> {
+fn unvouched(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow) -> Result<Option<Option<EntryRow>>> {
     if old.own || old.charged.is_some() {
         return Ok(Some(None));
     }
@@ -2011,7 +2028,7 @@ fn source_charge(t: &mut Transaction<'_>, src: Source) -> Result<u64> {
 /// entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
 /// the memory total in memory.
-fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, add: u64) -> Result<Option<Cap>> {
+fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64) -> Result<Option<Cap>> {
     if env.holding(s) != Some(Holding::Unread) {
         return Ok(None);
     }
@@ -2112,18 +2129,18 @@ pub(crate) const UNREAD_FIXED: &str = "unread fixed";
 
 /// The stamp key of a full key's least need (`Inner::wait_room`).
 #[derive(Hash)]
-struct RoomNeed<'a>(&'a Tid, Cap);
+struct RoomNeed<'a>(&'a Unit, Cap);
 
 /// Each of `ended` full no longer (spec/sync-streams.md §4 Full): its `R/` rows go in one
 /// transaction with each room mark of it becoming owed and a `N/` mark (`ANEW_SOME`, over none:
 /// another pulls from every source) while held, so it is pulled from the start at each source
 /// whose place passed what it refused (`anew_feed`); S no longer held loses its marks. On a failure nothing changes and each key is
 /// judged again.
-fn end_full(g: &mut Inner, ended: &BTreeSet<Tid>) -> Result<()> {
+fn end_full(g: &mut Inner, ended: &BTreeSet<Unit>) -> Result<()> {
     if ended.is_empty() {
         return Ok(());
     }
-    let keys: Vec<(Tid, Cap)> = ended.iter().flat_map(|s| g.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect::<Vec<_>>()).collect();
+    let keys: Vec<(Unit, Cap)> = ended.iter().flat_map(|s| g.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect::<Vec<_>>()).collect();
     let wrote = g.write(|t, env| {
         let mut anew = Vec::new();
         for k in &keys {
@@ -2169,7 +2186,7 @@ fn end_full(g: &mut Inner, ended: &BTreeSet<Tid>) -> Result<()> {
 /// In `t`: S held is owed a pull from the start at the sources whose rows say so (`N/`
 /// `ANEW_SOME`, written over no mark: another covers it). Whether S is held (it is pulled anew
 /// then, by this mark or the one standing).
-fn mark_some(t: &mut Transaction<'_>, env: &Env<'_>, s: &Tid) -> Result<bool> {
+fn mark_some(t: &mut Transaction<'_>, env: &Env<'_>, s: &Unit) -> Result<bool> {
     if env.holding(s).is_none() {
         return Ok(false);
     }
@@ -2182,7 +2199,7 @@ fn mark_some(t: &mut Transaction<'_>, env: &Env<'_>, s: &Tid) -> Result<bool> {
 
 /// In `t`: each of `srcs` whose own part (`source::home`) `t` is sets its room mark of S to `v`
 /// (none: it goes); the others are written in their own part's transaction.
-fn set_marks(t: &mut Transaction<'_>, s: &Tid, srcs: &[Source], v: Option<u8>) -> std::result::Result<(), osis_store::Error> {
+fn set_marks(t: &mut Transaction<'_>, s: &Unit, srcs: &[Source], v: Option<u8>) -> std::result::Result<(), osis_store::Error> {
     let memory = t.is_memory();
     for src in srcs.iter().filter(|x| source::home(**x) == memory) {
         match v {
@@ -2194,7 +2211,7 @@ fn set_marks(t: &mut Transaction<'_>, s: &Tid, srcs: &[Source], v: Option<u8>) -
 }
 
 /// Settles each due full key (`room_fits`); the units one of whose keys fits now.
-fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Tid, Cap), bool>) -> Result<BTreeSet<Tid>> {
+fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTreeSet<Unit>> {
     let mut ended = BTreeSet::new();
     for k in fx.due() {
         let Some(r) = g.room.get(&k).copied() else {
@@ -2219,7 +2236,7 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Tid, Cap), bool>) -> Result<BTre
 /// S (S's memory cap counts it while held, the rest while kept unread: spec/sync-store.md §6 Caps,
 /// spec/sync-compaction.md §2 Caps), or the cap has room for one more entry of `need` bytes, the
 /// least it refused. Stamped reads only: S's holding, the need, the caps and what the cap counts.
-fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, cap: Cap, need: u64) -> Result<bool> {
+fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap, need: u64) -> Result<bool> {
     env.mem.syncs.read(s);
     env.mem.stamps.read(&RoomNeed(s, cap));
     env.mem.stamps.read(&CAPS);
@@ -2239,7 +2256,7 @@ fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, cap: Cap, need
 /// bytes left under it (`u64::MAX` entries for a cap of bytes alone). A total's room counts what
 /// give-way frees: the durable total less the bytes no give-way frees (read by its stamp, the
 /// count kept, not read by key); the memory total whole (every byte in memory gives way).
-fn room_now(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, cap: Cap) -> Result<(u64, u64)> {
+fn room_now(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap) -> Result<(u64, u64)> {
     Ok(match cap {
         // `t` is the part the cap counts
         Cap::Own => {
@@ -2256,37 +2273,37 @@ fn room_now(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, cap: Cap) -> Re
     })
 }
 
-fn room_key(s: &Tid, cap: Cap) -> Vec<u8> {
-    [rows::ROOM, s.as_bytes(), &[cap as u8]].concat()
+fn room_key(s: &Unit, cap: Cap) -> Vec<u8> {
+    [rows::ROOM, &s.to_bytes(), &[cap as u8]].concat()
 }
 
 /// S's `R/` rows go.
-fn remove_room_rows(t: &mut Transaction<'_>, s: &Tid) -> Result<()> {
-    for (k, _) in t.scan_local(&[rows::ROOM, s.as_bytes()].concat(), b"", usize::MAX)? {
+fn remove_room_rows(t: &mut Transaction<'_>, s: &Unit) -> Result<()> {
+    for (k, _) in t.scan_local(&[rows::ROOM, &s.to_bytes()].concat(), b"", usize::MAX)? {
         t.remove_local(&k, Shred::No)?;
     }
     Ok(())
 }
 
 /// The full units' least needs (`R/`).
-fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Tid, Cap), Refused>> {
+fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Unit, Cap), Refused>> {
     let bad = || crate::types::Error::Store(osis_store::Error::Corrupt("sync store room mark"));
     let mut out = BTreeMap::new();
     for (k, v) in t.scan_local(rows::ROOM, b"", usize::MAX)? {
         let k = k.get(rows::ROOM.len()..).ok_or_else(bad)?;
-        let (id, cap) = k.split_first_chunk::<{ osis_base::format::TID_LEN }>().ok_or_else(bad)?;
+        let (id, cap) = k.split_first_chunk::<{ osis_blob::UNIT_LEN }>().ok_or_else(bad)?;
         let cap = cap.first().and_then(|c| Cap::of(*c)).ok_or_else(bad)?;
         let mut r = R::new(&v);
         let (need, expires) = (r.u64()?, r.u64()?);
         r.end()?;
-        out.insert((Tid::from_bytes(*id), cap), Refused { need, expires });
+        out.insert((Unit::from_bytes(id).ok_or_else(bad)?, cap), Refused { need, expires });
     }
     Ok(out)
 }
 
 /// The units whose `N/` mark is a raise to read or a head move (`raised`), or a dropped copy
 /// (`!raised`).
-fn anew_marks(t: &mut Transaction<'_>, raised: bool) -> Result<BTreeSet<Tid>> {
+fn anew_marks(t: &mut Transaction<'_>, raised: bool) -> Result<BTreeSet<Unit>> {
     let mut out = BTreeSet::new();
     for (k, v) in t.scan_local(rows::ANEW, b"", usize::MAX)? {
         if v.is_empty() != raised {

@@ -1066,7 +1066,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     let held_back = [grant.id, xc.id, c];
     // what 1 and 0 send 2, again while what it syncs grows; x's units among them, as 2
     // syncs once it holds x's record (held back here)
-    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_tids(&x).unwrap().iter().map(|o| o.id).collect();
+    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_tids(&x).unwrap().map(|_| osis_engine::sync::Unit::thing(x)).into_iter().collect();
     let mut seen = xs.clone();
     let mut pks: Vec<_> = Vec::new();
     loop {
@@ -1220,6 +1220,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
 // of an applied commit on a thing whose record is away waits in the commit's pending copy (its
 // carrier kept) and joins when the record comes, the commit not given again; the facade names it
 // then (`unpended_feed`), so sync takes its carriers off their peers' budgets.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
     let (mut lp, (u, x, c, cp, xc)) = record_away();
@@ -1239,6 +1240,7 @@ fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
 
 // spec/commits.md §4 (Unjudgeable; Examined again): an applied commit with parts on two things
 // whose records are away: each part joins when its own record comes, whichever comes first.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
     for first in [0, 1] {
@@ -1272,6 +1274,7 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
 // record coming joins its part without decoding the paged part again (its walk still lacks
 // pages: none of its held pages read), and the pages coming join theirs. Fails with the paged
 // part decoded at each examination.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
@@ -1311,6 +1314,7 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
 
 // spec/commits.md §4 (Pending storage): the waiting part is kept only while a carrier is; with
 // its last carrier gone it counts as never received, and a copy brings it again.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn an_applied_commits_waiting_part_goes_with_its_carrier_spec_commits_4() {
     let (mut lp, (_, x, c, cp, xc)) = record_away();

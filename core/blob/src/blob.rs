@@ -294,7 +294,7 @@ pub fn frame_under(key: osis_crypto::BlobKey, prefix: &Prefix, plaintext: &[u8])
 }
 
 /// Parses the prefix and decrypts a blob that carries no claim block (a chunk, tree node, page,
-/// record blob or sync-only cut: one with blocks is bad input, spec/wire.md §5); returns both.
+/// or record blob: one with blocks is bad input, spec/wire.md §5); returns both.
 pub fn open(blob: &[u8], key: &Secret32) -> Result<(Prefix, Vec<u8>), Error> {
     let (p, pt) = open_commit(blob, key)?;
     if !p.blocks().is_empty() {

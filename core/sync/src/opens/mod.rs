@@ -27,6 +27,7 @@ mod records;
 pub use positions::{Positions, Rejoin, Reported};
 
 use crate::session::{Incoming, Proven, Sessions};
+use crate::types::Unit;
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Credential, Cursor, Cx, Position, RecordId, Result, SourceClass};
 use crate::unread::Unread;
@@ -34,7 +35,7 @@ use cred::{Bind, Shown, Tested, beacon_of};
 use holds::{Creds, Holds, NodeHolds};
 pub use holds::named;
 use osis_store::Named;
-use osis_base::{Mono, Tid};
+use osis_base::Mono;
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{members_digest, pair_key, resume_tag, resumed_tag};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
@@ -59,18 +60,18 @@ pub struct Member {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Moved {
     /// S became a member on `conn` (newly open, or open again), rejoining from where opens says.
-    Joined(ConnId, Tid, Rejoin),
+    Joined(ConnId, Unit, Rejoin),
     /// S stopped being a member on `conn` (closed, or the connection of a record kept nowhere
     /// ended), with where the peer stood then.
-    Left(ConnId, Tid, LeftAt),
+    Left(ConnId, Unit, LeftAt),
     /// Member S's `until` was set or cleared.
-    Until(ConnId, Tid),
+    Until(ConnId, Unit),
     /// Where S, closed on `conn` earlier, stopped is no longer kept: what its source showed goes
     /// (spec/sync-opens.md §6 Where it stopped).
-    Forgot(ConnId, Tid),
+    Forgot(ConnId, Unit),
     /// Member S of kept record R, which no connection holds, closed (judged in the step of a
     /// change, or S left the sync set): what is kept of S for that source goes.
-    Gone(RecordId, Tid),
+    Gone(RecordId, Unit),
     /// Kept record R is connected on `conn` (`Opens::conn_of`): its members are that
     /// connection's, standing where the record holds them. No member moves. `true`: the record
     /// was just read from its rows (a restart's), so nothing of its members was followed: the
@@ -174,13 +175,13 @@ struct Record {
     r: [u8; 32],
     named: Named,
     kept: bool,
-    members: BTreeMap<Tid, Member>,
+    members: BTreeMap<Unit, Member>,
     /// The beacon each member was opened by.
-    basis: BTreeMap<Tid, [u8; 32]>,
+    basis: BTreeMap<Unit, [u8; 32]>,
     /// Where each member closed on the connection holding the record stopped (spec/sync-opens.md
     /// §6 Where it stopped): where this side's stream holds it (closed here at its `until`), or the
     /// peer's Lost's cursor. Memory only: it goes when that connection lets the record go.
-    stopped: BTreeMap<Tid, Rejoin>,
+    stopped: BTreeMap<Unit, Rejoin>,
     acked_pos: u64,
     own: OwnFilter,
     peer: Option<PeerFilter>,
@@ -244,7 +245,7 @@ enum Agree {
     /// Digest sent, the peer's not read.
     Sent([u8; 32]),
     /// Digests differ: the peer's Members pages so far.
-    Members(Vec<Tid>),
+    Members(Vec<Unit>),
     Done,
 }
 
@@ -257,14 +258,14 @@ enum Req {
     Offer,
     Lost,
     /// A Head of S.
-    Head { s: Tid },
+    Head { s: Unit },
 }
 
 /// An Offer item sent, to read its answer by.
 #[derive(Clone, Debug)]
 enum Sent {
     /// `own`: the class this side declared in it.
-    Hit { s: Tid, cred: Box<Tested>, beacon: [u8; 32], own: SourceClass },
+    Hit { s: Unit, cred: Box<Tested>, beacon: [u8; 32], own: SourceClass },
 }
 
 /// A filter generation in flight.
@@ -309,10 +310,10 @@ struct Conn {
     first: bool,
     /// The Hits this side's filter makes possible: expected peer Hit -> (S, credential, beacon).
     /// Built at the connection's first Hit (`indexed`), then kept by each change of S.
-    shown: BTreeMap<[u8; 32], (Tid, Shown, [u8; 32])>,
+    shown: BTreeMap<[u8; 32], (Unit, Shown, [u8; 32])>,
     indexed: bool,
     /// Units whose shown credentials go in the next generation's additions.
-    adds: BTreeSet<Tid>,
+    adds: BTreeSet<Unit>,
     peer_gen: Option<PeerGen>,
     tested_pos: u64,
     test_due: bool,
@@ -320,7 +321,7 @@ struct Conn {
     /// Reported positions (spec/sync-opens.md §6 Lost): streams' word, through `reported`.
     reported: Positions,
     /// Members with an `until`: what a reported position may close.
-    ending: BTreeSet<Tid>,
+    ending: BTreeSet<Unit>,
     /// It lost its record to this connection (spec/sync-opens.md §1 One connection per pair):
     /// it closes, and acts on nothing meanwhile.
     lost_to: Option<ConnId>,
@@ -328,28 +329,28 @@ struct Conn {
     /// reached on this connection: a Hit declaring those classes on an older step's sync proof
     /// opens S again here only for a later one (spec/sync-opens.md §6); a class moved since (a
     /// reader that came to keep S unread) opens it anew.
-    served: BTreeMap<(Tid, SourceClass, SourceClass), Position>,
+    served: BTreeMap<(Unit, SourceClass, SourceClass), Position>,
     /// Per S, the `changed_at` position at which this side last asked the peer Head: asked once
     /// per change of S, and again after the peer's HeadMoved of S (spec/sync-opens.md §5 Testing).
-    asked_head: BTreeMap<Tid, u64>,
+    asked_head: BTreeMap<Unit, u64>,
     /// The beacons of this side's tested credentials of each S, by beacon, as last tested here:
     /// what a filter arrival's new entries are looked up in (spec/sync-opens.md §5 Testing).
     /// Built at the first arrival that needs it, then kept by each test of S.
     tested_ix: Option<TestedBeacons>,
     /// Units a filter arrival's new entries name: tested at the next test, whatever their
     /// `changed_at`.
-    retest: BTreeSet<Tid>,
+    retest: BTreeSet<Unit>,
 }
 
 /// `Conn::tested_ix`: beacon -> S, and per S its beacons.
 #[derive(Clone, Debug, Default)]
 struct TestedBeacons {
-    by_beacon: BTreeMap<[u8; 32], Tid>,
-    of: BTreeMap<Tid, Vec<[u8; 32]>>,
+    by_beacon: BTreeMap<[u8; 32], Unit>,
+    of: BTreeMap<Unit, Vec<[u8; 32]>>,
 }
 
 impl TestedBeacons {
-    fn set(&mut self, s: Tid, beacons: Vec<[u8; 32]>) {
+    fn set(&mut self, s: Unit, beacons: Vec<[u8; 32]>) {
         for b in self.of.remove(&s).unwrap_or_default() {
             self.by_beacon.remove(&b);
         }
@@ -362,7 +363,7 @@ impl TestedBeacons {
     }
 
     /// The units with a beacon whose first `f` bits are `v`.
-    fn named(&self, v: u64, f: u8) -> impl Iterator<Item = Tid> + '_ {
+    fn named(&self, v: u64, f: u8) -> impl Iterator<Item = Unit> + '_ {
         let shift = 64 - u32::from(f.clamp(1, 64));
         let key = |x: u64| {
             let mut k = [0u8; 32];
@@ -387,16 +388,16 @@ struct Changed {
     /// The store's sequence end, read at the first settle.
     loaded: bool,
     end: u64,
-    at: BTreeMap<Tid, (u64, [u8; 32], Arc<Creds>)>,
-    order: BTreeMap<u64, Tid>,
+    at: BTreeMap<Unit, (u64, [u8; 32], Arc<Creds>)>,
+    order: BTreeMap<u64, Unit>,
 }
 
 impl Changed {
-    fn pos(&self, s: &Tid) -> u64 {
+    fn pos(&self, s: &Unit) -> u64 {
         self.at.get(s).map_or(0, |(p, ..)| *p)
     }
 
-    fn after(&self, from: u64) -> Vec<Tid> {
+    fn after(&self, from: u64) -> Vec<Unit> {
         self.order.range(from.saturating_add(1)..).map(|(_, s)| *s).collect()
     }
 }
@@ -468,7 +469,7 @@ pub struct Opens {
     /// The records connections hold (and those released this step, until `flush`).
     records: BTreeMap<RecordId, Record>,
     /// Units the store shredded, from the first settle.
-    shreds: Option<osis_base::memo::Feed<Tid>>,
+    shreds: Option<osis_base::memo::Feed<Unit>>,
     /// What changed of each kept record since `flush`.
     dirty: BTreeMap<RecordId, records::Dirty>,
     /// A store failure this step met: `settle` and `flush` fail the step with it.
@@ -479,7 +480,7 @@ pub struct Opens {
     changed: Changed,
     /// The records in memory holding each unit as a member, whether a connection holds them
     /// or not (`on` says which): what a change of S judges.
-    held: BTreeMap<Tid, BTreeSet<RecordId>>,
+    held: BTreeMap<Unit, BTreeSet<RecordId>>,
     /// The memo effects the product's `Holds` settles.
     fx: holds::Fx,
     /// Stamped per connection as its reported positions move (`reported_at`: status follows it).
@@ -544,10 +545,10 @@ impl Default for Opens {
     }
 }
 
-static NO_MEMBERS: BTreeMap<Tid, Member> = BTreeMap::new();
+static NO_MEMBERS: BTreeMap<Unit, Member> = BTreeMap::new();
 
-impl crate::store::Members for BTreeMap<Tid, Member> {
-    fn until(&self, s: &Tid) -> Option<Option<Position>> {
+impl crate::store::Members for BTreeMap<Unit, Member> {
+    fn until(&self, s: &Unit) -> Option<Option<Position>> {
         self.get(s).map(|m| m.until)
     }
     fn is_empty(&self) -> bool {
@@ -685,7 +686,7 @@ impl Opens {
 
     /// Record `rid` in memory holds S as a member at `src` (`Some`), or not (`held`): S's sources
     /// moved (`sources`).
-    fn hold(&mut self, s: Tid, rid: RecordId, src: Option<Source>) {
+    fn hold(&mut self, s: Unit, rid: RecordId, src: Option<Source>) {
         let was = self.held.get(&s).map_or(0, BTreeSet::len);
         match src {
             Some(src) => {
@@ -716,7 +717,7 @@ impl Opens {
     /// The sources of S: each record in memory holding S as a member, whether or not a
     /// connection holds it (a record kept nowhere: its connection). Stamped per S: a take or
     /// release moves nothing of it.
-    pub fn sources_of(&self, s: &Tid) -> Vec<Source> {
+    pub fn sources_of(&self, s: &Unit) -> Vec<Source> {
         self.sources.read(s);
         let of = |id: &RecordId| match self.records.get(id) {
             Some(r) if r.kept => Some(Source::Record(*id)),
@@ -727,14 +728,14 @@ impl Opens {
     }
 
     /// Whether S has a source (`sources_of`): moves only when that flips.
-    pub fn has_sources(&self, s: &Tid) -> bool {
+    pub fn has_sources(&self, s: &Unit) -> bool {
         self.sources.read(&("any", *s));
         self.held.contains_key(s)
     }
 
     /// A cursor over the (S, source) pairs that come to be sources from now on (a member
     /// opening, a record coming into memory with its members).
-    pub fn sources_feed(&self) -> osis_base::memo::Feed<(Tid, Source)> {
+    pub fn sources_feed(&self) -> osis_base::memo::Feed<(Unit, Source)> {
         self.sources.feed()
     }
 
@@ -799,13 +800,13 @@ impl Opens {
     }
 
     /// `conn`'s members (stamped whole: a judgement of one reads `member`).
-    pub fn members(&self, conn: ConnId) -> &BTreeMap<Tid, Member> {
+    pub fn members(&self, conn: ConnId) -> &BTreeMap<Unit, Member> {
         self.member_stamps.read_all();
         self.members_unstamped(conn)
     }
 
     /// `conn`'s member S (stamped per (connection, S)).
-    pub fn member(&self, conn: ConnId, s: &Tid) -> Option<&Member> {
+    pub fn member(&self, conn: ConnId, s: &Unit) -> Option<&Member> {
         self.member_stamps.read(&(conn, *s));
         self.members_unstamped(conn).get(s)
     }
@@ -815,12 +816,12 @@ impl Opens {
         self.records.get(&self.conns.get(&conn)?.rec?)
     }
 
-    fn members_unstamped(&self, conn: ConnId) -> &BTreeMap<Tid, Member> {
+    fn members_unstamped(&self, conn: ConnId) -> &BTreeMap<Unit, Member> {
         self.record_on(conn).map_or(&NO_MEMBERS, |r| &r.members)
     }
 
     /// Member S of `conn`'s record opened, changed or went (`member_stamps`, `record_members`).
-    fn member_moved(&self, conn: ConnId, s: &Tid, present: bool) {
+    fn member_moved(&self, conn: ConnId, s: &Unit, present: bool) {
         self.member_stamps.wrote(&(conn, *s), present);
         if let Some(src) = self.source_of(conn) {
             self.record_members.wrote(&(src, *s), present);
@@ -836,7 +837,7 @@ impl Opens {
     /// Member S of the record at `src`, whether or not a connection holds it now (stamped per
     /// (source, S); a take or release moves nothing of it). A kept record with a member stays in
     /// memory from its first take until it goes (evicted, dropped); before, none.
-    pub fn member_at(&self, src: Source, s: &Tid) -> Option<&Member> {
+    pub fn member_at(&self, src: Source, s: &Unit) -> Option<&Member> {
         self.record_members.read(&(src, *s));
         let id = match src {
             Source::Record(id) => id,
@@ -892,7 +893,7 @@ impl Opens {
     /// The kept records holding S as a member, naming a peer (spec/sync-status.md §1: a complete
     /// pass waits for each while it does). Stamped per S (`peers`). O(records holding S): read as
     /// a pass begins and as it is judged.
-    pub fn records_holding(&self, store: &Store, s: &Tid) -> Result<BTreeSet<RecordId>> {
+    pub fn records_holding(&self, store: &Store, s: &Unit) -> Result<BTreeSet<RecordId>> {
         let mut out = BTreeSet::new();
         for id in self.holders_of(store, s)? {
             if !self.named_of(store, &id)?.is_empty() {
@@ -912,7 +913,7 @@ impl Opens {
 
     /// The kept records holding S as a member: as connections hold them, else as written.
     /// Stamped per S (`peers`).
-    fn holders_of(&self, store: &Store, s: &Tid) -> Result<BTreeSet<RecordId>> {
+    fn holders_of(&self, store: &Store, s: &Unit) -> Result<BTreeSet<RecordId>> {
         self.peers.read(s);
         let stored = store.with_read(|t| t.records_with_row(s, crate::store::rows::tag::MEMBER, b"", usize::MAX))?;
         let held = |id: &RecordId| self.records.get(id).filter(|r| r.kept).map(|r| r.members.contains_key(s));
@@ -932,7 +933,7 @@ impl Opens {
     /// records are indexed (the first settle), waited. Stamped per S (`peers`); what `peer`
     /// reads is the caller's to follow. O(connections and records holding S, and records not
     /// acknowledging S).
-    pub fn wait_for(&self, store: &Store, s: &Tid, mut peer: impl FnMut(&Named) -> Peer) -> Result<bool> {
+    pub fn wait_for(&self, store: &Store, s: &Unit, mut peer: impl FnMut(&Named) -> Peer) -> Result<bool> {
         self.peers.read(s);
         if self.held.get(s).into_iter().flatten().filter_map(|r| self.conn_on(*r)).any(|c| self.conns.get(&c).is_some_and(|k| peer(&k.named) != Peer::Skipped)) {
             return Ok(true);
@@ -954,7 +955,7 @@ impl Opens {
     /// reads (leave, a self-removal's drop, a pass with no source). `own`: a
     /// peer proving this node's own thing counts (a self-removal skips it, spec/sync-status.md
     /// §2). A failed read counts the peer.
-    pub fn waited(&self, engine: &mut osis_engine::Engine, store: &Store, s: &Tid, own: bool) -> Result<bool> {
+    pub fn waited(&self, engine: &mut osis_engine::Engine, store: &Store, s: &Unit, own: bool) -> Result<bool> {
         let me = engine.tid();
         let none = osis_blob::Certificates::default();
         self.wait_for(store, s, |named| {
@@ -968,7 +969,7 @@ impl Opens {
 
     /// Member S's reported position on `conn` (spec/sync-opens.md §6 Lost): none for a unit
     /// that is no member there.
-    pub fn reported_at(&self, conn: ConnId, s: &Tid) -> Option<&(Position, Cursor)> {
+    pub fn reported_at(&self, conn: ConnId, s: &Unit) -> Option<&(Position, Cursor)> {
         self.reports.read(&conn);
         self.member(conn, s)?;
         self.conns.get(&conn)?.reported.get(s)
@@ -981,7 +982,7 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let moved_one = c.reported.take(r);
         self.reports.wrote(&conn, true);
-        let check: Vec<Tid> = match moved_one {
+        let check: Vec<Unit> = match moved_one {
             Some(s) => c.ending.contains(&s).then_some(s).into_iter().collect(),
             None => c.ending.iter().copied().collect(),
         };
@@ -992,7 +993,7 @@ impl Opens {
 
     /// An ended member whose reported position is at or past its `until` closes with a Lost
     /// (spec/sync-opens.md §6).
-    fn close_if_reached(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, moved: &mut Vec<Moved>) {
+    fn close_if_reached(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s) else { return };
         let Some(until) = m.until else { return };
         if self.reported_at(conn, &s).is_some_and(|(p, _)| *p >= until) {
@@ -1025,7 +1026,7 @@ impl Opens {
 
     /// Tests only: `changed_at` of S.
     #[doc(hidden)]
-    pub fn changed_at(&self, s: &Tid) -> u64 {
+    pub fn changed_at(&self, s: &Unit) -> u64 {
         self.changed.pos(s)
     }
 
@@ -1097,7 +1098,7 @@ impl Opens {
         })?;
         self.following = true;
         for (id, r) in read {
-            let members: Vec<Tid> = r.members.keys().copied().collect();
+            let members: Vec<Unit> = r.members.keys().copied().collect();
             self.records.insert(id, r);
             for s in &members {
                 self.hold(*s, id, Some(Source::Record(id)));
@@ -1114,7 +1115,7 @@ impl Opens {
     fn release(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         // a Head unanswered tested nothing yet: S is tested again where the record goes next
-        let heads: Vec<Tid> = c.reqs.values().filter_map(|r| if let Req::Head { s, .. } = r { Some(*s) } else { None }).collect();
+        let heads: Vec<Unit> = c.reqs.values().filter_map(|r| if let Req::Head { s, .. } = r { Some(*s) } else { None }).collect();
         let Some(rid) = c.rec.take() else { return };
         for s in &heads {
             self.unack(rid, s);
@@ -1182,7 +1183,7 @@ impl Opens {
         if self.load(ctx, id).is_none() {
             return;
         }
-        let members: Vec<Tid> = self.records.get(&id).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
+        let members: Vec<Unit> = self.records.get(&id).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
         self.forget_record(id, Source::Record(id));
         self.dirty.remove(&id);
         if let Some(acks) = &mut self.acks {
@@ -1225,8 +1226,8 @@ impl Opens {
         }
         // S's rows shredded (spec/sync-set.md §3) left this node even when synced again before
         // this tick saw it leave: it holds S no more, then takes S's credentials as new
-        let shreds: BTreeSet<Tid> = self.shreds.get_or_insert_with(|| ctx.store.shred_feed()).added().into_iter().collect();
-        let mut due: BTreeSet<Tid> = ctx.holds.due().into_iter().collect();
+        let shreds: BTreeSet<Unit> = self.shreds.get_or_insert_with(|| ctx.store.shred_feed()).added().into_iter().collect();
+        let mut due: BTreeSet<Unit> = ctx.holds.due().into_iter().collect();
         due.extend(shreds.iter().copied());
         for s in due {
             self.work.creds += 1;
@@ -1261,7 +1262,7 @@ impl Opens {
     /// record in this step: its members on a connection close with a Lost naming none, each
     /// connection whose record keeps where S stopped is told nothing of S is kept here, and what
     /// is kept of S for a record no connection holds goes.
-    fn left(&mut self, ctx: &mut Ctx, s: Tid, moved: &mut Vec<Moved>) {
+    fn left(&mut self, ctx: &mut Ctx, s: Unit, moved: &mut Vec<Moved>) {
         let on: Vec<ConnId> = self.held.get(&s).into_iter().flatten().filter_map(|r| self.conn_on(*r)).collect();
         for c in on {
             self.close_member(ctx, c, s, Close::Left, moved);
@@ -1300,7 +1301,7 @@ impl Opens {
 
     /// S's credentials moved to `now` (none: S left the sync set); `shredded`: S's rows went
     /// meanwhile, so S left this node whatever `now` is.
-    fn moved_creds(&mut self, ctx: &mut Ctx, s: Tid, now: Option<Arc<Creds>>, shredded: bool, moved: &mut Vec<Moved>) {
+    fn moved_creds(&mut self, ctx: &mut Ctx, s: Unit, now: Option<Arc<Creds>>, shredded: bool, moved: &mut Vec<Moved>) {
         if shredded || now.is_none() {
             self.left(ctx, s, moved);
         }
@@ -1443,7 +1444,7 @@ impl Opens {
         }
         let read = ctx.store.with_read(|t| records::load(t, &id, true));
         let r = self.ok(read)??;
-        let members: Vec<Tid> = r.members.keys().copied().collect();
+        let members: Vec<Unit> = r.members.keys().copied().collect();
         self.records.insert(id, r);
         for s in members {
             self.hold(s, id, Some(Source::Record(id)));
@@ -1504,14 +1505,15 @@ impl Opens {
         c.test_due = true;
         if digest {
             // spec/sync-opens.md §3 Agreement: Digest first, from the record before anything else.
-            let d = members_digest(&r.r, r.members.keys().map(|s| s.as_bytes()));
+            let keys: Vec<[u8; osis_blob::UNIT_LEN]> = r.members.keys().map(|s| s.to_bytes()).collect();
+            let d = members_digest(&r.r, keys.iter().map(|k| &k[..]));
             c.agree = Agree::Sent(d);
             ctx.wire.push(conn, Msg::Digest { digest: d });
         } else {
             c.agree = Agree::Done;
             c.peer_digest = true;
         }
-        let members: Vec<Tid> = r.members.keys().copied().collect();
+        let members: Vec<Unit> = r.members.keys().copied().collect();
         // ended members close on this connection's reported positions
         c.ending = r.members.iter().filter(|(_, m)| m.until.is_some()).map(|(s, _)| *s).collect();
         if core {
@@ -1557,7 +1559,11 @@ impl Opens {
             Msg::Beacons { generation, base, f, lo, hi, gcs, more, .. } => self.beacons(ctx, conn, id, generation, base, f, (lo, hi), &gcs, more),
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Lost { items, .. } => self.lost(ctx, conn, id, items, moved),
-            Msg::Head { unit_tid, .. } => self.head_answer(ctx, conn, id, &unit_tid),
+            Msg::Head { unit_tid, .. } => {
+                // the head of the thing named: of its unit synced here (spec/sync-store.md §6 Head)
+                let s = [Unit::thing(unit_tid), Unit::kept(unit_tid)].into_iter().find(|s| ctx.store.synced(s).is_some()).unwrap_or(Unit::thing(unit_tid));
+                self.head_answer(ctx, conn, id, &s)
+            }
             _ => {}
         }
     }
@@ -1615,7 +1621,7 @@ impl Opens {
     /// S's tid teaches nothing. What it reads: S, the peer's word (it names, never proves); the
     /// member, opened only on a credential; the proofs, judged by the engine on this node's
     /// rosters, which only S's admins write.
-    fn answers_head(&self, ctx: &mut Ctx, conn: ConnId, s: &Tid) -> bool {
+    fn answers_head(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit) -> bool {
         if self.member(conn, s).is_some() {
             return true;
         }
@@ -1625,7 +1631,7 @@ impl Opens {
 
     /// Answers a Head (spec/sync-store.md §6 Head): this node's head of S (`Head::wire`) where
     /// the peer is answered Head there (`answers_head`); else 13, as for an S it does not hold.
-    fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &Tid) {
+    fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &Unit) {
         let head = if self.answers_head(ctx, conn, s) { ctx.store.synced(s).and_then(|_| ctx.store.head(s).ok().flatten()) } else { None };
         let reply = match head {
             Some(h) => Msg::HeadReply { id, head: h.wire() },
@@ -1637,20 +1643,20 @@ impl Opens {
     /// S's head here moved to another step key (its first included): each connection where S
     /// is not open and the peer is answered Head is told by a HeadMoved (spec/sync-opens.md §5
     /// HeadMoved). It tells nothing a Head there would not.
-    fn tell_moved(&mut self, ctx: &mut Ctx, s: Tid) {
+    fn tell_moved(&mut self, ctx: &mut Ctx, s: Unit) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.phase == Phase::Running).map(|(k, _)| *k).collect();
         for conn in conns {
             if self.member(conn, &s).is_some() || !self.answers_head(ctx, conn, &s) {
                 continue;
             }
             osis_base::costs::count("opens: HeadMoved sent", 1);
-            ctx.wire.push(conn, Msg::HeadMoved { unit_tid: s });
+            ctx.wire.push(conn, Msg::HeadMoved { unit_tid: s.tid });
         }
     }
 
     /// Asks the peer on `conn` Head of S (spec/sync-store.md §6 Head), once per change of S here
     /// and once per HeadMoved of S there.
-    fn ask_head(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid) {
+    fn ask_head(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let at = self.changed.at.get(&s).map_or(0, |(p, _, _)| *p);
         let Some(c) = self.conns.get_mut(&conn) else { return };
         if c.asked_head.get(&s).is_some_and(|x| *x >= at) {
@@ -1658,7 +1664,7 @@ impl Opens {
         }
         osis_base::costs::count("opens: Head asked", 1);
         c.asked_head.insert(s, at);
-        let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s });
+        let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s.tid });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reqs.insert(id, Req::Head { s });
         }
@@ -1685,15 +1691,22 @@ impl Opens {
     fn push(&mut self, ctx: &mut Ctx, conn: ConnId, m: Msg, moved: &mut Vec<Moved>) {
         match m {
             Msg::Digest { digest } => self.digest(ctx, conn, digest),
-            Msg::Members { unit_tids, more } => self.members_page(ctx, conn, unit_tids, more, moved),
-            Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
+            Msg::Members { units, more } => {
+                let ids = units.iter().filter_map(|n| ctx.store.unit_named(n)).collect();
+                self.members_page(ctx, conn, ids, more, moved)
+            }
+            Msg::HeadMoved { unit_tid } => {
+                for s in [Unit::thing(unit_tid), Unit::kept(unit_tid)] {
+                    self.head_moved(conn, s);
+                }
+            }
             _ => {}
         }
     }
 
     /// The peer's head of S moved (spec/sync-opens.md §5 HeadMoved): S, synced here and not open
     /// there, is tested again, asking Head again where it would.
-    fn head_moved(&mut self, conn: ConnId, s: Tid) {
+    fn head_moved(&mut self, conn: ConnId, s: Unit) {
         if self.member(conn, &s).is_some() || !self.changed.at.contains_key(&s) {
             return;
         }
@@ -1718,20 +1731,20 @@ impl Opens {
         }
         // On a difference each side sends its set as Members pages, before acting on any later message.
         c.agree = Agree::Members(Vec::new());
-        let set: Vec<Tid> = c.rec.and_then(|r| self.records.get(&r)).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
-        let mut chunks: Vec<Vec<Tid>> = set.chunks(MAX_MEMBERS).map(<[Tid]>::to_vec).collect();
+        let set: Vec<Unit> = c.rec.and_then(|r| self.records.get(&r)).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
+        let mut chunks: Vec<Vec<Unit>> = set.chunks(MAX_MEMBERS).map(<[Unit]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());
         }
         let n = chunks.len();
         for (i, page) in chunks.into_iter().enumerate() {
-            ctx.wire.push(conn, Msg::Members { unit_tids: page, more: i + 1 < n });
+            ctx.wire.push(conn, Msg::Members { units: page.iter().map(Unit::name).collect(), more: i + 1 < n });
         }
     }
 
     /// A Members page; on the last, members only this side holds close (no position kept) and
     /// each unit in exactly one list is re-marked (spec/sync-opens.md §3 Agreement).
-    fn members_page(&mut self, ctx: &mut Ctx, conn: ConnId, ids: Vec<Tid>, more: bool, moved: &mut Vec<Moved>) {
+    fn members_page(&mut self, ctx: &mut Ctx, conn: ConnId, ids: Vec<Unit>, more: bool, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Agree::Members(list) = &mut c.agree else {
             ctx.wire.close(conn, "Members out of order");
@@ -1742,12 +1755,12 @@ impl Opens {
         if more {
             return;
         }
-        let theirs: BTreeSet<Tid> = std::mem::take(list).into_iter().collect();
+        let theirs: BTreeSet<Unit> = std::mem::take(list).into_iter().collect();
         c.agree = Agree::Done;
         self.agreed_moved(conn);
         let Some(c) = self.conns.get(&conn) else { return };
         let Some(rid) = c.rec else { return };
-        let mine: BTreeSet<Tid> = self.records.get(&rid).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
+        let mine: BTreeSet<Unit> = self.records.get(&rid).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
         for s in mine.difference(&theirs) {
             self.drop_member(conn, *s, None, moved);
         }
@@ -1775,7 +1788,7 @@ impl Opens {
             Some(c) if !c.indexed => c.indexed = true,
             _ => return,
         }
-        let all: Vec<Tid> = self.changed.at.keys().copied().collect();
+        let all: Vec<Unit> = self.changed.at.keys().copied().collect();
         for s in all {
             self.index_shown(conn, &s);
         }
@@ -1784,7 +1797,7 @@ impl Opens {
     /// Indexes S's shown credentials on `conn` (spec/sync-opens.md §5 Opening: a Hit names no
     /// unit; the receiver finds it among what its filter shows). Nothing is removed: a stored
     /// filter keeps old entries, and a Hit on one is judged by what is admissible now.
-    fn index_shown(&mut self, conn: ConnId, s: &Tid) {
+    fn index_shown(&mut self, conn: ConnId, s: &Unit) {
         let Some(adm) = self.admissible(s) else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(r) = c.rec.and_then(|r| self.records.get(&r)) else { return };
@@ -1819,7 +1832,7 @@ impl Opens {
             s.added = s.added.max(a.added);
         }
         let whole = whole_next || r.own.acked == 0 || lost_whole;
-        let ids: Vec<Tid> = if whole {
+        let ids: Vec<Unit> = if whole {
             Vec::new()
         } else if first {
             self.changed.after(r.acked_pos)
@@ -1837,7 +1850,7 @@ impl Opens {
         let beacons = match adds {
             Some(b) => b,
             None => {
-                let all: Vec<Tid> = self.changed.at.keys().copied().collect();
+                let all: Vec<Unit> = self.changed.at.keys().copied().collect();
                 self.shown_beacons(&all, &rr)
             }
         };
@@ -1871,7 +1884,7 @@ impl Opens {
     }
 
     /// The beacons of the credentials `ids` show (spec/sync-opens.md §5 Beacon).
-    fn shown_beacons(&mut self, ids: &[Tid], r: &[u8; 32]) -> Vec<[u8; 32]> {
+    fn shown_beacons(&mut self, ids: &[Unit], r: &[u8; 32]) -> Vec<[u8; 32]> {
         let mut beacons = Vec::new();
         for s in ids {
             if let Some(adm) = self.admissible(s) {
@@ -2019,7 +2032,7 @@ impl Opens {
         let Some(rr) = self.record_on(conn).map(|r| r.r) else { return };
         if self.conns.get(&conn).is_some_and(|c| c.tested_ix.is_none()) {
             let mut ix = TestedBeacons::default();
-            let all: Vec<Tid> = self.changed.at.keys().copied().collect();
+            let all: Vec<Unit> = self.changed.at.keys().copied().collect();
             for s in all {
                 let Some(adm) = self.admissible(&s) else { continue };
                 self.work.beacons += adm.tests.len() as u64;
@@ -2031,7 +2044,7 @@ impl Opens {
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(ix) = c.tested_ix.as_ref() else { return };
-        let named: BTreeSet<Tid> = fresh.iter().flat_map(|v| ix.named(*v, f)).collect();
+        let named: BTreeSet<Unit> = fresh.iter().flat_map(|v| ix.named(*v, f)).collect();
         c.retest.extend(named);
     }
 
@@ -2039,7 +2052,7 @@ impl Opens {
 
     /// What this node may open S by now (spec/sync-opens.md §4 Admissible): S synced here, and
     /// its credentials.
-    fn admissible(&self, s: &Tid) -> Option<Adm> {
+    fn admissible(&self, s: &Unit) -> Option<Adm> {
         let creds = self.changed.at.get(s).map(|(_, _, c)| c.clone())?;
         let own = crate::types::class_of(creds.holding?);
         Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head })
@@ -2060,7 +2073,7 @@ impl Opens {
         // those a filter arrival named (`retest_named`) not pending already
         pending.extend(c.retest.iter().filter(|s| self.changed.pos(s) <= from).copied());
         let end = self.changed.end;
-        let mut tested: Vec<(Tid, Vec<[u8; 32]>)> = Vec::new();
+        let mut tested: Vec<(Unit, Vec<[u8; 32]>)> = Vec::new();
         let mut sent = Vec::new();
         let mut items = Vec::new();
         let mut cut = false;
@@ -2181,7 +2194,7 @@ impl Opens {
             }
         }
         // Once all answers are read: Lost each S the peer accepted and this side did not open.
-        let lost: Vec<Tid> = accepted.iter().copied().filter(|s| self.member(conn, s).is_none()).collect();
+        let lost: Vec<Unit> = accepted.iter().copied().filter(|s| self.member(conn, s).is_none()).collect();
         if !lost.is_empty() {
             let items = lost.iter().map(|s| (*s, self.reported_at(conn, s).map(|(_, c)| c.clone()))).collect();
             self.send_lost(ctx, conn, items);
@@ -2206,7 +2219,7 @@ impl Opens {
     /// (`own`, the peer's `peer`) are not the member's: the peer may have opened S by this one, so
     /// the two sides disagree on a class, and S closes as for a class move (spec/sync-opens.md §4
     /// Source). One being ended closes at its `until` as it is.
-    fn crossed(&self, conn: ConnId, s: Tid, own: SourceClass, peer: SourceClass) -> Option<Tid> {
+    fn crossed(&self, conn: ConnId, s: Unit, own: SourceClass, peer: SourceClass) -> Option<Unit> {
         self.member(conn, &s).filter(|m| m.until.is_none() && (m.own, m.class) != (own, peer)).map(|_| s)
     }
 
@@ -2223,7 +2236,7 @@ impl Opens {
                 OfferItem::Hit { hit, sig, class } => self.accept_hit(ctx, conn, &hit, sig.as_ref(), class, moved),
                 // taken only for S open here (spec/sync-opens.md §4 What a request is answered);
                 // else 14, as for a unit not synced here
-                OfferItem::Deposit(d) if self.member(conn, &d.unit_tid).is_none() => SharedItem::code(Code::DECLINED),
+                OfferItem::Deposit(d) if ctx.store.unit_named(&d.unit).is_none_or(|s| self.member(conn, &s).is_none()) => SharedItem::code(Code::DECLINED),
                 OfferItem::Deposit(d) => {
                     let src = self.record(conn).map_or(crate::store::Source::Conn(conn), crate::store::Source::Record);
                     SharedItem::code(ctx.holds.deposit(src, &d))
@@ -2237,7 +2250,7 @@ impl Opens {
     /// Whether `by`, an older step's sync proof, opens nothing on `conn` with this side's class and
     /// the peer's (`peer`; none: any): an ended member open with those classes reached its `until`
     /// there already, and `by`'s is no later (spec/sync-opens.md §6).
-    fn served_past(&self, ctx: &mut Ctx, conn: ConnId, s: &Tid, adm: &Adm, by: &Credential, peer: Option<SourceClass>) -> bool {
+    fn served_past(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, adm: &Adm, by: &Credential, peer: Option<SourceClass>) -> bool {
         if adm.of_head(by) {
             return false;
         }
@@ -2284,7 +2297,7 @@ impl Opens {
     // ---- members, ending and Lost (§6) ----
 
     /// Opens S on `conn` unless it is a member there already. Whether it opened.
-    fn open(&mut self, conn: ConnId, s: Tid, m: Member, beacon: [u8; 32], moved: &mut Vec<Moved>) -> bool {
+    fn open(&mut self, conn: ConnId, s: Unit, m: Member, beacon: [u8; 32], moved: &mut Vec<Moved>) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
         let Some(rid) = c.rec else { return false };
         if self.records.get(&rid).is_none_or(|r| r.members.contains_key(&s)) {
@@ -2307,7 +2320,7 @@ impl Opens {
     }
 
     /// Re-judges member S of `conn` (`judge`).
-    fn rejudge(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, moved: &mut Vec<Moved>) {
+    fn rejudge(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
         if let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) {
             self.judge(ctx, rid, s, moved);
         }
@@ -2319,7 +2332,7 @@ impl Opens {
     /// ended until it closes; any other closes at once (with a Lost where a connection holds the
     /// record). One that stays, not ended, closes keeping where it stopped once this side's class
     /// is not the one it declared opening S.
-    fn judge(&mut self, ctx: &mut Ctx, rid: RecordId, s: Tid, moved: &mut Vec<Moved>) {
+    fn judge(&mut self, ctx: &mut Ctx, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) {
         let Some(r) = self.records.get(&rid) else { return };
         let Some(m) = r.members.get(&s).cloned() else { return };
         self.work.rejudged += 1;
@@ -2353,7 +2366,7 @@ impl Opens {
     /// Closes member S of record `rid` for `why`: on the connection holding it (`close_member`),
     /// else in the record alone, keeping nothing of where it stopped (a stop lasts only a
     /// connection): its peer finds it closed by the next take's digest (§3 Agreement).
-    fn end_member(&mut self, ctx: &mut Ctx, rid: RecordId, conn: Option<ConnId>, s: Tid, why: Close, moved: &mut Vec<Moved>) {
+    fn end_member(&mut self, ctx: &mut Ctx, rid: RecordId, conn: Option<ConnId>, s: Unit, why: Close, moved: &mut Vec<Moved>) {
         if let Some(c) = conn {
             self.close_member(ctx, c, s, why, moved);
             return;
@@ -2377,7 +2390,7 @@ impl Opens {
 
     /// Record `rid`'s `acked_pos` drops below `changed_at(S)` (§5 Testing): the next connection
     /// taking it tests S again.
-    fn unack(&mut self, rid: RecordId, s: &Tid) {
+    fn unack(&mut self, rid: RecordId, s: &Unit) {
         if let Some(pos) = self.changed.at.get(s).map(|(p, ..)| p.saturating_sub(1))
             && self.records.get(&rid).is_some_and(|r| r.acked_pos > pos)
         {
@@ -2387,7 +2400,7 @@ impl Opens {
 
     /// Ends member S of record `rid`: sets its `until`; streams on the connection holding it
     /// hears of it (`Moved::Until`), and a connection taking it later finds it ended.
-    fn set_until(&mut self, rid: RecordId, s: &Tid, until: Position, moved: &mut Vec<Moved>) {
+    fn set_until(&mut self, rid: RecordId, s: &Unit, until: Position, moved: &mut Vec<Moved>) {
         let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(s)) else { return };
         if m.until == Some(until) {
             return;
@@ -2403,7 +2416,7 @@ impl Opens {
     }
 
     /// Member S of record `rid` changed in place: stamped, and written at `flush`.
-    fn member_changed(&mut self, rid: RecordId, s: &Tid) {
+    fn member_changed(&mut self, rid: RecordId, s: &Unit) {
         match self.conn_on(rid) {
             Some(c) => self.member_moved(c, s, true),
             None => self.record_members.wrote(&(Source::Record(rid), *s), true),
@@ -2416,7 +2429,7 @@ impl Opens {
     /// Closes member S of `conn` (spec/sync-opens.md §6), back to testing with a Lost naming where
     /// it stopped for the peer (the member is closed before its Lost goes); `why` says what of
     /// where it stopped this side keeps.
-    fn close_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Tid, why: Close, moved: &mut Vec<Moved>) {
+    fn close_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, why: Close, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s).cloned() else { return };
         // a member this side held as a stub was served role entries alone: where its stream stood
         // says nothing of the rest, so once this side holds S otherwise, whatever closes it keeps
@@ -2438,7 +2451,7 @@ impl Opens {
 
     /// Where member S stopped for the peer (spec/sync-opens.md §6 Lost): its reported position, or
     /// `until` where lower.
-    fn stopped_for_peer(&self, ctx: &mut Ctx, conn: ConnId, s: &Tid, until: Option<Position>) -> Option<Cursor> {
+    fn stopped_for_peer(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, until: Option<Position>) -> Option<Cursor> {
         match (until, self.reported_at(conn, s)) {
             (Some(u), Some((p, _))) if u < *p => ctx.holds.cursor_at(u),
             (_, r) => r.map(|(_, c)| c.clone()),
@@ -2447,7 +2460,7 @@ impl Opens {
 
     /// Removes member S from `conn`'s record, keeping `stop` as where it stopped (none: nothing is
     /// kept, so what its source showed goes and its rejoin is from the start).
-    fn drop_member(&mut self, conn: ConnId, s: Tid, stop: Option<Rejoin>, moved: &mut Vec<Moved>) {
+    fn drop_member(&mut self, conn: ConnId, s: Unit, stop: Option<Rejoin>, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(rid) = c.rec else { return };
         let Some(r) = self.records.get_mut(&rid) else { return };
@@ -2470,10 +2483,10 @@ impl Opens {
         self.dirty(rid).members.insert(s);
     }
 
-    fn send_lost(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<(Tid, Option<Cursor>)>) {
+    fn send_lost(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<(Unit, Option<Cursor>)>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for chunk in items.chunks(MAX_OFFER_ITEMS) {
-            let items = chunk.iter().map(|(s, cur)| (*s, cur.clone().and_then(|b| osis_proto::Cursor::new(b).ok()))).collect();
+            let items = chunk.iter().map(|(s, cur)| (s.name(), cur.clone().and_then(|b| osis_proto::Cursor::new(b).ok()))).collect();
             let id = ctx.wire.request(conn, Msg::Lost { id: 0, items });
             c.reqs.insert(id, Req::Lost);
         }
@@ -2486,7 +2499,9 @@ impl Opens {
     fn lost(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<osis_proto::Join>, moved: &mut Vec<Moved>) {
         let n = items.len();
         let mut answer = Vec::new();
-        for (s, cur) in items {
+        for (n, cur) in items {
+            // a name of no unit synced here closes nothing
+            let Some(s) = ctx.store.unit_named(&n) else { continue };
             let stop = cur.map(|c| Rejoin::From(Some(c.into_bytes())));
             if let Some(m) = self.member(conn, &s).cloned() {
                 // where it stopped for the peer, read before the member goes
@@ -2514,7 +2529,7 @@ impl Opens {
     /// Re-marks S for `conn`'s record (spec/sync-opens.md §5 Testing): its `acked_pos` and the
     /// tested position drop below `changed_at(S)`, and a test is due.
     /// A unit not in this node's sync set has no `changed_at`: re-marking it changes nothing.
-    fn remark(&mut self, conn: ConnId, s: &Tid) {
+    fn remark(&mut self, conn: ConnId, s: &Unit) {
         if !self.changed.at.contains_key(s) {
             return;
         }
@@ -2568,7 +2583,7 @@ impl Opens {
             (Some((a, x)), Some((b, y))) if x == y => ((*a).min(*b), (*a).max(*b)),
             _ => (was.iter().chain(&now).map(|(p, _)| *p).min().unwrap_or(0), u64::MAX),
         };
-        let mut moved: Vec<Tid> = if lo < hi { self.changed.order.range(lo + 1..=hi).map(|(_, s)| *s).collect() } else { Vec::new() };
+        let mut moved: Vec<Unit> = if lo < hi { self.changed.order.range(lo + 1..=hi).map(|(_, s)| *s).collect() } else { Vec::new() };
         if hi == u64::MAX {
             moved.extend(self.records.get(&rid).into_iter().flat_map(|r| r.members.keys().copied()));
         }
@@ -2584,7 +2599,7 @@ impl Opens {
 /// The tester's proof of the replier (spec/sync-opens.md §5 Proof an answer carries): a sync
 /// proof's tag is its own proof; a claim's answer carries an open signature by the sync key of
 /// the step the claim is at.
-fn replier_proved(bind: &Bind, s: &Tid, cred: &Tested, a: &SharedItem) -> bool {
+fn replier_proved(bind: &Bind, s: &Unit, cred: &Tested, a: &SharedItem) -> bool {
     match cred {
         Tested::Proof(..) => true,
         Tested::ClaimKey { sync, .. } => a.sig.as_ref().is_some_and(|sig| bind.peer_signed(sync, s, sig)),

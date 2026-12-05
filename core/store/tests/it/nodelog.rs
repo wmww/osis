@@ -7,8 +7,8 @@ use osis_base::{BlobId, Tid};
 use osis_crypto::SeededRng;
 use osis_store::{INCARNATIONS_KEPT, NodeEvent, Shred, Store, StoreConfig};
 
-fn l(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+fn l(n: u8) -> osis_blob::Unit {
+    osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
 fn b(n: u32) -> BlobId {
@@ -246,7 +246,7 @@ fn an_entry_keeps_one_event_and_a_listing_is_the_live_set() {
     t.log_added(l(1), b(2)).unwrap();
     t.log_deleted(l(1), b(2), 50).unwrap();
     t.commit().unwrap();
-    assert_eq!(events(&mut s, &mut rng), [NodeEvent::Added(l(1), b(1)), NodeEvent::Deleted { unit_tid: l(1), blob: b(2), at: 50 }]);
+    assert_eq!(events(&mut s, &mut rng), [NodeEvent::Added(l(1), b(1)), NodeEvent::Deleted { unit: l(1), blob: b(2), at: 50 }]);
 }
 
 // compaction drops an earlier event but a cursor before the drop still gets the later one
@@ -272,7 +272,7 @@ fn deletion_events_last_the_tombstone_lifetime() {
     assert_eq!(t.log_read(None, 10).unwrap().events.len(), 3);
     assert!(!t.log_sweep(100 + TOMBSTONE_LIFETIME_MS).unwrap());
     let left: Vec<_> = t.log_read(None, 10).unwrap().events.into_iter().map(|e| e.event).collect();
-    assert_eq!(left, [NodeEvent::Deleted { unit_tid: l(1), blob: b(2), at: 200 }, NodeEvent::Added(l(1), b(3))]);
+    assert_eq!(left, [NodeEvent::Deleted { unit: l(1), blob: b(2), at: 200 }, NodeEvent::Added(l(1), b(3))]);
     t.log_deleted(l(1), b(1), 300).unwrap();
     t.commit().unwrap();
     assert_eq!(events(&mut s, &mut rng).len(), 3, "the swept entry's slot went with its event, so a later deletion logs");
@@ -428,7 +428,7 @@ fn a_join_reads_one_unit_alone() {
     t.log_head(l(2), &[7; 32]).unwrap();
     let r = t.log_read_sync(&l(2), None, 5).unwrap();
     assert!(r.whole && r.more && r.events.len() == 5);
-    assert!(r.events.iter().all(|e| e.event.unit_tid() == l(2)));
+    assert!(r.events.iter().all(|e| e.event.unit() == l(2)));
     let rest = t.log_read_sync(&l(2), r.cursor.as_deref(), 100).unwrap();
     assert!(!rest.whole && !rest.more);
     assert_eq!(rest.events.len(), 6, "ten entries and the head in all");

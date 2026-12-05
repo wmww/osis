@@ -14,7 +14,7 @@ use crate::evidence::held::Ev;
 use crate::per_unit::{Certs, Parts};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};
 use osis_base::{CommitId, Tid};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What one thing's certificates name of a commit: parts to carry, those of them a node keeping
@@ -86,9 +86,6 @@ pub(crate) struct Certified {
     pub(crate) namers: Stamped<Tid, Arc<BTreeSet<Tid>>>,
     /// Per read thing, the records its role entries' evidence names (`Certs::role_records`).
     pub(crate) role_records: Stamped<Tid, Arc<BTreeSet<Tid>>>,
-    /// Per read thing, the stubs whose sync-only cut its certificates carry, each with the chain
-    /// holders it names (`Certs::sync_cuts`).
-    pub(crate) sync_cuts: Stamped<Tid, Arc<BTreeMap<Tid, BTreeSet<Tid>>>>,
     /// Per read thing, what a node keeping it unread reads of its certificates (`Certs::walk`).
     pub(crate) walk: Stamped<Tid, Arc<crate::per_unit::Walk>>,
 }
@@ -147,10 +144,6 @@ impl Certified {
         }
         for r in now.records.difference(&was.records) {
             member(&mut self.namers, r, g, true, true);
-        }
-        if was.sync_cuts != now.sync_cuts {
-            let v = (!now.sync_cuts.is_empty()).then(|| Arc::new(now.sync_cuts.clone()));
-            self.sync_cuts.update(*g, |_| v);
         }
         if was.walk != now.walk {
             let v = (now.walk != Default::default()).then(|| Arc::new(now.walk.clone()));
@@ -262,7 +255,7 @@ impl Engine {
         if !c.read.iter().eq(read.iter()) {
             return Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>()));
         }
-        (!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.sync_cuts.iter().eq(anew.sync_cuts.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string())
+        (!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string())
     }
 
     /// `certified_differs` of the state as followed (tests: `check_evidence`).
@@ -277,7 +270,7 @@ impl Engine {
 
     /// Per thing read here whose certificates name commit `c`, what they name of it, and the
     /// thing's read units (spec/permissions.md §4): a read of `c`'s rows alone.
-    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<osis_base::Tid>)>> {
+    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<crate::sync::Unit>)>> {
         self.follow_certificates()?;
         let things = self.core.certified.naming.get(c).cloned().unwrap_or_default();
         let mut out = Vec::new();

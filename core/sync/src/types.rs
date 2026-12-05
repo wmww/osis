@@ -8,7 +8,7 @@ use osis_crypto::{NodeRng, Signature};
 use osis_engine::Engine;
 use osis_blob::{Address, Class};
 
-pub use osis_engine::sync::{Holding, Wrap};
+pub use osis_engine::sync::{Holding, Unit, UnitName, Wrap};
 
 /// A source's head of a unit as its stream or a Head answer named it (spec/sync-store.md §6
 /// Walk): per head sync epoch, its sync key and step keys (spec/wire.md §11.2 `head`).
@@ -156,7 +156,7 @@ pub enum Waiting {
     Pending,
     /// These units in scope are stranded here (spec/permissions.md §4): it fails, though a
     /// re-seal may still come.
-    Stranded(Vec<Tid>),
+    Stranded(Vec<Unit>),
     /// It can never end, and why.
     Never(&'static str),
 }

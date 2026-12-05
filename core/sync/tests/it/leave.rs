@@ -6,7 +6,7 @@
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::Tid;
 use osis_base::memo::Feed;
-use osis_engine::sync::Holding;
+use osis_engine::sync::{Holding, Unit};
 use osis_sync::Result;
 use osis_sync::leave::{Ground, Leave};
 use osis_sync::set::Held;
@@ -20,8 +20,10 @@ fn tid(i: u8) -> Tid {
     Tid::from_bytes(b)
 }
 
-fn sid(i: u8) -> Tid {
-    Tid::from_bytes([i; 15])
+/// Thing `tid(i)`'s unit: kept for 3 and 8 (the tests keep them unread), else its thing unit.
+fn sid(i: u8) -> Unit {
+    let t = Tid::from_bytes([i; 15]);
+    if matches!(i, 3 | 8) { Unit::kept(t) } else { Unit::thing(t) }
 }
 
 /// Thing `i` owns unit `i`.
@@ -29,22 +31,22 @@ fn sid(i: u8) -> Tid {
 struct Fake {
     closure: Stamped<(), Arc<BTreeSet<Tid>>>,
     /// How this node's keys hold each unit (read: a read secret of its thing held).
-    holders: Stamped<Tid, Holding>,
-    stored: Stamped<(), BTreeSet<Tid>>,
+    holders: Stamped<Unit, Holding>,
+    stored: Stamped<(), BTreeSet<Unit>>,
     /// Units with no source now.
-    unsourced: StampedSet<Tid>,
+    unsourced: StampedSet<Unit>,
     /// Units an own self-removal waiting for sync has a body under.
-    removals: StampedSet<Tid>,
+    removals: StampedSet<Unit>,
     /// What left the node closure, with the sync units that held it.
-    left: BTreeMap<Tid, BTreeSet<Tid>>,
+    left: BTreeMap<Tid, BTreeSet<Unit>>,
     /// The passes begun so far, and per unit the place of its last complete pass.
     clock: u64,
-    passes: Stamped<Tid, u64>,
+    passes: Stamped<Unit, u64>,
     /// Units whose complete passes are not run here: each passes at once unless listed.
-    passing: StampedSet<Tid>,
+    passing: StampedSet<Unit>,
     /// This node has joined no account yet (pairing).
-    synced: BTreeMap<Tid, Held>,
-    shredded: Vec<Tid>,
+    synced: BTreeMap<Unit, Held>,
+    shredded: Vec<Unit>,
     forgot: Vec<Tid>,
     /// Calls of `release`.
     forgettings: u64,
@@ -54,46 +56,43 @@ impl Ground for Fake {
     /// Every unit of the closure's things and every one this node's keys hold, at each read:
     /// a superset of what entered (one out of the sync set too, as a feed lists one that entered
     /// and left between two reads).
-    fn held_added(&mut self, _: &mut Option<Feed<Tid>>) -> Result<Vec<Tid>> {
-        let mut ids: BTreeSet<Tid> = self.closure.get(&()).map(|c| c.iter().map(|t| sid(t.as_bytes()[0])).collect()).unwrap_or_default();
+    fn held_added(&mut self, _: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
+        let mut ids: BTreeSet<Unit> = self.closure.get(&()).map(|c| c.iter().map(|t| sid(t.as_bytes()[0])).collect()).unwrap_or_default();
         ids.extend(self.holders.keys().copied());
         Ok(ids.into_iter().collect())
     }
-    fn sync_held(&mut self, s: &Tid) -> Result<Option<Held>> {
-        let t = tid(s.as_bytes()[0]);
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Held>> {
+        let t = tid(s.tid.as_bytes()[0]);
         Ok(self.holders.get(s).filter(|_| self.closure.get(&()).is_some_and(|c| c.contains(&t))).map(|h| ([t].into(), *h)))
     }
-    fn synced(&mut self, s: &Tid) -> Option<Held> {
+    fn synced(&mut self, s: &Unit) -> Option<Held> {
         self.synced.get(s).cloned()
     }
-    fn set_synced(&mut self, s: &Tid, now: Option<Held>) -> Result<()> {
+    fn set_synced(&mut self, s: &Unit, now: Option<Held>) -> Result<()> {
         match now {
             Some(h) => self.synced.insert(*s, h),
             None => self.synced.remove(s),
         };
         Ok(())
     }
-    fn stored(&mut self) -> Result<BTreeSet<Tid>> {
+    fn stored(&mut self) -> Result<BTreeSet<Unit>> {
         Ok(self.stored.get(&()).cloned().unwrap_or_default())
     }
-    fn holder(&mut self, s: &Tid) -> Result<Option<Held>> {
-        Ok(self.holders.get(s).map(|h| ([tid(s.as_bytes()[0])].into(), *h)))
+    fn holder(&mut self, s: &Unit) -> Result<Option<Held>> {
+        Ok(self.holders.get(s).map(|h| ([tid(s.tid.as_bytes()[0])].into(), *h)))
     }
-    fn removal_waits(&mut self, s: &Tid) -> Result<bool> {
+    fn removal_waits(&mut self, s: &Unit) -> Result<bool> {
         Ok(self.removals.contains(s))
     }
-    fn sourced(&mut self, s: &Tid) -> bool {
+    fn sourced(&mut self, s: &Unit) -> bool {
         !self.unsourced.contains(s)
     }
-    fn shred(&mut self, s: &Tid) -> Result<()> {
+    fn shred(&mut self, s: &Unit) -> Result<()> {
         self.shredded.push(*s);
         Ok(())
     }
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Tid>>> {
+    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>> {
         Ok(self.left.clone())
-    }
-    fn unit_ids(&mut self, u: &Tid) -> Result<Vec<Tid>> {
-        Ok(vec![sid(u.as_bytes()[0])])
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
         self.forgot.extend(ts.iter().copied());
@@ -106,7 +105,7 @@ impl Ground for Fake {
     fn pass_seq(&mut self) -> u64 {
         self.clock
     }
-    fn passed(&mut self, s: &Tid, since: u64) -> bool {
+    fn passed(&mut self, s: &Unit, since: u64) -> bool {
         !self.passing.contains(s) || self.passes.get(s).is_some_and(|b| *b > since)
     }
 }
@@ -186,7 +185,7 @@ fn a_thing_is_released_after_the_pass_in_flight_spec_sync_set_3() {
     g.passing.insert(sid(1));
     g.passing.insert(sid(2));
     g.clock = 10;
-    g.left.insert(tid(9), [tid(1), tid(2)].into());
+    g.left.insert(tid(9), [sid(1), sid(2)].into());
     g.left.insert(tid(8), BTreeSet::new());
     l.settle(&mut g).unwrap();
     assert_eq!(g.forgot, vec![tid(8)], "the local part's at once");

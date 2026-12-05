@@ -225,12 +225,16 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
 /// The unit of `tid` (its tid, spec/sync-store.md §2) where it is independent here
 /// (`Core::unit_here`).
 pub(crate) fn unit_tid_of(tx: &mut Tx<'_>, tid: &Tid) -> Result<Option<Tid>> {
-    Ok(tx.core.unit_here(tid).map(|(s, _)| s))
+    Ok(tx.core.unit_here(tid).map(|_| *tid))
 }
 
-/// The units this node holds for `t` (`per_unit::actors::held_units`).
-pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<Tid>> {
-    Ok(crate::per_unit::actors::held_units(tx, t)?.into_iter().map(|o| o.id).collect())
+/// The units this node holds for `t`: its thing unit, or its kept unit where it keeps it
+/// unread, while its record is held or it is followed.
+pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<crate::sync::Unit>> {
+    if crate::per_unit::actors::held_units(tx, t)?.is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![if tx.core.ix.closure.kept(t) { crate::sync::Unit::kept(*t) } else { crate::sync::Unit::thing(*t) }])
 }
 
 /// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3

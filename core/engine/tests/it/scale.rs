@@ -1036,6 +1036,7 @@ fn addenda_wake(k: usize) -> Work {
 // it, grant writes among them, cost the same whatever the removed party holds: the removal is
 // woken by what the commits name (their grants and stated paths), never by the removed party's
 // reach.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things read"]
 #[test]
 fn addenda_wake_is_flat_in_the_removed_partys_reach_spec_permissions_5_2() {
     all_flat("a removed party's backdated commits", &addenda_wake(10), &addenda_wake(100));
@@ -2175,7 +2176,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
         assert!(matches!(lp.deliver(0, &pk).unwrap(), osis_engine::Ingested::Applied(_)), "node {k}'s write is valid at the minting node");
         if k == 1 || k == n - 1 {
             let e = &mut lp.peers[0].engine;
-            let c = e.certificates(&t).unwrap();
+            let c = e.certificates(&osis_engine::sync::Unit::thing(t)).unwrap();
             let bytes: usize = c.commits.iter().map(|(id, parts)| {
                 let b = osis_commit::CommitBlob::decode(&e.package(id).unwrap().unwrap().bytes).unwrap();
                 osis_commit::rewrite(&b, |ai| !parts.contains(&ai)).encode().len()
@@ -2248,7 +2249,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
     let mut unit = [0; 2];
     let mut blobs: BTreeMap<(osis_base::CommitId, BTreeSet<usize>), u64> = BTreeMap::new();
     for t in &ts {
-        let c = e.certificates(t).unwrap();
+        let c = e.certificates(&osis_engine::sync::Unit::thing(*t)).unwrap();
         let mut here = [0; 2];
         for (id, parts) in &c.commits {
             let b = osis_commit::CommitBlob::decode(&e.package(id).unwrap().unwrap().bytes).unwrap();

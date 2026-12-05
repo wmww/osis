@@ -13,6 +13,8 @@ const REPLY_BUDGET: u64 = (MAX_MESSAGE - 64 * 1024) as u64;
 const SMALL_REPLY: u64 = 16 * 1024;
 /// A unit's bytes: its thing's tid (spec/wire.md §8).
 const SID: usize = 15;
+/// A unit's name (spec/wire.md §8): a kind byte, then an address.
+const UNIT: usize = 33;
 const TOP: u64 = 1 << 31;
 
 type R = Result<(), &'static str>;
@@ -34,6 +36,12 @@ fn u(v: &Value) -> R {
 
 fn b(v: &Value, n: usize) -> R {
     ok(matches!(v, Value::Bytes(x) if x.len() == n), "fixed bytes")
+}
+
+/// A unit's name: its kind byte 0 or 1, then an address (spec/wire.md §8).
+fn unit(v: &Value) -> R {
+    b(v, UNIT)?;
+    ok(matches!(v, Value::Bytes(x) if x.first().is_some_and(|k| *k <= 1)), "unit kind")
 }
 
 fn bmax(v: &Value, n: usize) -> R {
@@ -107,7 +115,7 @@ fn cursor(v: &Value) -> R {
 
 fn join(v: &Value) -> R {
     let a = tuple(v, 2)?;
-    b(&a[0], SID)?;
+    unit(&a[0])?;
     opt_of(&a[1], cursor)
 }
 
@@ -147,7 +155,7 @@ fn event(v: &Value, cursorless: bool) -> R {
 fn events(v: &Value, cursorless: bool) -> R {
     list(v, 0, usize::MAX, |e| {
         let a = tuple(e, 2)?;
-        b(&a[0], SID)?;
+        unit(&a[0])?;
         event(&a[1], cursorless)
     })
 }
@@ -161,7 +169,7 @@ fn item(v: &Value) -> R {
     let a = arr(v)?;
     match (a.first().and_then(uint), a.len()) {
         (Some(0), 4) => b(&a[1], 32).and(opt_of(&a[2], |s| b(s, 64))).and(class(&a[3])),
-        (Some(2), 5) => b(&a[1], SID).and(bmax(&a[2], MAX_BLOB)).and(b(&a[3], 57)).and(b(&a[4], 64)),
+        (Some(2), 5) => unit(&a[1]).and(bmax(&a[2], MAX_BLOB)).and(b(&a[3], 57)).and(b(&a[4], 64)),
         _ => Err("item"),
     }
 }
@@ -257,13 +265,13 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         1 | 40 => n(0),
         2 | 3 => n(1).and_then(|_| u(&a[0])),
         11 => n(1).and_then(|_| list(&a[0], 1, 1024, u)),
-        14 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| list(&a[1], 1, 1024, ditem)),
+        14 => n(2).and_then(|_| unit(&a[0])).and_then(|_| list(&a[1], 1, 1024, ditem)),
         19 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
             // groups of a unit and its blob IDs, 1024 IDs in all
             let ids = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
-                b(&p[0], SID)?;
+                unit(&p[0])?;
                 list(&p[1], 1, 1024, |x| b(x, 32))?;
                 let mut seen = ids.borrow_mut();
                 let n = seen.len() + arr(&p[1])?.len();
@@ -342,13 +350,13 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         45 => n(1).and_then(|_| b(&a[0], 32)),
-        46 => n(2).and_then(|_| list(&a[0], 0, 4096, |s| b(s, SID))).and_then(|_| boolean(&a[1])),
+        46 => n(2).and_then(|_| list(&a[0], 0, 4096, unit)).and_then(|_| boolean(&a[1])),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
             // groups of a unit and its commit IDs, each once per group, 1024 IDs in all
             let total = std::cell::Cell::new(0usize);
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
-                b(&p[0], SID)?;
+                unit(&p[0])?;
                 list(&p[1], 1, 1024, |x| b(x, 32))?;
                 let ids = arr(&p[1])?;
                 total.set(total.get() + ids.len());

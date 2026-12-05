@@ -404,9 +404,9 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
 pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
     let mut opened: Vec<CommitId> = Vec::new();
     let came: BTreeSet<Tid> = match tx.core.entered.as_mut() {
-        Some(f) => f.added().into_iter().map(|(_, t)| t).collect(),
+        Some(f) => f.added().into_iter().collect(),
         None => {
-            tx.core.entered = Some(tx.core.ix.closure.member_feed());
+            tx.core.entered = Some(tx.core.ix.closure.read_feed());
             // what entered before a restart and was not opened again since
             let core = &*tx.core;
             opened.extend(core.ix.commits.keys().filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| crate::retention::needed::whole(core, &a.tid) && missing_opened(core, c, &a.tid)))).copied());
@@ -459,7 +459,7 @@ fn missing_opened(core: &crate::engine::Core, c: &CommitId, t: &Tid) -> bool {
 /// so a write that fails and stays due brings no other round. O(what was logged since).
 pub(crate) fn entering(tx: &Tx<'_>) -> bool {
     let cl = &tx.core.ix.closure;
-    tx.core.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|(c, t)| cl.members(c).is_some_and(|m| m.contains(t))))
+    tx.core.entered.as_ref().is_some_and(|f| f.clone().added().iter().any(|t| cl.reads_now(t)))
 }
 
 /// The parts waiting for `t` to enter the node closure count as never received: no unit the
@@ -2271,8 +2271,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     crate::sync::bodies::load(tx)?;
     carriers::load(tx)?;
     crate::sync::certblobs::load(tx)?;
-    crate::per_unit::unread::load(tx)?;
-    crate::sync::local_log::load(tx)?;
     crate::per_unit::opened::load(tx)?;
     crate::retention::load_owed(tx)?;
     let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;

@@ -161,7 +161,7 @@ impl<'a> Cipher<'a> {
 
     /// Unit `s` is to be pulled anew from every source (`CipherStore::refetch`), written in the
     /// store's open transaction, so durable before the engine's store commits.
-    pub fn refetch(&mut self, s: &osis_base::Tid) {
+    pub fn refetch(&mut self, s: &crate::sync::Unit) {
         let r = self.tx().refetch(s);
         self.failed |= r.is_err();
     }

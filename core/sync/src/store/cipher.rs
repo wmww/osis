@@ -129,7 +129,7 @@ impl osis_store::CipherStore for Inner {
 
     /// S is pulled anew from every source (`N/` marked as a raise is, over a mark of some sources
     /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §3 Dropped bodies).
-    fn refetch(&mut self, s: &osis_base::Tid) -> Res<()> {
+    fn refetch(&mut self, s: &crate::types::Unit) -> Res<()> {
         self.engine_tx(|t, env| {
             let mark = rows::anew_key(s);
             if !super::Store::anew_everywhere(t, s)? {
@@ -186,6 +186,7 @@ impl osis_store::CipherStore for Inner {
             open: self.open.as_ref().map(osis_store::Suspended::test_copy),
             now: self.now,
             holdings: self.holdings.clone(),
+            names: self.names.clone(),
             caps: self.caps.clone(),
             policy: self.policy.clone(),
             ram: self.ram.test_copy()?,

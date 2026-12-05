@@ -26,8 +26,9 @@
 //! candidates only.
 
 use crate::types::ConnId;
+use crate::types::Unit;
 use osis_base::memo::Effects;
-use osis_base::{Mono, Tid};
+use osis_base::Mono;
 use osis_engine::Engine;
 use osis_blob::Address;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -54,7 +55,7 @@ pub const DISCOVERED_KEEP: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Why {
     /// A dial peer of a unit this node syncs (`Engine::dial_peers`).
-    Sync(Tid),
+    Sync(Unit),
     /// A dial hint of redeem (`Redemptions::dial_hints`): a granting or link-sharing node.
     Hint,
     /// A configured address (`SyncConfig::dial`).
@@ -162,16 +163,16 @@ impl Cand {
 pub trait Peers {
     /// The units whose dial peers may have moved since the last call, those that left the
     /// sync set included.
-    fn due(&mut self) -> Vec<Tid>;
+    fn due(&mut self) -> Vec<Unit>;
     /// S's dial peers now (empty: S is not synced).
-    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>>;
+    fn peers(&mut self, s: &Unit) -> Arc<Vec<Address>>;
 }
 
 /// The memo effects the product's `Peers` settles: the sync set, and per unit its dial peers.
 #[derive(Clone)]
 pub struct PeersFx {
     set: crate::set::SyncsFollow,
-    peers: Effects<Tid, Arc<Vec<Address>>>,
+    peers: Effects<Unit, Arc<Vec<Address>>>,
     /// Redeem's dial hints (`Redemptions::dial_hints`), read again only as they move.
     hints: Effects<(), Arc<Vec<Address>>>,
 }
@@ -208,12 +209,12 @@ pub struct NodePeers<'a> {
     pub fx: &'a mut PeersFx,
 }
 
-fn dial_peers(engine: &mut Engine, s: &Tid) -> Arc<Vec<Address>> {
+fn dial_peers(engine: &mut Engine, s: &Unit) -> Arc<Vec<Address>> {
     engine.dial_peers(s).unwrap_or_default()
 }
 
 impl Peers for NodePeers<'_> {
-    fn due(&mut self) -> Vec<Tid> {
+    fn due(&mut self) -> Vec<Unit> {
         let mut out = Vec::new();
         for (s, _, now) in self.fx.set.settle(self.store) {
             match now {
@@ -233,7 +234,7 @@ impl Peers for NodePeers<'_> {
         out
     }
 
-    fn peers(&mut self, s: &Tid) -> Arc<Vec<Address>> {
+    fn peers(&mut self, s: &Unit) -> Arc<Vec<Address>> {
         if !self.fx.peers.wants(s) {
             return Arc::default();
         }
@@ -266,7 +267,7 @@ pub struct Dials {
     /// Quiet candidates: due after the next change.
     quiet: BTreeSet<[u8; 32]>,
     /// Each unit's dial peers as last applied.
-    by_sync: BTreeMap<Tid, Arc<Vec<Address>>>,
+    by_sync: BTreeMap<Unit, Arc<Vec<Address>>>,
     configured: Vec<Address>,
     hinted: Vec<Address>,
     discovered: VecDeque<[u8; 32]>,

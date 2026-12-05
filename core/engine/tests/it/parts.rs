@@ -771,7 +771,7 @@ fn forge_setup() -> Forge {
     // holds their records
     let mut synced: std::collections::BTreeSet<_> = node.engine.sync_set().unwrap().ids.keys().copied().collect();
     for t in [x, y, z] {
-        synced.extend(lp.peers[0].engine.unit_tids(&t).unwrap().iter().map(|o| o.id));
+        synced.extend(lp.peers[0].engine.unit_tids(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
     }
     let setup = lp.packages_under(0, &synced).unwrap();
     Forge { lp, setup, x, y, z, node }

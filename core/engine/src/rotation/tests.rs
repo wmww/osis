@@ -546,7 +546,7 @@ impl Arrival {
         // what A sends N and O, by commit ID: what each syncs, and `g`'s units where it reads
         // `g` (it syncs them once it holds `g`'s record); the orders permute `all`, the union,
         // and each receiver takes those it is sent
-        let gs: BTreeSet<osis_base::Tid> = lp.peers[0].engine.unit_tids(&g).unwrap().iter().map(|o| o.id).collect();
+        let gs: BTreeSet<crate::sync::Unit> = lp.peers[0].engine.unit_tids(&g).map(|_| crate::sync::Unit::thing(g)).into_iter().collect();
         let sent: Vec<Vec<crate::local_peer::Package>> = [(3, n_in), (4, false)]
             .into_iter()
             .map(|(i, reads)| {

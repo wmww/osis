@@ -5,7 +5,7 @@
 use osis_base::memo::{Memo, Stamped};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
-use osis_base::{ChainStep, Tid, Role};
+use osis_base::{Tid, Role};
 use crate::sync::OwnedUnit;
 use osis_crypto::{RoleKey, role_key};
 use osis_blob::{Head, HeadSync};
@@ -63,52 +63,28 @@ impl Core {
         self.holds_own_sync(g) && !others
     }
 
-    /// `g`'s unit, its tid (spec/sync-store.md §2), where `g` has a unit of its own here
-    /// (`own_unit`), with whether it is a hint: kept unread (`holds_sync_alone`)
-    /// holding the secret of no current sync epoch. `None` where `g` is dependent here
-    /// (notes/dependence-proposal.md; interim: every thing gets its unit with carriage).
-    pub(crate) fn unit_here(&self, g: &Tid) -> Option<(Tid, bool)> {
-        if !self.own_unit(g) {
-            return None;
-        }
+    /// Whether `g`'s units here are a hint (spec/sync-store.md §2): kept unread
+    /// (`holds_sync_alone`) holding the secret of no current sync epoch. `None` where its record
+    /// is not held.
+    pub(crate) fn unit_here(&self, g: &Tid) -> Option<bool> {
+        self.created(g)?;
         let hint = self.holds_sync_alone(g) && {
             let e = self.epochs(g);
             !e.is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some()))
         };
-        Some(((*g), hint))
+        Some(hint)
     }
 
-    /// The independent of `t`, whose read role reads its deltas: `t` if independent,
-    /// else the nearest record-chain thing that has them (one minted with a key is its own).
+    /// The actor whose read role reads `t`'s deltas: `t` itself (spec/crypto.md §4: every thing's
+    /// epochs are its own, derived or random).
     pub fn reader_of(&self, t: &Tid) -> Tid {
-        // the actor whose secrets `t`'s derive from, up the record chain
-        self.secret_actor(t).unwrap_or(*t)
+        *t
     }
 
-    /// The thing whose unit carries `t` (interim: notes/dependence-proposal.md Build order 2a, 3):
-    /// up the record chain to one with a unit of its own (`own_unit`), one minted with a key at
-    /// the latest. Every thing's epochs are its own (spec/crypto.md §4); a thing nothing rotated
-    /// derives them from its mint admin's under the zero salt, as this one's.
+    /// The thing whose epochs `t`'s secrets are: `t`, where its record is held (spec/crypto.md §4;
+    /// a derived epoch derives from its mint admin's, but is `t`'s own).
     pub fn secret_actor(&self, t: &Tid) -> Option<Tid> {
-        for step in self.record_chain(t) {
-            let cur = step.thing()?;
-            if self.own_unit(&cur) {
-                return Some(cur);
-            }
-            match step {
-                ChainStep::Up { .. } => {}
-                ChainStep::Key(k) => return Some(k),
-                _ => return None,
-            }
-        }
-        None
-    }
-
-    /// Whether `t` has a unit of its own here (interim: notes/dependence-proposal.md Build order
-    /// 2a, 3; every thing gets one once units follow epochs): a held valid keyset part of it
-    /// while its `keys.0` holds a random keyset (`apply::keys::refresh_actors`), or minted with a key.
-    pub(crate) fn own_unit(&self, t: &Tid) -> bool {
-        self.ix.own_units.contains(t) || self.created(t).is_some_and(|r| r.key().is_some())
+        self.created(t).map(|_| *t)
     }
 
     /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md
@@ -149,20 +125,20 @@ impl Engine {
 
     /// `g`'s unit here (`held_units`), with its head. Derived once per write of what it reads
     /// (`Core::unit_tids`), a destroyed thing's too.
-    pub(crate) fn owned_units(&mut self, g: &Tid) -> Result<Arc<Vec<OwnedUnit>>> {
-        Memo::get_in(self, |e| &e.core.unit_tids, g, |e| e.read(|tx| held_units(tx, g)).map(Arc::new))
+    pub(crate) fn owned_units(&mut self, g: &Tid) -> Result<Option<OwnedUnit>> {
+        Memo::get_in(self, |e| &e.core.unit_tids, g, |e| e.read(|tx| held_units(tx, g)))
     }
 }
 
-/// `g`'s unit here (spec/sync-store.md §2), its tid, at most one: where `g` is independent here
-/// (`Core::unit_here`), or followed (`followed`), as a hint then.
-pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Vec<OwnedUnit>> {
+/// `g`'s units here with its head (spec/sync-store.md §2-§3): where its record is held, or it is
+/// followed (`followed`), as a hint then.
+pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<OwnedUnit>> {
     let hint = match tx.core.unit_here(g) {
-        Some((_, hint)) => hint,
+        Some(hint) => hint,
         None if followed(tx.core, g) => true,
-        None => return Ok(Vec::new()),
+        None => return Ok(None),
     };
-    Ok(vec![OwnedUnit { id: *g, head: Arc::new(head_of(tx, g)?), hint }])
+    Ok(Some(OwnedUnit { head: Arc::new(head_of(tx, g)?), hint }))
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
@@ -277,13 +253,11 @@ impl FollowedLinks {
     }
 }
 
-/// Whether thing `k` is followed here under its unit, its tid (spec/sync-set.md §2): by a link
-/// being redeemed or a locator (`FollowedLinks`) where `k` may be followed here (`followable`), or
-/// by a sync-only cut taken here (interim (notes/dependence-proposal.md Build order): was Kept for T). Who writes each input: the
-/// followed values are a link's sharer's; a cut is anyone's who may log under a unit of a
-/// holder.
+/// Whether thing `k` is followed here under its unit, its tid (spec/sync-set.md §5): by a link
+/// being redeemed or a locator (`FollowedLinks`) where `k` may be followed here (`followable`).
+/// Who writes it: the followed values are a link's sharer's.
 fn followed(core: &Core, k: &Tid) -> bool {
-    core.cut_taken(k) || followable(core, k)
+    followable(core, k)
 }
 
 /// Whether followed link `k` may be a link's K here: a thing this node holds only as a link's K

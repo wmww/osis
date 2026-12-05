@@ -12,7 +12,7 @@
 //! taken. Depends on osis-proto and the engine's proof calls (`provers`).
 
 use crate::types::{ConnId, Cx, NodeKey, Out};
-use osis_base::{Mono, Tid, Time};
+use osis_base::{Mono, Time};
 use osis_proto::frame::MAX_HELLO_BODY;
 use osis_proto::limits::{MAX_ID, MAX_MESSAGE, MAX_PROOF_COPIES, MAX_PROOFS, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT, WINDOW};
 use osis_proto::msg::{Flow, answers, peek_head};
@@ -146,7 +146,7 @@ pub struct Proven {
 
 impl Proven {
     /// The peer's node thing: the thing its first proof was signed as.
-    pub fn node(&self) -> Option<Tid> {
+    pub fn node(&self) -> Option<osis_base::Tid> {
         self.named.node()
     }
 

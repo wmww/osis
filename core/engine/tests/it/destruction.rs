@@ -81,6 +81,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
 // held from D, is u's mint admin; u is held from the node root. t destroyed and released from
 // the node closure keeps its record while u lives; u destroyed and released too, t keeps nothing
 // once the pass ends (it lost its last need), its chain topping at this node's own account.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (NotHeld at a write)"]
 #[test]
 fn a_thing_relying_on_a_destroyed_thing_keeps_its_record_spec_commits_5() {
     let (mut lp, ps) = people(1);

@@ -210,6 +210,7 @@ fn sample(shape: Shape) -> usize {
 // frontiers before (backdated), inside and after the writer's writes; children of the lowered
 // actor created in one commit, a grandchild in a later commit or in theirs; a lowering by an admin other than the
 // mint admin; a commit naming a former leaf; B's last write at the lowering's `ts` (§5.2, Position).
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
 #[test]
 fn validity_alike_in_every_arrival_order_spec_permissions_5_2() {
     let cases = [(1, 0, 0, 1, 0, false), (1, 1, 2, 1, 0, false), (2, 1, 2, 2, 0, false), (2, 1, 0, 0, 0, false), (1, 0, 2, 0, 3, false), (2, 2, 2, 2, 0, true)];

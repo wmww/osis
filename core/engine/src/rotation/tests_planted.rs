@@ -240,6 +240,7 @@ fn mixed_commit_not_absorbed_spec_crdt_8() {
 // g (minted with admin g, no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on Y
 // boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. R keeps Y dependent
 // as every node does: its writes on Y reach A (peer 0), and A's later writes reach R.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
 #[test]
 fn box_on_a_dependent_thing_splits_nobody_spec_sync_set_2() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);

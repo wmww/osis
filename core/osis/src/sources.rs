@@ -82,8 +82,7 @@ pub(crate) fn sourced_in(l: &mut Locked, t: Tid) -> Option<Address> {
     if l.unit_sources.is_empty() {
         return None;
     }
-    let mut s = l.engine().units_holding(&t);
-    s.insert(t);
+    let s = l.engine().closure_path(&t);
     s.iter().find_map(|g| l.unit_sources.get(g)).cloned()
 }
 
@@ -91,9 +90,7 @@ pub(crate) fn sourced_in(l: &mut Locked, t: Tid) -> Option<Address> {
 /// (under a unit of its own in the sync set, spec/sync-judgement.md §1) or is sourced at
 /// another node.
 fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<Option<Tid>> {
-    let mut s = l.engine().units_holding(&t);
-    s.insert(t);
-    for g in s {
+    for g in l.engine().closure_path(&t) {
         let elsewhere = match l.unit_sources.get(&g) {
             Some(a) => a != at,
             None => l.engine().syncs_here(&g)?,

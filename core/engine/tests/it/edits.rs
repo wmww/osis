@@ -255,7 +255,7 @@ fn a_released_things_claims_go_with_it_spec_commits_5() {
     assert_eq!(list(&mut lp, 1, d).len(), 1, "the version folds under its original");
     let e = &mut lp.peers[1].engine;
     e.unhold(osis_base::Strong(d)).unwrap();
-    let left = e.left_closure().into_keys().collect();
+    let left = e.left_closure();
     e.released(&left).unwrap();
     assert_eq!(list(&mut lp, 1, d), vec![], "released");
     lp.peers[1].engine.check_index();

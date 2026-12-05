@@ -45,8 +45,9 @@
 //!   the end of a listing from the start; gone with S (`shred`).
 
 use crate::types::{Error, Result};
-use osis_base::format::TID_LEN;
-use osis_base::{BlobId, Tid, Time};
+use crate::types::Unit;
+use osis_blob::UNIT_LEN;
+use osis_base::{BlobId, Time};
 use osis_crypto::{Signature, WRAP_LEN};
 use osis_blob::Class;
 use osis_store::RecordId;
@@ -119,18 +120,18 @@ pub(crate) mod tag {
     pub(crate) const ANCHOR: u8 = b'g';
 }
 
-pub(crate) fn head_key(s: &Tid) -> Vec<u8> {
-    [HEAD, s.as_bytes()].concat()
+pub(crate) fn head_key(s: &Unit) -> Vec<u8> {
+    [HEAD, &s.to_bytes()].concat()
 }
 
-pub(crate) fn entry_key(s: &Tid, b: &BlobId) -> Vec<u8> {
-    [ENTRY, s.as_bytes(), &b.0].concat()
+pub(crate) fn entry_key(s: &Unit, b: &BlobId) -> Vec<u8> {
+    [ENTRY, &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn deposited_key(s: &Tid, b: &BlobId) -> Vec<u8> {
-    [DEPOSITED, s.as_bytes(), &b.0].concat()
+pub(crate) fn deposited_key(s: &Unit, b: &BlobId) -> Vec<u8> {
+    [DEPOSITED, &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn by_blob_key(b: &BlobId, s: &Tid) -> Vec<u8> {
-    [BY_BLOB, &b.0, s.as_bytes()].concat()
+pub(crate) fn by_blob_key(b: &BlobId, s: &Unit) -> Vec<u8> {
+    [BY_BLOB, &b.0, &s.to_bytes()].concat()
 }
 pub(crate) fn engine_key(b: &BlobId) -> Vec<u8> {
     [ENGINE, &b.0].concat()
@@ -147,38 +148,38 @@ pub(crate) fn source_bytes(src: Source) -> Vec<u8> {
     }
 }
 pub(crate) const CONN: u8 = 2;
-pub(crate) fn charged_key(src: Source, s: &Tid, b: &BlobId) -> Vec<u8> {
-    [CHARGED, &source_bytes(src), s.as_bytes(), &b.0].concat()
+pub(crate) fn charged_key(src: Source, s: &Unit, b: &BlobId) -> Vec<u8> {
+    [CHARGED, &source_bytes(src), &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn brought_key(src: Source, s: &Tid, b: &BlobId) -> Vec<u8> {
-    [BROUGHT, &source_bytes(src), s.as_bytes(), &b.0].concat()
+pub(crate) fn brought_key(src: Source, s: &Unit, b: &BlobId) -> Vec<u8> {
+    [BROUGHT, &source_bytes(src), &s.to_bytes(), &b.0].concat()
 }
 pub(crate) fn conn_total_key(c: crate::types::ConnId) -> Vec<u8> {
     [CONN_TOTAL, &c.0.to_be_bytes()].concat()
 }
-pub(crate) fn tomb_key(s: &Tid, b: &BlobId) -> Vec<u8> {
-    [TOMB, s.as_bytes(), &b.0].concat()
+pub(crate) fn tomb_key(s: &Unit, b: &BlobId) -> Vec<u8> {
+    [TOMB, &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn tomb_at_key(at: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
-    [TOMB_AT, &at.0.to_be_bytes(), s.as_bytes(), &b.0].concat()
+pub(crate) fn tomb_at_key(at: Time, s: &Unit, b: &BlobId) -> Vec<u8> {
+    [TOMB_AT, &at.0.to_be_bytes(), &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn expiry_key(t: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
-    [EXPIRY, &t.0.to_be_bytes(), s.as_bytes(), &b.0].concat()
+pub(crate) fn expiry_key(t: Time, s: &Unit, b: &BlobId) -> Vec<u8> {
+    [EXPIRY, &t.0.to_be_bytes(), &s.to_bytes(), &b.0].concat()
 }
-pub(crate) fn anew_key(s: &Tid) -> Vec<u8> {
-    [ANEW, s.as_bytes()].concat()
+pub(crate) fn anew_key(s: &Unit) -> Vec<u8> {
+    [ANEW, &s.to_bytes()].concat()
 }
-pub(crate) fn first_key(s: &Tid) -> Vec<u8> {
-    [FIRST, s.as_bytes()].concat()
+pub(crate) fn first_key(s: &Unit) -> Vec<u8> {
+    [FIRST, &s.to_bytes()].concat()
 }
-pub(crate) fn usage_key(s: &Tid) -> Vec<u8> {
-    [USAGE, s.as_bytes()].concat()
+pub(crate) fn usage_key(s: &Unit) -> Vec<u8> {
+    [USAGE, &s.to_bytes()].concat()
 }
-pub(crate) fn by_use_key(bytes: u64, s: &Tid) -> Vec<u8> {
-    [BY_USE, &(u64::MAX - bytes).to_be_bytes(), s.as_bytes()].concat()
+pub(crate) fn by_use_key(bytes: u64, s: &Unit) -> Vec<u8> {
+    [BY_USE, &(u64::MAX - bytes).to_be_bytes(), &s.to_bytes()].concat()
 }
-pub(crate) fn aging_key(at: Time, s: &Tid, tag: u8, key: &[u8], src: Source) -> Vec<u8> {
-    [AGING, &at.0.to_be_bytes(), s.as_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
+pub(crate) fn aging_key(at: Time, s: &Unit, tag: u8, key: &[u8], src: Source) -> Vec<u8> {
+    [AGING, &at.0.to_be_bytes(), &s.to_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key, &source_bytes(src)].concat()
 }
 
 /// A plain byte writer.
@@ -257,17 +258,16 @@ impl<'a> R<'a> {
 }
 
 /// The trailing fixed-size ids of a key: `(s, b)` of `prefix || [extra] || s || b`.
-pub(crate) fn tail_ids(key: &[u8]) -> Result<(Tid, BlobId)> {
+pub(crate) fn tail_ids(key: &[u8]) -> Result<(Unit, BlobId)> {
     let n = key.len();
-    let s: [u8; TID_LEN] = key.get(n.wrapping_sub(32 + TID_LEN)..n.wrapping_sub(32)).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
+    let s = key.get(n.wrapping_sub(32 + UNIT_LEN)..n.wrapping_sub(32)).and_then(Unit::from_bytes).ok_or_else(corrupt)?;
     let b: [u8; 32] = key.get(n.wrapping_sub(32)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
-    Ok((Tid::from_bytes(s), BlobId(b)))
+    Ok((s, BlobId(b)))
 }
 
 /// The unit a key ends with.
-pub(crate) fn tail_sync(key: &[u8]) -> Result<Tid> {
-    let s: [u8; TID_LEN] = key.get(key.len().wrapping_sub(TID_LEN)..).and_then(|x| x.try_into().ok()).ok_or_else(corrupt)?;
-    Ok(Tid::from_bytes(s))
+pub(crate) fn tail_sync(key: &[u8]) -> Result<Unit> {
+    key.get(key.len().wrapping_sub(UNIT_LEN)..).and_then(Unit::from_bytes).ok_or_else(corrupt)
 }
 
 /// Who brought an unstamped entry, where its charge lives (spec/sync-store.md §5 Peer budget): the
@@ -321,9 +321,9 @@ pub(crate) fn vouch_of(key: &osis_crypto::VerifyingKey) -> Vouch {
 
 /// Checks `stamp` on entry `b` of S under `wrap` against `key`, in either domain: the store's one
 /// stamp check, counted (`store: stamps verified`).
-pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &Tid, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
+pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &Unit, b: &BlobId, wrap: &[u8], stamp: &Signature) -> Option<osis_blob::Signed> {
     osis_base::costs::count("store: stamps verified", 1);
-    osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()
+    osis_blob::verify_stamp(key, &s.name(), b, wrap, stamp).ok()
 }
 
 /// Whether `kept` says a stamp verifies under `key`.
@@ -400,7 +400,7 @@ impl EntryRow {
 /// then the length (8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BlobRow {
-    pub first: Option<Tid>,
+    pub first: Option<Unit>,
     pub made: Option<u64>,
 }
 
@@ -408,7 +408,7 @@ impl BlobRow {
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut w = W::default();
         if let Some(s) = &self.first {
-            w = w.raw(s.as_bytes());
+            w = w.raw(&s.to_bytes());
         }
         if let Some(n) = self.made {
             w = w.u64(n);
@@ -417,7 +417,7 @@ impl BlobRow {
     }
     pub(crate) fn decode(v: &[u8]) -> Result<BlobRow> {
         let mut r = R::new(v);
-        let first = if v.len() == TID_LEN || v.len() == TID_LEN + 8 { Some(Tid::from_bytes(r.array()?)) } else { None };
+        let first = if v.len() == UNIT_LEN || v.len() == UNIT_LEN + 8 { Some(Unit::from_bytes(&r.array::<UNIT_LEN>()?).ok_or_else(corrupt)?) } else { None };
         let made = if r.0.is_empty() { None } else { Some(r.u64()?) };
         r.end()?;
         Ok(BlobRow { first, made })

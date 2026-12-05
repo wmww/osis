@@ -111,9 +111,16 @@ pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
     held_role(core, a)
 }
 
-/// The node's role on `a` by `a`'s grants as held (`role_here`), whether or not they count.
+/// The node's role on `a` by `a`'s grants as held (`role_here`), whether or not they count: of
+/// its node thing, the public, and each own thing among the holders reaching `a` (an own thing
+/// holding nothing there gives nothing, so a link key taken up moves only what it holds on).
 fn held_role(core: &Core, a: &Tid) -> Option<Role> {
-    own_things(core).iter().chain([&Tid::PUBLIC]).map(|m| core.keyed_role_now(m, a)).max().flatten()
+    let holders = core.time.at(|now| {
+        let (r, until) = core.timelines().roles_now(a, crate::flows::ts_at(now));
+        (r, until.map(|u| u.0))
+    });
+    let own = holders.keys().filter(|h| core.is_own(h)).copied();
+    [core.tid(), Tid::PUBLIC].into_iter().chain(own).map(|m| core.keyed_role_now(&m, a)).max().flatten()
 }
 
 /// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 Own things:
@@ -139,15 +146,12 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
     false
 }
 
-/// Whether the node syncs `t`: an own thing, a thing the node closure holds within the local
-/// part or another thing's sync unit, or a held strong reaches where First entry carries it
-/// (`sync::units::reached_carried`: what the node asked to sync, before a box lets the walk
-/// enter it; a strong alone counts nothing), or a link the node redeems (its unit is in the
-/// sync set from the link's text, spec/sync-set.md §5); a dependent thing where the actor its
-/// secrets derive from is one (its grants travel under that actor's units).
+/// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 Own things):
+/// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
+/// unit is in the sync set from the link's text, spec/sync-set.md §5); a dependent thing where
+/// the actor its secrets derive from is one (its grants are that actor's).
 fn syncs(core: &Core, t: &Tid) -> bool {
-    let own = own_things(core);
-    let one = |t: &Tid| own.contains(t) || crate::sync::units::holds_within(core, t) || crate::sync::units::reached_carried(core, t) || core.followed_links.contains(t);
+    let one = |t: &Tid| core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t);
     one(t) || core.secret_actor(t).is_some_and(|a| a != *t && one(&a))
 }
 
@@ -593,13 +597,10 @@ fn with_unread_below(core: &Core, mut lost: Vec<Tid>) -> Vec<Tid> {
     let mut work = lost.clone();
     while let Some(a) = work.pop() {
         for c in core.ix.held.mint_admin_of(&a).copied().collect::<Vec<_>>() {
-            let independent = core.own_unit(&c);
-            if (independent && readable(core, &c)) || !seen.insert(c) {
+            if readable(core, &c) || !seen.insert(c) {
                 continue;
             }
-            if independent {
-                lost.push(c);
-            }
+            lost.push(c);
             work.push(c);
         }
     }
@@ -741,7 +742,7 @@ pub struct TimedLoss {
     pub wait_end: osis_base::Time,
     /// Each unit of the actor read here, and whether a complete pass of it begun after the
     /// loss was first judged ended.
-    pub ids: Vec<(osis_base::Tid, bool)>,
+    pub ids: Vec<(crate::sync::Unit, bool)>,
 }
 
 impl Engine {
@@ -853,7 +854,7 @@ impl Engine {
     /// Stopping, so its own writes there are served first). None once released or sourced away,
     /// whatever secrets of it are held, as no pass of them comes (spec/permissions.md §3 Lost
     /// access: a node syncing none drops at once).
-    fn read_ids(&mut self, a: &Tid) -> Result<Vec<osis_base::Tid>> {
+    fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
             return Ok(Vec::new());
         }

@@ -387,7 +387,7 @@ pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::l
 /// once it holds `t`'s record. `packages_to` without its copy of the world.
 pub fn packages_reading(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) -> Vec<Package> {
     let mut synced = lp.synced(to).unwrap();
-    synced.extend(lp.peers[from].engine.unit_tids(&t).unwrap().iter().map(|o| o.id));
+    synced.extend(lp.peers[from].engine.unit_tids(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
     lp.packages_under(from, &synced).unwrap()
 }
 
@@ -587,7 +587,7 @@ pub fn held_bytes(e: &mut Engine, c: &CommitId) -> Option<Vec<u8>> {
 /// A pass ends with no source in flight (spec/sync-set.md §3 Release: at once): what left the
 /// node closure is released, then what the pass brought is judged.
 pub fn pass_end(e: &mut Engine) {
-    let left: std::collections::BTreeSet<Tid> = e.left_closure().into_keys().collect();
+    let left: std::collections::BTreeSet<Tid> = e.left_closure();
     e.released(&left).unwrap();
     e.settle_needs().unwrap();
     e.check_index();

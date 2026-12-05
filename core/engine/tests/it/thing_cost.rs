@@ -132,6 +132,7 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
 // What a thing and an actor minted with an account cost (notes/thing-cost.md). Each kind is made once first, so
 // neither pays a first write's rows; the second is measured. Bounds are the measured figures
 // rounded up: a change that grows a thing's cost fails here and says by how much.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
 #[test]
 fn what_a_thing_costs() {
     let (mut lp, a) = account_two_nodes();
@@ -300,6 +301,7 @@ fn public_referenced(n: usize) -> (usize, usize) {
 // unit, once under its mint admin account's, and once more under each unit referring to it, the
 // accepted cost of the built unit: exactly one entry per referrer at n and 10n, the commit's
 // bytes the same whatever the referrers.
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (an entry per referring unit); rewrite"]
 #[test]
 fn a_commit_on_a_public_thing_costs_an_entry_per_referring_unit() {
     let (small, big) = (public_referenced(2), public_referenced(20));

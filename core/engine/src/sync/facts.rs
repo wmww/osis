@@ -3,6 +3,7 @@
 //! falls on a body's aspects. Each field is a direct statement of its spec clause over what the
 //! engine holds; every one answers the side that keeps data while it cannot be judged.
 
+use crate::sync::Unit;
 use super::{BlobOf, BodyFacts, BodyId, MustNot, PartSet, ReadFacts};
 use crate::engine::{DropFor, Engine};
 use crate::error::Result;
@@ -74,7 +75,7 @@ impl Engine {
     ///
     /// Its carriers are a call of their own (`carriers`): they move with every snapshot
     /// extending a chain of covers, which no other fact of a covered body does.
-    pub(crate) fn read_facts_now(&mut self, s: &Tid, id: &BodyId) -> Result<ReadFacts> {
+    pub(crate) fn read_facts_now(&mut self, s: &Unit, id: &BodyId) -> Result<ReadFacts> {
         let c = &id.commit;
         let body: BodyFacts = self.body_facts(s, id)?;
         let mut f = ReadFacts { body, must_not: None, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false };
@@ -130,7 +131,7 @@ impl Engine {
     /// (`BodyFacts::covered`): per part a held valid snapshot under S covers, the snapshots
     /// covering it; per part dropped as covered, the held valid snapshots of its chain of covers
     /// (spec/permissions.md §5.2). One of each must be held where the body leaves.
-    pub(crate) fn carriers_now(&mut self, s: &Tid, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    pub(crate) fn carriers_now(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         let c = &id.commit;
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(Vec::new()) };
         if !self.core.ix.commits.contains_key(c) {
@@ -166,7 +167,7 @@ impl Engine {
     /// ID, established as for must-hold. `None` while that is not established (a later snapshot
     /// not judged yet) or `s` carries no body of `c`. An entry under S being fetched or pending is
     /// sync's to know; one not counted here only widens this set, toward keeping.
-    pub(crate) fn blob_only(&mut self, s: &Tid, id: &BodyId) -> Result<Option<PartSet>> {
+    pub(crate) fn blob_only(&mut self, s: &Unit, id: &BodyId) -> Result<Option<PartSet>> {
         let c = &id.commit;
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(None) };
         let keeps = self.part_keeps(c)?;
@@ -201,7 +202,7 @@ impl Engine {
     /// body's kind (a per-unit copy or the shared blob) carrying each of its parts that does not
     /// strip here (`bodies::strips`: a strip's rewrite holds the body). A blob not
     /// opened or sealed here holds none.
-    pub fn holds_body(&mut self, s: &Tid, b: &BlobId) -> Result<bool> {
+    pub fn holds_body(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         let Some(id) = self.blob_body(s, b)? else { return Ok(false) };
         let Some(meta) = self.sync_body(s, &id)? else { return Ok(false) };
         Ok(self.body_held_by(&meta, b))
@@ -224,7 +225,7 @@ impl Engine {
     /// carries is held there by another blob of the commit that is not must-not-hold (one of
     /// `there`, the blobs of `c` held where the delete was) and no held purge request signed by
     /// ones that could hold the right names a delta of it without dropping it.
-    pub fn neither(&mut self, s: &Tid, id: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
+    pub fn neither(&mut self, s: &Unit, id: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
         let c = &id.commit;
         let Some(meta) = self.sync_body(s, id)? else { return Ok(false) };
         if meta.certificate {

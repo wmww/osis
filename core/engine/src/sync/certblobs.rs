@@ -6,12 +6,13 @@
 //! (`CERT_BLOBS` rows: one per blob), so read knows what its own store and its sources carry across
 //! a restart, whoever logged it (spec/permissions.md §4: a record blob logged by any node counts).
 
+use crate::sync::Unit;
 use super::Wrap;
 use crate::per_unit::Cert;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, Unrecorded};
-use osis_base::format::{DELETE_WRITER, TID_LEN};
+use osis_base::format::DELETE_WRITER;
 use osis_base::{BlobId, CreationRecord, Tid};
 use osis_crypto::NodeRng;
 use osis_store::Shred;
@@ -78,10 +79,10 @@ pub type CertBlobs = BTreeMap<BlobId, CertBlob>;
 /// Loads the certificate blobs kept (an open or reload).
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     let bad = || Error::Corrupt("certificate blob row");
-    let mut rows: BTreeMap<Tid, CertBlobs> = BTreeMap::new();
+    let mut rows: BTreeMap<Unit, CertBlobs> = BTreeMap::new();
     tx.scan(CERT_BLOBS, |k, v| {
-        let (s, b) = k.split_at_checked(TID_LEN).ok_or_else(bad)?;
-        let s = Tid::from_bytes(s.try_into().map_err(|_| bad())?);
+        let (s, b) = k.split_at_checked(osis_blob::UNIT_LEN).ok_or_else(bad)?;
+        let s = Unit::from_bytes(s).ok_or_else(bad)?;
         let b = BlobId(b.try_into().map_err(|_| bad())?);
         let c = decode(&v).ok_or_else(bad)?;
         rows.entry(s).or_default().insert(b, c);
@@ -93,12 +94,12 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-fn note(tx: &mut Tx<'_>, s: &Tid, b: &BlobId, c: CertBlob) -> Result<()> {
+fn note(tx: &mut Tx<'_>, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
     let mut m = tx.core.ix.cert_blobs.get(s).map(|x| (**x).clone()).unwrap_or_default();
     if m.get(b) == Some(&c) {
         return Ok(());
     }
-    tx.txn.put_local(&[CERT_BLOBS, s.as_bytes(), &b.0].concat(), &encode(&c), Shred::No)?;
+    tx.txn.put_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), &encode(&c), Shred::No)?;
     m.insert(*b, c);
     tx.core.ix.cert_blobs.insert(*s, Arc::new(m));
     Ok(())
@@ -106,7 +107,7 @@ fn note(tx: &mut Tx<'_>, s: &Tid, b: &BlobId, c: CertBlob) -> Result<()> {
 
 impl Engine {
     /// Certificate blob `b`, opened under `s`, is `c` (`certblobs`).
-    pub(crate) fn note_cert_blob(&mut self, s: &Tid, b: &BlobId, c: CertBlob) -> Result<()> {
+    pub(crate) fn note_cert_blob(&mut self, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
         if self.core.ix.cert_blobs.get(s).is_some_and(|m| m.get(b) == Some(&c)) {
             return Ok(());
         }
@@ -118,7 +119,7 @@ impl Engine {
     /// its one level-3 commitment, tried against every writer delete secret held along the
     /// record chains of `s`'s things (spec/crypto.md §7). `None`: `b` is no certificate blob
     /// noted under `s`.
-    pub fn cert_delete_basis(&mut self, s: &Tid, b: &BlobId) -> Result<Option<crate::sync::DeleteBasis>> {
+    pub fn cert_delete_basis(&mut self, s: &Unit, b: &BlobId) -> Result<Option<crate::sync::DeleteBasis>> {
         let Some(c) = self.core.ix.cert_blobs.get(s).and_then(|m| m.get(b).cloned()) else { return Ok(None) };
         let mut held = Vec::new();
         for t in self.read_things_of(s)? {
@@ -131,15 +132,15 @@ impl Engine {
 }
 
 /// Whether a certificate blob sealed under `s` is kept.
-pub(crate) fn any(core: &crate::engine::Core, s: &Tid) -> bool {
+pub(crate) fn any(core: &crate::engine::Core, s: &Unit) -> bool {
     core.ix.cert_blobs.get(s).is_some()
 }
 
 /// The rows of every certificate blob sealed under `s` go (`s` is read here no more).
-pub(crate) fn forget(tx: &mut Tx<'_>, s: &Tid) -> Result<()> {
+pub(crate) fn forget(tx: &mut Tx<'_>, s: &Unit) -> Result<()> {
     let Some(m) = tx.core.ix.cert_blobs.get(s).cloned() else { return Ok(()) };
     for b in m.keys() {
-        tx.txn.remove_local(&[CERT_BLOBS, s.as_bytes(), &b.0].concat(), Shred::No)?;
+        tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
     }
     tx.core.ix.cert_blobs.remove(s);
     Ok(())
@@ -147,7 +148,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, s: &Tid) -> Result<()> {
 
 /// The row of certificate blob `b` under `s` goes (neither the own store nor a source holds it
 /// any more).
-pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Tid, b: &BlobId) -> Result<()> {
+pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Unit, b: &BlobId) -> Result<()> {
     let k = *s;
     let Some(m) = tx.core.ix.cert_blobs.get(&k).cloned() else { return Ok(()) };
     if !m.contains_key(b) {
@@ -155,7 +156,7 @@ pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Tid, b: &BlobId) -> Result<()> {
     }
     let mut m = (*m).clone();
     m.remove(b);
-    tx.txn.remove_local(&[CERT_BLOBS, s.as_bytes(), &b.0].concat(), Shred::No)?;
+    tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
     match m.is_empty() {
         true => tx.core.ix.cert_blobs.remove(&k),
         false => tx.core.ix.cert_blobs.insert(k, Arc::new(m)),
@@ -238,7 +239,7 @@ impl Engine {
     /// `minted_dependent`) or that its role entries' evidence names (`Certs::role_records`: a
     /// holder of the stub takes role entries alone), held here. A read of the rows of `s`'s read
     /// things alone.
-    pub fn certificate_records(&mut self, s: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
+    pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_cert_records()?;
         let mut out = BTreeSet::new();
         for t in self.read_things_of(s)? {
@@ -253,7 +254,7 @@ impl Engine {
     /// record blob is wrapped there (`cert_wrap_under`: a sync epoch for one a node keeping the
     /// thing unread reads, else a read epoch), a record of no rank here (no epoch to wrap under)
     /// in none.
-    pub fn record_ranks(&mut self, s: &Tid) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
+    pub fn record_ranks(&mut self, s: &Unit) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
         let carried = self.certificate_records(s)?;
         let things = self.read_things_of(s)?;
         let mut out: BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>> = BTreeMap::new();
@@ -270,12 +271,12 @@ impl Engine {
     /// The read things naming record `x` (`Certified::namers`) whose units carry it as a
     /// certificate: held here, and named by the thing's role entries' evidence or carried by no
     /// closure body of the thing (`certificate_records`). Reads per (namer, `x`).
-    fn cert_carriers(&mut self, x: &Tid) -> Arc<BTreeSet<Tid>> {
+    fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
         // counted: tests read that a make judges the records it moved, not every record named
         osis_base::costs::count("certificate records: judged", 1);
         let namers: Vec<Tid> = self.core.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
         if namers.is_empty() || self.core.created(x).is_none() {
-            return Arc::default();
+            return Ok(Arc::default());
         }
         let plain = self.minted_dependent(x);
         let mut out = BTreeSet::new();
@@ -284,12 +285,12 @@ impl Engine {
                 out.insert(t);
                 continue;
             }
-            let ctx = self.body_ctx(&t);
+            let ctx = self.body_ctx(&Unit::thing(t))?;
             if !(plain && ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, &t)) {
                 out.insert(t);
             }
         }
-        Arc::new(out)
+        Ok(Arc::new(out))
     }
 
     /// Brings `Certified` and then `CertRecords` up to date with what moved since the last call:
@@ -317,7 +318,7 @@ impl Engine {
         }
         // followed while named; once not, again as the feed gives it
         for x in f.carriers.due() {
-            let Some((_, now)) = f.carriers.settle(&x, || self.cert_carriers(&x)) else { continue };
+            let Some((_, now)) = f.carriers.try_settle(&x, || self.cert_carriers(&x))? else { continue };
             if now.is_empty() && self.core.certified.namers.get(&x).is_none() {
                 f.carriers.unwant(&x);
             }
@@ -334,7 +335,7 @@ impl Engine {
     pub(crate) fn cert_records_whole(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
         let records = self.certified_records(t)?;
         let role = self.core.certified.role_records.get(t).cloned().unwrap_or_default();
-        let ctx = self.body_ctx(t);
+        let ctx = self.body_ctx(&Unit::thing(*t))?;
         let mut out = BTreeSet::new();
         for x in records.iter() {
             if self.core.created(x).is_some() && (role.contains(x) || !(ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minted_dependent(x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, t))) {
@@ -365,21 +366,20 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// Whether the readers of `ctx`'s sync unit open the section `x` was minted in: sealed under
-    /// the secret `x` derived when minted, it lists `x`'s record chain up to the actor that
-    /// secret derives from, and opens from a member they hold epochs of (spec/sync-judgement.md
-    /// §1): the unit's actor, or an independent thing of the unit. A thing with another record
-    /// chain, reached by a strong or a grant (an account's profile reached through a contact), is minted
-    /// where they open nothing, so its record goes as a certificate.
+    /// Whether the readers of `ctx`'s unit open the section `x` was minted in: sealed under the
+    /// epoch `x` derived when minted, it lists `x`'s record chain up to the thing that epoch
+    /// derives from (spec/wire.md §5 derivation list), which the unit's thing is on (its readers
+    /// derive it) or not. A thing with another record chain, reached by a strong or a grant (an
+    /// account's profile reached through a contact), is minted where they open nothing, so its
+    /// record goes as a certificate.
     fn minting_opens(&self, x: &Tid, ctx: &crate::per_unit::BodyCtx) -> bool {
-        let core = &self.core;
-        for step in core.record_chain(x) {
+        if *x == ctx.actor {
+            return true;
+        }
+        for step in self.core.record_chain(x) {
             let osis_base::ChainStep::Up { admin, .. } = step else { return false };
-            if admin == ctx.actor || (core.own_unit(&admin) && ctx.holds(core, &admin) && !core.destroyed(&admin)) {
+            if admin == ctx.actor {
                 return true;
-            }
-            if core.own_unit(&admin) {
-                return false;
             }
         }
         false
@@ -396,7 +396,7 @@ impl Engine {
 
     /// Whether a record blob can be sealed under `s` now (a current read epoch of its thing to
     /// wrap under; none while, say, a rotation is owed before encrypting).
-    pub fn cert_wrap(&mut self, s: &Tid) -> Result<bool> {
+    pub fn cert_wrap(&mut self, s: &Unit) -> Result<bool> {
         for t in self.read_things_of(s)? {
             if self.cert_wraps(&t, None)? {
                 return Ok(true);
@@ -406,19 +406,19 @@ impl Engine {
     }
 
     /// The certificate blobs noted under `s` (sealed here or opened), each with what it carries.
-    pub fn cert_blobs(&self, s: &Tid) -> Arc<CertBlobs> {
+    pub fn cert_blobs(&self, s: &Unit) -> Arc<CertBlobs> {
         self.core.ix.cert_blobs.get(s).cloned().unwrap_or_default()
     }
 
     /// Whether `b` is a certificate blob noted under `s`: what it carries is known here, held in
     /// the own store or shown at a source (spec/permissions.md §4: it counts).
-    pub fn cert_blob_noted(&self, s: &Tid, b: &BlobId) -> bool {
+    pub fn cert_blob_noted(&self, s: &Unit, b: &BlobId) -> bool {
         self.core.ix.cert_blobs.get(s).is_some_and(|m| m.contains_key(b))
     }
 
     /// One record blob of `records` (those held here) under `s` and its wrap (`seal_cert_blob`).
     /// `None` when none is held or no epoch is.
-    pub fn seal_records(&mut self, s: &Tid, records: &BTreeSet<Tid>, rng: &mut dyn NodeRng) -> Result<Option<(BlobId, Vec<u8>, Wrap)>> {
+    pub fn seal_records(&mut self, s: &Unit, records: &BTreeSet<Tid>, rng: &mut dyn NodeRng) -> Result<Option<(BlobId, Vec<u8>, Wrap)>> {
         // under the thing reading `s` whose certificates these are, else any reading it (a
         // record proves itself by its hash)
         let things = self.read_things_of(s)?;

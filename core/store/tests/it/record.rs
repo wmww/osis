@@ -7,8 +7,8 @@ use osis_crypto::SeededRng;
 use osis_store::{Claim, Named, RecordId, Shred, Store, Transaction};
 use std::collections::BTreeSet;
 
-fn l(n: u8) -> Tid {
-    Tid::from_bytes([n; 15])
+fn l(n: u8) -> osis_blob::Unit {
+    osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
 /// A record naming a claim signed as each of `things`, with no path.
@@ -88,7 +88,7 @@ fn crash_at_any_write_keeps_a_row_with_its_applied_data() {
 }
 
 // spec/sync-opens.md §3: a node that stops holding S drops it from every record, every module's
-// rows of it, in that same transaction; `changed_forget` is that transaction
+// rows of it, in that same transaction (`records_forget_unit`)
 #[test]
 fn forgetting_a_unit_drops_it_from_every_record_in_one_step() {
     let (_d, mut rng, mut s) = fresh(cfg());
@@ -101,7 +101,7 @@ fn forgetting_a_unit_drops_it_from_every_record_in_one_step() {
     t.record_put_row(&b, b'm', &l(2), b"", vec![1]).unwrap();
     t.record_put_wide_row(&b, b'c', b"", vec![1]).unwrap();
     t.commit().unwrap();
-    commit(&mut s, &mut rng, |t| t.changed_forget(&l(1)).unwrap());
+    commit(&mut s, &mut rng, |t| t.records_forget_unit(&l(1)).unwrap());
     let mut t = s.transaction(&mut rng).unwrap();
     assert!(t.record_tag_rows(&a, b'm').unwrap().is_empty() && t.record_tag_rows(&a, b'k').unwrap().is_empty());
     assert_eq!(t.record_tag_rows(&b, b'm').unwrap().iter().map(|(x, ..)| *x).collect::<Vec<_>>(), [l(2)]);
@@ -109,7 +109,7 @@ fn forgetting_a_unit_drops_it_from_every_record_in_one_step() {
     assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty());
     // a record-wide row is about no unit: no unit's leaving takes it, the all-zero one's
     // neither
-    t.changed_forget(&l(0)).unwrap();
+    t.records_forget_unit(&l(0)).unwrap();
     assert!(t.record_get_wide_row(&b, b'c', b"").unwrap().is_some());
 }
 
@@ -231,7 +231,7 @@ fn owned_rows_go_with_the_record_and_the_unit() {
     t.record_put_row(&a, b'd', &l(1), b"k3", vec![3; 10]).unwrap();
     assert!(t.records_total().unwrap() > before);
     assert_eq!(t.record_rows(&a, b's', &l(1), b"", 10).unwrap(), [(b"k1".to_vec(), vec![1; 10])]);
-    t.changed_forget(&l(1)).unwrap();
+    t.records_forget_unit(&l(1)).unwrap();
     assert!(t.record_get_row(&a, b's', &l(1), b"k1").unwrap().is_none() && t.record_get_row(&a, b'd', &l(1), b"k3").unwrap().is_none());
     assert_eq!(t.record_get_row(&a, b's', &l(2), b"k2").unwrap(), Some(vec![2; 10]));
     assert!(t.record_remove_row(&a, b's', &l(2), b"k2").unwrap());

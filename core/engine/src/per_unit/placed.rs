@@ -107,7 +107,7 @@ impl Core {
     pub(crate) fn explain_keys(&self, h: &Header) -> String {
         let per = |a: &osis_commit::AspectEntry| {
             let keys: Vec<String> = a.keys.iter().filter_map(|k| h.keys.get(*k)).filter(|k| k.level != DELETE_AUTHOR).map(|k| format!("{}:{:?}", k.level, self.key_base(&a.tid, k.level, &k.key, Some(h.ts)))).collect();
-            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?} own unit {}", s.thing().map(|t| self.placed_keys(&t).values().copied().collect::<Vec<_>>()), s.thing().is_some_and(|t| self.own_unit(&t)))).collect();
+            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?}", s.thing().map(|t| self.placed_keys(&t).values().copied().collect::<Vec<_>>()))).collect();
             format!("{} {} [{}] chain {chain:?}", a.tid, a.ak.as_str(), keys.join(" "))
         };
         h.aspects.iter().map(per).collect::<Vec<_>>().join("; ")

@@ -3,7 +3,7 @@
 //! to its sender's side and one connection.
 
 use crate::types::Credential;
-use osis_base::Tid;
+use crate::types::Unit;
 use osis_crypto::kdf::{beacon, beacon_hit, beacon_reply};
 use osis_crypto::{sign_open, verify_open};
 use osis_crypto::{Signature, SigningSecret, VerifyingKey};
@@ -35,28 +35,28 @@ impl Bind {
     }
 
     /// A Hit on `beacon` as this side sends it.
-    pub fn hit(&self, m: &[u8; 32], s: &Tid, b: &[u8; 32]) -> [u8; 32] {
-        beacon_hit(m, s.as_bytes(), b, self.side(true))
+    pub fn hit(&self, m: &[u8; 32], s: &Unit, b: &[u8; 32]) -> [u8; 32] {
+        beacon_hit(m, &s.to_bytes(), b, self.side(true))
     }
 
     /// A Hit on `beacon` as the peer sends it: what a Hit received must equal.
-    pub fn peer_hit(&self, m: &[u8; 32], s: &Tid, b: &[u8; 32]) -> [u8; 32] {
-        beacon_hit(m, s.as_bytes(), b, self.side(false))
+    pub fn peer_hit(&self, m: &[u8; 32], s: &Unit, b: &[u8; 32]) -> [u8; 32] {
+        beacon_hit(m, &s.to_bytes(), b, self.side(false))
     }
 
     /// The tag this side answers a Hit with.
-    pub fn tag(&self, m: &[u8; 32], s: &Tid, b: &[u8; 32]) -> [u8; 32] {
-        beacon_reply(m, s.as_bytes(), b, self.side(true))
+    pub fn tag(&self, m: &[u8; 32], s: &Unit, b: &[u8; 32]) -> [u8; 32] {
+        beacon_reply(m, &s.to_bytes(), b, self.side(true))
     }
 
     /// The tag the peer must answer this side's Hit with.
-    pub fn peer_tag(&self, m: &[u8; 32], s: &Tid, b: &[u8; 32]) -> [u8; 32] {
-        beacon_reply(m, s.as_bytes(), b, self.side(false))
+    pub fn peer_tag(&self, m: &[u8; 32], s: &Unit, b: &[u8; 32]) -> [u8; 32] {
+        beacon_reply(m, &s.to_bytes(), b, self.side(false))
     }
 
     /// An open signature by this side: over its side, S, the peer's challenge, the listener's key.
-    pub fn sign(&self, key: &SigningSecret, s: &Tid) -> Signature {
-        sign_open(key, !self.dialer, s, &self.peer_challenge, &self.listener_key)
+    pub fn sign(&self, key: &SigningSecret, s: &Unit) -> Signature {
+        sign_open(key, !self.dialer, &s.tid, &self.peer_challenge, &self.listener_key)
     }
 
     /// This connection's place among the connections of the record keyed `r` (spec/sync-opens.md
@@ -68,14 +68,14 @@ impl Bind {
     }
 
     /// Whether `sig` is the peer's open signature by `key` on this connection.
-    pub fn peer_signed(&self, key: &[u8; 32], s: &Tid, sig: &Signature) -> bool {
-        VerifyingKey::from_bytes(key).is_ok_and(|k| verify_open(&k, self.dialer, s, &self.own_challenge, &self.listener_key, sig).is_ok())
+    pub fn peer_signed(&self, key: &[u8; 32], s: &Unit, sig: &Signature) -> bool {
+        VerifyingKey::from_bytes(key).is_ok_and(|k| verify_open(&k, self.dialer, &s.tid, &self.own_challenge, &self.listener_key, sig).is_ok())
     }
 }
 
 /// A beacon of a match value (spec/sync-opens.md §5): `BLAKE3(key = kdf("beacon", match, S), r)`.
-pub fn beacon_of(m: &[u8; 32], s: &Tid, r: &[u8; 32]) -> [u8; 32] {
-    beacon(m, s.as_bytes(), r)
+pub fn beacon_of(m: &[u8; 32], s: &Unit, r: &[u8; 32]) -> [u8; 32] {
+    beacon(m, &s.to_bytes(), r)
 }
 
 /// A credential this node shows in its filter (spec/sync-opens.md §4 Admissible), by its match value.

@@ -20,6 +20,7 @@
 //! - the role on S: this node's reading alone (no copy reaches it): a proven thing is trusted at
 //!   most at the role its path gives (the proven role), never at the claimed thing's role alone.
 
+use crate::sync::Unit;
 use crate::Engine;
 use crate::engine::Core;
 use crate::error::Result;
@@ -250,7 +251,7 @@ impl Engine {
 
     /// The proven thing among `proven` whose proven role on read unit `s`'s thing is write or
     /// above (spec/permissions.md §4: whom a Stranded message goes to).
-    pub fn writer_of(&mut self, s: &Tid, proven: &[ProvenThing]) -> Result<Option<Tid>> {
+    pub fn writer_of(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<Option<Tid>> {
         let Some((t, _)) = self.read_unit(s)? else { return Ok(None) };
         let a = self.core.reader_of(&t);
         Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Write)).map(|p| p.thing))
@@ -262,19 +263,19 @@ impl Engine {
     /// may act for it), holding a role on S's thing by the role entries held here, read or kept
     /// unread alike. Who writes each input: the proofs, the peer, judged as `proven` says; the
     /// roles, S's admins, by the role commits this node holds.
-    pub fn answers_head(&mut self, s: &Tid, proven: &[ProvenThing]) -> Result<bool> {
+    pub fn answers_head(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
         if self.synced_things(s)?.is_none() {
             return Ok(false);
         }
-        let a = self.core.reader_of(s);
+        let a = s.tid;
         Ok(self.core.role_now(&Tid::PUBLIC, &a).is_some() || proven.iter().any(|p| self.core.proven_role(p, &a).is_some()))
     }
 
     /// Whether a peer whose proofs prove `proven` may hold `s` (spec/sync-set.md §3 To be waited
     /// for, who it may be): S kept unread, any peer; else a proven thing other than this node's
     /// own with a proven role on one of S's things.
-    pub fn may_hold(&mut self, s: &Tid, proven: &[ProvenThing]) -> Result<bool> {
+    pub fn may_hold(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
         let Some((things, holding)) = self.synced_things(s)? else { return Ok(false) };
         if holding == super::Holding::Unread {
@@ -289,7 +290,7 @@ impl Engine {
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
     /// §3): S kept unread, yes; read, unless no thing holds a role on its things but this node's
     /// own things and things only they hold roles on.
-    pub fn others_may_hold(&mut self, s: &Tid) -> Result<bool> {
+    pub fn others_may_hold(&mut self, s: &Unit) -> Result<bool> {
         self.follow_read_things()?;
         let Some((things, holding)) = self.synced_things(s)? else { return Ok(false) };
         if holding == super::Holding::Unread {

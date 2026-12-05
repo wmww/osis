@@ -723,7 +723,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("keysets", &*ix.keysets),
         ("keysets_invalid", &*ix.keysets_invalid),
         ("actors", &*ix.actors),
-        ("own_units", &*ix.own_units),
         ("destroyed", &*ix.destroyed),
         ("keyset_parts", &*ix.keyset_parts),
         ("holder_keys", &*ix.holder_keys),
@@ -737,9 +736,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("blob_parts", &*ix.blob_parts),
         ("commit_blobs", &*ix.commit_blobs),
         ("cert_blobs", &*ix.cert_blobs),
-        ("sync_cuts", &*ix.sync_cuts),
-        ("sync_cuts_under", &*ix.sync_cuts_under),
-        ("sync_cuts_of", &*ix.sync_cuts_of),
         ("gone", &*ix.gone),
         ("miskeyed", &*ix.miskeyed),
         ("covered_under", &*ix.covered_under),
@@ -1045,10 +1041,10 @@ mod tests {
         // transaction's work queues (`rekeyed`, `cover_waits`); what an open parks anew (`pending`, `pend_on`,
         // `pend_keys`, `pend_by`, `pend_needs`, `pend_opened`, `pend_openers`: each examined again); rows not persisted for ephemeral aspects
         // (`forgotten`); events, not the held set (`falls`, `passes`, `role_arrivals`,
-        // `cause_at`, `reseal_asks`, `carriers`, `carrying`, `local_log`); the node closure, built again after an open (`closure`);
+        // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
         // `addenda_gathered`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["rekeyed", "keys_due", "forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "local_log", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
+        const LEFT_OUT: &[&str] = &["rekeyed", "keys_due", "forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

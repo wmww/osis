@@ -44,7 +44,7 @@ fn partial_relay_gets_its_rest_spec_commits_4() {
     // what the units `to` syncs carry as `from` sees them, and certificates (as a sync sends)
     fn carry(sim: &mut Sim, from: usize, to: usize, ids: &[CommitId]) {
         for id in ids {
-            let synced: std::collections::BTreeSet<osis_base::Tid> = sim.engine(to).unwrap().sync_set().unwrap().ids.keys().copied().collect();
+            let synced: std::collections::BTreeSet<osis_engine::sync::Unit> = sim.engine(to).unwrap().sync_set().unwrap().ids.keys().copied().collect();
             let e = sim.engine(from).unwrap();
             let Some(parts) = e.sent_parts(id, &synced).unwrap() else { continue };
             let p = e.package_of_parts(id, &parts).unwrap().unwrap();

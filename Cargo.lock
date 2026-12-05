@@ -2913,6 +2913,7 @@ name = "osis-store"
 version = "0.1.0"
 dependencies = [
  "osis-base",
+ "osis-blob",
  "osis-crypto",
  "proptest",
  "redb",
