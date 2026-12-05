@@ -131,7 +131,6 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired_spec_permissions_7() {
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
 // removal and the re-grant removes no live join).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_joiner_stays_when_k_was_granted_again_before_it_heard_spec_permissions_7() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
@@ -244,7 +243,6 @@ fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
 // past it (given up, the join could never reach a source, and redeeming again joins nothing);
 // with node 0 back, the join is held there and the link forgotten.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);

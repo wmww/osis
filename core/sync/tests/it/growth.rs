@@ -118,7 +118,6 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S unread once tombstones have aged out.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn single_writer_replace_grows_nothing_spec_commits_5() {
     grows_nothing(Gives::Reads, &[0]);
 }
@@ -127,7 +126,6 @@ fn single_writer_replace_grows_nothing_spec_commits_5() {
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn several_writers_grow_nothing_spec_commits_5() {
     grows_nothing(Gives::Writes, &[0, 2]);
 }

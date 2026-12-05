@@ -551,7 +551,6 @@ fn a_section_of_a_thing_not_held_stays_sealed_spec_sync_judgement_1() {
 // and Bob's commit making Z, held from his account, before he adds T0's strong to it,
 // after which the minting reaches her under T0's unit. Each time she takes the record, the
 // strong brings the thing in, and the section opens again: she reads both.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_thing_made_beside_its_strong_opens_once_held_spec_sync_judgement_1() {
     for held_first in [true, false] {
@@ -825,7 +824,6 @@ fn a_reader_down_a_chain_lowered_to_sync_reads_the_thing_no_more_spec_permission
 // store), spec/permissions.md §3 (Lost access): Bob reads T; lowered to sync he reads nothing and
 // keeps T unread, holding none of its content, and so across a restart.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart_spec_permissions_3() {
     let (mut w, (t, bob)) = granted();
     strong(&mut w, 1, None, t, true);

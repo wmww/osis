@@ -1794,7 +1794,7 @@ fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
 // Node 1 restarts while node 2 is away and hears of the removal after: the record, read from its
 // rows at the take, is judged there.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
 fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
     let restarted = |w: &mut crate::harness::World, t: osis_base::Tid| {
         w.power_off(1);
@@ -1809,7 +1809,7 @@ fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
 // rotation reaching node 1. Its read secret's sync proof stays of the head until the rotation's
 // step (§4 One open rule), so what it is served is what it held the secret for.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
 fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     let expire = |w: &mut crate::harness::World, t: osis_base::Tid| {
         let a2 = w.node(2).account.unwrap();
@@ -2214,4 +2214,20 @@ fn changes_named_on_a_lost_connection_are_named_again_spec_sync_opens_4() {
     p.run();
     assert!((20..23).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))));
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
+}
+
+// spec/sync-opens.md §6 (a member once ended stays ended until it closes; it opens again by
+// testing), §5 (Testing): b's head moves past the credential its open with a was made by, a
+// still showing an older one b holds: b's open is ended, and b Hits nothing while it stands, as
+// nothing would open (a world re-marking S then Hit and was answered for good).
+#[test]
+fn an_ended_open_is_tested_again_only_once_it_goes_spec_sync_opens_6() {
+    let mut p = readers();
+    p.log.clear();
+    rotated(&mut p.b, 1);
+    p.b.settle();
+    p.run();
+    assert!(p.b.opens.members(p.cb)[&S].until.is_some(), "ended at b");
+    let hits = p.log.iter().filter(|(a, m)| !a && matches!(m, Msg::Offer { .. })).count();
+    assert_eq!(hits, 0, "b Hits nothing while its ended open stands");
 }

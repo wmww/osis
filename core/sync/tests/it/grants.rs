@@ -417,7 +417,6 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
 // keeps T unread, and never drops the claim's secret for lost access.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
     let (mut w, t) = granted();
     osis_base::costs::take();

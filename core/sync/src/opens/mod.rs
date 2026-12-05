@@ -2173,7 +2173,7 @@ impl Opens {
     /// names the held-set log's entries past its found position (spec/sync-opens.md §4
     /// Changes), any other lists. Cost: O(opens), and the entries named or the units listed.
     fn find_all(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let opens: Vec<(Tid, Option<u64>)> = self.record_on(conn).map(|r| r.opens.iter().filter(|(_, o)| o.until.is_none()).map(|(p, o)| (*p, o.found)).collect()).unwrap_or_default();
+        let opens: Vec<(Tid, Option<u64>)> = self.record_on(conn).map(|r| r.opens.iter().map(|(p, o)| (*p, o.found)).collect()).unwrap_or_default();
         for (p, found) in opens {
             match found {
                 Some(f) => self.name_past(ctx, conn, p, f),
@@ -2187,7 +2187,7 @@ impl Opens {
     /// `from` touching P).
     fn name_past(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, from: u64) {
         let Some(r) = self.record_on(conn) else { return };
-        let Some(level) = r.opens.get(&p).filter(|o| o.until.is_none()).map(|o| o.level) else { return };
+        let Some(level) = r.opens.get(&p).map(|o| o.level) else { return };
         let past = self.log.past(&p, from);
         osis_base::costs::count("opens: log entries named", past.len() as u64);
         let units: Vec<(Unit, Option<SourceClass>)> = past.into_iter().filter_map(|s| {
@@ -2214,8 +2214,12 @@ impl Opens {
             return;
         }
         o.found = Some(pos);
+        let ended = o.until.is_some();
         if r.kept {
             self.dirty(rid).opens.insert(p);
+        }
+        if ended {
+            self.sweep(rid);
         }
     }
 
@@ -2242,7 +2246,7 @@ impl Opens {
 
     /// Sends this side's size of P's listing at `round` and names its stubs there.
     fn size_at(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, round: u64) {
-        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).filter(|o| o.until.is_none()).map(|o| o.level) else { return };
+        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
         let own: Vec<(Unit, SourceClass)> = self.covered.get(&p).into_iter().flatten().filter_map(|s| {
             let n = self.naming.get(s)?;
             nameable(n, s, &p, level).then(|| (*s, crate::types::class_of(n.holding)))
@@ -2370,7 +2374,7 @@ impl Opens {
         if !self.agreed(conn) {
             return;
         }
-        let open = self.open_level(conn, &p).is_some();
+        let open = self.is_open(conn, &p);
         match kind {
             UnitsKind::Size => {
                 let Some(c) = self.conns.get_mut(&conn) else { return };
@@ -2494,11 +2498,11 @@ impl Opens {
             return None;
         }
         let r = self.record_on(conn)?;
-        let any = || r.opens.iter().any(|(q, o)| o.until.is_none() && n.covering.get(q).is_some_and(|x| *x >= Role::Sync));
+        let any = || r.opens.keys().any(|q| n.covering.get(q).is_some_and(|x| *x >= Role::Sync));
         let ok = match (own == SourceClass::Stub, peer == SourceClass::Stub) {
             (true, false) => true,
             (_, true) => any(),
-            (false, false) => r.opens.get(p).is_some_and(|o| o.until.is_none() && nameable(n, s, p, o.level)),
+            (false, false) => r.opens.get(p).is_some_and(|o| nameable(n, s, p, o.level)),
         };
         ok.then_some(own)
     }
@@ -2870,6 +2874,11 @@ impl Opens {
         let mut heads = Vec::new();
         for p in pending {
             let Some(adm) = self.admissible(&p) else { continue };
+            // an ended open of P stays until its members close; its going re-marks P (§6: a
+            // member once ended opens again by testing), so nothing it would refuse is sent
+            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.until.is_some()) {
+                continue;
+            }
             // open already, unless at sync with a read proof to raise it by
             if let Some(l) = self.open_level(conn, &p)
                 && (l == Level::Read || !adm.tests.iter().any(|t| t.level() == Level::Read))
@@ -3127,9 +3136,16 @@ impl Opens {
     /// Ended opens of record `rid` no member stays by any more go, and each is re-marked (spec/
     /// sync-opens.md §6: a member once ended opens again by testing).
     fn sweep_opens(&mut self, _ctx: &mut Ctx, rid: RecordId) {
+        self.sweep(rid);
+    }
+
+    /// `sweep_opens`: an ended open goes once its units were found and no member stays by it.
+    /// One found with none to serve counts on its connection as served to its `until` (§6: a Hit
+    /// on a proof no later opens nothing there), else it would open again on each re-mark.
+    fn sweep(&mut self, rid: RecordId) {
         let Some(r) = self.records.get(&rid) else { return };
-        let gone: Vec<Tid> = r.opens.iter().filter(|(p, o)| o.until.is_some() && !r.members.values().any(|m| m.via.contains(*p))).map(|(p, _)| *p).collect();
-        for p in gone {
+        let gone: Vec<(Tid, Position)> = r.opens.iter().filter(|(p, o)| o.found.is_some() && !r.members.values().any(|m| m.via.contains(*p))).filter_map(|(p, o)| Some((*p, o.until?))).collect();
+        for (p, until) in gone {
             if let Some(r) = self.records.get_mut(&rid) {
                 r.opens.remove(&p);
                 if r.kept {
@@ -3141,6 +3157,8 @@ impl Opens {
                 Some(c) => {
                     if let Some(k) = self.conns.get_mut(&c) {
                         k.listing.entry(p).or_default().abandon();
+                        let at = k.served.entry(p).or_insert(until);
+                        *at = (*at).max(until);
                     }
                     self.remark(c, &p);
                 }
