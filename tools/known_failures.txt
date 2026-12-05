@@ -28,3 +28,6 @@ osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/cert-blob-churn-at-stores.md judgements per round grow
 osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md certificate blobs \d+ at n
 osis-sync/read::a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3 - issues/cert-blob-churn-at-stores.md commits per node's quiet start
+osis-sync/first::a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md fetched from node \d+ again
+osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/cert-blob-churn-at-stores.md fetched what it does not keep again
+osis-sync/idle::a_commit_judges_one_stranding_and_time_passing_no_duty_per_thing_spec_sync_status_1 - issues/cert-blob-churn-at-stores.md storm: past the cap
