@@ -23,7 +23,7 @@ Range-based reconciliation saves nothing between a server and a partial peer (th
 ## Open
 - **Near-identical sets at first contact**: requirement stated, mechanism not designed (RIBLT or negentropy within an open).
 - **Holder stub bound**: worst case O(holders on a roster) per reader (a thing granted to 10^4 accounts one by one). Candidate: follow a roster's holders only while one could give a higher role than the node holds. Not modelled.
-- **Carriage with keys**: core/test/tla/depcarry (notes/dependence-proposal.md, Carriage). It needs a rule the spec lacks: a commit at a derived epoch carries the mint admin's rotation, else holders following the thing alone never learn its head moved (issues/derived-head-at-direct-holders.md). Past derived epochs for a new holder and sync-level claim keys are required there (`E_hist`, `E_syncclaim`).
+- **Carriage with keys**: core/test/tla/depcarry (notes/dependence-proposal.md, Carriage). Holders of a thing alone learn its head moved from boxes naming the mint admin's epoch, taken before any commit under it (spec/crypto.md §4 Re-box). Past derived epochs for a new holder and sync-level claim keys are required there (`E_hist`, `E_syncclaim`).
 
 ## Branch `cleat-addresses`
 139 of 657 osis-sync failures, sampled by panic message, a few traced:

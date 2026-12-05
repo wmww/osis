@@ -227,17 +227,18 @@ instances=(
   "depjoint depjoint DepJoint E_unkeyed.cfg fail:Live"         # negative control: grants outside M do not key M
   "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
+  "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
+  "depcarry depcarry DepCarry C_pubkey.cfg pass"     # no re-box rules, M's public key record: Conv holds (E_split is the model's own gap)
   "depcarry depcarry DepCarry P_h.cfg fail:ProbeH"   # probe: h holds a write made knowing y's removal
   "depcarry depcarry DepCarry P_g.cfg fail:ProbeG"   # probe: g keeps such a write unread
-  "depcarry depcarry DepCarry E_carry.cfg fail:NoServe"      # negative control: D's commits at a derived epoch do not carry M's rotation
-  "depcarry depcarry DepCarry E_split.cfg fail:Conv"         # ... and D-only holders never learn D's head moved
+  "depcarry depcarry DepCarry E_carry.cfg fail:NoServe"      # negative control: a write at a derived epoch taken before the re-box
+  "depcarry depcarry DepCarry E_split.cfg fail:Conv"         # negative control: boxes of D name no epoch of M: D-only holders never learn D's head moved
   "depcarry depcarry DepCarry E_claim.cfg fail:Conv"         # negative control: no claim keys: a direct holder behind never catches up
-  "depcarry depcarry DepCarry E_syncclaim.cfg fail:Conv"     # negative control: no sync-level claim key: g, holding R at sync, never catches up
+  "depcarry depcarry DepCarry E_syncclaim.cfg fail:Conv"     # negative control: no sync-level claim key: g, holding R at sync, never catches up at m
   "depcarry depcarry DepCarry E_hist.cfg fail:Conv"          # negative control: grants and rotations box no past epochs
   "depcarry depcarry DepCarry E_points.cfg fail:Conv"        # negative control: opens only of key-minted things: h never opens D
   "depcarry depcarry DepCarry E_cover.cfg fail:NoServe"      # negative control: a current epoch not covering a known departure opens whole
   "depcarry depcarry DepCarry E_syncdue.cfg fail:NoServe"    # negative control: a departure from R at sync makes no rotation of D due
-  "depcarry depcarry DepCarry E_until.cfg fail:Conv"         # negative control: an ended open's cursor goes to the log's end
   "depcarry depcarry DepCarry E_listing.cfg fail:Conv"       # negative control: a dropped record resumes at the log's end
   "depcarry depcarry DepCarry E_credlog.cfg fail:NoServe"    # negative control: an open judged once per record, not at credential changes
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries

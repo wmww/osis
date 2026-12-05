@@ -54,7 +54,7 @@
 
 ## 3. The head and claims
 - **Head** of S at a node: the **head epochs** of S's thing T, each current epoch of sync, write and admin of T (spec/crypto.md §4 Established and current) that covers every departure from its role the node knows (spec/crypto.md §4 Covers), judged from T's role entries it holds, at a reader and at a node keeping S unread alike (and, for a derived epoch, from the epochs of T's mint admin it holds). Its **head keys** are their role keys.
-  - Every holder of S judges it by the same rotations: a rotation commit moves the head at each node that applies it, whoever made it, a writer's as an admin's; a rotation of T's mint admin moves T's derived head epochs at each node holding the mint admin's new epoch. Forks: every head epoch counts.
+  - Every holder of S judges it by the same rotations: a rotation commit moves the head at each node that applies it, whoever made it, a writer's as an admin's; a rotation of T's mint admin moves T's derived head epochs at each node holding the mint admin's new epoch, and at a node holding none of that role's epochs the rotation, grant or re-seal of T naming it (spec/crypto.md §4 Re-box). Forks: every head epoch counts.
   - No clock decides it. A rotation whose keyset part loses validity at a node stops counting there, and the head moves back.
   - A current epoch that covers not every departure the node knows is **blocked at the head**: the node takes nothing under it, and a holder holding the departure that may rotate the role rotates (spec/crypto.md §4 Encrypting under).
 - **End** of a sync epoch at a node: the rotation commit superseding it there. A source serves an open by an older sync epoch's sync proof up to that epoch's end (spec/sync-opens.md §4, §6).
