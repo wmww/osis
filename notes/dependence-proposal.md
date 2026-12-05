@@ -1,8 +1,8 @@
 # Dependent things: the proposal
-> Summary: Design proposal (not built) replacing dependent and independent things: why being dependent changes behaviour (four root causes), the design that removes all four (epochs derived or random, explicit actors, an address per thing with bags toward keepers, write authority by a bag's current writers), what it deletes, its plain limits, what is not yet checked, the build order, and the questions for Tess. Detail: notes/epoch-derivation.md, notes/write-authority.md, notes/carriage-design.md, notes/actors-study.md; faces: issues/dependent-things.md.
+> Summary: Design proposal (not built) replacing dependent and independent things: why being dependent changes behaviour (four root causes), the design that removes all four (epochs derived or random, explicit actors, an address per thing with bags toward keepers, write authority by a bag's current writers), what it deletes, its plain limits, what the joint model (core/test/tla/depjoint) checks and what it does not, the build order, and the questions for Tess. Detail: notes/epoch-derivation.md, notes/write-authority.md, notes/carriage-design.md, notes/actors-study.md; faces: issues/dependent-things.md.
 
 ## Verdict
-No fundamental conflict found. Each part is modelled on its own and fails under deliberately weakened rules; the parts are not yet modelled together. Two limits are fundamental and stated as properties (Limits). The build is a rewrite of keys, store authority and carriage, restarted from main; it deletes more than it adds.
+No fundamental conflict found. Each part is modelled on its own, and keys, store heads and actors together (Checked together); every model fails under deliberately weakened rules. Carriage is not yet in the joint model. Two limits are fundamental and stated as properties (Limits). The build is a rewrite of keys, store authority and carriage, restarted from main; it deletes more than it adds.
 
 ## The requirement
 Dependence is a representation: per-thing state (address, secrets, keyset, steps) shared with another thing, so that millions of churning things under one admin cost close to their content (Tess: a design property, not Later). The model has no such concept, so it must be invisible:
@@ -41,17 +41,25 @@ Dependent and independent things, promotion, the admin's promotion pass and ever
 ## Limits, stated as properties
 - **Purges through other bags**: a purge of a thing reaches the stores of another bag carrying it only through that bag's current writers. A store follows only its own bag's thing's roles and must not learn which thing a blob serves, and a key fixed in a blob at write time can prove a right only as of the write. Fundamental under bags.
 - **A malicious current writer** can delete entries of its bag at stores and publish a junk write key until an honest writer rotates: availability only, recovered by holders.
-- **Costs above O(change)**: first contact O(smaller shared set); a role through a holder found in O(holders on a roster) worst case; a shared thing pays a box per outside holder per rotation of its mint admin; attaching a thing costs its size toward keepers of the enclosing bag.
+- **Costs above O(change)**: first contact O(smaller shared set); a role through a holder found in O(holders on a roster) worst case; a shared thing pays a box per outside holder per rotation of its mint admin, and a thing with a writer outside its mint admin (its write epoch random, sealed to the mint admin) a write rotation by any of its writers after each removal from the mint admin, its stores taking no stamp until then (as an independent thing held by the mint admin at write today); attaching a thing costs its size toward keepers of the enclosing bag.
 - Signing stays classical (Ed25519, as the suite is); post-quantum KEM boxes are unchanged, since derived epochs are never sealed to.
 
+## Checked together
+Model core/test/tla/depjoint (README there): read and write epochs derived or random, the keyed mint admin, re-boxes after the mint admin rotates, additive derived write keys never boxed outside the mint admin (a write grant outside it comes with the granter's random write rotation), store heads by current covering write epochs, explicit actors; departures from D (removal by an admin inside or outside the mint admin, self-removal), from the mint admin, and of it (the record grant lowered to read or to nothing), concurrent with grants and rotations. `NoLeak`, `NoMLeak` (no holder outside the mint admin holds its write scalar), `NoStale`, `Live` (whoever may remove or grant makes every rotation needed, keying the mint admin first) and `NoStuck` hold in every instance (largest: 2.2M states). Each fails under a weakened rule:
+- a write grant boxing the derived write epoch: the grantee holds the mint admin's write scalar, and once removed derives the removal's own derived write epoch from it and stamps (`E_recon`, `E_reconstale`);
+- a store taking stamps under any current write epoch: a grant to x concurrent with x's removal leaves x's epoch current (`E_nocover`); with the covering rule the store refuses it and a writer rotates;
+- no keyed mint admin: an outside admin cannot remove x, its random read rotation reaching no holder through the mint admin (`E_unkeyed`).
+The epoch model's `S_all` (every action together) does not fit: stopped at 118M states, BFS depth 15, queue still growing, no violation.
+
 ## Not yet checked
-- The parts together: epochs, heads and carriage are separate models; `S_all` of the epoch model stopped unfinished (38M states, no violation); the epoch model has one role.
+- Carriage with the rest: the joint model has no addresses or opens.
+- Sync and admin epochs, floors and forks of the mint admin in the joint model (sync and forks are in their own models).
 - A writer's sync rotation under derived epochs with an outside grantee below write (write-authority question 3).
 - Sync-level claim keys: a role through a holder held at sync only is found only by a node reading that holder (carriage question 1), against the model's "roles may be used indirectly".
 - The branch's ~5 failures where a removed reader is still served: its own code, untraced; the restart must test it.
 
 ## Build order
-1. Spec: keys (spec/crypto.md §3-§4 epochs, §7 out), permissions §3, store heads (spec/sync-store.md §2-§3, §6), then carriage (spec/sync-set.md §2, spec/sync-opens.md §4-§5). One model joining the three first.
+1. Spec: keys (spec/crypto.md §3-§4 epochs, §7 out), permissions §3, store heads (spec/sync-store.md §2-§3, §6), then carriage (spec/sync-set.md §2, spec/sync-opens.md §4-§5). Carriage joins the joint model first.
 2. Keys and heads in the engine and perm; delete keys and steps out.
 3. Carriage restarted from main in the order of notes/carriage-design.md (What lands where), reusing the branch's walk and `Unit` keying as reference.
 
@@ -65,7 +73,7 @@ Dependent and independent things, promotion, the admin's promotion pass and ever
 1. **Adopt the design** as the direction, built in the order above?
 2. **Explicit actors** into the model (vision/): admin-only, one-way or un-made as a destroyed holder?
 3. **Store authority**: drop per-blob delete keys (purges through other bags by their writers), and let any rotation move the head (a malicious writer's junk key until an honest writer rotates)?
-4. **Costs**: the mint admin's KEM keyset once something minted with it is shared for writing outside it; a box per outside holder per rotation of the mint admin; holders on a roster followed as stubs.
+4. **Costs**: the mint admin's KEM keyset once something minted with it is shared for writing outside it; a box per outside holder per rotation of the mint admin; a write rotation per removal from the mint admin on things with writers outside it; holders on a roster followed as stubs.
 5. **Narrow may-grant** where the grantee would wait: grants by a holder below write to an outside party on a thing whose sync epoch is derived need write (else the grantee waits for a writer)?
 6. **Sync-level claim keys**: should a holder's sync secret open what the holder has roles on, so roles held through a holder at sync work without a reader of it?
 7. **A change costs one log entry at every peer sharing its open**, relevant or not: acceptable?

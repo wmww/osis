@@ -51,7 +51,7 @@ Derivation reads D's record only while the record grant stands, and one hop only
 | `S_dep` | departures from D (removal by h, m1 or m2; self-removal), concurrent salt and random rotations | pass (275,105 states) |
 | `S_lower` | h lowers the record grant | pass |
 | `S_m` | y removed from M, an ignorant fork of M, re-boxes of direct holders | pass (by hand) |
-| `S_all` | every action together (MaxM 2, MaxD 3) | no violation, unfinished at 38 million states |
+| `S_all` | every action together (MaxM 2, MaxD 3) | no violation, unfinished at 118 million states (BFS depth 15, 71 min at 12 workers) |
 | `P_*` | probes: knowing writes under salt, random and moved-with-M epochs are reachable | fail (expected) |
 | `E_int` | counters (max known + 1) instead of salts | fails `NoLeak` (concurrent bumps collide; the unaware one boxes x) |
 | `E_nobump` | a derived epoch covers a departure from D without a salt rotation | fails `NoLeak` |

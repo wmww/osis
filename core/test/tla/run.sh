@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, steps, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, steps, heads, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -214,6 +214,17 @@ instances=(
   "steps steps Steps C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
   "steps steps Steps C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
   "steps steps Steps C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
+  "depjoint depjoint DepJoint J_dep.cfg pass"       # the proposal's parts together (notes/dependence-proposal.md): grants outside M, removal and self-removal of x
+  "depjoint depjoint DepJoint J_m.cfg pass"         # ... y removed from M, M rotations, re-boxes, h a writer outside M
+  "depjoint depjoint DepJoint J_low1.cfg pass"      # ... the record grant lowered to read
+  "depjoint depjoint DepJoint J_low0.cfg pass"      # ... to nothing
+  "depjoint depjoint DepJoint P_knowing.cfg fail:ProbeKnowing" # probe: a write knowing a departure is reachable
+  "depjoint depjoint DepJoint P_kem.cfg fail:ProbeKEM"         # probe: h seals a random epoch to M's KEM key
+  "depjoint depjoint DepJoint P_remy.cfg fail:ProbeRemY"       # probe: after y leaves M, the store takes h's new random write epoch
+  "depjoint depjoint DepJoint E_recon.cfg fail:NoMLeak"        # negative control: a write grant boxes the derived write epoch
+  "depjoint depjoint DepJoint E_reconstale.cfg fail:NoStale"   # ... and the removed grantee derives the next one from M's scalar
+  "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
+  "depjoint depjoint DepJoint E_unkeyed.cfg fail:Live"         # negative control: grants outside M do not key M
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
@@ -339,7 +350,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

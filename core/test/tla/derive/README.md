@@ -19,7 +19,7 @@ Times at 8 workers unless noted.
 | `S_dep` | no rotation of M; x removed (by h, m1 or m2) or leaving by itself; concurrent salt and random rotations | pass | 275,105 | 9 s |
 | `S_lower` | no rotation of M; h lowers the record grant | pass | 16,518 | 10 s |
 | `S_m` | by hand: no rotation of D; y removed from M, an ignorant fork of M, re-boxes | pass | 68,004 | 45 s |
-| `S_all` | by hand: MaxM 2, MaxD 3, self-removal: every action together | no violation (unfinished, stopped at BFS depth 14) | 38,034,273+ | 28 min (14 workers) |
+| `S_all` | by hand: MaxM 2, MaxD 3, self-removal: every action together | no violation (unfinished, stopped at BFS depth 15, queue still 49M) | 118,109,825+ | 71 min (12 workers) |
 | `P_derived`, `P_random`, `P_moved` | probes: a knowing write under a salt rotation's epoch, under a random epoch, by h under an epoch moved with M | fail (expected) | | |
 | `E_int` | counters instead of salts | fails `NoLeak` | 470 | 1 s |
 | `E_nobump` | no salt rotation at a departure from D | fails `NoLeak` | 1,447 | 1 s |
