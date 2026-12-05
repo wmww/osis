@@ -282,7 +282,7 @@ impl Redemptions {
     /// Redeems a locator (module doc): `Done` once the node closure holds its target.
     fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
-        if h.engine.closure_holds(&t) {
+        if h.engine.holds_by_strong(&t) {
             return Ok(Waiting::Done);
         }
         if !self.locators.contains_key(&t) {
@@ -313,7 +313,7 @@ impl Redemptions {
             let engine = &mut *h.engine;
             let until = Time(p.since.0.saturating_add(h.policy.follow_link_ms()));
             let stage = || match () {
-                _ if engine.closure_holds(&t) && engine.reaches(&t) => LocatorStage::Held,
+                _ if engine.holds_by_strong(&t) && engine.reaches(&t) => LocatorStage::Held,
                 _ if engine.reaches(&t) => LocatorStage::Ready,
                 // the node's own settings thing (pairing) is followed until held: no time ends it
                 _ if engine.settings_named().ok().flatten() != Some(t) && engine.reached(until) => LocatorStage::GaveUp,

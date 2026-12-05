@@ -418,28 +418,30 @@ impl Engine {
         Ok(t)
     }
 
-    /// Follows a link being redeemed (spec/sync-set.md §2, spec/permissions.md §7): holds its key
-    /// L while a followed link names it and keeps K's unit, its tid, in the sync set, read,
-    /// until `unfollow_link`. Returns L.
+    /// Follows a link being redeemed (spec/sync-set.md §5, spec/permissions.md §7): holds its key
+    /// L while a followed link names it, and holds K and the link's target as the node closure
+    /// holds what its node root reaches (`sync::units`), each thing unit in the sync set, until
+    /// `unfollow_link`. Returns L.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
         let id = Arc::new(Identity::link_key(link.seed.clone(), link.k));
         let l = id.tid();
-        let old = self.core.followed_links.insert(link.k, Some(id));
+        let (old, was) = self.core.followed_links.insert(link.k, Some(id), Some(link.target));
         self.settle_link_key(&l);
         if let Some(o) = old {
             self.settle_link_key(&o);
         }
+        self.refollow([link.k, link.target].into_iter().chain(was))?;
         self.reopen_held(l)?;
         Ok(l)
     }
 
     /// Follows a locator being redeemed (spec/sync-set.md §4, §5): keeps the unit of its
-    /// target's independent (`Locator::followed`) in the sync set, read, until `unfollow_link` of
-    /// that thing. Following counts the target's grants here (`rotation::role_here`), so the
-    /// boxes they give that the node kept out are taken now (`retake`), as they would be by its
-    /// store opened afresh.
+    /// target's independent (`Locator::followed`) in the sync set until `unfollow_link` of that
+    /// thing. Following counts the target's grants here
+    /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
+    /// (`retake`), as they would be by its store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
-        self.core.followed_links.insert(link.followed(), None);
+        self.core.followed_links.insert(link.followed(), None, None);
         if let Some(ch) = &mut self.core.wakes {
             ch.reopen_awaits = true;
         }
@@ -449,9 +451,23 @@ impl Engine {
     /// Stops following link K (its join is held elsewhere), or a locator's target; a share
     /// link's key goes with the last link naming it (spec/permissions.md §7).
     pub fn unfollow_link(&mut self, k: &Tid) {
-        if let Some(l) = self.core.followed_links.remove(k) {
+        let (l, target) = self.core.followed_links.remove(k);
+        if let Some(l) = l {
             self.settle_link_key(&l);
         }
+        // a failed settle is tried again at the next transaction's end
+        let _ = self.refollow(std::iter::once(*k).chain(target));
+    }
+
+    /// The node root's follow of `ts` moved: the node closure judges them again.
+    fn refollow(&mut self, ts: impl Iterator<Item = Tid>) -> Result<()> {
+        let ts: Vec<Tid> = ts.collect();
+        self.run(|tx| {
+            for t in ts {
+                tx.core.ix.closure.note_followed(tx.core.node_root, t);
+            }
+            Ok(())
+        })
     }
 
     /// A recipient for boxes to `holder` at `role` as this node writes them (`recipient`), for

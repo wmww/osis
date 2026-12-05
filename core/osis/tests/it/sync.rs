@@ -333,7 +333,6 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time_spec_permissions
 // spec/permissions.md §7 (Finalized; the seed thing goes): an ended link is listed no more and
 // ending it again changes nothing; its joiner keeps its role until set_role removes it,
 // through the link's thing.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a link redeemed gets no answer (opens of a link's units)"]
 #[test]
 fn an_ended_links_joiner_stays_until_removed_spec_permissions_7() {
     let c = clock();
@@ -395,7 +394,6 @@ fn the_publics_grant_round_trip_spec_permissions_1() {
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
 // role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand
 // (`grant_keys`) grant it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a link redeemed gets no answer (opens of a link's units)"]
 #[test]
 fn a_grant_needs_the_holders_current_keys_spec_permissions_2() {
     use osis::{GrantOpts, SetRoleOpts};

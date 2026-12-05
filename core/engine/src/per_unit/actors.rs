@@ -131,54 +131,69 @@ impl Engine {
 }
 
 /// `g`'s units here with its head (spec/sync-store.md §2-§3): where its record is held, or it is
-/// followed (`followed`), as a hint then.
+/// followed (`followable`), as a hint then.
 pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<OwnedUnit>> {
     let hint = match tx.core.unit_here(g) {
         Some(hint) => hint,
-        None if followed(tx.core, g) => true,
+        None if followable(tx.core, g) => true,
         None => return Ok(None),
     };
     Ok(Some(OwnedUnit { head: Arc::new(head_of(tx, g)?), hint }))
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
-/// `follow_locator`), each under its unit, its tid (spec/sync-store.md §2): per thing, a share
-/// link's key L (none: a locator), read per key two ways (by thing; by L, an author this node
-/// writes as), so a reader asking about one thing or actor moves only when that one does. Each
-/// key L is kept exactly while some followed link names it, so it goes with the last link naming
-/// it (`Engine::settle_link_key`). In memory only (`Core::followed_links`). Who writes them: a
-/// link text is its sharer's.
+/// `follow_locator`), each under its thing unit (spec/sync-set.md §5): per K, a share link's key L
+/// (none: a locator's thing); per share link's target, the Ks it is followed for. Read per key
+/// (by thing; by L, an author this node writes as), so a reader asking about one thing or actor
+/// moves only when that one does. Each key L is kept exactly while some followed link names it,
+/// so it goes with the last link naming it (`Engine::settle_link_key`). In memory only
+/// (`Core::followed_links`). Who writes them: a link text is its sharer's.
 #[derive(Clone, Default)]
 pub(crate) struct FollowedLinks {
-    /// Per thing followed, its link's key (none: a locator).
+    /// Per K followed, its link's key (none: a locator).
     by_k: Stamped<Tid, Option<Tid>>,
+    /// Per share link's target followed, the Ks it is followed for.
+    by_target: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link key L, the links K it is the key of.
     by_actor: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link key L, its identity from the seed: kept exactly while `by_actor` names L.
     keys: BTreeMap<Tid, Arc<Identity>>,
     /// The links being redeemed (`insert`): per K (a locator: its target's independent), its key
-    /// (a locator: none).
-    links: BTreeMap<Tid, Option<Arc<Identity>>>,
+    /// and a share link's target (a locator: none).
+    links: BTreeMap<Tid, (Option<Arc<Identity>>, Option<Tid>)>,
 }
 
 impl FollowedLinks {
-    /// Thing `k`'s link key (none: a locator), read per K; `None` while `k` is not followed.
+    /// Thing `k`'s link key (none: a locator), read per K; `None` while `k` is not followed as a
+    /// link's K or a locator's thing.
     pub(crate) fn get(&self, k: &Tid) -> Option<Option<Tid>> {
         self.by_k.get(k).copied()
     }
 
+    /// Whether `k` is followed: a link's K, its target, or a locator's thing.
     pub(crate) fn contains(&self, k: &Tid) -> bool {
-        self.by_k.contains_key(k)
+        self.by_k.contains_key(k) || self.by_target.contains_key(k)
     }
 
-    /// A cursor over the things followed from now on, each as it is followed (`Feed`).
-    pub(crate) fn followed_feed(&self) -> osis_base::memo::Feed<Tid> {
-        self.by_k.feed()
+    /// The Ks share link target `t` is followed for, read per target.
+    pub(crate) fn target_of(&self, t: &Tid) -> Option<&BTreeSet<Tid>> {
+        self.by_target.get(t)
     }
 
-    /// Every thing followed: a read of all of them.
+    /// Cursors over the things followed from now on, each as it is followed (`Feed`): Ks and
+    /// locators' things, and targets.
+    pub(crate) fn followed_feed(&self) -> [osis_base::memo::Feed<Tid>; 2] {
+        [self.by_k.feed(), self.by_target.feed()]
+    }
+
+    /// Every thing followed as a link's K or a locator's thing: a read of all of them.
     pub(crate) fn all(&self) -> &BTreeMap<Tid, Option<Tid>> {
         &self.by_k
+    }
+
+    /// Every share link target followed: a read of all of them.
+    pub(crate) fn targets(&self) -> &BTreeMap<Tid, BTreeSet<Tid>> {
+        &self.by_target
     }
 
     /// Whether `a` is the key of a link followed, read per actor.
@@ -191,18 +206,28 @@ impl FollowedLinks {
         self.keys.get(l)
     }
 
-    /// Follows link `k` with key `l` (none: a locator); the same again moves nothing. Returns the
-    /// key `k` was followed under before, if any.
-    pub(crate) fn insert(&mut self, k: Tid, l: Option<Arc<Identity>>) -> Option<Tid> {
-        self.links.insert(k, l);
-        self.refresh(k)
+    /// Follows link `k` with key `l` and target `target` (none: a locator's thing); the same
+    /// again moves nothing. Returns the key `k` was followed under before, if any, and the
+    /// target it was followed for before, if it moved.
+    pub(crate) fn insert(&mut self, k: Tid, l: Option<Arc<Identity>>, target: Option<Tid>) -> (Option<Tid>, Option<Tid>) {
+        let was = self.links.insert(k, (l, target)).and_then(|(_, t)| t).filter(|t| Some(*t) != target);
+        if let Some(t) = was {
+            Self::take(&mut self.by_target, &t, &k);
+        }
+        if let Some(t) = target {
+            Self::add(&mut self.by_target, t, k);
+        }
+        (self.refresh(k), was)
     }
 
     /// Lets link `k` go: returns its key, if it was followed with one (gone here with the last
-    /// link naming it).
-    pub(crate) fn remove(&mut self, k: &Tid) -> Option<Tid> {
-        self.links.remove(k);
-        self.refresh(*k)
+    /// link naming it), and its target.
+    pub(crate) fn remove(&mut self, k: &Tid) -> (Option<Tid>, Option<Tid>) {
+        let target = self.links.remove(k).and_then(|(_, t)| t);
+        if let Some(t) = target {
+            Self::take(&mut self.by_target, &t, k);
+        }
+        (self.refresh(*k), target)
     }
 
     /// The link being redeemed for `k`: its key (none: a locator); `None` when none is. Read
@@ -214,7 +239,7 @@ impl FollowedLinks {
     /// Sets `k`'s entry from its link: the same again moves nothing. Returns the key `k` was
     /// followed under before, if it moved.
     fn refresh(&mut self, k: Tid) -> Option<Tid> {
-        let Some(l) = self.links.get(&k).cloned() else { return self.unset(&k) };
+        let Some(l) = self.links.get(&k).map(|x| x.0.clone()) else { return self.unset(&k) };
         let lt = l.as_ref().map(|l| l.tid());
         if self.by_k.get(&k) == Some(&lt) {
             return None;
@@ -237,33 +262,34 @@ impl FollowedLinks {
         Some(l)
     }
 
-    fn add<K: Ord + std::hash::Hash + Clone>(m: &mut Stamped<K, BTreeSet<Tid>>, at: K, k: Tid) {
+    fn add(m: &mut Stamped<Tid, BTreeSet<Tid>>, at: Tid, k: Tid) {
         let mut ks = m.get(&at).cloned().unwrap_or_default();
+        let new = ks.is_empty();
         ks.insert(k);
-        m.insert(at, ks);
+        match new {
+            true => m.update_fed(at, |_| Some(ks)),
+            false => drop(m.insert(at, ks)),
+        }
     }
 
-    fn take<K: Ord + std::hash::Hash + Clone>(m: &mut Stamped<K, BTreeSet<Tid>>, at: &K, k: &Tid) {
+    fn take(m: &mut Stamped<Tid, BTreeSet<Tid>>, at: &Tid, k: &Tid) {
         let mut ks = m.get(at).cloned().unwrap_or_default();
         ks.remove(k);
         match ks.is_empty() {
             true => drop(m.remove(at)),
-            false => drop(m.insert(at.clone(), ks)),
+            false => drop(m.insert(*at, ks)),
         }
     }
 }
 
-/// Whether thing `k` is followed here under its unit, its tid (spec/sync-set.md §5): by a link
-/// being redeemed or a locator (`FollowedLinks`) where `k` may be followed here (`followable`).
-/// Who writes it: the followed values are a link's sharer's.
-fn followed(core: &Core, k: &Tid) -> bool {
-    followable(core, k)
-}
-
-/// Whether followed link `k` may be a link's K here: a thing this node holds only as a link's K
-/// (its creation record has the `link` field), or one it knows nothing of yet (no record). A link text naming any other thing as K changes nothing of it.
-/// A locator's target may be any thing.
+/// Whether followed thing `k` may be followed here: a share link's target or a locator's thing,
+/// any thing; a link's K, a thing this node holds only as a link's K (its creation record has the
+/// `link` field), or one it knows nothing of yet (no record). A link text naming any other thing
+/// as K changes nothing of it.
 pub(crate) fn followable(core: &Core, k: &Tid) -> bool {
+    if core.followed_links.target_of(k).is_some() {
+        return true;
+    }
     match core.followed_links.get(k) {
         None => false,
         Some(None) => true,

@@ -120,7 +120,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 // nothing that knows T's tid asks a reader of T and a node keeping T unread for T's head, a
 // Delete, a Deposit, a Fetch, a Want, a Pull joining T and a Lost: every answer is the one a
 // random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     let (mut w, s) = held();

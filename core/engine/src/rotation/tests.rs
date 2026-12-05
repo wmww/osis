@@ -2687,7 +2687,7 @@ fn a_left_thing_stays_without_secrets_when_rebuilt_spec_permissions_3() {
     e.grant(&g, &a, &grant(Role::Admin)).unwrap();
     let on_g: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == g))).collect();
     let pks: Vec<_> = on_g.iter().map(|c| e.package(c).unwrap().unwrap()).collect();
-    e.core.followed_links.insert(g, None);
+    e.core.followed_links.insert(g, None, None);
     e.leaving_adminless(|e| e.lower(&g, &Lowering { holder: a, new: None, retain: None })).unwrap();
     for c in e.waiting_removals().iter() {
         e.removal_done(c).unwrap();

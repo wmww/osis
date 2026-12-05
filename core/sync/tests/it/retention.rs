@@ -58,7 +58,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S unread
 // half an hour on.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
     let (mut w, t, s, one) = covered_in_history();
@@ -74,7 +74,7 @@ fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
 // it unread before `MAX_DRIFT` past its leaving history, on their clock. Past the hour (out of
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin_spec_commits_5() {
     let (mut w, _, s, one) = covered_in_history();
@@ -89,7 +89,6 @@ fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin_spec_c
 // spec/commits.md §5 (Keep bounds; Covered), spec/sync-judgement.md §3 (covered and dropped), spec/sync.md §2:
 // a covered body leaves the stores once out of history and past the margin, by time alone: no
 // later write moves it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
     let (mut w, _, s, one) = covered_in_history();
@@ -106,7 +105,6 @@ fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
 // on u), telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
 // holds u, carries u's `keys.0` write under u's unit only, never under t's, so the quiet
 // check (a caught-up reader of t's unit lacks no body a holder there must hold) passes.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2() {
     let mut w = world_of(0, 2, 2);

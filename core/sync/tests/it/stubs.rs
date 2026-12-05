@@ -96,7 +96,7 @@ fn redeemed(arrange: impl FnOnce(&mut World, Tid)) -> (World, Tid) {
 
 // spec/sync-set.md §2 (T's keys open: the public's grant read from X's role entries, which U's
 // unit carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -117,7 +117,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
 // (spec/sync-opens.md §4 One open rule: served up to that step's end, the rotation wrapped under
 // the epoch it holds): R's roster there names U no more, so X is read no more and R is no chain
 // holder.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync_set_2() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -145,7 +145,7 @@ fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync
 // grants R2 read, R2 grants U read. Node 1 reads X by R1's and R2's stubs, chain holders', the
 // rosters naming them bringing nothing (control: chain stubs given nowhere, node 1 reads nothing
 // of X).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_three_hop_chain_is_read_by_its_far_holders_stub_spec_sync_set_2() {
     let (mut x, mut r2) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -166,7 +166,7 @@ fn a_three_hop_chain_is_read_by_its_far_holders_stub_spec_sync_set_2() {
 // been granted something): U strongs X, which grants U read and H sync; H grants U read.
 // X's roster names H, which U's keys open, but H is on no chain by which U reads X: node 1, reading
 // X, holds nothing of H (fails with a roster's holders counted as weaks: H held as a stub).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
     let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -184,7 +184,6 @@ fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (Stubs: a weak brings no stub and nothing else): U weaks X, which grants U
 // read. Node 1, reading U, holds nothing of X (fails with a weak bringing X's stub).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_weak_brings_nothing_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -199,7 +198,7 @@ fn a_weak_brings_nothing_spec_sync_set_2() {
 // spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
 // holds sync; Node closure: kept unread): U strongs X, which grants U sync. Node 1 keeps X unread
 // (it stores X's unit) and reads none of it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -215,7 +214,7 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
 // spec/sync-set.md §2 (the node's role: the public's among its own things'; Node closure: kept
 // unread): U strongs X, which grants the public sync. Node 1, reading U and holding nothing else
 // of X, keeps X unread.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -232,7 +231,6 @@ fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
 // tells it nothing; node 1 strongs X from its node root. Nothing it syncs carries X and it holds
 // no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -251,7 +249,6 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // untold, and removes A. A holds sync on T0 through T1, but no reader of A's things reads T0's
 // roster, so nothing names T1 to node 1 as a holder it reaches T0 through: it keeps T1 unread
 // and holds nothing of T0.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
@@ -273,7 +270,6 @@ fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
 // (Own things): node 0 tells node 1's account A of read on T1, strongs T1 from T0, then tells A of
 // sync on T0, which node 1 holds, and grants T1 read on T0, untold. Node 1, keeping T0 by its sync,
 // holds T0's role entries, so T1's grant counts there: it reads T0 through T1.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
     let mut w = crate::harness::contacts();
@@ -294,7 +290,6 @@ fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
 // by its grant counting as every party's): node 0 makes X, granting the public sync, and U minted
 // with X as admin; it tells node 1's account read on U, which node 1 holds. U's record weaks X:
 // node 1 holds X as a stub (fails with the public's sync counted for no stub: nothing of X held).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
@@ -314,7 +309,6 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
 // (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
 // Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
 // Fails where every certificate blob under U's unit is wrapped under the sync roles secret.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
     let mut w = crate::harness::contacts();
@@ -339,7 +333,6 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
 // U's stub of X (with its box pieces) and in X's public key record, which a store of U reads.
 // Node 1, holding sync on U alone, holds X's keys. Fails where a copy goes under a read epoch
 // when the stub adds parts to what the store reads.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5() {
     let mut w = crate::harness::contacts();
@@ -362,7 +355,6 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5
 // store of U reads, and X's box pieces, which U's stub carries. Node 1, holding sync on U alone,
 // holds X's keys but no box piece of X. Fails where the copy carrying both goes whole under the
 // sync roles secret.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_sync_holder_opens_no_box_piece_of_a_stub_sharing_a_commit_it_reads_spec_permissions_4() {
     let mut w = crate::harness::contacts();

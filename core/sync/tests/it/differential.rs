@@ -112,7 +112,6 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
 // keeps it, so the lost-access trigger never drops a sync secret a claim gave, and has nothing
 // to drop at quiet (failed: it took every claim's secret and the trigger dropped it again, 5
 // times here; at full size, dropped and given back by each pull, a storm).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_3() {
     use crate::harness::history::{Gives, Holder};
@@ -132,7 +131,7 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
 // still sealed for thing 0's secrets, and the other's entry is parked under that too, as an entry
 // waits for what it awaits now (failed: parked only when its own entries moved, it still waited
 // for its unit's secrets, which open nothing).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
     use crate::harness::history::{Gives, Holder};
@@ -148,7 +147,7 @@ fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spe
 // account's unit before its box arrives, it is synced read under its own unit, which brings the
 // box (failed: synced under no unit until a read secret was held, node 0 never got the box,
 // reading nothing at quiet).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2() {
     use crate::harness::script::*;
@@ -169,7 +168,6 @@ fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2()
 // and node 1, cut off from both, releases it. The
 // oracle counts the minting lost: a run gives a node a value write only where its account's node
 // closure holds the thing then (`history::ran`).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
     use crate::harness::script::*;
@@ -181,7 +179,6 @@ fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
 // 0's account read, and releases it before any run; node 0 holds it by a strong, the grant to its
 // account reaching it as an offer. The oracle counts the public's grant lost as it counts a value
 // write (`history::freeze`), so the reference holds the roster node 0 can learn of.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
     use crate::harness::script::*;
@@ -194,7 +191,6 @@ fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
 // snapshot node 1 signs) and releases it cut off from node 0, which holds it by a strong only
 // after. The writes and the snapshot carrying them are at no node: the oracle counts the snapshot
 // lost with them, by its signer, the writing node (`history::snapshots_lost`).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
     use crate::harness::script::*;
@@ -222,7 +218,7 @@ fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
 // spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
 // paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
 // refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_refused_removal_removes_no_one() {
     use crate::harness::script::*;
@@ -249,7 +245,6 @@ fn repro_a_store_granted_again_two_steps_past_its_head_reenters() {
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of
 // its own number.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn each_engine_copy_is_named_for_probes() {
     use osis_base::trace::{Copy, copy};

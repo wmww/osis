@@ -367,7 +367,7 @@ impl std::fmt::Debug for ThingsFeed {
 pub(crate) struct Entered {
     held: osis_base::memo::Feed<Tid>,
     /// The links followed (`FollowedLinks::followed_feed`).
-    links: osis_base::memo::Feed<Tid>,
+    links: [osis_base::memo::Feed<Tid>; 2],
 }
 
 /// How this node syncs one thing of N's closure (spec/sync-set.md §2).

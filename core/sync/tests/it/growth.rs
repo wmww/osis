@@ -117,7 +117,6 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
 // spec/commits.md §5 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S unread once tombstones have aged out.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn single_writer_replace_grows_nothing_spec_commits_5() {
     grows_nothing(Gives::Reads, &[0]);
@@ -126,7 +125,6 @@ fn single_writer_replace_grows_nothing_spec_commits_5() {
 // spec/commits.md §5 Covered and Forgetting, spec/sync-compaction.md §1 (trigger): two writers
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn several_writers_grow_nothing_spec_commits_5() {
     grows_nothing(Gives::Writes, &[0, 2]);
@@ -191,7 +189,6 @@ fn rotations_keep_keysets_flat_spec_commits_5() {
 // spec/sync-opens.md §1 (One connection per pair): the differential's nodes dial each other at
 // once at first contact, yet each pair keeps one connection, so each write crosses each pair on one
 // stream: deliveries per write are the same at n and 10n writes, all on one connection per pair.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn each_write_crosses_each_pair_on_one_connection_spec_sync_opens_1() {
     let (mut w, _) = setup(Gives::Writes);
@@ -301,7 +298,6 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
 // them is held at nodes 0 and 2. Then a re-grant makes them valid again: the author logs them
 // again and every node reads its last write. Fails if a node keeps its entry of a body judged
 // invalid, the author included, or the engine keeps a commit known only for invalid parts.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5() {
     let (_, _, _, few) = lowered_writes(10);
@@ -334,7 +330,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_com
 // author never having heard of the lowering, and the re-grant reaches node 2 while the author is
 // away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6() {
     let mut w = world_of(0, 4, 4);
@@ -378,7 +374,6 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
 // writes on thing 0 and purges its own write on thing 1. Node 0 judges it invalid and its request
 // void, and forgets it; a re-grant of write on thing 1 alone gives the request force while the
 // commit's part on thing 0 stays invalid: every node reads the purge.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
     let mut w = world_of(0, 2, 2);
@@ -1213,7 +1208,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 // write thing 0, node 1 keeps its unit S unread; each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
     let (mut w, _, s) = crate::deletes::four();
@@ -1247,7 +1242,6 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
 // the same signer leaves the last newest-rank record blob counting for none; the store holds the
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
 // one of its rank: the store keeps one per rotation).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
     let mut w = world_of(0, 3, 3);

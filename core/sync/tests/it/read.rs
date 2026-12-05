@@ -2201,7 +2201,6 @@ fn a_new_unit_judges_nothing_again_under_the_others() {
 // again when a row it read (its certificates, `Certified::naming`) lands in a later follow than
 // its first judgement, which turns on how the commit IDs of that run sort, not on n. Growth with
 // n would judge some of the 54 more commits under other units at the larger size.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_event_on_one_unit_judges_what_it_moved() {
     // the grant commit judged once more at each of its 4 (unit, commit) pairs, twice over
@@ -2866,7 +2865,6 @@ fn starts(n: usize) -> Vec<Start> {
 // link) is logged in the session once it can, so a first start logs no body or certificate blob
 // the session left unlogged; it commits the same at n and 10n things shared with a reader and a
 // node keeping them unread; a start with nothing new after it commits nothing.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3() {
     let (a, b) = (starts(1), starts(10));

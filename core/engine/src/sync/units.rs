@@ -590,6 +590,14 @@ impl Closure {
         }
     }
 
+    /// The node root's follow of `t` (a link or locator being redeemed) moved: judged again as a
+    /// strong of the root appearing or going.
+    pub(crate) fn note_followed(&mut self, root: Option<Tid>, t: Tid) {
+        if let Some(r) = root {
+            self.note_row(r, t);
+        }
+    }
+
     /// The held vertices.
     fn vertices(&self) -> Vec<Vx> {
         self.tree.vx.iter().copied().collect()
@@ -815,8 +823,27 @@ fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid,
             RefKind::Weak => drop(out.entry(t).or_insert(false)),
         }
     }
+    if tx.core.node_root == Some(*x) {
+        out.extend(followed(tx.core).map(|t| (t, true)));
+    }
     out.remove(x);
     Ok(out)
+}
+
+/// The things of share links being redeemed, each K and target (spec/sync-set.md §5): held as
+/// strongs of the node root are, so each is in the node closure while followed, read once a read
+/// secret of it is held, else a stub. A locator's thing is wanted, never held so: only the strong
+/// its redeemer writes brings it in.
+fn followed(core: &Core) -> impl Iterator<Item = Tid> + '_ {
+    let fl = &core.followed_links;
+    let ks = fl.all().iter().filter(|(_, l)| l.is_some()).map(|(k, _)| k);
+    ks.chain(fl.targets().keys()).filter(|t| crate::per_unit::actors::followable(core, t)).copied()
+}
+
+/// Whether `t` is a thing of a share link being redeemed (`followed`).
+fn link_held(core: &Core, t: &Tid) -> bool {
+    let fl = &core.followed_links;
+    (fl.target_of(t).is_some() || fl.get(t).is_some_and(|l| l.is_some())) && crate::per_unit::actors::followable(core, t)
 }
 
 /// Whether `x` references `y` now (`refs_from`): `Some(true)` by a strong, `Some(false)` by a
@@ -825,6 +852,14 @@ fn ref_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<Option<bool>> {
     if x == y {
         return Ok(None);
     }
+    if tx.core.node_root == Some(*x) && link_held(tx.core, y) {
+        return Ok(Some(true));
+    }
+    written_ref_to(tx, x, y)
+}
+
+/// `ref_to` by `x`'s data alone, no follow of a link being redeemed counted.
+fn written_ref_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<Option<bool>> {
     let kept = |tx: &mut Tx<'_>, k| crate::engine::refs::kept::holds_from(tx, x, y, k);
     if crate::engine::refs::strong_from(tx, x, y)? || kept(tx, RefKind::Strong)? {
         return Ok(Some(true));
@@ -1201,6 +1236,22 @@ pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Whether the node closure holds `t` by a strong written in a thing it holds read, not only by
+/// the follow of a link being redeemed (spec/sync-set.md §4: a join writes strongs to what only
+/// the link holds).
+pub(crate) fn held_by_strong(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
+    if !tx.core.ix.closure.holds(t) {
+        return Ok(false);
+    }
+    let vs: Vec<Vx> = tx.core.ix.closure.targeted.get(t).into_iter().flatten().copied().collect();
+    for v in vs {
+        if written_ref_to(tx, &v.1, t)? == Some(true) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// A thing a transaction's own commits made or wrote, as it must be held at its end.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Written {
@@ -1337,6 +1388,13 @@ impl Engine {
     /// Whether the node closure holds `t` (spec/sync-set.md §2).
     pub fn closure_holds(&self, t: &Tid) -> bool {
         self.core.ix.closure.holds(t)
+    }
+
+    /// Whether the node closure holds `t` by a written strong, not only by the follow of a link
+    /// or locator being redeemed (`held_by_strong`): what redeeming it waits for.
+    pub fn holds_by_strong(&mut self, t: &Tid) -> bool {
+        let t = *t;
+        self.read(|tx| held_by_strong(tx, &t)).unwrap_or(false)
     }
 
     /// Whether the node reads `t` (spec/sync-set.md §2), not kept unread.

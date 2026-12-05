@@ -95,7 +95,6 @@ fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
 // spec/permissions.md §7 (joiner's leave): a node of the joining account writes its leave of K
 // once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_joiner_leaves_k_once_k_left_the_target_spec_permissions_7() {
     let (mut w, link) = redeemed();
@@ -130,7 +129,6 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired_spec_permissions_7() {
 // target now: node 0, cut off from node 1, takes K off its profile and grants it again; once
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
 // removal and the re-grant removes no live join).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_joiner_stays_when_k_was_granted_again_before_it_heard_spec_permissions_7() {
     let (mut w, link) = redeemed();
@@ -149,7 +147,6 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard_spec_permissions_7() 
 // spec/permissions.md §7 (joiner's leave: K's grant on the target past `until`, judged by the
 // node's own clock): as above, but node 1 is cut off from node 0 once it holds the grant, so
 // nothing arrives: the `until` passing alone makes node 1's account leave K there.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_joiner_leaves_k_by_its_clock_alone_spec_permissions_7() {
     let (mut w, link) = redeemed();
@@ -168,7 +165,6 @@ fn a_joiner_leaves_k_by_its_clock_alone_spec_permissions_7() {
 // spec/permissions.md §7 (Redeem): a reader through a link key alone logs nothing of its own under K. Node 2
 // joins K by node 0's read link, then node 1 redeems it: L's grant to node 1's account is
 // deposited and promoted. It verifies at node 2, which does not hold node 1's node thing.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec_sync_judgement_2() {
     let mut w = three_nodes();
@@ -192,7 +188,6 @@ fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
 // the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
@@ -229,7 +224,6 @@ fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
 
 // spec/permissions.md §7 (First contact): a sharer that answers within the follow time is joined
 // as ever: node 0 back just before it, node 1 joins.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
@@ -247,7 +241,6 @@ fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
 // written just before the follow time, its sharer gone before taking it, keeps the link followed
 // past it (given up, the join could never reach a source, and redeeming again joins nothing);
 // with node 0 back, the join is held there and the link forgotten.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_permissions_7() {
     use osis_sync::types::FOLLOW_LINK_MS;
@@ -275,7 +268,6 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
     let mut w = two_nodes();
@@ -307,7 +299,6 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
 // not the seed, as addresses to dial while its account holds a role on the target): node 1's
 // link forgotten, node 0 stays a dial hint there, across a restart, until node 1's account
 // leaves K (K taken off the target), when it goes.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_joined_links_peers_stay_dial_hints_while_it_holds_k_spec_permissions_7() {
     use osis_sync::driver::dials::Why;
@@ -385,7 +376,6 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_permissi
 // node 1's link: the creation commit's blob under K1 opens before the target's secrets are held,
 // its section with the target's `created.0` sealed; once the secrets arrive it opens, the record
 // lets K1's grant on the target apply, and the join is written.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_streams_4() {
     let mut w = three_nodes();
@@ -409,7 +399,6 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_str
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
 // account 1 now holds.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
 fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
     let mut w = two_nodes();
@@ -431,7 +420,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches
 // node 1 only, and reads T.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
     use crate::harness::history::{Gives, world_of, value_ak};

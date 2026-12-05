@@ -128,7 +128,6 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 // and drops her own strong: she lets T go, Bob's roster entry and his reads stay.
 // spec/sync-set.md §3: a thing goes when its last reference goes, waiting for no absent peer:
 // once Bob drops his strong too, T is gone at both.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_strong_grants_nothing_and_its_removal_removes_nothing_spec_sync_set_2() {
     let mut w = contacts();
@@ -163,7 +162,6 @@ fn a_strong_grants_nothing_and_its_removal_removes_nothing_spec_sync_set_2() {
 // spec/sync-set.md §3: a strong to a thing no node holds reads as not held. A
 // strong to a tid no node ever made, and one to a thing whose only holder released it, hold
 // nothing and read absent, with no marker: the referrer's own sync set and store are as before.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_strong_to_a_thing_never_fetched_holds_nothing_spec_sync_set_3() {
     let mut w = contacts();
@@ -187,7 +185,7 @@ fn a_strong_to_a_thing_never_fetched_holds_nothing_spec_sync_set_3() {
 // spec/sync-set.md §1, §2: a key change keeps sync-only holders.
 // Bob keeps T unread by a sync grant; Alice rotates T's keys
 // and writes: Bob still keeps it unread and his store takes the write.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     let mut w = contacts();
@@ -215,7 +213,6 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
 // history box lists what the new epoch supersedes and who departed); Alice lowers him to sync.
 // He keeps T's sync secrets, and what he holds of their history is what a fresh load of his
 // store reads.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them_spec_permissions_3() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -237,7 +234,7 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them_spec_perm
 // spec/sync-set.md §1; interim (notes/dependence-proposal.md Build order), was §2 local part: a node's local part. A node of an account makes a dependent
 // thing minted with its node root as admin, held from there: the node writes it as itself, holds and reads it,
 // and no unit carries it, so its sibling never holds it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_thing_under_the_node_root_stays_on_its_node_spec_sync_set_2() {
     let mut w = siblings();
@@ -286,7 +283,7 @@ fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
 // T1 granted read on T0 (T0's first grant) and T1 -> T0: Bob, a reader of T1, reads T0 and what
 // was written on it before it was independent. T0's role commits reach him under T1's unit as
 // per-unit copies, logged though a certificate copy of fewer parts was logged there first.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_reader_of_a_thing_reads_what_it_is_granted_spec_sync_set_2() {
     let (mut w, t0, t1) = shared_through_a_thing(false);
@@ -341,7 +338,6 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader_spec_sync_
 // then removes T0's record grant on T1, her only path to T1. The removal's own entries under T0's
 // and D's units, read still, name a commit she forgets with T1: each is parked again
 // (store::Follow::lost_parks), so the access returning opens it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn removing_the_only_path_parks_its_entries_spec_permissions_3() {
     let mut w = contacts();
@@ -366,7 +362,6 @@ fn removing_the_only_path_parks_its_entries_spec_permissions_3() {
 // once the commit is held elsewhere): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
 // secrets and store until Bob holds the removal, so Bob's roster loses T0 as the reference's.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_self_removal_of_the_only_path_reaches_the_reader_spec_permissions_3() {
     let mut w = contacts();
@@ -385,7 +380,6 @@ fn a_self_removal_of_the_only_path_reaches_the_reader_spec_permissions_3() {
 // spec/sync-set.md §3 (Release; Stopping), spec/permissions.md §3 (Lost access): as above, but
 // Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
 // keeps syncing it until Bob, back, holds the removal.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_self_removal_made_cut_off_reaches_the_reader_once_back_spec_permissions_3() {
     let mut w = contacts();
@@ -482,7 +476,7 @@ fn make_in(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
 // keep must-hold).
 // Its blob noted no more, the entry waits for T0's unit, so when Y -> X reaches her and T0's
 // unit is pulled anew, it opens again.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn an_entry_of_a_commit_forgotten_whole_opens_again_at_a_pull_anew_spec_sync_judgement_3() {
     let mut w = siblings();
@@ -524,7 +518,6 @@ fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeB
 // reads X. Fails if a node opens the sections of a thing it merely has the secret for. That no
 // disk of hers holds the value: flows::a_section_of_a_thing_not_held_leaves_nothing_on_disk
 // (osis-engine), the forensic attack on a node of a smaller history.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_section_of_a_thing_not_held_stays_sealed_spec_sync_judgement_1() {
     let mut w = contacts();
@@ -559,7 +552,7 @@ fn a_section_of_a_thing_not_held_stays_sealed_spec_sync_judgement_1() {
 // and Bob's commit making Z, held from his account, before he adds T0's strong to it,
 // after which the minting reaches her under T0's unit. Each time she takes the record, the
 // strong brings the thing in, and the section opens again: she reads both.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_thing_made_beside_its_strong_opens_once_held_spec_sync_judgement_1() {
     for held_first in [true, false] {
@@ -592,7 +585,6 @@ fn a_thing_made_beside_its_strong_opens_once_held_spec_sync_judgement_1() {
 // is sealed under T's derived epochs, and the commit making it independent wraps under them: the read grant boxes Bob at read with the
 // history entry carrying them (not only at sync, his key access before the grant), so he reads
 // T and X.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_spec_crypto_4() {
     let mut w = contacts();
@@ -617,7 +609,7 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_
 // while node 0 removes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
 // 1 alone: its view still holds X, so it logs X's value there again; node 0, meeting node 1
 // alone, takes Y -> X and reads X again from the store.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it_spec_sync_set_3() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
@@ -706,7 +698,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // independent), and removes T0's record grant or lowers it to sync. Only once that settled does
 // Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
 // T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
     for to in [None, Some(Role::Sync)] {
@@ -834,7 +826,6 @@ fn a_reader_down_a_chain_lowered_to_sync_reads_the_thing_no_more_spec_permission
 // spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept unread with its
 // store), spec/permissions.md §3 (Lost access): Bob reads T; lowered to sync he reads nothing and
 // keeps T unread, holding none of its content, and so across a restart.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart_spec_permissions_3() {
     let (mut w, (t, bob)) = granted();
@@ -885,7 +876,7 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly_spec_sync_set_2() {
 // T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 made
 // independent) and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent_spec_sync_judgement_1() {
     let (mut w, (alice, _, t0)) = alice_reads_t0();
@@ -900,7 +891,6 @@ fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent_spec_sync_j
 // access: Bob grants Alice read on T0, mints T1 with admin T0, grants T1 read on T0 (keyless: T1's key
 // derives from T0's) and Alice read on T1; she holds both. Bob removes her from T0: T1's keyless
 // grant reads nothing of T0, so it keeps her no copy, and she reads T0 no more.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyless_way();
@@ -915,7 +905,7 @@ fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // spec/permissions.md §3 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
 // his own, the grant with key access) and Alice read on T1 only; she holds both. Bob removes her from T1
 // saying retain: she keeps a copy of T1, and of T0 by T1's live grant.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyed_way();
@@ -940,7 +930,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
 // reaches it. Bob removes T1's grant saying retain: Alice keeps a
 // copy of T0. The sibling's grant arrives, ordered first: T1's grant was keyless before its removal,
 // so the copy goes, as at a node that held every write together.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
     let mut w = siblings();
@@ -1008,7 +998,7 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
 }
 
 // The promotions alone: a re-seal of the sibling's epoch boxes Alice.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(false);
@@ -1016,7 +1006,7 @@ fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
 
 // Bob's grant of T1 on T0 closes a cycle with the sibling's (ordered first, it makes Bob's keyless):
 // a rotation of T1, which boxes Alice at the epoch it is wrapped under, replaces the re-seal.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(true);
@@ -1025,7 +1015,7 @@ fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_sto
 // spec/permissions.md §3 (Retain: an ended way by a grant with key access just before its removal
 // keeps): Bob grants T1 read on T0 (both his own, the grant with key access) and Alice read on T1 only; she
 // holds both. Bob removes T1's grant saying retain: she keeps a copy of T0 and still reads T1.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn an_ended_keyed_grant_keeps_a_copy_spec_permissions_3() {
     let (mut w, (_, t0, t1)) = keyed_way();
@@ -1041,7 +1031,6 @@ fn an_ended_keyed_grant_keeps_a_copy_spec_permissions_3() {
 // spec/permissions.md §3 (Retain: a direct grant ended saying retain keeps a read-only copy that
 // reads as before): Bob grants Alice read on T, which she holds; Bob removes her saying retain. She
 // keeps a copy of T and reads its value (chat's kick: the kicked keeps the messages).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_direct_removal_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
     let mut w = contacts();
@@ -1063,7 +1052,6 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
 // pass and the timed loss's drop on hearing T's unit out: she keeps a copy of T that reads at
 // once. Failed when the release carried out first only a due loss: T was released, its content
 // gone, and the timed drop later kept a copy holding nothing.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_until_passing_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
     let mut w = contacts();
@@ -1086,7 +1074,7 @@ fn an_until_passing_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
 // it drops), spec/permissions.md §3 (Lost access: a node syncing a unit of the thing waits for
 // a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
 // strong before syncing. Her write reaches Bob before she lets T go.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn an_own_write_before_a_dropped_strong_reaches_its_peer_spec_sync_set_3() {
     let mut w = contacts();
@@ -1115,7 +1103,6 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer_spec_sync_set_3() {
 // its removal), spec/crypto.md §4 Key access: Bob grants Alice read on T0, mints T1 with admin T0, grants
 // T1 read on T0 (keyless) and Alice read on T1; she holds both. Bob removes T1's grant saying retain,
 // then removes Alice from T0: the ended keyless grant read nothing of T0, so it keeps her no copy.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyless_way();
@@ -1134,7 +1121,6 @@ fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // node 2, also reads T and declares it keeps T unread, so node 1 offers it the Deposit item; Alice
 // promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
 // fetches nothing: it reads the grant only because it opened the deposit it took.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
     let mut w = siblings();
@@ -1158,7 +1144,6 @@ fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
 // Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and writes T2 -> T1.
 // T1 is in her account's unit (its keys open T1 through T0), but no node reading the account holds
 // T1 and none of Alice's syncs T0: nothing carries it, and Alice reads nothing of it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
     use crate::harness::script::*;
@@ -1178,7 +1163,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
 // rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs ranked at her epoch).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
@@ -1198,7 +1183,7 @@ fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
 // weak: she reads T1 through T0, holding T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's unit up to her removal and judges it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     let mut w = siblings();
@@ -1238,7 +1223,7 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     let mut w = siblings();
@@ -1268,7 +1253,6 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
 // no loss by time at her node (`lost_timed`), so no drop for one, which would keep a copy of
 // what she let go, races the release. Failed when only the release asked whether the role ended:
 // T read as a timed loss from the moment it left her node closure.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_thing_let_go_is_no_timed_loss_before_its_release_spec_sync_set_3() {
     let mut w = contacts();
@@ -1336,7 +1320,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
 // then removes K; node 1 sealing node 2's chain under T0's unit afresh after both wraps it
 // under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
 // newest is wrapped under, or under the newest).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
@@ -1358,7 +1342,7 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
 // held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
 // held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
 // under the newest).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
 #[test]
 fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();

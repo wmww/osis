@@ -70,7 +70,7 @@ fn entries(w: &World, i: usize, s: &Unit) -> BTreeSet<BlobId> {
 // spec/sync-compaction.md §1 (freed links): deleted at each peer keeping S unread holding an entry
 // of it, its bytes dropped. Healed, node 0 purges its large write; its pieces leave every store
 // and the engine's.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_deletes_its_pieces_spec_sync_judgement_1() {
     let (mut w, t, s) = three(Gives::Reads);
@@ -97,7 +97,7 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_delete
 // while cut off; node 0, not having seen the reuse, purges its write, freeing those chunks, and
 // deletes them at node 1. Node 2 comes back, finds the reused chunks deleted at every source, and
 // writes the value again with them re-encrypted; node 0, reaching only node 1, reads it whole.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_store_1() {
     let (mut w, t, s) = three(Gives::Writes);
@@ -160,7 +160,6 @@ fn edit_costs(kib: usize) -> (u64, u64, usize, usize) {
 // the count is the edit's own, not a constant). Pieces judged stay about the same (an absent
 // store row a piece reads shares its stamp with a 64th of the others, so a removal re-judges a
 // few).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_small_edit_to_a_large_value_costs_its_new_pieces() {
     let (small, large) = (edit_costs(256), edit_costs(2560));
@@ -202,7 +201,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
 // §5 (Passing on: a fresh encryption only where required): a reader keeps the writer's blob of a
 // write as its own store's entry and makes none of its own, so a node keeping S unread stores one
 // blob of the write, not one per reader; a reader that writes too likewise.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_write_is_one_blob_however_many_read_it_spec_sync_judgement_3() {
     for gives in [Gives::Reads, Gives::Writes] {
@@ -219,7 +218,6 @@ fn a_write_is_one_blob_however_many_read_it_spec_sync_judgement_3() {
 // list arrives checks both once it does: it reads the commit and keeps no entry of the framed
 // blob. Fails if a blob opened before its lists resolve is never opened again (the reader reads
 // nothing of the commit, and keeps the framed blob as one of it).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_commits_4() {
     let mut w = world_of(0, 2, 2);

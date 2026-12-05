@@ -1575,7 +1575,7 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 // nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_sources_class_follows_what_the_peer_holds_spec_sync_opens_4() {
     use crate::harness::Step::*;
@@ -1739,7 +1739,7 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
 }
 
 // Its removal: at a reader by J, at a node keeping S unread by the step registered there.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     use crate::harness::history::Gives;
@@ -1749,7 +1749,6 @@ fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
 
 // Node 1 restarts while node 2 is away and hears of the removal after: the record, read from its
 // rows at the take, is judged there.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
     let restarted = |w: &mut crate::harness::World, t: osis_base::Tid| {
@@ -1764,7 +1763,6 @@ fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
 // Its grant's `until` passing (granted while it is away, so it still asks for S), the finalize's
 // rotation reaching node 1. Its read secret's sync proof stays of the head until the rotation's
 // step (§4 One open rule), so what it is served is what it held the secret for.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     let expire = |w: &mut crate::harness::World, t: osis_base::Tid| {
@@ -1783,7 +1781,6 @@ fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
 // node 1's locator no longer followed, it lets t go (its strong dropped: S shredded there) while node 2,
 // which reads S from it, is away; what streams kept of S for node 2's record goes with S's rows
 // already gone (`Moved::Gone`), and the two meet again with nothing of S open.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn s_shredded_while_its_reader_is_away_spec_sync_opens_3() {
     use crate::harness::Step::*;

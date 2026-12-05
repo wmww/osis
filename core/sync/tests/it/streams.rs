@@ -2475,7 +2475,6 @@ fn a_reader_fetches_an_entry_refused_for_room_once_room_comes_spec_sync_compacti
 // falls below what it costs, so applied once its time comes it is refused: no entry of it held,
 // S full. Once the cap rises it is fetched again and reads. Fails with the refused entry kept as
 // held, never fetched again.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again_spec_sync_compaction_2() {
     refused_waiting(false);
@@ -2483,7 +2482,6 @@ fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again_spec_sync_compac
 
 // As above, node 2 apart from both peers when it is refused: no place passes the entry, so S is
 // not full (no room mark stands); met again with room, it is fetched again.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_waiting_ephemeral_commit_refused_apart_is_fetched_again_spec_sync_compaction_2() {
     refused_waiting(true);

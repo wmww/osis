@@ -93,7 +93,6 @@ fn pairing_and_removing_a_node_spec_permissions_8() {
 // her profile and records it, and its realm is her account. One redemption gives keys both ways:
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a link redeemed gets no answer (opens of a link's units)"]
 #[test]
 fn a_contact_link_lets_both_grant_each_other_spec_permissions_2() {
     let c = clock();
@@ -124,7 +123,6 @@ fn a_contact_link_lets_both_grant_each_other_spec_permissions_2() {
 // notes/key-holding.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
 // fails `UnknownKeys` though he still holds keys of hers.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a link redeemed gets no answer (opens of a link's units)"]
 #[test]
 fn a_removed_contact_is_granted_nothing_spec_permissions_2() {
     let c = clock();

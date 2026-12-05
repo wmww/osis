@@ -41,7 +41,6 @@ fn granted() -> (World, Tid) {
 
 // spec/sync-set.md §2: Alice grants Bob read on T and tells him; Bob holds T by a strong
 // in his account, syncs T's unit over real connections and reads T.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
     let (mut w, t) = granted();
@@ -57,7 +56,6 @@ fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
 // signer, her node thing; `members_of` shows each node holding T's unit open to the other, and
 // `view` Alice's roster, that write, her syncing and her open member of T; the settle round
 // counters count that write's steps.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn debug_dumps_name_units_commits_and_rounds() {
     let (mut w, t) = granted();
@@ -94,7 +92,7 @@ fn debug_dumps_name_units_commits_and_rounds() {
 // spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
 // secrets its account's boxes give read the profile as derived from the account until the
 // profile's keyset arrives: it holds the profile and syncs its unit, across a restart.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_paired_node_enters_the_profile_spec_sync_set_1() {
     let mut w = crate::harness::siblings();
@@ -115,7 +113,6 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
 // the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_crash_while_redeeming_still_enters_the_thing_spec_sync_set_4() {
     let (base, t) = {
@@ -201,7 +198,6 @@ fn granted_told(tell: bool) -> (World, Tid) {
 // spec/permissions.md §2, interim (notes/dependence-proposal.md Build order): was First entry: a grant nobody is told of is valid and
 // gives its holder's nodes nothing: Bob, holding T by a strong, reads nothing of it; told (a
 // locator), he enters T at Alice's node and reads it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn an_untold_grant_holds_nothing_spec_sync_set_2() {
     for tell in [false, true] {
@@ -218,7 +214,7 @@ fn an_untold_grant_holds_nothing_spec_sync_set_2() {
 // tells him while Bob's node reaches only Carol's node, which keeps T unread; Alice's node goes
 // off. Bob asks Carol's node Head, opens T's unit there by his claim key, finds his claim in the
 // grant's blob and reads T: no reader of T online.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -365,7 +361,6 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
 // writes on it, signed by its node thing along node, account, K. Node 1, a told grantee holding T
 // and connected only to node 0, learns node 2's account from the record blob node 0 logs beside
 // the write, and reads the write.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_link_joiners_write_reaches_another_reader_spec_commits_4() {
     let mut w = contacts();
@@ -421,7 +416,6 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 // T, removes him and grants him sync, and tells him; Bob holds T by a strong. His sync secret
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
 // keeps T unread, and never drops the claim's secret for lost access.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
     let (mut w, t) = granted();

@@ -119,8 +119,10 @@ impl Engine {
         self.grant_signed_then(Some(l), k, grantee, &grant, single_use, History::All, move |tx| {
             let d = grantee;
             let mut m = Mutation::new();
-            for t in [k, target].into_iter().filter(|t| !tx.core.ix.closure.holds(t)) {
-                m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
+            for t in [k, target] {
+                if !crate::sync::units::held_by_strong(tx, &t)? {
+                    m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
+                }
             }
             if !m.is_empty() {
                 Engine::commit_tx(tx, m)?;
@@ -130,7 +132,7 @@ impl Engine {
     }
 
     /// Redeems a locator (spec/sync-set.md §4): a strong to its target in `joiner`'s
-    /// `holds.0`, unless the node closure holds the target, and nothing else. Written once the
+    /// `holds.0`, unless the node closure holds the target by a strong, and nothing else. Written once the
     /// link reaches the target here (`reaches`): the strong then brings the target into
     /// `joiner`'s sync unit (spec/sync-set.md §2 T's keys open). Who writes it: this node, for a
     /// joiner it writes.
@@ -141,7 +143,7 @@ impl Engine {
         }
         let mut done = Done::default();
         let c = self.run(|tx| {
-            if tx.core.ix.closure.holds(&t) {
+            if crate::sync::units::held_by_strong(tx, &t)? {
                 return Ok(None);
             }
             let mut m = Mutation::new();

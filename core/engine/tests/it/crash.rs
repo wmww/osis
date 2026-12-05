@@ -330,7 +330,6 @@ fn crash_every_write_of_a_hold_and_release() {
 // becoming independent then enters Y's sync unit at X's strong: the node closure equals one walked
 // afresh.
 #[test]
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): make_independent and units_holding gone"]
 fn a_write_failing_past_the_closures_settle_leaves_it_followed() {
     use osis_crdt::{Op, PathOp};
     use osis_schema::core_types as ct;

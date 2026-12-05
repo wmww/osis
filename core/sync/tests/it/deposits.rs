@@ -440,7 +440,7 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
 // unread) deposited. Node 0 comes back beside node 1 alone: it takes the deposit and promotes it
 // (stamped in its store under the new head), and node 1 takes the stamped entry in place of the
 // deposit (what readers pull).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     use crate::harness::history::{Gives, three, value_ak};
@@ -558,7 +558,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
 // (ended: judged in the step that applies the change, whether connected or not): a deposit owed to a
 // node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_1() {
     assert!(deposit_items_to_a_peer_back(false) >= 1, "owed: it goes as the peer is back");
@@ -665,7 +665,7 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
 // account (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path
 // does not take; node 2's later step (C, removing node 1) lists past the other sibling (B) only.
 // Healed, node 1 judges the removal from the role entries it holds and holds nothing of S.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_store_6() {
     use osis_base::Role;
@@ -719,7 +719,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 // rotates the admin secret before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
     let (mut w, (t, s)) = sibling_world();
@@ -737,7 +737,7 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
 // node 0, node 2 steps S twice (rotating sync), the second time after node 0 removed it. Joined
 // to node 1 alone, which holds the removal, node 2's steps count there for nothing: node 1 stays
 // on node 0's head. Without the removal (the control), node 1 is moved to node 2's deeper step.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() {
     use crate::harness::history::world_of;
@@ -784,7 +784,7 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() 
 // signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_store_6() {
     use crate::harness::history::world_of;
@@ -821,7 +821,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
 // removal, charges them to node 2 once node 2's stamps vouch under its head no more. Fails where
 // a store takes a role entry on its own signature whatever its validity, or keeps one that stopped
 // giving anything held on a stamp the head moved past.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_store_5() {
     use crate::harness::history::world_of;
@@ -902,7 +902,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
 // removes node 2; with node 2 off, node 1 meets node 0 and takes the removal: node 2's step stops
 // counting there, so its stamps are charged to node 2, kept within its budget. Without the
 // removal (the control) node 2's step stays node 1's head and every entry stays.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_store_6() {
     use crate::harness::history::world_of;
@@ -978,7 +978,6 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
 // and fill node 2's budget there alone, and node 1 holds no commit of an entry it does not keep.
 // Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
 // entries of one that stopped giving anything.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader_spec_permissions_5_1() {
     use crate::harness::history::world_of;
@@ -1040,7 +1039,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
 // apart from node 1 or beside it (it sees the head move), and node 1 restarts, losing the entry.
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};

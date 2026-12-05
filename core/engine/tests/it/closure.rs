@@ -38,7 +38,6 @@ fn make(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
 // notes it as left with the sync unit it was in.
 #[test]
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): units_holding gone"]
 fn the_node_closure_follows_strongs_spec_sync_set_2() {
     let (mut lp, ps) = crate::flows::accounts(1);
     let e = &mut lp.peers[0].engine;

@@ -18,7 +18,7 @@ use osis_engine::sync::Holding;
 // ends S toward node 1 and closes it once node 1 reports reaching its end (a close opens makes on
 // a report, not on a message): at quiet neither node counts the other a source of S on a
 // connection where S is no member (`World::run` checks every node).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
     use crate::harness::Step::*;
@@ -43,7 +43,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
 // keys.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     use crate::harness::Step::*;
@@ -102,7 +102,6 @@ fn widest_rank(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_cry
 // record blob of that rank in every own store: of the same records the lower ID wins, whoever
 // holds it. Built so the writer's is the highest and reader 2's the lowest: the writer and reader
 // 1 each take another's in place of their own. None logs another of its own.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4() {
     use crate::harness::Step::*;
@@ -193,7 +192,6 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
 // opened the winner and let it go (it judged it losing while its view of S's records was short)
 // holds a loser of its own; the winner, shown at the writer, beats it there, and the reader
 // fetches the winner and keeps it in place of its own.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
     let (mut w, s, under, won, _) = reader_holding_a_loser();
@@ -209,7 +207,6 @@ fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
 // shown, and a loser leaves once the winner is held): the reader holds a losing record blob of its own
 // while the winner is shown only at the writer, which is unreachable. It keeps its own until it
 // holds the winner: a source showing a blob it never serves leaves no reader without one.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permissions_4() {
     let (mut w, s, under, won, own) = reader_holding_a_loser();
@@ -228,7 +225,7 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
 // (whether or not a connection holds its record): node 0, an admin, rotates t's write secret while
 // node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
 // they meet again node 1's head moves to node 0's, with nothing else moving.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};
@@ -254,7 +251,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
 // itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
 // (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
 // a head blocked whole left as it stood (the store kept taking node 2's stamps).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_head_blocked_whole_is_served_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};
@@ -305,7 +302,6 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
 // step's end), §6 (a reader behind is served the rotations it lacks, then opens S whole by its new
 // proof): node 2 reads t and is away while node 0 rotates t and writes it; back, it reads the
 // write, and every member of S it has open is open whole (no `until`).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_opens_6() {
     use crate::harness::history::{Gives, three, value_ak};

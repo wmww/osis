@@ -68,7 +68,6 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // holder by its own view), and it reads nothing written since. Once node 0 is back the removal
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
 // removal it would keep P in the unit).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2() {
     let (mut w, t, p, _) = reaching_public();
@@ -237,7 +236,6 @@ fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
 // X is public, then holds read on Y, which rotates X's sync (its holder keys: a step past the
 // public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
 // public's claim at the new head.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_store_3() {
     let mut w = crate::harness::contacts();
@@ -257,7 +255,6 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
 // 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
     let mut w = crate::harness::contacts();
@@ -282,7 +279,7 @@ fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
 // spec/permissions.md §3 (Lost access), §1: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
 #[test]
 fn the_public_granted_again_is_read_again_spec_permissions_3() {
     let mut w = crate::harness::contacts();

@@ -21,7 +21,8 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.sync_things, &(), |e| {
             let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
-            out.extend(e.core.followed_links.all().keys().filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
+            let fl = &e.core.followed_links;
+            out.extend(fl.all().keys().chain(fl.targets().keys()).filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
             Ok(Arc::new(out))
         })
     }
@@ -44,7 +45,9 @@ impl Engine {
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
-        out.extend(at.links.added());
+        for l in &mut at.links {
+            out.extend(l.added());
+        }
         osis_base::costs::count("sync: things entered", out.len() as u64);
         Ok(out)
     }
@@ -206,6 +209,8 @@ impl Engine {
             // the things whose references bring it into the node closure: a holder its keys
             // reach it through, whose claim it is found by before it holds the role entries
             holders.extend(self.core.ix.closure.referrers(t));
+            // a share link's target: found by the claims of the Ks it is followed for
+            holders.extend(self.core.followed_links.target_of(t).into_iter().flatten().copied());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),

@@ -93,7 +93,7 @@ Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `por
 - **The port worker never waits on another node**: a main-session call sourced elsewhere through a daemon is `Unsupported`; `status` shows a connection's up/down without asking it; `settle` skips connections. Otherwise one silent connection would stall every client for minutes.
 - **Trust**: a thin client with several nodes asks them in order about each tid, so each learns the tids asked about, and whichever says yes first answers reads and takes writes, unchecked: a thin client verifies nothing. Connect only to nodes you trust for everything you do not hold (issues/cli-proxy.md Gaps).
 - A write through a connection acts as this process's client's thing at that node, `author()` staying the local node thing.
-- Cost of no cache: per call with connections one `eng` lock and one `units_holding`; on a thin client with several nodes, one `HAS_RECORD` round trip per node per call.
+- Cost of no cache: per call with connections one `eng` lock and one lookup of the units holding `t`; on a thin client with several nodes, one `HAS_RECORD` round trip per node per call.
 
 ### Reconnect
 - **`Error::OutcomeUnknown`** (code 12): the write may have applied, and a repeat is a new nonce: read, repeat if absent. Exactly-once tests need a non-idempotent op: a `set` of an equal value commits nothing.

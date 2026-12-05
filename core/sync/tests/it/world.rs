@@ -135,7 +135,6 @@ fn a_shrink_finds_a_planted_failure_in_few_candidates() {
 // spec: none (test harness): the storm cap counts one run, a run being bounded in time by its
 // horizon: a node powered off across runs is redialed through each (spec/sync-opens.md §1
 // Redial), which adds up past the cap over several runs with no run looping, and storms none.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn the_storm_cap_counts_one_run() {
     use crate::harness::{Step::*, contacts, play};
@@ -151,7 +150,6 @@ fn the_storm_cap_counts_one_run() {
 // spec: none (test harness): a shrink candidate past its delivery cap stops and counts as not
 // failing (`capped`); under the cap it runs as ever, and a world's own lower cap still panics as
 // a storm, its message naming the cap and that it counts one run.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a contact link's redeem stays pending (its join is never held at a source of K's unit)"]
 #[test]
 fn a_shrink_candidate_past_its_cap_does_not_fail() {
     use crate::harness::{Step::*, capped, contacts, play};
