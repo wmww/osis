@@ -990,7 +990,7 @@ fn thing_wait(
     for step in osis_base::record_chain(a.tid, |t| chain_rec(t, core).map(|r| r.record_link())) {
         match step {
             ChainStep::Unknown(t) => return Some(Reason::MissingChain(t)),
-            ChainStep::TooDeep => return None,
+            ChainStep::Cycle => return None,
             ChainStep::Up { .. } | ChainStep::Key(_) => {}
         }
     }
@@ -1008,7 +1008,7 @@ fn thing_wait(
         for step in osis_base::record_chain(*m, |t| chain_rec(t, core).map(|r| r.record_link())) {
             match step {
                 ChainStep::Unknown(t) => return Some(Reason::UnknownCreated(t)),
-                ChainStep::TooDeep => return None,
+                ChainStep::Cycle => return None,
                 ChainStep::Up { .. } | ChainStep::Key(_) => {}
             }
         }

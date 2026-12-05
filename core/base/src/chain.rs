@@ -1,9 +1,8 @@
 //! The record-chain walk (spec/permissions.md §1): every walk up creation records goes through
-//! `record_chain`, so the chain's stop rules and its depth limit live in one place. The chain goes
-//! up mint-admin links (derivation counts them); it says nothing about
-//! authority, which is the role timeline's (a record grant may be removed).
+//! `record_chain`, so the chain's stop rules live in one place. The chain goes up mint-admin links
+//! with no length bound; it says nothing about authority, which is the role timeline's (a record
+//! grant may be removed).
 
-use crate::format::MAX_CHAIN_DEPTH;
 use crate::ids::{CreationRecord, Tid};
 
 /// What a thing's creation record puts above it.
@@ -31,51 +30,67 @@ pub enum ChainStep {
     Key(Tid),
     /// `thing`'s creation record is not known to the lookup.
     Unknown(Tid),
-    /// The chain goes past `MAX_CHAIN_DEPTH` links: the walk's first thing has no record chain.
-    TooDeep,
+    /// The chain comes back to a thing it passed: the walk's first thing has no record chain.
+    /// Only hand-made records loop (a tid hashes its record, its mint admin's tid in it).
+    Cycle,
 }
 
 impl ChainStep {
-    /// The thing this step is at (none past the depth limit).
+    /// The thing this step is at (none for a cycle).
     pub fn thing(&self) -> Option<Tid> {
         match *self {
             ChainStep::Up { thing, .. } | ChainStep::Key(thing) | ChainStep::Unknown(thing) => Some(thing),
-            ChainStep::TooDeep => None,
+            ChainStep::Cycle => None,
         }
     }
 }
 
 /// The steps up `t`'s record chain, `t` first, with creation records looked up by `lookup`: one
-/// `Up` per link, then the end (a thing minted with a key, an unknown record, or `TooDeep` after
-/// `MAX_CHAIN_DEPTH` links). At most `MAX_CHAIN_DEPTH + 2` steps, so a cycle ends too.
+/// `Up` per link, then the end (a thing minted with a key, an unknown record, or `Cycle`, found
+/// within twice the chain's length by Brent's method, storing nothing per step).
 pub fn record_chain<F: FnMut(&Tid) -> Option<RecordLink>>(t: Tid, lookup: F) -> RecordChain<F> {
-    RecordChain { at: Some((t, 0)), lookup }
+    RecordChain { at: Some(t), looped: false, mark: t, power: 1, since: 0, lookup }
 }
 
 /// See `record_chain`.
 pub struct RecordChain<F> {
-    /// The next thing and its links below the walk's first thing.
-    at: Option<(Tid, usize)>,
+    /// The next thing.
+    at: Option<Tid>,
+    /// The last step came back to `mark`: `Cycle` comes next.
+    looped: bool,
+    /// Brent's cycle check: a thing passed, moved up to the current one each `power` steps
+    /// (`since` counts them), `power` doubling.
+    mark: Tid,
+    power: usize,
+    since: usize,
     lookup: F,
 }
 
 impl<F: FnMut(&Tid) -> Option<RecordLink>> RecordChain<F> {
     /// The step that ends the walk.
     pub fn end(self) -> ChainStep {
-        self.last().unwrap_or(ChainStep::TooDeep)
+        self.last().unwrap_or(ChainStep::Cycle)
     }
 }
 
 impl<F: FnMut(&Tid) -> Option<RecordLink>> Iterator for RecordChain<F> {
     type Item = ChainStep;
     fn next(&mut self) -> Option<ChainStep> {
-        let (thing, links) = self.at.take()?;
-        if links > MAX_CHAIN_DEPTH {
-            return Some(ChainStep::TooDeep);
+        if std::mem::take(&mut self.looped) {
+            return Some(ChainStep::Cycle);
         }
+        let thing = self.at.take()?;
         Some(match (self.lookup)(&thing) {
             Some(RecordLink::Admin(admin)) => {
-                self.at = Some((admin, links + 1));
+                self.since += 1;
+                if admin == self.mark {
+                    self.looped = true;
+                } else {
+                    if self.since == self.power {
+                        (self.mark, self.power, self.since) = (admin, self.power.saturating_mul(2), 0);
+                    }
+                    self.at = Some(admin);
+                }
                 ChainStep::Up { thing, admin }
             }
             Some(RecordLink::Key) => ChainStep::Key(thing),
@@ -120,21 +135,25 @@ mod tests {
     }
 
     #[test]
-    fn depth_limit() {
-        let d = u8::try_from(MAX_CHAIN_DEPTH).unwrap_or(u8::MAX);
-        // exactly `MAX_CHAIN_DEPTH` links to the top: a chain
-        let m = chain(d, Some(RecordLink::Key));
-        let steps = walk(&m, tid(1));
-        assert_eq!((steps.len(), steps.last()), (MAX_CHAIN_DEPTH + 1, Some(&ChainStep::Key(tid(0)))));
-        // one more: too deep, after one `Up` per thing within the limit
-        let m = chain(d + 1, Some(RecordLink::Key));
-        let steps = walk(&m, tid(1));
-        assert_eq!(steps.len(), MAX_CHAIN_DEPTH + 2);
-        assert_eq!(steps.last(), Some(&ChainStep::TooDeep));
-        assert!(steps[..=MAX_CHAIN_DEPTH].iter().all(|s| matches!(s, ChainStep::Up { .. })));
-        assert_eq!(record_chain(tid(1), |x| m.get(x).copied()).end(), ChainStep::TooDeep);
-        // a cycle ends too
-        let cyc = BTreeMap::from([(tid(1), RecordLink::Admin(tid(2))), (tid(2), RecordLink::Admin(tid(1)))]);
-        assert_eq!(record_chain(tid(1), |x| cyc.get(x).copied()).end(), ChainStep::TooDeep);
+    fn long_chain_and_cycles() {
+        // no length bound: a chain longer than any former limit walks to its top
+        let m: BTreeMap<Tid, RecordLink> = (0..300u16).map(|i| (big(i), if i == 299 { RecordLink::Key } else { RecordLink::Admin(big(i + 1)) })).collect();
+        let steps = walk(&m, big(0));
+        assert_eq!((steps.len(), steps.last()), (300, Some(&ChainStep::Key(big(299)))));
+        // a cycle ends, of any length and entered after any tail
+        for (tail, len) in [(0u16, 1u16), (0, 2), (3, 1), (5, 7), (40, 33)] {
+            let mut cyc: BTreeMap<Tid, RecordLink> = (0..tail + len - 1).map(|i| (big(i), RecordLink::Admin(big(i + 1)))).collect();
+            cyc.insert(big(tail + len - 1), RecordLink::Admin(big(tail)));
+            let steps = walk(&cyc, big(0));
+            assert_eq!(steps.last(), Some(&ChainStep::Cycle), "tail {tail} len {len}");
+            assert!(steps.len() <= 3 * usize::from(tail + len) + 2, "tail {tail} len {len}: {}", steps.len());
+        }
+    }
+
+    fn big(i: u16) -> Tid {
+        let mut b = [0; crate::format::TID_LEN];
+        b[..2].copy_from_slice(&i.to_be_bytes());
+        b[2] = 1;
+        Tid::from_bytes(b)
     }
 }

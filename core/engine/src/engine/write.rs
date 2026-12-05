@@ -283,7 +283,7 @@ pub(crate) fn role_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
         Some(ChainStep::Up { admin, .. }) => role_with(core, node, records, &admin, ts),
         Some(ChainStep::Key(k)) => (k == node).then_some(Role::Admin),
         Some(ChainStep::Unknown(t)) => role_of(core, &node, &t, ts),
-        Some(ChainStep::TooDeep) | None => None,
+        Some(ChainStep::Cycle) | None => None,
     }
 }
 
@@ -399,7 +399,7 @@ pub(crate) fn path_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
             Some((listed, marks, true))
         }
         Some(ChainStep::Unknown(t)) => core.timelines().path_now(&node, &t, need, ts),
-        Some(ChainStep::Key(_) | ChainStep::TooDeep) | None => None,
+        Some(ChainStep::Key(_) | ChainStep::Cycle) | None => None,
     }
 }
 
