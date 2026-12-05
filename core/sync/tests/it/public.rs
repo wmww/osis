@@ -4,7 +4,7 @@
 //! unit, and opened by anyone holding a locator.
 
 use crate::harness::history::{self, Gives, value_ak};
-use crate::harness::{World, grant, two_nodes};
+use crate::harness::{World, contacts, grant, two_nodes};
 use osis_base::{Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
@@ -130,14 +130,12 @@ fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
 }
 
 
-// interim (notes/dependence-proposal.md Build order), was (Dependent entry), §4 (Redeeming a locator), spec/wire.md §10:
-// node 0 makes X public, X strongs D (X's dependent); node 1, a stranger, redeems a locator of
-// D. Its account's strong to D enters X's unit, read by the public's grant, so node 1 reads D and
-// keeps receiving D's writes under X's unit (no node reading its account holds D otherwise);
+// spec/sync-set.md §4 (Redeeming a locator), spec/wire.md §10: node 0 makes X public and mints D
+// with X, so D's sharing point is X, which D's locator names. Node 1, a stranger, redeems it:
+// it opens X by the public's claims and wants D, so it reads D and keeps receiving D's writes;
 // once the public is removed it reads nothing written since.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
 #[test]
-fn a_stranger_redeems_a_locator_to_a_dependent_and_follows_it_spec_sync_set_2() {
+fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it_spec_sync_set_2() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x1");
@@ -193,7 +191,7 @@ fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10
     w.write(0, |e| e.grant(&y, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let Some(osis_blob::Link::Locator(ly)) = w.locator(0, y) else { panic!("Y is public") };
-    let crafted = osis_blob::Link::Locator(osis_blob::Locator { target: d, independent: Some(y), ..ly });
+    let crafted = osis_blob::Link::Locator(osis_blob::Locator { target: d, point: Some(y), ..ly });
     assert_eq!(w.redeem_any(1, &crafted), osis_sync::types::Waiting::Pending);
     w.run();
     assert_eq!(reads(&mut w, 1, &d), None, "D read by a link naming another independent");
@@ -325,3 +323,52 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_s
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's claim at its head");
 }
 
+
+// spec/sync-set.md §4 (Redeeming a locator: wants the target), spec/sync-opens.md §4 Wanted: a
+// locator of D, minted with public X and held by node 0's account alone, naming no sharing point.
+// Node 1 opens D by the public's claims at no head (D is no sharing point), wants D, and is found
+// it with X, so it reads D (fails with the locator's target not wanted).
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 wants D but never reads it (public.rs:351 `read by the locator` None)"]
+#[test]
+fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_set_4() {
+    let mut w = two_nodes();
+    let a = w.node(0).account.unwrap();
+    let x = make(&mut w, 0, a, "x1");
+    let d = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let t = m.create(e.thing_record(x, None));
+        m.set(t, &value_ak(), &Value::Str("d1".into())).unwrap();
+        strong(&mut m, a, t);
+        e.commit(m).unwrap();
+        t
+    });
+    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.run();
+    let osis_blob::Link::Locator(l) = w.locator(0, d).expect("D is public") else { panic!("a locator") };
+    assert_eq!(l.point, Some(x), "the locator names D's sharing point");
+    let bare = osis_blob::Link::Locator(osis_blob::Locator { point: None, ..l });
+    assert_eq!(w.redeem_any(1, &bare), osis_sync::types::Waiting::Pending);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d1".into())), "read by the locator");
+}
+
+// spec/sync-set.md §4 (Redeeming a locator: opens the sharing point it names by its own things'
+// claims), spec/wire.md §10: node 0 grants node 1's account read on X without telling it, X
+// strongs D. Node 1 redeems D's locator, which names X: it opens X by its account's claim and
+// reads D. No open covers D before that, so nothing finds the wanted D (fails with the locator
+// naming no sharing point).
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: a storm past the delivery cap once node 1 redeems"]
+#[test]
+fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role_spec_sync_set_4() {
+    let mut w = contacts();
+    let (a, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let x = make(&mut w, 0, a, "x1");
+    let d = make(&mut w, 0, x, "d1");
+    w.write(0, |e| e.grant(&x, &a1, &grant(Role::Read))).unwrap();
+    w.run();
+    assert_eq!(reads(&mut w, 1, &d), None, "untold: node 1 reads nothing of D");
+    let link = w.locator(0, d).expect("D's locator");
+    assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Pending);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d1".into())), "read by the locator");
+}

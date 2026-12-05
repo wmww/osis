@@ -143,14 +143,15 @@ pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<OwnedUnit>> 
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
 /// `follow_locator`), each under its thing unit (spec/sync-set.md §5): per K, a share link's key L
-/// (none: a locator's thing); per share link's target, the Ks it is followed for. Read per key
+/// (none: a locator's sharing point); per share link's target, the Ks it is followed for; per
+/// locator's target (wanted, not held), its sharing point. Read per key
 /// (by thing; by L, an author this node writes as), so a reader asking about one thing or actor
 /// moves only when that one does. Each key L is kept exactly while some followed link names it,
 /// so it goes with the last link naming it (`Engine::settle_link_key`). In memory only
 /// (`Core::followed_links`). Who writes them: a link text is its sharer's.
 #[derive(Clone, Default)]
 pub(crate) struct FollowedLinks {
-    /// Per K followed, its link's key (none: a locator).
+    /// Per K followed, its link's key (none: a locator's sharing point).
     by_k: Stamped<Tid, Option<Tid>>,
     /// Per share link's target followed, the Ks it is followed for.
     by_target: Stamped<Tid, BTreeSet<Tid>>,
@@ -158,19 +159,20 @@ pub(crate) struct FollowedLinks {
     by_actor: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link key L, its identity from the seed: kept exactly while `by_actor` names L.
     keys: BTreeMap<Tid, Arc<Identity>>,
-    /// The links being redeemed (`insert`): per K (a locator: its target's independent), its key
-    /// and a share link's target (a locator: none).
+    /// The share links being redeemed (`insert`): per K, its key and target.
     links: BTreeMap<Tid, (Option<Arc<Identity>>, Option<Tid>)>,
+    /// The locators being redeemed (`insert_locator`): per target, the sharing point named.
+    locators: Stamped<Tid, Tid>,
 }
 
 impl FollowedLinks {
-    /// Thing `k`'s link key (none: a locator), read per K; `None` while `k` is not followed as a
-    /// link's K or a locator's thing.
+    /// Thing `k`'s link key (none: a locator's sharing point), read per K; `None` while `k` is
+    /// not followed as a link's K or a locator's sharing point.
     pub(crate) fn get(&self, k: &Tid) -> Option<Option<Tid>> {
         self.by_k.get(k).copied()
     }
 
-    /// Whether `k` is followed: a link's K, its target, or a locator's thing.
+    /// Whether `k` is followed: a link's K, its target, or a locator's sharing point.
     pub(crate) fn contains(&self, k: &Tid) -> bool {
         self.by_k.contains_key(k) || self.by_target.contains_key(k)
     }
@@ -181,12 +183,12 @@ impl FollowedLinks {
     }
 
     /// Cursors over the things followed from now on, each as it is followed (`Feed`): Ks and
-    /// locators' things, and targets.
+    /// locators' sharing points, and targets.
     pub(crate) fn followed_feed(&self) -> [osis_base::memo::Feed<Tid>; 2] {
         [self.by_k.feed(), self.by_target.feed()]
     }
 
-    /// Every thing followed as a link's K or a locator's thing: a read of all of them.
+    /// Every thing followed as a link's K or a locator's sharing point: a read of all of them.
     pub(crate) fn all(&self) -> &BTreeMap<Tid, Option<Tid>> {
         &self.by_k
     }
@@ -206,8 +208,7 @@ impl FollowedLinks {
         self.keys.get(l)
     }
 
-    /// Follows link `k` with key `l` and target `target` (none: a locator's thing); the same
-    /// again moves nothing. Returns the key `k` was followed under before, if any, and the
+    /// Follows share link `k` with key `l` and target `target`; the same again moves nothing. Returns the key `k` was followed under before, if any, and the
     /// target it was followed for before, if it moved.
     pub(crate) fn insert(&mut self, k: Tid, l: Option<Arc<Identity>>, target: Option<Tid>) -> (Option<Tid>, Option<Tid>) {
         let was = self.links.insert(k, (l, target)).and_then(|(_, t)| t).filter(|t| Some(*t) != target);
@@ -230,6 +231,42 @@ impl FollowedLinks {
         (self.refresh(*k), target)
     }
 
+    /// Follows a locator of `target` naming sharing point `point` (the target where it names
+    /// none); the same again moves nothing. Returns the sharing point `target` was followed
+    /// under before, if it moved.
+    pub(crate) fn insert_locator(&mut self, target: Tid, point: Tid) -> Option<Tid> {
+        let was = self.locators.get(&target).copied().filter(|p| *p != point);
+        self.locators.update_fed(target, |_| Some(point));
+        if let Some(p) = was {
+            self.refresh(p);
+        }
+        self.refresh(point);
+        was
+    }
+
+    /// Lets the locator of `target` go: returns the sharing point it named.
+    pub(crate) fn remove_locator(&mut self, target: &Tid) -> Option<Tid> {
+        let p = self.locators.remove(target)?;
+        self.refresh(p);
+        Some(p)
+    }
+
+    /// Whether `t` is a locator's target being redeemed (wanted while its record is not held),
+    /// read per target.
+    pub(crate) fn is_locator_target(&self, t: &Tid) -> bool {
+        self.locators.contains_key(t)
+    }
+
+    /// A cursor over the locators' targets followed from now on (`Feed`).
+    pub(crate) fn locator_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.locators.feed()
+    }
+
+    /// Every locator's target followed: a read of all of them.
+    pub(crate) fn locator_targets(&self) -> impl Iterator<Item = &Tid> {
+        self.locators.keys()
+    }
+
     /// The link being redeemed for `k`: its key (none: a locator); `None` when none is. Read
     /// per K (`by_k`).
     pub(crate) fn link_of(&self, k: &Tid) -> Option<Option<&Arc<Identity>>> {
@@ -239,7 +276,11 @@ impl FollowedLinks {
     /// Sets `k`'s entry from its link: the same again moves nothing. Returns the key `k` was
     /// followed under before, if it moved.
     fn refresh(&mut self, k: Tid) -> Option<Tid> {
-        let Some(l) = self.links.get(&k).map(|x| x.0.clone()) else { return self.unset(&k) };
+        let l = match self.links.get(&k) {
+            Some(x) => x.0.clone(),
+            None if self.locators.values().any(|p| *p == k) => None,
+            None => return self.unset(&k),
+        };
         let lt = l.as_ref().map(|l| l.tid());
         if self.by_k.get(&k) == Some(&lt) {
             return None;

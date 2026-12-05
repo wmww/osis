@@ -477,21 +477,22 @@ impl Engine {
         Ok(l)
     }
 
-    /// Follows a locator being redeemed (spec/sync-set.md §4, §5): keeps the unit of its
-    /// target's independent (`Locator::followed`) in the sync set until `unfollow_link` of that
-    /// thing. Following counts the target's grants here
+    /// Follows a locator being redeemed (spec/sync-set.md §4, §5): keeps the sharing point it
+    /// names (`Locator::followed`) in the sync set, opened by the public's claims, and wants its
+    /// target while its record is not held (`wants`), until `unfollow_locator`. Following counts the target's grants here
     /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
     /// (`retake`), as they would be by its store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
-        self.core.followed_links.insert(link.followed(), None, None);
+        let was = self.core.followed_links.insert_locator(link.target, link.followed());
         if let Some(ch) = &mut self.core.wakes {
             ch.reopen_awaits = true;
         }
+        self.refollow([link.followed()].into_iter().chain(was))?;
         self.run(|tx| retake(tx).map(drop))
     }
 
-    /// Stops following link K (its join is held elsewhere), or a locator's target; a share
-    /// link's key goes with the last link naming it (spec/permissions.md §7).
+    /// Stops following link K (its join is held elsewhere); a share link's key goes with the
+    /// last link naming it (spec/permissions.md §7).
     pub fn unfollow_link(&mut self, k: &Tid) {
         let (l, target) = self.core.followed_links.remove(k);
         if let Some(l) = l {
@@ -499,6 +500,13 @@ impl Engine {
         }
         // a failed settle is tried again at the next transaction's end
         let _ = self.refollow(std::iter::once(*k).chain(target));
+    }
+
+    /// Stops following the locator of `target` (`follow_locator`).
+    pub fn unfollow_locator(&mut self, target: &Tid) {
+        let point = self.core.followed_links.remove_locator(target);
+        // a failed settle is tried again at the next transaction's end
+        let _ = self.refollow(point.into_iter());
     }
 
     /// The node root's follow of `ts` moved: the node closure judges them again.

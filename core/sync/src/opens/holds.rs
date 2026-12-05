@@ -197,7 +197,7 @@ pub struct Fx {
     points: BTreeMap<Tid, BTreeSet<Unit>>,
     /// The things that may have come to be wanted (none before the first look), and per thing
     /// wanted whether it still is.
-    wanted_feed: Option<osis_base::memo::Feed<Tid>>,
+    wanted_feed: Option<[osis_base::memo::Feed<Tid>; 2]>,
     wanted: Effects<Tid, bool>,
 }
 
@@ -391,7 +391,7 @@ impl Holds for NodeHolds<'_, '_> {
 
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
         let came = match self.fx.wanted_feed.as_mut() {
-            Some(f) => f.added(),
+            Some(fs) => fs.iter_mut().flat_map(|f| f.added()).collect::<Vec<Tid>>(),
             None => {
                 self.fx.wanted_feed = Some(self.cx.engine.wanted_feed());
                 self.cx.engine.wanted_all()

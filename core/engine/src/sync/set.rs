@@ -65,24 +65,26 @@ impl Engine {
         Ok(())
     }
 
-    /// The things that may have come to be wanted since `f`'s last read (spec/sync-set.md §2: a
-    /// strong's target or a roster holder whose record is not held); `wants` tells which still
-    /// are.
-    pub fn wanted_feed(&self) -> osis_base::memo::Feed<Tid> {
-        self.core.ix.closure.unknown_feed()
+    /// The things that may have come to be wanted since each feed's last read (spec/sync-set.md
+    /// §2: a strong's target or a roster holder whose record is not held; §4: a locator's
+    /// target); `wants` tells which still are.
+    pub fn wanted_feed(&self) -> [osis_base::memo::Feed<Tid>; 2] {
+        [self.core.ix.closure.unknown_feed(), self.core.followed_links.locator_feed()]
     }
 
-    /// Every thing a held vertex's strong or roster awaits the record of (`wants` tells which
-    /// still are).
+    /// Every thing a held vertex's strong or roster awaits the record of, and every locator's
+    /// target (`wants` tells which still are).
     pub fn wanted_all(&self) -> Vec<Tid> {
-        self.core.ix.closure.unknown_keys()
+        let mut out = self.core.ix.closure.unknown_keys();
+        out.extend(self.core.followed_links.locator_targets().copied());
+        out
     }
 
     /// Whether this node wants `t` (spec/sync-opens.md §4 Wanted): a strong in the node closure
-    /// reaches it, or a held or followed thing's roster names it at sync or above, and its record
-    /// is not held. Reads `t`'s rows.
+    /// reaches it, a held or followed thing's roster names it at sync or above, or it is a
+    /// locator's target being redeemed, and its record is not held. Reads `t`'s rows.
     pub fn wants(&mut self, t: &Tid) -> bool {
-        self.core.ix.closure.awaits_record(t) && self.core.created(t).is_none()
+        (self.core.ix.closure.awaits_record(t) || self.core.followed_links.is_locator_target(t)) && self.core.created(t).is_none()
     }
 
     /// Sets wanted thing `t` found by a peer naming `chain` (spec/sync-opens.md §4 Wanted; none:

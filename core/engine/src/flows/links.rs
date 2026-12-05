@@ -154,21 +154,24 @@ impl Engine {
         Ok(done)
     }
 
-    /// A locator of `t` naming `peers` (spec/wire.md §10): `t`'s independent named where it is
-    /// not `t`. `None` while `t`'s independent has no unit here.
+    /// A locator of `t` naming `peers` (spec/wire.md §10): the first sharing point on `t`'s
+    /// record chain named where it is not `t`. `None` while `t`'s record is not held.
     pub fn locator(&mut self, t: &Tid, peers: Vec<osis_blob::DialHint>) -> Result<Option<osis_blob::Locator>> {
-        let Some(a) = self.core.secret_actor(t) else { return Ok(None) };
-        Ok(self.unit_tid_of(&a)?.map(|_| osis_blob::Locator { target: *t, peers, independent: (a != *t).then_some(a) }))
+        if !self.core.exists(t) {
+            return Ok(None);
+        }
+        let point = self.chain_to_point(t).last().copied();
+        Ok(Some(osis_blob::Locator { target: *t, peers, point }))
     }
 
-    /// Whether the public reads `t`'s independent by its own grant there, as held here
-    /// (spec/permissions.md §1, `Core::public_reads`).
+    /// Whether the public reads `t` by its own grant there, as held here (spec/permissions.md
+    /// §1, `Core::public_reads`).
     pub fn public_reads(&self, t: &Tid) -> bool {
-        self.core.secret_actor(t).is_some_and(|a| self.core.public_reads(&a))
+        self.core.public_reads(t)
     }
 
     /// Whether a locator of `t` reaches it here (spec/sync-set.md §4): the public's grant on
-    /// `t`'s independent is held, or this node holds a role on it, by its grants as held.
+    /// `t` is held, or this node holds a role on it, the public's counting, by its grants as held.
     pub fn reaches(&self, t: &Tid) -> bool {
         self.public_reads(t) || self.core.exists(t) && crate::rotation::role_here(&self.core, t).is_some()
     }

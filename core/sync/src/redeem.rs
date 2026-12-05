@@ -32,11 +32,10 @@
 //! Finalize is the sharer's engine's, on a complete pass of K's unit (status tells it).
 //!
 //! A locator (spec/sync-set.md §4) has no join: `redeem_locator` follows it in the engine
-//! (`Engine::follow_locator`: the target's unit from the text read in the sync set, its public
-//! entry tested); once the locator reaches its target (`Engine::reaches`) it writes the strong to
-//! the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the node
-//! closure holds the target: the strong brings it into the joiner's sync unit from then on, once
-//! the target's role entries are held here to carry it (interim (notes/dependence-proposal.md Build order): was Carriers). It is kept
+//! (`Engine::follow_locator`: the sharing point it names opened by the public's claims, the
+//! target wanted); once the locator reaches its target (`Engine::reaches`) it writes the strong
+//! to the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the
+//! node closure holds the target by that strong. It is kept
 //! as a share link's is (a row `r/` under its target, not shredded: no secret), so a restart
 //! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
 //! root's `settings^.0` names (pairing) is followed until held: no time ends it.
@@ -334,11 +333,7 @@ impl Redemptions {
             self.locators_ready.unwant(&t);
             self.locators.remove(&t);
             self.hints.remove(&t);
-            // the independent it follows, unless another locator being redeemed follows it
-            let f = p.link.followed();
-            if !self.locators.values().any(|o| o.link.followed() == f) {
-                h.engine.unfollow_link(&f);
-            }
+            h.engine.unfollow_locator(&t);
             h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
             acted = true;
         }

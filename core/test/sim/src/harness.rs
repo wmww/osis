@@ -449,9 +449,7 @@ impl Sim {
         let (done, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut n.told).into_iter().partition(|l| e.holds_by_strong(&l.target) && e.reaches(&l.target));
         n.told = kept;
         for l in done {
-            if !n.told.iter().any(|o| o.followed() == l.followed()) {
-                n.peer.engine.unfollow_link(&l.followed());
-            }
+            n.peer.engine.unfollow_locator(&l.target);
         }
         Ok(())
     }
@@ -803,7 +801,7 @@ impl Sim {
                 // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
                 // §4: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
-                let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.holds_by_strong(&l.followed())).map(|l| l.unit_tid()).collect();
+                let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.holds_by_strong(&l.followed())).map(|l| l.followed()).collect();
                 let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);
                 let stubs: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
                 let whole: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();

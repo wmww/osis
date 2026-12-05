@@ -176,37 +176,32 @@ impl Link {
     }
 }
 
-/// `Link := [2, target, [peer*], ? independent]` (spec/wire.md §10): a thing the public reads and
-/// the nodes to dial; no secret; `independent` the thing whose unit it syncs under where the
-/// target is a dependent of it (spec/sync-set.md §4).
+/// `Link := [2, target, [peer*], ? point]` (spec/wire.md §10): a thing the public reads and
+/// the nodes to dial; no secret; `point` the sharing point whose open covers the target, where
+/// the target is none (spec/sync-set.md §4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
     pub target: Tid,
     pub peers: Vec<DialHint>,
-    /// The target's independent, where it is not the target.
-    pub independent: Option<Tid>,
+    /// The sharing point covering the target, where it is not the target.
+    pub point: Option<Tid>,
 }
 
 impl Locator {
-    /// The thing whose unit the redeemer follows: the target's independent.
+    /// The sharing point the redeemer opens.
     pub fn followed(&self) -> Tid {
-        self.independent.unwrap_or(self.target)
-    }
-
-    /// The unit the redeemer follows: the target's independent's tid (spec/sync-store.md §2).
-    pub fn unit_tid(&self) -> Tid {
-        self.followed()
+        self.point.unwrap_or(self.target)
     }
 
     pub fn to_value(&self) -> Result<Value, Error> {
         let mut v = vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?];
-        v.extend(self.independent.as_ref().map(tid));
+        v.extend(self.point.as_ref().map(tid));
         Ok(Value::List(v))
     }
 
     pub fn from_value(v: &Value) -> Result<Locator, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
-        let (f, target, peers, independent) = match items.as_slice() {
+        let (f, target, peers, point) = match items.as_slice() {
             [f, t, Value::List(p)] => (f, t, p, None),
             [f, t, Value::List(p), i] => (f, t, p, Some(i)),
             _ => return Err(Error::Malformed("link")),
@@ -215,11 +210,11 @@ impl Locator {
             return Err(Error::Malformed("not a locator"));
         }
         let target = get_tid(target, "link target")?;
-        let independent = independent.map(|i| get_tid(i, "link independent")).transpose()?;
-        if independent == Some(target) {
-            return Err(Error::Malformed("link independent is its target"));
+        let point = point.map(|i| get_tid(i, "link sharing point")).transpose()?;
+        if point == Some(target) {
+            return Err(Error::Malformed("link sharing point is its target"));
         }
-        Ok(Locator { target, peers: peers_from(peers)?, independent })
+        Ok(Locator { target, peers: peers_from(peers)?, point })
     }
 
     pub fn to_text(&self) -> Result<String, Error> {
@@ -372,13 +367,13 @@ pub(crate) mod tests {
         assert!(ShareLink::from_text("osis://link/!!").is_err());
     }
 
-    // spec/wire.md §10 (locator): format 2, target and peers, no seed, and a dependent
-    // target's independent; read as a locator only, its text round trips.
+    // spec/wire.md §10 (locator): format 2, target and peers, no seed, and the sharing point
+    // covering the target; read as a locator only, its text round trips.
     #[test]
     fn locators() {
         let l = link();
         let k = l.k;
-        let p = Locator { target: l.target, peers: l.peers.clone(), independent: None };
+        let p = Locator { target: l.target, peers: l.peers.clone(), point: None };
         let t = p.to_text().unwrap();
         assert_eq!(Link::from_text(&t).unwrap(), Link::Locator(p.clone()));
         assert_eq!(Link::from_text(&l.to_text().unwrap()).unwrap(), Link::Share(l));
@@ -386,12 +381,12 @@ pub(crate) mod tests {
         let Value::List(mut items) = p.to_value().unwrap() else { panic!() };
         items.push(Value::Int(1));
         assert!(Link::from_value(&Value::List(items.clone())).is_err(), "no flags");
-        let d = Locator { independent: Some(k), ..p.clone() };
-        assert_eq!(Link::from_text(&d.to_text().unwrap()).unwrap(), Link::Locator(d.clone()), "a dependent target names its independent");
-        let same = Locator { independent: Some(p.target), ..p };
-        assert!(Link::from_text(&same.to_text().unwrap()).is_err(), "an independent target names none");
+        let d = Locator { point: Some(k), ..p.clone() };
+        assert_eq!(Link::from_text(&d.to_text().unwrap()).unwrap(), Link::Locator(d.clone()), "a target under a sharing point names it");
+        let same = Locator { point: Some(p.target), ..p };
+        assert!(Link::from_text(&same.to_text().unwrap()).is_err(), "a sharing point names none");
         let Value::List(mut items) = d.to_value().unwrap() else { panic!() };
         items.push(Value::Int(1));
-        assert!(Link::from_value(&Value::List(items)).is_err(), "nothing past the independent");
+        assert!(Link::from_value(&Value::List(items)).is_err(), "nothing past the sharing point");
     }
 }
