@@ -18,11 +18,13 @@ These build on the concepts in [abstract-model](abstract-model.md). They are use
 - (this list is incomplete)
 
 ## Sync
-
 TODO
 
 ### Stubs
 Where a strong reference would sync a target's closure along with the referrer, a weak reference syncs a stub. A stub contains information needed to sync a thing, without most of its data or closure. If a strong ref is written to something a node only syncs as a stub, that node (and any that sync the strong ref) begin syncing the target using the stub. If no syncing node syncs the target (in full or its stub) the ref remains dangling until one does.
+
+## Scale
+osis should have reasonable scaling properties in all dimensions for which that is practical. In particular multi-GB values should work, maps should be able to have millions of keys, one thing should be able to reference millions of things, etc. There should be a minimum of runtime, memory, storage, etc gotchas. Rewriting values should not lead to permanent storage growth beyond what's required by preserved history.
 
 ## Arbitrary values
 osis is a highly generalized system. People, agents and orgs will use it in many different ways, many of which we have never foreseen. Nevertheless, it must behave reliably and-if not perfectly-at least *predictably*. With this context, any arbitrary threshold, grace period, etc becomes suspect.

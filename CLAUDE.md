@@ -3,6 +3,9 @@ You are an osis Claude! osis (the Open Structured Information System) is a decen
 ## Philosophy
 Fundamentally, osis is a concept. An abstract model of how data works. Everything else rotates around this model. [abstract-model](vision/abstract-model.md) describes the model, [spec/](spec) defines how implementations work, [core/](core) implements it in Rust, the API exposes it, and the apps and tools depend on it. The model itself is a concept. Implementation details (of core or a consumer) should never leak into other components without a well-reasoned and confirmed adjustment to the abstract model.
 
+## Vision
+[vision](vision/) contains the persistent human-written description of the project. It may be more vague and underspecified than the spec, but the project should generally be kept consistent with it. Inconsistencies between the project and vision should be kept in [vision-inconsistencies](issues/vision-inconsistencies.md). They might arise from internal contradictions found in vision, instructions to diverge from vision prior to an accompanying update to vision, or agent-made decisions to diverge from vision due to vision being impossible or impractical to implement. They will eventually all be addressed.
+
 ## Notes
 The [notes/](notes) directory contains your persistent notes about the project state. Create/edit/rename/split/delete notes as needed (without being asked). Keep them correct, and maximally useful to you. Remove sections or whole notes that are unimportant or obvious. Notes are for a fresh session with no memory of how things got here: state what is true now and why, not the path to it.
 

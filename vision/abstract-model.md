@@ -22,7 +22,7 @@ These are what application developers are expected to understand, and may appear
 - **Role:** a level of permissions held on a thing. Each role is a superset of the permissions of the previous role.
 - **Grant:** a specific role held on a thing by something.
 - **Holder:** what holds a role on a thing.
-- **Actor:** a thing which authorizes an action.
+- **Actor:** a thing that may be granted a role.
 - **Client:** anything using the osis client protocol to reach a node, on the same machine or another.
 - **Schema:** a file defining aspects and their types. Uses a DSL and the .osis file extension.
 
@@ -41,6 +41,9 @@ A schema specifies aspect keys, their types, versioning info, etc. Schema are wr
 ### Reference graph
 Aspect values may contain references to other things. A reference may be strong or weak. The graph of things directly and indirectly accessible via strong references is known as the root thing's closure. Each node has a node root thing, and its closure determines which things are stored and synced by the node. When the node's root closure no longer contains a thing it's garbage collected on that node.
 
+### History
+TODO
+
 ### Permissions
 A holder holds a role on a thing. Holders may be other things, keys or "the public" (anyone with access to the thing). A role grants the holder rights to interact with the thing. A thing may have any number of holders with the same or different roles. Each role is a superset of previous roles. The roles are:
 - `sync`: allows receiving the data but not decrypting it.
@@ -53,5 +56,8 @@ In addition to its role, a holder may be given `may_grant`, which allows that ho
 ### Sync
 Connected nodes sync changes to the things they have in common. Nodes with the `sync` role on a thing sync only metadata and encrypted data, without getting the keys to decrypt it. Things sync along with the subset of their closure they hold at least `read` on, so a node can receive a new thing when a strong reference is added from a thing it already syncs.
 
+### Disputes
+TODO
+
 ### Data merging
-Values use conflict-free replicated data types (CRDTs). Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
+Values use conflict-free replicated data types (CRDTs), but apps don't need to worry about this. Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
