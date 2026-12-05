@@ -56,19 +56,17 @@ fn regranted(p: &mut Pair) {
 
 // spec/sync-opens.md §5 (opening): one Hit and its answer open S both ways.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn one_hit_opens_both_ways_spec_sync_opens_5() {
     let p = readers();
     assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
     let m = &p.a.opens.members(p.ca)[&S];
-    assert_eq!((m.class, m.by), (SourceClass::Reader, Credential::SyncProof(StepKeys::new(1, 0).pk())));
+    assert_eq!((m.class, m.by), (SourceClass::Reader, Credential::ReadProof(StepKeys::new(1, 0).read)), "opened at read by the read proof, tested first");
     assert!(p.a.opens.record(p.ca).is_some() && p.b.opens.record(p.cb).is_some());
 }
 
 // spec/sync-opens.md §3 (pair key): a second connection resumes the record: its members open
 // again without an Offer, the digests match.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_record_resumes_its_shared_set_spec_sync_opens_3() {
     let mut p = readers();
     p.close();
@@ -85,7 +83,6 @@ fn a_record_resumes_its_shared_set_spec_sync_opens_3() {
 // a peer whose proven actors the caller skips (this account's own nodes, for a self-removal)
 // holds no wait.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn waited_by_a_connection_or_a_kept_record_spec_sync_set_3() {
     let mut p = readers();
     let other = |a: &osis_store::Named| if a.things().contains(&tid(2)) { Peer::Skipped } else { Peer::Unlisted };
@@ -105,7 +102,6 @@ fn waited_by_a_connection_or_a_kept_record_spec_sync_set_3() {
 // past a restart of what it read; records naming the same actors are one peer; the wait comes
 // back when S's credentials move again, and once `b` holds S too it is its member.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_unit_just_joined_waits_for_a_peer_the_rosters_name_spec_sync_set_3() {
     let s2 = sid(7);
     let mut p = readers();
@@ -150,7 +146,6 @@ fn a_unit_just_joined_waits_for_a_peer_the_rosters_name_spec_sync_set_3() {
 // spec/sync-opens.md §3 (RECORD_BUDGET): the record of a peer away that was never told of S goes
 // past the budget, and the wait with it: nothing stays stuck on a peer that never returns.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_evicted_record_ends_its_wait_spec_sync_set_3() {
     let s2 = sid(7);
     let mut p = readers();
@@ -184,7 +179,6 @@ fn offered_hits(sent: &[(osis_sync::types::ConnId, Msg)]) -> usize {
 // spec/sync-opens.md §4 (source): a reader opens a node keeping S unread by a credential of its
 // step; the member is a store source at that step. Neither knows the other: no record (§3).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_reader_opens_a_store_at_its_step_spec_sync_opens_4() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
@@ -204,7 +198,6 @@ fn a_reader_opens_a_store_at_its_step_spec_sync_opens_4() {
 // the reader tests S again once, for the store's filter showing a credential of S (§5 Testing),
 // and nothing else. A store with no step showing and testing nothing fails this.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_store_granted_later_opens_with_no_head_spec_sync_opens_4() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
@@ -266,7 +259,6 @@ fn crossing_offers_leave_both_sides_one_class_spec_sync_opens_4() {
 // names (failed while either close kept where the stub's stream stood: content it was never
 // served was never pulled).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_stub_coming_to_read_rejoins_from_the_start_spec_sync_opens_6() {
     use osis_sync::types::Holding;
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
@@ -307,7 +299,6 @@ fn a_stub_coming_to_read_rejoins_from_the_start_spec_sync_opens_6() {
 // spec/sync-opens.md §3 (agreement): a member only one side's record holds closes there, with
 // no position kept, and is tested again: the two sides open it again.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_digest_difference_closes_one_sided_members_spec_sync_opens_3() {
     let mut p = readers();
     p.close();
@@ -329,7 +320,6 @@ fn a_digest_difference_closes_one_sided_members_spec_sync_opens_3() {
 // spec/sync-opens.md §6 (Where it stopped): the receiver keeps the Lost's cursor (where the member
 // stopped for it, in the sender's log) and its rejoin on that connection reads from there; a
 // member left with its connection rejoins from where its own stream holds it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_rejoin_reads_from_the_losts_cursor_spec_sync_opens_6() {
     let mut p = readers();
@@ -357,7 +347,6 @@ fn a_rejoin_reads_from_the_losts_cursor_spec_sync_opens_6() {
 // interim (notes/dependence-proposal.md Build order), was (a node that stops holding S drops S from every record in the step that
 // stops it): where a peer's Lost said the member stopped goes with S's shred, so a later join
 // does not read from that old cursor (the store holds nothing of S any more).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_shred_drops_where_a_member_stopped_spec_sync_opens_3() {
     let mut p = readers();
@@ -388,7 +377,6 @@ fn no_shared_set_yet_answers_14_spec_sync_opens_4() {
 
 // spec/sync-opens.md §3 (agreement): no Offer goes before the peer's Digest is read.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn no_offer_before_the_peers_digest_spec_sync_opens_3() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
@@ -401,7 +389,7 @@ fn no_offer_before_the_peers_digest_spec_sync_opens_3() {
     let an = [3; 32];
     adv.send(&mut r, Msg::Resumed { id, nonce: an, tag: None });
     let rr = *osis_crypto::kdf::pair_key(&nonce, &an).expose();
-    let b = osis_crypto::kdf::beacon(&st.proof, &S.to_bytes(), &rr);
+    let b = osis_crypto::kdf::beacon(&st.proof, S.tid.as_bytes(), &rr);
     let f = 8;
     let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
     let fid = adv.id();
@@ -412,7 +400,7 @@ fn no_offer_before_the_peers_digest_spec_sync_opens_3() {
 }
 
 // spec/sync-opens.md §5 (Filter): every shown credential's beacon goes to every connection, one
-// whose peer proved no actor included: a sync proof's.
+// whose peer proved no actor included: a reader's sync proof and read proof.
 #[test]
 fn every_beacon_goes_to_every_peer_spec_sync_opens_5() {
     let st = StepKeys::new(1, 0);
@@ -420,7 +408,7 @@ fn every_beacon_goes_to_every_peer_spec_sync_opens_5() {
     r.table.set(S, Some(reader(&st, &[])));
     r.settle();
     let (_adv, sent) = Adv::dials(&mut r, Proven::default(), [2; 32]);
-    assert_eq!(filter_values(&sent).0.len(), 1, "the proof");
+    assert_eq!(filter_values(&sent).0.len(), 2, "the sync proof and the read proof");
 }
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-deposits.md §1 (Who takes it): a
@@ -613,6 +601,51 @@ fn hit_once(h: &mut Side, adv: &mut Adv) {
     assert_eq!(adv.offer(h, vec![OfferItem::Hit { hit: [0; 32], sig: None, level: osis_proto::Level::Sync }])[0].code, Code::DECLINED);
 }
 
+/// The Units sizes (round, n) and list pages in `sent`.
+fn sizes_and_lists(sent: &[(osis_sync::types::ConnId, Msg)]) -> (Vec<(u64, u64)>, usize) {
+    let units: Vec<&Msg> = sent.iter().map(|(_, m)| m).filter(|m| m.kind() == 52).collect();
+    let sizes = units.iter().filter_map(|m| match m {
+        Msg::Units { kind: osis_proto::UnitsKind::Size, n, round, .. } => Some((*round, *n)),
+        _ => None,
+    });
+    let lists = units.iter().filter(|m| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::List, .. })).count();
+    (sizes.collect(), lists)
+}
+
+// spec/sync-opens.md §4 (Listing: rounds): the two sizes of one round decide who lists; a size of
+// a round already paired or earlier is ignored, and one of a later round is answered by this
+// side's size of it, and listed again. Without rounds a second size pairs with nothing or with
+// an earlier one, and neither side, or both, lists.
+#[test]
+fn each_listing_round_pairs_its_own_sizes_spec_sync_opens_4() {
+    let s0 = StepKeys::new(1, 0);
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    let id = adv.id();
+    adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![(1, 1)], 0), "round 1 begins at the open");
+    let size = |round, n| Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Size, n, round, units: Vec::new(), more: false };
+    adv.send(&mut k, size(1, 5));
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![], 1), "the side naming fewer lists");
+    adv.send(&mut k, size(1, 5));
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "a round paired already: ignored");
+    adv.send(&mut k, size(2, 5));
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![(2, 1)], 1), "a later round: answered and listed");
+    adv.send(&mut k, size(1, 0));
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "an earlier round: ignored");
+}
+
+// spec/sync-opens.md §4 (Listing), spec/wire.md §11.2 (Units): each list or name page is answered
+// by one answer page, an empty one where the receiver holds no open there, so a page sent while
+// the peer's open closed leaves the answers in order.
+#[test]
+fn a_page_within_no_open_here_is_answered_empty_spec_sync_opens_4() {
+    let s0 = StepKeys::new(1, 0);
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(K.name(), Some(SourceClass::Store))], more: false });
+    let answers: Vec<Msg> = k.sent().into_iter().map(|(_, m)| m).filter(|m| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. })).collect();
+    assert!(matches!(&answers[..], [Msg::Units { units, .. }] if units.is_empty()), "{answers:?}");
+}
+
 // spec/sync-opens.md §4: the sync proof of a step off this side's path proves nothing.
 #[test]
 fn an_older_steps_proof_proves_nothing_spec_sync_opens_4() {
@@ -665,7 +698,6 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
 // rotation while b is away; its `until` is a's position at the rotation, not at the reconnect,
 // though a's log moved on meanwhile.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_until_is_the_position_of_the_change_while_away_spec_sync_opens_6() {
     let mut p = readers();
     let at = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
@@ -687,7 +719,6 @@ fn an_until_is_the_position_of_the_change_while_away_spec_sync_opens_6() {
 // (`Moved::Gone`), whether its credentials went to none or its rows were shredded while it stays
 // synced (left and synced again before a settle saw it go).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn s_leaving_the_sync_set_while_away_drops_it_from_the_record_spec_sync_opens_3() {
     for shred in [false, true] {
         let mut p = readers();
@@ -709,7 +740,6 @@ fn s_leaving_the_sync_set_while_away_drops_it_from_the_record_spec_sync_opens_3(
 // spec/sync-set.md §3 (Stopping), spec/sync-opens.md §6 (Where it stopped): S shredded and synced
 // again before a settle saw it go rejoins from the start, never at where it stood before the
 // shred: connected, the peer hears a Lost naming none; away, the next take opens S afresh.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn s_shredded_and_synced_again_rejoins_from_the_start_spec_sync_set_3() {
     for connected in [true, false] {
@@ -775,7 +805,6 @@ fn change_one_of(n: u8) -> osis_sync::opens::Work {
 // spec/sync-opens.md §6: a change of one unit's credentials re-judges, tests and filters that
 // unit alone: the same work at n and 10n units held.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6() {
     let (small, large) = (change_one_of(10), change_one_of(100));
     assert_eq!(small, large);
@@ -975,7 +1004,6 @@ fn a_lost_for_no_member_open_here_remarks_nothing_spec_sync_opens_5() {
 // listener the dialer proved no actor to (its policy proved none, `Policy::identify`) answers
 // Error 1, the dialer sends NoRecord, and the shared set runs keeping no record at either side.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_resume_from_a_dialer_proving_nothing_runs_unkept_spec_sync_opens_3() {
     let mut p = reader_pair(Proven::default(), account(2));
     p.run();
@@ -1019,7 +1047,6 @@ fn reconnect_with(n: u8) -> osis_sync::opens::Work {
 // spec/sync-opens.md §3 (records): a peer with a record reconnecting with nothing changed costs the same
 // whatever else this node syncs: no beacon of what the two do not share.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_reconnect_costs_the_same_at_n_and_10n_spec_sync_opens_3() {
     assert_eq!(reconnect_with(10), reconnect_with(100));
 }
@@ -1076,7 +1103,6 @@ fn second_connection(p: &mut Pair, rank: u8) -> (osis_sync::types::ConnId, osis_
 // each: the one of better route rank stays and the other closes at both ends; the shared set is
 // the winner's.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_better_route_wins_the_pair_spec_sync_opens_1() {
     let mut p = readers();
     let (ca1, cb1) = (p.ca, p.cb);
@@ -1108,7 +1134,6 @@ fn the_order_hash_breaks_a_tie_alike_at_both_ends_spec_sync_opens_1() {
 // holds, both dialed by the peer, the later stays whatever the order hash, and the shared set runs
 // on it. Several challenge sets, so the order hash falls both ways.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_redial_replaces_the_connection_its_dialer_gave_up_spec_sync_opens_1() {
     for n in 2..10u64 {
         let mut p = readers();
@@ -1159,7 +1184,6 @@ fn records_held(x: &Side) -> Vec<osis_sync::types::RecordId> {
 // make a record per connection; the closing one's record goes at both ends, so each side keeps
 // one record of the other, the kept connection's.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn crossed_first_dials_keep_one_record_spec_sync_opens_3() {
     let (mut p, (ca2, cb2)) = crossed(account(1), account(2));
     route_all(&mut p);
@@ -1187,7 +1211,6 @@ enum PairCrash {
 // one end may hold a record the other dropped; the pair's next connection leaves one record at
 // each end. Then b stops reading S: once its Lost closes S, a waits on b for S no more, as with
 // one connection all along (a record left holding S would hold that wait until evicted).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_crash_settling_crossed_dials_leaves_one_record_spec_sync_opens_3() {
     use osis_sync::types::ConnId;
@@ -1292,7 +1315,6 @@ fn a_restart_keeps_records_and_changed_at_spec_sync_opens_3() {
 // spec/sync-opens.md §3 (RECORD_BUDGET): past the budget the least recently used record no
 // connection holds goes with every module's rows; the next connection is a first contact.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_evicted_record_goes_whole_and_is_a_first_contact_spec_sync_opens_3() {
     use osis_sync::store::Source;
     let mut p = readers();
@@ -1328,7 +1350,6 @@ fn an_evicted_record_goes_whole_and_is_a_first_contact_spec_sync_opens_3() {
 // flight lists is in use, so eviction past the budget spares it and the answer finds it; at the
 // listener a record evicted while the Resume is on its way matches nothing: a first contact.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn eviction_spares_a_record_a_resume_lists_spec_sync_opens_3() {
     let mut p = readers();
     let rid = p.a.opens.record(p.ca).unwrap();
@@ -1435,7 +1456,6 @@ fn crash_before_flush(k: usize, leave: bool) -> bool {
 // that the next connection's digest brings back to agreement, and a member the peer closed with
 // a Lost rejoins from where that Lost (or the digest) says, never from where the stream held it.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_crash_before_a_step_writes_its_records_spec_sync_opens_3() {
     for leave in [false, true] {
         let mut k = 0;
@@ -1488,7 +1508,6 @@ fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() 
 
 // spec/sync-opens.md §6 (Lost; Where it stopped): a Lost for S that left the sender's sync set
 // names no position, and its receiver keeps nothing of where S stopped.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_lost_for_s_that_left_the_senders_sync_set_names_none_spec_sync_opens_6() {
     let mut p = readers();
@@ -1502,7 +1521,6 @@ fn a_lost_for_s_that_left_the_senders_sync_set_names_none_spec_sync_opens_6() {
 
 // spec/sync-opens.md §6 (Where it stopped): a kept stop lasts its connection: when it ends, what
 // the source showed goes (`Forgot`) and the next connection's rejoin is from the start.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_kept_stop_goes_with_its_connection_spec_sync_opens_6() {
     let mut p = readers();
@@ -1556,7 +1574,6 @@ fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
 // Hit opened S): two nodes keeping S unread at one step, and a reader with a node keeping S
 // unread, class each other alike whichever side's Offer arrives first; once the store reads S,
 // the member closes and opens again, and both class each other readers.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_sources_class_is_its_declaration_whichever_hit_opens_spec_sync_opens_4() {
     use SourceClass::{Reader, Store};
@@ -1871,7 +1888,6 @@ fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::o
 // store's head moves past the claim key's epoch and its member is
 // ended, not closed at once.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_claim_key_opens_whole_and_ends_at_a_head_move_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));

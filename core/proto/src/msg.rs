@@ -221,7 +221,7 @@ impl Level {
 /// What a Units page is (spec/wire.md §11.2 Units).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitsKind {
-    /// 0: how many units the sender may name in the open (`n`), no units.
+    /// 0: how many units the sender may name in the open (`n`) at listing round `round`, no units.
     Size,
     /// 1: a page of the sender's list.
     List,
@@ -318,8 +318,8 @@ pub enum Msg {
     /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
     HeadMoved { unit_tid: Tid },
     /// Units within the sender's open of `tid` (spec/sync-opens.md §4 Finding units); a unit's
-    /// class none: gone (255).
-    Units { tid: Tid, kind: UnitsKind, n: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool },
+    /// class none: gone (255). `n` and `round` only in a size.
+    Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -538,7 +538,7 @@ impl Msg {
             M::Head { unit_tid, .. } => vec![k, id, s(unit_tid)],
             M::HeadReply { head, .. } => vec![k, id, osis_blob::wire_head_value(head)],
             M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
-            M::Units { tid, kind, n, units, more } => {
+            M::Units { tid, kind, n, round, units, more } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
                     UnitsKind::List => 1,
@@ -546,7 +546,7 @@ impl Msg {
                     UnitsKind::Answer => 3,
                 };
                 let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
-                vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::List(us), Value::Bool(*more)]
+                vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more)]
             }
         };
         Value::List(items)
@@ -694,8 +694,8 @@ fn member_open(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
     Ok(r)
 }
 
-/// `Units [52, 0, tid, kind, n, [[unit, class]*], more]` (spec/wire.md §11.2 Units): `n` only in
-/// a size, no units in one; class 255 (gone) only in a name or an answer; `more` only in a list or
+/// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more]` (spec/wire.md §11.2 Units): `n`
+/// and `round` (from 1) only in a size, no units in one; class 255 (gone) only in a name or an answer; `more` only in a list or
 /// a name.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let tid = unit_tid(f)?;
@@ -707,6 +707,7 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
         _ => return Err(Error::Malformed("units kind")),
     };
     let n = f.uint()?;
+    let round = f.uint()?;
     let units = f
         .list(0, MAX_MEMBERS, "units")?
         .into_iter()
@@ -723,15 +724,15 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
         .collect::<Result<Vec<_>, Error>>()?;
     let more = f.bool()?;
     let ok = match kind {
-        UnitsKind::Size => units.is_empty() && !more,
-        UnitsKind::List => n == 0 && units.iter().all(|(_, c)| c.is_some()),
-        UnitsKind::Name => n == 0,
-        UnitsKind::Answer => n == 0 && !more,
+        UnitsKind::Size => round > 0 && units.is_empty() && !more,
+        UnitsKind::List => n == 0 && round == 0 && units.iter().all(|(_, c)| c.is_some()),
+        UnitsKind::Name => n == 0 && round == 0,
+        UnitsKind::Answer => n == 0 && round == 0 && !more,
     };
     if !ok {
         return Err(Error::Malformed("units"));
     }
-    Ok(Msg::Units { tid, kind, n, units, more })
+    Ok(Msg::Units { tid, kind, n, round, units, more })
 }
 
 /// Events only a Stream with no cursor carries (spec/wire.md §11.2 Events).

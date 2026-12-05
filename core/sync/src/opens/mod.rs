@@ -317,14 +317,25 @@ enum Sent {
 /// A list or name page as sent: each unit with the class this side declared (none: gone).
 type Page = Vec<(Unit, Option<SourceClass>)>;
 
-/// Finding the units of one open on a connection (spec/sync-opens.md §4 Listing): the sizes, and
-/// this side's list until it is sent or the peer lists.
+/// Finding the units of one open on a connection (spec/sync-opens.md §4 Listing): the highest
+/// round sent or read there, and within it this side's list until it is sent or the peer lists,
+/// and the peer's size. Kept while the connection lasts: a later round is one past it.
 #[derive(Clone, Debug, Default)]
 struct Listing {
-    /// This side's nameable units there, its stubs aside (sent as its size).
+    round: u64,
+    /// This side's nameable units there at `round`, its stubs aside (sent as its size).
     own: Option<Vec<(Unit, SourceClass)>>,
-    /// The peer's size.
+    /// The peer's size at `round`.
     peer: Option<u64>,
+}
+
+impl Listing {
+    /// The open closed here: this side's round, and the peer's unanswered, are dropped (the
+    /// next open begins a later one). Pages out stay, each answered in order.
+    fn abandon(&mut self) {
+        self.own = None;
+        self.peer = None;
+    }
 }
 
 /// A filter generation in flight.
@@ -1333,7 +1344,7 @@ impl Opens {
     /// no member ending). What may still come from the peer is the caller's to rule out.
     pub fn idle(&self, conn: ConnId) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
-        c.phase == Phase::Running && c.lost_to.is_none() && self.members(conn).is_empty() && c.reqs.is_empty() && c.agree == Agree::Done && c.peer_digest && c.gen_out.is_none() && c.peer_gen.is_none() && !c.test_due && c.offer.is_none() && c.ending.is_empty() && !c.first && c.listing.is_empty() && c.pages.values().all(VecDeque::is_empty)
+        c.phase == Phase::Running && c.lost_to.is_none() && self.members(conn).is_empty() && c.reqs.is_empty() && c.agree == Agree::Done && c.peer_digest && c.gen_out.is_none() && c.peer_gen.is_none() && !c.test_due && c.offer.is_none() && c.ending.is_empty() && !c.first && c.listing.values().all(|l| l.own.is_none()) && c.pages.values().all(VecDeque::is_empty)
     }
 
     /// Settles: each sharing point whose credentials moved advances `changed_at`, re-judges its
@@ -1907,7 +1918,7 @@ impl Opens {
             Msg::Digest { digest } => self.digest(ctx, conn, digest),
             Msg::Members { opens, more } => self.members_page(ctx, conn, opens, more, moved),
             Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
-            Msg::Units { tid, kind, n, units, more } => self.units(ctx, conn, tid, kind, n, units, more, moved),
+            Msg::Units { tid, kind, n, round, units, more } => self.units(ctx, conn, tid, kind, n, round, units, more, moved),
             _ => {}
         }
     }
@@ -1992,34 +2003,49 @@ impl Opens {
 
     /// Starts finding the units of the open of P on `conn` (spec/sync-opens.md §4 Listing): this
     /// side's size, then the thing units of its stubs named; the side naming fewer lists once
-    /// both sizes are read. Cost: O(the units P covers here), and the stubs.
+    /// both sizes of the round are read. A peer's round this side has not answered is answered;
+    /// else a round one past the highest sent or read begins. Cost: O(the units P covers here),
+    /// and the stubs.
     fn start_find(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
-        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
+        let Some(l) = self.conns.get(&conn).map(|c| c.listing.get(&p).cloned().unwrap_or_default()) else { return };
+        let round = if l.own.is_none() && l.peer.is_some() { l.round } else { l.round + 1 };
+        self.size_at(ctx, conn, p, round);
+    }
+
+    /// Sends this side's size of P's listing at `round` and names its stubs there.
+    fn size_at(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, round: u64) {
+        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).filter(|o| o.until.is_none()).map(|o| o.level) else { return };
         let own: Vec<(Unit, SourceClass)> = self.covered.get(&p).into_iter().flatten().filter_map(|s| {
             let n = self.naming.get(s)?;
             nameable(n, s, &p, level).then(|| (*s, crate::types::class_of(n.holding)))
         }).collect();
         osis_base::costs::count("opens: units listed", own.len() as u64);
         let n = own.len() as u64;
-        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, units: Vec::new(), more: false });
+        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, round, units: Vec::new(), more: false });
         let stubs: Vec<(Unit, Option<SourceClass>)> = self.stubs.iter().map(|s| (*s, Some(SourceClass::Stub))).collect();
         if !stubs.is_empty() {
             self.send_names(ctx, conn, p, stubs);
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        c.listing.entry(p).or_default().own = Some(own);
+        let l = c.listing.entry(p).or_default();
+        if round > l.round {
+            l.peer = None;
+        }
+        l.round = round;
+        l.own = Some(own);
         self.maybe_list(ctx, conn, p);
     }
 
-    /// Both sizes of P's listing known: the side naming fewer (equal: the lower Hello challenge)
+    /// Both sizes of P's round known: the side naming fewer (equal: the lower Hello challenge)
     /// lists, in one empty page if none.
     fn maybe_list(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let Some(l) = c.listing.get(&p) else { return };
+        let Some(l) = c.listing.get_mut(&p) else { return };
         let (Some(own), Some(peer)) = (&l.own, l.peer) else { return };
         let n = own.len() as u64;
         let lists = n < peer || (n == peer && c.bind.lower());
-        let Some(own) = c.listing.remove(&p).and_then(|l| l.own) else { return };
+        l.peer = None;
+        let Some(own) = l.own.take() else { return };
         if !lists {
             return;
         }
@@ -2045,37 +2071,45 @@ impl Opens {
     /// Sends a list or name page, to read its answer by.
     fn send_page(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, kind: UnitsKind, page: Vec<(Unit, Option<SourceClass>)>, more: bool) {
         let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-        ctx.wire.push(conn, Msg::Units { tid: p, kind, n: 0, units, more });
+        ctx.wire.push(conn, Msg::Units { tid: p, kind, n: 0, round: 0, units, more });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.pages.entry(p).or_default().push_back(page);
         }
     }
 
-    /// A Units message within the peer's open of P (spec/sync-opens.md §4 Finding units). One
-    /// naming a P not open here changes nothing.
+    /// A Units message within the peer's open of P (spec/sync-opens.md §4 Finding units). A size
+    /// of a round past the highest here is answered by this side's size of it where P is open
+    /// here (else once it opens), one of an earlier round ignored; each list or name page is
+    /// answered by one answer page, empty where P is not open here.
     #[allow(clippy::too_many_arguments)]
-    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, kind: UnitsKind, n: u64, units: Vec<(osis_blob::UnitName, Option<SourceClass>)>, _more: bool, moved: &mut Vec<Moved>) {
-        if !self.agreed(conn) || !self.is_open(conn, &p) {
+    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(osis_blob::UnitName, Option<SourceClass>)>, _more: bool, moved: &mut Vec<Moved>) {
+        if !self.agreed(conn) {
             return;
         }
+        let open = self.open_level(conn, &p).is_some();
         match kind {
             UnitsKind::Size => {
-                // the peer lists P's units afresh (a new open there, or one opened again): so
-                // does this side, where it is not doing so already
-                if self.open_level(conn, &p).is_none() {
+                let Some(c) = self.conns.get_mut(&conn) else { return };
+                let l = c.listing.entry(p).or_default();
+                if round < l.round || (round == l.round && l.own.is_none() && l.peer.is_none()) {
                     return;
                 }
-                if !self.conns.get(&conn).and_then(|c| c.listing.get(&p)).is_some_and(|l| l.own.is_some()) {
-                    self.start_find(ctx, conn, p);
+                let new = round > l.round;
+                if new {
+                    l.round = round;
+                    l.own = None;
                 }
-                let Some(c) = self.conns.get_mut(&conn) else { return };
-                c.listing.entry(p).or_default().peer = Some(n);
-                self.maybe_list(ctx, conn, p);
+                l.peer = Some(n);
+                if new && open {
+                    self.size_at(ctx, conn, p, round);
+                } else {
+                    self.maybe_list(ctx, conn, p);
+                }
             }
             UnitsKind::List | UnitsKind::Name => {
                 // each page answered by one page, in order: the units this side shares of it
                 let mut answer = Vec::new();
-                for (name, class) in units {
+                for (name, class) in units.into_iter().filter(|_| open) {
                     let Some(s) = ctx.store.unit_named(&name) else { continue };
                     match class {
                         Some(peer) => {
@@ -2092,7 +2126,7 @@ impl Opens {
                         }
                     }
                 }
-                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, units: answer, more: false });
+                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, round: 0, units: answer, more: false });
             }
             UnitsKind::Answer => {
                 let Some(page) = self.conns.get_mut(&conn).and_then(|c| c.pages.get_mut(&p)).and_then(VecDeque::pop_front) else {
@@ -2739,8 +2773,7 @@ impl Opens {
         self.hold_point(p, rid, false);
         let conn = self.conn_on(rid);
         if let Some(c) = conn.and_then(|c| self.conns.get_mut(&c)) {
-            c.listing.remove(&p);
-            c.pages.remove(&p);
+            c.listing.entry(p).or_default().abandon();
         }
         for s in members {
             let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(&s)) else { continue };
@@ -2770,8 +2803,7 @@ impl Opens {
             match self.conn_on(rid) {
                 Some(c) => {
                     if let Some(k) = self.conns.get_mut(&c) {
-                        k.listing.remove(&p);
-                        k.pages.remove(&p);
+                        k.listing.entry(p).or_default().abandon();
                     }
                     self.remark(c, &p);
                 }

@@ -168,9 +168,9 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("digest", Msg::Digest { digest: [0x31; 32] }),
         ("members", Msg::Members { opens: vec![(l, Level::Read, [0x33; 32])], more: false }),
-        ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, units: vec![], more: false }),
-        ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false }),
-        ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, units: vec![(u, Some(SourceClass::Stub)), (other, None)], more: false }),
+        ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false }),
+        ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, round: 0, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false }),
+        ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, round: 0, units: vec![(u, Some(SourceClass::Stub)), (other, None)], more: false }),
         ("head moved", Msg::HeadMoved { unit_tid: l }),
     ]
 }

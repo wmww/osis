@@ -356,24 +356,26 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             level(&o[1])?;
             b(&o[2], 32)
         })).and_then(|_| boolean(&a[1])),
-        // Units: a size carries `n` and no units; a list no gone class; an answer and a size no `more`
-        52 => n(5).and_then(|_| b(&a[0], SID)).and_then(|_| {
+        // Units: a size carries `n`, a round from 1 and no units; a list no gone class; an answer
+        // and a size no `more`
+        52 => n(6).and_then(|_| b(&a[0], SID)).and_then(|_| {
             let kind = uint(&a[1]).filter(|k| *k <= 3).ok_or("units kind")?;
             let n = uint(&a[2]).ok_or("n")?;
-            list(&a[3], 0, 4096, |x| {
+            let round = uint(&a[3]).ok_or("round")?;
+            list(&a[4], 0, 4096, |x| {
                 let x = tuple(x, 2)?;
                 unit(&x[0])?;
                 ok(uint(&x[1]).is_some_and(|c| c <= 2 || (c == 255 && kind >= 2)), "units class")
             })?;
-            let more = match &a[4] {
+            let more = match &a[5] {
                 Value::Bool(m) => *m,
                 _ => return Err("more"),
             };
-            let empty = arr(&a[3])?.is_empty();
+            let empty = arr(&a[4])?.is_empty();
             ok(match kind {
-                0 => empty && !more,
-                3 => n == 0 && !more,
-                _ => n == 0,
+                0 => round > 0 && empty && !more,
+                3 => n == 0 && round == 0 && !more,
+                _ => n == 0 && round == 0,
             }, "units")
         }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {

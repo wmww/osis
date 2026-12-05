@@ -185,7 +185,6 @@ fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
 // spec/sync-set.md §2 (Stubs: a weak brings no stub and nothing else): U weaks X, which grants U
 // read. Node 1, reading U, holds nothing of X (fails with a weak bringing X's stub).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_weak_brings_nothing_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
@@ -233,7 +232,6 @@ fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
 // no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, _| x = make(w, "x"));
@@ -293,7 +291,6 @@ fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
 // with X as admin; it tells node 1's account read on U, which node 1 holds. U's record weaks X:
 // node 1 holds X as a stub (fails with the public's sync counted for no stub: nothing of X held).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");

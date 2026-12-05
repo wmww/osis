@@ -27,6 +27,8 @@ pub struct StepKeys {
     pub id: HeadId,
     pub sync: SigningSecret,
     pub proof: [u8; 32],
+    /// The read proof of the read epoch of this head.
+    pub read: [u8; 32],
 }
 
 impl StepKeys {
@@ -34,7 +36,8 @@ impl StepKeys {
     pub fn new(seed: u8, n: u8) -> StepKeys {
         let secret = Secret32::from_bytes([seed ^ 0x5a, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
         let s = role_key_seed(RoleKey::Sync, &secret);
-        StepKeys { id: HeadId([seed.wrapping_add(n); 32]), sync: role_key(RoleKey::Sync, &secret), proof: sync_proof(&s) }
+        let read = Secret32::from_bytes([seed ^ 0xa5, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+        StepKeys { id: HeadId([seed.wrapping_add(n); 32]), sync: role_key(RoleKey::Sync, &secret), proof: sync_proof(&s), read: osis_crypto::kdf::read_proof(&read) }
     }
 
     pub fn pk(&self) -> [u8; 32] {
@@ -42,10 +45,13 @@ impl StepKeys {
     }
 }
 
-/// What a node reading S at head `step` holds, the sync secrets of `older` steps too: it shows and
-/// tests the sync proof of each (spec/sync-opens.md §4 Admissible).
+/// What a node reading S at head `step` holds, the secrets of `older` steps too: it shows the read
+/// proof of its head's read epoch and the sync proof of each, and tests the read proofs, then the
+/// sync proofs, newest first (spec/sync-opens.md §4 Admissible).
 pub fn reader(step: &StepKeys, older: &[StepKeys]) -> Creds {
     let mut c = Creds { holding: Some(Holding::Read), ..Creds::default() };
+    c.shows.push(Shown::Read(step.read));
+    c.tests.extend(std::iter::once(step).chain(older).map(|st| Tested::Read(st.read)));
     for st in std::iter::once(step).chain(older) {
         c.shows.push(Shown::Proof(st.proof, st.pk()));
         c.tests.push(Tested::Proof(st.proof, st.pk()));
@@ -78,6 +84,11 @@ pub struct Table {
     pub rng: SeededRng,
     pub creds: BTreeMap<Unit, Arc<Creds>>,
     due: BTreeSet<Unit>,
+    /// Sharing points set apart from units (`set_point`), and the units they cover
+    /// (`set_unit`); a unit set by `set` is its own thing's sharing point alone.
+    pub points: BTreeMap<Tid, Arc<Creds>>,
+    pub units: BTreeMap<Unit, Naming>,
+    due_points: BTreeSet<Tid>,
     pub until: Position,
     /// The heads Head answers gave (`Holds::hear_head`).
     pub heard: BTreeMap<Unit, osis_blob::WireHead>,
@@ -87,9 +98,10 @@ pub struct Table {
     pub deposited: Code,
 }
 
+#[allow(dead_code)]
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -101,9 +113,37 @@ impl Table {
         self.due.insert(s);
     }
 
+    /// Sharing point P's credentials are now `c` (none: P is followed no more).
+    pub fn set_point(&mut self, p: Tid, c: Option<Creds>) {
+        match c {
+            Some(c) => self.points.insert(p, Arc::new(c)),
+            None => self.points.remove(&p),
+        };
+        self.due_points.insert(p);
+    }
+
+    /// S is now held as `holding`, covered by each of `covering` at its role (none: S left the
+    /// sync set).
+    pub fn set_unit(&mut self, s: Unit, now: Option<(Holding, &[(Tid, osis_base::Role)])>) {
+        match now {
+            Some((holding, covering)) => self.units.insert(s, Naming { holding, covering: Arc::new(covering.iter().copied().collect()) }),
+            None => self.units.remove(&s),
+        };
+        self.due.insert(s);
+    }
+
     /// Every unit held comes due again (a restart: the memos start over).
     pub fn redue(&mut self) {
         self.due.extend(self.creds.keys().copied());
+        self.due.extend(self.units.keys().copied());
+        self.due_points.extend(self.points.keys().copied());
+    }
+
+    /// The store's sync set as the table holds it.
+    fn holdings(&self) -> BTreeMap<Unit, Holding> {
+        let mut out: BTreeMap<Unit, Holding> = self.creds.iter().filter_map(|(s, c)| Some((*s, c.holding?))).collect();
+        out.extend(self.units.iter().map(|(s, n)| (*s, n.holding)));
+        out
     }
 }
 
@@ -113,13 +153,21 @@ impl Holds for Table {
     }
     fn due(&mut self) -> Due {
         let units: Vec<Unit> = std::mem::take(&mut self.due).into_iter().collect();
-        Due { points: units.iter().map(|s| s.tid).collect(), units }
+        let mut points: BTreeSet<Tid> = std::mem::take(&mut self.due_points);
+        points.extend(units.iter().filter(|s| self.creds.contains_key(s) || !self.units.contains_key(s)).map(|s| s.tid));
+        Due { points: points.into_iter().collect(), units }
     }
-    // each unit's thing is a sharing point covering itself alone
+    // a unit set by `set` is its own thing's sharing point, covering itself alone
     fn creds(&mut self, p: &Tid) -> Option<Arc<Creds>> {
+        if let Some(c) = self.points.get(p) {
+            return Some(c.clone());
+        }
         self.creds.iter().find(|(s, _)| s.tid == *p).map(|(_, c)| c.clone())
     }
     fn naming(&mut self, s: &Unit) -> Option<Naming> {
+        if let Some(n) = self.units.get(s) {
+            return Some(n.clone());
+        }
         let c = self.creds.get(s)?;
         Some(Naming { holding: c.holding?, covering: Arc::new(BTreeMap::from([(s.tid, osis_base::Role::Admin)])) })
     }
@@ -198,8 +246,14 @@ impl Side {
         Side { opens: Opens::default(), store, device: (backend, root), table: Table::new(seed), pipe: Pipe::default(), moved: Vec::new(), mono: osis_base::Mono(1_000) }
     }
 
-    /// Settles (the driver's settle round for opens).
+    /// Settles (the driver's settle round for opens): the store syncs what the table holds.
     pub fn settle(&mut self) {
+        let want = self.table.holdings();
+        let have: BTreeMap<Unit, Holding> = self.store.syncs().into_iter().map(|(s, (_, h))| (s, h)).collect();
+        let moved: Vec<(Unit, Option<osis_engine::sync::Held>)> = have.keys().chain(want.keys()).filter(|s| have.get(s) != want.get(s)).map(|s| (*s, want.get(s).map(|h| (BTreeSet::from([s.tid]), *h)))).collect();
+        if !moved.is_empty() {
+            self.store.set_holdings(&moved).unwrap();
+        }
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
         self.flush();

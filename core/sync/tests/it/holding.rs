@@ -129,7 +129,6 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 // spec/sync-set.md §3: a thing goes when its last reference goes, waiting for no absent peer:
 // once Bob drops his strong too, T is gone at both.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_strong_grants_nothing_and_its_removal_removes_nothing_spec_sync_set_2() {
     let mut w = contacts();
     let t = make(&mut w, 0, None, "hi");
@@ -588,7 +587,6 @@ fn a_thing_made_beside_its_strong_opens_once_held_spec_sync_judgement_1() {
 // history entry carrying them (not only at sync, his key access before the grant), so he reads
 // T and X.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_spec_crypto_4() {
     let mut w = contacts();
     let bob = w.node(1).account.unwrap();
@@ -1262,7 +1260,6 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
 // what she let go, races the release. Failed when only the release asked whether the role ended:
 // T read as a timed loss from the moment it left her node closure.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_thing_let_go_is_no_timed_loss_before_its_release_spec_sync_set_3() {
     let mut w = contacts();
     let t = make(&mut w, 0, None, "hi");

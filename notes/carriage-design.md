@@ -8,6 +8,7 @@ Inputs: notes/dependence-proposal.md (cause 1, Tess's answers), notes/thing-sync
 - **A rotation re-shows one credential per sharing point deriving from it, per peer**: a removal from M deriving k shared things' epochs re-shows k credentials. The size of the change in secrets, not O(1).
 - **Holders on rosters followed as stubs** (spec/sync-set.md §2 Stubs): carrying R's grant to U under U's unit does not work (the granter need not read U); that is a bridge again. Model `holder_stubs`.
 - **Keepers learn no structure**: a keeper keeps one kept unit per thing it keeps; it names kept units only within opens, and readers name read thing units only within opens at read.
+- **A claim key opens at sync only**, costing one more round trip at first contact for a holder that takes its read secret through the claim: it shares the read thing unit only after a second Hit by its new read proof (a rise to read). A claim key cannot open at read: nodes holding the holder's sync secret derive it too, so they would be shown read thing units.
 
 ## Finding: measured
 held-model `reconcile`: a server holding n things under one credential, a peer holding p of them, 20 changes a side, then a reconnect.
