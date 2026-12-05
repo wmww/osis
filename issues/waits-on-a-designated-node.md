@@ -12,7 +12,6 @@ Some steps only a node with a particular power can take: promoting (an admin), r
 - **A dependent's promotion** waits for an admin's pass (issues/own-secrets-waits.md; issues/behaviour-depends-on-own-keys.md, Promotion needs an admin).
 - **A left-out holder** waits for a writer of the thing and one of its nodes to connect (issues/left-out-holder-waits-for-a-writer.md).
 - **A store on a step no running node holds** waits forever to register (issues/sync-unbuilt.md, Convergence).
-- **A stopped store** never learns a later re-grant (issues/stranded-store-regrant.md).
 - **Readers of a junk-deposited section** wait for a writer that opens it (rule: spec/sync-hostile.md §2, "until a writer of S that opens the section is online").
 - **A filled deposit budget** waits for an admin (rule: spec/sync-hostile.md §2, "while no admin is online").
 - **Deletes by a lowered holder at stores** stay until a writer logs the entries again (issues/lowered-writer-deletes-at-stores.md; rule: spec/sync-hostile.md §2).

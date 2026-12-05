@@ -13,7 +13,6 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A keyset carrying a dropped lowering**: never counts as arrived, so a removed party stays sealed to; the harm stays even once no copy is left (issues/role-commit-let-go-needed.md, A keyset carrying a dropped lowering).
 - **A late purge of a replacer**: the node that dropped A under a cover never counts it missing while a node given the purge first holds and reads it (issues/covered-drop-final.md, tess-call on which reading is right).
 - **A cover written before its commit**: arrival order decides whether a part is stripped; whether a copy stays elsewhere is unchecked (issues/covered-drop-final.md).
-- **A store re-granted past its head**: never learns the grant, kept unread at a stale step for good (issues/stranded-store-regrant.md).
 - **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
 - **The second of two grantees**: ends without its keys (issues/second-grantee-loses-keys.md, unreproduced).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
