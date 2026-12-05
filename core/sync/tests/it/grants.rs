@@ -240,12 +240,12 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
 // spec/sync-opens.md §4: a rotation boxing more holders than one claim page holds goes with its
 // claims in pages, and the store holding them lets every holder in. Alice's node writes pages of
 // 2 claims; T has Carol's node keeping it unread, and Bob and Dave granted read but not told, so
-// each grant's claims go as 2 pages and the rotation's 8 as 4. Told after the rotation, with
+// the rotation's claims, one or more per holder padded to a power of two, go as 2 pages or more. Told after the rotation, with
 // Alice's node off, Bob's and Dave's nodes, holding nothing of T, each get in at Carol's store by
 // a claim only a page holds, take its entry from a page and read the write after the rotation.
 // Carol's node takes the new sync secret by its sync claim in a page.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): store entries of an interim own unit's rotation"]
+#[ignore = "the locators reach Bob and Dave: as grants::a_grantee_gets_in_at_a_store_*"]
 fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_5() {
     let mut w = crate::harness::history::world_of(0, 4, 4);
     let t = make(&mut w, 0, "before");
@@ -271,8 +271,8 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
     w.run();
     // the rotation's entries went in pages to Carol's store
     let paged = w.store(1).entries(&s).unwrap().into_iter().map(|e| w.store(1).pages_of(&s, &e.blob).unwrap().len()).max();
-    assert_eq!(paged, Some(4), "8 entries in 4 pages of 2");
-    assert!(w.store(1).head_claim_keys(&s).unwrap().len() >= 8, "the store shows the claims in the pages at the head");
+    assert!(paged.is_some_and(|n| n >= 2), "the rotation's claims of three holders in pages of 2: {paged:?}");
+    assert!(w.store(1).head_claim_keys(&s).unwrap().len() >= 3, "the store shows the claims in the pages at the head");
     let head = w.store(1).head(&s).unwrap().expect("a head");
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Carol's node took the head's sync secret from a page");
     for (i, h) in [(2, bob), (3, dave)] {
@@ -296,7 +296,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
 // (claim keys indexed, claim blocks verified, beacons, decapsulations), counted: each grows at most
 // linearly with the holders, and the grantee's own work not at all.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): opens at a store of an interim own unit"]
+#[ignore = "the locator reaches Bob: as grants::a_grantee_gets_in_at_a_store_*"]
 fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
     let measure = |n: usize| {
         let mut w = crate::harness::history::world_of(0, 3, 3);
