@@ -228,11 +228,9 @@ fn a_refused_removal_removes_no_one() {
 // node 2's account holds sync on node 0's thing, read by node 1's; node 2's is removed (node 2
 // stops past its keys), then node 1's (a second step), then node 2's is granted sync again. Node 2
 // takes the grant and stands at the readers' head, registered on at once from its step past its
-// keys. Fails: the grant's claim is bound to an epoch whose step node 2's path lacks, so it never
-// learns the secret, shows nothing and no reader opens S with it (issues/stranded-store-regrant.md).
+// keys (issues/stranded-store-regrant.md).
 #[test]
-#[ignore = "issues/stranded-store-regrant.md"]
-fn repro_a_store_granted_again_two_steps_past_its_head_reenters() {
+fn a_store_granted_again_two_steps_past_its_head_reenters() {
     use crate::harness::script::*;
     let script = [New(0), Give(0, 0, Holder::Node(1), Reads), Strong(1, None, 0), Give(0, 0, Holder::Node(2), Syncs), Strong(2, None, 0), Run, Remove(0, 0, Holder::Node(2)), Run, Remove(0, 0, Holder::Node(1)), Run, Give(0, 0, Holder::Node(2), Syncs), Run];
     holds_on(0, 3, 3, &script, String::new(), false);

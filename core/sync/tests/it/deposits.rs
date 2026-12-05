@@ -717,7 +717,6 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 // rotates the admin secret before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
     let (mut w, (t, s)) = sibling_world();

@@ -1384,7 +1384,6 @@ fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
 // it holding an entry of that unit it lacks; at quiet it holds again what node 0 counts. This
 // world passes without the anchor too (being caught up waits for node 1 to have pulled node 0's
 // stream to its end); the anchor's own case: streams::a_restored_store_is_not_counted_*.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things (every read thing a unit)"]
 #[test]
 fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_streams_4() {
     let mut w = World::new(0);

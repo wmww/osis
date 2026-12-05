@@ -2204,7 +2204,6 @@ fn remove(w: &mut crate::harness::World, i: usize, t: osis_base::Tid, holder: os
 // its keys), then grants him read: only the grant's claim, bound to that head, lets him in, and
 // Bob reads T.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a regrant re-entering the interim own unit"]
 fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     use crate::harness::{grant};
     use osis_base::Role;
@@ -2460,8 +2459,8 @@ fn changes_named_on_a_lost_connection_are_named_again_spec_sync_opens_4() {
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
 }
 
-// spec/sync-opens.md §6 (a member once ended stays ended until it closes; it opens again by
-// testing), §5 (Testing): b's head moves past the credential its open with a was made by, a
+// spec/sync-opens.md §6 (a side tests no Hit on P while its record holds an ended open of P),
+// §5 (Testing): b's head moves past the credential its open with a was made by, a
 // still showing an older one b holds: b's open is ended, and b Hits nothing while it stands, as
 // nothing would open (a world re-marking S then Hit and was answered for good).
 #[test]
@@ -2476,7 +2475,7 @@ fn an_ended_open_is_tested_again_only_once_it_goes_spec_sync_opens_6() {
     assert_eq!(hits, 0, "b Hits nothing while its ended open stands");
 }
 
-// spec/sync-opens.md §6 (A member once ended stays ended until it closes): store k keeps two kept units under P, both found with Adv by P's older proof once k's
+// spec/sync-opens.md §6 (Once an ended member reached its `until` on a connection): store k keeps two kept units under P, both found with Adv by P's older proof once k's
 // head moved; one reaches `until` and closes, the other keeps the ended open standing. Named again
 // there, the first is not found again (else it closes at once and is found again, for good).
 #[test]

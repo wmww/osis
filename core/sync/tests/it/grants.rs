@@ -431,7 +431,6 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): claims at a store of an interim own unit"]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
@@ -454,7 +453,6 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
 // claim opens. The transaction taking that claim's secret opens them too: every transaction of
 // Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): claims at a store of an interim own unit"]
 fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_store_3() {
     let mut w = contacts();
     w.engine(1).check_every_tx(true);
@@ -476,7 +474,6 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_s
 // readers open its minting from T0. Alice, holding T1 as a stub until her grant applies, shown its
 // role entries alone, judges them by the record blob carrying T1's record, and reads T1.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a thing minted in another's unit, read by its record blob"]
 fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
     let mut w = contacts();
     let t0 = make(&mut w, 1, "t0");
@@ -509,7 +506,6 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permission
 // by its grants as held): Alice grants Bob sync on T and tells him. His redemption takes the claim's
 // sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T unread.
 #[test]
-#[ignore = "issues/told-sync-grantee-never-reaches.md: a sync grantee's locator never reaches"]
 fn a_told_sync_grantee_keeps_the_thing_unread_spec_sync_set_4() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
@@ -596,7 +592,6 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissio
 // M reaches A only as M's new keyset): node 3 leaves Bob's account itself, meeting only node 1.
 // Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
 // reads what she writes, under an epoch node 3 never held, and is never stranded.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
 #[test]
 fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset_spec_permissions_3() {
     let (mut w, (t, bob, n3)) = reader_account();

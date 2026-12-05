@@ -243,7 +243,6 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // grants node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1
 // sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
 // keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
 #[test]
 fn a_sync_chain_untold_is_kept_by_the_holders_claim_spec_sync_opens_4() {
     let mut w = crate::harness::contacts();
@@ -374,4 +373,32 @@ fn a_sync_holder_opens_no_box_piece_of_a_stub_sharing_a_commit_it_reads_spec_per
     };
     assert!(boxes(w.engine(0)) > 0, "node 0 holds X's box pieces");
     assert_eq!(boxes(w.engine(1)), 0, "node 1 holds no box piece of X");
+}
+
+// spec/permissions.md §3 (Lost access: a sync secret older than one that stays stays with it,
+// its history box opening it again): as above, but R keeps a holder Z, so it stays a sharing point
+// node 1 follows: node 1 settles once removed (fails with the older
+// epochs forgotten: each reading of R's `secrets.0` gave them back, and the drop ran again).
+#[test]
+fn a_holder_removed_from_a_shared_holder_settles_spec_permissions_3() {
+    let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
+    let (mut w, u) = redeemed(|w, u| {
+        x = make(w, "x1");
+        r = make(w, "r");
+        let z = make(w, "z");
+        set_role(w, x, r, Some(Role::Read));
+        set_role(w, r, u, Some(Role::Read));
+        set_role(w, r, z, Some(Role::Read));
+        refer(w, u, Value::Strong(x));
+    });
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, r, b, Role::Read);
+    hold(&mut w, r);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x1".into())), "node 1 reads X through R");
+    set_role(&mut w, r, b, None);
+    set_role(&mut w, r, u, None);
+    set(&mut w, x, "x2");
+    w.run();
+    assert_ne!(reads(&mut w, 1, &x), Some(Value::Str("x2".into())), "nothing of X written since");
 }

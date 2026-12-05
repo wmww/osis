@@ -1805,7 +1805,10 @@ impl Opens {
                     None => Ok((t.changed_at(&p)?.unwrap_or(0), false)),
                 });
                 let Some((pos, advanced)) = self.ok(r) else { return };
-                if c.head.is_some() && c.head != known.as_ref().and_then(|(_, _, k)| k.head) {
+                // a head move, or a head claim key shown anew: a holder refused before learns it
+                // by asking Head again (spec/sync-opens.md §5 HeadMoved)
+                let claims = |c: &Creds| c.shows.iter().filter(|s| matches!(s, Shown::ClaimKey(_))).cloned().collect::<Vec<_>>();
+                if c.head.is_some() && known.as_ref().is_none_or(|(_, _, k)| k.head != c.head || claims(k) != claims(c)) {
                     self.tell_moved(ctx, p);
                 }
                 self.changed.end = self.changed.end.max(pos);
@@ -2182,9 +2185,9 @@ impl Opens {
         ctx.wire.answer(conn, id, reply);
     }
 
-    /// P's head here moved to another step key (its first included): each connection where P
-    /// is not open and the peer is answered Head is told by a HeadMoved (spec/sync-opens.md §5
-    /// HeadMoved). It tells nothing a Head there would not.
+    /// P's head here moved to another step key (its first included), or its head claim keys
+    /// moved: each connection where P is not open and the peer is answered Head is told by a
+    /// HeadMoved (spec/sync-opens.md §5 HeadMoved). It tells nothing a Head there would not.
     fn tell_moved(&mut self, ctx: &mut Ctx, p: Tid) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.phase == Phase::Running).map(|(k, _)| *k).collect();
         for conn in conns {
@@ -2940,6 +2943,7 @@ impl Opens {
             let crossed = m.until.is_none() && (m.own, m.class) != (own, peer);
             if added {
                 self.member_changed(rid, &s);
+                self.rederive(ctx, rid, &s, moved);
             }
             // found again declaring other classes: the two sides disagree, and S closes as for a
             // class move (spec/sync-opens.md §4 Source)
@@ -3634,7 +3638,7 @@ impl Opens {
     }
 
     /// Member S of record `rid` takes the credential and `until` of the opens it was found within
-    /// (`derive`); one ended stays ended until it closes.
+    /// (`derive`).
     fn rederive(&mut self, ctx: &mut Ctx, rid: RecordId, s: &Unit, moved: &mut Vec<Moved>) {
         let Some(r) = self.records.get_mut(&rid) else { return };
         let Some(m) = r.members.get_mut(s) else { return };
@@ -3644,11 +3648,14 @@ impl Opens {
         if changed {
             self.member_changed(rid, s);
         }
-        if let (None, Some(u)) = (self.records.get(&rid).and_then(|r| r.members.get(s)).and_then(|m| m.until), until) {
-            self.set_until(rid, s, u, moved);
-            if let Some(c) = self.conn_on(rid) {
-                self.close_if_reached(ctx, c, *s, moved);
+        match until {
+            Some(u) => {
+                self.set_until(rid, s, u, moved);
+                if let Some(c) = self.conn_on(rid) {
+                    self.close_if_reached(ctx, c, *s, moved);
+                }
             }
+            None => self.clear_until(rid, s, moved),
         }
     }
 
@@ -3754,6 +3761,21 @@ impl Opens {
             && let Some(k) = self.conns.get_mut(&c)
         {
             k.ending.insert(*s);
+            moved.push(Moved::Until(c, *s));
+        }
+        self.member_changed(rid, s);
+    }
+
+    /// Member S of record `rid` stays by a live open again: served whole.
+    fn clear_until(&mut self, rid: RecordId, s: &Unit, moved: &mut Vec<Moved>) {
+        let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(s)) else { return };
+        if m.until.take().is_none() {
+            return;
+        }
+        if let Some(c) = self.conn_on(rid)
+            && let Some(k) = self.conns.get_mut(&c)
+        {
+            k.ending.remove(s);
             moved.push(Moved::Until(c, *s));
         }
         self.member_changed(rid, s);

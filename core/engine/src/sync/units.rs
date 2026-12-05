@@ -816,16 +816,19 @@ impl Core {
         out
     }
 
-    /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or holding a grant
-    /// other than its record grant, by the role entries held here. Who writes it: `t`'s minting
-    /// (its record) and `t`'s admins (its grants).
+    /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or ever given a grant
+    /// other than its record grant, by the role entries held here (an applied grant write naming
+    /// a thing other than its mint admin, whatever followed). Once one, always one: a removal
+    /// leaving `t` no outside holder is served within an open of `t`, as any. Who writes it:
+    /// `t`'s minting (its record) and `t`'s admins (its grants).
     pub(crate) fn sharing_point(&self, t: &Tid) -> bool {
         let Some(r) = self.created(t) else { return false };
         if r.key().is_some() {
             return true;
         }
         let m = r.mint_admin();
-        self.roster_of(t).keys().any(|h| Some(*h) != m)
+        let Some(on) = self.timelines().on(t) else { return false };
+        on.applied().any(|(_, o)| o.grant.is_some() && o.holder.thing().is_some_and(|h| Some(h) != m))
     }
 }
 

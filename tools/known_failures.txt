@@ -31,4 +31,3 @@ osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-
 osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/order-plain-fails-on-main.md step \d+: not carried
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
-osis-sync/public::removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2 - issues/removal-ending-a-sharing-point.md once the removal reaches it

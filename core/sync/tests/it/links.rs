@@ -95,7 +95,6 @@ fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
 // once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_joiner_leaves_k_once_k_left_the_target_spec_permissions_7() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
@@ -301,7 +300,6 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
 // link forgotten, node 0 stays a dial hint there, across a restart, until node 1's account
 // leaves K (K taken off the target), when it goes.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_joined_links_peers_stay_dial_hints_while_it_holds_k_spec_permissions_7() {
     use osis_sync::driver::dials::Why;
     let (mut w, link) = redeemed();

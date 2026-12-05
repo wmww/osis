@@ -217,21 +217,31 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     Ok(!sync_kept(tx, a, &held)?)
 }
 
-/// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): its
-/// roles give `a`'s sync secrets, it holds no timeline of `a`, or each epoch covers every
-/// departure of its own things from `a` known here. A claim's sync secret is taken only where it
-/// is kept (`Engine::take_claims`), so the trigger never drops what a claim just gave.
+/// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): each
+/// stays (`sync_staying`). A claim's sync secret is taken only where it is kept
+/// (`Engine::take_claims`), so the trigger never drops what a claim just gave.
 fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool> {
-    if ks.is_empty() || tx.core.timelines().on(a).is_none() || holds_sync(tx.core, a) {
-        return Ok(true);
+    let held: Vec<(osis_crypto::Epoch, bool)> = ks.iter().map(|k| (*k, true)).collect();
+    Ok(sync_staying(tx, a, &held)?.len() == ks.len())
+}
+
+/// Which of sync secrets `held` of `a` (each with whether it is checked) the node keeps: all where
+/// its roles give `a`'s sync secrets or it holds no timeline of `a`; else each checked one no
+/// newer than the newest epoch covering every departure of its own things from `a` known here (a
+/// claim's, after a grant it cannot read). An older one stays with it: the history boxes the
+/// newer secret opens give it again at the next reading of `secrets.0`.
+fn sync_staying(tx: &mut Tx<'_>, a: &Tid, held: &[(osis_crypto::Epoch, bool)]) -> Result<Vec<osis_crypto::Epoch>> {
+    if held.is_empty() || tx.core.timelines().on(a).is_none() || holds_sync(tx.core, a) {
+        return Ok(held.iter().map(|(k, _)| *k).collect());
     }
     let own: Vec<super::Departure> = super::departures(tx, a)?.into_iter().filter(|d| was_ours(tx.core, &d.holder)).collect();
-    for k in ks {
-        if super::uncovered(tx, a, Role::Sync, k, &own)? {
-            return Ok(false);
+    let mut top = None;
+    for (k, checked) in held {
+        if *checked && top.is_none_or(|t| k.n() > t) && covers_all(tx, a, k, &own)? {
+            top = Some(k.n());
         }
     }
-    Ok(true)
+    Ok(held.iter().filter(|(k, checked)| *checked && top.is_some_and(|t| k.n() <= t)).map(|(k, _)| *k).collect())
 }
 
 /// Whether sync epoch `k` of `a` covers every departure of `own` as this node knows it
@@ -541,12 +551,12 @@ fn drop_actors(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         // departure of its own things stay (a claim's, after a grant it cannot read), as do all of a
         // node holding none of its grants: judged by its steps (spec/permissions.md §3 Lost access)
         let mut sync = tx.core.ix.secrets.get(a).map(|e| e.role(Role::Sync).clone());
-        if let Some(r) = sync.as_mut().filter(|_| !holds_sync(tx.core, a) && tx.core.timelines().get(a).is_some()) {
-            let own: Vec<super::Departure> = super::departures(tx, a)?.into_iter().filter(|d| was_ours(tx.core, &d.holder)).collect();
+        if let Some(r) = sync.as_mut() {
             // a reading-only secret (a pending commit's box) goes: nothing is read from it yet
             let held: Vec<(osis_crypto::Epoch, bool)> = r.epochs().filter(|(_, i)| i.secret.is_some()).map(|(k, i)| (*k, i.checked().is_some())).collect();
-            for (k, checked) in &held {
-                if !*checked || !covers_all(tx, a, k, &own)? {
+            let stays = sync_staying(tx, a, &held)?;
+            for (k, _) in &held {
+                if !stays.contains(k) {
                     r.forget(k);
                 }
             }
