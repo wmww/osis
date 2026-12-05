@@ -230,7 +230,7 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
 fn an_admin_grant_outside_the_mint_admin_boxes_the_derived_admin_epoch_spec_crypto_4() {
     let mut lp = synced(1);
     let me = lp.peers[0].engine.tid();
-    let m = thing(&mut lp, 0, me);
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     let h = thing(&mut lp, 0, me);
     lp.peers[0].engine.set_actor(&h, true).unwrap();
