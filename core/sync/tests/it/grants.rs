@@ -310,6 +310,7 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
                 let me = e.tid();
                 let x = e.new_thing(&mut m, me);
                 e.commit(m).unwrap();
+                e.set_actor(&x, true).unwrap();
                 e.grant(&t, &x, &grant(Role::Read)).unwrap();
             });
         }
