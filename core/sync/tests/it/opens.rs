@@ -1814,7 +1814,7 @@ fn store_claiming(head: &StepKeys, claims: &[[u8; 32]]) -> osis_sync::opens::hol
 
 /// A node holding no secret of S that tests `claim` at the store's head `head` (a grantee).
 fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::opens::holds::Creds {
-    osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), tests: vec![osis_sync::opens::cred::Tested::ClaimKey { key: claim.clone(), sync: head.pk() }], ..Default::default() }
+    osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), tests: vec![osis_sync::opens::cred::Tested::ClaimKey { key: Box::new(claim.clone()), sync: head.pk() }], ..Default::default() }
 }
 
 // spec/sync-opens.md §4 (One open rule) and §6 (a claim key no longer a head claim key): a claim

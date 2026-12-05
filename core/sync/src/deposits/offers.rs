@@ -65,7 +65,7 @@ impl Judge for osis_engine::Engine {
         Ok(self.signers(s)?.deposit)
     }
     fn head_deposit_key(&mut self, s: &Tid, head: &SrcHead) -> Result<Option<SigningSecret>> {
-        Ok(self.read_credentials(s)?.and_then(|c| head.iter().find_map(|(k, _)| c.at(&k.to_bytes())).map(|h| h.deposit.clone())))
+        Ok(self.read_credentials(s)?.and_then(|c| head.sync.iter().find_map(|(k, _)| c.at(&k.to_bytes())).map(|h| h.deposit.clone())))
     }
     fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool {
         osis_engine::Engine::role_entry(self, s, b)

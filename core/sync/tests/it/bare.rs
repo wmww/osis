@@ -136,7 +136,7 @@ fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
-        assert!(matches!(&known[0], Msg::HeadReply { head, .. } if !head.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
+        assert!(matches!(&known[0], Msg::HeadReply { head, .. } if !head.sync.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
         assert_eq!(mask(&known[1..]), mask(&unknown[1..]), "node {i} answers the rest as for a random tid");
     }
 }

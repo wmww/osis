@@ -1026,7 +1026,6 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
 #[test]
-#[ignore = "spec/wire.md `head` carries no write keys: a reader cannot tell a store moved past a write rotation, so it gives its stamped copy as it is (notes/dependence-proposal.md, Build order 2a, open)"]
 fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};
     use osis_base::{Ak, Role, Value};

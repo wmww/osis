@@ -684,18 +684,9 @@ fn unit_tid(f: &mut Fields) -> Result<Tid, Error> {
     Ok(Tid::from_bytes(f.fixed()?))
 }
 
-/// `head := [[sync_pk, [step_key*]]*]`, each list within `MAX_HEAD_KEYS`.
+/// `head := [[[sync_pk, [step_key*]]*], [write_pk*]]`: bounded by the message alone.
 fn head(v: Value) -> Result<WireHead, Error> {
-    let epochs = dec::list(v, 0, MAX_HEAD_KEYS, "head")?;
-    for e in &epochs {
-        if let Value::List(f) = e
-            && let [_, Value::List(ks)] = f.as_slice()
-            && ks.len() > MAX_HEAD_KEYS
-        {
-            return Err(Error::Cap("head step keys"));
-        }
-    }
-    Ok(osis_blob::wire_head_from(&Value::List(epochs))?)
+    Ok(osis_blob::wire_head_from(&v)?)
 }
 
 fn offer_item(v: Value) -> Result<OfferItem, Error> {
@@ -817,7 +808,7 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Added { blob, stamp, .. } => 1 + 1 + bstr(32) + opt(blob.as_ref().map(|b| bstr(b.len()))) + bstr(WRAP_LEN) + opt(stamp.map(|_| bstr(64))),
         Event::Deleted(_) => 1 + 1 + bstr(32),
         Event::Full(_) => 1 + 1 + 1,
-        Event::Head(h) => 1 + 1 + cbor::head_len(h.len() as u64) + h.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>(),
+        Event::Head(h) => 1 + 1 + 1 + cbor::head_len(h.sync.len() as u64) + h.sync.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>() + cbor::head_len(h.write.len() as u64) + h.write.len() * bstr(32),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
     };
     1 + bstr(osis_base::format::TID_LEN) + event

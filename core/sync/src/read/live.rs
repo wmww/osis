@@ -93,7 +93,7 @@ fn stamp_key(cx: &mut Cx, s: &Tid) -> Result<Option<SigningSecret>> {
 fn keys_at(cx: &mut Cx, s: &Tid, head: &SrcHead) -> Result<Option<osis_engine::per_unit::HeadKeys>> {
     let Some(c) = cx.engine.read_credentials(s)? else { return Ok(None) };
     let mut k = c.keys.clone();
-    if let Some(h) = head.iter().find_map(|(pk, _)| c.at(&pk.to_bytes())) {
+    if let Some(h) = head.sync.iter().find_map(|(pk, _)| c.at(&pk.to_bytes())) {
         k.sync = Some(h.sync.clone());
         k.deposit = Some(h.deposit.clone());
         k.sync_established = true;

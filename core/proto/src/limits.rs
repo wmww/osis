@@ -57,9 +57,6 @@ pub const CLIENT_SECRET_LEN: usize = 32;
 /// A client-port session id, exactly (spec/wire.md §11.2 Client port).
 pub const SESSION_ID_LEN: usize = 16;
 
-/// Sync epochs in a `head`, and step keys per epoch (spec/wire.md §11.2 Head). A head names one
-/// epoch per fork of its sync role; a `head` at both caps is about 140 KB.
-pub const MAX_HEAD_KEYS: usize = 64;
 
 /// Golomb-Rice parameter of a beacon filter (spec/wire.md §11.2 Beacons).
 pub const BEACON_P: u32 = 8;

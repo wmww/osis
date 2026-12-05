@@ -76,15 +76,17 @@ fn opt_of(v: &Value, f: impl Fn(&Value) -> R) -> R {
     opt(v)?.map_or(Ok(()), f)
 }
 
-/// spec/wire.md §11.2 `head`: `[[sync_pk, [step_key*]]*]`, each list at most 64, the sync key
-/// an Ed25519 public key.
+/// spec/wire.md §11.2 `head`: `[[[sync_pk, [step_key*]]*], [write_pk*]]`, its keys Ed25519
+/// public keys, its step keys 32 bytes.
 fn head(v: &Value) -> R {
-    let cap = 64;
-    list(v, 0, cap, |e| {
+    let key = |x: &Value| ok(matches!(x, Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "head key");
+    let a = tuple(v, 2)?;
+    list(&a[0], 0, usize::MAX, |e| {
         let a = tuple(e, 2)?;
-        ok(matches!(&a[0], Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "sync key")?;
-        list(&a[1], 0, cap, |k| b(k, 32))
-    })
+        key(&a[0])?;
+        list(&a[1], 0, usize::MAX, |k| b(k, 32))
+    })?;
+    list(&a[1], 0, usize::MAX, key)
 }
 
 fn val(v: &Value) -> R {

@@ -193,7 +193,7 @@ impl Engine {
                 at.extend(e.step_keys.iter().map(|k| (e.sync.map(|x| x.to_bytes()), *k)));
             }
         }
-        for (k, ss) in self.core.heard.get(s).iter().flat_map(|h| h.iter()) {
+        for (k, ss) in self.core.heard.get(s).iter().flat_map(|h| h.sync.iter()) {
             if !held.contains(&k.to_bytes()) {
                 at.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)));
             }

@@ -53,7 +53,7 @@ impl Creds {
             c.tests.push(Tested::Proof(*p.expose(), k.verifying_key().to_bytes()));
         }
         if let Some(head) = uc.head.first() {
-            c.tests.extend(uc.claims.iter().map(|key| Tested::ClaimKey { key: key.clone(), sync: *head }));
+            c.tests.extend(uc.claims.iter().map(|key| Tested::ClaimKey { key: Box::new(key.clone()), sync: *head }));
         }
         c.step = uc.step.and(uc.keys.first().map(|(k, _)| k.clone()));
         c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or(uc.head.first().copied());
@@ -75,7 +75,7 @@ impl Creds {
             c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or_else(|| head.keys(osis_crypto::RoleKey::Sync).first().map(|k| k.to_bytes()));
         }
         c.tests = rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)).collect();
-        c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: key.clone(), sync: (*sync)? })));
+        c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? })));
         c
     }
 
@@ -263,7 +263,7 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
-        let keys: Vec<[u8; 32]> = head.iter().map(|(k, _)| k.to_bytes()).collect();
+        let keys: Vec<[u8; 32]> = head.sync.iter().map(|(k, _)| k.to_bytes()).collect();
         self.cx.engine.hear_head(s, head);
         // held as a stub: its entries bound to the heard head, come before its step keys were
         // known, are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move

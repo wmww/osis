@@ -760,7 +760,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, at: 
     let head = g.head_at(s, at);
     // this node writes at the source where it holds a write key of its head, the source's head
     // being its own (the keys it acts with there, spec/sync-store.md §4)
-    let keys = head.as_ref().and_then(|h| creds.as_ref().filter(|c| h.iter().any(|(k, _)| c.at(&k.to_bytes()).is_some()) || c.head.as_ref().is_some_and(|own| own.wire() == **h)).map(|c| c.keys.clone()));
+    let keys = head.as_ref().and_then(|h| creds.as_ref().filter(|c| h.sync.iter().any(|(k, _)| c.at(&k.to_bytes()).is_some()) || c.head.as_ref().is_some_and(|own| own.wire() == **h)).map(|c| c.keys.clone()));
     let writer = keys.as_ref().is_some_and(|k| k.write.is_some()) && head.as_ref().zip(creds.as_ref().and_then(|c| c.head.as_ref())).is_some_and(|(h, own)| own.wire() == **h);
     let quiet = seen.present.is_empty() && seen.deleted.is_empty();
     // a writer's own entries stand under the source's head where it writes it
@@ -992,7 +992,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
         // Behind: its head's sync keys all this node's of epochs past (held, none its head's); a
         // head naming a sync key this node does not hold is ahead of it or beside it
         let own: Vec<[u8; 32]> = creds.head.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)).map(|k| k.to_bytes()).collect();
-        let behind = !role && !head.is_empty() && head.iter().all(|(k, _)| creds.at(&k.to_bytes()).is_some() && !own.contains(&k.to_bytes()));
+        let behind = !role && !head.sync.is_empty() && head.sync.iter().all(|(k, _)| creds.at(&k.to_bytes()).is_some() && !own.contains(&k.to_bytes()));
         if !behind {
             t.acts.insert(Act::Deposit { at: src.at, head, blob: e.blob });
         }

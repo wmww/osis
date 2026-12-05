@@ -109,7 +109,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NOT_HEAD_KEY] }),
         ("head", Msg::Head { id: 15, unit_tid: l }),
         ("head reply", Msg::HeadReply { id: 15, head: f.head.wire() }),
-        ("head reply of no head", Msg::HeadReply { id: 16, head: vec![] }),
+        ("head reply of no head", Msg::HeadReply { id: 16, head: Default::default() }),
         ("delete", Msg::Delete { id: 14, unit_tid: l, items: vec![DeleteItem::sign(&f.delete, &l, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &l, id(0xd2)).expect("fixed delete")] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(l, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),

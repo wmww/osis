@@ -174,7 +174,7 @@ impl Engine {
     /// head sync epoch (its own heads', the heard one's, `more`).
     fn step_keys(&mut self, s: &Tid, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
-        head.extend(self.core.heard.get(s).iter().flat_map(|h| h.iter()).flat_map(|(_, ss)| ss.iter().copied()));
+        head.extend(self.core.heard.get(s).iter().flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
         let mut all = head.clone();
         for t in things {
             for o in self.owned_units(t)?.iter().filter(|o| o.id == *s) {

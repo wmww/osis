@@ -110,8 +110,8 @@ pub enum Tested {
     /// A sync proof, with the sync key it is of.
     Proof([u8; 32], [u8; 32]),
     /// A claim key, its secret half: the Hit carries an open signature by it; `sync` the sync key
-    /// of the step it is a claim key at, which signs the answer.
-    ClaimKey { key: SigningSecret, sync: [u8; 32] },
+    /// of the head sync epoch it is a claim key at, which signs the answer.
+    ClaimKey { key: Box<SigningSecret>, sync: [u8; 32] },
 }
 
 impl Tested {

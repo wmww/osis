@@ -133,7 +133,7 @@ fn list_caps_spec_wire_11_2() {
     use crate::limits::*;
     let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
-    let cases: [Case; 12] = [
+    let cases: [Case; 11] = [
         ("delete", 3, None, MAX_DELETE_ITEMS),
         ("status", 2, None, MAX_DELETE_ITEMS),
         ("fetch reply", 2, None, MAX_FETCH_IDS),
@@ -145,7 +145,6 @@ fn list_caps_spec_wire_11_2() {
         ("prove", 2, None, MAX_PROOFS),
         ("prove", 3, None, MAX_PROOF_COPIES),
         ("resume", 3, None, MAX_RESUME_TAGS),
-        ("head reply", 2, None, MAX_HEAD_KEYS),
     ];
     for (name, pos, inner, cap) in cases {
         let m = &ms[name];

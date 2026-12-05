@@ -30,8 +30,13 @@ pub struct Head {
 }
 
 /// What a Head answer and a head event carry (spec/wire.md §11.2): per head sync epoch whose
-/// sync key the answerer knows, that key and its step keys.
-pub type WireHead = Vec<(VerifyingKey, Vec<[u8; 32]>)>;
+/// sync key the answerer knows, that key and its step keys; and the head write keys, so a head
+/// moved by a write rotation alone is seen to move.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WireHead {
+    pub sync: Vec<(VerifyingKey, Vec<[u8; 32]>)>,
+    pub write: Vec<VerifyingKey>,
+}
 
 /// The ID of a head: what tells two heads apart (a head event's, a refusal's), BLAKE3 of its
 /// canonical bytes.
@@ -112,7 +117,7 @@ impl Head {
 
     /// What a Head answer carries of it (spec/wire.md §11.2).
     pub fn wire(&self) -> WireHead {
-        self.sync.iter().filter_map(|s| Some((s.sync?, s.step_keys.clone()))).collect()
+        WireHead { sync: self.sync.iter().filter_map(|s| Some((s.sync?, s.step_keys.clone()))).collect(), write: self.write.clone() }
     }
 
     pub fn to_value(&self) -> Value {
@@ -148,21 +153,25 @@ impl Head {
     }
 }
 
-/// `head` on the wire: `[[sync_pk, [step_key*]]*]` (spec/wire.md §11.2).
+/// `head` on the wire: `[[[sync_pk, [step_key*]]*], [write_pk*]]` (spec/wire.md §11.2).
 pub fn wire_head_value(h: &WireHead) -> Value {
-    Value::List(h.iter().map(|(k, ss)| Value::List(vec![Value::bytes(&k.to_bytes()), step_keys_value(ss)])).collect())
+    let sync = h.sync.iter().map(|(k, ss)| Value::List(vec![Value::bytes(&k.to_bytes()), step_keys_value(ss)]));
+    Value::List(vec![Value::List(sync.collect()), keys_value(&h.write)])
 }
 
 /// Reads `head` off the wire.
 pub fn wire_head_from(v: &Value) -> Result<WireHead, Error> {
     let Value::List(xs) = v else { return Err(Error::Malformed("head")) };
-    xs.iter()
+    let [Value::List(sync), write] = xs.as_slice() else { return Err(Error::Malformed("head")) };
+    let sync = sync
+        .iter()
         .map(|x| {
             let Value::List(f) = x else { return Err(Error::Malformed("head epoch")) };
             let [k, ss] = f.as_slice() else { return Err(Error::Malformed("head epoch")) };
             Ok((get_key(k, "head sync key")?, step_keys_from(ss)?))
         })
-        .collect()
+        .collect::<Result<_, Error>>()?;
+    Ok(WireHead { sync, write: keys_from(write, "head write key")? })
 }
 
 #[cfg(test)]
@@ -205,7 +214,8 @@ pub(crate) mod tests {
         assert!(two.bears(RoleKey::Write, &b.write[0]) && !two.bears(RoleKey::Sync, &b.write[0]));
         assert_ne!(a.id(), b.id());
         two.sync[0].sync = None;
-        assert_eq!(two.wire().len(), 1);
+        assert_eq!(two.wire().sync.len(), 1);
+        assert_eq!(two.wire().write, two.write, "its write keys");
         assert_eq!(wire_head_from(&wire_head_value(&two.wire())).unwrap(), two.wire());
         assert!(Head::parse(&[0x80]).is_err());
     }
