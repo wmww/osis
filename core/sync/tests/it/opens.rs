@@ -216,15 +216,13 @@ fn a_store_granted_later_opens_with_no_head_spec_sync_opens_4() {
     assert!(p.a.opens.work().tested <= tested + 1, "the reader tested S again once at most");
 }
 
-// spec/sync-opens.md §4 (Source: a class that moves closes the member, and S opens again with
-// both classes declared anew): a, open with b on S by J, comes to hold S for keys and back to
-// read before its Offer declaring keys is answered; b, told of the close, offers S declaring
-// reader as it takes a's Offer. Each side opens S by the other's exchange; at the end b's member
-// has a's class as a holds S, a reader (else b serves a S's role entries alone). Control: a
-// staying keys.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
+// spec/sync-opens.md §4 (Source: a class that moves closes the member, and the move finds it again
+// with the class declared anew), §6 (Lost): a, sharing S with b, comes to hold S as a stub and
+// back to read before b reads its Lost and names; at the end each side holds one member at a's
+// class now, and the Lost b answers a's with closes nothing a found since (else the two close
+// and find S in turn for good). Control: a staying a stub.
 #[test]
-fn crossing_offers_leave_both_sides_one_class_spec_sync_opens_4() {
+fn a_class_moving_and_back_settles_on_one_member_spec_sync_opens_4() {
     use osis_sync::types::Holding;
     for back in [true, false] {
         let st = StepKeys::new(1, 0);
@@ -868,7 +866,9 @@ fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
         // S closed: the peer's Lost again names no member open here
         let id = adv.id();
         adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-        assert!(of_kind(&k.sent(), 38).is_empty(), "ending {ending}: not answered");
+        let sent = k.sent();
+        assert!(of_kind(&sent, 38).is_empty(), "ending {ending}: not answered");
+        assert_eq!(shared(&sent, id).unwrap()[0].code, Code::DECLINED, "the item refused: no member closed");
     }
 }
 
