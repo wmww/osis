@@ -4,7 +4,7 @@
 A worker does one job from its brief and lands it on main. Read notes/agents/common.md first, then what the brief names.
 
 ## Setup
-- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees); work only there and touch nothing in the main checkout. A helper you spawn gets its own claimed worktree.
+- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees); work only there and touch nothing in the main checkout. Spawn no helper agents: only the coordinator spawns (the slots are shared).
 - **Notes, issues and spec only**: edit in the main checkout, no worktree. Others may have uncommitted edits there: `git add` only your files, never `commit -a`, never stash.
 - One session that never waits on another job: pieces in order, each landed. Once the session is long, stop at the next landed point and report what is left.
 
