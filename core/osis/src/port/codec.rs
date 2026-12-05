@@ -496,7 +496,7 @@ pub(crate) fn write_op_to(o: &WriteOp) -> Result<Value> {
     let k = |k: &u32| u(u64::from(*k));
     Ok(Value::List(match o {
         WriteOp::Create(rec) => vec![u(0), rec.to_value()],
-        WriteOp::CreateWithKeys(rec) => vec![u(1), rec.to_value()],
+        WriteOp::CreateActor(rec) => vec![u(1), rec.to_value()],
         WriteOp::Path { tid, key, op } => vec![u(2), tid.to_wire(), k(key), path_op_to(op)?],
         WriteOp::Fire { tid, key, v, replaces } => vec![u(3), tid.to_wire(), k(key), v.clone(), replaces.to_wire()],
         WriteOp::PurgeBy { tid, key, by } => vec![u(4), tid.to_wire(), k(key), u(*by as u64)],
@@ -514,7 +514,7 @@ pub(crate) fn write_op_from(v: Value) -> Result<WriteOp> {
     let record = |r: Value| CreationRecord::from_value(&r).ok_or_else(|| bad("creation record"));
     Ok(match case {
         0 => args(a, w).and_then(|[r]| record(r)).map(WriteOp::Create)?,
-        1 => args(a, w).and_then(|[r]| record(r)).map(WriteOp::CreateWithKeys)?,
+        1 => args(a, w).and_then(|[r]| record(r)).map(WriteOp::CreateActor)?,
         2 => {
             let [t, key, op] = args(a, w)?;
             WriteOp::Path { tid: Form::from_wire(t)?, key: k(key)?, op: path_op_from(op)? }
@@ -936,6 +936,7 @@ pub(crate) fn outcome_of(e: &Error) -> Outcome {
         Error::UnknownKeys { tid } => (ApiCode::UNKNOWN_KEYS, vec![tid.to_wire()]),
         Error::Permission { tid, needs } => (ApiCode::PERMISSION, vec![tid.to_wire(), needs.to_wire()]),
         Error::LeavesNoAdmin { tid } => (ApiCode::LEAVES_NO_ADMIN, vec![tid.to_wire()]),
+        Error::NotActor { tid } => (ApiCode::NOT_ACTOR, vec![tid.to_wire()]),
         Error::Type { path, reason } => (ApiCode::TYPE, vec![path.to_wire(), Value::Str(reason.clone())]),
         Error::TooLarge { limit } => (ApiCode::TOO_LARGE, vec![limit.to_wire()]),
         Error::Stranded { things } => (ApiCode::STRANDED, vec![things.to_wire()]),
@@ -967,6 +968,7 @@ pub(crate) fn error_of(code: u64, detail: Vec<Value>) -> Error {
         ApiCode::UNKNOWN_THING => read(first).map(|tid| Error::UnknownThing { tid }),
         ApiCode::UNKNOWN_KEYS => read(first).map(|tid| Error::UnknownKeys { tid }),
         ApiCode::LEAVES_NO_ADMIN => read(first).map(|tid| Error::LeavesNoAdmin { tid }),
+        ApiCode::NOT_ACTOR => read(first).map(|tid| Error::NotActor { tid }),
         ApiCode::PERMISSION => read(first).zip(read(second)).map(|(tid, needs)| Error::Permission { tid, needs }),
         ApiCode::TYPE => read(first).map(|path| Error::Type { path, reason: text.clone() }),
         ApiCode::NOT_UNDOABLE => read(first).zip(read(second)).map(|(commit, reason)| Error::NotUndoable { commit, reason }),

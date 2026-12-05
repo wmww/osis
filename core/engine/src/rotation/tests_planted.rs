@@ -277,30 +277,3 @@ fn box_on_a_dependent_thing_splits_nobody_spec_sync_set_2() {
     assert!(reads_key(&mut lp, 0, y, "by R"), "R's write on Y never reaches A");
 }
 
-// interim (notes/dependence-proposal.md Build order), was (Counts as independent): G (peer 1) is granted read on g and holds
-// everything of g but its keysets (each `keys.0` part on g withheld). A reader counts by a
-// keyset alone, so its box and g's step leave g dependent at G until one arrives, and G reads g
-// once synced.
-#[test]
-fn a_grantee_reads_its_target_once_the_keyset_arrives_spec_permissions_4() {
-    let mut lp = super::tests::synced(2);
-    let g = super::tests::target_thing(&mut lp, 0);
-    put_on(&mut lp, 0, g, "k", 1);
-    let gr = lp.peers[1].engine.tid();
-    lp.peers[0].engine.grant(&g, &gr, &grant(Role::Read)).unwrap();
-    let keys = Ak::new("keys.0").unwrap();
-    for pk in lp.packages_to(0, 1).unwrap() {
-        let h = lp.peers[0].engine.header(&pk.id).unwrap();
-        let parts: BTreeSet<usize> = (0..h.aspects.len()).filter(|i| h.aspects.get(*i).is_none_or(|a| a.tid != g || a.ak != keys)).collect();
-        let Some(pk) = lp.peers[0].engine.package_of_parts(&pk.id, &parts).unwrap() else { continue };
-        let _ = lp.deliver(1, &pk);
-    }
-    lp.settle_needs().unwrap();
-    let e1 = &lp.peers[1].engine;
-    assert!(!e1.core.is_independent(&g), "G holds a keyset of g");
-    assert!(!e1.core.counts_independent(&g), "G counts g independent by its box and g's step, reading g");
-    lp.peers[1].restart(7).unwrap();
-    lp.sync_all().unwrap();
-    assert!(reads_key(&mut lp, 1, g, "k"));
-}
-

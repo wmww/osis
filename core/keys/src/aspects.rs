@@ -1,7 +1,7 @@
 //! `keys.0` and `secrets.0` contents and the writes rotations, grants and re-seals make to them
 //! (spec/crypto.md §3, §4; types: osis-schema `core_types`).
 
-use crate::epoch::{ActorEpochs, SUITE};
+use crate::epoch::{ActorEpochs, Listed, SUITE, Salt};
 use crate::names::Names;
 use crate::Error;
 use osis_base::{CommitId, Role};
@@ -49,12 +49,22 @@ pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet
         claim: None,
         key,
         step_key: None,
+        salt: None,
+        offset: None,
+        salts: BTreeSet::new(),
     }
 }
 
-/// What the rotation writing keyset `ks` supersedes, as its keyset lists it (spec/crypto.md §4).
-fn superseded_of(ks: &Keyset) -> Result<BTreeSet<Epoch>, Error> {
-    ks.supersedes.iter().map(from_schema).collect()
+/// What the rotation writing keyset `ks` lists (spec/crypto.md §4 Lists), and its own salt where
+/// it is a salt rotation. A salt without an offset, or an offset without a salt, is bad input
+/// (spec/wire.md §7).
+fn listed_of(ks: &Keyset) -> Result<Listed, Error> {
+    let salt = match (ks.salt, ks.offset) {
+        (Some(salt), Some(offset)) => Some(Salt { salt, offset }),
+        (None, None) => None,
+        _ => return Err(Error::Mismatch("a keyset's salt and offset come together")),
+    };
+    Ok(Listed { epochs: ks.supersedes.iter().map(from_schema).collect::<Result<_, _>>()?, salts: ks.salts.clone(), salt })
 }
 
 /// A write to `secrets.0`: boxes put, boxes removed, history boxes put (spec/crypto.md §4).
@@ -111,11 +121,11 @@ impl SecretsWrite {
     /// at, with what that keyset lists as superseded. A grant or re-seal re-writes history boxes
     /// but writes no keyset, so it makes none. Superseded epochs not below e are kept here;
     /// `RoleEpochs` drops them.
-    pub fn rotation_commit(&self, keys: &KeysWrite) -> Result<Vec<(Role, Epoch, BTreeSet<Epoch>)>, Error> {
+    pub fn rotation_commit(&self, keys: &KeysWrite) -> Result<Vec<(Role, Epoch, Listed)>, Error> {
         let mut out = Vec::new();
         for (r, ks) in &keys.keysets {
             if self.history.contains_key(&HistoryKey { role: *r, epoch: ks.epoch.clone() }) {
-                out.push((*r, from_schema(&ks.epoch)?, superseded_of(ks)?));
+                out.push((*r, from_schema(&ks.epoch)?, listed_of(ks)?));
             }
         }
         Ok(out)

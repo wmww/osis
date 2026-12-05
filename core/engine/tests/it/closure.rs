@@ -139,9 +139,9 @@ fn a_thing_leaving_two_units_at_once_notes_both_spec_sync_set_3() {
     let e = &mut lp.peers[0].engine;
     let me = e.tid();
     let g = make(e, me, d);
-    e.make_independent(&g).unwrap();
+    e.set_actor(&g, true).unwrap();
     let a = make(e, g, g);
-    e.make_independent(&a).unwrap();
+    e.set_actor(&a, true).unwrap();
     let x = make(e, a, a);
     assert_eq!(e.units_holding(&x), [g, a].into());
     strong(e, a, x, false);
@@ -190,7 +190,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
     // minted with the local node root would have no carrier, interim (notes/dependence-proposal.md Build order): was First entry)
     let me = e.tid();
     let a = make(e, me, d);
-    e.make_independent(&a).unwrap();
+    e.set_actor(&a, true).unwrap();
     for _ in 0..m {
         make(e, a, a);
     }
@@ -245,7 +245,7 @@ fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
     let x = make(e, d, d);
     let me = e.tid();
     let a = make(e, me, d);
-    e.make_independent(&a).unwrap();
+    e.set_actor(&a, true).unwrap();
     let y = make(e, a, a);
     e.set_sourced([a].into(), &Default::default()).unwrap();
     e.check_closure();
@@ -281,7 +281,7 @@ fn sync_units_are_the_models_plain_spec_sync_set_2() {
         // model things 0..3 independent (minted with the node thing as admin and made independent, held by D), 3..7 dependent, minted with admin independent i % 3
         let mut tids: Vec<Tid> = (0..3).map(|_| make(e, p, d)).collect();
         for t in &tids {
-            e.make_independent(t).unwrap();
+            e.set_actor(t, true).unwrap();
         }
         let mut kinds = vec![hc::Kind::Independent; 3];
         let mut edges = hc::Edges::new();
@@ -387,7 +387,7 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
     assert!(e.closure_holds(&d), "the node root");
     let (x, u) = (make(e, p, d), make(e, p, d));
     for t in [x, u] {
-        e.make_independent(&t).unwrap();
+        e.set_actor(&t, true).unwrap();
     }
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
@@ -402,9 +402,9 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
         m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(a)) }).unwrap();
         Ok::<_, osis_engine::Error>(m)
     };
-    let a = e.mint_independent(&[osis_engine::MintAdmin::Thing(p)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
+    let a = e.mint_actors(&[osis_engine::MintAdmin::Thing(p)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
     assert!(e.closure_holds(&a), "held by the transaction's next commit");
-    let r = e.mint_independent(&[osis_engine::MintAdmin::Thing(p)], |_| Ok(vec![Mutation::new()]));
+    let r = e.mint_actors(&[osis_engine::MintAdmin::Thing(p)], |_| Ok(vec![Mutation::new()]));
     assert!(matches!(r, Err(osis_engine::Error::NotHeld(_))), "{r:?}");
     let spec = osis_engine::flows::LinkSpec { target: x, role: osis_base::Role::Read, until: None, peers: vec![], single_use: false };
     e.create_link(&p, &spec).unwrap();
@@ -421,6 +421,7 @@ fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
     let x = make(e, p, d);
     let y = make(e, p, x);
     let b = make(e, y, y);
+    e.set_actor(&x, true).unwrap();
     e.grant(&y, &x, &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;

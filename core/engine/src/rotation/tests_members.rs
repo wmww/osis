@@ -222,6 +222,7 @@ fn grant_on_mint_admin_keyless_until_record_grant_goes_spec_crypto_4() {
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, x);
         lp.peers[0].commit(m).unwrap();
+        lp.peers[0].engine.set_actor(&t, true).unwrap();
         lp.hold(t);
         t
     };
@@ -1704,7 +1705,7 @@ fn destroyed_world() -> (LocalPeer, Tid, Tid, Tid, Tid) {
     m.expires_all(Time(T0.0 + 50_000));
     lp.peers[0].commit(m).unwrap();
     lp.hold(t);
-    lp.peers[0].engine.make_independent(&t).unwrap();
+    lp.peers[0].engine.set_actor(&t, true).unwrap();
     let mut m = Mutation::new();
     let d = lp.peers[0].engine.new_thing(&mut m, t);
     lp.peers[0].commit(m).unwrap();
@@ -2325,7 +2326,7 @@ fn a_record_with_no_cause_is_bad_input_spec_crypto_4() {
                 let boxing = super::recipients(tx, &h, &a, &[(m, None)])?;
                 let secrets = crate::flows::secrets_in(tx, &a)?;
                 let names = super::departures::names(tx.core, &a, None);
-                let mut rot = osis_keys::rotate_leaving_out(&a, &BTreeSet::from([Role::Read]), &held, &secrets, &boxing.holders, &boxing.left_out, &osis_keys::Carried::default(), &BTreeSet::new(), &names, false, None, &mut *tx.rng).unwrap();
+                let mut rot = osis_keys::rotate_leaving_out(&a, &BTreeSet::from([Role::Read]), &held, &secrets, &boxing.holders, &boxing.left_out, &osis_keys::Carried::default(), &BTreeSet::new(), &osis_keys::Derive::default(), &names, false, None, &mut *tx.rng).unwrap();
                 // written raw, past the writer's rules: the writer records no causeless keyset
                 let ks = rot.keys.keysets.get_mut(&Role::Read).unwrap();
                 ks.left_out.insert(m.into(), [(osis_keys::aspects::to_schema(&k), causes.clone())].into());

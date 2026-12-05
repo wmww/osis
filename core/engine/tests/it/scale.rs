@@ -296,7 +296,7 @@ fn the_undo_check_costs_what_was_written() {
 fn covered_drop(n: usize, independent: bool) -> [u64; 2] {
     let (mut lp, t) = big_map(n, false);
     if independent {
-        lp.peers[0].engine.make_independent(&t).unwrap();
+        lp.peers[0].engine.set_actor(&t, true).unwrap();
     }
     let (b, a) = (lp.peers[0].backend.clone(), big());
     let (dead, live) = (edit_entry(&mut lp, t, n / 2, false, "x"), edit_entry(&mut lp, t, n / 3, false, "y"));
@@ -567,7 +567,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
         holders.push(Recipient { holder: Tid::from_bytes(x), role: Role::Write, keys: HolderKeys { keysets, own: BTreeMap::new() }, floor: 0 });
     }
     // an independent thing's secrets are all three roles' (spec/crypto.md §3): the thing gets them first
-    e.make_independent(&a).unwrap();
+    e.set_actor(&a, true).unwrap();
     let view = e.epochs(&a).unwrap();
     let state = e.get_typed(&a, &ct::SECRETS).unwrap().unwrap_or_default();
     let r = rotate(&a, &BTreeSet::from([Role::Read, Role::Write]), &view, &state, &holders, &osis_keys::Names::default(), &mut SeededRng::from_u64(1)).unwrap();
@@ -1948,7 +1948,7 @@ fn deep_independence(d: usize) -> Work {
         lp.peers[0].commit(m).unwrap();
     }
     let b = lp.peers[0].backend.clone();
-    let (_, w) = measured(&b, || lp.peers[0].engine.make_independent(&up).unwrap());
+    let (_, w) = measured(&b, || lp.peers[0].engine.set_actor(&up, true).unwrap());
     assert!(lp.peers[0].engine.epochs(&up).is_some_and(|e| e.role(Role::Read).newest_held().is_some()));
     w
 }
@@ -2143,7 +2143,7 @@ fn removing_a_node_spec_permissions_8() {
 fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
     let (mut lp, acc) = account_nodes(n);
     let a = acc.thing;
-    let (ts, minting) = lp.peers[0].engine.mint_independent(&[osis_engine::MintAdmin::Thing(a)], |ts| {
+    let (ts, minting) = lp.peers[0].engine.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
         let mut m = Mutation::new();
         m.op(a, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(ts[0])) })?;
         m.set(ts[0], &crate::common::REG, &s("new"))?;
@@ -2229,7 +2229,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
         .map(|_| {
             lp.peers[0]
                 .engine
-                .mint_independent(&[osis_engine::MintAdmin::Thing(a)], |ts| {
+                .mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
                     let mut m = Mutation::new();
                     m.op(a, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(ts[0])) })?;
                     m.set(ts[0], &crate::common::REG, &s("new"))?;

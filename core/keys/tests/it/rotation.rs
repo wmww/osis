@@ -218,3 +218,122 @@ fn rotation_boxes_per_role_at_n_and_10n_spec_permissions_3() {
     assert_eq!((s40.0 - 1, r40s.0 - 1, r40r.0 - 1), (10 * (s4.0 - 1) + 9, 10 * (r4s.0 - 1) + 9, 10 * (r4r.0 - 1) + 9));
 }
 
+
+// spec/crypto.md §4 Derived epochs: a derived rotation's keyset carries its salt and offset and no
+// KEM key, and lists the zero salt; applied, its salt's epochs replace the zero salt's at every
+// epoch of the mint admin, its own at n one above what it rotated from, and they move with the
+// mint admin's rotation. With the record grant gone at the role (lapsed) none is current.
+#[test]
+fn derived_rotation_moves_with_the_mint_admin() {
+    use osis_keys::{AllHeld, Derive, Provenance, open_histories, rotate_leaving_out};
+    let (d, m1, m2) = (tid(9), Epoch::new(3, [1; 32]).unwrap(), Epoch::new(4, [2; 32]).unwrap());
+    let (s1, s2) = (osis_crypto::Secret32::from_bytes([1; 32]), osis_crypto::Secret32::from_bytes([2; 32]));
+    let mut base = ActorEpochs::default();
+    base.read.set_secret(m1, s1.clone());
+    base.read.set_established(m1, Provenance::Rotated);
+    let mut view = ActorEpochs::derived(&base, &d);
+    view.establish(&AllHeld);
+    let zero = view.read.current();
+    assert_eq!(zero.len(), 1);
+    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1.clone()))].into() };
+    let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
+    let ks = &rot.keys.keysets[&Role::Read];
+    assert!(ks.salt.is_some() && ks.kem_key.is_none() && ks.claim.is_none());
+    assert_eq!((ks.offset, ks.salts.clone()), (Some(1), BTreeSet::from([osis_crypto::ZERO_SALT])));
+    let new = rot.role(Role::Read).unwrap().epoch;
+    assert_eq!(new.n(), m1.n() + 1);
+    let mut secrets = Secrets::default();
+    rot.secrets.apply(&mut secrets);
+    let at = |base: &ActorEpochs, lapsed: bool| {
+        let mut v = ActorEpochs::default();
+        rot.secrets.rotated(&mut v, osis_base::CommitId([7; 32]), &rot.keys).unwrap();
+        v.add_derived(base, &d, |_| lapsed);
+        open_histories(&d, &secrets, &Default::default(), &mut v, None);
+        v.establish(&AllHeld);
+        v.settle_derived(base);
+        v
+    };
+    let v = at(&base, false);
+    assert_eq!(v.read.current(), vec![new]);
+    assert_eq!(v.read.secret(&new).map(|s| s.secret().clone()), Some(rot.role(Role::Read).unwrap().secret.secret().clone()));
+    assert!(v.read.superseded(&zero[0]));
+    // the mint admin rotates: the salt's epoch at m2, one above m2, replaces it
+    base.read.set_secret(m2, s2.clone());
+    base.read.set_rotation(m2, osis_base::CommitId([8; 32]), BTreeSet::from([m1]));
+    base.read.set_established(m2, Provenance::Rotated);
+    let v = at(&base, false);
+    let (moved, _) = ActorEpochs::derived_epoch(&d, Role::Read, &m2, &s2, &osis_keys::Salt { salt: ks.salt.unwrap(), offset: 1 });
+    assert_eq!(v.read.current(), vec![moved]);
+    assert_eq!(moved.n(), m2.n() + 1);
+    let l = at(&base, true);
+    assert!(l.read.current().is_empty(), "{:?}", l.read.current().iter().map(|e| l.read.get(e)).collect::<Vec<_>>());
+}
+
+// spec/crypto.md §4 Derived epochs: concurrent derived rotations from one view (two departures
+// handled at once) draw fresh salts, so they fork with distinct secrets; a counter would give
+// both one secret, and the rotator unaware of the other departure would box it (EpochDerive
+// `E_int`).
+#[test]
+fn concurrent_derived_rotations_fork_by_salt_spec_crypto_4() {
+    use osis_keys::{AllHeld, Derive, Provenance, rotate_leaving_out};
+    let (d, m1) = (tid(9), Epoch::new(3, [1; 32]).unwrap());
+    let s1 = osis_crypto::Secret32::from_bytes([1; 32]);
+    let mut base = ActorEpochs::default();
+    base.read.set_secret(m1, s1.clone());
+    base.read.set_established(m1, Provenance::Rotated);
+    let mut view = ActorEpochs::derived(&base, &d);
+    view.establish(&AllHeld);
+    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1))].into() };
+    let rot = |seed| rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(seed)).unwrap();
+    let (a, b) = (rot(1), rot(2));
+    let (ea, eb) = (a.role(Role::Read).unwrap(), b.role(Role::Read).unwrap());
+    assert_eq!(ea.epoch.n(), eb.epoch.n());
+    assert_ne!(a.keys.keysets[&Role::Read].salt, b.keys.keysets[&Role::Read].salt);
+    assert_ne!(ea.secret.secret(), eb.secret.secret());
+    assert_ne!(ea.epoch, eb.epoch);
+}
+
+// spec/crypto.md §4 Derived epochs: a derived rotation's offset is the least placing it above
+// what it rotates from, 0 where the mint admin's n is already above (an offset is never negative).
+#[test]
+fn derived_offset_zero_below_the_mint_admins_n_spec_crypto_4() {
+    use osis_keys::{AllHeld, Derive, Provenance, rotate_leaving_out};
+    let (d, m) = (tid(9), Epoch::new(5, [1; 32]).unwrap());
+    let ms = osis_crypto::Secret32::from_bytes([1; 32]);
+    let s1 = osis_crypto::Secret32::from_bytes([3; 32]);
+    let e1 = Epoch::derive(&d, Role::Read, 1, &s1).unwrap();
+    let mut view = ActorEpochs::default();
+    view.read.set_secret(e1, s1);
+    view.read.set_established(e1, Provenance::Fixed);
+    view.establish(&AllHeld);
+    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m, ms))].into() };
+    let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
+    assert_eq!(rot.keys.keysets[&Role::Read].offset, Some(0));
+    assert_eq!(rot.role(Role::Read).unwrap().epoch.n(), m.n());
+}
+
+// spec/crypto.md §4 Lists: a rotator holding no epoch of the mint admin lists the salts of the
+// salt rotations it holds, read off the thing's keysets, and not the zero salt one of them lists.
+#[test]
+fn random_rotation_outside_the_mint_admin_lists_held_salts_spec_crypto_4() {
+    use osis_keys::{AllHeld, Derive, Provenance, rotate_leaving_out};
+    let (d, m1) = (tid(9), Epoch::new(3, [1; 32]).unwrap());
+    let s1 = osis_crypto::Secret32::from_bytes([1; 32]);
+    let mut base = ActorEpochs::default();
+    base.read.set_secret(m1, s1.clone());
+    base.read.set_established(m1, Provenance::Rotated);
+    let mut view = ActorEpochs::derived(&base, &d);
+    view.establish(&AllHeld);
+    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1))].into() };
+    let salted = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
+    let salt = salted.keys.keysets[&Role::Read].salt.unwrap();
+    // the outside holder: the salt rotation's commit and a box at its epoch, no epoch of M
+    let mut out = ActorEpochs::default();
+    salted.secrets.rotated(&mut out, osis_base::CommitId([7; 32]), &salted.keys).unwrap();
+    let r = salted.role(Role::Read).unwrap();
+    out.read.set_secret(r.epoch, r.secret.secret().clone());
+    out.read.set_established(r.epoch, Provenance::Rotated);
+    out.establish(&AllHeld);
+    let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &out, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &Derive::default(), &osis_keys::Names::default(), false, None, &mut rng(2)).unwrap();
+    assert_eq!(rot.keys.keysets[&Role::Read].salts, BTreeSet::from([salt]));
+}

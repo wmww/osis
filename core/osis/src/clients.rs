@@ -84,7 +84,7 @@ impl Osis {
         // (spec/sync-set.md §2 Minting a thing)
         let thing = self.engine(|e| {
             let d = e.node_root().ok_or(osis_engine::Error::Misuse("no node root"))?;
-            let (ts, _) = e.mint_independent(&[osis_engine::MintAdmin::Thing(admin)], |ts| {
+            let (ts, _) = e.mint_actors(&[osis_engine::MintAdmin::Thing(admin)], |ts| {
                 let mut m = osis_engine::Mutation::new();
                 for t in ts {
                     m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) })?;

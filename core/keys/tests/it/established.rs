@@ -300,7 +300,7 @@ fn jumped_epochs_keep_rotation_possible() {
     let mut w = World::new();
     let mut v = w.a2v.clone();
     let top = Epoch::new(TOP, [1; 32]).unwrap();
-    v.read.set_rotation(top, cid(7), [w.e0].into());
+    v.read.set_rotation(top, cid(7), std::collections::BTreeSet::from([w.e0]));
     v.read.set_snapshot(Epoch::new(TOP - 1, [1; 32]).unwrap(), osis_base::CommitId([1; 32]));
     v.establish(&osis_keys::AllHeld);
     assert!(!v.read.is_established(&top));
@@ -309,13 +309,13 @@ fn jumped_epochs_keep_rotation_possible() {
     assert_eq!(r.role(Role::Read).unwrap().epoch.n(), w.e0.n() + 1);
     // within the headroom: established, and the chain goes on above it
     let free = Epoch::new(osis_keys::MAX_FREE_N, [1; 32]).unwrap();
-    v.read.set_rotation(free, cid(8), [w.e0].into());
+    v.read.set_rotation(free, cid(8), std::collections::BTreeSet::from([w.e0]));
     v.establish(&osis_keys::AllHeld);
     assert_eq!(v.read.current(), vec![free]);
     let next = Epoch::new(osis_keys::MAX_FREE_N + 1, [1; 32]).unwrap();
     let skip = Epoch::new(osis_keys::MAX_FREE_N + 3, [1; 32]).unwrap();
-    v.read.set_rotation(next, cid(9), [free].into());
-    v.read.set_rotation(skip, cid(10), [free].into());
+    v.read.set_rotation(next, cid(9), std::collections::BTreeSet::from([free]));
+    v.read.set_rotation(skip, cid(10), std::collections::BTreeSet::from([free]));
     v.establish(&osis_keys::AllHeld);
     assert!(v.read.is_established(&next) && !v.read.is_established(&skip));
 }

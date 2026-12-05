@@ -68,10 +68,10 @@ impl Engine {
         }
         if eph_ops.is_empty() {
             let local = self.core.node_root.and_then(|r| local_part(&mut m, r));
-            let independent = std::mem::take(&mut m.independent);
+            let actors = std::mem::take(&mut m.actors);
             let id = self.run(|tx| {
-                if !independent.is_empty() {
-                    crate::engine::acting::mint_independent_in(tx, independent, &mut crate::flows::Done::default())?;
+                if !actors.is_empty() {
+                    crate::engine::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
                 }
                 let mut id = commit_in(tx, m)?;
                 if let Some(p) = local {
@@ -85,7 +85,7 @@ impl Engine {
         // a memory commit's writes and a durable commit's are not one (spec/commits.md §2)
         // a purge request is durable whatever it names (its `purge.0` delta is no write of the app's)
         let durable = (!m.purge.is_empty()).then(|| "a purge".to_string());
-        let durable = durable.or_else(|| m.aspects.keys().next().map(|(t, k)| format!("{t} {k}"))).or_else(|| m.creates.keys().copied().chain(m.independent.iter().map(|r| r.tid())).next().map(|t| format!("the creation of {t}")));
+        let durable = durable.or_else(|| m.aspects.keys().next().map(|(t, k)| format!("{t} {k}"))).or_else(|| m.creates.keys().copied().chain(m.actors.iter().map(|r| r.tid())).next().map(|t| format!("the creation of {t}")));
         let durable = durable.or_else(|| (!(m.dead_resets.is_empty() && m.fresh_resets.is_empty() && m.undoes.is_none())).then(|| "the rest".to_string()));
         if let (Some(d), Some((t, k, _))) = (&durable, eph_ops.first()) {
             return Err(Error::Clash(format!("a commit is durable or ephemeral, and this write is both: {t} {k} is ephemeral, {d} is not. Write them as separate commits")));

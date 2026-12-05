@@ -256,7 +256,7 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
             // a view whose own floor lets nothing in: its history box carries nothing
             held.read.set_floors(Default::default(), u64::MAX);
             let names = super::departures::names(tx.core, &g, None);
-            let mut rot = osis_keys::rotate_leaving_out(&g, &BTreeSet::from(READ), &held, &secrets, &boxing.holders, &Default::default(), &Default::default(), &Default::default(), &names, false, None, &mut *tx.rng)?;
+            let mut rot = osis_keys::rotate_leaving_out(&g, &BTreeSet::from(READ), &held, &secrets, &boxing.holders, &Default::default(), &Default::default(), &Default::default(), &osis_keys::Derive::default(), &names, false, None, &mut *tx.rng)?;
             let ks = rot.keys.keysets.get_mut(&Role::Read).unwrap();
             ks.supersedes = lists.iter().map(osis_keys::aspects::to_schema).collect();
             let x = &rot.rotated[0];

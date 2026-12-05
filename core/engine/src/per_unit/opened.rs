@@ -46,7 +46,6 @@ use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_base::{CommitId, Tid};
 use osis_crypto::Epoch;
-use osis_keys::ActorEpochs;
 use osis_schema::core_types::is_content;
 use osis_store::Shred;
 
@@ -144,39 +143,17 @@ impl Core {
         Some((ep, e.read.floor(&ep)))
     }
 
-    /// Whether read epoch `ep` of thing `t` (own, or derived from its mint admin's) is
-    /// established here (spec/crypto.md §4).
+    /// Whether read epoch `ep` of thing `t` is established here (spec/crypto.md §4).
     fn read_established(&self, t: &Tid, ep: &Epoch) -> bool {
-        let own = |e: &ActorEpochs| e.read.is_established(ep);
-        if self.epochs(t).or_else(|| self.ix.secrets.get(t).map(|x| std::sync::Arc::new(x.clone()))).is_some_and(|e| own(&e)) {
-            return true;
-        }
-        self.base_derived(t).is_some_and(|d| own(&d))
+        self.epochs(t).is_some_and(|e| e.read.is_established(ep))
     }
 }
 
 impl Engine {
-    /// The read epochs of thing `t` held here with their secrets: its own (or its derived ones),
-    /// those derived from its mint admin's, and those derived down a section's chain
-    /// (`chain_epochs`): every secret `open_commit` tries.
-    pub(crate) fn read_epochs(&self, t: &Tid, chain: &[Tid]) -> Vec<(Epoch, osis_crypto::RoleSecret)> {
-        let mut out: Vec<(Epoch, osis_crypto::RoleSecret)> = self.epochs(t).map(|e| e.read.held().map(|(ep, s)| (ep, s.clone())).collect()).unwrap_or_default();
-        let mut from = |e: &ActorEpochs| {
-            for (ep, s) in ActorEpochs::derived(e, t).read.held() {
-                if !out.iter().any(|x| x.0 == ep) {
-                    out.push((ep, s.clone()));
-                }
-            }
-        };
-        if let Some(up) = self.core.created(t).and_then(osis_base::CreationRecord::mint_admin)
-            && let Some(o) = self.epochs(&up)
-        {
-            from(&o);
-        }
-        for e in self.chain_epochs(chain, &mut None) {
-            from(&e);
-        }
-        out
+    /// The read epochs of thing `t` held here with their secrets, derived ones included: every
+    /// epoch `open_commit` names.
+    pub(crate) fn read_epochs(&self, t: &Tid) -> Vec<(Epoch, osis_crypto::RoleSecret)> {
+        self.epochs(t).map(|e| e.read.held().map(|(ep, s)| (ep, s.clone())).collect()).unwrap_or_default()
     }
 
     /// Records the epoch each opened section of a commit another wrote opened under, per content

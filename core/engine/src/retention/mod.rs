@@ -2125,30 +2125,6 @@ mod tests {
         assert_eq!(end(false), keys_first, "bob covers once t turns independent here");
     }
 
-    // spec/sync-judgement.md §1 entitlement: a thing's independent is the nearest independent thing up its record
-    // chain, through mint-admin links: a dependent thing's is its mint
-    // admin's, and so is that of a thing below it; once a grant
-    // makes it independent, its own.
-    #[test]
-    fn its_independent_up_the_record_chain_spec_sync_3() {
-        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let e = &mut lp.peers[0].engine;
-        let p = e.create_with_admin(&a).unwrap().0;
-        let r = e.create_with_admin(&p).unwrap().0;
-        let mut m = Mutation::new();
-        let q = e.new_thing(&mut m, p);
-        let s = e.new_thing(&mut m, a);
-        lp.peers[0].commit(m).unwrap().unwrap();
-        let readers = |e: &crate::Engine| [p, q, r, s].map(|t| e.core.reader_of(&t));
-        assert_eq!(readers(&lp.peers[0].engine), [a; 4], "dependent: every independent is A");
-        let e = &mut lp.peers[0].engine;
-        e.grant(&p, &b, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-        assert!(e.core.ix.independent.contains(&p), "the grant made P independent");
-        assert_eq!(readers(&lp.peers[0].engine), [p, p, p, a], "P's own, S still A's");
-    }
-
     // spec/sync-compaction.md §1 (carriers): a body with live writes needs a carrier, spec/permissions.md §5.2: a
     // write made invalid (its author's removal by an admin that had not received it) counts
     // dead; a re-grant that makes it valid again counts it live again.

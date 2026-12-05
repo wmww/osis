@@ -353,7 +353,7 @@ fn a_write_failing_past_the_closures_settle_leaves_it_followed() {
     assert!(e.commit(holds(d, x, false)).is_err());
     dev.faults.revive();
     assert!(e.closure_holds(&x) && e.closure_holds(&y));
-    e.make_independent(&y).unwrap();
+    e.set_actor(&y, true).unwrap();
     assert!(e.units_holding(&y).contains(&d));
     e.check_closure();
 }

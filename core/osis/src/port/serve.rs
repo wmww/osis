@@ -396,6 +396,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::SET_ROLE => on(args, |(t, holder, role, o): (Tid, Tid, Option<crate::Role>, crate::SetRoleOpts)| h.set_role(here(h, t)?, holder, role, o)),
         method::LEAVE => on(args, |(holder, t, o): (Tid, Tid, crate::SetRoleOpts)| h.leave(holder, here(h, t)?, o)),
         method::KEYS => on(args, |(t,): (Tid,)| h.keys(t)),
+        method::SET_ACTOR => on(args, |(t, actor): (Tid, bool)| h.set_actor(here(h, t)?, actor)),
         method::GRANT_KEYS => on(args, |(t, k, role, o): (Tid, crate::Keys, crate::Role, crate::GrantOpts)| h.grant_keys(here(h, t)?, &k, role, o)),
         method::LINKS => on(args, |()| h.links()),
         method::END_LINK => on(args, |(id,): (crate::LinkId,)| h.end_link(id)),

@@ -42,9 +42,14 @@ impl To {
 
 impl Core {
     /// The step secret of sync epoch `e` of `x` (spec/sync-store.md §3), where this node holds `e`'s
-    /// sync secret and the roles secret of the read epoch `e`'s keyset names: readers alone.
+    /// sync secret and the roles secret of the read epoch `e`'s keyset names, or, `e` derived, the
+    /// step secret of its epoch of the mint admin: readers alone.
     pub(crate) fn step_secret(&self, x: &Tid, e: &Epoch) -> Option<X25519Secret> {
         let epochs = self.epochs(x)?;
+        if let Some(d) = epochs.sync.get(e).and_then(|i| i.derived) {
+            let m = self.mint_admin(x)?;
+            return Some(osis_crypto::derived_step_secret(&self.step_secret(&m, &d.base)?, x, &d.salt));
+        }
         let sync = epochs.sync.reading_secret(e)?;
         let r = self.keyset(x, Role::Sync, e)?.claim?;
         let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
@@ -65,7 +70,7 @@ impl Engine {
         }
         let mut out = Vec::new();
         for (x, ais) in by {
-            if !self.core.ix.independent.contains(&x) {
+            if !self.core.own_unit(&x) {
                 continue;
             }
             let Some((unit_tid, false)) = self.core.unit_here(&x) else { continue };

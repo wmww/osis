@@ -133,4 +133,6 @@ impl ApiCode {
     pub const IN_USE: u64 = 15;
     /// `[tid]`: the write would leave the thing with no admin and does not say it is meant.
     pub const LEAVES_NO_ADMIN: u64 = 16;
+    /// `[tid]`: a grant names a thing that is no actor.
+    pub const NOT_ACTOR: u64 = 17;
 }

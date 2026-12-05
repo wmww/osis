@@ -75,10 +75,6 @@ pub const VOID: &[u8] = b"o/";
 /// Commits whose `keys.0` part on a thing wrote a keyset in its body (`Indexes::keyset_parts`;
 /// kept while the commit is held, whatever becomes of the body): `g/` + tid + commit ID.
 pub const OWN_SECRETS: &[u8] = b"g/";
-/// Derived read epochs this node sealed a section under while their thing was dependent here, not
-/// yet carried by a rotation of it (`Indexes::derived_written`, `rotation::merge`): `dw/` + tid +
-/// the epoch's n (8 bytes, big endian) + nonce, empty.
-pub const DERIVED_WRITTEN: &[u8] = b"dw/";
 /// The epochs sections of commits another wrote opened under, per part, and those this node's own
 /// content parts were made under where their floor is above 0 (`per_unit::opened`):
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)

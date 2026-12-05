@@ -114,6 +114,7 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permiss
     let a = thing_of(&mut lp, 0, px);
     let d = thing_of(&mut lp, 0, px);
     among(&mut lp, 3);
+    lp.peers[0].engine.set_actor(&a, true).unwrap();
     let ga = lp.peers[0].engine.grant(&d, &a, &grant_of(Role::Write)).unwrap().commits;
     // A refers to D, which its writers reach through it
     lp.refer(0, a, d);
@@ -224,7 +225,7 @@ fn a_write_listing_its_mint_admins_keys_requires_their_placing_spec_crypto_7() {
     m.set(g, &REG, &s("g")).unwrap();
     let w = lp.peers[0].engine.commit(m).unwrap().unwrap();
     lp.hold(g);
-    lp.peers[0].engine.make_independent(&g).unwrap();
+    lp.peers[0].engine.set_actor(&g, true).unwrap();
     lp.peers[0].engine.grant(&g, &r, &grant_of(Role::Read)).unwrap();
     let e = &mut lp.peers[0].engine;
     let copies = e.evidence_copies().unwrap();

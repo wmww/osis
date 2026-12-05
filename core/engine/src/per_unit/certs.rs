@@ -715,7 +715,7 @@ mod tests {
         let t = lp.peers[0].engine.new_thing(&mut m, a);
         lp.peers[0].commit(m).unwrap();
         lp.sealable(0, t);
-        lp.peers[0].engine.make_independent(&t).unwrap();
+        lp.peers[0].engine.set_actor(&t, true).unwrap();
         (lp, a, t, k, rot)
     }
 

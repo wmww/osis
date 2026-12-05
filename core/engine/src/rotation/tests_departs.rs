@@ -323,8 +323,11 @@ fn a_mint_admins_removal_of_its_holder_is_a_self_removal_spec_permissions_2() {
 /// epoch, its live history entries' names and what it supersedes; and the role's current epochs.
 type Inputs = Vec<(Role, Vec<(Epoch, BTreeSet<Names>, BTreeSet<Epoch>)>, Vec<Epoch>)>;
 
+/// The epochs of held rotation commits and what they read: a zero-salt derived epoch is derived
+/// where the node holds the mint admin's epoch, a bare secret from history elsewhere.
 fn inputs(x: &osis_keys::ActorEpochs) -> Inputs {
-    osis_keys::ROLES.into_iter().map(|r| (r, x.role(r).epochs().map(|(e, i)| (*e, i.names.clone(), i.superseded_epochs())).collect(), x.role(r).current())).collect()
+    let own = |r: osis_base::Role, e: &Epoch| x.role(r).get(e).is_some_and(|i| !i.rotations.is_empty());
+    osis_keys::ROLES.into_iter().map(|r| (r, x.role(r).epochs().filter(|(e, _)| own(r, e)).map(|(e, i)| (*e, i.names.clone(), i.superseded_epochs().into_iter().filter(|s| own(r, s)).collect())).collect(), x.role(r).current())).collect()
 }
 
 // spec/crypto.md §4 (Established: some *live* entry; Supersedes: what its history box lists):

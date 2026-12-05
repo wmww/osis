@@ -1435,12 +1435,12 @@ fn a_dependent(e: &mut osis_engine::Engine, a: Tid) {
     e.commit(m).unwrap();
 }
 
-/// An independent thing minted with admin `a` (`Engine::mint_independent`): its own-secrets
+/// An independent thing minted with admin `a` (`Engine::mint_actors`): its own-secrets
 /// rotation carrying its record, then a commit of its small value and `a`'s strong to it in
 /// `holds.0`.
 fn an_independent(e: &mut osis_engine::Engine, a: Tid) {
     use osis_schema::core_types::HOLDS;
-    e.mint_independent(&[osis_engine::MintAdmin::Thing(a)], |ts| {
+    e.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
         let mut m = Mutation::new();
         m.op(a, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(ts[0])) })?;
         m.set(ts[0], &value_ak(), &Value::Str("new".into()))?;
@@ -1518,7 +1518,7 @@ fn today_table() {
             e.commit(m).unwrap();
         })
     });
-    today_row("one independent (`mint_independent`, held by A's `holds.0`)", |_| Box::new(an_independent));
+    today_row("one independent (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_independent));
 }
 
 // spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: an independent thing

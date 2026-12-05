@@ -851,13 +851,6 @@ impl Core {
         self.epochs(&a).is_some_and(|e| e.role(Role::Read).holds_any())
     }
 
-    /// Whether `y` is independent here (spec/sync-set.md §2): by the role commits held of it, or,
-    /// at a node reading none of them, by a sync secret of its own a held valid box gave that a
-    /// step of its `sync.0` bears (`Core::own_record`; not one derived from its mint admin's, nor
-    /// a reading-only one), established or not.
-    pub(crate) fn counts_independent(&self, y: &Tid) -> bool {
-        self.is_independent(y) || self.own_record(y).is_some_and(|e| Role::ALL.iter().any(|r| e.role(*r).held().next().is_some())) || self.unread(y).holds_any() && self.reads_none(y)
-    }
 
     /// How the walk enters independent thing `y` at a strong from a context that does not
     /// follow it (spec/sync-set.md §2): read where the node holds a read secret of it, kept
@@ -865,7 +858,7 @@ impl Core {
     /// it by a box: never the reading-only ones read through its mint admin's (`Core::epochs`), so
     /// a reader of the mint admin enters it by no secret of its own, whatever arrived first.
     pub(crate) fn enter(&self, y: &Tid) -> Option<Ctx> {
-        let e = self.own_record(y).and_then(|_| self.epochs(y));
+        let e = self.own_unit(y).then(|| self.epochs(y)).flatten();
         if e.as_ref().is_some_and(|e| e.role(Role::Read).holds_any()) {
             Some(Ctx::Read(*y))
         } else if e.as_ref().is_some_and(|e| e.role(Role::Sync).holds_any()) || self.unread(y).holds_any() {
@@ -943,7 +936,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
     if matches!(c, Ctx::Unread(_) | Ctx::Stub(_)) || x == y {
         return out;
     }
-    let independent = core.counts_independent(&y);
+    let independent = core.own_unit(&y);
     if strong {
         let follows = match c {
             Ctx::Local => !independent && core.opens_dependent(&y),
@@ -1049,7 +1042,7 @@ pub(crate) fn chain_holders(core: &Core, c: Ctx, o: &Tid, a: &Tid, r: Role) -> B
     });
     let counts = |y: &Tid, h: &Tid| counted(core, c, o, a, r, y, h);
     let at = |x: &Tid, y: &Tid| role_counted(core, x, y, &counts) >= Some(r);
-    roles.iter().filter(|(h, role)| **role >= r && *h != o && *h != a && **h != Tid::PUBLIC && core.is_independent(h) && at(o, h) && at(h, a)).map(|(h, _)| *h).collect()
+    roles.iter().filter(|(h, role)| **role >= r && *h != o && *h != a && **h != Tid::PUBLIC && core.own_unit(h) && at(o, h) && at(h, a)).map(|(h, _)| *h).collect()
 }
 
 /// Whether unit `c`'s judgement of a chain from its owner `o` to independent `a` at `r` reads the

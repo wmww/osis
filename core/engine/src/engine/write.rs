@@ -47,9 +47,9 @@ pub(crate) type Minted = BTreeMap<Tid, osis_keys::ActorEpochs>;
 #[derive(Clone, Debug)]
 pub struct Mutation {
     pub(crate) creates: Creates,
-    /// New things minted independent, in order, ahead of the commit
-    /// (`Mutation::create_independent`, `Engine::write`).
-    pub(crate) independent: Vec<CreationRecord>,
+    /// New things minted as actors, in order, ahead of the commit (`Mutation::create_actor`,
+    /// `Engine::write`).
+    pub(crate) actors: Vec<CreationRecord>,
     pub(crate) minted: Minted,
     pub(crate) aspects: BTreeMap<(Tid, Ak), AspectMut>,
     pub(crate) actor: Option<Tid>,
@@ -96,7 +96,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), independent: Vec::new(), minted: Minted::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), minted: Minted::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
     }
 
     /// The actor this node acts for (header field 2); default the node itself.
@@ -127,12 +127,12 @@ impl Mutation {
         self
     }
 
-    /// Records a new thing minted independent (spec/permissions.md §3): its record in its
-    /// own-secrets rotation, a commit ahead of this one in the same transaction (`Engine::write`
+    /// Records a new thing minted as an actor (spec/crypto.md §3 Actors): its record in the
+    /// rotation making it one, a commit ahead of this one in the same transaction (`Engine::write`
     /// alone writes it).
-    pub fn create_independent(&mut self, record: CreationRecord) -> Tid {
+    pub fn create_actor(&mut self, record: CreationRecord) -> Tid {
         let t = record.tid();
-        self.independent.push(record);
+        self.actors.push(record);
         t
     }
 
@@ -606,40 +606,18 @@ fn forced_split(things: usize) -> bool {
 /// that the signer holds a role on what it writes is what "written by the signer" shows. Else what
 /// `q` adds, for a thing `t` one hop past its end (not the end itself), is `t`'s last grant, read by
 /// the readers of every other thing `w` written.
-/// They read it already where `t` derives its read secret from `w` (`w` on `t`'s record chain up
-/// to `t`'s independent: `w`'s readers read `t` whole, roster and record), or where that grant is
-/// `t`'s record grant (by descent) and `w` descends from `t` (`w`'s readers hold `w`'s record chain,
-/// `t`'s record on it).
+/// They read it already where that grant is `t`'s record grant (by descent) and `w` descends from
+/// `t` (`w`'s readers hold `w`'s record chain, `t`'s record on it).
 fn clear_tells_nothing(core: &Core, plan: &CommitPlan, q: &osis_commit::Path, each: &BTreeMap<Tid, (osis_commit::Path, bool)>) -> bool {
     let Some(end) = q.things.last() else { return true };
     let rec = |t: &Tid| plan.creates.get(t).or_else(|| core.created(t)).cloned();
-    let independent = |t: &Tid| independent_in(core, t);
-    // `w` on `t`'s record chain, `t` included, stopping past `t`'s independent (`upto`) or not
-    let on_chain = |t: &Tid, w: &Tid, upto: bool| {
-        for cur in record_chain(*t, |x| rec(x).map(|r| r.record_link())).filter_map(|s| s.thing()) {
-            if cur == *w {
-                return true;
-            }
-            if upto && independent(&cur) {
-                return false;
-            }
-        }
-        false
-    };
-    each.iter().filter(|(t, _)| *t != end).all(|(t, (_, by_record))| each.keys().filter(|w| *w != t).all(|w| on_chain(t, w, true) || (*by_record && on_chain(w, t, false))))
-}
-
-/// Whether thing `t` reads by its own secrets when a content commit applies: held as
-/// independent, or one minted with a key (spec/crypto.md §3). A thing a content commit makes is dependent
-/// in it: only a role commit writing its `keys.0` makes it independent, and a role commit states
-/// no split path (`stated_paths`).
-fn independent_in(core: &Core, t: &Tid) -> bool {
-    core.ix.independent.contains(t) || core.created(t).is_some_and(|r| r.mint_admin().is_none())
+    // `t` on `w`'s record chain
+    let on_chain = |w: &Tid, t: &Tid| record_chain(*w, |x| rec(x).map(|r| r.record_link())).filter_map(|s| s.thing()).any(|cur| cur == *t);
+    each.iter().filter(|(t, _)| *t != end).all(|(t, (_, by_record))| each.keys().filter(|w| *w != t).all(|w| *by_record && on_chain(w, t)))
 }
 
 /// The read roles secret the path key of thing `t` (written by commit `plan`) is derived from
-/// (spec/crypto.md §5 Path entry): of `t`'s independent (up its record chain, the commit's own
-/// records first), at the newest current epoch held, which its sections go under; else the
+/// (spec/crypto.md §5 Path entry): of `t`'s own epochs, at the newest current epoch held, which its sections go under; else the
 /// newest whose roles secret is held (a holder left unboxed at the current epoch, spec/crypto.md
 /// §4 Low floor, writes on); else a fresh random one, so the write is never refused for its path
 /// (notes/path-form.md): only the encryptions of `t`'s parts, which carry the key, open the entry.
@@ -648,15 +626,18 @@ fn path_secret(core: &Core, plan: &CommitPlan, t: &Tid, rng: &mut dyn osis_crypt
 }
 
 fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_crypto::Secret32> {
-    // its independent, else the last thing up its chain
-    let mut x = *t;
+    // its own epochs; a thing this commit mints, nothing rotated: derived under the zero salt
+    // from the first thing up its chain whose epochs are held (spec/crypto.md §4 Derived epochs)
+    let mut below = Vec::new();
+    let mut e = None;
     for cur in record_chain(*t, |y| plan.creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
-        x = cur;
-        if independent_in(core, &cur) {
+        if let Some(x) = core.epochs(&cur).filter(|_| !plan.creates.contains_key(&cur)) {
+            e = Some(x);
             break;
         }
+        below.push(cur);
     }
-    let e = core.epochs(&x)?;
+    let e = below.iter().rev().fold(e?, |e, x| std::sync::Arc::new(osis_keys::ActorEpochs::derived(&e, x)));
     osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.roles_secret(&ep)).or_else(|| e.read.held_roles().pop().map(|(_, s)| s))
 }
 
@@ -1122,8 +1103,8 @@ impl Engine {
 
 /// Commits `m` in `tx` as one commit (`one_commit`); none when it changes nothing.
 pub(crate) fn commit_in(tx: &mut Tx<'_>, m: Mutation) -> Result<Option<CommitId>> {
-    if !m.independent.is_empty() {
-        return Err(Error::Misuse("a thing minted independent is written by `Engine::write`"));
+    if !m.actors.is_empty() {
+        return Err(Error::Misuse("a thing minted as an actor is written by `Engine::write`"));
     }
     commit_mutation(tx, m)
 }

@@ -52,7 +52,7 @@ impl Realm {
     pub fn make(db: &Osis, within: Realm, name: &str) -> Result<Realm> {
         let mut w = db.write();
         // with its keys: it holds roles on what is shared into it from the start
-        let r = w.create_with_keys(within.thing)?;
+        let r = w.create_actor(within.thing)?;
         w.hold(within.thing, r)?;
         w.at(r, REALM).set(&schema::Realm { color: None })?;
         w.at(r, NAME).set(&name.to_string())?;
@@ -163,8 +163,8 @@ impl Account {
         // by A, in one transaction (spec/permissions.md §8 Minting)
         let mut w = db.write();
         // with their keys: a node paired in or a contact learns of each with its role entries
-        let a = w.create_with_keys(db.node())?;
-        let profile = w.create_with_keys(a)?;
+        let a = w.create_actor(db.node())?;
+        let profile = w.create_actor(a)?;
         w.hold(root, a)?;
         w.at(root, SETTINGS).set(&Weak(a))?;
         w.at(a, REALM).set(&schema::Realm { color: None })?;

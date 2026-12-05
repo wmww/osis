@@ -415,7 +415,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             tx.core.ix.keyset_parts.remove(t, &id);
             tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::Yes)?;
         }
-        tx.core.ix.independent.remove(t);
+        tx.core.ix.actors.remove(t);
+        tx.core.ix.own_units.remove(t);
         tx.core.ix.secrets.remove(t);
         crate::per_unit::unread::forget(tx, t)?;
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
@@ -424,7 +425,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);
             tx.core.tree_reach.remove(t);
-            crate::rotation::merge::forget(tx, t)?;
         }
     }
     tx.core.update_timelines();

@@ -52,7 +52,7 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
 impl Core {
     /// Whether this node holds a sync secret of `g`'s own (without one its unit is a hint).
     pub(crate) fn holds_own_sync(&self, g: &Tid) -> bool {
-        self.own_record(g).is_some_and(|e| e.sync.holds_any()) || self.unread(g).holds_any()
+        self.epochs(g).is_some_and(|e| e.sync.holds_any()) || self.unread(g).holds_any()
     }
 
     /// Whether the secrets of `g` held here are sync secrets alone (one at least): it reads no
@@ -63,12 +63,12 @@ impl Core {
         self.holds_own_sync(g) && !others
     }
 
-    /// `g`'s unit, its tid (spec/sync-store.md §2), where `g` is independent by what this node
-    /// holds (`counts_independent`), with whether it is a hint: kept unread (`holds_sync_alone`)
+    /// `g`'s unit, its tid (spec/sync-store.md §2), where `g` has a unit of its own here
+    /// (`own_unit`), with whether it is a hint: kept unread (`holds_sync_alone`)
     /// holding the secret of no current sync epoch. `None` where `g` is dependent here
     /// (notes/dependence-proposal.md; interim: every thing gets its unit with carriage).
     pub(crate) fn unit_here(&self, g: &Tid) -> Option<(Tid, bool)> {
-        if !self.counts_independent(g) {
+        if !self.own_unit(g) {
             return None;
         }
         let hint = self.holds_sync_alone(g) && {
@@ -85,14 +85,14 @@ impl Core {
         self.secret_actor(t).unwrap_or(*t)
     }
 
-    /// The thing whose secrets `t`'s derive from: up the record chain to a thing with secrets of
-    /// its own, one minted with a key at the latest (independent from its minting).
+    /// The thing whose unit carries `t` (interim: notes/dependence-proposal.md Build order 2a, 3):
+    /// up the record chain to one with a unit of its own (`own_unit`), one minted with a key at
+    /// the latest. Every thing's epochs are its own (spec/crypto.md §4); a thing nothing rotated
+    /// derives them from its mint admin's under the zero salt, as this one's.
     pub fn secret_actor(&self, t: &Tid) -> Option<Tid> {
         for step in self.record_chain(t) {
             let cur = step.thing()?;
-            // independent by its role commits or by a box of its own a step bears (`counts_independent`:
-            // a grantee holds no rotation that made a granted epoch current)
-            if self.counts_independent(&cur) {
+            if self.own_unit(&cur) {
                 return Some(cur);
             }
             match step {
@@ -102,6 +102,13 @@ impl Core {
             }
         }
         None
+    }
+
+    /// Whether `t` has a unit of its own here (interim: notes/dependence-proposal.md Build order
+    /// 2a, 3; every thing gets one once units follow epochs): a held valid keyset part of it
+    /// while its `keys.0` holds a random keyset (`apply::keys::refresh_actors`), or minted with a key.
+    pub(crate) fn own_unit(&self, t: &Tid) -> bool {
+        self.ix.own_units.contains(t) || self.created(t).is_some_and(|r| r.key().is_some())
     }
 
     /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md

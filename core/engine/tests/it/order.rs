@@ -1322,6 +1322,10 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             }
             Step::GrantFlow { by, t, holder, role } => {
                 let h = if holder < 3 { ids[holder] } else { things[0] };
+                // only an actor is granted a role: the thing is made one where `by` may
+                if holder >= 3 {
+                    let _ = lp.peers[by].engine.set_actor(&h, true);
+                }
                 no = why(&lp.peers[by].engine.grant(&th(t), &h, &grant(role)));
                 Some(by)
             }

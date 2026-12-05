@@ -435,7 +435,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
     if m.is_public() {
         return Ok(Sealed::Boxed(Recipient::public(role, 0)));
     }
-    let own = tx.core.own_epochs(m);
+    let own = tx.core.epochs(m);
     let deps = super::departures(tx, m)?;
     let (mut keysets, mut secrets, mut top) = (BTreeMap::new(), BTreeMap::new(), None);
     for r in ROLES.into_iter().filter(|r| *r <= role) {

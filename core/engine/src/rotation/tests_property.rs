@@ -236,7 +236,7 @@ impl Run {
             let e = from_schema(&k.epoch).ok();
             osis_keys::box_keysets(b).into_iter().filter_map(move |via| Some((k, e?, via)))
         });
-        let superseded = |m: &Tid, r: Role, k: &Epoch| core.epochs(m).is_some_and(|ep| ep.role(r).epochs().any(|(_, info)| info.rotations.iter().any(|(_, list)| list.contains(k))));
+        let superseded = |m: &Tid, r: Role, k: &Epoch| core.epochs(m).is_some_and(|ep| ep.role(r).epochs().any(|(_, info)| info.rotations.iter().any(|(_, list)| list.epochs.contains(k))));
         sealed.filter(|(k, _, via)| superseded(&k.holder.0, k.role, via)).map(|(k, e, _)| (a, k.role, e, k.holder.0)).collect()
     }
 
@@ -363,7 +363,7 @@ impl Run {
     /// peer `o` judges it settled, names it (spec/crypto.md §4, Stale).
     fn superseded(&self, o: usize, held: &BTreeSet<CommitId>, m: Tid, r: Role, k: &Epoch) -> bool {
         let Some(ep) = self.lp.peers[o].engine.core.epochs(&m) else { return false };
-        ep.role(r).epochs().any(|(_, info)| info.rotations.iter().any(|(c, list)| held.contains(c) && list.contains(k)))
+        ep.role(r).epochs().any(|(_, info)| info.rotations.iter().any(|(c, list)| held.contains(c) && list.epochs.contains(k)))
     }
 
     /// Whether a box to holder `m` at keyset `k` of role `r`, sealed by a rotator lacking
@@ -913,7 +913,7 @@ fn held_while_current(run: &Run, o: usize, d: usize, t: Tid, r: Role, e: &Epoch)
     let Some(start) = core.ix.epoch_intro.get(&(t, r, *e)).and_then(|(_, c)| point(c)) else { return false };
     let just_after = |p: osis_perm::Point| osis_perm::Point { commit: CommitId([0xff; 32]), ..p };
     let ep = core.epochs(&t).unwrap_or_default();
-    let end = ep.role(r).epochs().flat_map(|(_, info)| info.rotations.iter().filter(|(_, list)| list.contains(e)).filter_map(|(c, _)| point(c))).min();
+    let end = ep.role(r).epochs().flat_map(|(_, info)| info.rotations.iter().filter(|(_, list)| list.epochs.contains(e)).filter_map(|(c, _)| point(c))).min();
     let before_end = |p: &osis_perm::Point| end.is_none_or(|x| *p < x);
     let writes = run.all().iter().filter_map(|a| core.timelines().get(a)).flat_map(|tl| tl.applied_writes().into_values()).filter(|p| *p > start).collect::<BTreeSet<_>>();
     std::iter::once(start).chain(writes).map(just_after).filter(before_end).any(|p| access_at(run, o, d, t, r, Some(p)))

@@ -33,7 +33,7 @@ fn independent_of_0(lp: &mut osis_engine::local_peer::LocalPeer) -> osis_base::T
     let e = &mut lp.peers[0].engine;
     let me = e.tid();
     let (t, _) = e.create_with_admin(&me).unwrap();
-    e.make_independent(&t).unwrap();
+    e.set_actor(&t, true).unwrap();
     t
 }
 

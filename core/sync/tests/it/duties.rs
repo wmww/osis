@@ -12,7 +12,7 @@ fn things(w: &mut World, n: usize) {
             let mut m = osis_engine::Mutation::new();
             let t = e.new_thing(&mut m, a);
             e.commit(m).unwrap();
-            e.make_independent(&t).unwrap();
+            e.set_actor(&t, true).unwrap();
         });
     }
     w.run();

@@ -1418,7 +1418,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     }
     // after the rebuilds: a keyset or secrets flip reads its aspect's state
     super::keys::rebuild_keysets(tx, &keyset_flips)?;
-    super::keys::refresh_independent(tx, &keyset_flips, true)?;
+    super::keys::refresh_actors(tx, &keyset_flips)?;
     for (c, ai, now_valid) in secrets_flips {
         if now_valid {
             super::keys::revalidated(tx, &c, ai)?;

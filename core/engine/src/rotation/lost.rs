@@ -593,7 +593,7 @@ fn with_unread_below(core: &Core, mut lost: Vec<Tid>) -> Vec<Tid> {
     let mut work = lost.clone();
     while let Some(a) = work.pop() {
         for c in core.ix.held.mint_admin_of(&a).copied().collect::<Vec<_>>() {
-            let independent = core.ix.independent.contains(&c);
+            let independent = core.own_unit(&c);
             if (independent && readable(core, &c)) || !seen.insert(c) {
                 continue;
             }

@@ -110,11 +110,11 @@ impl Engine {
         holder.is_public() || reads(holder) || self.grants_of(holder).iter().any(reads)
     }
 
-    /// Mints independent things (spec/permissions.md §3), each with its mint admin (a thing, or one
+    /// Mints things as actors (spec/crypto.md §3 Actors), each with its mint admin (a thing, or one
     /// minted before it here), then commits what `also` builds for them, in order, all in one
     /// transaction: a crash or a failure leaves all or none (`flows::links` shares the shape). Their
     /// tids, in `admins`' order.
-    pub fn mint_independent(&mut self, admins: &[MintAdmin], also: impl FnOnce(&[Tid]) -> Result<Vec<Mutation>>) -> Result<(Vec<Tid>, Done)> {
+    pub fn mint_actors(&mut self, admins: &[MintAdmin], also: impl FnOnce(&[Tid]) -> Result<Vec<Mutation>>) -> Result<(Vec<Tid>, Done)> {
         self.run(|tx| {
             let mut done = Done::default();
             let mut recs: Vec<osis_base::CreationRecord> = Vec::new();
@@ -127,7 +127,7 @@ impl Engine {
             }
             let ts: Vec<Tid> = recs.iter().map(osis_base::CreationRecord::tid).collect();
             let muts = also(&ts)?;
-            mint_independent_in(tx, recs, &mut done)?;
+            mint_actors_in(tx, recs, &mut done)?;
             for m in muts {
                 done.add(Engine::commit_tx(tx, m)?);
             }
@@ -136,23 +136,16 @@ impl Engine {
     }
 }
 
-/// Mints the things of `recs` independent (spec/permissions.md §3), in order, each one's record
-/// in its own-secrets rotation, ahead of `muts`, the commits the transaction writes for them.
-/// What the transaction gives each that a keyset written now carries a KEM key for (spec/crypto.md
-/// §3, Published KEM keys): admin on a thing minted after it (its record grant).
-pub(crate) fn mint_independent_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
-    for (i, t) in recs.iter().map(osis_base::CreationRecord::tid).enumerate() {
-        if recs.iter().skip(i + 1).any(|r| r.mint_admin() == Some(t)) {
-            tx.publishing.push(t);
-        }
-    }
+/// Mints the things of `recs` as actors (spec/permissions.md §3), in order, each one's record in
+/// the rotation making it one, ahead of the commits the transaction writes for them.
+pub(crate) fn mint_actors_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
     for rec in recs {
-        rotation::own_secrets_new(tx, rec, None, done)?;
+        rotation::mint_actor(tx, rec, None, done)?;
     }
     Ok(())
 }
 
-/// A mint admin of a thing `Engine::mint_independent` mints.
+/// A mint admin of a thing `Engine::mint_actors` mints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MintAdmin {
     /// A thing that exists.
