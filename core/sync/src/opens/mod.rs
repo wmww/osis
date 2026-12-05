@@ -714,9 +714,6 @@ pub struct Opens {
     /// order.
     wanted: BTreeMap<Tid, u64>,
     wanted_by: BTreeMap<[u8; 32], Tid>,
-    /// Opens ended since the step's entries were last logged (`settle_ends`): their `until` is
-    /// judged again then, and none of their members closes before.
-    ending: BTreeSet<(RecordId, Tid)>,
     wanted_log: BTreeSet<(u64, Tid)>,
     /// The wanted things a peer found, each with the chain it was found with (none before the
     /// store's rows are read).
@@ -759,7 +756,6 @@ impl Default for Opens {
             unjudged: None,
             wanted: BTreeMap::new(),
             wanted_by: BTreeMap::new(),
-            ending: BTreeSet::new(),
             wanted_log: BTreeSet::new(),
             found: None,
             work: Work::default(),
@@ -1084,57 +1080,6 @@ impl Opens {
         Ok(acted)
     }
 
-    /// After the step logged its entries (spec/sync-opens.md §6: an ended member's `until` is
-    /// where an entry ending its epoch was first logged, judged in the step that applies the
-    /// change, before any PullReply or Stream of it): the opens ended since take their `until`
-    /// again, a later one moving their members' with it, and their members served everything
-    /// close. An own write is applied before the step logs it, so the first judgement may
-    /// precede its entries.
-    pub fn settle_ends(&mut self, cx: &mut Cx, sessions: &mut Sessions, unread: &Unread, moved: &mut Vec<Moved>) -> Result<bool> {
-        if self.ending.is_empty() {
-            return Ok(false);
-        }
-        self.live(cx, sessions, unread, |o, ctx| o.judge_ends(ctx, moved));
-        if let Some(e) = self.fault.take() {
-            return Err(e.into());
-        }
-        Ok(true)
-    }
-
-    /// `settle_ends` on `ctx` (tests drive it after `tick`).
-    pub fn judge_ends(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
-        for (rid, p) in std::mem::take(&mut self.ending) {
-            let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { continue };
-            let Some(was) = o.until else { continue };
-            let until = ctx.holds.until(&p, &o.by);
-            let Some(r) = self.records.get_mut(&rid) else { continue };
-            let members: Vec<Unit> = r.members.iter().filter(|(_, m)| m.via.contains(&p)).map(|(s, _)| *s).collect();
-            if until > was {
-                if let Some(x) = r.opens.get_mut(&p) {
-                    x.until = Some(until);
-                }
-                // a member ended by it takes the later `until`
-                let later: Vec<(Unit, Position)> = members.iter().filter_map(|s| {
-                    let m = r.members.get(s)?;
-                    let (_, du) = derive(&r.opens, &m.via)?;
-                    Some((*s, du?)).filter(|(_, du)| m.until.is_some_and(|mu| *du > mu))
-                }).collect();
-                if r.kept {
-                    self.dirty(rid).opens.insert(p);
-                }
-                for (s, du) in later {
-                    self.set_until(rid, &s, du, moved);
-                }
-            }
-            if let Some(c) = self.conn_on(rid) {
-                for s in members {
-                    self.close_if_reached(ctx, c, s, moved);
-                }
-            }
-            self.sweep_opens(ctx, rid);
-        }
-    }
-
     /// `conn`'s members (stamped whole: a judgement of one reads `member`).
     pub fn members(&self, conn: ConnId) -> &BTreeMap<Unit, Member> {
         self.member_stamps.read_all();
@@ -1349,10 +1294,6 @@ impl Opens {
     fn close_if_reached(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s) else { return };
         let Some(until) = m.until else { return };
-        let rid = self.conns.get(&conn).and_then(|c| c.rec);
-        if m.via.iter().any(|p| rid.is_some_and(|r| self.ending.contains(&(r, *p)))) {
-            return;
-        }
         let reported = self.reported_at(conn, &s);
         let reached = reported.is_some_and(|(p, _)| *p >= until) || !ctx.holds.to_serve(&s, reported.map(|(_, c)| c), until);
         if reached {
@@ -3621,7 +3562,6 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
         } else if !open_of_head(&adm, &o) && o.until.is_none() {
             let until = ctx.holds.until(&p, &o.by);
-            self.ending.insert((rid, p));
             let Some(r) = self.records.get_mut(&rid) else { return };
             if let Some(x) = r.opens.get_mut(&p) {
                 x.until = Some(until);

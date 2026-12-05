@@ -831,13 +831,11 @@ impl Node {
             acted |= acts.by(Act::Leave, self.leave.settle(&mut crate::leave::Live { cx: &mut cx, status: &self.status })?);
             acted |= acts.by(Act::Store, osis_base::costs::scoped("driver store", || self.driver.store.settle(cx.engine, cx.store, cx.now))?);
             acted |= acts.by(Act::Unread, self.unread.settle(&mut cx)?);
-            acted |= acts.by(Act::Opens, self.opens.settle(&mut cx, sessions, &self.unread, &mut moved)?);
-            self.moved(&mut moved, out);
-            let mut cx = cx!(self, out);
-            let sessions = &mut self.driver.sessions;
             let (mut fetches, mut gives) = (Vec::new(), Vec::new());
             acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &self.unread, &mut fetches, &mut gives)?);
-            acted |= acts.by(Act::Opens, self.opens.settle_ends(&mut cx, sessions, &self.unread, &mut moved)?);
+            // opens after read: an own write is logged before the opens it ends judge their
+            // `until` (spec/sync-opens.md §6)
+            acted |= acts.by(Act::Opens, self.opens.settle(&mut cx, sessions, &self.unread, &mut moved)?);
             self.moved(&mut moved, out);
             for (conn, s, b, head) in gives {
                 self.deposits.offer_on(conn, s, b, head);

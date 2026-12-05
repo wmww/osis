@@ -284,7 +284,6 @@ impl Side {
         }
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
-        self.opens.judge_ends(&mut ctx, &mut self.moved);
         self.flush();
     }
 
@@ -311,7 +310,6 @@ impl Side {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.message(&mut ctx, conn, m, &mut self.moved);
         self.opens.tick(&mut ctx, &mut self.moved);
-        self.opens.judge_ends(&mut ctx, &mut self.moved);
         self.restart();
     }
 
