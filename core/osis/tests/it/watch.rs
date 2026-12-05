@@ -836,6 +836,7 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     for x in [grp, t] {
         crate::common::grant_shown(&alice, x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
     }
+    alice.set_actor(grp, true).unwrap();
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [grp, t] {

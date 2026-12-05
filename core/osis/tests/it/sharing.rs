@@ -102,6 +102,7 @@ fn holders_list_every_way_nearest_first() {
     let b = bob.author();
     let (g, org) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     crate::common::grant_shown(&alice, org, b, Role::Admin, Default::default()).unwrap();
+    alice.set_actor(org, true).unwrap();
     alice.grant(g, org, Role::Read, Default::default()).unwrap();
     let hs = alice.holders(g).unwrap();
     let pos = |thing, through: &[osis::Tid]| hs.iter().position(|h| h.thing == thing && h.through == through).unwrap_or_else(|| panic!("{hs:?}"));
@@ -127,6 +128,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     let n = commits(&alice);
     alice.leave(org, g, SetRoleOpts::default()).unwrap();
     assert_eq!(commits(&alice), n, "no role held: nothing written");
+    alice.set_actor(org, true).unwrap();
     alice.grant(g, org, Role::Write, Default::default()).unwrap();
     alice.make_link(g, Role::Write, alice.node(), Default::default()).unwrap();
     let k = alice.links_of(g).unwrap()[0].id.thing();
@@ -255,6 +257,7 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
     mesh(&all);
     let (g, h) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     crate::common::grant_shown(&alice, h, bob.author(), Role::Write, Default::default()).unwrap();
+    alice.set_actor(h, true).unwrap();
     alice.grant(g, h, Role::Write, Default::default()).unwrap();
     crate::common::grant_shown(&alice, g, carol.author(), Role::Read, Default::default()).unwrap();
     let o = bob.commit_with(|w| w.create_held()).unwrap();
@@ -292,11 +295,10 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
     assert_eq!(alice.at(o, k()).get().unwrap(), None, "alice reads no O");
 }
 
-// spec: none, notes/dependence-proposal.md; interim (KEM key due): G, independent (granted), coming to hold admin for keys, by a thing minted with
-// admin G, makes a KEM key due on G once; its rotation writes the KEM key, so further mints make
-// none due. G's role commits stay put from n mints to 10n.
+// spec/crypto.md §4 Derived epochs: things minted with admin G derive their epochs from G's, so
+// minting rotates nothing of G: its role commits stay put from n mints to 10n.
 #[test]
-fn minting_under_a_thing_rotates_it_for_kem_keys_once_spec_crypto_3() {
+fn minting_under_a_thing_rotates_it_not_spec_crypto_4() {
     let (alice, bob) = (db(1), db(2));
     mesh(&[&alice, &bob]);
     let g = alice.commit_with(|w| w.create_held()).unwrap();
@@ -309,7 +311,7 @@ fn minting_under_a_thing_rotates_it_for_kem_keys_once_spec_crypto_3() {
     };
     mint(3);
     let after_n = on_g(&alice);
-    assert_eq!(after_n, before + 1, "one rotation of G for its KEM keys");
+    assert_eq!(after_n, before, "no rotation of G for a mint");
     mint(30);
     assert_eq!(on_g(&alice), after_n, "no rotation of G per mint");
 }
@@ -343,6 +345,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org_spec_crypto_4() {
     // M a writer of something, so a holder whose keysets up to write carry KEM keys (spec/crypto.md
     // §3): alice, no writer of M, may grant it
     let o = bob.commit_with(|w| w.create_held()).unwrap();
+    bob.set_actor(m, true).unwrap();
     bob.grant(o, m, Role::Write, Default::default()).unwrap();
     crate::common::grant_shown(&bob, m, erin.author(), Role::Write, Default::default()).unwrap();
     crate::common::grant_shown(&bob, m, alice.author(), Role::Read, Default::default()).unwrap();
@@ -368,6 +371,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org_spec_crypto_4() {
     // once Carol reads M (a roster change on a thing M holds through, not on M's), her watch on M's grants
     // hears its roster
     let t = bob.commit_with(|w| w.create_held()).unwrap();
+    bob.set_actor(t, true).unwrap();
     bob.grant(m, t, Role::Read, Default::default()).unwrap();
     mesh(&all);
     let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

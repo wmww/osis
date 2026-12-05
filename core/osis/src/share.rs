@@ -747,7 +747,8 @@ impl Osis {
             return self.forward(&at, crate::port::method::SET_ACTOR, (t, actor));
         }
         self.local_at(t, "set_actor")?;
-        self.engine(|e| e.set_actor(&t, actor)).map(drop)
+        self.engine(|e| e.set_actor(&t, actor))?;
+        Ok(())
     }
 
     /// Redeems a link for `joiner`: reaches what it names and joins it, returning the thing.

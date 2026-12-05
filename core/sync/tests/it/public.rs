@@ -167,7 +167,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
     let p = make(&mut w, 0, a, "p1");
     w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     let q = make(&mut w, 0, a, "q");
-    w.write(0, |e| e.grant(&p, &q, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.set_actor(&q, true).and_then(|_| e.grant(&p, &q, &grant(Role::Read)))).unwrap();
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { holder: q, new: None, retain: None })).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
@@ -240,7 +240,7 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
     let x = make(&mut w, 0, a, "x");
     let y = make(&mut w, 0, a, "y");
     w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.write(0, |e| e.grant(&y, &x, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.set_actor(&x, true).and_then(|_| e.grant(&y, &x, &grant(Role::Read)))).unwrap();
     give(&mut w, x, Role::Sync);
     hold(&mut w, x);
     w.run();

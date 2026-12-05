@@ -963,6 +963,7 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     let db = common::db(41);
     let (g, n) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     let opts = |reads| osis::GrantOpts { reads, ..Default::default() };
+    db.set_actor(n, true).unwrap();
     db.grant(g, n, Role::Read, opts(osis::Reads::FromNow)).unwrap();
     assert!(db.grants(g).unwrap()[&n].from_now, "granted from now");
     db.grant(g, n, Role::Write, Default::default()).unwrap();

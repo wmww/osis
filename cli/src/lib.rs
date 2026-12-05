@@ -56,6 +56,7 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::OutcomeUnknown => (6, "OutcomeUnknown"),
         Error::Invalid(_) => (7, "Invalid"),
         Error::LeavesNoAdmin { .. } => (7, "LeavesNoAdmin"),
+        Error::NotActor { .. } => (7, "NotActor"),
         Error::NotUndoable { .. } => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
         Error::InUse => (8, "InUse"),

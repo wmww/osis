@@ -64,7 +64,7 @@ fn refer(w: &mut World, from: Tid, r: Value) {
 
 fn set_role(w: &mut World, on: Tid, to: Tid, role: Option<Role>) {
     match role {
-        Some(r) => drop(w.write(0, |e| e.grant(&on, &to, &grant(r))).unwrap()),
+        Some(r) => drop(w.write(0, |e| e.set_actor(&to, true).and_then(|_| e.grant(&on, &to, &grant(r)))).unwrap()),
         None => drop(w.write(0, |e| e.lower(&on, &osis_engine::flows::Lowering { holder: to, new: None, retain: None })).unwrap()),
     }
 }
