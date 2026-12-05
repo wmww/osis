@@ -338,8 +338,8 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_s
 // spec/sync-set.md §4 (Redeeming a locator: wants the target), spec/sync-opens.md §4 Wanted: a
 // locator of D, minted with public X and held by node 0's account alone, naming no sharing point.
 // Node 1 opens D by the public's claims at no head (D is no sharing point), wants D, and is found
-// it with X, so it reads D (fails with the locator's target not wanted).
-#[ignore = "issues/locator-target-dropped-before-reached.md (public.rs:364 `read by the locator` None): D's section of its minting, opened before X's secret, is not opened again"]
+// it with X, so it reads D (fails with the locator's target not wanted, and with D's record, which
+// comes in a record blob, kept loose: spec/commits.md §4 Records).
 #[test]
 fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_set_4() {
     let mut w = two_nodes();

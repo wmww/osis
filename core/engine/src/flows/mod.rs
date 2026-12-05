@@ -547,7 +547,13 @@ impl Engine {
             ch.reopen_awaits = true;
         }
         self.refollow([link.followed()].into_iter().chain(was))?;
-        self.run(|tx| retake(tx).map(drop))
+        self.run(|tx| retake(tx).map(drop))?;
+        // its target's record, kept loose, is awaited now (`apply::awaits_record`): learned
+        self.core.waits.loose.want(&link.target);
+        if self.core.waits.loose.has_due() {
+            self.reexamine()?;
+        }
+        Ok(())
     }
 
     /// Stops following link K (its join is held elsewhere); a share link's key goes with the

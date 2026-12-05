@@ -497,6 +497,31 @@ fn a_held_strong_awaits_its_things_record_spec_commits_4() {
     assert!(lp.peers[1].engine.closure_holds(&u), "the strong brings u in");
 }
 
+// spec/commits.md §4 (Records: a locator's target being redeemed awaits its record), spec/sync-set.md
+// §5: peer 1 redeems a locator of u, whose record reaches it only in a record blob: learned as the
+// blob opens while the locator is followed, and, the blob opened before, once it is followed.
+// Failed with the record kept loose (nothing awaiting it), so the redeemer never learned whose
+// role reaches u.
+#[test]
+fn a_locators_target_awaits_its_record_spec_commits_4() {
+    for before in [false, true] {
+        let (mut lp, d) = crate::flows::account_two_nodes();
+        let ds = Unit::thing(d);
+        let u = unshared_thing(&mut lp, d);
+        let locator = osis_blob::Locator { target: u, peers: Vec::new(), point: None };
+        if !before {
+            lp.peers[1].engine.follow_locator(&locator).unwrap();
+        }
+        let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+        if before {
+            assert!(lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
+            lp.peers[1].engine.follow_locator(&locator).unwrap();
+        }
+        assert!(lp.peers[1].engine.core.created(&u).is_some(), "before {before}: learned for the locator");
+    }
+}
+
 /// Peer 0 writes on `u` and peer 1 ingests that commit alone (`u`'s record not with it): it
 /// awaits `u`'s record there.
 fn later_write_on(lp: &mut LocalPeer, u: Tid) {

@@ -175,10 +175,12 @@ pub(crate) fn awaited(core: &Core, t: &Tid) -> bool {
     core.ix.pend_on.contains_key(&Wake::Record(*t)) || core.ix.pend_on.contains_key(&Wake::Enters(*t))
 }
 
-/// Whether something here awaits record `t`: a pending commit, a waiting part of one, or a held
-/// strong to it (`Closure::awaits_record`): what names a loose record, so it is learned.
+/// Whether something here awaits record `t` (spec/commits.md §4 Records): a pending commit, a
+/// waiting part of one, a held strong to it (`Closure::awaits_record`), or a locator being
+/// redeemed naming it as its target (`Engine::follow_locator`): what names a loose record, so it
+/// is learned.
 pub(crate) fn awaits_record(core: &Core, t: &Tid) -> bool {
-    core.ix.pend_on.contains_key(&Wake::Record(*t)) || core.waits.on_record.contains_key(t) || core.ix.closure.awaits_record(t)
+    core.ix.pend_on.contains_key(&Wake::Record(*t)) || core.waits.on_record.contains_key(t) || core.ix.closure.awaits_record(t) || core.followed_links.is_locator_target(t)
 }
 
 /// The first time a pending commit's `ts` comes within reach (`Wake::At`).
