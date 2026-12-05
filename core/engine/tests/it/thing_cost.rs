@@ -60,11 +60,11 @@ fn a_dependent(e: &mut Engine, admin: Tid) -> Tid {
     t
 }
 
-/// An independent thing minted with admin `admin` (`Engine::mint_independent`, as the account
+/// An actor minted with admin `admin` (`Engine::mint_actors`, as the account
 /// library mints A's profile): its own-secrets rotation carrying its record, then the
 /// value and the strong in `admin`'s `holds.0`.
 fn an_independent(e: &mut Engine, admin: Tid) -> Tid {
-    e.mint_independent(&[MintAdmin::Thing(admin)], |ts| {
+    e.mint_actors(&[MintAdmin::Thing(admin)], |ts| {
         let mut m = Mutation::new();
         m.op(admin, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(ts[0])) })?;
         m.set(ts[0], &REG, &s("new"))?;
@@ -129,7 +129,7 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
     (cost, t)
 }
 
-// What a dependent and an independent thing cost (notes/thing-cost.md). Each kind is made once first, so
+// What a thing and an actor minted with an account cost (notes/thing-cost.md). Each kind is made once first, so
 // neither pays a first write's rows; the second is measured. Bounds are the measured figures
 // rounded up: a change that grows a thing's cost fails here and says by how much.
 #[test]
@@ -148,9 +148,9 @@ fn what_a_thing_costs() {
     assert_eq!((dependent.commits, independent.commits), (1, 2), "its rotation carrying its record, then what the dependent one writes");
     assert!(dependent.minting_rows < 1_500 && dependent.reader_rows < 1_500 && dependent.download < 600, "{dependent:?}");
     assert_eq!(dependent.minting_ops.get("sign"), Some(&1), "the commit's signature alone");
-    assert!(independent.minting_rows < 10_200 && independent.reader_rows < 10_300 && independent.download < 4_800, "{independent:?}");
-    // it holds nothing and takes no signal: no KEM key (spec/crypto.md §3 Published KEM keys)
-    assert_eq!(independent.minting_ops.get("kem: keygen"), None, "no KEM key made");
+    assert!(independent.minting_rows < 15_000 && independent.reader_rows < 15_200 && independent.download < 9_400, "{independent:?}");
+    // an actor publishes a KEM key per role (spec/crypto.md §3 Published KEM keys)
+    assert_eq!(independent.minting_ops.get("kem: keygen"), Some(&4), "a KEM key per role");
     assert!(!independent.reader_ops.keys().any(|k| k.starts_with("kem")), "the account's node opens symmetric boxes");
 }
 
@@ -168,7 +168,7 @@ fn what_a_reader_costs() {
         m.set(t, &REG, &s("new")).unwrap();
         e.commit(m).unwrap().unwrap();
         // measured from an independent thing: the grant alone
-        e.make_independent(&t).unwrap();
+        e.set_actor(&t, true).unwrap();
         crate::flows::spread(&mut lp);
         let (c0, r0) = (lp.peers[0].engine.census().unwrap(), lp.peers[1].engine.census().unwrap());
         costs::take();
@@ -207,7 +207,7 @@ fn what_a_reader_costs() {
     // the granter) keeps its held writes from here on, 4,460 B for its 50 writes (89 B a write,
     // notes/thing-cost.md): what dating replaced role bodies costs (spec/commits.md §5 Fixed
     // retention: a replaced one is kept `ROLE_KEEP` after replaced)
-    assert!(*commits == 1 && *bytes < 4_000 && *reader < 24_000, "{:?}, rows by table:\n{rows}", each[1]);
+    assert!(*commits == 1 && *bytes < 4_000 && *reader < 29_000, "{:?}, rows by table:\n{rows}", each[1]);
 }
 
 /// A one-value commit on `t` by peer `i` (signed as `as_` where given, by a key granted on it):
@@ -269,41 +269,6 @@ fn what_a_small_commit_costs() {
     assert!(by_minting[0] < 420 && by_minting[4] < 520, "{by_minting:?}");
 }
 
-/// Per independent thing nobody seals to (`an_independent`: holding no role, no
-/// signal): what `n` of them cost the minting node, averaged: (stored bytes, bytes its commits
-/// download as, ML-KEM keygens).
-fn independent_each(n: usize) -> (i64, usize, u64) {
-    let (mut lp, a) = account_two_nodes();
-    let make = |lp: &mut LocalPeer| {
-        an_independent(&mut lp.peers[0].engine, a);
-    };
-    // the first thing minted pays once for what every later one shares
-    make(&mut lp);
-    let census = |lp: &mut LocalPeer| lp.peers[0].engine.census().unwrap().values().map(|x| x.1 as i64).sum::<i64>() + blob_bytes(lp, 0);
-    let (c0, before) = (census(&mut lp), lp.peers[0].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>());
-    costs::take();
-    for _ in 0..n {
-        make(&mut lp);
-    }
-    let keygens = ops().get("kem: keygen").copied().unwrap_or(0);
-    let new: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-    let download: usize = new.iter().map(|c| lp.peers[0].engine.package(c).unwrap().map_or(0, |pk| pk.bytes.len() + pk.blobs.iter().map(|b| b.1.len()).sum::<usize>())).sum();
-    ((census(&mut lp) - c0) / n as i64, download / n, keygens / n as u64)
-}
-
-// notes/thing-cost.md, spec/crypto.md §3 (Published KEM keys): an independent thing nobody seals
-// to carries no KEM key: no ML-KEM keygen, and its commits download in well under the 4864 B four
-// KEM keys alone took; its cost per thing is the same at n and 10n.
-#[test]
-fn an_independent_thing_nobody_seals_to_carries_no_kem_key() {
-    let (small, big) = (independent_each(2), independent_each(20));
-    if std::env::var_os("THING_COST").is_some() {
-        eprintln!("per independent thing (stored, download, keygens): n {small:?}, 10n {big:?}");
-    }
-    assert_eq!((small.2, big.2), (0, 0), "no KEM key made");
-    assert!(small.1 < 4_864 && big.1 <= small.1, "{small:?} {big:?}");
-    assert!(big.0 <= small.0 + 256, "stored per thing grows with n: {small:?} {big:?}");
-}
 
 /// What a commit on a public thing costs per referring unit (spec/sync-set.md §2 T's keys open:
 /// a strong to a public thing brings it whole into the referrer's unit): an account's profile P,

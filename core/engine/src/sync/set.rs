@@ -102,7 +102,7 @@ impl Engine {
         // made a granted epoch current: it is a body under the unit the box opens), or held
         // whole in a unit whose keys open it, its box not yet held: its role entries bring it
         // (spec/sync-set.md §2 Sync set)
-        if self.core.counts_independent(t) && (self.holds_read(t) || self.core.ix.closure.reads(t)) {
+        if self.core.own_unit(t) && (self.holds_read(t) || self.core.ix.closure.reads(t)) {
             // its unit, its tid (spec/sync-store.md §2 Unit)
             let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
             if !ids.is_empty() {
@@ -135,7 +135,7 @@ impl Engine {
                 return Ok(ThingSync::Read(ids));
             }
         }
-        Ok(if self.core.is_independent(t) { ThingSync::Unsyncable } else { ThingSync::Dependent })
+        Ok(if self.core.own_unit(t) { ThingSync::Unsyncable } else { ThingSync::Dependent })
     }
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held

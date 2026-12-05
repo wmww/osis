@@ -67,8 +67,10 @@ fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
 /// rotation commit; unknown, as for an epoch held by a snapshot alone: the greatest floor of any
 /// holder, every rotator it could be), and this node's own.
 pub(crate) fn set(core: &Core, a: &Tid, view: &mut ActorEpochs) {
-    // no party has a floor: no rule has anyone to keep anything from (actors never cut pay nothing)
-    if !any_floor(core, a) {
+    // no party has a floor: no rule has anyone to keep anything from (actors never cut pay nothing),
+    // but a derived epoch reads its epoch of M's floor (spec/crypto.md §4 Floors)
+    let derived_floor = view.role(Role::Read).epochs().any(|(_, i)| i.derived.is_some() && i.floor.is_some_and(|f| f > 0));
+    if !derived_floor && !any_floor(core, a) {
         return;
     }
     let re = view.role(Role::Read);

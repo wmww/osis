@@ -50,6 +50,7 @@ fn contact(on_t: Role) -> (LocalPeer, Tid, Tid) {
     let (mut lp, ps) = people(4);
     let t = thing_of(&mut lp, 2, ps[2]);
     let s = thing_of(&mut lp, 2, ps[2]);
+    lp.peers[2].engine.set_actor(&t, true).unwrap();
     lp.peers[2].engine.grant(&s, &t, &grant_of(Role::Write)).unwrap();
     lp.peers[2].engine.grant(&s, &ps[3], &grant_of(Role::Read)).unwrap();
     lp.sync_all().unwrap();

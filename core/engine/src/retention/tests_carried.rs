@@ -407,6 +407,7 @@ fn written_as_x(lp: &mut LocalPeer, t: Tid) -> (Tid, CommitId, CommitId) {
     let me = lp.peers[0].engine.tid();
     let x = lp.peers[0].engine.new_thing(&mut m, me);
     lp.peers[0].commit(m).unwrap();
+    lp.peers[0].engine.set_actor(&x, true).unwrap();
     lp.hold(x);
     let grant = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
     let w = lp.peers[1].engine.tid();

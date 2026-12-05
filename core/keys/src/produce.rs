@@ -3,7 +3,7 @@
 //! (`covers`), except for the epochs a rotation creates.
 
 use crate::aspects::{KeysWrite, SecretsWrite, box_key, from_schema, history_key, keyset, keyset_of, to_schema};
-use crate::epoch::{ActorEpochs, Provenance, ROLES, SUITE, is_newer, newest_of};
+use crate::epoch::{ActorEpochs, Provenance, ROLES, SUITE, Salt, is_newer, newest_of};
 use crate::names::{Held, Names};
 use crate::open::{HistoryAlts, has_box};
 use crate::Error;
@@ -164,6 +164,23 @@ pub struct Carried {
 /// out): every node holding a cause that stands leaves that holder out at that keyset.
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
 
+/// The roles a rotation makes derived (`rotate_leaving_out`), each with the mint admin's epoch and
+/// secret it derives from; the mint admin, whose holders derive them, is boxed none of them.
+#[derive(Clone, Debug, Default)]
+pub struct Derive {
+    pub mint_admin: Option<Tid>,
+    pub roles: BTreeMap<Role, (Epoch, Secret32)>,
+}
+
+impl Derive {
+    fn get(&self, r: &Role) -> Option<&(Epoch, Secret32)> {
+        self.roles.get(r)
+    }
+    fn is_empty(&self) -> bool {
+        self.roles.is_empty()
+    }
+}
+
 /// A rotation's writes (spec/crypto.md §4): one role commit carries them.
 #[derive(Clone, Debug)]
 pub struct Rotation {
@@ -235,7 +252,7 @@ fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -
 /// making independent); `held_secrets` the actor's `secrets.0`. Records no holder
 /// left out (`rotate_leaving_out`).
 pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], names: &Names, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
-    rotate_leaving_out(actor, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), names, false, None, rng)
+    rotate_leaving_out(actor, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), &Derive::default(), names, false, None, rng)
 }
 
 /// `rotate`, each rotated role's keyset recording `left_out` (the holders the rotation
@@ -246,11 +263,13 @@ pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secr
 /// `seed`: a link key's minting, a rotation from none whose secrets are the seed's
 /// `kdf("role <role>", seed)`, not random (spec/crypto.md §3); refused for any other rotation.
 /// `bare`: the rotated roles whose keysets carry no KEM key (spec/crypto.md §3, Published KEM
-/// keys: the rotator decides).
+/// keys: the rotator decides). `derive`: the rotated roles made derived (spec/crypto.md §4
+/// Derived epochs), each from the mint admin's epoch and secret given, under a fresh salt; the
+/// caller decides by May derive and boxes no derived epoch to the mint admin (`holders`).
 #[allow(clippy::too_many_arguments)]
-pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
-    if seed.is_some() && ROLES.iter().any(|q| held.role(*q).epochs().next().is_some()) {
-        return Err(Error::Mismatch("only a rotation from none takes a link key's seed"));
+pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, derive: &Derive, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
+    if seed.is_some() && (ROLES.iter().any(|q| held.role(*q).epochs().next().is_some()) || !derive.is_empty()) {
+        return Err(Error::Mismatch("only a random rotation from none takes a link key's seed"));
     }
     let mut rotated = Vec::new();
     let mut secrets = SecretsWrite::default();
@@ -270,11 +289,26 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
             None if ROLES.iter().all(|q| held.role(*q).epochs().next().is_none()) => 0,
             None => return Err(Error::NoEpoch(r)),
         };
-        let secret = RoleSecret::new(match seed {
-            Some(s) => osis_crypto::link_key_role_secret(s, r),
-            None => Secret32::random(rng),
+        // derived: the epoch at the rotator's epoch of M one above n (at least: an offset is
+        // never negative), under a fresh salt (spec/crypto.md §4 Derived epochs)
+        let salt = derive.get(&r).map(|(me, _)| {
+            let mut b = [0u8; 16];
+            rng.fill_bytes(&mut b);
+            Salt { salt: b, offset: (n + 1).saturating_sub(me.n()) }
         });
-        let epoch = Epoch::derive(actor, r, n + 1, &secret)?;
+        let (epoch, secret) = match (derive.get(&r), &salt) {
+            (Some((me, ms)), Some(salt)) => {
+                let (e, s) = ActorEpochs::derived_epoch(actor, r, me, ms, salt);
+                (e, RoleSecret::new(s))
+            }
+            _ => {
+                let secret = RoleSecret::new(match seed {
+                    Some(s) => osis_crypto::link_key_role_secret(s, r),
+                    None => Secret32::random(rng),
+                });
+                (Epoch::derive(actor, r, n + 1, &secret)?, secret)
+            }
+        };
         // the floor (spec/crypto.md §4, Floors): a cut's own n; else the greatest floor among
         // its rotator and the holders it boxes (each boxed, none handed what lies below its own)
         let cut = cut && r == Role::Read;
@@ -300,12 +334,19 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let roles = re.held_roles().into_iter().filter(|(e, _)| e.n() <= n).collect();
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, actor, r, &epoch, &entry)?);
-        // the keyset lists its current epochs but derived ones (held only where the mint admin's
-        // secret is: superseded through the history box) and foreign ones (spec/crypto.md §4
-        // Holders, Foreign: its history box carries them; listed, the other side of a fork
-        // below would find its own keysets stale, ForkDepth `FD_fork_list`)
+        // the keyset lists its current epochs but derived ones (listed by salt) and foreign ones
+        // (spec/crypto.md §4 Holders, Foreign: its history box carries them; listed, the other
+        // side of a fork below would find its own keysets stale, ForkDepth `FD_fork_list`)
         let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
-        let mut ks = keyset(r, &epoch, &secret, &listed, names, !bare.contains(&r));
+        let salts = re.live_salts();
+        let mut ks = keyset(r, &epoch, &secret, &listed, names, salt.is_none() && !bare.contains(&r));
+        ks.salts = salts;
+        // a derived rotation's keyset carries its salt and offset and no public key (spec/wire.md §7)
+        if let Some(salt) = salt {
+            ks.key = None;
+            ks.salt = Some(salt.salt);
+            ks.offset = Some(salt.offset);
+        }
         // a keyset with no cause is never recorded (spec/wire.md §7 Left out: nonempty, a reader
         // takes such a body as bad input); it would count for nothing (spec/crypto.md §4 Left
         // out: every block has a cause), and M stays unboxed all the same
@@ -321,10 +362,10 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let supersedes = listed.iter().copied().chain(earlier.iter().map(|(e, _)| *e)).collect();
         rotated.push(Rotated { role: r, epoch, secret, supersedes, floor });
     }
-    // the sync keyset's claim epoch (spec/crypto.md §3): the newest current read epoch the
+    // a random sync keyset's claim epoch (spec/crypto.md §3): the newest current read epoch the
     // rotator holds with the rotation applied, the new read epoch where read rotates with it; and
     // its step key, from the claim epoch's roles secret (spec/sync-store.md §3 Step key)
-    if let Some(ks) = keys.keysets.get_mut(&Role::Sync) {
+    if let Some(ks) = keys.keysets.get_mut(&Role::Sync).filter(|ks| ks.salt.is_none()) {
         let read = held.role(Role::Read);
         let claim = match rotated.iter().find(|x| x.role == Role::Read) {
             Some(x) => Some((x.epoch, osis_crypto::roles_secret(x.secret.secret()))),
@@ -340,7 +381,8 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
     for m in holders {
         // the boxing rule (spec/crypto.md §4): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
-        let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
+        let derived = |x: &&Rotated| derive.mint_admin == Some(m.holder) && derive.roles.contains_key(&x.role);
+        let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
             box_items(actor, m, &items, rng, &mut secrets)?;
         }

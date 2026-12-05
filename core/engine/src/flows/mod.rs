@@ -173,9 +173,12 @@ impl Core {
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
-    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Destroyed).
+    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Destroyed); nor is a
+    /// holder by grant that is no actor (spec/crypto.md §3 Actors): its roles end as a destroyed
+    /// holder's. The record grant stands without it.
     pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
-        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m)).collect()
+        let mint = self.mint_admin(actor);
+        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && (Some(*m) == mint || m.is_public() || self.is_actor(m))).collect()
     }
 
     /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`
@@ -188,20 +191,23 @@ impl Core {
         }
     }
 
-    /// Whether `tid` is independent (else a dependent thing derives its role secrets from its mint
-    /// admin's, spec/crypto.md §3).
-    pub(crate) fn is_independent(&self, tid: &Tid) -> bool {
-        self.ix.independent.contains(tid)
+    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): minted with a key, or its
+    /// current `keys.0` marks it so. Only an actor is granted a role.
+    pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
+        self.ix.actors.contains(tid) || self.created(tid).is_some_and(|r| r.key().is_some())
     }
 }
 
-/// A recipient for boxes of `actor` to `holder` at `role`, from the holder's held `keys.0`.
+/// A recipient for boxes of `actor` to `holder` at `role`, from the holder's held `keys.0` (none
+/// held: boxed only by the holder's secrets this node holds).
 pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Recipient> {
-    let Some(k) = Core::keys_in(tx, &holder)? else { return Err(Error::Misuse("the holder is not independent")) };
-    let mk = HolderKeys::from_keys(&k)?;
+    let mk = match Core::keys_in(tx, &holder)? {
+        Some(k) => HolderKeys::from_keys(&k)?,
+        None => HolderKeys::default(),
+    };
     // a holder whose secrets this node holds (its own things, a held link key) is boxed
     // symmetrically
-    let keys = match tx.core.link_key_epochs(&holder).map(std::sync::Arc::new).or_else(|| tx.core.own_epochs(&holder)) {
+    let keys = match tx.core.link_key_epochs(&holder).map(std::sync::Arc::new).or_else(|| tx.core.epochs(&holder)) {
         Some(e) => mk.with_own(&e),
         None => mk,
     };

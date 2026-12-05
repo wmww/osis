@@ -385,7 +385,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
 
 /// Notes the `keys.0` parts of role commit `h` whose bodies write a keyset, whatever their
 /// validity (`records::OWN_SECRETS`: a fact of the body, kept once it drops or goes missing), then
-/// re-derives `independent` of their things.
+/// re-reads whether their things are actors.
 fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::PartsRead<'_>) -> Result<()> {
     if !h.kind.is_role() {
         return Ok(());
@@ -403,62 +403,45 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
         }
         things.insert(a.tid);
     }
-    refresh_independent(tx, &things, true)
+    refresh_actors(tx, &things)
 }
 
-/// Re-derives whether each of `things` is independent (spec/crypto.md §3): a held
-/// commit's valid `keys.0` part wrote a keyset in its body (held, or dropped or missing since).
-/// Called once a part is noted, after validity flips and at load (`!regain`). A thing that loses
-/// it (that commit turned invalid) derives from its mint admin again; what it learned stays for
-/// reading (`Core::epochs`). One that regains it starts its epochs again from those.
-pub(crate) fn refresh_independent(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>, regain: bool) -> Result<()> {
+/// Re-reads whether each of `things` is an actor (spec/crypto.md §3 Actors): its current `keys.0`
+/// marks it so (`Indexes::actors`); and whether it has a unit of its own (`Indexes::own_units`:
+/// a held commit's valid `keys.0` part wrote a keyset). Called once a keyset part is noted, after
+/// validity flips and at load: the mark is written only with keysets (an admin's rotation of all
+/// four roles). A held keyset part whose commit is forgotten goes from `keyset_parts`.
+pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         let mut own = false;
         for id in ids {
-            let Some(m) = tx.core.ix.commits.get(&id) else {
-                // forgotten
-                tx.core.touch();
-                tx.core.ix.keyset_parts.remove(t, &id);
-                tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::No)?;
-                continue;
-            };
-            own |= m.view.aspect(t, "keys.0").is_some_and(|ai| m.valid_at(ai));
-        }
-        if own == tx.core.ix.independent.contains(t) {
-            continue;
-        }
-        tx.core.touch();
-        if own {
-            // epochs kept from a rotation found invalid earlier: start again from the derived
-            // ones (`Core::epochs`), so a stale derived epoch stays current nowhere; only those
-            // the kept epochs know (its history listed them), never one derived from a base epoch
-            // its rotations never saw (a later rotation of the mint admin: no own epoch
-            // supersedes it, so it would stay current, unboxed)
-            let derived = |e: &osis_keys::ActorEpochs| {
-                tx.core.base_derived(t).is_some_and(|d| ROLES.iter().any(|r| d.role(*r).epochs().any(|(ep, i)| i.established.is_some() && i.secret.is_some() && e.role(*r).get(ep).is_some())))
-            };
-            let restart = regain && tx.core.ix.secrets.get(t).is_some_and(derived) && tx.core.own_record(t).is_none();
-            let base = restart.then(|| tx.core.epochs(t)).flatten().map(|view| {
-                let kept = tx.core.ix.secrets.get(t);
-                let mut out = osis_keys::ActorEpochs::default();
-                for r in ROLES {
-                    for (ep, info) in view.role(r).epochs() {
-                        if kept.is_some_and(|k| k.role(r).get(ep).is_some()) {
-                            *out.role_mut(r).observe(*ep) = info.clone();
-                        }
-                    }
+            match tx.core.ix.commits.get(&id) {
+                Some(m) => own |= m.view.aspect(t, "keys.0").is_some_and(|ai| m.valid_at(ai)),
+                None => {
+                    tx.core.touch();
+                    tx.core.ix.keyset_parts.remove(t, &id);
+                    tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::No)?;
                 }
-                out
-            });
-            tx.core.ix.independent.insert(*t);
-            if let Some(b) = base {
-                tx.core.ix.secrets.insert(*t, b.into_record());
-                // what its history boxes say is the state's (the derived view's is its base's)
-                super::atomic::observe_state(tx, t, &crate::flows::ak("secrets.0")?)?;
             }
-        } else {
-            tx.core.ix.independent.remove(t);
+        }
+        // a salt rotation's keysets alone give none (interim, as `Core::own_unit`)
+        let keys = crate::engine::Core::keys_in(tx, t)?;
+        own &= keys.as_ref().is_some_and(|k| osis_keys::ROLES.iter().any(|r| osis_keys::aspects::keyset_of(k, *r).is_some_and(|ks| ks.salt.is_none())));
+        if own != tx.core.ix.own_units.contains(t) {
+            tx.core.touch();
+            match own {
+                true => tx.core.ix.own_units.insert(*t),
+                false => tx.core.ix.own_units.remove(t),
+            };
+        }
+        let actor = keys.is_some_and(|k| k.actor);
+        if actor != tx.core.ix.actors.contains(t) {
+            tx.core.touch();
+            match actor {
+                true => tx.core.ix.actors.insert(*t),
+                false => tx.core.ix.actors.remove(t),
+            };
         }
     }
     Ok(())
@@ -573,10 +556,12 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
 }
 
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
-/// cause (spec/wire.md §7 Left out: nonempty), a sync keyset without its claim epoch or another
-/// keyset with one (spec/wire.md §7 Claim epoch), or a keyset whose public keys are not exactly
-/// its role's (spec/wire.md §7 Public keys: `key` on write and admin, a valid Ed25519 key;
-/// `step_key` on sync) is bad input (spec/commits.md §4): judged from the delta alone.
+/// cause (spec/wire.md §7 Left out: nonempty), a random sync keyset without its claim epoch or
+/// another keyset with one (spec/wire.md §7 Claim epoch), a random keyset whose public keys are
+/// not exactly its role's (spec/wire.md §7 Public keys: `key` on write and admin, a valid Ed25519
+/// key; `step_key` on sync), a salt without an offset or the other way round, or a derived keyset
+/// with a KEM key or a public key (spec/wire.md §7 Derived rotation) is bad input
+/// (spec/commits.md §4): judged from the delta alone.
 pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()> {
     if !h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
         return Ok(());
@@ -585,11 +570,15 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) {
         return Err(crate::error::Error::BadInput("a keyset recording a keyset left out with no cause"));
     }
-    if w.keysets.iter().any(|(r, ks)| ks.claim.is_some() != (*r == Role::Sync)) {
-        return Err(crate::error::Error::BadInput("a claim epoch on other than a sync keyset"));
+    if w.keysets.iter().any(|(r, ks)| ks.claim.is_some() != (*r == Role::Sync && ks.salt.is_none())) {
+        return Err(crate::error::Error::BadInput("a claim epoch on other than a random sync keyset"));
     }
-    let keyed = |r: &Role| matches!(r, Role::Write | Role::Admin);
-    if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r) || ks.key.is_some() != keyed(r) || ks.step_key.is_some() != (*r == Role::Sync)) {
+    if w.keysets.values().any(|ks| ks.salt.is_some() != ks.offset.is_some() || ks.salt.is_some() && ks.kem_key.is_some()) {
+        return Err(crate::error::Error::BadInput("a derived keyset's salt, offset or KEM key"));
+    }
+    // a derived keyset carries no public key; a random one exactly its role's
+    let keyed = |r: &Role, ks: &ct::Keyset| ks.salt.is_none() && matches!(r, Role::Write | Role::Admin);
+    if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r, ks) || ks.key.is_some() != keyed(r, ks) || ks.step_key.is_some() != (*r == Role::Sync && ks.salt.is_none())) {
         return Err(crate::error::Error::BadInput("a keyset's public keys not its role's"));
     }
     Ok(())
@@ -1626,12 +1615,12 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let h = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.make_independent(&h).unwrap();
+        lp.peers[o].engine.set_actor(&h, true).unwrap();
         lp.sync_all().unwrap();
         let ids = |lp: &LocalPeer| lp.peers[o].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>();
         let before = ids(&lp);
         let a = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.make_independent(&a).unwrap();
+        lp.peers[o].engine.set_actor(&a, true).unwrap();
         let made = ids(&lp);
         let done = lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap();
         let g = *done.commits.last().unwrap();
@@ -1672,11 +1661,11 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let h = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.make_independent(&h).unwrap();
+        lp.peers[o].engine.set_actor(&h, true).unwrap();
         lp.sync_all().unwrap();
         let ids = |lp: &LocalPeer| lp.peers[o].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>();
         let a = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.make_independent(&a).unwrap();
+        lp.peers[o].engine.set_actor(&a, true).unwrap();
         let done = lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap();
         let g = *done.commits.last().unwrap();
         // what the grant made before it on H (its KEM keys published): the keys the grant on H
@@ -1760,71 +1749,6 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
             assert!(r.is_reading_only(e), "{e:?} is N's for reading");
         }
         lp.peers[n].engine.check_index();
-    }
-
-    // notes/dependence-proposal.md; interim: a thing is independent while a valid `keys.0` part wrote a
-    // keyset, §4 (Reading-only secrets): secrets of an invalid commit are kept for reading only: admin A of G grants
-    // X on G's dependent thing T (T's first `keys.0`, a rotation from derived epochs) after G's mint
-    // admin removed A. Once A's grant is invalid, every node derives T from G again (encrypting under
-    // G's epoch rotated past A, not A's), delete base G, open = rebuild; peer 3 had A's commit
-    // applied valid first (Y: a reader of G). The mint admin's own grant then makes T independent everywhere.
-    #[test]
-    fn keyset_of_invalid_rotation_leaves_thing_dependent_spec_crypto_3() {
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
-        let (me, a, x) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 2));
-        let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-        let g = thing_of(&mut lp, 0, me);
-        lp.peers[0].engine.grant(&g, &a, &grant(Role::Admin)).unwrap();
-        let y = tid(&mut lp, 3);
-        lp.peers[0].engine.grant(&g, &y, &grant(Role::Read)).unwrap();
-        let t = thing_of(&mut lp, 0, g);
-        lp.sync_all().unwrap();
-        lp.peers[0].engine.lower(&g, &Lowering { holder: a, new: None, retain: None }).unwrap();
-        // A's clock runs ahead: its grant is stamped after its removal
-        lp.peers[1].clock.advance(120_000);
-        lp.peers[1].engine.grant(&t, &x, &grant(Role::Read)).unwrap();
-        let rot = lp.peers[1].engine.core.epochs(&t).unwrap().role(Role::Read).newest().unwrap();
-        assert!(lp.peers[1].engine.core.ix.independent.contains(&t));
-        lp.sync(1, 3).unwrap();
-        assert!(lp.peers[3].engine.core.ix.independent.contains(&t), "applied valid at peer 3");
-        lp.sync_all().unwrap();
-        let derived = |lp: &LocalPeer, i: usize| {
-            let core = &lp.peers[i].engine.core;
-            osis_keys::ActorEpochs::derived(&core.epochs(&g).unwrap(), &t).role(Role::Read).newest()
-        };
-        for i in 0..4 {
-            let core = &lp.peers[i].engine.core;
-            assert!(!core.ix.independent.contains(&t), "peer {i}: dependent again");
-            assert!(!core.is_independent(&t), "peer {i}");
-            let held = core.epochs(&t).unwrap_or_default();
-            // X holds nothing of G
-            if i != 2 {
-                assert_eq!(held.role(Role::Read).newest(), derived(&lp, i), "peer {i}: derived from G");
-                assert_ne!(held.role(Role::Read).newest(), Some(rot), "peer {i}");
-            }
-            assert!(!held.role(Role::Read).is_established(&rot), "peer {i}: A's epoch is for reading only");
-            assert!(matches!(core.delete_base(&t), Some(crate::engine::secrets::DeleteBase(b, _)) if b == g), "peer {i}: delete base G");
-            let d0 = lp.peers[i].engine.index_digest();
-            lp.peers[i].engine.rebuild_index().unwrap();
-            assert_eq!(d0.first_diff(&lp.peers[i].engine.index_digest()), None, "peer {i}: open = rebuild");
-        }
-        // the mint admin's grant: secrets of T's own, from G's derived epochs
-        lp.peers[0].engine.grant(&t, &x, &grant(Role::Read)).unwrap();
-        lp.sync_all().unwrap();
-        let own = lp.peers[0].engine.core.epochs(&t).unwrap().role(Role::Read).newest().unwrap();
-        assert_ne!(own, rot);
-        for i in 0..4 {
-            let core = &lp.peers[i].engine.core;
-            assert!(core.ix.independent.contains(&t), "peer {i}: independent");
-            if i != 1 {
-                assert_eq!(core.epochs(&t).unwrap().role(Role::Read).newest(), Some(own), "peer {i}");
-            }
-            let d0 = lp.peers[i].engine.index_digest();
-            lp.peers[i].engine.rebuild_index().unwrap();
-            assert_eq!(d0.first_diff(&lp.peers[i].engine.index_digest()), None, "peer {i}: open = rebuild");
-        }
     }
 
     // spec/crypto.md §4 (Established: derived from an established epoch of the mint admin):

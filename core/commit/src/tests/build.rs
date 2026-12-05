@@ -322,11 +322,11 @@ fn envelope_rejections() {
     // a derivation chain rides in the clear and round-trips; one past MAX_CHAIN_DEPTH, or listing a
     // tid twice (a reader would derive through it again and again), is bad input
     let mut chain = env.clone();
-    chain.sections[0].chain = vec![t(7), t(8)];
+    chain.sections[0].chain = vec![(t(7), [1; 16]), (t(8), [0; 16])];
     assert_eq!(Envelope::decode(&chain.encode()).unwrap(), chain);
-    chain.sections[0].chain = (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(t).collect();
+    chain.sections[0].chain = (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(|i| (t(i), [0; 16])).collect();
     assert!(Envelope::decode(&chain.encode()).is_err());
-    chain.sections[0].chain = vec![t(7), t(8), t(7)];
+    chain.sections[0].chain = vec![(t(7), [0; 16]), (t(8), [0; 16]), (t(7), [1; 16])];
     assert!(Envelope::decode(&chain.encode()).is_err());
     // a nonce of another length
     let b = env.encode();
@@ -335,7 +335,7 @@ fn envelope_rejections() {
     let short = [&b[..at], &[0x4f], &n[..15], &b[at + 17..]].concat();
     assert!(Envelope::decode(&short).is_err());
     // a section whose secret is not held is left out
-    assert!(seal_commit(&c, &c.header, |_| (), |_, _| None::<(Secret32, Vec<osis_base::Tid>)>, &[], &mut rng).unwrap().sections.is_empty());
+    assert!(seal_commit(&c, &c.header, |_| (), |_, _| None::<(Secret32, Vec<crate::blob::Hop>)>, &[], &mut rng).unwrap().sections.is_empty());
     assert_eq!(seal_commit(&c, &c.header, |ai| ai % 2, |r, _| (*r == 0).then(|| (Secret32::from_bytes([1; 32]), vec![])), &[], &mut rng).unwrap().ais(), vec![0, 2, 4]);
     // an extra section on an aspect a sealed part is on is dropped, one clashing with another
     // extra is bad input
@@ -497,7 +497,7 @@ fn many_writes_per_thing_fit_one_blob() {
     assert!(blob_bound(&c) <= MAX_BLOB);
     let things: Vec<Tid> = c.header.aspects.iter().map(|a| a.tid).collect();
     let mut rng = SeededRng::from_u64(0);
-    let env = seal_commit(&c, &c.header, |ai| things[ai], |_, _| Some((Secret32::from_bytes([1; 32]), vec![t(9); osis_base::format::MAX_CHAIN_DEPTH])), &[], &mut rng).unwrap();
+    let env = seal_commit(&c, &c.header, |ai| things[ai], |_, _| Some((Secret32::from_bytes([1; 32]), vec![(t(9), [0; 16]); osis_base::format::MAX_CHAIN_DEPTH])), &[], &mut rng).unwrap();
     assert_eq!(env.sections.len(), 2500);
     let groups = prefix_groups(&c.header, env.ais()).unwrap();
     let prefix = osis_base::format::PREFIX_FIXED_LEN + groups.iter().map(|g| 1 + g.len() * osis_base::format::COMMITMENT_LEN).sum::<usize>();
@@ -515,7 +515,7 @@ fn section_key_filter_keeps_the_key() {
     for split in [false, true] {
         for n in [0usize, 1, 3, 23, 24, 30] {
             let parts: Vec<Part> = (0..n).map(|ai| Part { ai: ai * 30, delta: osis_base::encode(&Value::Int(ai as i64)) }).collect();
-            let s = Section::seal(&commit, &parts, split.then_some(&keys), vec![t(1)], &secret, &mut rng).unwrap();
+            let s = Section::seal(&commit, &parts, split.then_some(&keys), vec![(t(1), [0; 16])], &secret, &mut rng).unwrap();
             let key = osis_crypto::section_key(&secret, &commit, &s.nonce);
             let zero = |k: &[u8; 32]| osis_crypto::aead::Keystream::new(k, &osis_crypto::aead::ZERO_NONCE);
             assert!(s.may_open_with(&zero(key.expose()), split), "{n} parts");

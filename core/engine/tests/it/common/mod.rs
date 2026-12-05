@@ -275,6 +275,11 @@ pub fn grant(role: Role) -> ct::Grant {
 /// with it, so a holder holding the thing keeps it) when the write needs no frontier and is given
 /// none, else `grant_write`. Its grant commit.
 pub fn set_grant(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Grant>, frontier: Option<ct::Frontier>) -> CommitId {
+    // only an actor is granted a role (spec/permissions.md §2): made one here where this peer may
+    // (a node thing is one already; a holder this peer does not administer is the test's to make)
+    if grant.is_some() && holder != Tid::PUBLIC {
+        let _ = e.set_actor(&holder, true);
+    }
     match &grant {
         Some(x) if frontier.is_none() && !e.needs_frontier(&thing, &holder, grant.as_ref()) => *e.grant(&thing, &holder, x).unwrap().commits.last().unwrap(),
         _ => grant_write(e, thing, holder, grant, frontier),

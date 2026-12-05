@@ -290,57 +290,42 @@ impl Engine {
         framed(key, &env, Some(seals), &resolved, class, rng, &c, |_, _, _, _| Ok(Vec::new())).map(Some)
     }
 
-    /// The derivation chain a section lists for thing `t` (spec/wire.md §4): from its mint admin
-    /// up to and including the actor its read secret derives from; empty for an independent
-    /// thing.
-    fn section_chain(&self, t: &Tid) -> Vec<Tid> {
+    /// The derivation list of epoch `e` of role `r` of thing `t` a section sealed under it lists
+    /// (spec/wire.md §4 Section): per hop up the record chain while the epoch is derived, the mint
+    /// admin and the salt; empty for a random epoch.
+    fn section_chain(&self, t: &Tid, r: Role, e: &Epoch) -> Vec<osis_commit::Hop> {
         let mut out = Vec::new();
-        if self.core.ix.independent.contains(t) {
-            return out;
-        }
-        for step in self.core.record_chain(t) {
-            match step {
-                osis_base::ChainStep::Up { admin: up, .. } => {
-                    out.push(up);
-                    if self.core.ix.independent.contains(&up) {
-                        return out;
-                    }
-                }
-                // a thing minted with a key above `t` is the mint admin the step before pushed: listed once
-                _ => return out,
-            }
+        let (mut t, mut e) = (*t, *e);
+        while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
+            let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).and_then(|i| i.derived)) else { break };
+            let Some(m) = self.core.mint_admin(&t) else { break };
+            out.push((m, d.salt));
+            (t, e) = (m, d.base);
         }
         out
     }
 
-    /// The epochs of each member of a section's derivation chain (`chain`, nearest first, no tid
-    /// twice: spec/wire.md §4) held here, each derived down the nearer part of the chain to the
-    /// nearest member (a member made independent since the section was sealed holds the
-    /// derived epoch in its history). `last`: the previous chain of this blob opening and its
-    /// answer (a commit's sections in one group share a chain: derived once, memory bounded).
-    pub(super) fn chain_epochs(&self, chain: &[Tid], last: &mut Option<(Vec<Tid>, Vec<Arc<ActorEpochs>>)>) -> Vec<Arc<ActorEpochs>> {
-        if let Some((o, v)) = last.as_ref()
-            && o == chain
-        {
-            return v.clone();
-        }
-        let mut out = Vec::new();
-        for (i, o) in chain.iter().enumerate() {
-            let Some(e) = self.epochs(o) else { continue };
-            let nearer = chain.get(..i).unwrap_or_default();
-            out.push(if nearer.is_empty() { e } else { Arc::new(ActorEpochs::derived_along(&e, nearer)) });
-        }
-        *last = Some((chain.to_vec(), out.clone()));
-        out
-    }
-
-    /// The read secrets of thing `t` derived by tid from `chain_epochs` of its section's chain.
-    fn derived_through(&self, t: &Tid, chain: &[Tid], last: &mut Option<(Vec<Tid>, Vec<Arc<ActorEpochs>>)>) -> Vec<Secret32> {
+    /// The secrets that open a section of thing `t` derived down its derivation list `chain` from
+    /// the read and sync epochs held of each thing on it (spec/wire.md §4: a reader that lacks
+    /// `t`'s record derives through the list): read secrets with their roles secrets, and sync
+    /// roles secrets.
+    fn derived_through(&self, t: &Tid, chain: &[osis_commit::Hop]) -> Vec<Secret32> {
         let mut out: Vec<Secret32> = Vec::new();
-        for e in self.chain_epochs(chain, last) {
-            for (_, s) in ActorEpochs::derived(&e, t).opening() {
-                if !out.iter().any(|x| x.expose() == s.expose()) {
-                    out.push(s);
+        for (i, (m, _)) in chain.iter().enumerate() {
+            let Some(e) = self.epochs(m) else { continue };
+            for r in [Role::Read, Role::Sync] {
+                for (_, s) in e.role(r).held() {
+                    let mut s = s.secret().clone();
+                    for k in (0..=i).rev() {
+                        let below = if k == 0 { *t } else { chain[k - 1].0 };
+                        s = osis_crypto::thing_role_secret(&s, r, &below, &chain[k].1);
+                    }
+                    let roles = osis_crypto::roles_secret(&s);
+                    for x in if r == Role::Read { vec![s, roles] } else { vec![roles] } {
+                        if !out.iter().any(|y| y.expose() == x.expose()) {
+                            out.push(x);
+                        }
+                    }
                 }
             }
         }
@@ -386,7 +371,6 @@ impl Engine {
                 of_thing.entry(*t).or_default().push(p.ai);
             }
         }
-        let mut under = Vec::new();
         let (env, seals) = osis_commit::seal_commit_keyed(
             &c,
             &resolved,
@@ -397,10 +381,7 @@ impl Engine {
                 // (spec/crypto.md §4, Roles secrets)
                 let role = if *is_roles { Role::Sync } else { Role::Read };
                 let (e, k) = self.section_secret(&id, &resolved, &t, of_thing.get(&t)?, parts, role)?;
-                if role == Role::Read {
-                    under.push((t, e));
-                }
-                Some((k, self.section_chain(&t)))
+                Some((k, self.section_chain(&t, role, &e)))
             },
             &whole,
             rng,
@@ -410,9 +391,6 @@ impl Engine {
         let s = framed(osis_crypto::BlobKey::fresh(rng), &env, Some(seals), &resolved, class, rng, &c, |k, salt, frame, rng| self.claim_blocks(&boxing, k, salt, frame, rng))?;
         if b.parts.iter().any(|p| !s.parts.contains(p)) {
             return Ok(None);
-        }
-        for (t, e) in &under {
-            self.note_sealed(t, e)?;
         }
         Ok(Some(s))
     }
@@ -472,12 +450,11 @@ impl Engine {
         }
         let thing_of = |sec: &Section| header.as_ref().and_then(|h| sec.ais.first().and_then(|ai| h.aspects.get(*ai)).map(|a| a.tid));
         let opens = |sec: &Section| header.as_ref().map_or(SectionOpens::Whole, |h| self.section_opens(h, sec));
-        let last = std::cell::RefCell::new(None);
         let own = |sec: &Section| -> Vec<Secret32> {
             let t = thing_of(sec);
             let mut v: Vec<Secret32> = t.map(|t| self.opening_secrets_of(&t)).unwrap_or_default();
             if let Some(t) = t {
-                v.extend(self.derived_through(&t, &sec.chain, &mut last.borrow_mut()));
+                v.extend(self.derived_through(&t, &sec.chain));
             }
             v
         };
@@ -513,7 +490,7 @@ impl Engine {
                 if by == key {
                     continue;
                 }
-                let Some((e, _)) = self.read_epochs(&t, &sec.chain).into_iter().find(|(_, s)| **s == *by) else { continue };
+                let Some((e, _)) = self.read_epochs(&t).into_iter().find(|(_, s)| **s == *by) else { continue };
                 under.push((t, e, opened.commit.parts.iter().filter(|p| sec.ais.contains(&p.ai)).collect::<Vec<_>>()));
             }
             self.note_opened(h, &under);
@@ -652,7 +629,7 @@ impl Engine {
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {
         let actor = self.core.reader_of(g);
         let h = &c.header;
-        let stale = |a: &osis_commit::AspectEntry| osis_schema::core_types::is_content(a.ak.as_str()) && self.core.secret_actor(&a.tid).is_some_and(|x| self.core.ix.independent.contains(&x)) && !self.actor_reads(&actor, &a.tid);
+        let stale = |a: &osis_commit::AspectEntry| osis_schema::core_types::is_content(a.ak.as_str()) && self.core.secret_actor(&a.tid).is_some_and(|x| self.core.own_unit(&x)) && !self.actor_reads(&actor, &a.tid);
         c.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some_and(stale)).collect()
     }
 
@@ -972,16 +949,7 @@ impl Engine {
 
     /// `opening_secrets_of`, each with its epoch.
     pub(crate) fn opening_secrets_by_epoch(&self, g: &Tid) -> Vec<(Epoch, Secret32)> {
-        let mut v: Vec<(Epoch, Secret32)> = self.epochs(g).map(|e| e.opening()).unwrap_or_default();
-        // the mint admin's epochs
-        let firsts: Vec<Arc<osis_keys::ActorEpochs>> = self.core.created(g).and_then(osis_base::CreationRecord::mint_admin).and_then(|up| self.epochs(&up)).into_iter().collect();
-        for oe in firsts {
-            for (e, s) in osis_keys::ActorEpochs::derived(&oe, g).opening() {
-                if !v.iter().any(|x| x.1.expose() == s.expose()) {
-                    v.push((e, s));
-                }
-            }
-        }
+        let v: Vec<(Epoch, Secret32)> = self.epochs(g).map(|e| e.opening()).unwrap_or_default();
         v
     }
 
@@ -1103,14 +1071,9 @@ impl Engine {
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))
     }
 
-    /// Whether `ep` of role `r` is established for `g`: in its own epochs, or, for a thing minted
-    /// independent, as the epoch derived from an established epoch of the mint admin
-    /// it derived from before (spec/crypto.md §3-§4; the history box carries it without establishment).
-    fn established(&self, g: &Tid, e: &ActorEpochs, r: Role, ep: &Epoch) -> bool {
-        if e.role(r).is_established(ep) {
-            return true;
-        }
-        self.core.base_derived(g).is_some_and(|d| d.role(r).is_established(ep))
+    /// Whether `ep` of role `r` is established for `g` (spec/crypto.md §4), derived ones included.
+    fn established(&self, _g: &Tid, e: &ActorEpochs, r: Role, ep: &Epoch) -> bool {
+        e.role(r).is_established(ep)
     }
 }
 
@@ -1189,9 +1152,10 @@ mod tests {
     use super::*;
     
 
-    // spec/crypto.md §3, spec/wire.md §4: a record chain of two dependent things minted with the node as admin: O,
-    // whose mint admin is the node, derives from the node's epochs and T, whose mint admin is
-    // O, from O's; a section on T lists the chain up to the node, one on O the node.
+    // spec/crypto.md §4 Derived epochs, spec/wire.md §4 Section: a record chain of two things
+    // nothing rotated, O minted with the node as admin, T with O: O's epochs derive from the
+    // node's, T's from O's, each under the zero salt; a section on T lists both hops, one on O
+    // the node, one on the node (minted with a key: random) nothing.
     #[test]
     fn derives_through_a_mint_admin_spec_crypto_3() {
         use crate::Mutation;
@@ -1204,11 +1168,14 @@ mod tests {
         m.set(t, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
         e.commit(m).unwrap().unwrap();
         let node = e.core.epochs(&me).unwrap();
-        let of_o = ActorEpochs::derived(&node, &o);
-        assert_eq!(*e.core.epochs(&o).unwrap(), of_o);
-        assert_eq!(*e.core.epochs(&t).unwrap(), ActorEpochs::derived(&of_o, &t));
-        assert_eq!(e.section_chain(&t), vec![o, me]);
-        assert_eq!(e.section_chain(&o), vec![me]);
+        let of_o = e.core.epochs(&o).unwrap();
+        let (eo, et) = (of_o.read.newest().unwrap(), e.core.epochs(&t).unwrap().read.newest().unwrap());
+        assert_eq!(of_o.read.get(&eo).and_then(|i| i.derived).map(|d| d.base), node.read.newest());
+        // the node thing is minted with a key: random epochs, where the list ends
+        let z = osis_crypto::ZERO_SALT;
+        assert_eq!(e.section_chain(&t, Role::Read, &et), vec![(o, z), (me, z)]);
+        assert_eq!(e.section_chain(&o, Role::Read, &eo), vec![(me, z)]);
+        assert!(e.section_chain(&me, Role::Read, &node.read.newest().unwrap()).is_empty());
     }
 
     // spec/crypto.md §4 Roles secrets, §5 Wrap: a role commit's role section and wrap go under
@@ -1226,7 +1193,7 @@ mod tests {
         let t = e.new_thing(&mut m, me);
         e.commit(m).unwrap().unwrap();
         let derived = e.core.epochs(&t).unwrap();
-        let promoted = *e.make_independent(&t).unwrap().commits.last().unwrap();
+        let promoted = *e.set_actor(&t, true).unwrap().commits.last().unwrap();
         let own = e.core.epochs(&t).unwrap();
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
         let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
@@ -1267,7 +1234,7 @@ mod tests {
         m.set(d, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
         e.commit(m).unwrap().unwrap();
         e.hold(osis_base::Strong(d)).unwrap();
-        e.make_independent(&d).unwrap();
+        e.set_actor(&d, true).unwrap();
         e.thing_sync(&d).unwrap();
         assert_eq!(e.secret_actor_row(&d), Some(d), "D is its secret actor");
         e.opens_row(&n, &d);

@@ -14,7 +14,6 @@ pub mod evidence;
 pub mod fetch;
 pub mod freed;
 pub mod gen;
-pub mod independent;
 pub mod model;
 pub mod overlap;
 pub mod reconcile;

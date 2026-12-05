@@ -375,10 +375,10 @@ impl Engine {
         let core = &self.core;
         for step in core.record_chain(x) {
             let osis_base::ChainStep::Up { admin, .. } = step else { return false };
-            if admin == ctx.actor || (core.is_independent(&admin) && ctx.holds(core, &admin) && !core.destroyed(&admin)) {
+            if admin == ctx.actor || (core.own_unit(&admin) && ctx.holds(core, &admin) && !core.destroyed(&admin)) {
                 return true;
             }
-            if core.is_independent(&admin) {
+            if core.own_unit(&admin) {
                 return false;
             }
         }

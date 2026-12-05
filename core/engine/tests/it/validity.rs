@@ -1169,11 +1169,13 @@ fn descent_longer_than_max_chain_depth_gives_spec_perm_1() {
         up = lp.peers[0].engine.new_thing(&mut m, up);
         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(up)) }).unwrap();
         lp.peers[0].commit(m).unwrap();
-        // epochs of its own: a derived epoch reaches at most `MAX_CHAIN_DEPTH` links (spec/crypto.md §4)
+        // random epochs: a derived epoch reaches at most `MAX_CHAIN_DEPTH` links (spec/wire.md §4)
         if i == 1 {
-            lp.peers[0].engine.make_independent(&up).unwrap();
+            lp.peers[0].engine.set_actor(&up, true).unwrap();
         }
     }
+    // only an actor is granted a role (spec/permissions.md §2)
+    lp.peers[0].engine.set_actor(&up, true).unwrap();
     let c = new_thing(&mut lp, 1);
     share(&mut lp, 1, c);
     lp.sync_all().unwrap();

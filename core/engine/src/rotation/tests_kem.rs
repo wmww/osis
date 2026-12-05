@@ -12,14 +12,13 @@ use osis_keys::ROLES;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// A thing of peer `i`'s made independent, holding no role anywhere: nobody
-/// seals to it. Held at `at`.
+/// A thing of peer `i`'s made an actor, holding no role anywhere. Held at `at`.
 fn plain(lp: &mut LocalPeer, i: usize, at: &[usize]) -> Tid {
     let me = lp.peers[i].engine.tid();
     let mut m = Mutation::new();
     let t = lp.peers[i].engine.new_thing(&mut m, me);
     lp.peers[i].commit(m).unwrap();
-    lp.peers[i].engine.make_independent(&t).unwrap();
+    lp.peers[i].engine.set_actor(&t, true).unwrap();
     for j in at {
         lp.hold_at(*j, t);
     }
@@ -47,63 +46,15 @@ fn read_epoch(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Epoch {
     keys(lp, i, t).read.unwrap().epoch
 }
 
-// An independent thing nobody seals to (made independent, holding nothing) publishes no KEM key
-// in any keyset; a node thing (minted with a key) publishes every one.
+// spec/crypto.md §3 Published KEM keys: an actor (made one, holding nothing) publishes a KEM key
+// in every keyset, as a node thing (minted with a key) does.
 #[test]
-fn a_thing_nobody_seals_to_publishes_no_kem_key_spec_crypto_3() {
+fn an_actor_publishes_every_kem_key_spec_crypto_3() {
     let mut lp = synced(1);
     let h = plain(&mut lp, 0, &[0]);
-    assert_eq!(kem_roles(&mut lp, 0, h), BTreeSet::new());
+    assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
     let me = lp.peers[0].engine.tid();
     assert_eq!(kem_roles(&mut lp, 0, me), ROLES.into_iter().collect());
-}
-
-// A first grant (read) to such a thing, by its admin, rotates every role of it in the grant's
-// transaction: from its first role every keyset carries a KEM key.
-#[test]
-fn a_first_grant_gives_every_keyset_a_kem_key_spec_crypto_3() {
-    let mut lp = synced(1);
-    let (h, g) = (plain(&mut lp, 0, &[0]), plain(&mut lp, 0, &[0]));
-    let before = read_epoch(&mut lp, 0, h);
-    lp.peers[0].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
-    assert_ne!(read_epoch(&mut lp, 0, h), before, "rotated");
-    assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
-}
-
-// A writer of H, not an admin, holding H's keys: a read grant rotates H's sync and read (a
-// writer may); an admin grant stands, H boxed at the roles whose keysets carry KEM keys and left
-// out of admin (a writer may not rotate it) until H's admins rotate it (KEM key due).
-#[test]
-fn a_granter_that_may_not_rotate_the_holder_leaves_it_out_spec_permissions_2() {
-    let mut lp = synced(2);
-    let p1 = lp.peers[1].engine.tid();
-    let h = plain(&mut lp, 0, &[0, 1]);
-    lp.peers[0].engine.grant(&h, &p1, &grant(Role::Write)).unwrap();
-    let g = plain(&mut lp, 1, &[0, 1]);
-    lp.sync_all().unwrap();
-    lp.peers[1].engine.grant(&g, &h, &grant(Role::Admin)).unwrap();
-    let below = BTreeSet::from([Role::Sync, Role::Read, Role::Write]);
-    assert_eq!(kem_roles(&mut lp, 1, h), below);
-    assert_eq!(boxed_roles(&mut lp, 1, g, h), below, "boxed up to write, left out of admin");
-}
-
-// notes/dependence-proposal.md; interim (KEM key due: a first role, any role): a writer of H grants H read on G,
-// rotating H's roles up to write in; H's admin keyset stays bare. Peer 0, H's admin, learns of
-// the grant and runs KEM key due: H's admin keyset comes to carry one too, though H holds only
-// read. Fails with KEM keys only up to the role held.
-#[test]
-fn kem_key_due_gives_a_holder_of_read_an_admin_kem_key_spec_crypto_3() {
-    let mut lp = synced(2);
-    let p1 = lp.peers[1].engine.tid();
-    let h = plain(&mut lp, 0, &[0, 1]);
-    lp.peers[0].engine.grant(&h, &p1, &grant(Role::Write)).unwrap();
-    let g = plain(&mut lp, 1, &[0, 1]);
-    lp.sync_all().unwrap();
-    lp.peers[1].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
-    assert_eq!(kem_roles(&mut lp, 1, h), BTreeSet::from([Role::Sync, Role::Read, Role::Write]));
-    lp.sync_all().unwrap();
-    lp.peers[0].engine.kem_key_due(&h).unwrap();
-    assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
 }
 
 // spec/crypto.md §3 (Published KEM keys: sticky), KemKeys.tla `KK_sticky_untold`: peer 1 grants

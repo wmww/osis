@@ -227,7 +227,7 @@ fn an_epochs_history_is_its_states_whatever_the_roles_spec_crypto_4() {
     lp.sync_all().unwrap();
     let drift = osis_base::format::MAX_DRIFT_MS;
     lp.peers[0].clock.advance(3 * drift);
-    let mut late = lp.peers[0].engine.make_independent(&g).unwrap().commits;
+    let mut late = lp.peers[0].engine.set_actor(&g, true).unwrap().commits;
     lp.peers[0].clock.advance(2 * drift);
     late.extend(lp.peers[0].engine.grant(&p, &Tid::PUBLIC, &grant(Role::Sync)).unwrap().commits);
     late.extend(lp.peers[0].engine.grant(&g, &Tid::PUBLIC, &grant(Role::Sync)).unwrap().commits);

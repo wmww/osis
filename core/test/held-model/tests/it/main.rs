@@ -4,7 +4,6 @@ mod reconcile;
 mod spec_addresses;
 mod spec_closure;
 mod spec_box_cut;
-mod spec_independent;
 mod spec_connlived;
 mod spec_copy_cut;
 mod spec_commits;

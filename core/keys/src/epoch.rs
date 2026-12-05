@@ -5,7 +5,7 @@
 
 use crate::names::{Held, Names};
 use osis_base::{CommitId, Role, Tid};
-use osis_crypto::{Epoch, RoleSecret, Secret32, link_key_role_secret, thing_role_secret};
+use osis_crypto::{Epoch, RoleSecret, Secret32, ZERO_SALT, link_key_role_secret, thing_role_secret};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,7 +35,8 @@ pub fn newest_of<'a>(epochs: impl IntoIterator<Item = &'a Epoch>) -> Option<Epoc
 pub enum Provenance {
     /// Set by construction: a link key's first epochs, from its seed (`ActorEpochs::link_key`).
     Fixed,
-    /// Derived from an established epoch of the mint admin (a dependent thing).
+    /// Derived from an established epoch of the mint admin, its salt the zero salt or that of an
+    /// established salt rotation (spec/crypto.md §4 Derived epochs).
     Derived,
     /// A valid rotation commit of it (this node's own included) or a `secrets.0` compaction
     /// snapshot keying it is held, within headroom, and, its secret held, some history entry of
@@ -61,9 +62,9 @@ pub struct EpochInfo {
     /// leaves the state (stripped as invalid, overwritten) leaves nothing behind.
     pub supersedes: BTreeSet<Epoch>,
     /// The held valid rotation commits of it (writing its keyset and history box), each with the
-    /// epochs its keyset lists: a holder may re-write an epoch's keyset in a later commit, and
-    /// one found invalid leaves the others.
-    pub rotations: BTreeMap<CommitId, BTreeSet<Epoch>>,
+    /// epochs and salts its keyset lists: a holder may re-write an epoch's keyset in a later
+    /// commit, and one found invalid leaves the others.
+    pub rotations: BTreeMap<CommitId, Listed>,
     /// The held valid `secrets.0` compaction snapshots keying it; one found invalid leaves the
     /// others.
     pub snapshots: BTreeSet<CommitId>,
@@ -106,6 +107,51 @@ pub struct EpochInfo {
     /// is never the newest (nobody here encrypts under it), but stays current where nothing
     /// else supersedes it.
     pub foreign: bool,
+    /// A derived epoch's epoch of the mint admin and salt (spec/crypto.md §4 Derived epochs).
+    /// Set on the view (`ActorEpochs::add_derived`), never stored.
+    pub derived: Option<Derivation>,
+    /// The derived epochs an established rotation listing their salt supersedes here
+    /// (spec/crypto.md §4 Supersedes). Set on the view, never stored.
+    pub salted: BTreeSet<Epoch>,
+    /// A derived epoch that is not current for want of the record grant at its role
+    /// (spec/crypto.md §4 Established and current). Set on the view, never stored.
+    pub lapsed: bool,
+}
+
+/// What a rotation commit's keyset of an epoch lists (spec/crypto.md §4 Lists): the epochs (only
+/// those below the epoch's n count), the salts of the derived epochs it supersedes, and, for a
+/// salt rotation, its own salt and offset.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    pub epochs: BTreeSet<Epoch>,
+    pub salts: BTreeSet<[u8; 16]>,
+    pub salt: Option<Salt>,
+}
+
+impl From<BTreeSet<Epoch>> for Listed {
+    /// A random rotation listing epochs alone.
+    fn from(epochs: BTreeSet<Epoch>) -> Listed {
+        Listed { epochs, ..Listed::default() }
+    }
+}
+
+/// A salt of one role's derived epochs (spec/crypto.md §4 Derived epochs): the zero salt with
+/// offset 0, or a salt rotation's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Salt {
+    pub salt: [u8; 16],
+    pub offset: u64,
+}
+
+impl Salt {
+    pub const ZERO: Salt = Salt { salt: ZERO_SALT, offset: 0 };
+}
+
+/// Where a derived epoch comes from: its epoch of the mint admin and its salt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Derivation {
+    pub base: Epoch,
+    pub salt: [u8; 16],
 }
 
 impl EpochInfo {
@@ -118,7 +164,7 @@ impl EpochInfo {
 
     /// `superseded_epochs`, unsorted and possibly repeated.
     fn superseded_iter(&self) -> impl Iterator<Item = &Epoch> {
-        self.supersedes.iter().chain(self.rotations.values().flatten())
+        self.supersedes.iter().chain(self.rotations.values().flat_map(|l| &l.epochs)).chain(&self.salted)
     }
 
     /// What it supersedes at this node (spec/crypto.md §4, Supersedes): `superseded_epochs`,
@@ -130,7 +176,7 @@ impl EpochInfo {
 
     /// `superseding` names `e`.
     fn supersedes(&self, e: &Epoch) -> bool {
-        !self.foreign && (self.supersedes.contains(e) || self.rotations.values().any(|r| r.contains(e)))
+        !self.foreign && (self.supersedes.contains(e) || self.salted.contains(e) || self.rotations.values().any(|r| r.epochs.contains(e)))
     }
 
     /// Its secret, or its roles secret, is known only from pending commits.
@@ -439,12 +485,13 @@ impl RoleEpochs {
         self.observe(e).established = Some(p);
     }
 
-    /// Records that held valid rotation commit `commit` writes `e`'s keyset, listing `supersedes`
+    /// Records that held valid rotation commit `commit` writes `e`'s keyset, listing `listed`
     /// (`SecretsWrite::rotation_commit`). Only epochs below `e`'s n count. Returns whether it is
     /// new.
-    pub fn set_rotation(&mut self, e: Epoch, commit: CommitId, supersedes: BTreeSet<Epoch>) -> bool {
-        let list: BTreeSet<Epoch> = supersedes.into_iter().filter(|s| s.n() < e.n()).collect();
-        self.observe(e).rotations.insert(commit, list.clone()) != Some(list)
+    pub fn set_rotation(&mut self, e: Epoch, commit: CommitId, listed: impl Into<Listed>) -> bool {
+        let mut listed = listed.into();
+        listed.epochs.retain(|s| s.n() < e.n());
+        self.observe(e).rotations.insert(commit, listed.clone()) != Some(listed)
     }
 
     /// Rotation commit or compaction snapshot `commit` was found invalid: it no longer counts for
@@ -503,7 +550,7 @@ impl RoleEpochs {
     pub fn unsuperseded(&self) -> Vec<Epoch> {
         let est = self.established_names_aside();
         let superseded: BTreeSet<&Epoch> = est.keys().filter_map(|e| self.map.get(e)).flat_map(EpochInfo::superseding).collect();
-        est.into_keys().filter(|e| !superseded.contains(e)).collect()
+        est.into_keys().filter(|e| !superseded.contains(e) && !self.map.get(e).is_some_and(|i| i.lapsed)).collect()
     }
 
     /// The epochs established with the names condition dropped (spec/crypto.md §4): what a node
@@ -555,24 +602,39 @@ impl RoleEpochs {
     /// (spec/crypto.md §4, Current), ascending.
     pub fn current(&self) -> Vec<Epoch> {
         let superseded: BTreeSet<&Epoch> = self.map.values().filter(|i| i.established.is_some()).flat_map(EpochInfo::superseding).collect();
-        self.map.iter().filter(|(e, i)| i.established.is_some() && !superseded.contains(e) && self.at_own_floor(e)).map(|(e, _)| *e).collect()
+        self.map.iter().filter(|(e, i)| i.established.is_some() && !i.lapsed && !superseded.contains(e) && self.at_own_floor(e)).map(|(e, _)| *e).collect()
+    }
+
+    /// The salts a rotation lists (spec/crypto.md §4 Lists): the zero salt and each salt
+    /// rotation's held with names aside, less those a rotation so held lists. Read off the
+    /// thing's own keysets alone, so a rotator holding no epoch of the mint admin lists them too.
+    pub fn live_salts(&self) -> BTreeSet<[u8; 16]> {
+        let est = self.established_names_aside();
+        let held = est.keys().filter_map(|e| self.map.get(e)).flat_map(|i| i.rotations.values());
+        let listed: BTreeSet<[u8; 16]> = held.clone().flat_map(|l| l.salts.iter().copied()).collect();
+        std::iter::once(ZERO_SALT).chain(held.filter_map(|l| l.salt.map(|s| s.salt))).filter(|s| !listed.contains(s)).collect()
     }
 
     pub fn is_current(&self, e: &Epoch) -> bool {
-        self.is_established(e) && !self.superseded(e) && self.at_own_floor(e)
+        self.is_established(e) && !self.map.get(e).is_some_and(|i| i.lapsed) && !self.superseded(e) && self.at_own_floor(e)
     }
 
     /// Sets the floors this node reads (spec/crypto.md §4, Floors): `rotators` the floor of each
     /// epoch's rotator where it is known, `own` this node's. Each epoch's floor is the greatest its
     /// live history entries opened here write (only a holder of its secret writes one, so no
-    /// other party sets it), at most its n; a fixed epoch's, or one an independent thing
-    /// adopted from its mint admin, is 0 (a dependent thing's view reads its base epochs' floors,
-    /// `derived`); one with no entry opened has none known.
+    /// other party sets it), at most its n; a fixed epoch's is 0, a derived one's the greater of
+    /// its epoch of M's and its salt rotation's (`ActorEpochs::add_derived`); one with no entry
+    /// opened has none known.
     pub fn set_floors(&mut self, rotators: BTreeMap<Epoch, u64>, own: u64) {
         let known = self
             .map
             .iter()
-            .filter_map(|(e, i)| if i.established.is_some_and(Provenance::sticky) { Some((*e, 0)) } else { i.floor.map(|w| (*e, w.min(e.n()))) })
+            .filter_map(|(e, i)| match i.established {
+                Some(Provenance::Fixed) => Some((*e, 0)),
+                // its epoch of M's floor and its salt rotation's, as `ActorEpochs::add_derived` set it
+                Some(Provenance::Derived) => Some((*e, i.floor.unwrap_or(0).min(e.n()))),
+                _ => i.floor.map(|w| (*e, w.min(e.n()))),
+            })
             .collect();
         self.floors = Some(Box::new(Floors { known, rotators, own }));
     }
@@ -622,7 +684,7 @@ impl RoleEpochs {
         }
         self.held_established()
             .map(|(f, _)| f)
-            .filter(|f| !self.is_current(f) && self.map.iter().any(|(e, i)| i.rotations.values().any(|l| l.contains(f)) && !self.carries(e, f)))
+            .filter(|f| !self.is_current(f) && self.map.iter().any(|(e, i)| i.rotations.values().any(|l| l.epochs.contains(f)) && !self.carries(e, f)))
             .collect()
     }
 
@@ -765,8 +827,50 @@ fn derived_n(n: u64) -> u64 {
 /// The nonce of the placeholder `ActorEpochs::derived` keeps for base epoch `e` whose secret is
 /// not held: a hash of all of `e` (local only), so distinct base epochs never share one even
 /// when made-up ones share a nonce or are capped to one n.
-fn placeholder_nonce(e: &Epoch) -> [u8; 32] {
-    osis_base::hash::derive_key("osis v1 derived placeholder", &[e.n().to_le_bytes().as_slice(), e.nonce()].concat())
+fn placeholder_nonce(e: &Epoch, salt: &Salt) -> [u8; 32] {
+    osis_base::hash::derive_key("osis v1 derived placeholder", &[e.n().to_le_bytes().as_slice(), e.nonce(), &salt.salt].concat())
+}
+
+/// The derived epochs of role `r` of `tid` under `salt`, one per epoch of `base` (the mint admin's
+/// established view of `r`), each with what it takes from its base epoch: its secret, supersedes
+/// (mapped through the same salt), order n (the base's plus the offset), floor, foreign mark and
+/// reading-only sources; `established` set where the base's is.
+fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role, salt: &Salt) -> Vec<(Epoch, EpochInfo)> {
+    let ids: BTreeMap<Epoch, (Epoch, Option<Secret32>)> = base
+        .map
+        .iter()
+        .map(|(e, i)| match &i.secret {
+            Some(s) => {
+                let (de, ds) = ActorEpochs::derived_epoch(tid, r, e, s, salt);
+                (*e, (de, Some(ds)))
+            }
+            // never falls back: n is below the cap, within the int range
+            None => (*e, (Epoch::new(derived_n(e.n().saturating_add(salt.offset)), placeholder_nonce(e, salt)).unwrap_or(*e), None)),
+        })
+        .collect();
+    let id = |e: &Epoch| ids.get(e).map_or(*e, |x| x.0);
+    let mut out = Vec::new();
+    for (e, i) in &base.map {
+        let Some((de, ds)) = ids.get(e) else { continue };
+        let order = base.order(e).saturating_add(salt.offset);
+        out.push((
+            *de,
+            EpochInfo {
+                // past the cap two base epochs with one secret derive one epoch: it never
+                // supersedes itself
+                supersedes: i.superseding().map(id).filter(|x| x != de).collect(),
+                established: i.established.map(|_| Provenance::Derived),
+                secret: ds.clone().map(RoleSecret::new),
+                reading: i.reading.clone(),
+                order: Some(order).filter(|&x| x != de.n()),
+                foreign: i.foreign,
+                floor: base.floors.as_ref().map(|_| base.floor(e)),
+                derived: Some(Derivation { base: *e, salt: salt.salt }),
+                ..EpochInfo::default()
+            },
+        ));
+    }
+    out
 }
 
 /// The epochs of the four roles of one actor.
@@ -847,68 +951,102 @@ impl ActorEpochs {
         a
     }
 
-    /// The epoch and secret of role `r` of dependent thing `tid` derived from mint admin epoch `e`
-    /// with secret `s` (spec/crypto.md §3): one entry of `derived`.
-    pub fn derived_epoch(tid: &Tid, r: Role, e: &Epoch, s: &Secret32) -> (Epoch, Secret32) {
-        let ds = thing_role_secret(s, r, tid, &osis_crypto::ZERO_SALT);
+    /// The epoch and secret of role `r` of thing `tid` derived from epoch `e` of its mint admin with
+    /// secret `s` under `salt` (spec/crypto.md §4 Derived epochs): n is `e`'s plus the salt's
+    /// offset (capped, `derived_n`), the nonce the nonce rule's.
+    pub fn derived_epoch(tid: &Tid, r: Role, e: &Epoch, s: &Secret32, salt: &Salt) -> (Epoch, Secret32) {
+        let ds = thing_role_secret(s, r, tid, &salt.salt);
         // never falls back: n is below the cap, within the int range
-        let de = Epoch::derive(tid, r, derived_n(e.n()), &ds).unwrap_or(*e);
+        let de = Epoch::derive(tid, r, derived_n(e.n().saturating_add(salt.offset)), &ds).unwrap_or(*e);
         (de, ds)
     }
 
-    /// `derived` down `chain` (nearest first) from the epochs of the thing above its last: the
-    /// epochs of `chain[0]`; `base` itself for an empty chain.
-    pub fn derived_along(base: &ActorEpochs, chain: &[Tid]) -> ActorEpochs {
-        let Some((far, rest)) = chain.split_last() else { return base.clone() };
-        rest.iter().rev().fold(ActorEpochs::derived(base, far), |e, t| ActorEpochs::derived(&e, t))
-    }
-
-    /// A dependent thing's derived role secrets `kdf("thing <role>", mint admin's secret, tid)`, one per
-    /// epoch of the mint admin, forks included, each at the epoch with n `derived_n` of the mint admin's
-    /// that the nonce rule gives it (spec/crypto.md §3). Established (`Derived`) where the
-    /// mint admin's is. A base epoch whose secret is not held stays known as a placeholder at that
-    /// n (`placeholder_nonce`) that no secret names, so that what it supersedes stays superseded.
-    pub fn derived(base: &ActorEpochs, tid: &Tid) -> ActorEpochs {
-        let mut a = ActorEpochs::default();
+    /// Adds to this view (a thing's own epochs, not yet established) the epochs of `tid` derived
+    /// from `base`, its mint admin's established view (spec/crypto.md §4 Derived epochs): per role,
+    /// per salt (the zero salt and each salt rotation's this view holds a rotation commit of), one
+    /// per epoch of the mint admin, forks included. A base epoch whose secret is not held stays
+    /// known as a placeholder that no secret names (`placeholder_nonce`), so what it supersedes
+    /// stays superseded; none stands in for a salt rotation's own epoch, known by its commit. Zero-salt epochs are `Derived` where their base epoch is established;
+    /// a salt rotation's are made so by `settle_derived` once its rotation epoch is established
+    /// (its history box, whose names judge it, opens with the derived secret added here).
+    /// `lapsed`: the roles at which the record grant does not stand: their derived epochs are
+    /// not current.
+    pub fn add_derived(&mut self, base: &ActorEpochs, tid: &Tid, lapsed: impl Fn(Role) -> bool) {
         for r in ROLES {
-            let o = base.role(r);
-            let ids: BTreeMap<Epoch, (Epoch, Option<Secret32>)> = o
-                .map
-                .iter()
-                .map(|(e, i)| match &i.secret {
-                    Some(s) => {
-                        let (de, ds) = ActorEpochs::derived_epoch(tid, r, e, s);
-                        (*e, (de, Some(ds)))
+            let salts: BTreeSet<Salt> = std::iter::once(Salt::ZERO).chain(self.role(r).map.values().flat_map(|i| i.rotations.values().filter_map(|l| l.salt))).collect();
+            // each salt rotation's own epoch, by salt and n
+            let own: BTreeSet<([u8; 16], u64)> = self.role(r).map.iter().flat_map(|(e, i)| i.rotations.values().filter_map(|l| Some((l.salt?.salt, e.n())))).collect();
+            for salt in salts {
+                for (de, info) in derive_role(base.role(r), tid, r, &salt) {
+                    if info.secret.is_none() && own.contains(&(salt.salt, de.n())) {
+                        continue;
                     }
-                    // never falls back: n is below the cap, within the int range
-                    None => (*e, (Epoch::new(derived_n(e.n()), placeholder_nonce(e)).unwrap_or(*e), None)),
-                })
-                .collect();
-            let id = |e: &Epoch| ids.get(e).map_or(*e, |x| x.0);
-            for (e, i) in &o.map {
-                let Some((de, ds)) = ids.get(e) else { continue };
-                let info = EpochInfo {
-                    // past the cap two base epochs with one secret derive one epoch: it never
-                    // supersedes itself
-                    supersedes: i.superseding().map(id).filter(|x| x != de).collect(),
-                    established: i.established.map(|_| Provenance::Derived),
-                    secret: ds.clone().map(RoleSecret::new),
-                    reading: i.reading.clone(),
-                    order: Some(o.order(e)).filter(|&x| x != de.n()),
-                    foreign: i.foreign,
-                    ..EpochInfo::default()
-                };
-                a.role_mut(r).map.insert(*de, info);
-            }
-            // a dependent thing's content is the mint admin's: each derived epoch reads its base
-            // epoch's floor (spec/crypto.md §4, Floors), so what a cut keeps from a holder
-            // stays kept on every dependent thing below it
-            if let Some(f) = &o.floors {
-                let through = |m: &BTreeMap<Epoch, u64>| m.iter().filter_map(|(e, x)| ids.get(e).map(|d| (d.0, *x))).collect();
-                a.role_mut(r).floors = Some(Box::new(Floors { known: through(&f.known), rotators: through(&f.rotators), own: f.own }));
+                    let into = self.role_mut(r).observe(de);
+                    into.secret = into.secret.take().or(info.secret);
+                    if into.reading.is_empty() || info.reading.is_empty() {
+                        into.reading = info.reading;
+                    }
+                    into.supersedes.extend(info.supersedes);
+                    into.order = info.order;
+                    into.foreign |= info.foreign;
+                    into.floor = into.floor.max(info.floor);
+                    into.derived = info.derived;
+                    into.lapsed = lapsed(r);
+                    if salt == Salt::ZERO && info.established.is_some() {
+                        into.established = Some(Provenance::Derived);
+                    }
+                }
             }
         }
+    }
+
+    /// The epochs of a thing nothing has rotated, derived from `base` under the zero salt
+    /// (`add_derived` on an empty view).
+    pub fn derived(base: &ActorEpochs, tid: &Tid) -> ActorEpochs {
+        let mut a = ActorEpochs::default();
+        a.add_derived(base, tid, |_| false);
         a
+    }
+
+    /// After `establish`, on a view `add_derived` filled: a salt rotation's derived epochs are
+    /// `Derived` where their base epoch is and the salt rotation's own epoch is established; each
+    /// established rotation supersedes every derived epoch of each salt it lists (spec/crypto.md
+    /// §4 Supersedes).
+    pub fn settle_derived(&mut self, base: &ActorEpochs) {
+        for r in ROLES {
+            let re = self.role_mut(r);
+            let established: BTreeSet<[u8; 16]> = re.map.values().filter(|i| i.established.is_some()).flat_map(|i| i.rotations.values().filter_map(|l| l.salt.map(|s| s.salt))).collect();
+            let bases = base.role(r);
+            for i in re.map.values_mut() {
+                // the salt rotation's own epoch too, established by its commit: derived all the same
+                if let Some(d) = i.derived
+                    && established.contains(&d.salt)
+                    && bases.is_established(&d.base)
+                {
+                    i.established = Some(Provenance::Derived);
+                }
+            }
+            // a salt's epochs: derived ones, and its salt rotation's own (known by its commit where
+            // the base's secret is not held)
+            let by_salt: BTreeMap<[u8; 16], BTreeSet<Epoch>> = re.map.iter().flat_map(|(e, i)| i.derived.map(|d| d.salt).into_iter().chain(i.rotations.values().filter_map(|l| l.salt.map(|s| s.salt))).map(move |s| (s, *e))).fold(BTreeMap::new(), |mut m, (s, e)| {
+                m.entry(s).or_insert_with(BTreeSet::new).insert(e);
+                m
+            });
+            // a salt's epochs take its salt rotation's floor beside their epoch of M's (Floors)
+            let salt_floor: BTreeMap<[u8; 16], u64> = re.map.values().filter_map(|i| Some((i.rotations.values().find_map(|l| l.salt)?.salt, i.floor?))).collect();
+            for i in re.map.values_mut() {
+                if let Some(f) = i.derived.and_then(|d| salt_floor.get(&d.salt)) {
+                    i.floor = Some(i.floor.unwrap_or(0).max(*f));
+                }
+            }
+            for i in re.map.values_mut() {
+                if i.established.is_none() {
+                    continue;
+                }
+                let salts: BTreeSet<[u8; 16]> = i.rotations.values().flat_map(|l| l.salts.iter().copied()).collect();
+                i.salted = salts.iter().filter_map(|s| by_salt.get(s)).flatten().copied().collect();
+            }
+        }
     }
 
     /// `RoleEpochs::establish` for every role. Returns whether anything changed.
@@ -921,13 +1059,19 @@ impl ActorEpochs {
     }
 
     /// The record behind an established view: `Rotated` and `Derived` cleared (computed from
-    /// what the node holds, never stored), `Fixed` kept.
+    /// what the node holds, never stored), `Fixed` kept, derived epochs no own commit or box
+    /// names dropped.
     pub fn into_record(mut self) -> ActorEpochs {
         for r in ROLES {
-            self.role_mut(r).floors = None;
-            for i in self.role_mut(r).map.values_mut() {
+            let re = self.role_mut(r);
+            re.floors = None;
+            re.map.retain(|_, i| i.derived.is_none() || !i.rotations.is_empty() || !i.snapshots.is_empty() || !i.names.is_empty());
+            for i in re.map.values_mut() {
                 i.established = i.established.filter(|p| *p == Provenance::Fixed);
                 i.foreign = false;
+                i.derived = None;
+                i.salted.clear();
+                i.lapsed = false;
             }
         }
         self
@@ -1220,7 +1364,7 @@ mod tests {
         base.read.observe(ep(3, 0));
         let d = ActorEpochs::derived(&base, &t);
         let de = |b: u8| Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&Secret32::from_bytes([b; 32]), Role::Read, &t, &osis_crypto::ZERO_SALT)).unwrap();
-        let ph = |e: Epoch| Epoch::new(e.n(), placeholder_nonce(&e)).unwrap();
+        let ph = |e: Epoch| Epoch::new(e.n(), placeholder_nonce(&e, &Salt::ZERO)).unwrap();
         assert_eq!(d.read.current(), vec![de(2), ph(ep(2, 0))]);
         assert!(d.read.superseded(&de(1)));
         assert_eq!(d.read.provenance(&de(1)), Some(Provenance::Derived));
@@ -1420,7 +1564,7 @@ mod current_oracle {
                 let pick = |next: &mut dyn FnMut(u64) -> u64| pool.iter().filter(|_| next(4) == 0).copied().collect::<BTreeSet<Epoch>>();
                 let mut i = EpochInfo { supersedes: pick(&mut next), ..Default::default() };
                 for c in 0..next(3) {
-                    i.rotations.insert(CommitId([c as u8; 32]), pick(&mut next));
+                    i.rotations.insert(CommitId([c as u8; 32]), pick(&mut next).into());
                 }
                 i.established = [None, Some(Provenance::Fixed), Some(Provenance::Rotated)][next(3) as usize];
                 i.secret = (next(2) == 0).then(|| Secret32::from_bytes([e.n() as u8; 32]).into());

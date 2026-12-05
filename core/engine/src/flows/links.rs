@@ -99,7 +99,7 @@ impl Engine {
         let ts = osis_base::Ts::make(self.now(), 0).unwrap_or_default();
         // the target is the link text's word: K's grant on it held first (step 3)
         let on_target = self.roster(&link.target).get(&link.k).is_some_and(|e| e.alive_at(Some(ts)));
-        on_target && self.roster(&link.k).get(&l).is_some_and(|e| e.alive_at(Some(ts))) && self.core.is_independent(&link.k)
+        on_target && self.roster(&link.k).get(&l).is_some_and(|e| e.alive_at(Some(ts)))
     }
 
     fn redeem_in(&mut self, l: Tid, link: &ShareLink, grantee: Tid, single_use: bool) -> Result<Done> {
@@ -107,9 +107,6 @@ impl Engine {
         let cur = self.roster(&k).get(&l).copied().ok_or(Error::Misuse("the link is no holder of K (finalized or unknown)"))?;
         if !cur.alive_at(Some(osis_base::Ts::make(self.now(), 0).unwrap_or_default())) {
             return Err(Error::Misuse("the link expired"));
-        }
-        if !self.core.is_independent(&k) {
-            return Err(Error::Misuse("K's keyset is not held here yet"));
         }
         if !self.roster(&link.target).get(&k).is_some_and(|e| e.alive_at(Some(osis_base::Ts::make(self.now(), 0).unwrap_or_default()))) {
             return Err(Error::Misuse("K's grant on the link's target is not held here"));
@@ -370,9 +367,9 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     // K is granted the link's role on the target below, in this transaction: its keysets carry
     // KEM keys from its minting (spec/crypto.md §3, Published KEM keys)
     tx.publishing.push(krec.tid());
-    let k = rotation::own_secrets_new(tx, krec, None, &mut done)?;
+    let k = rotation::mint_actor(tx, krec, None, &mut done)?;
     // L: minted with the seed's key, its secrets the seed's, signed by that key as L
-    rotation::own_secrets_new(tx, lid.record().clone(), Some(seed), &mut done)?;
+    rotation::mint_actor(tx, lid.record().clone(), Some(seed), &mut done)?;
     debug_assert_eq!(lid.tid(), l);
     // L's grant (r, may-grant, until) with its boxes, sealed to L's keysets
     let epochs = tx.core.epochs(&k).ok_or(Error::Misuse("K's secrets"))?;

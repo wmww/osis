@@ -481,7 +481,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Remove(_, k, h) => lower(w, i, *k, *h, None),
         Step::Rotate(_, k) => {
             let Some(t) = thing(w, *k) else { return "skipped: no such thing".into() };
-            match w.write(i, |e| e.make_independent(&t)) {
+            match w.write(i, |e| e.set_actor(&t, true)) {
                 Ok(done) => {
                     w.history.independent[*k] = true;
                     w.history.event(*k, None, true, done, i);

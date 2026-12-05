@@ -722,7 +722,8 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("epoch_intro", &*ix.epoch_intro),
         ("keysets", &*ix.keysets),
         ("keysets_invalid", &*ix.keysets_invalid),
-        ("independent", &*ix.independent),
+        ("actors", &*ix.actors),
+        ("own_units", &*ix.own_units),
         ("destroyed", &*ix.destroyed),
         ("keyset_parts", &*ix.keyset_parts),
         ("holder_keys", &*ix.holder_keys),
@@ -760,10 +761,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
     ]
 }
 
-/// `Indexes::derived_written` as an open loads it: an emptied entry stays in memory until then.
-fn derived_written(ix: &super::Indexes) -> BTreeMap<Tid, std::collections::BTreeSet<osis_crypto::Epoch>> {
-    ix.derived_written.iter().filter(|(_, s)| !s.is_empty()).map(|(t, s)| (*t, s.clone())).collect()
-}
 
 /// A commit's `CommitDigest`, its `rest` empty, and what `rest` shows.
 fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::events::Origin, &super::View)) {
@@ -792,8 +789,7 @@ impl super::Core {
                 snapshots.entry(s.1).or_default().push((*t, a.clone(), format!("{s:?}")));
             }
         }
-        let mut tables: BTreeMap<&'static str, Vec<(String, String)>> = tables(ix).into_iter().map(|(n, t)| (n, t.entries())).collect();
-        tables.insert("derived_written", derived_written(ix).entries());
+        let tables: BTreeMap<&'static str, Vec<(String, String)>> = tables(ix).into_iter().map(|(n, t)| (n, t.entries())).collect();
         IndexDigest { commits, held: self.held_digest(), snapshots, tables }
     }
 
@@ -818,7 +814,6 @@ impl super::Core {
             && self.held_digest() == o.held_digest()
             && *a.snapshots == *b.snapshots
             && tables(a).iter().zip(tables(b).iter()).all(|((_, x), (_, y))| x.same(*y))
-            && derived_written(a) == derived_written(b)
             && self.perm_parts(false) == o.perm_parts(false)
     }
 
@@ -1045,7 +1040,7 @@ mod tests {
     // `index_digest`, or listed here as left out of the check, so a new index is placed on purpose.
     #[test]
     fn every_index_is_placed_in_the_check() {
-        const OWN: &[&str] = &["held", "commits", "snapshots", "derived_written"];
+        const OWN: &[&str] = &["held", "commits", "snapshots"];
         // node-local or re-derived by an open, so they differ from a fresh load by design: a
         // transaction's work queues (`rekeyed`, `cover_waits`); what an open parks anew (`pending`, `pend_on`,
         // `pend_keys`, `pend_by`, `pend_needs`, `pend_opened`, `pend_openers`: each examined again); rows not persisted for ephemeral aspects

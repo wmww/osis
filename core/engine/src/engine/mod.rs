@@ -658,14 +658,12 @@ indexes! {
     /// released, derived from the mintings when the index is rebuilt. What
     /// `Engine::destroyed_upstream` walks.
     pub destroyed: JSet<Tid>,
-    /// Things independent here (`apply::keys::refresh_independent`): a held commit's
-    /// valid `keys.0` part wrote a keyset.
-    pub independent: JSet<Tid>,
-    /// Derived read epochs of things this node sealed a section under while the thing was dependent
-    /// here, until a rotation of it carries them (`rotation::merge`; `records::DERIVED_WRITTEN`).
-    /// A key emptied stays until the next open: removing it would move every memo that read an
-    /// absent key (each actor's rotation run). `check_index` compares the non-empty keys.
-    pub derived_written: JMap<Tid, BTreeSet<osis_crypto::Epoch>>,
+    /// Things whose current `keys.0` marks them actors (spec/crypto.md §3 Actors;
+    /// `apply::keys::refresh_actors`).
+    pub actors: JSet<Tid>,
+    /// Things with a unit of their own (`Core::own_unit`): a held commit's valid `keys.0` part
+    /// wrote a keyset (`apply::keys::refresh_actors`).
+    pub own_units: JSet<Tid>,
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
@@ -777,8 +775,6 @@ pub(crate) enum Step {
     Cover,
     /// One re-snapshot owed after a purge written (`Engine::purge_resnapshots`).
     Resnapshot,
-    /// One dependent thing given secrets of its own at a pass end (`Engine::pass_end`).
-    OwnSecrets,
 }
 
 /// Tests: after `skip` more steps of kind `site` run, every later one fails (`BadInput`), before
@@ -907,8 +903,6 @@ pub struct Core {
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
-    /// `Core::own_epochs` per thing (`memo`).
-    pub(crate) own_epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
     /// `Core::listed_keys` per base (`memo`).
     pub(crate) listed_keys: memo::Memo<Tid, [Option<osis_crypto::VerifyingKey>; 2]>,
@@ -1869,7 +1863,6 @@ impl Core {
             // rollback restores move
             epochs_of: _,
             role_key_epochs: _,
-            own_epochs_of: _,
             unread_of: _,
             listed_keys: _,
             live_bodies: _,
@@ -2263,7 +2256,6 @@ impl Core {
             followed_links: Default::default(),
             epochs_of: memo::Memo::new("epochs"),
             role_key_epochs: memo::Memo::new("role key epochs"),
-            own_epochs_of: memo::Memo::new("own epochs"),
             unread_of: memo::Memo::new("unread"),
             listed_keys: memo::Memo::new("listed keys"),
             store_rows,
@@ -3282,7 +3274,7 @@ impl Engine {
         self.core.time.set(now);
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
-        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new() };
+        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
         let r = f(&mut tx);
         // a read that changed something would have its change undone, and every cache dropped, at
         // every call
@@ -3373,7 +3365,7 @@ impl Engine {
         let mut committing = false;
         let r = match self.store.transaction(&mut self.store_rng) {
             Ok(txn) => {
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new() };
+                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
                 // the persisted index follows the in-memory indexes in the same transaction
                 let mut r = f(&mut tx);
                 // a memo running `f` reads what `f` reads: the transaction's own work around it
@@ -3538,7 +3530,7 @@ impl Engine {
         self.core = fresh;
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
-            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new() };
+            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
             crate::apply::load(&mut tx, rebuild)
         };
         crate::apply::load_waits(&mut self.core);
@@ -3647,7 +3639,7 @@ impl Engine {
             let mut store_rng = SeededRng::from_u64(0);
             let load = || -> Result<Option<u64>> {
                 let txn = self.store.transaction(&mut store_rng)?;
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, 0), core: &mut fresh, rng: &mut rng, bound: None, held_pages: Default::default(), publishing: Vec::new() };
+                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, 0), core: &mut fresh, rng: &mut rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
                 // a transaction that left the index stale (`index::invalidate`: commit records
                 // changed outside the in-memory indexes) is followed by a reload
                 if !index::current(&mut tx)? {

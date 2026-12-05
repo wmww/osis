@@ -2274,7 +2274,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     crate::per_unit::unread::load(tx)?;
     crate::sync::local_log::load(tx)?;
     crate::per_unit::opened::load(tx)?;
-    crate::rotation::merge::load(tx)?;
     crate::retention::load_owed(tx)?;
     let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;
     for (k, v) in vl {
@@ -2472,7 +2471,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // derive from (with every commit's validity; a rebuild's re-judging below re-derives what
     // flips)
     let things: BTreeSet<Tid> = tx.core.ix.keyset_parts.keys().copied().collect();
-    keys::refresh_independent(tx, &things, false)?;
+    keys::refresh_actors(tx, &things)?;
     // a commit read before the record it needs (a nested grant write `ts`-ordered before its
     // grant: another node's clock) is derived now, as it was when that record arrived
     validity::resolve_unresolved(tx)?;

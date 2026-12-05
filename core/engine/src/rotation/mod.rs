@@ -14,7 +14,6 @@ pub(crate) mod floors;
 pub(crate) mod kem;
 mod lost;
 pub(crate) mod members;
-pub(crate) mod merge;
 
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
@@ -73,6 +72,9 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
             if blocked_epoch(tx, who, a, r, &e, &deps, walk)? {
                 out.insert(r);
             }
+        }
+        if derived_write_reaches_outside(tx.core, a) {
+            out.insert(Role::Write);
         }
         Ok(out)
     })
@@ -303,7 +305,7 @@ pub(crate) enum Due {
 /// not only the newest, does not cover a known departure (one whose secret this node lacks
 /// judged by order, `uncovered`), or some current epoch, held or not, has a stale box (rule 2)
 /// or a box to an actor whose grant is keyless (the knowing re-key, rule 4), or is orphaned
-/// (`orphaned`), or is a derived read epoch this node wrote under (`merge::due`); one due only
+/// (`orphaned`); one due only
 /// for current epochs whose secret this node lacks, where its new epoch boxes a rotator
 /// (`boxes_rotator`). With `Due::PassEnd` also when an unsuperseded epoch is not current here
 /// and `who` withdraws it, when a current read epoch's floor is below a holder's
@@ -354,7 +356,6 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         }
         due = due || unread && boxes_rotator(tx, who, a, r)?;
         // a derived epoch this node wrote under, current until a rotation carries it
-        due = due || r == Role::Read && merge::due(tx, a);
         // withdraw: an unsuperseded epoch whose names this node does not meet, by its rotator,
         // or by any node that may rotate when its rotator may not (or is unknown: a snapshot's
         // epoch); withdraws by several fork, which stands
@@ -508,11 +509,63 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     let names = departures::names(tx.core, &a, own);
     let carried = osis_keys::Carried { lowerings: departures::carried(tx.core, &a), lowers: departs == Departs::Lowering };
     let bare = kem::bare(tx, &a, roles)?;
-    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &names, cut, seed, &mut *tx.rng)?;
+    let derive = match cut || seed.is_some() {
+        true => osis_keys::Derive::default(),
+        false => derive_from(tx, &a, roles)?,
+    };
+    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &derive, &names, cut, seed, &mut *tx.rng)?;
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
     Ok(rot)
+}
+
+/// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it
+/// derives from (spec/crypto.md §4 Derived epochs, May derive): `a` is no actor and is not
+/// keyed at the role (its current keyset of it carries no KEM key), its record grant stands at
+/// the role, this node holds an established current epoch of the mint admin's role not blocked
+/// at it, and, at write, `a` has no holder for keys outside the mint admin, at admin no admin
+/// outside it (so a derived write or admin epoch never reaches a holder whose node could recover
+/// the mint admin's scalar from it). Never in a transaction marking `a` random (`Tx::random`).
+pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> Result<osis_keys::Derive> {
+    let mut out = osis_keys::Derive::default();
+    let Some(m) = tx.core.mint_admin(a) else { return Ok(out) };
+    if tx.random.contains(a) || tx.core.is_actor(a) {
+        return Ok(out);
+    }
+    let Some(base) = tx.core.epochs(&m) else { return Ok(out) };
+    let keys = Core::keys_in(tx, a)?;
+    let outside: Vec<Role> = tx.core.key_holders(a).into_iter().filter(|(h, _)| *h != m).map(|(_, r)| r).collect();
+    let me = tx.core.tid();
+    let blocked = blocked_roles(tx, &me, &m)?;
+    out.mint_admin = Some(m);
+    for r in roles.iter().copied() {
+        let keyed = keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some());
+        let reaches_outside = match r {
+            Role::Write => !outside.is_empty(),
+            Role::Admin => outside.contains(&Role::Admin),
+            _ => false,
+        };
+        if keyed || reaches_outside || blocked.contains(&r) || !tx.core.record_grant_gives(a, r) {
+            continue;
+        }
+        let re = base.role(r);
+        let held = re.current().into_iter().filter(|e| re.is_established(e) && !re.is_foreign(e)).filter_map(|e| Some((e, re.secret(&e)?.secret().clone())));
+        if let Some(pick) = held.max_by_key(|(e, _)| (re.order(e), *e)) {
+            out.roles.insert(r, pick);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `a`'s current write epochs include a derived one while `a` has a holder for keys at
+/// sync or above outside its mint admin (spec/crypto.md §4 Derived epochs, Boxed): blocked, so a
+/// writer rotates write random before it next stamps.
+pub(crate) fn derived_write_reaches_outside(core: &Core, a: &Tid) -> bool {
+    let Some(m) = core.mint_admin(a) else { return false };
+    let Some(e) = core.epochs(a) else { return false };
+    let w = e.role(Role::Write);
+    w.current().iter().any(|x| w.provenance(x) == Some(osis_keys::Provenance::Derived)) && core.key_holders(a).iter().any(|(h, _)| *h != m)
 }
 
 /// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).
@@ -525,7 +578,7 @@ pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     rot.record(e);
     // the history boxes the new secrets open (spec/crypto.md §4), as a rebuild reads them
     crate::apply::observe_state(tx, &a, &flows::ak("secrets.0")?)?;
-    merge::settle(tx, &a).map(|_| ())
+    Ok(())
 }
 
 /// Rotates `roles` of `a` in a commit of its own (a cascade rotation: changes no grant), signed
@@ -535,6 +588,13 @@ pub(crate) fn rotate_now(tx: &mut Tx<'_>, who: Tid, a: Tid, roles: &BTreeSet<Rol
     let mut done = Done::default();
     rotate_alone(tx, who, a, roles, &mut done)?;
     Ok(done)
+}
+
+/// Rotates `roles` of `a` in a commit of its own, signed by `who`, boxing every holder; the
+/// cascade below it first.
+pub(crate) fn rotate_roles(tx: &mut Tx<'_>, who: Tid, a: Tid, roles: &BTreeSet<Role>, done: &mut Done) -> Result<()> {
+    ensure_rotated(tx, who, a, done)?;
+    rotate_alone(tx, who, a, roles, done)
 }
 
 /// Rotates `roles` of `a` in a commit of its own, signed by `who`, boxing every holder.
@@ -633,7 +693,7 @@ fn rotate_above(tx: &mut Tx<'_>, who: Tid, mut rotated: Vec<Tid>, keep: Option<K
     let mut entered: BTreeSet<Tid> = rotated.iter().copied().collect();
     while let Some(x) = rotated.pop() {
         for y in above(tx.core, &x) {
-            if tx.core.is_independent(&y) && tx.core.ix.closure.holds(&y) && !may_rotate(tx.core, &who, &y).is_empty() && entered.insert(y) {
+            if tx.core.ix.closure.holds(&y) && !may_rotate(tx.core, &who, &y).is_empty() && entered.insert(y) {
                 rotated.extend(rotate_below(tx, who, y, keep, Due::Encrypt, done)?);
             }
         }
@@ -641,20 +701,9 @@ fn rotate_above(tx: &mut Tx<'_>, who: Tid, mut rotated: Vec<Tid>, keep: Option<K
     Ok(())
 }
 
-/// The actor whose epochs `a` follows: itself if independent, else a dependent thing follows
-/// the next actor up its record chain that has them.
+/// `a` where its record or secrets are held: every thing has epochs of its own.
 fn secret_actor_up(core: &Core, a: &Tid) -> Option<Tid> {
-    for step in core.record_chain(a) {
-        let t = step.thing()?;
-        if core.is_independent(&t) {
-            return Some(t);
-        }
-        match step {
-            osis_base::ChainStep::Up { .. } => {}
-            _ => return None,
-        }
-    }
-    None
+    core.secret_actor(a)
 }
 
 /// The rotations due on `a` and the holders below it (`ensure_rotated`, the downward
@@ -676,8 +725,6 @@ fn rotate_below(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, mode:
         let x = *x;
         stack.pop();
         finalize_due(tx, who, x, keep, done)?;
-        // lets go of derived epochs a rotation's history carries (`merge::due` judges without)
-        merge::settle(tx, &x)?;
         let mine = rotation_due(tx, &who, &x, mode, &Keep::kept(keep, &x))?;
         if mine.is_empty() {
             continue;
@@ -693,7 +740,7 @@ fn rotate_below(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, mode:
 /// §2 Writing: one it holds secrets of and not the thing waits until it does), in the order the
 /// walk pops them.
 fn below(core: &Core, who: &Tid, x: &Tid) -> Vec<Tid> {
-    let ms: Vec<Tid> = core.key_holders(x).into_iter().map(|m| m.0).filter(|m| m != x && core.is_independent(m) && core.ix.closure.holds(m)).collect();
+    let ms: Vec<Tid> = core.key_holders(x).into_iter().map(|m| m.0).filter(|m| m != x && core.ix.closure.holds(m)).collect();
     let mut out: Vec<Tid> = ms.into_iter().filter(|m| members::keyed(core, x, m) && !may_rotate(core, who, m).is_empty()).collect();
     out.reverse();
     out
@@ -742,25 +789,67 @@ fn finalize_due(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, done:
     flows::grants::finalize_in(tx, who, a, &ended, &Keep::kept(keep, &a), done)
 }
 
-/// Makes `t` independent (spec/permissions.md §3, spec/crypto.md §3): a rotation of all
-/// three roles from its derived epochs (those of the next actor up its record chain: rotated
-/// first where this node can, the history boxes carry them), boxed to its current holders (its
-/// mint admin included; not one whose grant this node may finalize, `ended_holders`), with a
-/// `keys.0` carrying the keysets (notes/dependence-proposal.md; interim: Own secrets
-/// add only). Nothing when it has them already.
-pub(crate) fn own_secrets(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    if let Some((c, rot)) = own_secrets_rot(tx, t, None, None, done)? {
-        recorded(tx, t, c, &rot, done)?;
+/// Keys `t`'s mint admin M at `roles` (spec/crypto.md §4 Derived epochs, Keyed mint admin): each
+/// of them whose current keyset carries no KEM key, or that has no keyset (nothing rotated it),
+/// rotated by `who`, random, publishing KEM keys, before any commit of `t` sealing to M there.
+pub(crate) fn key_mint_admin(tx: &mut Tx<'_>, who: Tid, t: Tid, roles: &BTreeSet<Role>, done: &mut Done) -> Result<()> {
+    let Some(m) = tx.core.mint_admin(&t) else { return Ok(()) };
+    if tx.core.is_actor(&m) {
+        return Ok(());
+    }
+    let unkeyed: BTreeSet<Role> = {
+        let keys = Core::keys_in(tx, &m)?;
+        let may = may_rotate(tx.core, &who, &m);
+        roles.iter().copied().filter(|r| may.contains(r) && !keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, *r)).is_some_and(|ks| ks.kem_key.is_some())).collect()
+    };
+    if !unkeyed.is_empty() {
+        tx.random.push(m);
+        tx.publishing.push(m);
+        rotate_roles(tx, who, m, &unkeyed, done)?;
     }
     Ok(())
 }
 
-/// Makes the thing of `rec` independent (`own_secrets`): its record goes in
-/// the rotation commit (spec/permissions.md §3), held here ahead of it so the rotation is built
-/// as for a held dependent thing. A thing minted with a key is minted so, its rotation from none
-/// signed by that key as it, its secrets random or, for a link key, `seed`'s (spec/crypto.md §3).
-/// Its tid.
-pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<Tid> {
+/// Makes `t` an actor, or no longer one (`actor`; spec/crypto.md §3 Actors, spec/permissions.md
+/// §3): an admin's rotation of all four roles, random, its keysets publishing KEM keys where it
+/// becomes one, its `keys.0` writing the mark. Nothing when the mark is already so.
+pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -> Result<()> {
+    if tx.core.created(&t).is_none() {
+        return Err(Error::UnknownThing(t));
+    }
+    if tx.core.created(&t).is_some_and(|r| r.key().is_some()) {
+        return Err(Error::Misuse("a thing minted with a key is an actor from its minting"));
+    }
+    if tx.core.is_actor(&t) == actor {
+        return Ok(());
+    }
+    let (c, rot) = actor_rot(tx, t, None, None, Some(actor), done)?;
+    recorded(tx, t, c, &rot, done)
+}
+
+/// Gives `t` a unit of its own (interim: notes/dependence-proposal.md Build order 2a, 3, until
+/// every thing syncs under its own address): an admin's rotation of all four roles with the step
+/// registering them, before its first holder outside its mint admin, who could not open the unit
+/// carrying it. Nothing where it has one.
+pub(crate) fn give_unit(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
+    if tx.core.own_unit(&t) {
+        return Ok(());
+    }
+    // its random epochs are sealed to the mint admin at each role the record grant gives, which
+    // needs a keyset of it there (notes/dependence-proposal.md Build order 2b: a rotator through
+    // the mint admin sealing to one nothing rotated)
+    let me = tx.core.tid();
+    let at: BTreeSet<Role> = ROLES.into_iter().filter(|r| tx.core.record_grant_gives(&t, *r)).collect();
+    key_mint_admin(tx, me, t, &at, done)?;
+    let (c, rot) = actor_rot(tx, t, None, None, None, done)?;
+    recorded(tx, t, c, &rot, done)
+}
+
+/// Mints the thing of `rec` an actor (spec/permissions.md §3): its record goes in the rotation
+/// commit making it one, held here ahead of it. A thing minted with a key is minted so, its
+/// rotation from none signed by that key as it, its secrets random or, for a link key, `seed`'s
+/// (spec/crypto.md §3). Its tid.
+pub(crate) fn mint_actor(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<Tid> {
     let t = rec.tid();
     if tx.core.created(&t).is_some() {
         return Err(Error::Misuse("thing already exists"));
@@ -770,49 +859,37 @@ pub(crate) fn own_secrets_new(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, s
     let creates = BTreeMap::from([(t, rec.clone())]);
     let signer = if rec.key().is_some() { t } else { tx.core.tid() };
     crate::engine::write::check_authority(tx.core, signer, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
-    let Some((c, rot)) = own_secrets_rot(tx, t, Some(rec), seed, done)? else { return Err(Error::Misuse("a new thing is made independent")) };
+    let (c, rot) = actor_rot(tx, t, Some(rec), seed, Some(true), done)?;
     recorded(tx, t, c, &rot, done)?;
     Ok(t)
 }
 
-/// `own_secrets` up to its commit, not yet recorded: the commit and the rotation.
-type OwnRot = (Option<osis_base::CommitId>, Rotation);
-/// `rec`: the record of a new `t`, held from here and carried by the rotation commit
-/// (`own_secrets_new`); `seed`: a new link key's.
-fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<Option<OwnRot>> {
+/// `set_actor` and `mint_actor` up to the commit, not yet recorded: the commit and the rotation.
+/// `rec`: the record of a new `t`, held from here and carried by the rotation commit; `seed`: a
+/// new link key's.
+fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, actor: Option<bool>, done: &mut Done) -> Result<(Option<osis_base::CommitId>, Rotation)> {
     if let Some(r) = &rec {
         crate::apply::atomic::learn_record(tx, r.clone())?;
-    }
-    if tx.core.is_independent(&t) {
-        return Ok(None);
     }
     // a thing minted with a key: its minting is its rotation from none, signed by the key as it
     // (spec/permissions.md §3); it has no mint admin, nothing it derives from, nothing due
     let key = rec.as_ref().and_then(osis_base::CreationRecord::key).is_some();
-    // a thing whose record is not held: nothing says how it came to exist, nor who may rotate it
-    if rec.is_none() && tx.core.created(&t).is_none() {
-        return Err(Error::UnknownThing(t));
-    }
-    if !key && tx.core.created(&t).is_some_and(|r| r.key().is_some()) {
-        return Err(Error::Misuse("the keysets of a thing minted with a key are not held here"));
-    }
     let who = if key { t } else { tx.core.tid() };
-    // its boxes make its mint admin a holder of `t`, which is made independent first, as
-    // a grant's holder does (spec/permissions.md §3): a dependent one has no keyset to be sealed at, so
-    // it is left out and its holders lose `t` (where this node administers it). Up the record
-    // chain only, so the recursion ends (holders may form cycles, record chains do not).
-    let up = tx.core.mint_admin(&t).filter(|m| tx.core.key_holders(&t).iter().any(|(h, _)| h == m));
-    if let Some(m) = up
-        && !tx.core.is_independent(&m)
-        && tx.core.role_now(&who, &m) == Some(Role::Admin)
-    {
-        own_secrets(tx, m, done)?;
+    if !key && tx.core.role_now(&who, &t) != Some(Role::Admin) {
+        return Err(Error::Permission { tid: t, needs: Role::Admin });
     }
+    // its keysets carry KEM keys from here (spec/crypto.md §3 Published KEM keys)
+    if actor == Some(true) {
+        tx.publishing.push(t);
+    }
+    // random: an actor's epochs publish KEM keys; a unit's steps take a random sync epoch's
+    // claim epoch
+    tx.random.push(t);
     let held = match key {
         true => Arc::new(ActorEpochs::default()),
         false => {
             ensure_rotated(tx, who, t, done)?;
-            tx.core.epochs(&t).ok_or(Error::Misuse("the secrets it derives from are not held"))?
+            tx.core.epochs(&t).ok_or(Error::Misuse("no secrets held for the thing"))?
         }
     };
     // a holder whose grant this node may finalize is boxed nothing (spec/permissions.md §2), as
@@ -827,40 +904,18 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
         m.sign_as(t);
     }
     let rot = cut_into(tx, &mut m, t, &ROLES.into_iter().collect(), &held, &holders, Departs::No, false, seed)?;
+    if let Some(a) = actor.filter(|_| !key) {
+        m.op(t, &osis_schema::core_types::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(ACTOR)], op: osis_crdt::Op::Set(osis_base::Value::Bool(a)) })?;
+    }
     if key {
         m.minted.insert(t, rot.preview(&held)?);
     }
     let c = Engine::commit_tx(tx, m)?;
-    Ok(Some((c, rot)))
+    Ok((c, rot))
 }
 
-/// The dependent things whose secrets derive from `a` that this node, an admin of each, sees with a
-/// current holder other than its mint admin, or holding a role with key access on an independent
-/// thing (spec/permissions.md §3: such a thing is left by its only keyset part
-/// turning invalid, spec/crypto.md §3); each is made independent again at the end of a complete
-/// pass of `a`'s units (`Engine::pass_end`). A dependent holder has no keyset to
-/// be sealed at, so no rotation of what it holds a role on boxes it: its members read nothing new
-/// there, and rotators reaching it only through it hold no epoch there (`boxes_rotator`).
-pub(crate) fn own_secrets_candidates(core: &Core, a: &Tid) -> Vec<Tid> {
-    let me = core.tid();
-    // only a thing minted with a mint admin is ever dependent
-    let plain = |t: &Tid| !core.is_independent(t) && core.mint_admin(t).is_some() && core.secret_actor(t) == Some(*a) && core.role_now(&me, t) == Some(Role::Admin);
-    // a scan per call; only dependent targets and holders go further
-    let mut out = BTreeSet::new();
-    // things' grants alone: a key holds no secret (spec/permissions.md §1 Signing key)
-    for ((x, _, _), (m, _)) in core.ix.holder_keys.iter() {
-        let osis_base::Holder::Thing(m) = m else { continue };
-        if !out.contains(x) && plain(x) && core.key_holders(x).iter().any(|(h, _)| Some(*h) != core.mint_admin(x)) {
-            out.insert(*x);
-        }
-        // a dependent thing holds the dependent things minted with it by derivation: only an actor with secrets
-        // of its own seals to its holders
-        if !out.contains(m) && plain(m) && core.is_independent(x) && core.key_holders(x).iter().any(|(h, _)| h == m) && members::keyed(core, x, m) {
-            out.insert(*m);
-        }
-    }
-    out.into_iter().collect()
-}
+/// `keys.0`'s `actor` field (spec/wire.md §7).
+const ACTOR: u64 = 11;
 
 /// The re-seal trigger for `a` (spec/permissions.md §3): current holders for keys lacking a box
 /// at a current epoch of a role this node may rotate, as `members::sealed` boxes them (none for
@@ -1209,14 +1264,13 @@ impl Engine {
         self.read(|tx| departures(tx, &a))
     }
 
-    /// Makes `thing` independent (spec/permissions.md §3), with its one unit in the same
-    /// commit (spec/sync-store.md §2): before its first holder other than its mint admin, or before it
-    /// is made a holder of anything.
-    pub fn make_independent(&mut self, thing: &Tid) -> Result<Done> {
+    /// Makes `thing` an actor, or no longer one (`actor`; spec/crypto.md §3 Actors): only an
+    /// actor is granted a role, and un-making one ends its roles by grants for keys.
+    pub fn set_actor(&mut self, thing: &Tid, actor: bool) -> Result<Done> {
         let t = *thing;
         self.run(|tx| {
             let mut done = Done::default();
-            own_secrets(tx, t, &mut done)?;
+            set_actor(tx, t, actor, &mut done)?;
             Ok(done)
         })
     }
@@ -1235,9 +1289,8 @@ impl Engine {
     }
 
     /// What a complete pass of `actor`'s units makes due, once one began after every role
-    /// commit on it received from elsewhere (`note_complete_pass`); nothing otherwise: secrets of
-    /// their own for the dependent things deriving from it that are due them
-    /// (`own_secrets_candidates`), the rotations of `actor` nothing waits for
+    /// commit on it received from elsewhere (`note_complete_pass`); nothing otherwise: the
+    /// rotations of `actor` nothing waits for
     /// (`pass_end_rotations`: withdraws), the re-seals of
     /// the holders the trigger names, the history its current epochs lack (spec/permissions.md §3,
     /// spec/crypto.md §4 History box) and the snapshots a cut owes (spec/crypto.md §4, State at
@@ -1257,22 +1310,6 @@ impl Engine {
             // a node removed from its account writes nothing as it (it may still hold the read
             // secrets through the pass its drop waits for)
             let me = tx.core.tid();
-            // each in a step of its own: one that cannot be made now (a holder's `keys.0` not
-            // held, an intermediate uncovered) is reported and decided again at the next pass end
-            for t in own_secrets_candidates(tx.core, &a) {
-                match tx.step(crate::engine::Step::OwnSecrets, |tx| {
-                    let mut d = Done::default();
-                    own_secrets(tx, t, &mut d)?;
-                    Ok(d)
-                }) {
-                    Ok(d) => done.extend(d),
-                    Err(e @ Error::Store(_)) => return Err(e),
-                    Err(e) => {
-                        let d = crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OwnWriteFailed, tids: vec![t], commit: None, peer: None, detail: format!("secrets of its own: {e}") };
-                        tx.core.events.diagnostic(d, tx.core.hlc.mono());
-                    }
-                }
-            }
             pass_end_rotations(tx, me, a, &mut done)?;
             let mut due = reseal_candidates(tx, &a)?;
             if !due.is_empty() {
@@ -1357,3 +1394,5 @@ mod tests_foreign;
 mod tests_public;
 #[cfg(test)]
 mod tests_kem;
+#[cfg(test)]
+mod tests_derived;

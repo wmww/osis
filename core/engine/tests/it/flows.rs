@@ -290,10 +290,12 @@ fn lost_built(from_e: bool) -> (LocalPeer, (Tid, Tid, Tid, Tid)) {
     let d = thing_of(&mut lp, 0, pa);
     lp.peers[0].engine.grant(&d, &pb, &grant_of(Role::Read)).unwrap();
     let e = thing_of(&mut lp, 0, pa);
+    lp.peers[0].engine.set_actor(&d, true).unwrap();
     lp.peers[0].engine.grant(&e, &d, &grant_of(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&e, &pb, &grant_of(Role::Read)).unwrap();
     let f = thing_of(&mut lp, 0, pa);
     lp.peers[0].engine.grant(&f, &d, &grant_of(Role::Read)).unwrap();
+    lp.peers[0].engine.set_actor(&f, true).unwrap();
     lp.peers[0].engine.grant(&d, &f, &grant_of(Role::Read)).unwrap();
     // D refers to F, which bob reads through it
     lp.refer(0, d, f);
@@ -892,6 +894,7 @@ fn cascade_two_hops_spec_perm_3() {
     let t = thing_of(&mut lp, 2, pa);
     let u = thing_of(&mut lp, 2, pa);
     lp.peers[2].engine.grant(&t, &p, &grant_of(Role::Write)).unwrap();
+    lp.peers[2].engine.set_actor(&t, true).unwrap();
     lp.peers[2].engine.grant(&u, &t, &grant_of(Role::Write)).unwrap();
     lp.refer(2, t, u);
     spread(&mut lp);
@@ -1242,6 +1245,7 @@ fn two_links(late_reads_k1: bool) -> (LocalPeer, Tid, Tid, Tid) {
     let k1 = thing_of(&mut lp, 0, pa);
     let k2 = thing_of(&mut lp, 0, pa);
     for k in [k1, k2] {
+        lp.peers[0].engine.set_actor(&k, true).unwrap();
         lp.peers[0].engine.grant(&c, &k, &grant_of(Role::Write)).unwrap();
         lp.refer(0, k, c);
     }
@@ -1359,6 +1363,7 @@ fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_store_2() {
     let (mut lp, ps) = people(3);
     let x = thing_of(&mut lp, 0, ps[0]);
     let y = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.set_actor(&x, true).unwrap();
     lp.peers[0].engine.grant(&y, &x, &grant_of(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&y, &ps[1], &grant_of(Role::Read)).unwrap();
     lp.peers[0].engine.grant(&x, &ps[2], &grant_of(Role::Read)).unwrap();
@@ -1832,6 +1837,7 @@ fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit_spec_cryp
     let o = thing_of(&mut lp, 2, ps[2]);
     lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
     lp.peers[0].engine.grant(&h, &ps[2], &grant_of(Role::Write)).unwrap();
+    lp.peers[0].engine.set_actor(&h, true).unwrap();
     lp.peers[0].engine.grant(&d, &h, &grant_of(Role::Write)).unwrap();
     lp.refer(0, h, d);
     spread(&mut lp);
@@ -2008,7 +2014,7 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
     let d = thing_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 1, ps[1]);
     lp.sealable(1, t);
-    lp.peers[1].engine.make_independent(&t).unwrap();
+    lp.peers[1].engine.set_actor(&t, true).unwrap();
     spread(&mut lp);
     for p in [ps[1], ps[2], t] {
         lp.peers[0].engine.grant(&d, &p, &grant_of(Role::Write)).unwrap();
@@ -2034,7 +2040,7 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
 fn rekey_reseals_holder_spec_perm_3() {
     let (mut lp, ps) = people(4);
     let t = thing_of(&mut lp, 3, ps[3]);
-    lp.peers[3].engine.make_independent(&t).unwrap();
+    lp.peers[3].engine.set_actor(&t, true).unwrap();
     lp.sealable(3, t);
     spread(&mut lp);
     let (d, e0, _) = locked_out(&mut lp, &ps[..3], 0);
@@ -2086,7 +2092,7 @@ fn rekey_alike_in_either_order_spec_perm_3() {
 fn lockout_bundled_with_own_rotation_recovered_spec_perm_3() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 1, ps[1]);
-    lp.peers[1].engine.make_independent(&t).unwrap();
+    lp.peers[1].engine.set_actor(&t, true).unwrap();
     let (d, _, _) = locked_out(&mut lp, &ps, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d, t], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     spread_sealed(&mut lp);
@@ -2150,6 +2156,7 @@ fn rotation_missing_admin_recovered_spec_perm_3() {
 fn rekey_reaches_thing_below_spec_perm_3() {
     let (mut lp, ps, d, _, _) = lockout(3, 3, 0);
     let t = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.set_actor(&d, true).unwrap();
     lp.peers[0].engine.grant(&t, &d, &grant_of(Role::Write)).unwrap();
     lp.refer(0, d, t);
     spread(&mut lp);

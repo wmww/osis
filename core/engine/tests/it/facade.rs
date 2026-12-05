@@ -157,6 +157,7 @@ fn a_loss_behind_a_done_self_removal_drops_at_the_trigger_spec_perm_3() {
     let (g, t) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let e = &mut lp.peers[0].engine;
     e.grant(&g, &ps[1], &grant_of(Role::Read)).unwrap();
+    e.set_actor(&g, true).unwrap();
     e.grant(&t, &g, &grant_of(Role::Read)).unwrap();
     e.grant(&t, &ps[1], &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
@@ -196,6 +197,7 @@ fn only_an_own_self_removal_waits_and_done_drops_only_the_lost_spec_perm_3() {
     let b = lp.peers[2].engine.tid();
     let g = thing_of(&mut lp, 2, b);
     lp.peers[2].engine.grant(&g, &a, &grant_of(Role::Read)).unwrap();
+    lp.peers[2].engine.set_actor(&g, true).unwrap();
     lp.peers[2].engine.grant(&t, &g, &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
     let other = lp.peers[2].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap().commits[0];
@@ -396,7 +398,7 @@ fn a_rotation_logs_with_it_the_commits_it_names_spec_crypto_4() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;
-    e.make_independent(&t).unwrap();
+    e.set_actor(&t, true).unwrap();
     e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
     e.grant(&t, &ps[2], &grant_of(Role::Read)).unwrap();
     let first = *e.lower(&t, &Lowering { holder: ps[1], new: None, retain: None }).unwrap().commits.last().unwrap();
@@ -560,7 +562,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes_spec_commits_4() {
     let a = lp.peers[0].engine.tid();
     let b = p.engine.tid();
     let t = thing_of(&mut lp, 0, a);
-    lp.peers[0].engine.make_independent(&t).unwrap();
+    lp.peers[0].engine.set_actor(&t, true).unwrap();
     let s0 = lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap();
     let rec = p.engine.core.created(&b).cloned().unwrap();
     let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&rec));
@@ -585,7 +587,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
         let a = lp.peers[0].engine.tid();
         let b = lp.peers[1].engine.tid();
         let t = thing_of(&mut lp, 0, a);
-        lp.peers[0].engine.make_independent(&t).unwrap();
+        lp.peers[0].engine.set_actor(&t, true).unwrap();
         let s0 = lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap();
         let u = thing_of(&mut lp, 1, b);
         let rb = lp.peers[1].engine.core.created(&b).cloned().unwrap();
@@ -622,7 +624,7 @@ fn own_secrets_and_the_unit_come_in_one_commit_spec_sync_store_2() {
         let t = thing_of(&mut lp, 0, admin);
         let e = &mut lp.peers[0].engine;
         assert_eq!(e.unit_tid_of(&t).unwrap(), None, "a dependent thing has none");
-        let done = if by_grant { e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap() } else { e.make_independent(&t).unwrap() };
+        let done = if by_grant { e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap() } else { e.set_actor(&t, true).unwrap() };
         assert!(e.unit_tid_of(&t).unwrap().is_some(), "a unit (by grant: {by_grant})");
         let secrets = Ak::new("secrets.0").unwrap();
         let keys = Ak::new("keys.0").unwrap();
@@ -693,7 +695,7 @@ fn a_link_followed_enters_alone_spec_sync_set_2() {
 fn a_placing_rotation_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() {
     let (mut lp, ps) = people(2);
     let g = thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.make_independent(&g).unwrap();
+    lp.peers[0].engine.set_actor(&g, true).unwrap();
     let gs = lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap();
     lp.advance(1000);
     // a rotation of admin and write places the keys D's writes list
@@ -722,7 +724,7 @@ fn a_placing_rotation_on_the_delete_base_travels_as_a_certificate_copy_spec_perm
 fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() {
     let (mut lp, ps) = people(2);
     let g = thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.make_independent(&g).unwrap();
+    lp.peers[0].engine.set_actor(&g, true).unwrap();
     let gs = lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap();
     lp.advance(1000);
     // a rotation of admin and write places the keys D's writes list

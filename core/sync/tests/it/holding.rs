@@ -196,7 +196,7 @@ fn a_key_change_keeps_a_sync_only_holder_spec_sync_set_2() {
     w.run();
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
     let before = w.store(1).entries(&s).unwrap().len();
-    w.write(0, |e| e.make_independent(&t)).unwrap();
+    w.write(0, |e| e.set_actor(&t, true)).unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak(), &Value::Str("after".into())).unwrap();

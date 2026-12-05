@@ -597,7 +597,8 @@ fn core_aspects_hold_nothing_spec_data_model_8() {
     m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(y)) }).unwrap();
     let g = e.new_thing(&mut m, e.tid());
     e.commit(m).unwrap();
-    e.make_independent(&x).unwrap();
+    e.set_actor(&x, true).unwrap();
+    e.set_actor(&g, true).unwrap();
     e.grant(&x, &g, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let mut m = Mutation::new();
     m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(g)) }).unwrap();

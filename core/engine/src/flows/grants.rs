@@ -99,26 +99,32 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         rotation::kem::grant_holder(tx, holder);
     }
     let mut done = Done::default();
-    // a thing is made a holder only once independent; a target gets them on its first
-    // holder other than its mint admin (spec/permissions.md §3)
-    // (the public is no thing: it has no secrets of its own to get or rotate)
-    // (where this node may: else its admins do once they hold the grant, and it is left out
-    // until then)
-    if !holder.is_public() && !tx.core.is_independent(&holder) && tx.core.role_now(&tx.core.tid(), &holder) == Some(Role::Admin) {
-        rotation::own_secrets(tx, holder, &mut done)?;
+    // only an actor is granted a role, refused at once otherwise (spec/permissions.md §2 Granting
+    // to a thing); the public is no thing and needs no keys
+    if !holder.is_public() && !tx.core.is_actor(&holder) {
+        return Err(Error::NotActor(holder));
     }
-    if !tx.core.is_independent(&target) {
+    // a unit of its own before a holder outside its mint admin, who could not open the one
+    // carrying it (interim: notes/dependence-proposal.md Build order 2a, 3)
+    if tx.core.mint_admin(&target).is_some_and(|m| m != holder) && !tx.core.own_unit(&target) {
         if !admin {
             return Err(Error::Permission { tid: target, needs: Role::Admin });
         }
-        rotation::own_secrets(tx, target, &mut done)?;
+        rotation::give_unit(tx, target, &mut done)?;
+    }
+    // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): the mint admin's
+    // roles up to the granted one keyed, and each granted role at or above write whose current
+    // epochs are derived rotated random first, so no derived write or admin epoch reaches the
+    // holder (its node could recover the mint admin's scalar from it)
+    if grant.role >= Role::Write && tx.core.mint_admin(&target).is_some_and(|m| m != holder) {
+        outside_write(tx, who, target, grant.role, &mut done)?;
     }
     // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
     // is encrypted under its recipient's key, not under that epoch (spec/crypto.md §4,
     // Encrypting under; `rotation::reseal_one` alike)
     let me = tx.core.tid();
-    if !holder.is_public() && tx.core.is_independent(&holder) {
+    if !holder.is_public() {
         rotation::ensure_rotated(tx, me, holder, &mut done)?;
         // KEM keys at every role, rotated in here where missing and this node may
         rotation::kem::rotate_due(tx, holder, &mut done)?;
@@ -329,7 +335,12 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
             pending.push(dep);
         }
     }
-    if !selfr && !left.is_empty() && tx.core.is_independent(&target) {
+    // the mint admin's departure (spec/permissions.md §3): derived epochs of the roles it left stop
+    // being current, and the roles it left rotate random
+    if removing.iter().any(|x| tx.core.mint_admin(&target) == Some(*x)) {
+        tx.random.push(target);
+    }
+    if !selfr && !left.is_empty() {
         // boxing to the remaining holders encrypts under their keysets: the cascade first (no
         // finalize of a grant this commit removes; no rotation of a role of the target the
         // holders leave, which would box them at it: this commit rotates it)
@@ -393,16 +404,32 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
         }
     }
     left.retain(|r| !kept.contains(r));
-    let roles = match tx.core.is_independent(&target) {
-        true => rotation::departure_rotates(tx, &who, &target, left),
-        false => BTreeSet::new(),
-    };
+    let roles = rotation::departure_rotates(tx, &who, &target, left);
     let skip: Vec<(Tid, Option<Role>)> = ended.iter().map(|(x, _, _)| (*x, None)).collect();
     // a finalize lowers nobody (spec/permissions.md §5.1: it audits nothing)
     let departs = if pending.is_empty() { rotation::Departs::No } else { rotation::Departs::Holder };
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
     m.unchecked();
     rotation::commit_rotating(tx, m, who, target, &roles, &skip, departs, done).map(|_| ())
+}
+
+/// Before a grant of `role` (write or admin) on `target` to a holder outside its mint admin M
+/// (spec/crypto.md §4 Derived epochs: Keyed mint admin, Boxed): M's roles at or below `role`
+/// whose current keysets carry no KEM key rotated, random, publishing KEM keys (`who`, the
+/// granter, always may: through M it holds that role on M, otherwise its own role came by such a
+/// grant, which keyed M); then each role of `target` at or above write up to `role` whose current
+/// epochs include a derived one rotated random.
+fn outside_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done) -> Result<()> {
+    rotation::key_mint_admin(tx, who, target, &roles_up_to(role), done)?;
+    let derived: BTreeSet<Role> = match tx.core.epochs(&target) {
+        Some(e) => [Role::Write, Role::Admin].into_iter().filter(|r| *r <= role && e.role(*r).current().iter().any(|x| e.role(*r).provenance(x) == Some(osis_keys::Provenance::Derived))).collect(),
+        None => BTreeSet::new(),
+    };
+    tx.random.push(target);
+    if !derived.is_empty() {
+        rotation::rotate_roles(tx, who, target, &derived, done)?;
+    }
+    Ok(())
 }
 
 impl Engine {

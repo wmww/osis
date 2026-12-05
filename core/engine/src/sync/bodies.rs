@@ -69,7 +69,10 @@ fn seal_bytes(v: &mut Vec<u8>, s: &osis_commit::SectionSeal) {
             v.push(0);
             put_indices(v, ais.iter().copied());
             v.push(chain.len() as u8);
-            chain.iter().for_each(|t| v.extend(t.as_bytes()));
+            chain.iter().for_each(|(t, salt)| {
+                v.extend(t.as_bytes());
+                v.extend(salt);
+            });
             v.extend(nonce);
             v.extend(key.expose());
         }
@@ -110,8 +113,8 @@ fn decode_row(commit: CommitId, v: &[u8]) -> Option<BlobOf> {
                     0 => {
                         let (ais, r) = indices(r)?;
                         let (n, r) = r.split_first()?;
-                        let (chain, r) = r.split_at_checked(*n as usize * 15)?;
-                        let chain = chain.as_chunks::<15>().0.iter().map(|t| Tid::from_bytes(*t)).collect();
+                        let (chain, r) = r.split_at_checked(*n as usize * 31)?;
+                        let chain = chain.as_chunks::<31>().0.iter().map(|h| (Tid::from_bytes(h[..15].try_into().unwrap_or_default()), h[15..].try_into().unwrap_or_default())).collect();
                         let (nonce, r) = r.split_first_chunk::<{ osis_crypto::SECTION_NONCE_LEN }>()?;
                         let (k, r) = r.split_first_chunk::<32>()?;
                         (osis_commit::SectionSeal::Keyed { ais: ais.into_iter().collect(), chain, nonce: *nonce, key: osis_crypto::Secret32::from_bytes(*k) }, r)
@@ -1277,7 +1280,7 @@ impl Engine {
         }
         // the epoch the wrap opened under: whoever unwraps an entry reads the header
         // (`per_unit::opened::header_passes`)
-        if let Some((e, _)) = self.read_epochs(&t, &[]).into_iter().find(|(_, x)| osis_crypto::unwrap(x, blob, wrap).is_ok()) {
+        if let Some((e, _)) = self.read_epochs(&t).into_iter().find(|(_, x)| osis_crypto::unwrap(x, blob, wrap).is_ok()) {
             self.note_unwrapped(&id, &t, &e);
             // a copy's content came under that epoch alone (its section opens under the blob
             // key): an opening of each of its parts under that epoch of S's thing, which counts

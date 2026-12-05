@@ -38,6 +38,9 @@ pub enum Error {
     /// A role commit would leave this thing, which has a standing admin, with none, and does not
     /// carry the adminless mark (spec/permissions.md §1, The last admin). Local.
     LeavesNoAdmin(Tid),
+    /// A grant names a thing that is no actor here (spec/crypto.md §3 Actors: only an actor is
+    /// granted a role). Local.
+    NotActor(Tid),
 }
 
 osis_base::impl_error!(Error {
@@ -58,6 +61,7 @@ osis_base::impl_error!(Error {
     PastBound { bound } => ("past the read bound ({bound} bytes)"),
     NotHeld(t) => ("{t} would be held by nothing: write a strong to it from a held thing in the same write"),
     LeavesNoAdmin(t) => ("this would leave {t} with no admin"),
+    NotActor(t) => ("{t} is no actor: only an actor is granted a role"),
 });
 
 impl Classified for Error {
@@ -70,7 +74,7 @@ impl Classified for Error {
             Error::Crypto(e) => e.class(),
             Error::Path(e) => e.class(),
             Error::BadInput(_) => ErrorClass::BadInput,
-            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) => ErrorClass::Local,
+            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) => ErrorClass::Local,
         }
     }
 }

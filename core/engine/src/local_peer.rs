@@ -659,8 +659,8 @@ pub fn make_account(e: &mut Engine) -> Result<Account> {
     let root = e.node_root().ok_or(crate::Error::Misuse("no node root"))?;
     let node = e.tid();
     let mut m = Mutation::new();
-    let thing = m.create_independent(e.thing_record(node, None));
-    let profile = m.create_independent(e.thing_record(thing, None));
+    let thing = m.create_actor(e.thing_record(node, None));
+    let profile = m.create_actor(e.thing_record(thing, None));
     for (holder, t) in [(root, thing), (thing, profile)] {
         m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(t)) })?;
     }
@@ -819,7 +819,7 @@ impl LocalPeer {
         for i in (0..self.peers.len()).filter(|i| *i != j) {
             // a grant is on an independent thing (a dependent one shows its independent's roster)
             let e = &self.peers[i].engine;
-            let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.is_independent(t)).collect();
+            let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.own_unit(t)).collect();
             for t in due {
                 if self.peers[j].engine.closure_holds(&t) {
                     continue;
@@ -948,6 +948,11 @@ impl LocalPeer {
     #[allow(clippy::panic)] // test harness: a grant that fails fails the test
     pub fn grant_through(&mut self, i: usize, t: osis_base::Tid, holder: osis_base::Tid, grant: &osis_schema::core_types::Grant) -> crate::flows::Done {
         let Some(p) = self.peers.get_mut(i) else { panic!("no peer {i}") };
+        // only an actor is granted a role (spec/permissions.md §2): made one here where this
+        // peer may (a node thing is one already)
+        if holder != osis_base::Tid::PUBLIC {
+            let _ = p.engine.set_actor(&holder, true);
+        }
         let done = p.engine.grant(&t, &holder, grant).unwrap_or_else(|e| panic!("grant {t:?}: {e}"));
         if holder != osis_base::Tid::PUBLIC && !self.peers.iter().any(|p| p.engine.tid() == holder) {
             let writer = self.peers.iter().position(|p| p.engine.role_on(&holder) >= Some(osis_base::Role::Write));
@@ -1098,20 +1103,11 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Peer `i`, an admin of thing `t`, grants `t` read on a new thing of its own and removes it
-    /// again: `t`'s keysets carry KEM keys from then on (spec/crypto.md §3 Published KEM keys,
-    /// sticky), and `t` holds no role. A holder other peers seal to.
+    /// Peer `i`, an admin of thing `t`, makes `t` an actor: its keysets carry KEM keys from then on
+    /// (spec/crypto.md §3 Actors, Published KEM keys). A holder other peers seal to.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn sealable(&mut self, i: usize, t: Tid) {
-        let p = &mut self.peers[i];
-        let me = p.engine.tid();
-        let mut m = Mutation::new();
-        let x = p.engine.new_thing(&mut m, me);
-        p.commit(m).unwrap_or_else(|e| panic!("a thing for {t:?}: {e}"));
-        let g = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        p.engine.grant(&x, &t, &g).unwrap_or_else(|e| panic!("KEM keys of {t:?}: {e}"));
-        p.engine.lower(&x, &crate::flows::Lowering { holder: t, new: None, retain: None }).unwrap_or_else(|e| panic!("{t:?} off: {e}"));
-        p.engine.ensure_rotated(&x).unwrap_or_else(|e| panic!("{t:?} off: {e}"));
+        self.peers[i].engine.set_actor(&t, true).unwrap_or_else(|e| panic!("{t:?} an actor: {e}"));
     }
 
     /// Tells peer `to` of its grants (`tell_peer`), unless tells are held (`hold_tells`).
@@ -1132,7 +1128,7 @@ impl LocalPeer {
     pub fn tell_apart(&mut self, from: usize, p: &mut Peer) -> Result<()> {
         let holders: Vec<Tid> = std::iter::once(p.engine.tid()).chain(p.engine.settings_thing()?).collect();
         let e = &mut self.peers.get_mut(from).ok_or(crate::error::Error::Misuse("no such peer"))?.engine;
-        let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.is_independent(t)).collect();
+        let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.own_unit(t)).collect();
         for t in due {
             if let Some(link) = e.locator(&t, Vec::new())?
                 && p.engine.core.followed_links.get(&link.followed()).is_none()

@@ -56,7 +56,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain_spec_permissions_4(
     let mut m = crate::Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, me);
     lp.peers[0].commit(m).unwrap();
-    lp.peers[0].engine.make_independent(&t).unwrap();
+    lp.peers[0].engine.set_actor(&t, true).unwrap();
     let keys = lp.peers[0].engine.holder_keys(&t).unwrap();
     assert!(!lp.peers[1].engine.knows(&me), "peer 1 knows nothing of the chain");
     lp.peers[1].engine.take_holder_keys(&t, &keys, None).unwrap();

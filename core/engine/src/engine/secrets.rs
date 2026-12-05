@@ -31,65 +31,59 @@ impl Core {
         self.created(tid).map(|r| dedup_secret(r.nonce()))
     }
 
-    /// The epochs this node holds for `tid`: its own, opened ones, or derived from those of the
-    /// next actor up its record chain (mint admin) for a dependent thing. A dependent thing's
-    /// epochs learned from a rotation since found invalid (`stale_epochs`) are added for reading
-    /// only.
+    /// The epochs this node holds of `tid` (spec/crypto.md §4): its record (opened boxes and history,
+    /// its own rotations; a held link key's from its seed) with the epochs derived from its mint
+    /// admin's (Derived epochs), established as what this node holds says. A function of what is
+    /// held now (`memo`): nothing about establishment is stored or invalidated.
     pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
-        self.epochs_of.get(tid, || self.derive_epochs(tid).map(Arc::new))
-    }
-
-    fn derive_epochs(&self, tid: &Tid) -> Option<ActorEpochs> {
-        let d = self.chain_epochs(tid).or_else(|| self.unboxed_epochs(tid));
-        let Some(x) = self.stale_epochs(tid) else { return d };
-        // no mint admin's epochs held: the leftovers alone, still reading-only
-        let mut d = d.unwrap_or_default();
-        for r in ROLES {
-            add_reading(&mut d, x, r);
-        }
-        Some(d)
-    }
-
-    fn chain_epochs(&self, tid: &Tid) -> Option<ActorEpochs> {
-        let (e, chain) = self.derivation(tid)?;
-        Some(ActorEpochs::derived_along(&e, &chain))
-    }
-
-    /// The epochs `tid`'s derive from (spec/crypto.md §3): those of the first actor up its record
-    /// chain whose epochs this node holds, itself first, and the dependent things from `tid` up to
-    /// below it, nearest first (empty: `tid`'s own).
-    pub(crate) fn derivation(&self, tid: &Tid) -> Option<(Arc<ActorEpochs>, Vec<Tid>)> {
-        let mut chain = Vec::new();
-        for step in self.record_chain(tid) {
-            let cur = step.thing()?;
-            let held = self.link_key_epochs(&cur).map(Arc::new).or_else(|| self.own_epochs(&cur));
-            if let Some(e) = held {
-                return Some((e, chain));
+        self.epochs_of.get(tid, || {
+            // up the record chain, then each view from the top down in this one run: a memo read
+            // per hop would run every hop's view again at each checked hit (debug builds)
+            let mut chain = vec![*tid];
+            while let Some(m) = chain.last().and_then(|t| self.mint_admin(t)) {
+                if chain.contains(&m) || chain.len() > osis_base::format::MAX_CHAIN_DEPTH {
+                    break;
+                }
+                chain.push(m);
             }
-            if self.ix.independent.contains(&cur) {
-                return None;
+            let mut base: Option<Arc<ActorEpochs>> = None;
+            for t in chain.iter().rev() {
+                base = self.view_epochs(t, base.as_deref()).map(Arc::new);
             }
-            match step {
-                ChainStep::Up { .. } => chain.push(cur),
-                _ => return None,
-            }
-        }
-        None
+            base
+        })
     }
 
-    /// A thing whose keyset came under another unit (spec/permissions.md §4) before any secret of
-    /// it: the read epochs the next actor up its record chain derives, reading only. That actor's
-    /// nodes open its unit with them; the rotation boxing it is wrapped under them (spec/crypto.md
-    /// §5).
-    fn unboxed_epochs(&self, tid: &Tid) -> Option<ActorEpochs> {
-        if !self.ix.independent.contains(tid) || self.ix.secrets.get(tid).is_some() {
+    fn view_epochs(&self, tid: &Tid, base: Option<&ActorEpochs>) -> Option<ActorEpochs> {
+        let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
+        if record.is_none() && base.is_none() {
             return None;
         }
-        let up = self.created(tid)?.mint_admin()?;
-        let derived = ActorEpochs::derived(&self.chain_epochs(&up)?, tid);
-        let mut out = ActorEpochs::default();
-        add_reading(&mut out, &derived, Role::Read);
-        Some(out)
+        let mut e = record.unwrap_or_default();
+        if let Some(b) = base {
+            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r));
+        }
+        e.establish(&self.names_held(tid));
+        if let Some(b) = base {
+            e.settle_derived(b);
+        }
+        crate::rotation::floors::set(self, tid, &mut e);
+        crate::rotation::members::set_foreign(self, tid, &mut e);
+        Some(e)
+    }
+
+    /// The epochs of `tid`'s mint admin, which its derived epochs derive from (spec/crypto.md §4
+    /// Derived epochs); none for a thing minted with a key.
+    pub(crate) fn base_epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
+        self.epochs(&self.mint_admin(tid)?)
+    }
+
+    /// Whether `tid`'s record grant stands at `r` or above (spec/crypto.md §4 Established and
+    /// current: else its derived epochs of `r` are not current). The mint admin destroyed, it
+    /// stands nowhere (Holders, Destroyed).
+    pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
+        let Some(m) = self.mint_admin(tid) else { return false };
+        !self.destroyed(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
     }
 
     /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).
@@ -97,91 +91,20 @@ impl Core {
         self.link_keys.get(t).and_then(|k| k.link_epochs())
     }
 
-    /// `own_record` established (spec/crypto.md §4): a function of what this node holds now (its
-    /// applied commits, `NamesHeld`, and the mint admin's establishment, `adopt_derived`), so
-    /// nothing about establishment is stored or invalidated (`memo`: every write's delete base
-    /// reads it).
-    pub(crate) fn own_epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
-        self.own_epochs_of.get(tid, || {
-            let mut e = self.own_record(tid)?.clone();
-            self.adopt_derived(tid, &mut e);
-            e.establish(&self.names_held(tid));
-            crate::rotation::floors::set(self, tid, &mut e);
-            crate::rotation::members::set_foreign(self, tid, &mut e);
-            Some(Arc::new(e))
-        })
-    }
-
     /// What this node holds for judging the names of `actor`'s epochs (spec/crypto.md §4).
     pub(crate) fn names_held(&self, actor: &Tid) -> NamesHeld<'_> {
         NamesHeld { core: self, actor: *actor, logs: std::cell::OnceCell::new() }
     }
 
-    /// The opened epochs of `tid` when they make it an independent thing here: it is
-    /// in `independent`, is minted with a key (independent from its minting) or no known thing,
-    /// or, no keyset part of it held (`keyset_parts`), holds an epoch with a held valid rotation
-    /// commit or snapshot, or, reading none of its role commits (`reads_none`), a sync secret
-    /// whose keyset is held (`keyed_sync`). Not by this node's own rotation alone: that commit
-    /// may have turned invalid. Its `Rotated` establishment is not computed: `own_epochs` is the
-    /// view.
-    pub(crate) fn own_record(&self, tid: &Tid) -> Option<&ActorEpochs> {
-        let e = self.ix.secrets.get(tid)?;
-        let dependent_once = self.created(tid).is_some_and(|r| r.mint_admin().is_some());
-        if self.ix.independent.contains(tid) || !dependent_once {
-            return Some(e);
-        }
-        // a held keyset part decides: all invalid, the thing is dependent (a valid grant boxing under
-        // that keyset's epochs counts for nothing; its derived epochs may predate a rotation of
-        // the mint admin)
-        if self.ix.keyset_parts.get(tid).is_some_and(|s| !s.is_empty()) {
-            return None;
-        }
-        let rotated = || ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.rotated()));
-        (rotated() || self.reads_none(tid) && self.keyed_sync(tid, e)).then_some(e)
-    }
-
-    /// Whether this node reads none of `tid`'s role commits (spec/crypto.md §4 Roles secrets): it
-    /// holds no read secret of it, neither boxed nor through the thing its secrets would derive
-    /// from. Only such a node counts a box and a keyset independent (`keyed_sync`, `Unread`): a reader
-    /// counts by a keyset alone, so a box no keyset follows splits no read.
-    pub(crate) fn reads_none(&self, tid: &Tid) -> bool {
-        let reads = |e: &ActorEpochs| e.role(Role::Read).holds_any();
-        !self.ix.secrets.get(tid).is_some_and(reads) && !self.created(tid).and_then(|r| r.mint_admin()).and_then(|m| self.epochs(&m)).is_some_and(|m| reads(&m))
-    }
-
-    /// Whether a sync secret of `tid` held in `e` has its keyset held (interim
-    /// (notes/dependence-proposal.md Build order): goes with dependent things): only a thing with
-    /// role secrets of its own has boxes, and a grantee's box arrives before the rotation that made
-    /// its epoch.
-    ///
-    /// Invariant: a box is any writer's word, a keyset its role's rotator's (held only from a valid
-    /// body). So no writer below admin makes a dependent thing count independent anywhere by a
-    /// box of its choosing (`tests_planted::box_on_a_dependent_thing_splits_nobody`). It counts
-    /// only at a boxed node keeping the thing unread (`reads_none`).
-    fn keyed_sync(&self, tid: &Tid, e: &ActorEpochs) -> bool {
-        e.sync.held().any(|(ep, _)| self.keyset(tid, Role::Sync, &ep).is_some())
-    }
-
-    /// The opened epochs of a dependent thing `tid` that are not its own (`own_epochs`): what a
-    /// rotation since found invalid gave it (spec/crypto.md §3, §4), kept for reading.
-    fn stale_epochs(&self, tid: &Tid) -> Option<&ActorEpochs> {
-        if self.own_record(tid).is_some() {
-            return None;
-        }
-        self.ix.secrets.get(tid)
-    }
-
-    /// The delete base of `tid` (spec/crypto.md §7): the nearest thing in its record chain,
-    /// itself first, that is independent (all three roles at once, spec/crypto.md §3): one
-    /// minted with a key at the latest, independent from its minting.
+    /// The delete base of `tid` (spec/crypto.md §7), interim (notes/dependence-proposal.md Build
+    /// order 2a: steps go, and with them the base): the nearest thing up its record chain, itself
+    /// first, with a unit of its own (`Core::own_unit`), the keysets placing the delete keys listed;
+    /// one minted with a key at the latest.
     pub(crate) fn delete_base(&self, tid: &Tid) -> Option<DeleteBase> {
         for step in self.record_chain(tid) {
             let cur = step.thing()?;
-            if let Some(e) = self.link_key_epochs(&cur).map(Arc::new).or_else(|| self.own_epochs(&cur)) {
-                return Some(DeleteBase(cur, Some(e)));
-            }
-            if self.ix.independent.contains(&cur) || matches!(step, ChainStep::Key(_)) {
-                return Some(DeleteBase(cur, None));
+            if self.own_unit(&cur) || matches!(step, ChainStep::Key(_)) {
+                return Some(DeleteBase(cur, self.link_key_epochs(&cur).map(Arc::new).or_else(|| self.epochs(&cur))));
             }
         }
         None
@@ -282,6 +205,7 @@ impl Core {
         for r in ROLES {
             clear_covered(epochs.role_mut(r), r);
         }
+        let base = self.base_epochs(actor);
         if let Some(u) = unchecked {
             self.set_chainless(&mut epochs, Some(u.author));
         }
@@ -338,6 +262,26 @@ impl Core {
                 *epochs.role_mut(r) = kept;
             }
         }
+        // a salt rotation's history box is at a derived epoch: opened, in a scratch view, by the
+        // derived secret (spec/crypto.md §4 Derived epochs); the record keeps what it says (names,
+        // listed epochs, floor), never the derived secret, which the view derives. A pending
+        // commit's entries count for nothing here (spec/crypto.md §4 Reading-only secrets), and
+        // read alone they would overwrite what the state's say
+        if let (Some(b), None) = (&base, unchecked) {
+            let mut scratch = epochs.clone();
+            scratch.add_derived(b, actor, |_| false);
+            let _ = osis_keys::open_histories(actor, secrets, alts, &mut scratch, unchecked);
+            for r in ROLES {
+                for (e, i) in scratch.role(r).epochs() {
+                    if i.derived.is_some() && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty() || x.secret.is_none()) && !i.names.is_empty() {
+                        let into = epochs.role_mut(r).observe(*e);
+                        into.names = i.names.clone();
+                        into.supersedes = i.supersedes.clone();
+                        into.floor = i.floor;
+                    }
+                }
+            }
+        }
         let full = epochs.take_full();
         epochs.set_chainless(Default::default());
         let held_any = epochs.holds_any();
@@ -383,9 +327,11 @@ impl Core {
         }
         // the touched keys, each read whole (an absent one has no live entry now)
         let whole: std::collections::BTreeSet<HistoryKey> = history.iter().filter_map(|k| typed_as::<HistoryKey>(k, "history_key")).collect();
-        let mut learned = false;
+        // learned: the held epochs changed over the whole read (a step may undo an earlier one's
+        // reading, so per-step changes do not say)
+        let before = self.ix.secrets.get(actor).cloned();
         loop {
-            learned |= self.ingest_secrets(actor, &s, SecretsRead::Keys(&whole), &alts);
+            self.ingest_secrets(actor, &s, SecretsRead::Keys(&whole), &alts);
             let Some(e) = self.ix.secrets.get(actor) else { break };
             let candidates: Vec<Value> = ROLES
                 .iter()
@@ -399,54 +345,9 @@ impl Core {
                 break;
             }
         }
-        learned
+        self.ix.secrets.get(actor) != before.as_ref()
     }
 
-    /// The epochs the next actor up `actor`'s record chain (its mint admin) derives for it,
-    /// established as that actor's are now (spec/crypto.md §3, §4).
-    pub(crate) fn base_derived(&self, actor: &Tid) -> Option<ActorEpochs> {
-        let up = self.created(actor).and_then(CreationRecord::mint_admin)?;
-        let base = self.epochs(&up)?;
-        Some(ActorEpochs::derived(&base, actor))
-    }
-
-    /// A thing made independent keeps its earlier derived epochs (by history box):
-    /// those derived from an established epoch of the next actor up its record chain are
-    /// established (spec/crypto.md §4), so the rotation from them establishes
-    /// and units registered under them can be stepped, and supersede what they derive from the
-    /// mint admin's (spec/crypto.md §3). A derived epoch's ID names its secret, so only a base
-    /// actor epoch whose secret is held matches. Computed whenever the view is (`own_epochs`),
-    /// never stored: the mint admin's epochs change with what is held. The derived epochs it
-    /// holds: those its own state keys, and the read epochs this node wrote it under while it
-    /// was dependent here (`wrote_derived`: current until a rotation's history carries them).
-    fn adopt_derived(&self, actor: &Tid, epochs: &mut ActorEpochs) {
-        let Some(d) = self.base_derived(actor) else { return };
-        for r in ROLES {
-            for (ep, info) in d.role(r).epochs() {
-                let sticky = epochs.role(r).get(ep).is_some_and(|i| i.established.is_some_and(Provenance::sticky));
-                let known = epochs.role(r).get(ep).is_some() || r == Role::Read && self.wrote_derived(actor, ep);
-                if info.established.is_some() && info.secret.is_some() && known && !sticky {
-                    let own = epochs.role_mut(r).observe(*ep);
-                    own.established = Some(Provenance::Derived);
-                    own.supersedes.extend(info.supersedes.iter().copied());
-                    if own.secret.is_none() {
-                        own.secret = info.secret.clone();
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Adds to `d` the epochs of role `r` of `from` it lacks, unestablished: for reading only.
-fn add_reading(d: &mut ActorEpochs, from: &ActorEpochs, r: Role) {
-    for (ep, info) in from.role(r).epochs() {
-        if d.role(r).get(ep).is_none() {
-            let i = d.role_mut(r).observe(*ep);
-            *i = info.clone();
-            i.established = None;
-        }
-    }
 }
 
 /// What a `secrets.0` read handed to `Core::ingest_secrets` stands for.
@@ -777,7 +678,7 @@ pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
                         let fixed = i.established == Some(Provenance::Fixed);
                         Value::List(vec![
                             e.to_wire(),
-                            Value::List(i.rotations.iter().map(|(c, sup)| Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(sup.iter().map(Epoch::to_wire).collect())])).collect()),
+                            Value::List(i.rotations.iter().map(|(c, l)| encode_listed(c, l)).collect()),
                             Value::List(i.snapshots.iter().map(|c| Value::Bytes(c.0.to_vec())).collect()),
                             Value::List(i.names.iter().map(osis_keys::Names::to_value).collect()),
                             Value::Bool(fixed),
@@ -794,6 +695,12 @@ pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
         })
         .collect();
     osis_base::encode(&Value::List(roles))
+}
+
+/// A rotation commit of an epoch and what its keyset lists, as `encode_epochs` keeps it.
+fn encode_listed(c: &CommitId, l: &osis_keys::Listed) -> Value {
+    let salt = l.salt.map(|s| vec![Value::Bytes(s.salt.to_vec()), Value::Int(i64::try_from(s.offset).unwrap_or(i64::MAX))]).unwrap_or_default();
+    Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(l.salts.iter().map(|s| Value::Bytes(s.to_vec())).collect()), Value::List(salt)])
 }
 
 /// Most actors this node holds through reading-only secrets alone (local policy: pending
@@ -872,10 +779,25 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
             let info = a.role_mut(*r).observe(e);
             for x in rotations {
                 let Value::List(x) = x else { return Err(bad()) };
-                let [Value::Bytes(c), Value::List(list)] = x.as_slice() else { return Err(bad()) };
+                let [Value::Bytes(c), Value::List(list), Value::List(salts), salt] = x.as_slice() else { return Err(bad()) };
                 let c = commit(c)?;
-                let list = list.iter().map(|s| Epoch::from_wire(s).map_err(|_| bad())).collect::<Result<_>>()?;
-                info.rotations.insert(c, list);
+                let salt16 = |v: &Value| match v {
+                    Value::Bytes(b) => <[u8; 16]>::try_from(b.as_slice()).map_err(|_| bad()),
+                    _ => Err(bad()),
+                };
+                let listed = osis_keys::Listed {
+                    epochs: list.iter().map(|s| Epoch::from_wire(s).map_err(|_| bad())).collect::<Result<_>>()?,
+                    salts: salts.iter().map(salt16).collect::<Result<_>>()?,
+                    salt: match salt {
+                        Value::List(v) if v.is_empty() => None,
+                        Value::List(v) => match v.as_slice() {
+                            [s, Value::Int(o)] => Some(osis_keys::Salt { salt: salt16(s)?, offset: u64::try_from(*o).map_err(|_| bad())? }),
+                            _ => return Err(bad()),
+                        },
+                        _ => return Err(bad()),
+                    },
+                };
+                info.rotations.insert(c, listed);
             }
             for c in snapshots {
                 let Value::Bytes(c) = c else { return Err(bad()) };
@@ -949,7 +871,7 @@ mod tests {
         let from = |n: u8| Unchecked { author: Tid::from_bytes([n; 15]), commit: osis_base::CommitId([n; 32]) };
         a.read.set_reading_secret(e2, Secret32::from_bytes([2; 32]), from(1));
         a.read.set_reading_secret(e2, Secret32::from_bytes([2; 32]), from(2));
-        a.read.set_rotation(e2, osis_base::CommitId([9; 32]), [Epoch::new(1, [3; 32]).unwrap()].into());
+        a.read.set_rotation(e2, osis_base::CommitId([9; 32]), std::collections::BTreeSet::from([Epoch::new(1, [3; 32]).unwrap()]));
         let k = |n: u8| osis_keys::Key { ts: u64::from(n), node: Tid::from_bytes([n; 15]), commit: osis_base::CommitId([n; 32]) };
         a.read.set_snapshot(e2, osis_base::CommitId([8; 32]));
         a.read.set_history(e2, [osis_keys::Names { list: [Name::void(k(5), Tid::from_bytes([6; 15]))].into(), departs: Some(Own { ts: 7, author: Tid::from_bytes([7; 15]), blind: [0; 16] }) }].into(), [Epoch::new(1, [4; 32]).unwrap()], None);
