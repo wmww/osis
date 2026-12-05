@@ -2304,3 +2304,43 @@ fn judging_beside_an_expiring_write_is_flat_spec_crdt_4_8() {
     let (a, b) = (run(30), run(300));
     all_flat("a lasting add and a body judged beside an expiring write", &a, &b);
 }
+
+/// Removing the last node of a 3-node account (peer 0 removing, erase) after peer 0 minted `k`
+/// things with A that nobody shares, in one commit peer 1 took: the remover's `remove_node` and
+/// role duties, and sibling peer 1 taking all of it.
+fn removal_with_things(k: usize) -> [Work; 2] {
+    let (mut lp, acc) = account_nodes(3);
+    let a = acc.thing;
+    let mut m = Mutation::new();
+    for i in 0..k {
+        let t = lp.peers[0].engine.new_thing(&mut m, a);
+        m.set(t, &crate::common::REG, &s(&format!("t{i}"))).unwrap();
+    }
+    let c = lp.peers[0].commit(m).unwrap().unwrap();
+    let (pks, _) = bytes_of(&mut lp, 0, &[c]);
+    lp.deliver(1, &pks[0]).unwrap();
+    let node = lp.peers[2].engine.tid();
+    let (cs, remover) = measured_at(&mut lp, 0, |lp| {
+        let mut cs = lp.peers[0].engine.remove_node(&a, &node, false, &[acc.profile]).unwrap().commits;
+        cs.extend(lp.role_duties(0).unwrap());
+        cs
+    });
+    let (pks, _) = bytes_of(&mut lp, 0, &cs);
+    let (_, sibling) = measured_at(&mut lp, 1, |lp| {
+        for pk in &pks {
+            lp.deliver(1, pk).unwrap();
+        }
+        lp.role_duties(1).unwrap();
+    });
+    [remover, sibling]
+}
+
+// notes/dependence-proposal.md (derived epochs): a removal from A changes A's epochs alone; the
+// derived epochs of things minted with A, shared with nobody, follow without per-thing work, at
+// the remover and at a sibling taking it.
+#[test]
+fn removing_a_node_is_flat_in_unshared_things() {
+    let [small, big] = [10, 100].map(removal_with_things);
+    all_flat("removal with things: the remover", &small[0], &big[0]);
+    all_flat("removal with things: a sibling", &small[1], &big[1]);
+}

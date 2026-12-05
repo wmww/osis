@@ -639,15 +639,19 @@ impl Closure {
 
     /// Sets reached `t`'s class as judged; whether it moved.
     fn set_class(&mut self, t: Tid, c: Class) -> bool {
-        let was = self.class.insert(t, c);
         if c != Class::Stub {
             self.left.remove(&t);
         }
+        // a class judged as it was writes nothing: every grant from its vertex reads it
+        if self.class.get(&t) == Some(&c) {
+            return false;
+        }
+        self.class.insert(t, c);
         match c {
             Class::Read => drop(self.read.insert(t)),
             _ => drop(self.read.remove(&t)),
         }
-        was != Some(c)
+        true
     }
 
     /// Notes a grant from `v` to `w` linked or unlinked.
@@ -856,6 +860,64 @@ fn class_of(core: &Core, x: &Tid) -> Class {
     if core.node_root == Some(*x) {
         return Class::Read;
     }
+    if let Some(a) = plain_admin(core, x) {
+        let c = plain_class(core, x, &a);
+        #[cfg(debug_assertions)]
+        {
+            let walked = osis_base::costs::paused(|| osis_base::memo::unrecorded(|| walked_class(core, x)));
+            debug_assert_eq!(c, walked, "{x}: its class by its mint admin {a}'s row, and walked");
+        }
+        return c;
+    }
+    walked_class(core, x)
+}
+
+/// What the node holds of mint admin `a` (`Core::admin_holds`): its role there by `a`'s grants
+/// as held (`rotation::held_role`; `a` one of the node's own things: admin, as a thing reads as
+/// itself), and whether it holds a read and a sync secret of `a`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AdminHold {
+    role: Option<Role>,
+    read: bool,
+    sync: bool,
+}
+
+fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
+    let role = if core.is_own(a) { Some(Role::Admin) } else { crate::rotation::held_role(core, a) };
+    let e = core.epochs(a);
+    let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_any());
+    AdminHold { role, read: holds(Role::Read), sync: holds(Role::Sync) }
+}
+
+/// The mint admin of `x` when `x` has no grants of its own, so that the node's role on it is its
+/// role on the mint admin capped by the record grant, and its secrets are the mint admin's
+/// derived (spec/crypto.md §4 Derived epochs): minted with no key, no sharing point
+/// (`Core::sharing_point`), and no secrets, named epochs or link key of its own. Reads `x`'s own
+/// rows alone, none of the mint admin's.
+pub(crate) fn plain_admin(core: &Core, x: &Tid) -> Option<Tid> {
+    let r = core.created(x)?;
+    let a = r.mint_admin().filter(|_| r.key().is_none())?;
+    let own = core.ix.secrets.contains_key(x) || core.ix.named.contains_key(x) || core.link_keys.contains_key(x);
+    (!own && !core.sharing_point(x)).then_some(a)
+}
+
+/// `class_of` of `x` with no grants of its own, by its mint admin `a`'s row (`AdminHold`, kept up
+/// to date by `judge_class`) and its record grant: a rotation of `a` moves no such thing's class.
+fn plain_class(core: &Core, x: &Tid, a: &Tid) -> Class {
+    let Some(h) = core.admin_holds.row_of(a) else { return walked_class(core, x) };
+    let g = core.grant_holders(x).into_iter().filter(|(m, _)| m == a).map(|(_, r)| r).max();
+    let role = h.role.min(g);
+    if role >= Some(Role::Read) && h.read {
+        Class::Read
+    } else if role >= Some(Role::Sync) && h.sync {
+        Class::Kept
+    } else {
+        Class::Stub
+    }
+}
+
+/// `class_of` by the node's role on `x` and the secrets it holds of `x`, each found whole.
+fn walked_class(core: &Core, x: &Tid) -> Class {
     let role = crate::rotation::role_here(core, x);
     let e = core.epochs(x);
     let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_any());
@@ -947,7 +1009,9 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
     if y == x {
         if core.created(&x).is_some() && core.node_root != Some(x) {
             chain_stubs(core, &x, &mut out);
-            holder_stubs(core, &x, &mut out);
+            if gives_holders(core, &x) {
+                holder_stubs(core, &x, &mut out);
+            }
         }
         out.remove(&(Kind::Stub, x));
         return out;
@@ -972,11 +1036,50 @@ fn chain_stubs(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
             return;
         }
         out.insert((Kind::Stub, m));
-        if core.sharing_point(&m) {
+        if admin_point(core, &m) {
             return;
         }
         at = core.mint_admin(&m);
     }
+}
+
+/// Whether mint admin `m` is a sharing point, by its row (`Core::admin_points`, followed by
+/// `follow_chain`): a grant on `m` that leaves it one moves no thing whose chain passes it.
+fn admin_point(core: &Core, m: &Tid) -> bool {
+    core.admin_points.row_of(m).unwrap_or_else(|| core.sharing_point(m))
+}
+
+/// Follows the sharing-point row of each mint admin up `y`'s record chain to its first sharing
+/// point (`chain_stubs`), so a judgement of `y`'s grants reads those rows alone.
+fn follow_chain(core: &mut Core, y: &Tid) {
+    let mut seen = BTreeSet::from([*y]);
+    let mut at = if core.sharing_point(y) { None } else { core.mint_admin(y) };
+    while let Some(m) = at {
+        if !seen.insert(m) || core.node_root == Some(m) {
+            return;
+        }
+        let Ok(point) = osis_base::memo::Cutoff::get_in(core, |c| &c.admin_points, &m, |c, m| Ok::<_, std::convert::Infallible>(c.sharing_point(m)));
+        if point {
+            return;
+        }
+        at = core.mint_admin(&m);
+    }
+}
+
+/// Brings the rows the node closure reads of mint admins up to date (`Core::admin_holds`,
+/// `admin_points`), before its followers are checked: a row that moved to the same value moves
+/// none of them.
+fn refresh_admin_rows(core: &mut Core) {
+    let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.admin_holds, |c, a| Ok::<_, std::convert::Infallible>(admin_hold(c, a)));
+    let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.admin_points, |c, m| Ok::<_, std::convert::Infallible>(c.sharing_point(m)));
+}
+
+/// Whether `x`'s grant to itself gives the holders on its roster (`holder_stubs`): unless `x` is
+/// no sharing point and its mint admin is followed as a stub on its chain, which gives them (its
+/// roster is the mint admin's, capped by the record grant). Following them per such thing would
+/// make each a reader of its mint admin's roster.
+fn gives_holders(core: &Core, x: &Tid) -> bool {
+    core.sharing_point(x) || core.mint_admin(x).is_none_or(|m| core.node_root == Some(m))
 }
 
 /// The holders on `x`'s roster at sync or above whose record is held (spec/sync-set.md §2
@@ -1049,7 +1152,8 @@ fn settle_with(tx: &mut Tx<'_>, f: &mut Follow, rv: Vx) -> Result<()> {
             }
         }
         // the classes that may have moved: a moved class makes its vertex's grants due (they
-        // read it)
+        // read it); the mint admins' rows first, so one that moved to the same value moves none
+        refresh_admin_rows(tx.core);
         let classes = f.cls.due();
         for t in &classes {
             judge_class(tx, f, *t);
@@ -1089,6 +1193,10 @@ fn judge_class(tx: &mut Tx<'_>, f: &mut Follow, t: Tid) {
     if !tx.core.ix.closure.is_held(&(Kind::Reach, t)) {
         f.cls.unwant(&t);
         return;
+    }
+    // a thing with no grants of its own judges by its mint admin's row, brought up to date first
+    if let Some(a) = plain_admin(tx.core, &t) {
+        let Ok(_) = osis_base::memo::Cutoff::get_in(tx.core, |c| &c.admin_holds, &a, |c, a| Ok::<_, std::convert::Infallible>(admin_hold(c, a)));
     }
     let core = &*tx.core;
     let c = match f.cls.settle(&t, || class_of(core, &t)) {
@@ -1153,6 +1261,9 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
         let held = f.gone.contains_key(&y);
         refetch(tx, y, held)?;
     }
+    if y == v.1 {
+        follow_chain(tx.core, &y);
+    }
     let core = &*tx.core;
     let got = match f.fx.settle(&(v, y), || given_by(core, v, y, strong)) {
         Some((_, now)) => now,
@@ -1161,7 +1272,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
     // its roster's holders whose record is not held are wanted, as a strong's target is (the
     // grant's settle read their records, so it is due again once one arrives)
     if y == v.1 {
-        let wanted: BTreeSet<Tid> = match tx.core.created(&y).is_some() && tx.core.node_root != Some(y) {
+        let wanted: BTreeSet<Tid> = match tx.core.created(&y).is_some() && tx.core.node_root != Some(y) && gives_holders(tx.core, &y) {
             true => roster_holders(&*tx.core, &y).into_iter().filter(|h| !tx.core.exists(h)).collect(),
             false => BTreeSet::new(),
         };

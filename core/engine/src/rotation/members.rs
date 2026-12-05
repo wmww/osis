@@ -50,9 +50,11 @@ pub(crate) fn key_access(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
 /// The keyless grants among the grants for keys of one component's timeline `tl`: each holder
 /// actor's standing on each thing (`Timeline::standing_since_all`, record grants included), as
 /// `grants` gathers them. A keyless grant closes a cycle of grants (`osis_keys::key_access`),
-/// and a cycle lies in one component, so the union over components is the answer over all.
+/// and a cycle lies in one component, so the union over components is the answer over all; a
+/// grant on a thing holding none is on no cycle, so only those on holders are judged
+/// (`Timeline::standing_on_holders`): a thing minted and shared with nobody costs nothing here.
 pub(crate) fn keyless_in(tl: &osis_perm::Timeline) -> BTreeSet<(Tid, Tid)> {
-    let standing = tl.standing_since_all(None);
+    let standing = tl.standing_on_holders(None);
     // counted: tests read that making a thing judges no component's grants anew
     osis_base::costs::count("keys: grants judged for key access", standing.values().map(|on| on.len() as u64).sum());
     keyless_among(standing)
@@ -71,7 +73,7 @@ pub(crate) fn keyed_before(tl: &osis_perm::Timeline, a: &Tid, h: &Tid, p: osis_p
 /// `keyless_in` over the writes before `p` alone: the keyless grants as they stood there.
 #[cfg(test)]
 pub(crate) fn keyless_before(tl: &osis_perm::Timeline, p: osis_perm::Point) -> BTreeSet<(Tid, Tid)> {
-    keyless_among(tl.standing_since_all(Some(p)))
+    keyless_among(tl.standing_on_holders(Some(p)))
 }
 
 /// The keyless grants among the grants for keys `standing` (per thing, each holder's standing since).

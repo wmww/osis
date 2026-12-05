@@ -324,6 +324,12 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         }
     }
 
+    /// Key `k`'s row as it stands, read (a derivation's read of it holds while the row does):
+    /// for a reader that cannot hold the context `get_in` takes, after a `get_in` of `k`.
+    pub fn row_of(&self, k: &K) -> Option<V> {
+        self.rows.borrow().get(k).cloned()
+    }
+
     /// Key `k`'s value, up to date (`refresh_in`, `k` followed from now on): a read of its row
     /// alone.
     pub fn get_in<C, E>(ctx: &mut C, me: impl Fn(&C) -> &Self, k: &K, f: impl Fn(&mut C, &K) -> Result<V, E>) -> Result<V, E> {

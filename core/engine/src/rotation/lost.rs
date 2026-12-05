@@ -114,7 +114,7 @@ pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
 /// The node's role on `a` by `a`'s grants as held (`role_here`), whether or not they count: of
 /// its node thing, the public, and each own thing among the holders reaching `a` (an own thing
 /// holding nothing there gives nothing, so a link key taken up moves only what it holds on).
-fn held_role(core: &Core, a: &Tid) -> Option<Role> {
+pub(crate) fn held_role(core: &Core, a: &Tid) -> Option<Role> {
     let holders = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))

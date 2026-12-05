@@ -641,6 +641,34 @@ impl<S: Store> Timeline<S> {
         out
     }
 
+    /// `standing_since_all` of the things that hold a grant themselves (a grant write named them
+    /// as holder, or they are a mint admin): a grant on any other thing lies on no cycle of
+    /// grants. O(those things and the applied writes), not O(the records).
+    pub fn standing_on_holders(&self, before: Option<Point>) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
+        let holds = |t: &Tid| self.holders.contains(t) || !self.records.mint_admin_of(t).is_empty();
+        let mut out: BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> = BTreeMap::new();
+        for t in self.holders.iter().chain(self.records.mint_admins()) {
+            if let Some(a) = self.records.mint_admin(t) {
+                out.entry(*t).or_default().insert(a, None);
+            }
+        }
+        let end = before.map(key_of);
+        for (k, (h, t)) in self.log.iter().take_while(|(k, _)| end.is_none_or(|e| **k < e)) {
+            if !holds(t) {
+                continue;
+            }
+            let v = self.paths.last_before(&Holder::Thing(*h), t, &Key { part: k.part.saturating_add(1), ..*k }).and_then(|(_, a)| a.value);
+            let on = out.entry(*t).or_default();
+            if v.is_some_and(|e| !e.says_retain()) {
+                on.entry(*h).or_insert(Some(point_of(*k)));
+            } else {
+                on.remove(h);
+            }
+        }
+        out.retain(|_, hs| !hs.is_empty());
+        out
+    }
+
     /// The holders whose grant on `thing`, alive at `ts`, gives a role below one an earlier write
     /// of it (or its record grant) gave: lowered, not ended (`ended`).
     pub fn lowered(&self, thing: &Tid, ts: Ts) -> BTreeSet<Tid> {

@@ -65,6 +65,10 @@ impl Records {
         }
     }
     /// The things `a` is mint admin of (its record grants' targets).
+    /// Every thing that is the mint admin of a held record.
+    pub fn mint_admins(&self) -> impl Iterator<Item = &Tid> {
+        self.mint_admin_of.keys()
+    }
     pub fn mint_admin_of(&self, a: &Tid) -> &[Tid] {
         self.mint_admin_of.get(a).map_or(&[], |v| v.as_slice())
     }

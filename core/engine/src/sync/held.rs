@@ -98,7 +98,9 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Heade
     let mut actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| tx.core.reader_of(&a.tid)).collect();
     let keyed: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     for m in keyed {
-        let on: Vec<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x)).map(|x| tx.core.reader_of(&x)).collect();
+        // a thing with no grants of its own and no secrets of its own here boxes its mint admin
+        // nothing (its epochs derive from the mint admin's): its trigger names no holder
+        let on: Vec<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none()).map(|x| tx.core.reader_of(&x)).collect();
         for a in on {
             if crate::rotation::reseal_candidates(tx, &a)?.iter().any(|(h, _)| *h == m) {
                 actors.insert(a);
