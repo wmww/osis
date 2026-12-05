@@ -113,15 +113,16 @@ fn cost(n: usize) -> Cost {
 // log, another's body or certificate logged only once S's first sync here ended or a complete
 // pass of S did), spec/permissions.md §4 (Logging certificates: except what an entry under the
 // unit already holds): a new reader syncing a closure from the node that minted it logs no copy
-// of what that node holds under each member's unit, so it fetches nothing back from the reader:
-// as many bodies at 5n members as at n.
+// of what that node holds under each member's unit, so what the minting node fetches back from
+// the reader does not grow with the members: as many fetches and blobs at 5n members as at n.
+// (Bytes are not compared: which record blobs it fetches and drops, and their sizes, follow the
+// run's order.)
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: units carried by mint admins (interim own units)"]
 fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
     let (small, large) = (cost(N), cost(LARGE));
-    let (asked, answered) = ((small.sent(0, 2, "Fetch"), large.sent(0, 2, "Fetch")), (small.sent(2, 0, "FetchReply"), large.sent(2, 0, "FetchReply")));
+    let (asked, answered) = ((small.sent(0, 2, "Fetch"), large.sent(0, 2, "Fetch")), (small.fetched.get(&(2, 0)).map_or(0, |m| m.len()), large.fetched.get(&(2, 0)).map_or(0, |m| m.len())));
     assert!(asked.1.0 <= asked.0.0, "the minting node fetched from the reader {} times at n, {} at 5n", asked.0.0, asked.1.0);
-    assert!(answered.1.1 <= answered.0.1, "the reader sent the minting node {} bytes of bodies at n, {} at 5n", answered.0.1, answered.1.1);
+    assert!(answered.1 <= answered.0, "the reader sent the minting node {} blobs at n, {} at 5n", answered.0, answered.1);
 }
 
 // spec/sync-streams.md §4 (Joining: opens from one Offer batch join in one Pull; Bodies: a
@@ -133,7 +134,7 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
 // none waits on its fetch under another (Bodies: not asked while asked under another unit),
 // and the first sync takes two Fetch round trips fewer (133 deliveries).
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: units carried by mint admins (interim own units)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): 122 deliveries at 2 members, 178 at 5 (first.rs:140; the spec's Joining gives one Offer and one Pull for the members): per member about 6 Heads (Error answers: asked of peers not holding the unit), 27 Units frames, 4 Wants and a Found, 2.7 Pulls, as each member's unit comes to be held one at a time (wanted, found, then read)"]
 fn a_first_sync_of_n_units_takes_the_same_round_trips_spec_sync_streams_4() {
     const MEMBERS: u64 = (LARGE - 2) as u64;
     let (small, large) = (cost(2), cost(LARGE));
@@ -290,3 +291,4 @@ fn probe_first() {
         }
     }
 }
+

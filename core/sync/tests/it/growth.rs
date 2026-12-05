@@ -423,7 +423,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
 // each way.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: a head moving with the mint admin's derived epochs"]
+#[ignore = "issues/kept-unit-at-reader-dropped-at-head-move.md: node 2 stops thing 0's kept unit while no open shares it (the old key's ended, the new key's not yet), shreds it and pulls it whole again: bytes grow with n (growth.rs:452)"]
 fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());
