@@ -1868,6 +1868,33 @@ fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     assert!(!served_after_a_change_while_away(Gives::Syncs, removed), "at a node keeping S unread");
 }
 
+// spec/sync-opens.md §6, spec/sync-set.md §2 Kept units: D is minted with actor M and given no
+// grant, so M's open covers it and its bodies go under M's kept unit. Node 2 reads M; node 1 keeps
+// M unread. Node 2 is removed from M while away and node 0 writes D; meeting node 1, node 2 is
+// served nothing written after (without the removal it is served the write).
+#[test]
+fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it_spec_sync_opens_6() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, Holder, world_of};
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    assert_eq!(w.history.things.len(), 2, "D minted with M");
+    let (m, d) = (w.history.things[0].0, w.history.things[1].0);
+    let s = Unit::kept(m);
+    write_value(&mut w, d, &s, 1);
+    w.run();
+    assert_eq!(w.engine(2).get(&d, &crate::harness::history::value_ak()).ok().flatten(), Some(osis_base::Value::Int(1)), "node 2 reads D");
+    w.partition(0, 2);
+    w.partition(1, 2);
+    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2))], String::new());
+    w.run();
+    let after = write_value(&mut w, d, &s, 2);
+    w.run();
+    assert!(!after.is_empty() && after.is_subset(&held_of(&w, 1, &s)), "node 1 took the write");
+    assert!(!served_at_reconnect(&mut w, &s, &after), "nothing written after the removal");
+}
+
 // spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (a rotation
 // superseding that sync or read epoch: where a reader first logged it ends an older proof's
 // open): node 2 reads t from node 0 alone and never met node 1. Node
