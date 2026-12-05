@@ -1,5 +1,5 @@
 # Minting n things: per-thing work moves with the batch size
-> Summary: osis `commits::changes_on_as_many_things` (ignored) fails its 200 vs 2000 linearity check though every kind is linear in the things: some per-thing work runs for 3/4 of the things up to 160, 1/2 at 200 and 240, all from 320 on, as the four minting commits and the delivery take another path; and minting 2000 things, each a unit, takes minutes in a debug build.
+> Summary: Minting 2000 things, each a unit, takes about 2 minutes in a debug build, so osis `commits::changes_on_as_many_things` runs by hand (its 200 vs 2000 linearity check passes); some per-thing work ran for 3/4 of the things up to 160, 1/2 at 200 and 240, all from 320 on, as the four minting commits and the delivery take another path (counted before thing units; count again).
 > Priority: normal
 > Tags: tests, engine, sync
 

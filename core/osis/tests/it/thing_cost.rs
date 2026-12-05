@@ -107,7 +107,6 @@ fn make(a: &Node, b: &Node, home: Tid, by_account: bool, label: &str, show: bool
 // The breakdown table of notes/thing-cost.md, through the API; `THING_COST=1` prints it. Either
 // way a thing is minted, it costs one commit or more (with the compactions of home's `holds.0`
 // every few makes) and the same order of rows and download.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
 #[test]
 fn what_a_thing_costs_as_the_app_mints_it() {
     let (sa, sb) = (MemStore::new(), MemStore::new());

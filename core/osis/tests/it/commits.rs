@@ -258,7 +258,7 @@ fn purged_part_lists_until_its_expiry_spec_commits_7() {
 // node applies whole; and the work of making the things, writing that commit and applying it is
 // linear in the things, every counted kind of it (engine phases and counts, perm's role walks,
 // debug checks' walks included), counted at a tenth of the floor and at the floor.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): minting runs for minutes at 2000 things (every thing a unit), and its per-thing work moves by a constant factor between 200 and 2000 as the minting batches take another path (issues/minting-work-by-batch.md)"]
+#[ignore = "by hand: about 2 minutes, minting 2000 things, each a unit (issues/minting-work-by-batch.md)"]
 #[test]
 fn changes_on_as_many_things() {
     // per kind summed over the three steps: which step does some work depends on size, not on a

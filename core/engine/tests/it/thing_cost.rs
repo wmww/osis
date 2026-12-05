@@ -1,5 +1,5 @@
-//! What one thing costs (notes/thing-cost.md; notes/test-scale.md Cost goals, spec/sync-set.md §2 Cost): a dependent thing minted with the account as admin and an
-//! independent thing minted with the account as admin, for the minting node and for the account's second
+//! What one thing costs (notes/thing-cost.md; notes/test-scale.md Cost goals, spec/sync-set.md §2 Cost): a thing minted with the account as admin and an
+//! actor minted with the account as admin, for the minting node and for the account's second
 //! node: commits, store rows by family, bytes a peer downloads, KEM and signature operations.
 
 use crate::common::{REG, s};
@@ -50,9 +50,9 @@ fn blob_bytes(lp: &LocalPeer, i: usize) -> i64 {
     (p.backend.held_split().1 + p.blob_disk.0.held_split().1) as i64
 }
 
-/// A dependent thing of `admin` with one small value: its record, the value and the strong in
+/// A thing minted with `admin`, with one small value: its record, the value and the strong in
 /// `admin`'s `holds.0`, one commit.
-fn a_dependent(e: &mut Engine, admin: Tid) -> Tid {
+fn a_thing(e: &mut Engine, admin: Tid) -> Tid {
     let mut m = Mutation::new();
     let t = e.new_thing(&mut m, admin);
     m.set(t, &REG, &s("new")).unwrap();
@@ -61,9 +61,9 @@ fn a_dependent(e: &mut Engine, admin: Tid) -> Tid {
 }
 
 /// An actor minted with admin `admin` (`Engine::mint_actors`, as the account
-/// library mints A's profile): its own-secrets rotation carrying its record, then the
-/// value and the strong in `admin`'s `holds.0`.
-fn an_independent(e: &mut Engine, admin: Tid) -> Tid {
+/// library mints A's profile): its minting, a role commit carrying its record and its KEM keys,
+/// then the value and the strong in `admin`'s `holds.0`.
+fn an_actor(e: &mut Engine, admin: Tid) -> Tid {
     e.mint_actors(&[MintAdmin::Thing(admin)], |ts| {
         let mut m = Mutation::new();
         m.op(admin, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(ts[0])) })?;
@@ -132,30 +132,27 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
 // What a thing and an actor minted with an account cost (notes/thing-cost.md). Each kind is made once first, so
 // neither pays a first write's rows; the second is measured. Bounds are the measured figures
 // rounded up: a change that grows a thing's cost fails here and says by how much.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (dependent and independent things); rewrite"]
 #[test]
 fn what_a_thing_costs() {
     let (mut lp, a) = account_two_nodes();
-    make(&mut lp, a, a_dependent, "dependent warm-up", false);
-    make(&mut lp, a, an_independent, "independent warm-up", false);
+    make(&mut lp, a, a_thing, "thing warm-up", false);
+    make(&mut lp, a, an_actor, "actor warm-up", false);
     let show = std::env::var_os("THING_COST").is_some();
-    let (dependent, pt) = make(&mut lp, a, a_dependent, "dependent (minted with the account)", show);
-    let (independent, kt) = make(&mut lp, a, an_independent, "independent (minted with the account)", show);
-    eprintln!("dependent: {dependent:?}\nindependent: {independent:?}");
-    // spec/permissions.md §3: minted with admin A it stays dependent (A's unit, A's secrets); minted
-    // independent it has its unit from its creating transaction
-    let e = &mut lp.peers[0].engine;
-    assert!(e.unit_tid_of(&pt).unwrap().is_none() && e.unit_tid_of(&kt).unwrap().is_some());
-    assert_eq!((dependent.commits, independent.commits), (1, 2), "its rotation carrying its record, then what the dependent one writes");
-    assert!(dependent.minting_rows < 1_500 && dependent.reader_rows < 1_500 && dependent.download < 600, "{dependent:?}");
-    assert_eq!(dependent.minting_ops.get("sign"), Some(&1), "the commit's signature alone");
-    assert!(independent.minting_rows < 15_000 && independent.reader_rows < 15_200 && independent.download < 9_400, "{independent:?}");
+    let (thing, _) = make(&mut lp, a, a_thing, "thing (minted with the account)", show);
+    let (actor, _) = make(&mut lp, a, an_actor, "actor (minted with the account)", show);
+    eprintln!("thing: {thing:?}\nactor: {actor:?}");
+    // a thing minted with A derives its epochs from A's (spec/crypto.md §3): nothing of its keys
+    // is written; an actor publishes its own
+    assert_eq!((thing.commits, actor.commits), (1, 2), "the thing's one commit; the actor's minting, then what it writes");
+    assert!(thing.minting_rows < 1_500 && thing.reader_rows < 1_500 && thing.download < 600, "{thing:?}");
+    assert_eq!(thing.minting_ops.get("sign"), Some(&1), "the commit's signature alone");
+    assert!(actor.minting_rows < 15_000 && actor.reader_rows < 15_200 && actor.download < 9_400, "{actor:?}");
     // an actor publishes a KEM key per role (spec/crypto.md §3 Published KEM keys)
-    assert_eq!(independent.minting_ops.get("kem: keygen"), Some(&4), "a KEM key per role");
-    assert!(!independent.reader_ops.keys().any(|k| k.starts_with("kem")), "the account's node opens symmetric boxes");
+    assert_eq!(actor.minting_ops.get("kem: keygen"), Some(&4), "a KEM key per role");
+    assert!(!actor.reader_ops.keys().any(|k| k.starts_with("kem")), "the account's node opens symmetric boxes");
 }
 
-// What a second account reading an independent thing costs (notes/thing-cost.md): peer 0 grants peer
+// What a second account reading an actor costs (notes/thing-cost.md): peer 0 grants peer
 // 1's account read on it; the grant's commits, what peer 1 stores and downloads, KEM operations.
 #[test]
 fn what_a_reader_costs() {
@@ -168,7 +165,7 @@ fn what_a_reader_costs() {
         let t = e.new_thing(&mut m, ps[0]);
         m.set(t, &REG, &s("new")).unwrap();
         e.commit(m).unwrap().unwrap();
-        // measured from an independent thing: the grant alone
+        // measured from an actor: the grant alone
         e.set_actor(&t, true).unwrap();
         crate::flows::spread(&mut lp);
         let (c0, r0) = (lp.peers[0].engine.census().unwrap(), lp.peers[1].engine.census().unwrap());
@@ -236,13 +233,13 @@ fn small_commit(lp: &mut LocalPeer, i: usize, t: Tid, as_: Option<Tid>, v: &str)
 }
 
 // What a small commit costs in the accounts shape (notes/thing-cost.md): no epoch, no inner
-// signature; the account's first node writes its dependents along record grants (the empty
+// signature; the account's first node writes the things minted with A along record grants (the empty
 // path, `[0]`, 2 B), a paired node states A (`[0, A]`, 2 B + 16 B), and a key granted on a thing
 // signs in the signer's second form, `[tid, signing_key]` (40 B more, spec/wire.md §4 field 1).
 #[test]
 fn what_a_small_commit_costs() {
     let (mut lp, a) = account_two_nodes();
-    let t = a_dependent(&mut lp.peers[0].engine, a);
+    let t = a_thing(&mut lp.peers[0].engine, a);
     lp.sync_all().unwrap();
     small_commit(&mut lp, 0, t, None, "x");
     let by_minting = small_commit(&mut lp, 0, t, None, "y");
@@ -271,11 +268,10 @@ fn what_a_small_commit_costs() {
 }
 
 
-/// What a commit on a public thing costs per referring unit (spec/sync-set.md §2 T's keys open:
-/// a strong to a public thing brings it whole into the referrer's unit): an account's profile P,
-/// made public, referenced by strongs from `n` independent things of the account, each a unit of
-/// its own. Then, at the minting node: the bodies (entries, one per unit logging it) of a small
-/// value write on P, and its bytes.
+/// What a commit on a public thing costs with `n` referrers (spec/sync.md §1 Unit: every part on a
+/// thing is a body under its thing unit): an account's profile P, made public, referenced by strongs
+/// from `n` actors of the account. Then, at the minting node: the bodies (entries, one per unit
+/// logging it) of a small value write on P, and its bytes.
 fn public_referenced(n: usize) -> (usize, usize) {
     let (mut lp, acc) = LocalPeer::one_account(1, 0, crate::common::T0).unwrap();
     let (a, p) = (acc.thing, acc.profile);
@@ -283,7 +279,7 @@ fn public_referenced(n: usize) -> (usize, usize) {
     let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
     e.grant(&p, &Tid::PUBLIC, &read).unwrap();
     for _ in 0..n {
-        let t = an_independent(e, a);
+        let t = an_actor(e, a);
         let mut m = Mutation::new();
         m.op(t, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(p)) }).unwrap();
         e.commit(m).unwrap();
@@ -296,19 +292,16 @@ fn public_referenced(n: usize) -> (usize, usize) {
     (entries, bytes)
 }
 
-// spec/sync-set.md §2 (T's keys open: a strong to a public thing brings it into the referrer's
-// unit whole), notes/thing-cost.md: a commit on a public thing is logged once under its own
-// unit, once under its mint admin account's, and once more under each unit referring to it, the
-// accepted cost of the built unit: exactly one entry per referrer at n and 10n, the commit's
-// bytes the same whatever the referrers.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): premise gone (an entry per referring unit); rewrite"]
+// spec/sync.md §1 (Unit), §2 (Every reader of a thing syncs it with every other),
+// notes/thing-cost.md: a commit on a public thing is one body, under its own thing unit, whatever
+// refers to it: one entry at n and 10n referrers, the same bytes. Fails where a
+// referrer's unit carries the commit too.
 #[test]
-fn a_commit_on_a_public_thing_costs_an_entry_per_referring_unit() {
+fn a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it() {
     let (small, big) = (public_referenced(2), public_referenced(20));
     if std::env::var_os("THING_COST").is_some() {
-        eprintln!("a public profile referenced by n units: n {small:?}, 10n {big:?}");
+        eprintln!("a public profile referenced by n things: n {small:?}, 10n {big:?}");
     }
-    assert_eq!(small.0, 2 + 2, "its own unit, the account's and one per referrer: {small:?}");
-    assert_eq!(big.0 - small.0, 18, "one entry more per referrer: {small:?} {big:?}");
+    assert_eq!((small.0, big.0), (1, 1), "its own unit alone: {small:?} {big:?}");
     assert_eq!(small.1, big.1, "a commit's bytes do not grow with referrers");
 }

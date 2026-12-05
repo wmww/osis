@@ -1023,6 +1023,10 @@ fn addenda_wake(k: usize) -> Work {
     lp.peers[0].tick().unwrap();
     let pks: Vec<_> = lp.packages_for(1, 0).unwrap().into_iter().filter(|p| sent.contains(&p.id)).collect();
     assert_eq!(pks.len(), sent.len(), "Bob's commits sent");
+    // Alice is told of Bob's grants first, and opens again what their locators may open: no work
+    // of the commits
+    lp.tell_unless_held(0).unwrap();
+    lp.peers[0].reexamine().unwrap();
     measured_at(&mut lp, 0, |lp| {
         for pk in &pks {
             lp.deliver(0, pk).unwrap();
@@ -1036,7 +1040,6 @@ fn addenda_wake(k: usize) -> Work {
 // it, grant writes among them, cost the same whatever the removed party holds: the removal is
 // woken by what the commits name (their grants and stated paths), never by the removed party's
 // reach.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things read"]
 #[test]
 fn addenda_wake_is_flat_in_the_removed_partys_reach_spec_permissions_5_2() {
     all_flat("a removed party's backdated commits", &addenda_wake(10), &addenda_wake(100));
