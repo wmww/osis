@@ -12,7 +12,7 @@
 ## Gaps
 - **Thin clients' sharing calls**: `grant`, `leave`, `make_link`, `wait_synced` are the node's only: their engine flows act with the node's authority and take no thing to act as, so a client row would be a confused deputy. Fix: the rest of `act_as` (issues/act-as-several.md).
 - **Thin clients' schemas**: `register_schema` is the node's only (process-wide; a client's could retype the node's aspects), so a client's typed write reaches the node untyped unless the node itself registered it. Needs per-session schemas or a rule that the node itself registers them.
-- **A removed client's actor stays** with its secrets, one record per client ever added.
+- **A removed client's thing stays** with its secrets, one record per client ever added.
 - **Stalls**: one port worker per node serves every connection, and a big `write` holds the engine lock throughout, so a client stalls every caller (and the sync driver) as the node itself can; a client is less trusted. Per-connection workers would overlap only off-lock work.
 - **No call deadline**: the session's stall timer counts any bytes, so a trickling hostile node holds the calling thread; a silent link waits for QUIC's idle and the stall timeouts. A deadline must not fail an honest large reply on a slow link.
 - **Routed things through a daemon**: a call as the node itself on a thing read at another node is `Unsupported` through the daemon (the worker must not wait on a node); `source` needs the daemon stopped. Needs a worker per connection or an async row.

@@ -651,9 +651,9 @@ indexes! {
     /// released, derived from the mintings when the index is rebuilt. What
     /// `Engine::destroyed_upstream` walks.
     pub destroyed: JSet<Tid>,
-    /// Things whose current `keys.0` marks them actors (spec/crypto.md §3 Actors;
-    /// `apply::keys::refresh_keys_state`).
-    pub actors: JSet<Tid>,
+    /// Per thing whose `actor.0` is held, whether it is an actor (spec/crypto.md §3 Actors;
+    /// `apply::keys::refresh_actor`).
+    pub actors: JMap<Tid, bool>,
     /// Per thing, the step keys its current `keys.0` `steps` gives its derived sync epochs
     /// (spec/crypto.md §3; `apply::keys::refresh_keys_state`): what a node holding no step
     /// secret of such an epoch finds claims and answers Head by.

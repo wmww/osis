@@ -19,7 +19,7 @@ Engine, the minting node (the node minting A) and its account's second node (`ac
 
 The thing: `c/` 617, `node/metas` 39, refs 178, states 136 (by body), `t/` 74, counters 104. The actor: `node/keysets` 1094, `node/boxed` 448, `node/epoch intro` 408, `node/boxes to` 400, the commits whole in `c/`. Each is its own thing unit at sync (spec/sync.md §1); the sync store's entry rows and a record blob per unit (about 290 B) are not counted here (osis-sync `growth::a_make_keeps_no_commit_blob_bytes_*`).
 
-**A public thing with n referrers** (engine `thing_cost::a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it`, a public profile P strongly referenced by n actors; n = 2 and 20): every commit on P is one body, under P's thing unit alone: 1 entry at n and 10n, 274 B for a small value whatever the referrers.
+**A public thing with n referrers** (engine `thing_cost::a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it`, a public profile P strongly referenced by n things; n = 2 and 20): every commit on P is one body, under P's thing unit alone: 1 entry at n and 10n, 274 B for a small value whatever the referrers.
 
 Through the API, as the app mints them (osis `thing_cost::what_a_thing_costs_as_the_app_mints_it`), per thing over 10: minted with home, 1.4 commits (the content commit, 597 B opened: record, `retention^.0`, home's `holds.0`; a compaction of home's `holds.0` every few makes), minting node rows 1.6 KB, download 0.9 KB, 1.4 signs; minted with the account and held by home, 1.3 commits, rows 1.7 KB, download 1.0 KB. A thing minted with the account derives its epochs from the account's, so it costs no rotation here.
 
@@ -124,7 +124,7 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
 ## Open
 - **Fewer KEM keys held** (Tess: each is fine to do where a worker finds it works and is worth it; she doubts keys are where most bytes go, so measure first). A holder's four KEM keys (one per keyset) are about half of what a reader of it downloads and, after its first grant, stored twice (the commit record, and a `keys.0` state holding two bodies whole).
   - **Store them once** after the first grant: about 6.7 KB per holder, no design change.
-  - **Keep them from those who never seal to the thing**: only a granter sealing a box to a thing needs its KEM keys; judging its writes needs none. Matters more if a sync unit carries the evidence for every actor that could write in it.
+  - **Keep them from those who never seal to the thing**: only a granter sealing a box to a thing needs its KEM keys; judging its writes needs none. Matters more if a sync unit carries the evidence for every thing that could write in it.
   - **Only things something seals to publish them**: built (spec/crypto.md §3 Published KEM keys; Measured, above). A grant to a holder whose current keys the granter does not hold is refused (`UnknownKeys`, notes/key-holding.md).
   - **Roles sharing a key while their holders coincide**: up to 3.6 KB for a thing with one level of holder; a split when a lower holder first appears. The likeliest to add states.
   - Not wanted: one ML-KEM key per thing with an X25519 key per role. It saves about 3.5 KB and leaves the separation of roles inside the thing resting on the classical key alone: a wrinkle in the security posture for bytes.

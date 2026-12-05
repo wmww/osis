@@ -739,7 +739,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
     // a record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box records):
     // one beside none is no rotation, admin (else a writer's bare records, each live, grow the
-    // current `keys.0` commits without bound)
+    // current key commits without bound)
     let mut top = Role::Write;
     for (_, _, k, _) in m.entries() {
         let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);

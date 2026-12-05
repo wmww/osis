@@ -11,7 +11,7 @@ use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Ts, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role-class aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_CLASS: [&str; 4] = ["roles.0", "signers.0", "secrets.0", "keys.0"];
+pub const ROLE_CLASS: [&str; 5] = ["roles.0", "signers.0", "secrets.0", "keys.0", "actor.0"];
 
 pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
@@ -20,9 +20,9 @@ pub fn is_role_class(ak: &str) -> bool {
 /// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
 /// sync epoch its writer chose (spec/crypto.md §4, Roles secrets): every role-class part, what a
 /// holder judges role commits and establishes epochs by, the keysets placing the delete keys every
-/// part lists among them (spec/crypto.md §7 Checked keys). Every holder of the actor opens them, a
+/// part lists among them (spec/crypto.md §7 Checked keys). Every holder of the thing opens them, a
 /// sync holder and one with a floor included; their contents are public keys, sealed boxes and
-/// entries, and grants. Nothing else goes there.
+/// entries, grants and the actor mark. Nothing else goes there.
 pub fn under_roles(ak: &str) -> bool {
     is_role_class(ak)
 }
@@ -202,13 +202,12 @@ codec_struct! {
 }
 codec_struct! {
     /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets
-    /// it names (spec/crypto.md §4, Stale), whether the thing is an actor, the step keys of
-    /// derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
+    /// it names (spec/crypto.md §4, Stale), the step keys of derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
-        11 actor: bool, 12 steps: BTreeMap<Epoch, [u8; 32]>, 13 derived: BTreeMap<HistoryKey, Derivation>,
+        12 steps: BTreeMap<Epoch, [u8; 32]>, 13 derived: BTreeMap<HistoryKey, Derivation>,
     }
 }
 codec_struct! {
@@ -351,6 +350,8 @@ pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
+/// `actor.0`: whether the thing is an actor (spec/crypto.md §3 Actors).
+pub const ACTOR: Aspect<bool> = Aspect::new("actor.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -365,7 +366,7 @@ pub const SETTINGS: Aspect<Weak> = Aspect::new("settings^.0", &CORE);
 pub const DIAL_ON: Aspect<BTreeSet<Weak>> = Aspect::new("dial_on^.0", &CORE);
 /// `caps^.0`: each node's caps, by its node thing.
 pub const CAPS: Aspect<BTreeMap<Weak, Caps>> = Aspect::new("caps^.0", &CORE);
-/// `clients^.0`: by client's thing, a strong (the node root holds each client's actor).
+/// `clients^.0`: by client's thing, a strong (the node root holds each client's thing).
 pub const CLIENTS: Aspect<BTreeMap<Weak, Client>> = Aspect::new("clients^.0", &CORE);
 /// `retention^.0`: what the thing keeps of replaced content (spec/commits.md §5); fixed retention.
 pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);

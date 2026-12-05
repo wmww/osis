@@ -35,7 +35,7 @@ A grant's value is a role, an `until` and a may-grant flag. May-grant stays: wit
 - **G5.** A lowering takes its grant down in role or in the flag; clearing the flag puts in question the grants made by it. Judging only falls from admin let a removed writer's may-grant grant stand where nothing is trusted.
 
 ### The purge author
-Who may purge an edit is fixed when it is written (spec/commits.md §5), so the write names one of its actors as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
+Who may purge an edit is fixed when it is written (spec/commits.md §5), so the write names one of its path's things as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
 - A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node root by that node alone.
 - "Purge everything by X" matches deltas whose purge author is exactly X, never every delta whose path contains X.
 
@@ -94,7 +94,7 @@ A write is judged by its own path: it falls with that path's removal unless name
 - **E2. A function of holdings**, recomputed at every change of the node's holdings or of the unit, never placed once at logging: placed once, copies outlive what needed them, a removal no body needed never arrives, and a thing leaving the unit strands its readers. A commit leaving takes its evidence with it, no tombstone. A lowering is evidence of every commit its verdict reads, not only those it lists.
 - **E3.** A commit under several units has its evidence under each: one blob per distinct set of parts of a (commit, thing), wrapped per unit whose cut it is.
 - **E4. A removal's list is in the removal**, whole in every copy. So whoever holds a removal holds what it keeps, and a removal carried far judges as at home. Cost: 32 B per listed commit, carried wherever the removal is evidence. Rejected: per-thing list leaves under the removed-from thing's unit: the removal then arrives where its leaf does not, and every placement rule tried was either logged-once state or kept leaves for good.
-- Rejected: evidence for every actor that could write: an entry under every unit a holder reaches per roster change.
+- Rejected: evidence for every thing that could write: an entry under every unit a holder reaches per roster change.
 
 ### How a removal reaches a far thing
 No eager delivery: nothing logs a removal for its own sake.
@@ -116,6 +116,6 @@ No eager delivery: nothing logs a removal for its own sake.
 - An account is an ordinary independent thing A: its roster is its members, its private things its dependents. A role on A reaches everything A holds a role on, so a space to share is another realm.
 - **The last admin is a writer's check only** (spec/permissions.md §1 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
-- What still acts as one actor: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
+- What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
 
 The public and whose keys a granter holds are separate designs: spec/permissions.md §1 (the public), notes/stubs.md (The public), notes/key-holding.md.

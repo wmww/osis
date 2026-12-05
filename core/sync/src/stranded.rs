@@ -6,7 +6,7 @@
 //! message, naming the holder with its holder keys, to each connected peer that proved a
 //! thing whose proven role on S's thing is write or above (`Engine::writer_of`). Each once per
 //! peer's proven writer for each report key: the step's sync key and the holder's current
-//! `keys.0` commits, so a report goes
+//! key commits, so a report goes
 //! again when the node reaches a newer step or its holder's keys move. A peer counts as told on
 //! its Ok answer: one closed first, or answering otherwise (a store failure there), is told again
 //! at the next proof of a connection.

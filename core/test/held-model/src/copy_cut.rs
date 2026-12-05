@@ -177,7 +177,7 @@ impl World {
                 }
             }
         }
-        // A's keys (A holds a role on T): its current `keys.0` commits (the newest keysets) and,
+        // A's keys (A holds a role on T): its current key commits (the newest keysets) and,
         // carried, those of the epochs T's boxes to A name
         let newest = self.commits.iter().filter(|c| c.thing == A).filter_map(|c| match c.part(Ak::Keys) {
             Some(Delta::Keys { keyset }) => Some(*keyset),

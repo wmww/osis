@@ -16,7 +16,7 @@ What role data reaches a reader is decided by what a body names and how a commit
 - **A copy holding more than S's cut stays**, readable to S's later readers (issues/account-evidence-per-unit.md, Copies holding more than S's cut).
 
 ## Not a problem
-- Readers learning a thing's holders, directly or through other things, and the actors of each change to it: the promise allows it. Hiding readers from each other is a separate option (issues/readers-see-readers.md).
+- Readers learning a thing's holders, directly or through other things, and the path of each change to it: the promise allows it. Hiding readers from each other is a separate option (issues/readers-see-readers.md).
 - Content and secrets: no face exposes content or a box's secret, only who holds what.
 - Storage the same evidence rule lets a writer grow, and its walk cost: issues/work-grows-past-change.md and the bounded input promise.
 - What a sync holder opens (issues/sync-holder-sees.md): another promise (roles nest; sync receives without decrypting).

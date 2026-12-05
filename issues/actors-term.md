@@ -1,8 +1,8 @@
-# "Actor" names two things
-> Summary: The spec now calls a thing that may be granted roles an actor (spec/crypto.md §3 Actors), but vision/abstract-model.md defines an actor as a thing that authorizes an action, and notes/terms.md forbids "actor" for a kind of thing. A mint admin that is no actor still authorizes actions through its record grant, so the two meanings disagree.
+# vision/abstract-model.md's Actor text is out of date
+> Summary: An actor is now a thing that has the actor aspect (`actor.0`, spec/crypto.md §3 Actors), a trait set by its admins; only an actor is granted a role. vision/abstract-model.md still defines an actor as a thing which authorizes an action, and its Holder paragraph predates the rule. Waits on Tess's edit of vision/.
 > Priority: normal
-> Tags: tess-call, spec, naming
+> Tags: tess-call, naming
 
-- What is no longer correct: vision/abstract-model.md's Actor definition, and its Holder paragraph ("holders may be other things, keys or the public"): by grants, only actors hold roles now; any thing still holds roles by its record grant.
-- Choice for Tess: keep "actor" for the kind (vision and notes/terms.md change), or pick another word for it in the spec.
-- notes/terms.md (Actor, Dependent/Independent thing, Its independent) follows the choice.
+What is no longer correct in vision/abstract-model.md:
+- Line 25, **Actor**: "a thing which authorizes an action". An actor is a thing with the actor aspect; what authorizes a commit is its path (the thing it is signed as and the things it lists), and a thing on a path need not be an actor (one signed as through a key grant, a mint admin acting by its record grant).
+- Line 45, Holder paragraph, "Holders may be other things, keys or the public": by grants only actors (and keys and the public) hold roles; any thing still holds admin on what it mints by its record grant.

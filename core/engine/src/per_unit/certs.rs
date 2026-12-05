@@ -261,7 +261,7 @@ impl Engine {
 
     /// `cut`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's cut, each
     /// part whole): evidence, its grant-class parts and, placing a listed key, its `keys.0`; keys,
-    /// its `keys.0`. Beside a `keys.0` part, the commit's grant-class parts on
+    /// its `keys.0` and `actor.0`. Beside a `keys.0` part, the commit's grant-class parts on
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
     /// Invariant (security): nothing outside `x`; a box part only beside its grant-class parts.
@@ -274,7 +274,7 @@ impl Engine {
             let ak = a.ak.as_str();
             let take = match cut {
                 Cut::Evidence { places } => grant(ak) || (places && ak == "keys.0"),
-                Cut::Keys => ak == "keys.0",
+                Cut::Keys => KEY_AKS.contains(&ak),
             };
             if take {
                 boxes |= matches!(ak, "secrets.0" | "keys.0");
@@ -428,17 +428,17 @@ impl Engine {
         crate::retention::destroy::mintings(&self.core, t)
     }
 
-    /// `t`'s current `keys.0` commits (spec/permissions.md §4): every held commit whose `keys.0`
-    /// body on `t` has a write live in `t`'s state, a compaction snapshot among them. So they rebuild
-    /// the state whole: the newest keyset per role (forks included) with its box records, and
-    /// whichever commits last wrote the other fields.
+    /// `t`'s current key commits (spec/permissions.md §4): every held commit whose `keys.0` or
+    /// `actor.0` body on `t` has a write live in `t`'s state, a compaction snapshot among them. So
+    /// they rebuild both states whole: the newest keyset per role (forks included) with its box
+    /// records, and whichever commits last wrote the other fields and `actor.0`.
     pub fn current_keys(&mut self, t: &Tid) -> Result<BTreeSet<CommitId>> {
         let t = *t;
         self.read(|tx| current_keys_in(tx, &t))
     }
 
-    /// `t`'s public key record (spec/permissions.md §4): its record and current `keys.0` commits
-    /// projected to `keys.0`, each a certificate copy with its evidence (the steps placing the
+    /// `t`'s public key record (spec/permissions.md §4): its record and current key commits
+    /// cut to keys, each a certificate copy with its evidence (the steps placing the
     /// keys it lists among them: a reader judges it) and the lowerings its keysets carry
     /// (spec/permissions.md §4), added to `out`.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
@@ -513,9 +513,21 @@ impl Engine {
 
 }
 
+/// The aspects a thing's current key commits rebuild (spec/permissions.md §4).
+pub(crate) const KEY_AKS: [&str; 2] = ["keys.0", "actor.0"];
+
 /// `Engine::current_keys` in `tx`.
 pub(crate) fn current_keys_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result<BTreeSet<CommitId>> {
-    let ak = Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
+    let mut out = BTreeSet::new();
+    for ak in KEY_AKS {
+        out.extend(current_in(tx, t, ak)?);
+    }
+    Ok(out)
+}
+
+/// The held commits whose body of `ak` on `t` has a write live in `t`'s state.
+fn current_in(tx: &mut crate::engine::Tx<'_>, t: &Tid, ak: &str) -> Result<BTreeSet<CommitId>> {
+    let ak = Ak::new(ak).map_err(|_| crate::Error::Misuse("ak"))?;
     let Some(dots) = tx.state(t, &ak)?.map(|f| f.live_writes().into_iter().map(|(d, _)| d).collect::<BTreeSet<_>>()) else { return Ok(BTreeSet::new()) };
     let live: BTreeSet<CommitId> = dots.iter().filter_map(|d| match d.src.kind() {
         osis_crdt::SourceKind::Commit(c) => Some(*c),
@@ -529,7 +541,7 @@ pub(crate) fn current_keys_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result
         if m.header.kind != osis_commit::Kind::RoleSnapshot {
             continue;
         }
-        for ai in m.view.aspect_parts(t, "keys.0").collect::<Vec<_>>() {
+        for ai in m.view.aspect_parts(t, ak.as_str()).collect::<Vec<_>>() {
             let Some(f) = crate::apply::held_fragment(tx, &c, ai)? else { continue };
             if f.live_writes().into_iter().any(|(d, _)| dots.contains(&d)) {
                 out.insert(c);
@@ -565,7 +577,7 @@ mod tests {
     use osis_base::{Ak, Role, Tid, Value, Time};
     use osis_schema::core_types as ct;
 
-    // spec/permissions.md §4 (current `keys.0` commits): certificates are the current valid writes, §5.2: a
+    // spec/permissions.md §4 (current key commits): certificates are the current valid writes, §5.2: a
     // later write by a node without the role (here a reader)
     // is invalid and never stands for the newest commit on the aspect: admins would otherwise
     // delete the real one as superseded.

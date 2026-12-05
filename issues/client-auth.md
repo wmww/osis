@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: api, osis, security, tess-call
 
-**Question for Tess**: does "cryptographically authenticated" accept today's bearer secret inside TLS, or must the client sign with the actor's key?
+**Question for Tess**: does "cryptographically authenticated" accept today's bearer secret inside TLS, or must the client sign with its client's thing's key?
 
 - To build: a credential names the thing it acts as, the main one included if the node's operator chooses.
 - notes/client-port.md Rejected ("Thin nodes", phrased as a default) argues from one threat model; machine, transport and the account acted as are independent (vision/abstract-model.md, Client).

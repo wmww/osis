@@ -834,21 +834,27 @@ pub(crate) fn key_mint_admin(tx: &mut Tx<'_>, who: Tid, t: Tid, roles: &BTreeSet
     Ok(())
 }
 
-/// Makes `t` an actor, or no longer one (`actor`; spec/crypto.md §3 Actors, spec/permissions.md
-/// §3): an admin's rotation of all four roles, random, its keysets publishing KEM keys where it
-/// becomes one, its `keys.0` writing the mark. Nothing when the mark is already so.
+/// Makes `t` an actor, or no longer one (spec/crypto.md §3 Actors): an admin's write of its
+/// `actor.0`, making one with a rotation of all four roles, random, its keysets publishing KEM
+/// keys, un-making one alone. Nothing when it is already so.
 pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -> Result<()> {
     if tx.core.created(&t).is_none() {
         return Err(Error::UnknownThing(t));
     }
-    if tx.core.created(&t).is_some_and(|r| r.key().is_some()) {
-        return Err(Error::Misuse("a thing minted with a key is an actor from its minting"));
-    }
     if tx.core.is_actor(&t) == actor {
         return Ok(());
     }
-    let (c, rot) = actor_rot(tx, t, None, None, Some(actor), done)?;
-    recorded(tx, t, c, &rot, done)
+    if actor {
+        let (c, rot) = actor_rot(tx, t, None, None, done)?;
+        return recorded(tx, t, c, &rot, done);
+    }
+    if tx.core.role_now(&tx.core.tid(), &t) != Some(Role::Admin) {
+        return Err(Error::Permission { tid: t, needs: Role::Admin });
+    }
+    let mut m = Mutation::new();
+    m.op(t, &osis_schema::core_types::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(osis_base::Value::Bool(false)) })?;
+    done.add(Engine::commit_tx(tx, m)?);
+    Ok(())
 }
 
 /// Mints the thing of `rec` an actor (spec/permissions.md §3): its record goes in the rotation
@@ -865,15 +871,15 @@ pub(crate) fn mint_actor(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: 
     let creates = BTreeMap::from([(t, rec.clone())]);
     let signer = if rec.key().is_some() { t } else { tx.core.tid() };
     crate::engine::write::check_authority(tx.core, signer, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
-    let (c, rot) = actor_rot(tx, t, Some(rec), seed, Some(true), done)?;
+    let (c, rot) = actor_rot(tx, t, Some(rec), seed, done)?;
     recorded(tx, t, c, &rot, done)?;
     Ok(t)
 }
 
-/// `set_actor` and `mint_actor` up to the commit, not yet recorded: the commit and the rotation.
-/// `rec`: the record of a new `t`, held from here and carried by the rotation commit; `seed`: a
-/// new link key's.
-fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, actor: Option<bool>, done: &mut Done) -> Result<(Option<osis_base::CommitId>, Rotation)> {
+/// Making `t` an actor (`set_actor`, `mint_actor`) up to the commit, not yet recorded: the commit
+/// and the rotation. `rec`: the record of a new `t`, held from here and carried by the rotation
+/// commit; `seed`: a new link key's.
+fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, seed: Option<&osis_crypto::Secret32>, done: &mut Done) -> Result<(Option<osis_base::CommitId>, Rotation)> {
     if let Some(r) = &rec {
         crate::apply::atomic::learn_record(tx, r.clone())?;
     }
@@ -884,12 +890,8 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
     if !key && tx.core.role_now(&who, &t) != Some(Role::Admin) {
         return Err(Error::Permission { tid: t, needs: Role::Admin });
     }
-    // its keysets carry KEM keys from here (spec/crypto.md §3 Published KEM keys)
-    if actor == Some(true) {
-        tx.publishing.push(t);
-    }
-    // random: an actor's epochs publish KEM keys; a unit's steps take a random sync epoch's
-    // claim epoch
+    // random, its keysets carrying KEM keys from here (spec/crypto.md §3 Published KEM keys)
+    tx.publishing.push(t);
     tx.random.push(t);
     let held = match key {
         true => Arc::new(ActorEpochs::default()),
@@ -910,18 +912,13 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
         m.sign_as(t);
     }
     let rot = cut_into(tx, &mut m, t, &ROLES.into_iter().collect(), &held, &holders, Departs::No, false, seed)?;
-    if let Some(a) = actor.filter(|_| !key) {
-        m.op(t, &osis_schema::core_types::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(ACTOR)], op: osis_crdt::Op::Set(osis_base::Value::Bool(a)) })?;
-    }
+    m.op(t, &osis_schema::core_types::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(osis_base::Value::Bool(true)) })?;
     if key {
         m.minted.insert(t, rot.preview(&held)?);
     }
     let c = Engine::commit_tx(tx, m)?;
     Ok((c, rot))
 }
-
-/// `keys.0`'s `actor` field (spec/wire.md §7).
-const ACTOR: u64 = 11;
 
 /// The re-seal trigger for `a` (spec/permissions.md §3): current holders for keys lacking a box
 /// at a current epoch of a role this node may rotate, as `members::sealed` boxes them (none for
@@ -1312,8 +1309,8 @@ impl Engine {
         self.read(|tx| departures(tx, &a))
     }
 
-    /// Makes `thing` an actor, or no longer one (`actor`; spec/crypto.md §3 Actors): only an
-    /// actor is granted a role, and un-making one ends its roles by grants for keys.
+    /// Makes `thing` an actor, or no longer one (spec/crypto.md §3 Actors): only an actor is
+    /// granted a role, and un-making one ends its roles by grants for keys.
     pub fn set_actor(&mut self, thing: &Tid, actor: bool) -> Result<Done> {
         let t = *thing;
         self.run(|tx| {

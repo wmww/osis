@@ -319,7 +319,7 @@ impl Engine {
         }
         let mut actors: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
         actors.extend(self.core.ix.secrets.keys_held().copied());
-        actors.extend(self.core.ix.actors.iter().copied());
+        actors.extend(self.core.ix.actors.iter().filter(|(_, a)| **a).map(|(t, _)| *t));
         actors.extend(self.core.link_keys.keys().copied());
         // a claim is sealed to the keyset its box of its role is to: a read claim to a read
         // keyset, a sync claim to a sync keyset (spec/sync-store.md §3 Claims)

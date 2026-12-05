@@ -21,7 +21,7 @@ AKs, tids other than the things its dialers proved and the things it keeps unrea
 - Claims: 1,233 B per boxed role (a read holder two, a sync holder one) per holder per sync epoch in each boxing commit, padded to a power of two (spec/wire.md §5 Claim blocks).
 
 ## Choices that keep it so
-- Delete-key commitments are blinded per blob, so a node cannot tell which blobs carry one author's or actor's deletes (notes/sync-reasons.md, Blob prefix).
+- Delete-key commitments are blinded per blob, so a node cannot tell which blobs carry one author's deletes (notes/sync-reasons.md, Blob prefix).
 - Opens gated by the head's credentials (spec/sync-opens.md §4 One open rule), refusals carrying a code alone, opens ending at a new sync key.
 - Dummy claims are random bytes, as claims look to a node holding no claim key (spec/wire.md §5 Claim blocks).
 - A node keeping S unread holds only its sync secrets and units for its thing: no roster, chain, `keys.0` or commit (spec/sync.md §3).

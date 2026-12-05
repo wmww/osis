@@ -33,3 +33,5 @@ osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
+osis-sync/first::a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4 - issues/record-blob-refetched.md again under one holding
+osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/record-blob-refetched.md again under one holding

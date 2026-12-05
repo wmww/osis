@@ -520,7 +520,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "direct edge": r"(?i)\bdirect[ _-]edges?\b",
     "EdgeWrite": r"\bEdge(Write|Op|Log)\b",
     "Reason::Edge": r"\bReason::Edge\b",
-    # a holder is a holder (notes/terms.md, Actor); "actor" is a part in a commit
+    # a holder is a holder (notes/terms.md, Actor): an actor is a thing with the actor aspect
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
     "actor grant": r"(?i)\bactor[ _-]grants?\b",
     # keys through holding (notes/key-holding.md) and steps under the tid (spec/sync-store.md §2)

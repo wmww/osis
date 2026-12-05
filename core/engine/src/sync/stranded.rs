@@ -8,10 +8,10 @@
 //! met at the end of the next complete pass of the actor's units like the re-seal trigger.
 //!
 //! - Sending side: `stranded(s)` (S read here, a current read epoch of its thing known and none
-//!   held), with the holder this node reads the actor through, its current `keys.0` commits and
+//!   held), with the holder this node reads the actor through, its current key commits and
 //!   its head's sync key; `holder_keys(holder)` (the report's keys); `writer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
-//!   (rows `rs/`, durable), keyed by the holder's current `keys.0` commits as held after taking:
+//!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking:
 //!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the actor's units from an
 //!   unmet ask on; `pass_end` re-seals each asked holder (`rotation::Reseal::Asked`: every
 //!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
@@ -45,7 +45,7 @@ const ASKS: &[u8] = b"rs/";
 pub struct Ask {
     /// The pass place it was taken at (`Core::place`): a complete pass begun after it meets it.
     pub at: u64,
-    /// A digest of the holder's current `keys.0` commits held when it was taken.
+    /// A digest of the holder's current key commits held when it was taken.
     pub keys: [u8; 32],
     /// Met at a pass's end: kept so the same report asks nothing more.
     pub met: bool,
@@ -69,7 +69,7 @@ pub struct Stranding {
     pub holder: Tid,
     /// A sync key of its head (zeros where it knows none).
     pub step: [u8; 32],
-    /// The holder's current `keys.0` commits: a report goes again when they move
+    /// The holder's current key commits: a report goes again when they move
     /// (spec/sync-status.md §3 Stranded).
     pub keys: BTreeSet<CommitId>,
 }
@@ -172,7 +172,7 @@ impl Engine {
     }
 
     /// `holder`'s holder keys (spec/wire.md §9; a stranded report's): its current
-    /// `keys.0` commits each cut to keys on it (spec/permissions.md §4 Copies), with their
+    /// key commits each cut to keys on it (spec/permissions.md §4 Copies), with their
     /// evidence (cut to evidence), the lowerings their keysets carry (spec/crypto.md §4 Carried
     /// lowerings: a receiver holds those keysets only with them, and so the lowered party's later
     /// commits are invalid there) and its records.
@@ -284,6 +284,8 @@ impl Engine {
                         // lists (the holder's, its signers'): without them those keys are
                         // miskeyed
                         "keys.0" => a.tid == *holder || chain.contains(&a.tid),
+                        // whether the holder is an actor
+                        "actor.0" => a.tid == *holder,
                         "roles.0" => chain.contains(&a.tid),
                         _ => false,
                     })

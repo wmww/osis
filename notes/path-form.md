@@ -108,7 +108,7 @@ Every error stating paths can raise:
 - **A purge author per thing**: a level-2 key per author names a holder on another thing's chain.
 
 ## Writes across things
-- A write may span things reached through different actors; it is one commit (a write is one commit or refused, never split: spec/overview.md, Commits).
+- A write may span things reached through different paths; it is one commit (a write is one commit or refused, never split: spec/overview.md, Commits).
 - `act_as(X)` off some thing's path: refused (Whom a write is by).
 - What a reader of one thing learns of another written with it: the clear form only where it tells nothing (`clear_tells_nothing`), else the split form, entries padded to 4, 16 or 64 listed things (115, 309, 1084 B with the key commitment, room for every hop marked). The empty path is read as "by whom": it shows that the author holds a role on every thing written, which "written by the author" shows already; reading it as a roster fact would split every multi-thing write of own things (about 3 + 117n B more on each). Still visible: that a commit is split, and that a thing's path lists more than 4 (or 16) things. Rejected: always sealing multi-thing commits (117 B a thing on every such commit).
 - `MAX_PATH_THINGS` (64) refuses a write through 65 holders or more (`validity::a_path_holds_at_most_max_path_things_spec_wire_2`, by hand): a user nested 65 holders deep under what they write cannot write it. Lifting it costs every reader of such a commit a point query per hop and, while unjudgeable, a wait per listed record, set by the writer alone; a split entry past 64 needs another padding class. Why 64: Why MAX_PATH_THINGS is 64.

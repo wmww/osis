@@ -249,12 +249,12 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1, §3, §5.2): admin for grants and
-/// admin-only (`^`) aspects; write for rotations
+/// The role a write of `ak` needs (spec/permissions.md §1, §3, §5.2): admin for grants,
+/// `actor.0` and admin-only (`^`) aspects; write for rotations
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
     match ak {
-        "roles.0" | "signers.0" => Role::Admin,
+        "roles.0" | "signers.0" | "actor.0" => Role::Admin,
         _ if Ak::markers_of(ak).admin_only => Role::Admin,
         _ => Role::Write,
     }

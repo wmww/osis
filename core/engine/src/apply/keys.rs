@@ -429,12 +429,29 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
     refresh_keys_state(tx, &things)
 }
 
-/// Re-reads what each of `things`' current `keys.0` says beside its keysets: whether it is an
-/// actor (spec/crypto.md §3 Actors: the mark, `Indexes::actors`), the step keys of its derived
+/// Re-reads what each of `things`' current `keys.0` says beside its keysets: the step keys of its derived
 /// sync epochs (`steps`, `Indexes::steps`) and its named epochs of the mint admin (`derived`,
 /// `Indexes::named`). Called on every `keys.0` state change, once a
 /// keyset part is noted, after validity flips and at load. A held keyset part whose commit is
 /// forgotten goes from `keyset_parts`.
+/// Re-reads whether each of `things` is an actor from its `actor.0` state (spec/crypto.md §3
+/// Actors, `Indexes::actors`): true or not where any part of it is held, else unknown. Called on
+/// every `actor.0` state change and at load.
+pub(crate) fn refresh_actor(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
+    let ak = crate::flows::ak("actor.0")?;
+    for t in things {
+        let state = tx.state(t, &ak)?.map(|f| f.read() == Some(osis_base::Value::Bool(true)));
+        if state != tx.core.ix.actors.get(t).copied() {
+            tx.core.touch();
+            match state {
+                Some(a) => tx.core.ix.actors.insert(*t, a),
+                None => tx.core.ix.actors.remove(t),
+            };
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
@@ -449,14 +466,6 @@ pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTr
             }
         }
         let keys = crate::engine::Core::keys_in(tx, t)?;
-        let actor = keys.as_ref().is_some_and(|k| k.actor);
-        if actor != tx.core.ix.actors.contains(t) {
-            tx.core.touch();
-            match actor {
-                true => tx.core.ix.actors.insert(*t),
-                false => tx.core.ix.actors.remove(t),
-            };
-        }
         let named: osis_keys::Named = keys
             .iter()
             .flat_map(|k| &k.derived)

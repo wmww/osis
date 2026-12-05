@@ -179,7 +179,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 
 ## 7. Boxes
 - A sealed box (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
-- **`secrets.0` box** (spec/crypto.md §4), a `box` value (spec/data-model.md §9) keyed by `box_key`. AD = `[actor, holder, role, n, nonce, form]` with the key's epoch `[n, nonce]` and `form` = `[0, Opt([kn, knonce]), suite]` for the sealed form (the recipient keyset epoch) or `[1, [sn, snonce]]` for the symmetric form (the epoch of s) or `[2, [[kn, knonce]+], suite]` for the joint form (its keysets, ascending) or `[3]` for the open form (spec/crypto.md §4 Boxes: the public's; the `box` value's case `open 3` holds the payload's canonical bytes in clear).
+- **`secrets.0` box** (spec/crypto.md §4), a `box` value (spec/data-model.md §9) keyed by `box_key`. AD = `[thing, holder, role, n, nonce, form]` with the key's epoch `[n, nonce]` and `form` = `[0, Opt([kn, knonce]), suite]` for the sealed form (the recipient keyset epoch) or `[1, [sn, snonce]]` for the symmetric form (the epoch of s) or `[2, [[kn, knonce]+], suite]` for the joint form (its keysets, ascending) or `[3]` for the open form (spec/crypto.md §4 Boxes: the public's; the `box` value's case `open 3` holds the payload's canonical bytes in clear).
   - Sealed payload: `[role, n, secret]`, secret 32 bytes, naming the epoch (n, nonce of the secret under the thing's tid and the role, spec/crypto.md §4); a `secrets.0` box's names its key's (role, epoch).
   - Joint: the sealed payload sealed to the last keyset's KEM key, that sealed box sealed to the one before's, and so on to the first's, each under the box's one AD.
   - Symmetric `wrap`: XChaCha20-Poly1305 under `kdf("box", s)`, nonce = first 24 bytes of BLAKE3(AD), plaintext `suite (1) || secret (32)`: 49 bytes.
@@ -191,9 +191,9 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - **Claim epoch** (spec/crypto.md §3): a sync keyset's field 8 `claim`, the read epoch `[n, nonce]` whose roles secret the epoch's step secret takes (spec/sync-store.md §3); required in a random sync keyset (absent: bad input), absent in every other.
 - **Derived rotation** (spec/crypto.md §4 Derived epochs): a keyset's field 9 `salt`, 16 random bytes, present iff the rotation is derived, and field 10 `offset`, a uint, present iff `salt` is; such a keyset carries no `kem_key`, `key`, `step_key` or `claim` (else bad input), and its field 0 `epoch` is its derived epoch at its rotator's epoch of the mint admin. Field 11 `salts`, `set<blob>`: the live salts the rotation lists (spec/crypto.md §4 Lists; the zero salt is 16 zero bytes).
 - **Public keys** (spec/crypto.md §3): a random write keyset's field 12 `key`, a `signing_key`, its write key, and a random admin keyset's, its delete key (required there, absent in every other keyset); a random sync keyset's field 13 `step_key`, the 32-byte X25519 public step key (spec/sync-store.md §3; required there, absent elsewhere).
-- **`keys.0`** fields beside the keysets and `sealed`: field 11 `actor`, a bool (reader default false, spec/crypto.md §3 Actors); field 12 `steps`, `map<epoch, blob>` (reader default empty): per derived sync epoch `[n, nonce]`, its 32-byte X25519 public step key; field 13 `derived` (Named epochs of M, above).
+- **`keys.0`** fields beside the keysets and `sealed`: field 12 `steps`, `map<epoch, blob>` (reader default empty): per derived sync epoch `[n, nonce]`, its 32-byte X25519 public step key; field 13 `derived` (Named epochs of M, above).
 - **Names digest** (spec/crypto.md §4): a keyset's field 4 `names`, 32 bytes: the unkeyed BLAKE3 of the canonical bytes of the rotation's names as the history box carries them (`[[name*], Opt([ts, signer, blind])]`, below).
-- **History box** (role r, epoch e): XChaCha20-Poly1305 under `kdf("history", secret_r[e])`, nonce 24 zero bytes, AD = `[actor, role, n, nonce]`, plaintext `[[[n, secret]*], [[name*], Opt([ts, signer, blind])], floor, [[n, roles secret]*]]`: the earlier secrets strictly ascending by the epochs they name (by `n`, then `nonce` bytewise), each `n` below e's (a box breaking this opens to nothing), then the names (spec/crypto.md §4), each `[ts, signer, commit, holder, void]` (the grant write's commit key, the holder whose grant it writes, and whether it is void, a bool), ascending by those fields, then the departs mark (the rotation commit's `ts`, signer and header `blind`), then the epoch's floor, a uint (spec/crypto.md §4 Floors; 0 at a role other than read), then the roles secrets of earlier epochs whose secret it does not carry, ordered and bounded alike, each naming its epoch by the nonce rule (spec/crypto.md §4); the `secrets.0` history map holds the ciphertext.
+- **History box** (role r, epoch e): XChaCha20-Poly1305 under `kdf("history", secret_r[e])`, nonce 24 zero bytes, AD = `[thing, role, n, nonce]`, plaintext `[[[n, secret]*], [[name*], Opt([ts, signer, blind])], floor, [[n, roles secret]*]]`: the earlier secrets strictly ascending by the epochs they name (by `n`, then `nonce` bytewise), each `n` below e's (a box breaking this opens to nothing), then the names (spec/crypto.md §4), each `[ts, signer, commit, holder, void]` (the grant write's commit key, the holder whose grant it writes, and whether it is void, a bool), ascending by those fields, then the departs mark (the rotation commit's `ts`, signer and header `blind`), then the epoch's floor, a uint (spec/crypto.md §4 Floors; 0 at a role other than read), then the roles secrets of earlier epochs whose secret it does not carry, ordered and bounded alike, each naming its epoch by the nonce rule (spec/crypto.md §4); the `secrets.0` history map holds the ciphertext.
 - Suite 1 is the only suite: `suite` fields and suite bytes are 1.
 
 ## 8. Units: role keys and claim keys
@@ -204,7 +204,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - **Claim key** of a holder: the Ed25519 key pair with seed `kdf("claim key", DH(step secret, M's X25519 key), unit_tid || step_key)`; M computes the same DH from its X25519 private key and `step_key`. A non-contributory DH result gives no claim key (no claim is made, none taken). **Public's claim key**: seed `kdf("public claim key", unit_tid, step_key)`.
 
 ## 9. Holder keys
-- **Holder keys**: `HolderKeys := [CommitBlobPlaintext*], [creation*]`: the holder's current `keys.0` commits (spec/permissions.md §4), each cut to keys on the holder (spec/permissions.md §4 Copies) with their evidence and the `roles.0` parts of the lowerings their keysets carry with theirs (spec/crypto.md §4 Carried lowerings), as certificate copies; then that evidence's creation records, ascending by tid, distinct. A receiver ingests only what is on things in the holder's authority chain as it judges it while taking them (spec/permissions.md §4): `keys.0` deltas on the named holder and on the authors of the holder's `keys.0` commits carried, `keys.0` deltas on things on the chain placing the keys the commits taken list (spec/crypto.md §7 Checked keys) or the public keys their derived epochs derive from, records, and `roles.0` deltas, each kept only if judged valid; it ignores the rest.
+- **Holder keys**: `HolderKeys := [CommitBlobPlaintext*], [creation*]`: the holder's current key commits (spec/permissions.md §4), each cut to keys on the holder (spec/permissions.md §4 Copies) with their evidence and the `roles.0` parts of the lowerings their keysets carry with theirs (spec/crypto.md §4 Carried lowerings), as certificate copies; then that evidence's creation records, ascending by tid, distinct. A receiver ingests only what is on things in the holder's authority chain as it judges it while taking them (spec/permissions.md §4): `keys.0` and `actor.0` deltas on the named holder, `keys.0` deltas on the authors of the holder's key commits carried, `keys.0` deltas on things on the chain placing the keys the commits taken list (spec/crypto.md §7 Checked keys) or the public keys their derived epochs derive from, records, and `roles.0` deltas, each kept only if judged valid; it ignores the rest.
 
 ## 10. Links
 ```
@@ -305,10 +305,10 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     - A Call or Sub before an Auth answered by Reply is answered Error 1.
   - **End of a client session**: it ends when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked at the time it runs and does not run if any of those holds.
   - **A client's roles**: every method of a client session runs as its client's thing, by that thing's roles at that time.
-    - A thing the actor may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/permissions.md §3) answers every method as a thing the node does not know.
-    - A write the actor may not make is code 3, a `link` value anywhere in its write code 8.
-    - A revert needs the actor's roles on every write it makes and on everything the reverted commit touched, and lists nothing the actor may not read (code 3).
-    - Methods carrying state beyond a thing the actor may read are for main sessions only, code 11 otherwise. A main session runs every method as its node.
+    - A thing the client's thing may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/permissions.md §3) answers every method as a thing the node does not know.
+    - A write it may not make is code 3, a `link` value anywhere in its write code 8.
+    - A revert needs its roles on every write it makes and on everything the reverted commit touched, and lists nothing it may not read (code 3).
+    - Methods carrying state beyond a thing it may read are for main sessions only, code 11 otherwise. A main session runs every method as its node.
     - This is the client's node's own rule, not a validity rule: receivers judge its commits along the paths they state (spec/permissions.md §1 Path, §5), whatever the client was allowed.
   - **Write nonces**: a write's nonce is below 2^62, from 1 per (identity, session id).
     - A client resending a write it had no answer to sets bit 62.
@@ -318,7 +318,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
   - **`max_reply`** is in `SMALL_REPLY..=REPLY_BUDGET`.
     - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.
     - A delivery whose Notify would exceed its Sub's `max_reply` is sent as `[2, source]`, and a Notify still exceeding it as `[1]`.
-  - **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as its session's actor (above). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, ts, received]` (author: the commit's purge author, spec/permissions.md §6).
+  - **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the thing its session runs as (above). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, ts, received]` (author: the commit's purge author, spec/permissions.md §6).
 
     | method | row | args -> value |
     |---|---|---|
@@ -327,9 +327,9 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 2 | aspects | `[tid] -> [ak*]` |
     | 3 | has content | `[tid] -> bool` |
     | 4 | has record | `[tid] -> bool` (its creation is held) |
-    | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the actor may read |
+    | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's thing may read |
     | 6 | grants | `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now]*]` |
-    | 7 | role on | `[tid] -> Opt(role)`, the actor's |
+    | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
     | 10 | write | `[nonce, actor, [ak*], [op*], Opt(expiry)] -> Opt(commit)` |
@@ -344,10 +344,10 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 19 | settle | `[] -> []`, after every Notify for changes before it |
     | 20 | now | `[] -> wall ms` |
     | 21 | status | `[] -> [connected, [[tid, state, not_taking]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded; for a client's thing only the things it may read, `connected` the connections with one of them open |
-    | 22 | holders | `[tid] -> [[holder, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 link, 2 key, 3 the public; nothing behind a holder the actor may not read |
+    | 22 | holders | `[tid] -> [[holder, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 link, 2 key, 3 the public; nothing behind a holder the session's thing may not read |
     | 23 | locator | `[tid] -> link text`; main only |
     | 24 | node root | `[] -> tid`, the node root (spec/sync-set.md §1); main only |
-    | 25 | holds | `[holder, tid] -> bool`: `holder`'s `holds.0` holds a strong to `tid`; false for a holder the actor may not read |
+    | 25 | holds | `[holder, tid] -> bool`: `holder`'s `holds.0` holds a strong to `tid`; false for a holder the session's thing may not read |
     | 26 | retained copies | `[] -> [tid*]`: the things retained after a removal (spec/permissions.md §3 Retain); for a client's thing those it reads |
     | 28 | drop retained copy | `[tid] -> []`; main only |
     | 30 | grant | `[target, holder, role, opts] -> []`, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`, reads 0 as kept, 1 from now, 2 all; main only |
@@ -382,7 +382,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | `[7, tid, query]` | as row 5 | as row 5 |
     | `[8]` | `[]` | a dispute as row 41, one per dispute the node finds over a thing it reads; main only |
 
-    A Notify of filters 0-3 and 7 goes only when its value reads otherwise than the last one sent (an error read always goes); every Notify is read as the actor when it is sent. A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
+    A Notify of filters 0-3 and 7 goes only when its value reads otherwise than the last one sent (an error read always goes); every Notify is read as the session's thing when it is sent. A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
   - **Outcome error codes**: an unknown method is `[1, 11, text]`.
 
     | code | meaning | detail |

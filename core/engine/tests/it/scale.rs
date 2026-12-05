@@ -2194,7 +2194,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
 // spec/permissions.md §4 (Evidence of a commit; Evidence of a unit), spec/permissions.md §4
 // (Public key record): an independent thing of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
-// thing's record), and A's public key record: A's current `keys.0` commits, which no grant
+// thing's record), and A's public key record: A's current key commits, which no grant
 // writes (spec/crypto.md §4 Box records: a rotation's alone). So one writer's unit is flat in A's
 // nodes; with every node writing, linear in the writers.
 #[test]
@@ -2276,7 +2276,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
 }
 
 // spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies: one blob per
-// distinct cut; current `keys.0` commits), spec/crypto.md §4 (Box records: a rotation's alone):
+// distinct cut; current key commits), spec/crypto.md §4 (Box records: a rotation's alone):
 // what an account A of n and 10n nodes costs the things it holds a role on, after its pairings
 // and after a removal. A unit's copies of A do not grow with A's nodes beyond the bytes of A's
 // rotation (its records, one per box), and every unit carries the same cuts: the distinct blobs

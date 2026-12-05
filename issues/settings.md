@@ -10,7 +10,7 @@ A setting is an aspect on a thing only the account's nodes read. Privacy and syn
 A node's settings are its node thing's entries, keyed by it, on the thing its node root's `settings^.0` names (the account A; spec/sync-set.md §1, `schema/core.osis`): `caps^.0` is `map<weak, caps>` there, written by A's admins, read by `Engine::caps`. They are not on the node thing N: A's write grant on N would close a key cycle (N holds admin on A).
 
 ## Question for Tess
-`clients^.0` stays on the node root, not synced: an entry makes the node sign as N for the actor it names, so a sibling writing it could name N itself, or another account of a linked node, and have N sign as it. Options: (a) keep it node-local (a remote node cannot authorise clients); (b) sync it with the others, once a node can act for an entry only through the actor that wrote it (`Osis::act_as` confined to paths starting at that actor), which is not built.
+`clients^.0` stays on the node root, not synced: an entry makes the node sign as N for the thing it names, so a sibling writing it could name N itself, or another account of a linked node, and have N sign as it. Options: (a) keep it node-local (a remote node cannot authorise clients); (b) sync it with the others, once a node can act for an entry only through the thing that wrote it (`Osis::act_as` confined to paths starting at that thing), which is not built.
 
 ## To build
 - App per-node settings in core's shape (entries keyed by node thing on A, or one thing per node reached from A): pick one shape for core and app, never both.

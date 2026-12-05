@@ -1014,8 +1014,9 @@ pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     match ak.as_str() {
         // no state (every delta stripped) holds no live entry
         "secrets.0" => crate::flows::observe_secrets(tx, tid).map(drop),
-        // the actor mark and the step keys are the state's (spec/crypto.md §3)
+        // the step keys and the actor mark are the states' (spec/crypto.md §3)
         "keys.0" => super::keys::refresh_keys_state(tx, &std::iter::once(*tid).collect()),
+        "actor.0" => super::keys::refresh_actor(tx, &std::iter::once(*tid).collect()),
         _ => Ok(()),
     }
 }

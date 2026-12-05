@@ -322,7 +322,7 @@ mod tests {
         let ki = h.aspects.iter().position(|x| x.ak.as_str() == "keys.0").unwrap();
         assert!(!lp.peers[3].engine.core.ix.commits.get(&id).unwrap().valid()[ki], "a may-grant grant's record is invalid");
     }
-    // spec/permissions.md §3 (A `keys.0` delta needs write), §4 (Current `keys.0` commits): a
+    // spec/permissions.md §3 (A `keys.0` delta needs write), §4 (Current key commits): a
     // `keys.0` delta's box records ride with the keysets of their roles: a writer recording boxes in `keys.0` without
     // rotating is judged as admin, so its records never become current and every holder
     // keys and public key record carrying the thing's keys stays at its rotations, whatever a
@@ -359,7 +359,7 @@ mod tests {
     }
     // spec/permissions.md §3 (A `keys.0` delta writing `steps` and `derived` entries alone): a
     // reader's delta putting and removing `steps` entries is valid; one resetting the field, or
-    // writing `steps` beside the actor mark, needs admin. Failed when every field but a
+    // writing `steps` beside the admin keyset, needs admin. Failed when every field but a
     // writer's needed admin.
     #[test]
     fn steps_entries_need_read_spec_perm_3() {
@@ -384,13 +384,40 @@ mod tests {
         let put = |n: u8| steps(vec![osis_crdt::PathSeg::Key(key(n))], osis_crdt::Op::Set(Value::Bytes(vec![n; 32])));
         let ok = write(&mut lp, vec![put(1), steps(vec![], osis_crdt::Op::Remove(key(2)))]);
         let reset = write(&mut lp, vec![steps(vec![], osis_crdt::Op::Replace(Value::Map(Default::default())))]);
-        let marked = write(&mut lp, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(11)], op: osis_crdt::Op::Set(Value::Bool(true)) }]);
+        let marked = write(&mut lp, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
         lp.sync_all().unwrap();
         for (id, valid) in [(ok, true), (reset, false), (marked, false)] {
             let h = lp.peers[2].engine.header(&id).unwrap();
             let ki = h.aspect_index(&t, "keys.0").unwrap();
             assert_eq!(lp.peers[2].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{id:?}");
         }
+    }
+    // spec/permissions.md §1 (The role-class aspects of a thing), spec/crypto.md
+    // §3 Actors: an `actor.0` write by a writer is invalid and makes nothing an actor; an
+    // admin's is valid. Failed when `actor.0` needed write, as other aspects do.
+    #[test]
+    fn actor_writes_need_admin_spec_perm_1() {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        let t = thing(&mut lp, a);
+        let write = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &b, &write).unwrap();
+        lp.sync_all().unwrap();
+        let mark = |lp: &mut LocalPeer, by: usize| {
+            let mut m = Mutation::new();
+            m.op(t, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
+            m.unchecked = true;
+            lp.peers[by].engine.core.skip_writer_rules = true;
+            let c = lp.peers[by].commit(m).unwrap().unwrap();
+            lp.sync_all().unwrap();
+            let h = lp.peers[2].engine.header(&c).unwrap();
+            lp.peers[2].engine.core.ix.commits.get(&c).unwrap().valid()[h.aspect_index(&t, "actor.0").unwrap()]
+        };
+        assert!(!mark(&mut lp, 1), "a writer's actor.0 write is invalid");
+        assert!(!lp.peers[2].engine.core.is_actor(&t), "and makes nothing an actor");
+        assert!(mark(&mut lp, 0), "an admin's is valid");
+        assert!(lp.peers[2].engine.core.is_actor(&t));
     }
     // spec/permissions.md §2 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a received `roles.0` delta
     // writing inside an entry it did not create is bad input, whoever signed it.

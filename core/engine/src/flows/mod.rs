@@ -252,12 +252,11 @@ impl Core {
         self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && (Some(*m) == mint || m.is_public() || !self.unmade(m))).collect()
     }
 
-    /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): a `keys.0` of it is
-    /// held, its current one unmarked, and it is not minted with a key. A holder whose `keys.0`
-    /// (or record) has not reached this node is not: a granter judged it an actor, and nothing
-    /// here says otherwise (a sibling node lacks the records of the nodes paired after it).
+    /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): its `actor.0` is
+    /// held and not true. A holder whose `actor.0` has not reached this node is not: a granter
+    /// judged it an actor, and nothing here says otherwise.
     pub(crate) fn unmade(&self, tid: &Tid) -> bool {
-        !self.is_actor(tid) && self.ix.keyset_parts.get(tid).is_some_and(|x| !x.is_empty())
+        self.ix.actors.get(tid) == Some(&false)
     }
 
     /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`
@@ -270,10 +269,10 @@ impl Core {
         }
     }
 
-    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): minted with a key, or its
-    /// current `keys.0` marks it so. Only an actor is granted a role.
+    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): its `actor.0` is true. Only an
+    /// actor is granted a role.
     pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        self.ix.actors.contains(tid) || self.created(tid).is_some_and(|r| r.key().is_some())
+        self.ix.actors.get(tid) == Some(&true)
     }
 }
 

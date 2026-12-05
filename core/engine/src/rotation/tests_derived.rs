@@ -67,7 +67,8 @@ fn a_write_grant_outside_the_mint_admin_boxes_no_derived_write_epoch_spec_crypto
 }
 
 // spec/crypto.md §3 Actors: a grant to a thing that is no actor is refused at once; made one, it
-// is granted; made none again, it holds nothing for keys (as a destroyed holder).
+// is granted; made none again by an `actor.0` write alone, it holds nothing for keys (as a
+// destroyed holder).
 #[test]
 fn only_actors_are_granted_roles_spec_crypto_3() {
     let mut lp = synced(1);
@@ -79,7 +80,9 @@ fn only_actors_are_granted_roles_spec_crypto_3() {
     assert!(lp.peers[0].engine.core.is_actor(&h));
     lp.peers[0].engine.grant(&t, &h, &grant(Role::Read)).unwrap();
     assert!(lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h));
-    lp.peers[0].engine.set_actor(&h, false).unwrap();
+    let unmade = lp.peers[0].engine.set_actor(&h, false).unwrap().commits;
+    let aks: Vec<String> = unmade.iter().flat_map(|c| lp.peers[0].engine.header(c).unwrap().aspects.clone()).map(|a| a.ak.as_str().to_owned()).collect();
+    assert_eq!(aks, ["actor.0"], "un-making writes actor.0 alone");
     assert!(!lp.peers[0].engine.core.is_actor(&h));
     assert!(!lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h), "no actor holds nothing for keys");
 }
