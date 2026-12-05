@@ -20,7 +20,8 @@
 //! once per record outside any open (Wants, `wants_at` the position told); a peer keeps what it
 //! was asked in the record (`asks`) and answers each once an open on the connection covers the
 //! thing (Found), and the asker follows the thing and the chain named until its record arrives
-//! (`found`, durable in the store's found rows).
+//! (`found`, durable in the store's found rows). A stub's thing unit named within an open that
+//! the other side does not share is asked too (`stub_asks`), and named there once it is.
 //!
 //! Durable (spec/sync-opens.md §3): records live in the store's record rows (`records`), held in
 //! memory while a connection holds them and written at the end of each step (`flush`), which
@@ -250,6 +251,10 @@ struct Record {
     /// The addresses the peer wants that this side has not answered (spec/sync-opens.md §4
     /// Asks).
     asks: BTreeSet<[u8; 32]>,
+    /// The thing units of its stubs the peer named within an open (by sharing point and
+    /// address) that this side did not share then: each named there once this side shares it
+    /// (spec/sync-opens.md §4 Asks).
+    stub_asks: BTreeSet<(Tid, [u8; 32])>,
 }
 
 /// This side's filter as sent through the record.
@@ -1719,6 +1724,10 @@ impl Opens {
             for c in asked {
                 self.answer_asks(ctx, c, Some(&[addr]));
             }
+            let stub_asked: Vec<ConnId> = self.conns.iter().filter(|(c, k)| self.agreed(**c) && k.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.stub_asks.iter().any(|(_, a)| *a == addr))).map(|(c, _)| *c).collect();
+            for c in stub_asked {
+                self.answer_stub_asks(ctx, c, s);
+            }
         }
         let Some(n) = now else { return };
         for rid in self.held.get(&s).cloned().unwrap_or_default() {
@@ -1913,7 +1922,7 @@ impl Opens {
     fn new_record(&mut self, ctx: &mut Ctx, r: [u8; 32], named: Named, kept: bool) -> RecordId {
         let made = if kept { ctx.store.with_tx(|t| t.record_create(r, &named)).map(Some) } else { Ok(None) };
         let id = self.ok(made).flatten().unwrap_or_else(|| random(ctx.holds.rng()));
-        self.records.insert(id, Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new() });
+        self.records.insert(id, Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), stub_asks: BTreeSet::new() });
         self.acks_moved(id, None);
         id
     }
@@ -2498,6 +2507,7 @@ impl Opens {
                 None => self.start_find(ctx, conn, p),
             }
         }
+        self.answer_stub_asks_in(ctx, conn, None);
     }
 
     /// Names within the found open of P on `conn` the held-set log's entries past `from` that
@@ -2748,7 +2758,13 @@ impl Opens {
                                 self.ask_kept(conn, s, false);
                                 continue;
                             }
-                            _ => continue,
+                            // a stub's thing unit not synced here: asked until it is (Asks)
+                            _ => {
+                                if let Some(addr) = thing_address(&name).filter(|_| class.is_none_or(|c| c == SourceClass::Stub)) {
+                                    self.ask_stub(conn, p, addr, class.is_some());
+                                }
+                                continue;
+                            }
                         },
                     };
                     match class {
@@ -2758,10 +2774,13 @@ impl Opens {
                                 answer.push((name, Some(own)));
                             } else if peer == SourceClass::Store && s.is_kept() && !self.naming.contains_key(&s) && self.reads_covered(conn, &s.tid) {
                                 self.ask_kept(conn, s, true);
+                            } else if peer == SourceClass::Stub && !s.is_kept() {
+                                self.ask_stub(conn, p, address_of(&s.tid), true);
                             }
                         }
                         None => {
                             self.ask_kept(conn, s, false);
+                            self.ask_stub(conn, p, address_of(&s.tid), false);
                             if self.member(conn, &s).is_some_and(|m| m.via.contains(&p)) {
                                 self.unfind(ctx, conn, s, p, moved);
                                 answer.push((name, None));
@@ -2822,6 +2841,52 @@ impl Opens {
         }
     }
 
+    /// The peer on `conn` names the thing unit of its stub at address `addr` within the open of
+    /// P that this side does not share (`on`), or names it gone (spec/sync-opens.md §4 Asks).
+    fn ask_stub(&mut self, conn: ConnId, p: Tid, addr: [u8; 32], on: bool) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        let moved = if on { r.stub_asks.insert((p, addr)) } else { r.stub_asks.remove(&(p, addr)) };
+        if moved && r.kept {
+            self.dirty(rid).stub_asks.insert((p, addr));
+        }
+    }
+
+    /// Answers the peer's stub asks on `conn` (those within the open of `only`, else every one)
+    /// whose units this side syncs (`answer_stub_asks`): at an open and once a connection's
+    /// records agree, where no change of S's naming may come.
+    fn answer_stub_asks_in(&mut self, ctx: &mut Ctx, conn: ConnId, only: Option<Tid>) {
+        let Some(r) = self.record_on(conn) else { return };
+        let asked: BTreeSet<[u8; 32]> = r.stub_asks.iter().filter(|(q, _)| only.is_none_or(|p| *q == p)).map(|(_, a)| *a).collect();
+        for a in asked {
+            let mut name = [0; osis_blob::UNIT_NAME_LEN];
+            name[1..].copy_from_slice(&a);
+            if let Some(s) = ctx.store.unit_named(&osis_blob::UnitName(name)) {
+                self.answer_stub_asks(ctx, conn, s);
+            }
+        }
+    }
+
+    /// Answers the peer's stub asks on `conn` for thing unit S that this side now shares: S
+    /// named within each open it was asked in (spec/sync-opens.md §4 Asks). O(the asks of S's
+    /// address).
+    fn answer_stub_asks(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
+        let addr = address_of(&s.tid);
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get(&rid) else { return };
+        let asked: Vec<Tid> = r.stub_asks.iter().filter(|(_, a)| *a == addr).map(|(p, _)| *p).collect();
+        for p in asked {
+            let Some(own) = self.shares(conn, &s, &p, SourceClass::Stub) else { continue };
+            if let Some(r) = self.records.get_mut(&rid) {
+                r.stub_asks.remove(&(p, addr));
+                if r.kept {
+                    self.dirty(rid).stub_asks.insert((p, addr));
+                }
+            }
+            self.send_names(ctx, conn, p, vec![(s, Some(own))], Some(self.log.end));
+        }
+    }
+
     /// The class this side shares S in, named by the peer within its open of P declaring
     /// `peer` (spec/sync-opens.md §4 The shared set), none where it does not: S synced here, the
     /// classes fit S's kind, and an open covers S by the judging side's word: a stub's thing unit
@@ -2856,6 +2921,9 @@ impl Opens {
     #[allow(clippy::too_many_arguments)]
     fn join(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, peer: SourceClass, own: SourceClass, p: Tid, moved: &mut Vec<Moved>) {
         self.ask_kept(conn, s, false);
+        if !s.is_kept() {
+            self.ask_stub(conn, p, address_of(&s.tid), false);
+        }
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         if !self.finds_in(conn, &p) {
             return;
@@ -3456,6 +3524,7 @@ impl Opens {
         self.hold_point(p, rid, true);
         self.judge_open(ctx, rid, p, moved);
         self.answer_asks(ctx, conn, None);
+        self.answer_stub_asks_in(ctx, conn, Some(p));
         true
     }
 
@@ -3954,6 +4023,11 @@ fn break_format(ctx: &mut Ctx, conn: ConnId, id: Id, why: &'static str) {
 /// A thing's address (spec/wire.md §8 Unit).
 fn address_of(t: &Tid) -> [u8; 32] {
     osis_crypto::kdf::address(t.as_bytes())
+}
+
+/// The address a thing unit's name carries; none for any other unit's.
+fn thing_address(name: &osis_blob::UnitName) -> Option<[u8; 32]> {
+    (name.0[0] == 0).then(|| name.0[1..].try_into().ok()).flatten()
 }
 
 /// The held-set log row of a wanted thing: its address under a kind byte no unit name has.

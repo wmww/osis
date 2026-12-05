@@ -100,11 +100,17 @@ pub struct Table {
     pub heads_answered: BTreeSet<Unit>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
     pub deposited: Code,
+    /// The things this side wants (`Holds::wanted_moved`), and those opens was told of since it
+    /// started (none: not asked yet).
+    pub wanted: BTreeSet<Tid>,
+    told_wanted: Option<BTreeSet<Tid>>,
+    /// What peers found of wanted things, as opens set it (`Holds::set_found`).
+    pub found: BTreeMap<Tid, Vec<Tid>>,
 }
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -135,8 +141,11 @@ impl Table {
         self.due.insert(s);
     }
 
-    /// Every unit held comes due again (a restart: the memos start over).
+    /// Every unit held comes due again (a restart: the memos start over, and what was found,
+    /// held in memory alone, is set again from the store).
     pub fn redue(&mut self) {
+        self.told_wanted = None;
+        self.found.clear();
         self.due.extend(self.creds.keys().copied());
         self.due.extend(self.units.keys().copied());
         self.due_points.extend(self.points.keys().copied());
@@ -194,6 +203,19 @@ impl Holds for Table {
     }
     fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.iter().any(|s| s.tid == *p)
+    }
+    fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
+        let told = self.told_wanted.take().unwrap_or_default();
+        let mut out: Vec<(Tid, bool)> = self.wanted.difference(&told).map(|t| (*t, true)).collect();
+        out.extend(told.difference(&self.wanted).map(|t| (*t, false)));
+        self.told_wanted = Some(self.wanted.clone());
+        out
+    }
+    fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+        match chain {
+            Some(c) => self.found.insert(t, c),
+            None => self.found.remove(&t),
+        };
     }
 }
 

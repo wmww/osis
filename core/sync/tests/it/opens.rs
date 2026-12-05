@@ -2365,6 +2365,79 @@ fn the_held_set_log_outlasts_a_restart_spec_sync_opens_4() {
     assert!((0..50).all(|i| p.a.open(p.ca, &nth(i))));
 }
 
+// spec/sync-opens.md §4 (Wanted): what a peer found of a wanted thing outlasts a restart: `a`
+// wants unit 5's thing, which `b` reads under P, and is told it found within P; restarted with no
+// connection, `a` follows it again by the chain found; wanted no more at the next restart, it is
+// found no more.
+#[test]
+fn what_was_found_outlasts_a_restart_spec_sync_opens_4() {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..10);
+    let t = nth(5).tid;
+    a.table.wanted.insert(t);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.table.found.get(&t), Some(&vec![P]), "found within P");
+    p.close();
+    p.a.restart();
+    assert_eq!(p.a.table.found.get(&t), Some(&vec![P]), "set again from the store at the start");
+    p.a.table.wanted.remove(&t);
+    p.a.restart();
+    assert_eq!(p.a.table.found.get(&t), None, "found no more once not wanted");
+    p.a.restart();
+    p.a.table.wanted.insert(t);
+    p.a.settle();
+    assert_eq!(p.a.table.found.get(&t), None, "its row went with it");
+}
+
+/// `a` follows H (`nth(9)`) as a stub and names H's thing unit within P, which `b` does not
+/// sync: met, H not shared.
+fn stub_asked() -> Pair {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..1);
+    a.table.set_unit(nth(9), Some((osis_sync::types::Holding::Stub, &[])));
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert!(!p.a.open(p.ca, &nth(9)), "not shared yet");
+    p
+}
+
+/// `b` comes to read H, P covering it at sync only: H is nameable within no open of `b`'s.
+fn b_reads_h(p: &mut Pair) {
+    p.b.table.set_unit(nth(9), Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Sync)])));
+    p.b.settle();
+}
+
+// spec/sync-opens.md §4 (Asks): a stub's thing unit named within P that the other side does not
+// sync is asked; once it reads it (nameable within no open), the ask names it within P and it
+// is shared (fails with only wanted things asked: nobody names H again).
+#[test]
+fn a_stub_named_that_the_other_does_not_share_yet_is_asked_spec_sync_opens_4() {
+    let mut p = stub_asked();
+    b_reads_h(&mut p);
+    p.run();
+    assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "the ask answered: H shared");
+}
+
+// spec/sync-opens.md §4 (Asks), §3 (Record: what a record keeps): the ask is kept in the record:
+// `b` comes to read H while apart and restarted, and names H at the reconnect.
+#[test]
+fn a_stub_ask_outlasts_a_restart_spec_sync_opens_4() {
+    let mut p = stub_asked();
+    p.close();
+    p.b.restart();
+    b_reads_h(&mut p);
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "the ask answered at the reconnect");
+}
+
 // spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is
 // read): changes named on a connection that ends before any arrives are named again at the next
 // reconnect, and found then.

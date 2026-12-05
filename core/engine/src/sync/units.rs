@@ -7,7 +7,8 @@
 //! (`Kind::Stub`). A vertex's out-list (`given_by`) is what the walk takes from it: from a thing
 //! held read (the node root among them), each target of its strongs whose record the node holds;
 //! from every vertex whose record is held, a stub included, its record chain up to its first
-//! sharing point and the holders at sync or above on its roster, as stubs. A reached
+//! sharing point and the holders at sync or above on its roster whose record is held, as stubs.
+//! A strong's target or a holder whose record is not held is wanted (`unknown`). A reached
 //! thing's class (`Class`, `class_of`) is the node's role there with the secret it gives: read,
 //! kept unread, else a stub; a thing kept unread or a stub gives no strong. So the node closure is
 //! every reached thing held read or kept unread, and every other held thing is a stub.
@@ -131,11 +132,15 @@ pub struct Closure {
     rows: JSetMap<Tid, Tid>,
     /// Per thing, the held vertices of a thing held read whose strong reaches it, as last judged.
     targeted: JSetMap<Tid, Vx>,
-    /// Per thing whose record the node does not hold, the held vertices whose strong reaches it,
-    /// as last judged: each awaits the record (spec/commits.md §4 Records), which decides whether
-    /// the strong brings the thing in, so a record blob's record of it is learned
-    /// (`apply::waits::awaits_record`); the thing is wanted (spec/sync-set.md §2).
-    unknown: JSetMap<Tid, Vx>,
+    /// Per thing whose record the node does not hold, the held vertices whose strong reaches it
+    /// (`false`) or whose thing's roster names it a holder at sync or above (`true`), as last
+    /// judged: each awaits the record (spec/commits.md §4 Records), which decides what the thing
+    /// brings in, so a record blob's record of it is learned (`apply::waits::awaits_record`); the
+    /// thing is wanted (spec/sync-set.md §2).
+    unknown: JSetMap<Tid, (Vx, bool)>,
+    /// Per held vertex, the holders on its thing's roster whose record is not held (`unknown`),
+    /// as last judged.
+    wanted_holders: JSetMap<Vx, Tid>,
     /// Per held reached thing, its class as last judged (`class_of`).
     class: JMap<Tid, Class>,
     /// The things held read now.
@@ -201,10 +206,11 @@ impl Follow {
 }
 
 impl Journaled for Closure {
-    type Mark = ([usize; 4], [usize; 4], [usize; 12]);
+    type Mark = ([usize; 4], [usize; 4], [usize; 13]);
     fn commit(&mut self) {
         self.targeted.commit();
         self.unknown.commit();
+        self.wanted_holders.commit();
         self.tree.commit();
         self.synced.commit();
         self.out.commit();
@@ -219,7 +225,7 @@ impl Journaled for Closure {
         self.gave.commit();
     }
     fn mark(&mut self) -> Self::Mark {
-        (self.tree.mark(), self.synced.mark(), [self.out.mark(), self.inn.mark(), self.moved.mark(), self.rows.mark(), self.class.mark(), self.left.mark(), self.cut.mark(), self.unknown.mark(), self.targeted.mark(), self.by.mark(), self.gave.mark(), self.read.mark()])
+        (self.tree.mark(), self.synced.mark(), [self.out.mark(), self.inn.mark(), self.moved.mark(), self.rows.mark(), self.class.mark(), self.left.mark(), self.cut.mark(), self.unknown.mark(), self.targeted.mark(), self.by.mark(), self.gave.mark(), self.read.mark(), self.wanted_holders.mark()])
     }
     fn rollback_to(&mut self, (t, s, m): Self::Mark) {
         self.tree.rollback_to(t);
@@ -236,6 +242,7 @@ impl Journaled for Closure {
         self.by.rollback_to(m[9]);
         self.gave.rollback_to(m[10]);
         self.read.rollback_to(m[11]);
+        self.wanted_holders.rollback_to(m[12]);
     }
     fn name(&mut self, _name: &'static str) {
         self.tree.name("index: closure held");
@@ -497,18 +504,18 @@ impl Closure {
         was && !set(self)
     }
 
-    /// Whether a held vertex's strong reaches `t`, whose record was not held when it was judged
-    /// (`unknown`): `t` is wanted.
+    /// Whether a held vertex's strong or roster reaches `t`, whose record was not held when it
+    /// was judged (`unknown`): `t` is wanted.
     pub(crate) fn awaits_record(&self, t: &Tid) -> bool {
         self.unknown.get(t).is_some_and(|v| !v.is_empty())
     }
 
-    /// The things a held vertex's strong awaits (`awaits_record`), read whole.
+    /// The things a held vertex awaits (`awaits_record`), read whole.
     pub(crate) fn unknown_keys(&self) -> Vec<Tid> {
         self.unknown.keys_held().copied().collect()
     }
 
-    /// A cursor over the things a held vertex's strong comes to await (`awaits_record`).
+    /// A cursor over the things a held vertex comes to await (`awaits_record`).
     pub(crate) fn unknown_feed(&self) -> osis_base::memo::Feed<Tid> {
         self.unknown.feed()
     }
@@ -516,9 +523,23 @@ impl Closure {
     /// Sets whether `v`'s strong to `t` counts for `awaits_record`.
     fn set_unknown(&mut self, t: Tid, v: Vx, on: bool) {
         if on {
-            self.unknown.insert(t, v);
+            self.unknown.insert(t, (v, false));
         } else {
-            self.unknown.remove(&t, &v);
+            self.unknown.remove(&t, &(v, false));
+        }
+    }
+
+    /// Sets the holders on held vertex `v`'s thing's roster whose record is not held to `now`
+    /// (`unknown`, `wanted_holders`).
+    fn set_wanted_holders(&mut self, v: Vx, now: &BTreeSet<Tid>) {
+        let was = self.wanted_holders.get(&v).cloned().unwrap_or_default();
+        for h in was.difference(now) {
+            self.wanted_holders.remove(&v, h);
+            self.unknown.remove(h, &(v, true));
+        }
+        for h in now.difference(&was) {
+            self.wanted_holders.insert(v, *h);
+            self.unknown.insert(*h, (v, true));
         }
     }
 
@@ -682,12 +703,13 @@ impl Closure {
         self.left.remove(&x.1);
     }
 
-    /// `x` dropped from the tree (`Tree::detach`): its out-list goes, and a reached thing's
-    /// class; the class it was held at.
+    /// `x` dropped from the tree (`Tree::detach`): its out-list and wanted holders go, and a
+    /// reached thing's class; the class it was held at.
     fn dropped(&mut self, x: Vx) -> Class {
         for y in self.out.get(&x).cloned().unwrap_or_default() {
             self.unlink(x, y);
         }
+        self.set_wanted_holders(x, &BTreeSet::new());
         match x.0 {
             Kind::Reach => {
                 self.read.remove(&x.1);
@@ -893,7 +915,7 @@ fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 /// What the walk takes from vertex `v` by a reference of its thing to `y`, a strong where
 /// `strong` (spec/sync-set.md §2):
 /// - with `y` its own thing, from every vertex (held or followed): its record chain's stubs
-///   (`chain_stubs`) and its roster's holders (`holder_stubs`);
+///   (`chain_stubs`) and its roster's holders whose record the node holds (`holder_stubs`);
 /// - from a thing held read (the node root among them), a strong to a thing whose record the node
 ///   holds reaches it; a weak brings nothing.
 fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
@@ -934,21 +956,22 @@ fn chain_stubs(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
     }
 }
 
-/// The holders on `x`'s roster at sync or above (spec/sync-set.md §2 Stubs), as stubs, neither
-/// the node root nor the public: so a role given the node through a holder later
-/// is learned. Who writes them: `x`'s admins (each grant is its target's role entry).
+/// The holders on `x`'s roster at sync or above whose record is held (spec/sync-set.md §2
+/// Stubs), as stubs: so a role given the node through a holder later is learned. One whose record
+/// is not held is wanted instead (`roster_holders`, `judge`). Who writes them: `x`'s admins (each
+/// grant is its target's role entry) and the holder's minting.
 fn holder_stubs(core: &Core, x: &Tid, out: &mut BTreeSet<Vx>) {
+    out.extend(roster_holders(core, x).into_iter().filter(|h| core.exists(h)).map(|h| (Kind::Stub, h)));
+}
+
+/// The holders on `x`'s roster at sync or above, neither `x`, the node root nor the public.
+fn roster_holders(core: &Core, x: &Tid) -> Vec<Tid> {
     let a = *x;
     let roles = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(&a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
     });
-    for (&h, &r) in roles.iter() {
-        if r < Role::Sync || h == a || h == Tid::PUBLIC || core.node_root == Some(h) {
-            continue;
-        }
-        out.insert((Kind::Stub, h));
-    }
+    roles.iter().filter(|(h, r)| **r >= Role::Sync && **h != a && **h != Tid::PUBLIC && core.node_root != Some(**h)).map(|(h, _)| *h).collect()
 }
 
 /// Brings the node closure up to date with what moved since the last settle (module doc): at
@@ -1112,6 +1135,18 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
         Some((_, now)) => now,
         None => f.fx.current(&(v, y)).unwrap_or_default(),
     };
+    // its roster's holders whose record is not held are wanted, as a strong's target is (the
+    // grant's settle read their records, so it is due again once one arrives)
+    if y == v.1 {
+        let wanted: BTreeSet<Tid> = match tx.core.created(&y).is_some() && tx.core.node_root != Some(y) {
+            true => roster_holders(&*tx.core, &y).into_iter().filter(|h| !tx.core.exists(h)).collect(),
+            false => BTreeSet::new(),
+        };
+        for h in &wanted {
+            tx.core.waits.loose.want(h);
+        }
+        tx.core.ix.closure.set_wanted_holders(v, &wanted);
+    }
     Ok(got)
 }
 

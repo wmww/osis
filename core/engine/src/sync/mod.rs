@@ -32,6 +32,8 @@ pub(crate) mod stranded;
 pub(crate) mod units;
 pub use stranded::Stranding;
 #[cfg(test)]
+mod tests_closure;
+#[cfg(test)]
 mod tests_facts;
 
 pub use osis_blob::DialHint;

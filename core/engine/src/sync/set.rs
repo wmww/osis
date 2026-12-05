@@ -66,18 +66,21 @@ impl Engine {
     }
 
     /// The things that may have come to be wanted since `f`'s last read (spec/sync-set.md §2: a
-    /// strong's target whose record is not held); `wants` tells which still are.
+    /// strong's target or a roster holder whose record is not held); `wants` tells which still
+    /// are.
     pub fn wanted_feed(&self) -> osis_base::memo::Feed<Tid> {
         self.core.ix.closure.unknown_feed()
     }
 
-    /// Every thing a held vertex's strong awaits the record of (`wants` tells which still are).
+    /// Every thing a held vertex's strong or roster awaits the record of (`wants` tells which
+    /// still are).
     pub fn wanted_all(&self) -> Vec<Tid> {
         self.core.ix.closure.unknown_keys()
     }
 
     /// Whether this node wants `t` (spec/sync-opens.md §4 Wanted): a strong in the node closure
-    /// reaches it and its record is not held. Reads `t`'s rows.
+    /// reaches it, or a held or followed thing's roster names it at sync or above, and its record
+    /// is not held. Reads `t`'s rows.
     pub fn wants(&mut self, t: &Tid) -> bool {
         self.core.ix.closure.awaits_record(t) && self.core.created(t).is_none()
     }
