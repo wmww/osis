@@ -368,3 +368,32 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not_spec_commits_5() {
         assert_eq!(seen[0], seen[1], "aside {aside}: ticked at T or not");
     }
 }
+
+// spec/sync-set.md §5, spec/commits.md §5 What a held thing needs: a locator's target and the
+// chain it was found with are kept, and the target wanted, until the locator is let go. Peer 1 redeems a locator of D (minted with X),
+// found within X. X's record arrives and a pass ends: X stays, as does the target, though nothing
+// held needs either, and D is still wanted; the locator let go, both go at the next pass end.
+// Failed with X dropped at the first pass end (nothing rooted a locator's target or its found
+// chain), and with D wanted only while its record is not held.
+#[test]
+fn a_locators_found_chain_stays_while_it_is_redeemed_spec_sync_set_5() {
+    let (mut lp, ps) = crate::flows::accounts(2);
+    let e0 = &mut lp.peers[0].engine;
+    let mut m = Mutation::new();
+    let x = e0.new_actor_in(&mut m, ps[0]);
+    e0.commit(m).unwrap();
+    let d = lp.peers[0].engine.new_actor(x).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    e1.follow_locator(&osis_blob::Locator { target: d, peers: Vec::new(), point: None }).unwrap();
+    e1.set_found(d, Some(vec![x]));
+    for c in lp.peers[0].engine.commit_ids() {
+        give(&mut lp, &c);
+    }
+    pass_end(&mut lp.peers[1].engine);
+    assert!(lp.peers[1].engine.core.created(&x).is_some(), "the found chain stays");
+    assert!(lp.peers[1].engine.core.created(&d).is_some(), "the target stays");
+    assert!(lp.peers[1].engine.wants(&d), "and is wanted, its record held");
+    lp.peers[1].engine.unfollow_locator(&d);
+    pass_end(&mut lp.peers[1].engine);
+    assert!(lp.peers[1].engine.core.created(&x).is_none() && lp.peers[1].engine.core.created(&d).is_none(), "both go once the locator is let go");
+}

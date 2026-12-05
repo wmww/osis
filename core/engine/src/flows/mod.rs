@@ -537,7 +537,8 @@ impl Engine {
 
     /// Follows a locator being redeemed (spec/sync-set.md §4, §5): keeps the sharing point it
     /// names (`Locator::followed`) in the sync set, opened by the public's claims, and wants its
-    /// target while its record is not held (`wants`), until `unfollow_locator`. Following counts the target's grants here
+    /// target (`wants`), keeping it for itself (`retention::needed::Root::Located`), until
+    /// `unfollow_locator`. Following counts the target's grants here
     /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
     /// (`retake`), as they would be by its store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
@@ -563,6 +564,11 @@ impl Engine {
     /// Stops following the locator of `target` (`follow_locator`).
     pub fn unfollow_locator(&mut self, target: &Tid) {
         let point = self.core.followed_links.remove_locator(target);
+        // kept no more for itself, nor its found chain (`retention::needed::Root::Located`)
+        let chain = self.core.found.chains().get(target).cloned().unwrap_or_default();
+        for t in std::iter::once(*target).chain(chain) {
+            self.core.note_lost(t);
+        }
         // a failed settle is tried again at the next transaction's end
         let _ = self.refollow(point.into_iter());
     }

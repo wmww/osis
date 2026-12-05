@@ -506,6 +506,9 @@ pub struct LocalPeer {
 struct SyncMemo {
     /// No peer is told of its grants (`LocalPeer::hold_tells`).
     tells_held: bool,
+    /// (receiver, target) of the locators a tell followed (`tell_peer`): let go as sync's
+    /// redeemer lets go, once the target is held or no longer granted.
+    told: BTreeSet<(usize, Tid)>,
     /// Per commit a sender holds: packaged whole, `None` where it sends none (`package_whole`),
     /// so a move of the sender's engine packages again only the commits whose reads it moved.
     packaged: Kept<CommitId, Option<Arc<Whole>>>,
@@ -539,6 +542,7 @@ impl Default for SyncMemo {
     fn default() -> Self {
         SyncMemo {
             tells_held: false,
+            told: BTreeSet::new(),
             packaged: Kept::new("peer: package whole"),
             whole: Kept::new("peer: packages whole"),
             trimmed: Kept::new("peer: package trimmed"),
@@ -811,6 +815,7 @@ impl LocalPeer {
         let root = self.peers[j].engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;
         let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
+        let mut granted = BTreeSet::new();
         for i in (0..self.peers.len()).filter(|i| *i != j) {
             let e = &self.peers[i].engine;
             let due: BTreeSet<Tid> = holders.iter().flat_map(|h| e.grants_of(h)).filter(|t| !holders.contains(t) && !t.is_public() && e.core.created(t).is_some()).collect();
@@ -818,16 +823,25 @@ impl LocalPeer {
                 if self.peers[j].engine.closure_holds(&t) {
                     continue;
                 }
+                granted.insert(t);
                 if let Some(link) = self.peers[i].engine.locator(&t, Vec::new())? {
                     // a link already followed for it (one being redeemed) stays as it is
                     if self.peers[j].engine.core.followed_links.get(&link.followed()).is_none() {
                         self.peers[j].engine.follow_locator(&link)?;
+                        self.memo.told.insert((j, t));
                     }
                     if !referred.contains(&t) {
                         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Weak(t)) })?;
                     }
                 }
             }
+        }
+        // a told locator whose target is held or granted no more is let go, as sync's redeemer
+        // does (held, or given up at its follow time): it keeps its target meanwhile
+        let gone: Vec<Tid> = self.memo.told.iter().filter(|(k, t)| *k == j && !granted.contains(t)).map(|(_, t)| *t).collect();
+        for t in gone {
+            self.memo.told.remove(&(j, t));
+            self.peers[j].engine.unfollow_locator(&t);
         }
         let wrote = !m.is_empty();
         if wrote {

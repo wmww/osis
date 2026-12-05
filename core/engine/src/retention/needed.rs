@@ -12,7 +12,8 @@
 //! one in the node closure a held commit on it has a part missing on (`Meta::missing_parts`: a
 //! part the node fetches again).
 //! A thing is rooted, kept for itself (`Root`): held (in the node closure
-//! or leaving it), a retained copy, a thing an own self-removal still waits to seal under, or a
+//! or leaving it), a retained copy, a locator's target being redeemed or its found chain, a thing an own
+//! self-removal still waits to seal under, or a
 //! thing whose record what waits under Pending storage awaits (nothing on it applies before its
 //! record: what came for it pends, kept while carried, `apply::carriers`).
 //! Keys held here root nothing: the node itself is needed by its node root (its mint admin), and
@@ -224,6 +225,11 @@ pub(crate) enum Root {
     Copy(Tid),
     /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),
+    /// The target of a locator being redeemed, or a thing on the chain it was found with
+    /// (spec/sync-set.md §5): kept until the locator reaches the target and the node closure
+    /// holds it, so what a pass brings toward reaching it (the chain's records and role entries)
+    /// stays for the next.
+    Located,
     /// What waits under Pending storage awaits its record or its entry into the node closure
     /// (`apply::awaited`): nothing on it applies before its record, nor content before it
     /// enters, so what came for it pends, kept while carried. An entry is awaited only until the
@@ -254,6 +260,10 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
     }
     if let Some(a) = super::forget::copy_of(core, t) {
         return Some(Root::Copy(a));
+    }
+    let located = |x: &Tid| core.followed_links.is_locator_target(x);
+    if located(t) || core.found.by.get(t).is_some_and(|ts| ts.iter().any(located)) {
+        return Some(Root::Located);
     }
     if core.ix.pend_on.contains_key(&crate::apply::Wake::Record(*t)) || (core.ix.pend_on.contains_key(&crate::apply::Wake::Enters(*t)) && !minted_here(core, t)) {
         return Some(Root::Awaited);

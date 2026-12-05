@@ -81,16 +81,21 @@ impl Engine {
     }
 
     /// Whether this node wants `t` (spec/sync-opens.md §4 Wanted): a strong in the node closure
-    /// reaches it, a held or followed thing's roster names it at sync or above, or it is a
-    /// locator's target being redeemed, and its record is not held. Reads `t`'s rows.
+    /// reaches it or a held or followed thing's roster names it at sync or above, and its record
+    /// is not held; or it is a locator's target being redeemed, wanted until the locator reaches
+    /// it and the node closure holds it (spec/sync-set.md §5). Reads `t`'s rows.
     pub fn wants(&mut self, t: &Tid) -> bool {
-        (self.core.ix.closure.awaits_record(t) || self.core.followed_links.is_locator_target(t)) && self.core.created(t).is_none()
+        (self.core.ix.closure.awaits_record(t) && self.core.created(t).is_none()) || self.core.followed_links.is_locator_target(t)
     }
 
     /// Sets wanted thing `t` found by a peer naming `chain` (spec/sync-opens.md §4 Wanted; none:
     /// found no more): `t` is synced in the stub class and the chain's things followed as stubs
     /// until its record arrives and the walk holds it by its role. Between transactions.
     pub fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+        // a chain left is kept no more for a locator (`retention::needed::Root::Located`)
+        for x in self.core.found.chains().get(&t).cloned().unwrap_or_default() {
+            self.core.note_lost(x);
+        }
         self.core.found.set(t, chain);
     }
 
