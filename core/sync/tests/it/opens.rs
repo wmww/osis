@@ -1783,7 +1783,7 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
 }
 
 // Its removal: at a reader by J, at a node keeping S unread by the step registered there.
-#[ignore = "issues/older-proof-open-finds-nothing.md: storms"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
 #[test]
 fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     use crate::harness::history::Gives;
@@ -2230,4 +2230,31 @@ fn an_ended_open_is_tested_again_only_once_it_goes_spec_sync_opens_6() {
     assert!(p.b.opens.members(p.cb)[&S].until.is_some(), "ended at b");
     let hits = p.log.iter().filter(|(a, m)| !a && matches!(m, Msg::Offer { .. })).count();
     assert_eq!(hits, 0, "b Hits nothing while its ended open stands");
+}
+
+// spec/sync-opens.md §6 (A member once ended stays ended until it closes): store k keeps two kept units under P, both found with Adv by P's older proof once k's
+// head moved; one reaches `until` and closes, the other keeps the ended open standing. Named again
+// there, the first is not found again (else it closes at once and is found again, for good).
+#[test]
+fn a_member_past_its_until_is_not_found_again_in_its_ended_open_spec_sync_opens_6() {
+    use osis_sync::types::Holding;
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (k1, k2) = (Unit::kept(Tid::from_bytes([0x31; 15])), Unit::kept(Tid::from_bytes([0x32; 15])));
+    let mut k = Side::new(3);
+    k.table.set_point(P, Some(store(&s0)));
+    for u in [k1, k2] {
+        k.table.set_unit(u, Some((Holding::Unread, &[(P, osis_base::Role::Sync)])));
+    }
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    let hit = OfferItem::Hit { hit: adv.hit(&s0.proof, &Unit::thing(P), &adv.r()), sig: None, level: osis_proto::Level::Sync };
+    assert_eq!(adv.offer(&mut k, vec![hit])[0].code, Code::OK);
+    adv.find(&mut k, P, SourceClass::Store);
+    assert!(k.open(adv.peer, &k1) && k.open(adv.peer, &k2));
+    k.table.set_point(P, Some(store_with(&s1, &[&s0])));
+    k.settle();
+    k.reported(adv.peer, k1, k.table.until);
+    assert!(!k.open(adv.peer, &k1) && k.open(adv.peer, &k2), "k1 closed at its until, k2 stays");
+    adv.send(&mut k, Msg::Units { tid: P, kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(k1.name(), Some(SourceClass::Store))], more: false });
+    assert!(!k.open(adv.peer, &k1), "not found again");
 }

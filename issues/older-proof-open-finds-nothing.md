@@ -1,8 +1,0 @@
-# An open by a superseded epoch's credential finds nothing and loops
-> Summary: opens ends an open made by an older epoch's credential at its open (`judge_open`), and an ended open neither lists (`size_at`) nor survives a sweep with no members (`sweep_opens`), so it is swept at once, its point re-marked, and the same Hit sent again: a storm between a reader ahead and a peer behind, and a reader behind is never served the rotations it lacks.
-> Priority: normal
-> Tags: sync
-
-Cause checked by trace. `opens::a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6`, the `Gives::Syncs` arm (ignored): after node 0 removes node 2, node 0 and node 1 loop `Offer`/`Shared` on one sharing point (core/sync/tests/it/harness/mod.rs:1066, `storm: past the cap of 10000 deliveries`). Node 1 still shows a read proof node 0 holds as superseded; node 0 tests it, node 1 accepts, `answered` calls `open_point`, whose `judge_open` ends the open (not of the head), then `sweep_opens` removes it (no member stays by it, none found yet) and `remark`s P, so the next `test` sends the same Hit.
-
-spec/sync-opens.md §6 says an older proof's open is ended at its open and serves its members up to `until` ("a reader behind is served the rotations it lacks, then opens S whole by its new proof"). Built: members are found only within an open with no `until` (`size_at` returns for an ended one), and an ended open with no members goes at any sweep. So the fix is in finding: list within an ended open (members found there take its `until`), and sweep an ended open only once its listing is done; `served_past` then stops the Hit again after the members reached `until`.

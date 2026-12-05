@@ -2498,13 +2498,21 @@ impl Opens {
             return None;
         }
         let r = self.record_on(conn)?;
-        let any = || r.opens.keys().any(|q| n.covering.get(q).is_some_and(|x| *x >= Role::Sync));
+        let any = || r.opens.keys().any(|q| self.finds_in(conn, q) && n.covering.get(q).is_some_and(|x| *x >= Role::Sync));
         let ok = match (own == SourceClass::Stub, peer == SourceClass::Stub) {
-            (true, false) => true,
+            (true, false) => self.finds_in(conn, p),
             (_, true) => any(),
-            (false, false) => r.opens.get(p).is_some_and(|o| nameable(n, s, p, o.level)),
+            (false, false) => self.finds_in(conn, p) && r.opens.get(p).is_some_and(|o| nameable(n, s, p, o.level)),
         };
         ok.then_some(own)
+    }
+
+    /// Whether units may be found within the open of P on `conn`: a live one, or an ended one no
+    /// member of which reached its `until` there yet (spec/sync-opens.md §6: once one did, what
+    /// it would find closes at once, and is found again, for good).
+    fn finds_in(&self, conn: ConnId, p: &Tid) -> bool {
+        let Some(o) = self.record_on(conn).and_then(|r| r.opens.get(p)) else { return false };
+        o.until.is_none_or(|u| self.conns.get(&conn).and_then(|c| c.served.get(p)).is_none_or(|x| *x < u))
     }
 
     /// S, found within the open of P on `conn`, classes `peer` and `own`: a member (with P among
@@ -2513,10 +2521,10 @@ impl Opens {
     fn join(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, peer: SourceClass, own: SourceClass, p: Tid, moved: &mut Vec<Moved>) {
         self.ask_kept(conn, s, false);
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
-        let Some(r) = self.records.get_mut(&rid) else { return };
-        if !r.opens.contains_key(&p) {
+        if !self.finds_in(conn, &p) {
             return;
         }
+        let Some(r) = self.records.get_mut(&rid) else { return };
         if let Some(m) = r.members.get_mut(&s) {
             let added = m.via.insert(p);
             let crossed = m.until.is_none() && (m.own, m.class) != (own, peer);
