@@ -15,13 +15,11 @@ osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md held-model differs: validity of commit
-osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/order-plain-fails-on-main.md step \d+: not carried
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/declined-grant-last-round.md judgements per round grow
-osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|reads thing \d+: .*, the model does not|keeps thing \d+ unread at head)
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|keeps thing \d+ unread at head)
 osis-app/sync::concurrent_favorites_converge - issues/favorites-extra-commit-after-sync.md left: 29
