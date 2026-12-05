@@ -236,7 +236,7 @@ fn mixed_commit_not_absorbed_spec_crdt_8() {
     }
 }
 
-// spec/sync-set.md §2 (Counts as independent), spec/permissions.md §3: Y is a dependent thing of
+// interim (notes/dependence-proposal.md Build order), was (Counts as independent), spec/permissions.md §3: Y is a dependent thing of
 // g (minted with admin g, no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on Y
 // boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. R keeps Y dependent
 // as every node does: its writes on Y reach A (peer 0), and A's later writes reach R.
@@ -277,7 +277,7 @@ fn box_on_a_dependent_thing_splits_nobody_spec_sync_set_2() {
     assert!(reads_key(&mut lp, 0, y, "by R"), "R's write on Y never reaches A");
 }
 
-// spec/sync-set.md §2 (Counts as independent): G (peer 1) is granted read on g and holds
+// interim (notes/dependence-proposal.md Build order), was (Counts as independent): G (peer 1) is granted read on g and holds
 // everything of g but its keysets (each `keys.0` part on g withheld). A reader counts by a
 // keyset alone, so its box and g's step leave g dependent at G until one arrives, and G reads g
 // once synced.
@@ -337,7 +337,7 @@ fn dependent_of(lp: &mut LocalPeer, g: Tid) -> Tid {
     y
 }
 
-// spec/sync-set.md §2 (Counts as independent: a step is an admin's word), spec/permissions.md §2:
+// interim (notes/dependence-proposal.md Build order), was (Counts as independent: a step is an admin's word), spec/permissions.md §2:
 // D (peer 1), an admin of g lowered to write, then writes a step and a box to R (peer 2) on Y, a
 // dependent of g, with no keyset. Its `sync.0` write is judged at its point like any (D is no
 // admin there), so the step places nothing: Y stays dependent at every node and A (peer 0) and R
@@ -363,7 +363,7 @@ fn a_lowered_admins_step_splits_nobody_spec_sync_set_2() {
 }
 
 
-// spec/sync-set.md §2 (Counts as independent: a box and a step only at a node reading none of
+// interim (notes/dependence-proposal.md Build order), was (Counts as independent: a box and a step only at a node reading none of
 // its role commits), spec/permissions.md §5.2: D (peer 1), an admin of g, writes a step and a
 // read box to R (peer 2) on Y, a dependent of g, with no keyset, and is lowered to write after
 // (its lowerer holding the plant). The step stays placed (its `sync.0` write judged at its

@@ -15,7 +15,7 @@ fn write(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_base::CommitId {
     lp.peers[i].commit(m).unwrap().unwrap()
 }
 
-// spec/permissions.md §8 Pairing, spec/sync-set.md §2 First entry: the new node strongs A from its root
+// spec/permissions.md §8 Pairing, interim (notes/dependence-proposal.md Build order): was First entry: the new node strongs A from its root
 // and names it in `settings^.0`; it enters A and its profile by sync, reads A at the role
 // granted, and the two nodes see each other's writes on A.
 #[test]

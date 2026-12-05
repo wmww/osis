@@ -231,7 +231,7 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them_spec_perm
     w.engine(1).check_index();
 }
 
-// spec/sync-set.md §1, §2 (local part): a node's local part. A node of an account makes a dependent
+// spec/sync-set.md §1; interim (notes/dependence-proposal.md Build order), was §2 local part: a node's local part. A node of an account makes a dependent
 // thing minted with its node root as admin, held from there: the node writes it as itself, holds and reads it,
 // and no unit carries it, so its sibling never holds it.
 #[test]
@@ -595,7 +595,7 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_
     assert_eq!(value(&mut w, 1, &x), Some(Value::Str("x".into())), "Bob reads X");
 }
 
-// spec/sync-set.md §3 (A thing leaving a sync unit: delete-key holders delete by their own view; a
+// interim (notes/dependence-proposal.md Build order), was (A thing leaving a sync unit: delete-key holders delete by their own view; a
 // node whose view still holds X there logs it again), spec/sync-judgement.md §3 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
@@ -1120,7 +1120,7 @@ fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
 }
 
 
-// spec/sync-set.md §2 Carriers: Bob makes T0 and T1 (minted with admin T0, held from T0) and gives
+// interim (notes/dependence-proposal.md Build order): was Carriers: Bob makes T0 and T1 (minted with admin T0, held from T0) and gives
 // Alice's account write on T0, untold, which it holds no strong to; Alice makes T2 and writes T2 -> T1.
 // T1 is in her account's unit (its keys open T1 through T0), but no node reading the account holds
 // T1 and none of Alice's syncs T0: nothing carries it, and Alice reads nothing of it.
@@ -1137,7 +1137,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
     assert!(crate::harness::history::reads(w.engine(1), &t1).value.is_none(), "nothing carries T1 to Alice");
 }
 
-// spec/sync-set.md §2 Carriers: as above with U, Alice's thing Bob reads (told) and holds, granted write
+// interim (notes/dependence-proposal.md Build order): was Carriers: as above with U, Alice's thing Bob reads (told) and holds, granted write
 // on T0 (U holding write on Alice's T3 first, so its keysets carry the KEM keys a granter seals to), and U -> T1 written by Alice before she holds anything of T1. Bob reads U and holds T1
 // through T0: a bridge, logging T1 under U's unit, from which Alice reads it.
 #[test]

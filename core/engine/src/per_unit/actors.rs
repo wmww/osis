@@ -295,7 +295,7 @@ impl FollowedLinks {
 
 /// Whether thing `k` is followed here under its unit, its tid (spec/sync-set.md §2): by a link
 /// being redeemed or a locator (`FollowedLinks`) where `k` may be followed here (`followable`), or
-/// by a sync-only cut taken here (spec/sync.md §3 Kept for T). Who writes each input: the
+/// by a sync-only cut taken here (interim (notes/dependence-proposal.md Build order): was Kept for T). Who writes each input: the
 /// followed values are a link's sharer's; a cut is anyone's who may log under a unit of a
 /// holder.
 fn followed(core: &Core, k: &Tid) -> bool {

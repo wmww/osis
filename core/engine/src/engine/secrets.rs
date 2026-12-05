@@ -151,7 +151,7 @@ impl Core {
     }
 
     /// Whether a step `tid`'s `sync.0` places bears the sync key of a sync secret of it held in
-    /// `e` (spec/sync-set.md §2 Counts as independent): only a thing
+    /// `e` (interim (notes/dependence-proposal.md Build order): was Counts as independent): only a thing
     /// with role secrets of its own has boxes, and a grantee's box arrives before the rotation
     /// that made its epoch.
     ///

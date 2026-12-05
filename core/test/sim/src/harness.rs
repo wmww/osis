@@ -390,7 +390,7 @@ impl Sim {
         let holder = self.account(j)?;
         let grant = ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         // the grant, then the holder told of it by node `i`'s locator, which node `j` follows
-        // (spec/sync-set.md §2 First entry: a grant reaches its holder by being told or a reference)
+        // (interim (notes/dependence-proposal.md Build order): was First entry: a grant reaches its holder by being told or a reference)
         let e = self.engine(i)?;
         let r = e.grant(&thing, &holder, &grant).and_then(|d| Ok((d, e.locator(&thing, Vec::new())?)));
         let (done, told) = r.map_err(|e| self.fail(format!("node {i} grant: {e}")))?;
@@ -798,7 +798,7 @@ impl Sim {
         for a in 0..self.nodes.len() {
             for b in (0..self.nodes.len()).filter(|b| *b != a) {
                 let theirs = check::held(&self.node(b)?.peer.engine);
-                // a unit in the stub class carries its thing's role entries alone (spec/sync-set.md §2 Holding a stub)
+                // a unit in the stub class carries its thing's role entries alone (interim (notes/dependence-proposal.md Build order): was Holding a stub)
                 let set = self.engine(b)?.sync_set().map_err(|e| self.fail(format!("node {b} sync set: {e}")))?;
                 // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
                 // §4: it opens the unit by claims its role, none, gives nothing)

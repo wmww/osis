@@ -1,4 +1,4 @@
-//! The local part's log (spec/sync-set.md §2 The local part's log): the local part is a unit like
+//! The local part's log (interim (notes/dependence-proposal.md Build order): was The local part's log): the local part is a unit like
 //! any other, and what it carries of things outside it is what this node logged there. The node
 //! logs thing X when a grant of the local part carries a vertex of X (a dependent it opens there
 //! too, so one made independent stays logged), judged while it

@@ -1,5 +1,5 @@
 //! Finding which things two peers share under one open, counted in bytes and round trips
-//! (notes/carriage-design.md, Finding shared things). Nodes hold sets of addresses under one
+//! (notes/carriage-design.md, Finding: measured). Nodes hold sets of addresses under one
 //! credential; a reconnect after churn finds the shared set by one of three rules:
 //! - min-list (branch `cleat-addresses`): on a digest difference the side holding fewer lists
 //!   its addresses, the other answers which it shares;

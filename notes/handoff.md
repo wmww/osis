@@ -4,7 +4,7 @@
 ## In flight
 Nothing running. Binnacle's dependent-things work is done as a proposal for Tess: notes/dependence-proposal.md (verdict, design, limits, build order, questions). Its detail notes: notes/epoch-derivation.md, notes/write-authority.md, notes/carriage-design.md. Landed: may-grant needs the flag or admin on every hop (8df3528f15, reviewed). Open small item: issues/addresses-control-fails-nothing.md. Earlier findings, for Tess:
 - **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
-- **Branch `cleat-addresses`** (worktree .worktrees/wt1, claimed, clean): superseded by the proposal; reference only (notes/carriage-design.md, What lands where). Delete it from GitHub and release wt1 once Tess adopts the proposal.
+- **Branch `cleat-addresses`** (worktree .worktrees/wt1, claimed, clean): superseded by the proposal; reference only (notes/carriage-design.md, Branch `cleat-addresses`). Delete it from GitHub and release wt1 once Tess adopts the proposal.
 - **Forks**: issues/forks.md, Trial build (model core/test/tla/rotation/ForkCarry.tla).
 
 ## Waiting on Tess

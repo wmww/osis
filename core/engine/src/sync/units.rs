@@ -43,7 +43,7 @@ pub enum Ctx {
     Local,
     Read(Tid),
     Unread(Tid),
-    /// The thing held as a stub (spec/sync-set.md §2 Holding a stub): its role entries alone.
+    /// The thing held as a stub (interim (notes/dependence-proposal.md Build order): was Holding a stub): its role entries alone.
     Stub(Tid),
 }
 
@@ -448,7 +448,7 @@ impl Closure {
         self.tree.held.get(t).is_some_and(|cs| cs.iter().any(|c| !matches!(c, Ctx::Stub(_))))
     }
 
-    /// Whether the node holds `t` as a stub alone (spec/sync-set.md §2 Holding a stub): a unit it
+    /// Whether the node holds `t` as a stub alone (interim (notes/dependence-proposal.md Build order): was Holding a stub): a unit it
     /// reads carries `t`'s stub and the node closure does not hold `t`, nor holds it leaving (kept
     /// as it was until released, spec/sync-set.md §3 Release).
     pub(crate) fn stub_only(&self, t: &Tid) -> bool {
@@ -843,7 +843,7 @@ impl Core {
         self.roster_of(a).get(&Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
     }
 
-    /// Whether the node opens dependent thing `y` (spec/sync-set.md §2 local part): it holds a read
+    /// Whether the node opens dependent thing `y` (interim (notes/dependence-proposal.md Build order): was local part): it holds a read
     /// secret of the independent thing `y`'s secrets derive from. A tid the node holds no record
     /// of opens nothing.
     pub(crate) fn opens_dependent(&self, y: &Tid) -> bool {
@@ -1532,7 +1532,7 @@ impl Engine {
     }
 
     /// The targets of `x`'s strongs that are neither carried where the strong is nor held
-    /// otherwise (spec/sync-set.md §2 Not carried): none when the node closure
+    /// otherwise (interim (notes/dependence-proposal.md Build order): was Not carried): none when the node closure
     /// does not hold `x`. O(`x`'s strongs).
     pub fn not_carried_from(&mut self, x: &Tid) -> Result<Vec<Tid>> {
         if !self.core.ix.closure.holds(x) {

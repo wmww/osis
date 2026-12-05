@@ -138,7 +138,8 @@ fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spe
     holds_on(0, 2, 3, &script, String::new(), false);
 }
 
-// spec/sync-set.md §2 (Sync unit: the independent things a unit's keys open are in it; Sync set:
+// interim (notes/dependence-proposal.md Build order), was Sync unit: the independent things a unit's keys open are in it;
+// spec/sync-set.md §2 (Sync set:
 // each independent thing in the node closure, read, by its unit): node 1 makes thing 0, gives
 // node 0's account write, telling it, and lowers node 0's account to read; node 0's account holds
 // it by a strong from the start, before any of it arrives. Held whole in the

@@ -1,5 +1,5 @@
-//! Which things count as independent (held_model::independent; spec/sync-set.md §2 Counts as
-//! independent): no party below admin makes a dependent thing count independent at any node,
+//! Which things count as independent (held_model::independent; interim (notes/dependence-proposal.md Build order): was
+//! Counts as independent): no party below admin makes a dependent thing count independent at any node,
 //! whatever it holds; an admin's plant with no keyset counts at no node reading it; every honest
 //! holding counts; each clause is needed (each control fails one of these).
 use held_model::independent::*;

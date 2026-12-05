@@ -340,7 +340,7 @@ fn a_rejoin_reads_from_the_losts_cursor_spec_sync_opens_6() {
     assert!(!p.b.moved.iter().any(|m| matches!(m, Moved::Joined(..) | Moved::Left(..))), "no member moves: {:?}", p.b.moved);
 }
 
-// spec/sync-opens.md §3 (a node that stops holding S drops S from every record in the step that
+// interim (notes/dependence-proposal.md Build order), was (a node that stops holding S drops S from every record in the step that
 // stops it): where a peer's Lost said the member stopped goes with S's shred, so a later join
 // does not read from that old cursor (the store holds nothing of S any more).
 #[test]
@@ -1757,7 +1757,7 @@ fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     assert!(!served_after_a_change_while_away(crate::harness::history::Gives::Reads, expire));
 }
 
-// spec/sync-opens.md §3 (a node that stops holding S drops S from every record in the step that
+// interim (notes/dependence-proposal.md Build order), was (a node that stops holding S drops S from every record in the step that
 // stops it), §6 Where it stopped:
 // node 1's locator no longer followed, it lets t go (its strong dropped: S shredded there) while node 2,
 // which reads S from it, is away; what streams kept of S for node 2's record goes with S's rows

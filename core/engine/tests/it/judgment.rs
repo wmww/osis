@@ -182,7 +182,7 @@ fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
         }
     }
     // it syncs those things' units: it follows each held thing's locator once its unit is
-    // known (a link it redeems, spec/sync-set.md §2 First entry), as a node handed them would
+    // known (a link it redeems, interim (notes/dependence-proposal.md Build order): was First entry), as a node handed them would
     let follow = |p: &mut osis_engine::local_peer::Peer| {
         for t in &held {
             if let Ok(Some(l)) = p.engine.locator(t, Vec::new()) {

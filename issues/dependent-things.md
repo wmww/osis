@@ -6,7 +6,7 @@
 D a dependent thing, D' the same thing independent. The promise: which of the two a thing is changes cost, never behaviour, and an independent thing's mint admin is an admin like any other.
 
 ## Root cause
-Four causes (notes/dependence-proposal.md): D has no address; D's keys are all-or-nothing and the switch (promotion) is an admin's; sealing to a holder needs keys only its rotators publish; the creation record works as authority. The spec writes the gaps as rules: spec/sync-set.md §2 Carriers (D's later writes reach its readers "through a bridge alone"), Dependent entry; spec/permissions.md §3 (a thing to be granted a role becomes independent first). The constraint that makes it hard (Tess): a dependent thing's near-zero overhead is itself a design property; millions of churning things under one admin must cost close to their content.
+Four causes (notes/dependence-proposal.md): D has no address; D's keys are all-or-nothing and the switch (promotion) is an admin's; sealing to a holder needs keys only its rotators publish; the creation record works as authority. The spec writes the gaps as rules: interim (notes/dependence-proposal.md Build order): was Carriers (D's later writes reach its readers "through a bridge alone"), Dependent entry; spec/permissions.md §3 (a thing to be granted a role becomes independent first). The constraint that makes it hard (Tess): a dependent thing's near-zero overhead is itself a design property; millions of churning things under one admin must cost close to their content.
 
 ## Faces
 - **Carriage**: holders reaching D from different units share no unit carrying it, and writes on D stop crossing between them (issues/dependent-carriage.md, cases 1-4).

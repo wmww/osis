@@ -425,7 +425,7 @@ impl<'d> Write<'d> {
                 None => None,
             };
             // a strong it writes whose target nothing carries is no error: it is reported at once
-            // (spec/sync-set.md §2 Not carried), O(the strongs written)
+            // (interim (notes/dependence-proposal.md Build order): was Not carried), O(the strongs written)
             for (t, ys) in strongs {
                 for target in e.not_carried_among(&t, &ys)? {
                     let detail = format!("{t} references {target}, which is neither in its sync unit nor held otherwise: it reaches no other node by it");

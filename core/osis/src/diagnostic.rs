@@ -24,7 +24,7 @@ pub enum Diagnostic {
     /// This node lost read access to `thing` and dropped its secrets (a copy may stay: `retained_copies`).
     LostAccess { thing: Tid, detail: String },
     /// `thing` holds a strong whose target `target` is neither in its sync unit nor held otherwise:
-    /// it reaches no other node by it (spec/sync-set.md §2 Not carried).
+    /// it reaches no other node by it (interim (notes/dependence-proposal.md Build order): was Not carried).
     NotCarried { thing: Tid, target: Tid, detail: String },
     /// This node cannot open `thing`'s sync (`SyncState::Stranded`) until a holder gives it the keys.
     Stranded { thing: Tid, detail: String },

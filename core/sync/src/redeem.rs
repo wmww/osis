@@ -36,7 +36,7 @@
 //! entry tested); once the locator reaches its target (`Engine::reaches`) it writes the strong to
 //! the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the node
 //! closure holds the target: the strong brings it into the joiner's sync unit from then on, once
-//! the target's role entries are held here to carry it (spec/sync-set.md §2 Carriers). It is kept
+//! the target's role entries are held here to carry it (interim (notes/dependence-proposal.md Build order): was Carriers). It is kept
 //! as a share link's is (a row `r/` under its target, not shredded: no secret), so a restart
 //! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
 //! root's `settings^.0` names (pairing) is followed until held: no time ends it.
@@ -323,7 +323,7 @@ impl Redemptions {
             match stage {
                 LocatorStage::Waiting => continue,
                 // followed on until the strong brings the target in (`Held`): the strong carries
-                // it only once its role entries are held here (spec/sync-set.md §2 Carriers); a
+                // it only once its role entries are held here (interim (notes/dependence-proposal.md Build order): was Carriers); a
                 // failed write is tried again at the next change
                 LocatorStage::Ready => {
                     acted |= h.engine.redeem_locator(&p.link, &p.joiner).is_ok();

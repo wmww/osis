@@ -131,7 +131,7 @@ pub struct Rule {
     pub opens: Opens,
     /// Each holder with sync or above on a thing the node holds or reaches is a stub, so its
     /// grants count and a chain through it is found without a unit carrying them (main: the
-    /// holder's unit carries them; notes/carriage-design.md, Holders).
+    /// holder's unit carries them; notes/carriage-design.md, Why each part).
     pub holder_stubs: bool,
 }
 
@@ -142,7 +142,7 @@ pub enum Opens {
     /// Independent things: minted with a key, or promoted (`Op::Promote` held).
     Independent,
     /// Sharing points: minted with a key, or holding a grant other than its record grant, by the
-    /// node's view (no promotion: notes/carriage-design.md, Opens per sharing point).
+    /// node's view (no promotion: notes/carriage-design.md, Why each part).
     Shared,
     /// Control: things minted with a key alone.
     KeyMinted,
@@ -556,7 +556,7 @@ impl Net {
         // With holder stubs, also by the claim key of each holder `b` holds a role on, and the
         // public's (anyone's, spec/wire.md §8). At sync this is a claim key a holder's sync
         // secret derives, which the wire lacks: a claim key today derives from the holder's KEM
-        // secret, which only its readers hold (notes/carriage-design.md, Holders).
+        // secret, which only its readers hold (notes/carriage-design.md, Why each part).
         let claims = |h: T| h == bt || (self.rule().holder_stubs && (h == PUBLIC || vb.roles.contains_key(&h)));
         rb[0].extend(va.grants.iter().filter(|&(&(h, _), &r)| claims(h) && r >= Role::Sync).map(|(&(_, t), _)| t).filter(|&t| self.point(&va.grants, &va.promoted, t)));
         let commits = self.commits.clone();

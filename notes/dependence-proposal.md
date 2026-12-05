@@ -55,13 +55,13 @@ The epoch model's `S_all` (every action together) does not fit: stopped at 118M 
 - Carriage with the rest: the joint model has no addresses or opens.
 - Sync and admin epochs, floors and forks of the mint admin in the joint model (sync and forks are in their own models).
 - A writer's sync rotation under derived epochs with an outside grantee below write (write-authority question 3).
-- Sync-level claim keys: a role through a holder held at sync only is found only by a node reading that holder (carriage question 1), against the model's "roles may be used indirectly".
+- Sync-level claim keys: a role through a holder held at sync only is found only by a node reading that holder (Tess: a holder's sync secret gives a claim key; spec-keys writes it), against the model's "roles may be used indirectly".
 - The branch's ~5 failures where a removed reader is still served: its own code, untraced; the restart must test it.
 
 ## Build order
-1. Spec: keys (spec/crypto.md §3-§4 epochs, §7 out), permissions §3, store heads (spec/sync-store.md §2-§3, §6), then carriage (spec/sync-set.md §2, spec/sync-opens.md §4-§5). Carriage joins the joint model first.
+1. Spec: keys (spec/crypto.md §3-§4 epochs, §7 out), permissions §3, store heads (spec/sync-store.md §2-§3, §6); carriage is written (spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5). Carriage joins the joint model next.
 2. Keys and heads in the engine and perm; delete keys and steps out.
-3. Carriage restarted from main in the order of notes/carriage-design.md (What lands where), reusing the branch's walk and `Unit` keying as reference.
+3. Carriage restarted from main in the order of notes/carriage-design.md (Build order), reusing the branch's walk and `Unit` keying as reference.
 
 ## Tess's answers
 - **Unread keepers**: bags; a commit going to every sync unit it affects is fine; keepers learning a unit's structure, its dependents' included, is dispreferred.

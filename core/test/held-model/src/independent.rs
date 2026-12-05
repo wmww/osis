@@ -1,4 +1,4 @@
-//! Which things count as independent at a node (spec/sync-set.md §2 Counts as independent).
+//! Which things count as independent at a node (interim (notes/dependence-proposal.md Build order): was Counts as independent).
 //! Greenfield: the question is what a node holding some of Y's parts may take as "Y has role
 //! secrets of its own", when the rotation making Y independent (its keyset) may not be among
 //! them. A reader's stub of Y carries Y's keyset (spec/permissions.md §4 Stub: its public key

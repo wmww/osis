@@ -1,4 +1,4 @@
-//! Stubs in sync (spec/sync-set.md §2 Stubs, Holding a stub; spec/permissions.md §4 Stub): a
+//! Stubs in sync (spec/sync-set.md §2 Stubs; spec/permissions.md §4 Stub): a
 //! unit carries the stubs of what it references but does not carry whole and of the holders on its
 //! chains, logged under its unit by a node holding their role entries; a node reading the unit
 //! holds each stub and follows its role entries from the thing's own units. Node 0 makes every
@@ -106,7 +106,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/sync-set.md §2 (Stubs: the holders on a unit's chains; Holding a stub), spec/permissions.md
+// spec/sync-set.md §2 (Stubs: the holders on a unit's chains), spec/permissions.md
 // §4 (A hop's removal): U strongs X; X grants R read, R grants U read. Node 1 reads X through the
 // chain, judging it by R's stub in U (R's grant to U is R's role entry, U's unit carries it)
 // and holds R as a stub, a chain holder's (X's roster naming R brings nothing: a role-class
@@ -177,8 +177,8 @@ fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &h), None, "nothing of H");
 }
 
-// spec/sync-set.md §2 (Stubs: a weak to a thing the unit's keys open brings its stub; Holding a
-// stub: kept current): U weaks X, which grants U read and Z write. Node 1 holds X as a stub: X's
+// spec/sync-set.md §2 (Stubs: a weak to a thing the unit's keys open brings its stub, kept
+// current): U weaks X, which grants U read and Z write. Node 1 holds X as a stub: X's
 // unit in the stub class, X's role entries and none of its content. X then removes Z: node 1
 // holds the removal, from X's own unit (U's unit carries what node 0 logs of X's stub).
 #[test]
@@ -297,7 +297,7 @@ fn a_weak_where_the_public_syncs_brings_a_stub_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
-// spec/sync-set.md §2 (First entry; Not carried): node 0 grants node 1's account read on X and
+// interim (notes/dependence-proposal.md Build order), was (First entry; Not carried): node 0 grants node 1's account read on X and
 // tells it nothing; node 1 strongs X from its node root. Nothing it syncs carries X and it holds
 // no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).

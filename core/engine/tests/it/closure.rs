@@ -148,7 +148,7 @@ fn a_thing_leaving_two_units_at_once_notes_both_spec_sync_set_3() {
     assert_eq!(e.left_closure().get(&x), Some(&[g, a].into()));
 }
 
-// spec/sync-set.md §2 Not carried: X in D's sync unit strongly references Y, a thing this node
+// interim (notes/dependence-proposal.md Build order): was Not carried: X in D's sync unit strongly references Y, a thing this node
 // never got, so D's keys do not open it and nothing else holds it: the strong is named, from X's
 // written strongs and in the whole list; a strong to a held thing is not. So is the node root's
 // strong to a thing never got: the local part holds only dependent things the node opens.
@@ -187,7 +187,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
         make(e, d, d);
     }
     // minted with the node thing: the node enters it by its record grant's piece (a thing
-    // minted with the local node root would have no carrier, spec/sync-set.md §2 First entry)
+    // minted with the local node root would have no carrier, interim (notes/dependence-proposal.md Build order): was First entry)
     let me = e.tid();
     let a = make(e, me, d);
     e.make_independent(&a).unwrap();
@@ -258,7 +258,7 @@ fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
     assert!(things.contains(&a) && things.contains(&y));
 }
 
-// spec/sync-set.md §2 Sync units, Not carried: T's sync unit is T and what it
+// interim (notes/dependence-proposal.md Build order): was Sync units, Not carried: T's sync unit is T and what it
 // reaches by strongs through things T's keys open, chains of grants giving the lowest role and the
 // best chain counting; NotCarried names exactly the strongs in the node closure to a thing it does
 // not hold. A random walk of edits (strongs added and removed, grants made, lowered and removed
@@ -410,7 +410,7 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
     e.create_link(&p, &spec).unwrap();
 }
 
-// spec/sync-set.md §2 (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
+// interim (notes/dependence-proposal.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
 // and X -> Y -> B with B dependent on Y. A reader of X (account 1, holding X by a strong) holds Y and
 // B in X's sync unit, and has Y's unit in its sync set.
 #[test]
@@ -1690,7 +1690,7 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4(
     }
 }
 
-// spec/sync-set.md §2 (The local part's log; First entry): a signal then a reference. Peer 0
+// interim (notes/dependence-proposal.md Build order), was (The local part's log; First entry): a signal then a reference. Peer 0
 // makes T and grants peer 1's node thing read; peer 1 holds T's stub by the grant, then its node
 // root strongs T: the local part carries T, logged there while the grant gave T's role entries.
 // Time passes (past the role keep): T stays held,

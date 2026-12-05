@@ -64,7 +64,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // thing, and the public's departure rotates read as any. Node 0 removes the public from P and
 // writes again while cut off from node 2, whose one source is node 1's store of T. P's removal is
 // P's own role entry, under P's unit, which node 1 does not keep: until it reaches node 2,
-// node 2's view still carries P in T's unit (spec/sync-set.md §3 A thing leaving a sync unit: each
+// node 2's view still carries P in T's unit (interim (notes/dependence-proposal.md Build order): was A thing leaving a sync unit: each
 // holder by its own view), and it reads nothing written since. Once node 0 is back the removal
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
 // removal it would keep P in the unit).
@@ -130,7 +130,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
 }
 
 
-// spec/sync-set.md §2 (Dependent entry), §4 (Redeeming a locator), spec/wire.md §10:
+// interim (notes/dependence-proposal.md Build order), was (Dependent entry), §4 (Redeeming a locator), spec/wire.md §10:
 // node 0 makes X public, X strongs D (X's dependent); node 1, a stranger, redeems a locator of
 // D. Its account's strong to D enters X's unit, read by the public's grant, so node 1 reads D and
 // keeps receiving D's writes under X's unit (no node reading its account holds D otherwise);

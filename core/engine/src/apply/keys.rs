@@ -1619,7 +1619,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let before = ids(&lp);
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
-        // the grant on H tells N by its signal (spec/sync-set.md §2 First entry)
+        // the grant on H tells N by its signal (interim (notes/dependence-proposal.md Build order): was First entry)
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h);
@@ -1674,7 +1674,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let before = ids(&lp);
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
-        // the grant on H tells N by its signal (spec/sync-set.md §2 First entry)
+        // the grant on H tells N by its signal (interim (notes/dependence-proposal.md Build order): was First entry)
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h);

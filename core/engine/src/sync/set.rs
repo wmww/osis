@@ -113,7 +113,7 @@ impl Engine {
         // kept unread: the node closure keeps it unread (spec/sync-set.md §2: a strong reaches it
         // at sync); a thing held as a stub alone is followed as one, whatever secrets it holds
         if self.kept_unread(t) {
-            // the unit kept for it (spec/sync.md §3 Kept for T)
+            // the unit kept for it (interim (notes/dependence-proposal.md Build order): was Kept for T)
             let ids: Vec<Tid> = self.owned_units(t)?.iter().map(|o| o.id).collect();
             if !ids.is_empty() {
                 return Ok(ThingSync::Unread(ids));
@@ -141,7 +141,7 @@ impl Engine {
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held
     /// (spec/sync.md §3): read by a read secret of a thing the node closure reads, or followed;
-    /// as a stub where it is held as a stub alone (spec/sync-set.md §2 Holding a stub: its role
+    /// as a stub where it is held as a stub alone (interim (notes/dependence-proposal.md Build order): was Holding a stub: its role
     /// entries alone), whatever it holds of it; kept unread by a sync secret alone. Reads `t`'s keys.
     pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Tid, Holding)>> {
         let read = if self.core.ix.closure.stub_only(t) { Holding::Stub } else { Holding::Read };

@@ -241,7 +241,7 @@ pub fn home(db: &Osis) -> Tid {
     db.settings_thing().unwrap().unwrap_or(db.node())
 }
 
-/// `from` hands `to` a locator of `t`, which `to` redeems (spec/sync-set.md §2 First entry): a
+/// `from` hands `to` a locator of `t`, which `to` redeems (interim (notes/dependence-proposal.md Build order): was First entry): a
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
     let link = from.engine(|e| e.locator(&t, Vec::new())).unwrap().expect("a unit");
@@ -305,7 +305,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     };
     settle_on(&a);
     deliver(&a, &b);
-    // A hands B G's locator, which B redeems (spec/sync-set.md §2 First entry: a grant handed over
+    // A hands B G's locator, which B redeems (interim (notes/dependence-proposal.md Build order): was First entry: a grant handed over
     // is no entry)
     let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap().unwrap();
     b.engine(|e| e.follow_locator(&link)).unwrap();

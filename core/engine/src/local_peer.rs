@@ -959,7 +959,7 @@ impl LocalPeer {
     }
 
     /// Peer `i`, a writer of `h`, adds a strong from `h` to `t`: `h`'s sync unit carries `t`, so a
-    /// node reading `h` enters `t` through it (spec/sync-set.md §2 First entry: a grant to a plain
+    /// node reading `h` enters `t` through it (interim (notes/dependence-proposal.md Build order): was First entry: a grant to a plain
     /// holder tells nobody, a reference finds it).
     #[allow(clippy::panic)] // test harness: a write that fails fails the test
     pub fn refer(&mut self, i: usize, h: osis_base::Tid, t: osis_base::Tid) {
