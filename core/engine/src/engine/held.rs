@@ -653,6 +653,13 @@ impl<'a> On<'a> {
         self.stamps.read(&Read::Whole);
         self.tl
     }
+    /// The timeline for what depends on its grants alone: their history (read on `on`) and the
+    /// grant writes held on it with their standing (`held`), each stamped so; a reader reads
+    /// nothing of another thing's grants through it.
+    pub fn grants(&self) -> &'a osis_perm::Timeline {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl
+    }
     /// The grant writes held on it, applied or not (`Timeline::held_on`).
     pub fn held(&self) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
         self.stamps.read(&Read::Held(self.thing));

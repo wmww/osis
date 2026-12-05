@@ -473,7 +473,7 @@ where
 
     /// Unit `sid`'s things as registered (`join`).
     pub fn unit_of(&self, sid: &T) -> Option<&BTreeSet<T>> {
-        self.read_all();
+        self.ix.read(Row::Sid(sid));
         self.sids.get(sid).map(|s| &s.unit)
     }
 
@@ -502,6 +502,7 @@ where
             return;
         }
         self.ix.stamps.moved();
+        self.ix.wrote(Row::Sid(sid));
         let had = s.closure.members.keys().any(|c| c.1 == t);
         if joins {
             self.thing_sids.entry(t).or_default().insert(*sid);

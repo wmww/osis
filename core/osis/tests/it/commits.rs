@@ -258,7 +258,7 @@ fn purged_part_lists_until_its_expiry_spec_commits_7() {
 // node applies whole; and the work of making the things, writing that commit and applying it is
 // linear in the things, every counted kind of it (engine phases and counts, perm's role walks,
 // debug checks' walks included), counted at a tenth of the floor and at the floor.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): runs for minutes at 2000 things (commit cost grows with things read)"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): minting runs for minutes at 2000 things (every thing a unit), and its per-thing work moves by a constant factor between 200 and 2000 as the minting batches take another path (issues/minting-work-by-batch.md)"]
 #[test]
 fn changes_on_as_many_things() {
     // per kind summed over the three steps: which step does some work depends on size, not on a
@@ -275,6 +275,19 @@ fn changes_on_as_many_things() {
     };
     let (small, big) = (total(commit_work(200)), total(commit_work(2_000)));
     // `linear` as notes/test-scale.md (Scale checks) has it: at 10n at most 15x + 15 the count at n
+    let over: Vec<_> = big.iter().map(|(k, n)| (k, small.get(k).copied().unwrap_or(0), *n)).filter(|(_, s, b)| *b > 15 * s + 15).collect();
+    assert!(over.is_empty(), "work at n and 10n (kind, n, 10n): {over:?}");
+}
+
+// spec/sync-set.md §2 (Cost), notes/principles.md (Check scaling): one commit on k things costs
+// O(k) to write and to apply, every thing a unit of its own: each unit judges its own sections
+// and its own header pass (`per_unit::opened::HeaderPass`), and read re-judges only the bodies
+// that moved; and minting the things re-judges a box kept out only where what it read moved
+// (`retake: judged`). Counted at 16 and 160 things, sizes whose minting takes the same path.
+#[test]
+fn one_commit_on_n_things_costs_linear_work() {
+    let pick = |w: std::collections::BTreeMap<String, u64>| -> std::collections::BTreeMap<String, u64> { w.into_iter().filter(|(k, _)| k.starts_with("write ") || k.starts_with("apply ") || k == "create retake: judged").collect() };
+    let (small, big) = (pick(commit_work(16)), pick(commit_work(160)));
     let over: Vec<_> = big.iter().map(|(k, n)| (k, small.get(k).copied().unwrap_or(0), *n)).filter(|(_, s, b)| *b > 15 * s + 15).collect();
     assert!(over.is_empty(), "work at n and 10n (kind, n, 10n): {over:?}");
 }

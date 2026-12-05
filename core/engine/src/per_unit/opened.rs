@@ -41,6 +41,7 @@
 //! opened and not yet ingested, plus held and pending commits opened again whose rows were not
 //! yet written.
 
+use std::sync::Arc;
 use crate::engine::{Core, Engine, Hold, Tx, records};
 use crate::error::{Error, Result};
 use crate::events::Origin;
@@ -402,24 +403,35 @@ fn opened_under_wrap(tx: &mut Tx<'_>, c: &CommitId, ai: usize, w: &Wrapping) -> 
     }
 }
 
-/// Whether this node may wrap a blob of commit `c` (its header) under an epoch of its own
-/// choosing (`w`): one with no content part, or one each of whose content parts it holds content
-/// of (its own: any) has a genuine opening under an epoch established here now, of the part's thing or
-/// of the wrap's (`opened_under_wrap`; a part dropped or gone keeps none); if an
-/// entry's wrap of it opened here, one such wrap's epoch is established here now
-/// (`note_unwrapped`: kept whatever is dropped); and every content part on a thing whose secrets
-/// are the wrap actor's has an opening (or own record) under an epoch of floor at least the
-/// wrap's: the header names the part's thing, aspect and delta hash.
-fn header_passes(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header, w: &Wrapping) -> Result<bool> {
+/// What judges a wrap of commit `c`'s header (`header_passes`) that no wrap moves, read once per
+/// commit (`Core::header_pass`), so a commit on k things wrapped under k units costs O(k), not
+/// O(k²): whether an entry's wrap of it opened under an epoch no longer established here; the
+/// content parts failing with no floor; and per secret actor, its things' content parts each
+/// with the greatest floor at which it passes (`None`: at none above 0), least first.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub(crate) struct HeaderPass {
+    unwrapped_gone: bool,
+    fails: Vec<(usize, Tid)>,
+    by_actor: std::collections::BTreeMap<Tid, Vec<(Option<u64>, usize)>>,
+}
+
+/// Whether part `ai` on `t` of `c` passes at floor `f` (`header_passes`), given its openings.
+fn part_passes(tx: &mut Tx<'_>, c: &CommitId, own: bool, ai: usize, t: &Tid, under: &[Opening], f: Option<u64>) -> Result<bool> {
+    Ok(match above_floor(tx, t, under.to_vec(), f) {
+        None => false,
+        Some(under) => own || holds_no_content(tx, c, ai) || established_genuine(tx, c, ai, t, under)?,
+    })
+}
+
+fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result<HeaderPass> {
+    let mut out = HeaderPass::default();
     let own = tx.core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
     let content: Vec<(usize, Tid)> = h.aspects.iter().enumerate().filter(|(_, a)| is_content(a.ak.as_str())).map(|(ai, a)| (ai, a.tid)).collect();
     if content.is_empty() {
-        return Ok(true);
+        return Ok(out);
     }
     let wraps = header_openings(tx, c)?;
-    if !wraps.is_empty() && !wraps.iter().any(|(t, e)| tx.core.read_established(t, e)) {
-        return Ok(false);
-    }
+    out.unwrapped_gone = !wraps.is_empty() && !wraps.iter().any(|(t, e)| tx.core.read_established(t, e));
     let mut all: std::collections::BTreeMap<usize, Vec<Opening>> = std::collections::BTreeMap::new();
     for o in openings(tx, c, None)? {
         all.entry(o.0).or_default().push(o);
@@ -427,12 +439,49 @@ fn header_passes(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header, w: &Wra
     osis_base::costs::count("sync: header parts judged", content.len() as u64);
     for (ai, t) in content {
         let under = all.remove(&ai).unwrap_or_default();
-        let f = (tx.core.secret_actor(&t) == Some(w.actor)).then_some(w.floor);
-        let passes = match above_floor(tx, &t, under, f) {
-            None => false,
-            Some(under) => own || holds_no_content(tx, c, ai) || established_genuine(tx, c, ai, &t, under)?,
-        };
-        if !passes && !opened_under_wrap(tx, c, ai, w)? {
+        if !part_passes(tx, c, own, ai, &t, &under, None)? {
+            out.fails.push((ai, t));
+        }
+        let Some(a) = tx.core.secret_actor(&t) else { continue };
+        // the floors it may pass at: those of its openings under its own thing's epochs
+        let mut floors: Vec<u64> = under.iter().filter(|o| o.1 == t).map(|o| tx.core.read_floor(&t, &o.2)).filter(|f| *f > 0).collect();
+        floors.sort_unstable_by(|a, b| b.cmp(a));
+        floors.dedup();
+        let mut best = None;
+        for f in floors {
+            if part_passes(tx, c, own, ai, &t, &under, Some(f))? {
+                best = Some(f);
+                break;
+            }
+        }
+        out.by_actor.entry(a).or_default().push((best, ai));
+    }
+    for v in out.by_actor.values_mut() {
+        v.sort_unstable();
+    }
+    Ok(out)
+}
+
+/// Whether this node may wrap a blob of commit `c` (its header) under an epoch of its own
+/// choosing (`w`): one with no content part, or one each of whose content parts it holds content
+/// of (its own: any) has a genuine opening under an epoch established here now, of the part's thing or
+/// of the wrap's (`opened_under_wrap`; a part dropped or gone keeps none); if an
+/// entry's wrap of it opened here, one such wrap's epoch is established here now
+/// (`note_unwrapped`: kept whatever is dropped); and every content part on a thing whose secrets
+/// are the wrap actor's has an opening (or own record) under an epoch of floor at least the
+/// wrap's: the header names the part's thing, aspect and delta hash. Per wrap only the parts
+/// that fail by `p` are judged against it.
+fn header_passes(tx: &mut Tx<'_>, c: &CommitId, p: &HeaderPass, w: &Wrapping) -> Result<bool> {
+    if p.unwrapped_gone {
+        return Ok(false);
+    }
+    let actor = p.by_actor.get(&w.actor).map(Vec::as_slice).unwrap_or_default();
+    let floored = w.floor > 0;
+    // the actor's parts are judged at the wrap's floor, the others with none
+    let below = actor.iter().take_while(|(best, _)| floored && best.is_none_or(|b| b < w.floor)).map(|(_, ai)| *ai);
+    let others = p.fails.iter().filter(|(ai, _)| !floored || !actor.iter().any(|(_, x)| x == ai)).map(|(ai, _)| *ai);
+    for ai in below.chain(others) {
+        if !opened_under_wrap(tx, c, ai, w)? {
             return Ok(false);
         }
     }
@@ -487,7 +536,8 @@ impl Engine {
     pub(super) fn header_passes(&mut self, c: &CommitId, w: &Wrapping) -> Result<bool> {
         let c = *c;
         let Some(h) = self.header(&c) else { return Ok(true) };
-        self.read(|tx| header_passes(tx, &c, &h, w))
+        let p = osis_base::memo::Memo::get_in(self, |e| &e.core.header_pass, &c, |e| e.read(|tx| header_pass(tx, &c, &h)).map(Arc::new))?;
+        self.read(|tx| header_passes(tx, &c, &p, w))
     }
 
     /// `passes_on` for each part of `ais` of commit `c` (header `h`; a fresh encryption's

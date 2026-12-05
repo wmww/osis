@@ -2,6 +2,7 @@
 //! of the waiting parts of applied ones (`Wake`, `Indexes::pend_on`), the records their parts
 //! await, loose records, and the reading-only budget's refusals.
 
+use osis_base::memo::Effects;
 use super::Reason;
 use crate::engine::Core;
 use osis_base::{BlobId, CommitId, CreationRecord, Role, Tid};
@@ -433,6 +434,19 @@ pub(crate) struct Waits {
     /// Entries `retaken` took off `untaken` in the transaction running: a rollback lists them
     /// again (`Core::rollback_to`; the secrets they gave are rolled back), a commit forgets them.
     retaking: Vec<(Tid, BTreeSet<Role>)>,
+    /// Each `untaken` entry's `may_take_role`, followed by what it read (`untaken_due`), so a
+    /// call judges only the entries whose inputs moved.
+    untaken_follow: UntakenFollow,
+}
+
+/// `Waits::untaken_follow`.
+#[derive(Clone)]
+struct UntakenFollow(Effects<(Tid, Role), bool>);
+
+impl Default for UntakenFollow {
+    fn default() -> Self {
+        UntakenFollow(Effects::new("retake: judged"))
+    }
 }
 
 impl Waits {
@@ -535,8 +549,13 @@ impl Waits {
     /// roles kept as they were (`Core::ingest_view`); `whole`: the state was read whole, so these
     /// are all it keeps out (none once the state goes).
     pub fn untaken(&mut self, actor: Tid, roles: BTreeSet<Role>, whole: bool) {
-        if whole {
-            self.untaken.remove(&actor);
+        if whole && let Some(rs) = self.untaken.remove(&actor) {
+            for r in rs {
+                self.untaken_follow.0.unwant(&(actor, r));
+            }
+        }
+        for r in &roles {
+            self.untaken_follow.0.want((actor, *r));
         }
         if !roles.is_empty() {
             self.untaken.entry(actor).or_default().extend(roles);
@@ -548,14 +567,32 @@ impl Waits {
         self.untaken.len()
     }
 
-    /// The untaken actors where `may` allows a role kept out.
-    pub fn untaken_due(&self, may: impl Fn(&Tid, Role) -> bool) -> Vec<Tid> {
-        self.untaken.iter().filter(|(a, rs)| rs.iter().any(|r| may(a, *r))).map(|(a, _)| *a).collect()
+    /// The untaken actors where `may` allows a role kept out: of the entries judged afresh, those
+    /// listed since or whose judgement's reads moved (`may` reads only stamped state).
+    pub fn untaken_due(&mut self, may: impl Fn(&Tid, Role) -> bool) -> Vec<Tid> {
+        let mut out = BTreeSet::new();
+        for (a, r) in self.untaken_follow.0.due() {
+            if !self.untaken.get(&a).is_some_and(|rs| rs.contains(&r)) {
+                self.untaken_follow.0.unwant(&(a, r));
+                continue;
+            }
+            let now = match self.untaken_follow.0.settle(&(a, r), || may(&a, r)) {
+                Some((_, now)) => now,
+                None => self.untaken_follow.0.current(&(a, r)).unwrap_or(false),
+            };
+            if now {
+                out.insert(a);
+            }
+        }
+        out.into_iter().collect()
     }
 
     /// `actor`, taken off the untaken list (opened again).
     pub fn retaken(&mut self, actor: &Tid) {
         if let Some(rs) = self.untaken.remove(actor) {
+            for r in &rs {
+                self.untaken_follow.0.unwant(&(*actor, *r));
+            }
             self.retaking.push((*actor, rs));
         }
     }
@@ -569,6 +606,9 @@ impl Waits {
     /// superset is harmless: `flows::retake` judges each entry again).
     pub fn retake_rolled_back(&mut self) {
         for (a, rs) in self.retaking.drain(..) {
+            for r in &rs {
+                self.untaken_follow.0.want((a, *r));
+            }
             self.untaken.entry(a).or_default().extend(rs);
         }
     }

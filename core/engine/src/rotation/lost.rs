@@ -222,7 +222,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 /// departure of its own things from `a` known here. A claim's sync secret is taken only where it
 /// is kept (`Engine::take_claims`), so the trigger never drops what a claim just gave.
 fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool> {
-    if ks.is_empty() || tx.core.timelines().get(a).is_none() || holds_sync(tx.core, a) {
+    if ks.is_empty() || tx.core.timelines().on(a).is_none() || holds_sync(tx.core, a) {
         return Ok(true);
     }
     let own: Vec<super::Departure> = super::departures(tx, a)?.into_iter().filter(|d| was_ours(tx.core, &d.holder)).collect();
@@ -394,7 +394,8 @@ fn own_leaving(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<osis_base::CommitId>
 /// units) it would get back. A redemption is a commit removing its signer's own grant on `k`
 /// beside a grant: a plain leave followed by a void grant (a leaver's forgery) defers nothing.
 fn contested(core: &Core, k: &Tid) -> bool {
-    let Some(tl) = core.timelines().get(k) else { return false };
+    // what it reads is `k`'s grant writes, their standing and the history of `k`'s grants
+    let Some(tl) = core.timelines().on(k).map(|o| o.grants()) else { return false };
     let op = |mc: &osis_perm::RoleCommit, i: usize| osis_perm::WriteId(mc.id, i as u32);
     // the index of the redemption's self-removal
     let leave = |mc: &osis_perm::RoleCommit| {

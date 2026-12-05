@@ -171,7 +171,7 @@ pub(crate) struct Mine<'a> {
     /// Per (S, body), the pass place an entry of it last came into the own store of S.
     pub arrived: &'a Stamped<(Unit, BodyId), u64>,
     /// Per commit, the pass place what its bodies read (`Ground::bodies`) last moved.
-    pub moved: &'a Stamped<CommitId, u64>,
+    pub moved: &'a Stamped<(Unit, BodyId), u64>,
     /// Per (S, body), the pass place its `Grounds` last moved.
     pub decided: &'a Stamped<(Unit, BodyId), u64>,
 }
@@ -245,7 +245,7 @@ impl Mine<'_> {
 /// turn once the rest arrives; a pass of S begun after its grounds last moved brings what S's
 /// sources held of them): the later of its bodies and its grounds moving.
 fn verdict_since(mine: &Mine, s: &Unit, c: &BodyId) -> u64 {
-    mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0))
+    mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0))
 }
 
 /// Outside S's required set as this node judges it now (spec/sync-judgement.md §2): final only
@@ -253,7 +253,7 @@ fn verdict_since(mine: &Mine, s: &Unit, c: &BodyId) -> u64 {
 /// moved (§1 Unjudged blobs: what arrives in that pass may still put it inside), else unjudged,
 /// with the place the wait runs from.
 fn outside(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> (Verdict, Option<u64>) {
-    let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0));
+    let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0));
     match g.passed(s, since) {
         true => (Verdict::MustNot(Why::OutsideRequired), None),
         false => (Verdict::Unjudged, Some(since)),
@@ -595,7 +595,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         // (spec/sync-judgement.md §3 Own store; spec/sync-streams.md §5), so a new reader logs no
         // copy of what its sources hold
         if log && !f.as_ref().is_some_and(|f| f.own) && !g.first_synced(s)? {
-            let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&c.commit).copied().unwrap_or(0));
+            let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0));
             if !g.passed(s, since) {
                 #[cfg(debug_assertions)]
                 osis_base::trace::note(|| format!("log held back {s:?} {c:?}: first sync, a pass after {since}"));

@@ -356,15 +356,14 @@ fn reread(tx: &mut Tx<'_>, actor: &Tid, boxes: &[osis_base::Value]) -> Result<bo
 /// applies. Called wherever roles may have grown (`apply::rejudged`).
 /// Invariant: nothing opens here that `ingest_view` would not take now (each box is judged by
 /// `may_take_role` again as it opens; the list only says which actors to try), and the work is one
-/// `may_take_role` per listed actor and role kept out, never per held actor (`retake: judged`).
+/// `may_take_role` per listed actor and role kept out, never per held actor, and only where its inputs moved (`retake: judged`).
 /// Whether any was due.
 pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
-    let core = &*tx.core;
     osis_base::costs::count("retake: calls", 1);
-    let due = core.waits.untaken_due(|a, r| {
-        osis_base::costs::count("retake: judged", 1);
-        crate::rotation::may_take_role(core, a, r)
-    });
+    let mut waits = std::mem::take(&mut tx.core.waits);
+    let core = &*tx.core;
+    let due = waits.untaken_due(|a, r| crate::rotation::may_take_role(core, a, r));
+    tx.core.waits = waits;
     let any = !due.is_empty();
     for a in due {
         tx.core.waits.retaken(&a);

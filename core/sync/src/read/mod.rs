@@ -113,12 +113,12 @@ pub struct Read {
     /// a logging again waits for); read only where one is due.
     held_roles: Stamped<Unit, BTreeSet<BodyId>>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S; per
-    /// commit, the pass place what its bodies read last moved; per (S, body), the pass place its
+    /// (S, body), the pass place what it reads of its body last moved; per (S, body), the pass place its
     /// verdicts' grounds last moved (`judge::Grounds`); per S, the newest place a judgement waits
     /// a complete pass after (outside S's required set, an act resting on a verdict; status runs
     /// it: `passes_wanted`).
     arrived: Stamped<(Unit, BodyId), u64>,
-    moved: Stamped<CommitId, u64>,
+    moved: Stamped<(Unit, BodyId), u64>,
     decided: Stamped<(Unit, BodyId), u64>,
     waits: Stamped<Unit, u64>,
     /// Per S whose certificate blobs are followed, the pass place they were first followed at:
@@ -254,11 +254,15 @@ impl Read {
         }
         for c in self.bodies.due() {
             let Some((_, now)) = self.bodies.try_settle(&c, || g.bodies(&c))? else { continue };
-            // what it read moved: a judgement outside S waits a pass begun after now (a body read
-            // again unchanged moves nothing)
-            self.moved.insert(c, place);
             let was = self.settled.insert(c, now.clone()).unwrap_or_default();
             let id = |on: &Option<CopyOf>| BodyId { commit: c, on: *on };
+            // what a body under S reads moved: its judgement there waits a pass begun after now (a
+            // body read again unchanged moves nothing, so a commit on k things moving one body
+            // judges that one again, not k)
+            let changed: Vec<(Unit, Option<CopyOf>)> = was.keys().filter(|k| !now.contains_key(k)).chain(now.iter().filter(|(k, m)| was.get(k) != Some(*m)).map(|(k, _)| k)).copied().collect();
+            for (s, on) in &changed {
+                self.moved.insert((*s, id(on)), place);
+            }
             for (s, on) in was.keys().filter(|k| !now.contains_key(k)) {
                 self.metas.remove(&(*s, id(on)));
             }
@@ -271,9 +275,11 @@ impl Read {
                 }
             }
             self.local.want(c);
-            for (s, on) in now.keys() {
+            for (s, on) in &changed {
                 self.judged.want((*s, id(on)));
-                self.follow_cert_blobs(g, s);
+                if now.contains_key(&(*s, *on)) {
+                    self.follow_cert_blobs(g, s);
+                }
             }
             // a unit no longer carrying it stays followed until nothing of it is left there
         }
@@ -571,9 +577,9 @@ impl Read {
                     self.local.unwant(&c);
                     g.unfollow_fate(&c);
                     self.bodies.unwant(&c);
-                    self.moved.remove(&c);
                     for (s, on) in self.settled.remove(&c).into_iter().flat_map(|m| m.keys().copied().collect::<Vec<_>>()) {
                         self.metas.remove(&(s, BodyId { commit: c, on }));
+                        self.moved.remove(&(s, BodyId { commit: c, on }));
                     }
                 }
                 judge::Local::Drop(parts) => {

@@ -67,7 +67,6 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // contribution alone (`certificates: record contributions derived`), finding stubs among the
 // strongs leaving the unit, not its every thing (`read`), and status takes the one own commit
 // it made, not the account's every one (`status: own commits taken`).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): commit cost grows with things read (certificates per read thing, lost access per actor)"]
 #[test]
 fn minting_a_dependent_thing_costs_what_it_changed_spec_sync_set_2() {
     let (small, big) = (next(80, true), next(400, true));
@@ -76,7 +75,6 @@ fn minting_a_dependent_thing_costs_what_it_changed_spec_sync_set_2() {
 
 // spec/sync-set.md §2 (Cost; Minting a thing): one more independent thing moves no other unit's dial peers, lost access,
 // role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): commit cost grows with things read (certificates per read thing, lost access per actor)"]
 #[test]
 fn minting_an_independent_thing_costs_what_it_changed_spec_sync_set_2() {
     let (small, big) = (next(4, false), next(40, false));

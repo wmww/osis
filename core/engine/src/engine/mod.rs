@@ -863,6 +863,9 @@ pub struct Core {
     /// `Engine::cert_ranks` per read thing (`memo`): what a certificate blob is wrapped under
     /// walks every commit giving read epochs' evidence.
     pub(crate) cert_ranks: memo::Memo<Tid, Arc<crate::per_unit::CertRanks>>,
+    /// `per_unit::opened::HeaderPass` per commit (`memo`): what judges a wrap of its header that
+    /// no wrap moves, so a commit on k things is judged once, not per unit.
+    pub(crate) header_pass: memo::Memo<CommitId, Arc<crate::per_unit::opened::HeaderPass>>,
     /// What a record's going brings per record (`Engine::record_certificates`): every
     /// certificate's records closure merges these, so a change derives the records it moved.
     pub(crate) record_certs: memo::Memo<Tid, Arc<crate::per_unit::Certs>>,
@@ -1860,6 +1863,7 @@ impl Core {
             paths_wait: _,
             holders_named: _,
             cert_ranks: _,
+            header_pass: _,
             record_certs: _,
             // followed (`Effects`): what a rollback restores moves its reads, so the next follow
             // indexes again
@@ -2124,6 +2128,7 @@ impl Core {
             paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
             cert_ranks: memo::Memo::new("certificate ranks: read"),
+            header_pass: memo::Memo::new("header pass: read"),
             record_certs: memo::Memo::new("certificates: a record's"),
             certified: Default::default(),
             evidence: Default::default(),
