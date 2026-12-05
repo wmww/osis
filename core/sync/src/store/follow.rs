@@ -76,7 +76,9 @@ impl Awaited {
 /// What an awaited value opens with: its read secrets, and whether they open whole (a thing's
 /// sections open whole only while this node holds it, `Engine::section_keys`; S's entries
 /// while one of S's things is held whole, `Engine::held_whole`).
-type Keys = (bool, Vec<osis_crypto::Secret32>);
+/// What opens a parked entry: whether its things are held whole, the read secrets, and the claim
+/// keys (public halves) its blocks may hold a claim to (spec/sync-store.md §3 Taking a claim).
+type Keys = (bool, Vec<osis_crypto::Secret32>, Vec<[u8; 32]>);
 
 /// A read secret an entry waits for: one of S's (`Engine::opening_secrets`: its wrap opened
 /// to nothing held or pending here), or one of a thing's (`Engine::section_keys`: a section of
@@ -494,17 +496,22 @@ impl Follow {
         let read = &self.read;
         for a in self.creds.due() {
             let r = self.creds.try_settle(&a, || match a {
-                Awaits::Sync(s) => engine.opening_secrets(&s).map(|v| (read.get(&s).is_some_and(|ts| ts.iter().any(|t| engine.held_whole(t))), v)),
-                Awaits::Thing(t) => Ok(engine.section_keys(&t)),
+                Awaits::Sync(s) => {
+                    let whole = read.get(&s).is_some_and(|ts| ts.iter().any(|t| engine.held_whole(t)));
+                    let claims = engine.read_credentials(&s)?.map(|c| c.claim_keys.iter().map(|(_, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
+                    engine.opening_secrets(&s).map(|v| (whole, v, claims))
+                }
+                Awaits::Thing(t) => Ok(engine.section_keys(&t)).map(|(w, v)| (w, v, Vec::new())),
             })?;
             let Some((was, now)) = r else { continue };
             let was = match (was, a) {
-                (None, Awaits::Thing(_)) => Some((false, Vec::new())),
+                (None, Awaits::Thing(_)) => Some((false, Vec::new(), Vec::new())),
                 (w, _) => w,
             };
-            // opened again by a secret it did not have, or as its thing comes to be held
-            let (whole, keys) = &now;
-            if was.is_some_and(|(ww, w)| (ww || !whole || keys.is_empty()) && keys.iter().all(|e| w.contains(e))) {
+            // opened again by a secret or a claim key it did not have, or as its thing comes to
+            // be held
+            let (whole, keys, claims) = &now;
+            if was.is_some_and(|(ww, w, wc)| (ww || !whole || keys.is_empty() && claims.is_empty()) && keys.iter().all(|e| w.contains(e)) && claims.iter().all(|c| wc.contains(c))) {
                 continue;
             }
             acted |= open_parked(engine, store, &mut self.parked, &mut self.creds, &a)?;

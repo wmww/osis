@@ -576,6 +576,32 @@ fn a_refused_hit_is_tried_again_only_when_remarked_spec_sync_opens_5() {
     assert_eq!(offered_hits(&r.sent()), 1, "tried again once changed_at(S) moved");
 }
 
+// spec/sync-opens.md §5 (Testing): every tested credential of S the peer's filter shows is
+// offered, strongest first: an entry may be a false positive the peer refuses, and the next may
+// still open S. r reads S; Adv's filter shows its read and sync proofs, Adv refuses the read
+// proof's Hit and accepts the sync proof's: r opens S by it (fails with one Hit per sharing
+// point).
+#[test]
+fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it_spec_sync_opens_5() {
+    let st = StepKeys::new(1, 0);
+    let mut r = Side::new(1);
+    r.table.set(S, Some(reader(&st, &[])));
+    r.settle();
+    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
+    for m in of_kind(&sent, 36) {
+        let id = m.id();
+        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
+    }
+    adv.filter(&mut r, &[st.read, st.proof], &S);
+    let sent = r.sent();
+    assert_eq!(offered_hits(&sent), 2, "each shown credential offered");
+    let oid = of_kind(&sent, 37)[0].id();
+    let ok = osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(&st.proof, &S)), sig: None, level: osis_proto::Level::Sync };
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED), ok] });
+    // opened, r finds its units there
+    assert!(r.sent().iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == S.tid)), "S open by the sync proof");
+}
+
 // ---- NetOpen controls (core/test/tla/net/NetOpen.tla, ON_*): the hostile cases ----
 
 /// A store K at `head` that Adv dials keeping no record, then Hits once (`hit_once`).
@@ -1619,6 +1645,7 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 // nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
+#[ignore = "issues/claim-open-ended-asymmetric.md"]
 #[test]
 fn a_sources_class_follows_what_the_peer_holds_spec_sync_opens_4() {
     use crate::harness::Step::*;

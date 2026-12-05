@@ -108,18 +108,14 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/sync-set.md §2 (Stubs: the holders on a unit's chains), spec/permissions.md
-// §4 (A hop's removal): U strongs X; X grants R read, R grants U read. Node 1 reads X through the
-// chain, judging it by R's stub in U (R's grant to U is R's role entry, U's unit carries it)
-// and holds R as a stub, a chain holder's (X's roster naming R brings nothing: a role-class
-// aspect's weaks bring no stub), reading nothing of R's content. R then removes U, and node 0 writes X
-// again: node 1 reads nothing written since, and takes R's removal of U by its older step's proof
-// (spec/sync-opens.md §4 One open rule: served up to that step's end, the rotation wrapped under
-// the epoch it holds): R's roster there names U no more, so X is read no more and R is no chain
-// holder.
-#[ignore = "issues/holder-chain-found-by-no-one.md"]
+// spec/sync-opens.md §4 (Admissible: every actor whose keysets the node holds is tested),
+// spec/permissions.md §4 (A hop's removal): U strongs X; X grants R read; R grants U read, and
+// node 1's account B read, told (node 1 holds R). Node 1 finds X by U and holds none of X's
+// roster, which alone names R: it tries R's claim key there, and reads X (fails with claimants
+// only the holders the role entries held name). R then removes B and U, and node 0 writes X
+// again: node 1 reads nothing written since.
 #[test]
-fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync_set_2() {
+fn a_holder_named_only_by_the_roster_not_held_opens_it_spec_sync_opens_4() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, u) = redeemed(|w, u| {
         x = make(w, "x1");
@@ -128,38 +124,42 @@ fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync
         set_role(w, r, u, Some(Role::Read));
         refer(w, u, Value::Strong(x));
     });
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, r, b, Role::Read);
+    hold(&mut w, r);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &r), Some(Value::Str("r".into())), "node 1 reads R, told");
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x1".into())), "node 1 reads X through R");
-    assert_eq!(holding(&mut w, 1, &r), Some(Holding::Stub), "R held as a stub");
-    assert!(!w.engine(1).left_closure().contains(&r), "R's stub stays, U's unit carrying it");
-    assert_eq!(reads(&mut w, 1, &r), None, "none of R's content");
+    set_role(&mut w, r, b, None);
     set_role(&mut w, r, u, None);
     set(&mut w, x, "x2");
     w.run();
     assert_ne!(reads(&mut w, 1, &x), Some(Value::Str("x2".into())), "nothing of X written since");
-    assert!(!w.engine(1).roster(&r).contains_key(&u), "R's removal of U taken");
-    assert_ne!(holding(&mut w, 1, &x), Some(Holding::Read), "X read no more");
-    assert_eq!(holding(&mut w, 1, &r), None, "R no chain holder");
 }
 
-// spec/sync-set.md §2 (Stubs: the holders on a unit's chains): U strongs X; X grants R1 read, R1
-// grants R2 read, R2 grants U read. Node 1 reads X by R1's and R2's stubs, chain holders', the
-// rosters naming them bringing nothing (control: chain stubs given nowhere, node 1 reads nothing
-// of X).
-#[ignore = "issues/holder-chain-found-by-no-one.md"]
+// spec/sync-opens.md §4 (Admissible): U strongs X; X grants R1 read, R1 grants R2 read,
+// R2 grants U and node 1's account B read. Node 1 is told of R2 and of R1 (it redeems each's
+// locator and holds both): it reads R1 by R2's claim key and X by R1's, neither roster held
+// before.
 #[test]
-fn a_three_hop_chain_is_read_by_its_far_holders_stub_spec_sync_set_2() {
-    let (mut x, mut r2) = (Tid::PUBLIC, Tid::PUBLIC);
+fn a_chain_each_hop_told_is_read_through_its_far_holders_spec_sync_opens_4() {
+    let (mut x, mut r1, mut r2) = (Tid::PUBLIC, Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
-        let r1 = make(w, "r1");
+        r1 = make(w, "r1");
         r2 = make(w, "r2");
         set_role(w, x, r1, Some(Role::Read));
         set_role(w, r1, r2, Some(Role::Read));
         set_role(w, r2, u, Some(Role::Read));
         refer(w, u, Value::Strong(x));
     });
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, r2, b, Role::Read);
+    w.tell(0, r1, b);
+    hold(&mut w, r2);
+    hold(&mut w, r1);
+    w.run();
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "node 1 reads X through R1 and R2");
-    assert_eq!(holding(&mut w, 1, &r2), Some(Holding::Stub), "R2 held as a stub");
 }
 
 // spec/sync-set.md §2 (Stubs: a holder at sync or above on the roster of a thing it holds):
@@ -240,15 +240,13 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
     assert_eq!(holding(&mut w, 1, &x), None, "X's unit not synced");
 }
 
-// spec/permissions.md §2 (Granting to a thing: the grantee learns of it only from what it syncs or by being told), spec/sync-set.md §2 (Stubs: a chain
-// holder only as some reader of the unit holding the target's role entries logs it): node 0 grants
-// node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1 sync,
-// untold, and removes A. A holds sync on T0 through T1, but no reader of A's things reads T0's
-// roster, so nothing names T1 to node 1 as a holder it reaches T0 through: it keeps T1 unread
-// and enters nothing of T0 (wanted, found within T1's open, it follows T0 as a stub at most:
-// spec/sync-opens.md §4 Wanted).
+// spec/sync-opens.md §4 (Admissible: every actor whose keysets the node holds is tested): node 0
+// grants node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1
+// sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
+// keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.
+#[ignore = "issues/claim-open-ended-asymmetric.md"]
 #[test]
-fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
+fn a_sync_chain_untold_is_kept_by_the_holders_claim_spec_sync_opens_4() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let (t1, t0) = (make(&mut w, "t1"), make(&mut w, "t0"));
@@ -261,7 +259,7 @@ fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     set_role(&mut w, t0, a, None);
     w.run();
     assert_eq!(holding(&mut w, 1, &t1), Some(Holding::Unread), "T1 kept unread");
-    assert!(holding(&mut w, 1, &t0).is_none_or(|h| h == Holding::Stub), "nothing of T0");
+    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Unread), "T0 kept unread through T1");
     assert_eq!(reads(&mut w, 1, &t0), None, "nothing of T0 read");
 }
 

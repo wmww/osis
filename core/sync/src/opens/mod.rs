@@ -3174,9 +3174,9 @@ impl Opens {
                     Tested::ClaimKey { key, .. } => OfferItem::Hit { hit: h, sig: Some(bind.sign(key, &p)), level },
                     Tested::Proof(..) | Tested::Read(_) => OfferItem::Hit { hit: h, sig: None, level },
                 });
+                // every credential the filter shows goes, strongest first: an entry may be a
+                // false positive, which the peer refuses, and the next may still open P
                 sent.push(Sent::Hit { p, cred: Box::new(t.clone()), beacon: b });
-                // one Hit per sharing point: the first, the strongest, opens it
-                break;
             }
             // following P with no path, or by claims the peer's filter does not show: its head
             // is asked (spec/sync-store.md §6 Head)

@@ -286,41 +286,38 @@ impl Engine {
         Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, sk)).collect::<Vec<_>>()).collect())
     }
 
-    /// The holders this node reaches `s`'s things `things` through (spec/sync-opens.md §4
-    /// Admissible, tests): its own things (its node thing, the things it holds a grant on, its
-    /// link keys), each holder of a thing's independent it holds a read secret of (by the role
-    /// entries held), each thing naming `s` to it (a holder whose claim gave it a sync secret, a
-    /// followed link's key), and the public where it redeems a locator or the public holds a role there (at any
-    /// step), or where it holds `s` without reading it (at its head).
+    /// The holders whose claims this node tries on `s`'s things `things` (spec/sync-opens.md §4
+    /// Admissible, tests): every actor whose read or sync keysets it holds (its own things, those
+    /// boxed to it, its link keys, those it derives), whichever roster names them: a holder
+    /// chain to a thing is learned only from the thing's roster at its head, which a node trying
+    /// claims does not hold. And the public where it redeems a locator or the public holds a role
+    /// there (at any step), or where it holds `s` without reading it (at its head). Brute force:
+    /// claims are tried only while no held secret opens the head (`read_credentials_now`), and a
+    /// node holds the keysets of the few actors it holds roles through.
     pub(crate) fn claimants(&mut self, things: &[Tid]) -> super::Claimants {
         let me = self.core.tid();
-        let mut holders: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
         let mut keys: Vec<(Option<Tid>, osis_crypto::KemSecret)> = Vec::new();
         let mut public = false;
         let mut public_at_head = false;
         for t in things {
             public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
-            let reader = self.core.reader_of(t);
-            for (m, _) in self.core.key_holders(&reader) {
-                match m.is_public() {
-                    true => public = true,
-                    false => drop(holders.insert(m)),
-                }
-            }
-            // the things whose references bring it into the node closure: a holder its keys
-            // reach it through, whose claim it is found by before it holds the role entries
-            holders.extend(self.core.ix.closure.referrers(t));
-            // a share link's target: found by the claims of the Ks it is followed for
-            holders.extend(self.core.followed_links.target_of(t).into_iter().flatten().copied());
+            public |= self.core.key_holders(&self.core.reader_of(t)).iter().any(|(m, _)| m.is_public());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
                 Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),
                 None => {}
             }
         }
+        let mut actors: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
+        actors.extend(self.core.ix.secrets.keys_held().copied());
+        actors.extend(self.core.ix.actors.iter().copied());
+        actors.extend(self.core.link_keys.keys().copied());
         // a claim is sealed to the keyset its box of its role is to: a read claim to a read
         // keyset, a sync claim to a sync keyset (spec/sync-store.md §3 Claims)
-        for m in holders {
+        for m in actors {
+            if m.is_public() || self.core.destroyed(&m) || self.core.unmade(&m) {
+                continue;
+            }
             let Some(e) = self.core.epochs(&m) else { continue };
             for (_, x) in e.role(Role::Read).held_newest_first().into_iter().chain(e.role(Role::Sync).held_newest_first()) {
                 let k = x.kem();
