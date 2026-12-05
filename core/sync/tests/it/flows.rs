@@ -56,7 +56,7 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet_spec_sync_opens_4
 // an aspect of t, removes node 2's account from t, and writes other aspects of t (none covering
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): storm gone (heads per source); store node 1 never takes the removal: node 0's head lists no step key at its new sync epoch, so node 1 finds no claim there, and node 0 holds the kept unit no more"]
+#[ignore = "notes/dependence-proposal.md Build order 2 (not built: keys.0 `steps`): the removal leaves t a derived sync epoch whose step key no `steps` entry gives, so store node 1 finds no claim there and node 0 holds the kept unit no more"]
 #[test]
 fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};
