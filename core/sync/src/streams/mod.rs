@@ -117,7 +117,7 @@ pub trait Ground {
     fn rank(&mut self, s: &Tid, b: &BlobId, wrap: &Wrap) -> Rank;
     /// An entry of S kept unread here, taken: a claim of a holder this node reaches S's thing
     /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-store.md §3 Taking a
-    /// claim), at a step of S's registered path.
+    /// claim), at a step key known here.
     fn take_unread(&mut self, store: &crate::store::Store, s: &Tid, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         let _ = (store, s, e, bytes);
         Ok(Opening::NotOpen)
@@ -142,8 +142,8 @@ pub trait Ground {
         let _ = (s, b);
         false
     }
-    /// The write key of the head S's `sync.0` records here (`ReadCredentials::head`), which the
-    /// store's served path follows.
+    /// A write key of S's head as the engine judges it here (`ReadCredentials::head`), which the
+    /// store's served head follows.
     fn head_write(&mut self, s: &Tid) -> Option<osis_crypto::VerifyingKey> {
         let _ = s;
         None
@@ -650,9 +650,8 @@ impl Ground for EngineGround<'_> {
     }
 
     fn take_unread(&mut self, store: &crate::store::Store, s: &Tid, e: &Entry, bytes: &[u8]) -> Result<Opening> {
-        let path = store.path(s)?;
         let pages = crate::store::page_bytes(self.engine, store, bytes)?;
-        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages, path.as_ref().map(|p| p.steps.as_slice()).unwrap_or_default()).map_err(Into::into);
+        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages).map_err(Into::into);
         opened(self.engine, &e.blob, o)
     }
 
@@ -685,7 +684,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn head_write(&mut self, s: &Tid) -> Option<osis_crypto::VerifyingKey> {
-        Some(self.engine.read_credentials(s).ok()??.head.as_ref()?.keys.write)
+        self.engine.read_credentials(s).ok()??.head.as_ref()?.write.first().copied()
     }
 
     fn rank(&mut self, s: &Tid, b: &BlobId, wrap: &Wrap) -> Rank {

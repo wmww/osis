@@ -3,9 +3,9 @@
 //! commit). A stub's sync-only cut (spec/wire.md §4 `SyncOnlyCut`, spec/permissions.md §4 Stub)
 //! has its thing followed; a cut is read for that and its holders alone, nothing of it applies.
 //!
-//! Invariant (security; spec/sync.md §3 "only a step on the node's own path bearing the sync key
-//! of a held secret keeps S's entries"): a sync-only cut is anyone's word who may log under a
-//! unit (a writer, or a depositor); it names a thing to follow and gives no secret, step or role.
+//! Invariant (security; spec/sync-judgement.md §6: only a head sync epoch whose secret is held
+//! keeps S's entries): a sync-only cut is anyone's word who may log under a unit (a writer, or a
+//! depositor); it names a thing to follow and gives no secret or role.
 
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};
@@ -112,12 +112,9 @@ pub(crate) fn forget(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 /// it holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unread {
-    /// The secrets held that a step of the thing's `sync.0` state bears.
+    /// Every sync secret of the thing's own held here (osis-sync's `unread` judges them against
+    /// the head).
     pub secrets: BTreeMap<Epoch, Secret32>,
-    /// Every sync secret held of the thing (`secrets` and those no such step bears yet): what is
-    /// judged against the steps registered with this node (its stored path, osis-sync's;
-    /// spec/crypto.md §4 Established: a step of its stored path bearing the secret's sync key).
-    pub candidates: BTreeMap<Epoch, Secret32>,
 }
 
 impl Unread {
@@ -140,13 +137,8 @@ impl Core {
     fn unread_derived(&self, t: &Tid) -> Unread {
         // what role commits gave (a box applied, a lowering) and claims gave (a sync holder's,
         // spec/sync-store.md §3 Taking a claim): `t`'s own sync secrets, never derived ones
-        let candidates: BTreeMap<Epoch, Secret32> = self.ix.secrets.get(t).map(|e| e.role(Role::Sync).held().map(|(e, s)| (e, s.secret().clone())).collect()).unwrap_or_default();
-        // borne by a step of its `sync.0`, or of the path heard of its unit, its tid
-        let recorded = self.ix.steps.get(t);
-        let heard: Vec<[u8; 32]> = self.heard.get(t).into_iter().flat_map(|p| p.iter().map(|st| st.keys.sync.to_bytes()).collect::<Vec<_>>()).collect();
-        let bears = |k: &[u8; 32]| recorded.as_ref().is_some_and(|r| r.bears_sync(k)) || heard.contains(k);
-        let secrets = candidates.iter().filter(|(_, s)| bears(&sync_key(s))).map(|(e, s)| (*e, s.clone())).collect();
-        Unread { secrets, candidates }
+        let secrets = self.ix.secrets.get(t).map(|e| e.role(Role::Sync).held().map(|(e, s)| (e, s.secret().clone())).collect()).unwrap_or_default();
+        Unread { secrets }
     }
 
     /// The holders a sync-only cut of `x` was taken under (spec/permissions.md §4 Stub: the unit of

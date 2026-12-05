@@ -1,7 +1,7 @@
 //! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
-//! Units come with secrets of their own (`rotation::own_secrets`), steps by sync once their rotations are logged (`Engine::due_step`, `issue_due_step`).
+//! Units come with secrets of their own (`rotation::own_secrets`).
 
 use super::blobs::Body;
 use crate::evidence::held::Ev;
@@ -19,8 +19,8 @@ pub type Parts = BTreeSet<usize>;
 /// the parts S's readers read there (`Engine::cut_parts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cut {
-    /// S's evidence; `step`: the copy records a step placing a listed key.
-    Evidence { step: bool },
+    /// S's evidence; `places`: the copy's `keys.0` part places a listed key.
+    Evidence { places: bool },
     /// Keys: a public key record, a carried cause, holder keys.
     Keys,
 }
@@ -187,9 +187,9 @@ impl Engine {
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Tid) -> Certs {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
-        let stepped = ev.stepped(g).cloned().unwrap_or_default();
+        let placing = ev.placing(g).cloned().unwrap_or_default();
         for (c, x) in &req {
-            self.add_cut(c, x, Cut::Evidence { step: stepped.contains(&(*c, *x)) }, &mut out);
+            self.add_cut(c, x, Cut::Evidence { places: placing.contains(&(*c, *x)) }, &mut out);
         }
         // a key has no record: its grant's target's is the one read
         for (a, b) in ev.edges(g).into_iter().flatten() {
@@ -239,12 +239,12 @@ impl Engine {
     /// X the walk gives from `g`'s unit, outside it. Where `g`'s keys open X: each held commit
     /// with a role-class part on X, cut to the stub (`stub_parts`: the pieces boxing `g`, the
     /// holders on its chains to X or the public), with its evidence, and X's public key record
-    /// (its unit and step keys); else, `g` holding sync on X as its unit judges it
+    /// (its keysets); else, `g` holding sync on X as its unit judges it
     /// (`units::unit_role`), X's sync-only cut naming the holders on `g`'s chains of sync to X.
     fn stub_certificates(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
         for x in self.core.ix.closure.unit_stubs(g) {
             if self.core.keys_open(g, &x) {
-                let role = |ak: &str| matches!(ak, "roles.0" | "signers.0" | "secrets.0" | "sync.0");
+                let role = |ak: &str| matches!(ak, "roles.0" | "signers.0" | "secrets.0" | "keys.0");
                 let cs: BTreeSet<CommitId> = self.core.aspects_of(&x).filter(|((_, ak), _)| role(ak.as_str())).flat_map(|(_, cs)| cs.iter().map(|(_, c)| *c).collect::<Vec<_>>()).collect();
                 let mut open = crate::sync::units::chain_holders(&self.core, crate::sync::units::Ctx::Read(*g), g, &x, osis_base::Role::Read);
                 open.extend([*g, Tid::PUBLIC]);
@@ -294,7 +294,7 @@ impl Engine {
     }
 
     /// The stub cut of commit `c` on `x` for readers opening `open`: its
-    /// grant-class and `sync.0` parts, its `secrets.0` pieces naming a holder of `open` or none
+    /// grant-class and `keys.0` parts, its `secrets.0` pieces naming a holder of `open` or none
     /// (the rest piece). Invariant (security): nothing outside `x`; a box part only beside its
     /// grant-class parts.
     fn stub_parts(&mut self, c: &CommitId, x: &Tid, open: &BTreeSet<Tid>) -> Parts {
@@ -305,7 +305,7 @@ impl Engine {
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let take = match a.ak.as_str() {
                 "secrets.0" => named.get(&i).is_none_or(|hs| hs.is_empty() || hs.iter().any(|h| open.contains(h))),
-                ak => grant(ak) || ak == "sync.0",
+                ak => grant(ak) || ak == "keys.0",
             };
             if take {
                 out.insert(i);
@@ -352,8 +352,8 @@ impl Engine {
     }
 
     /// `cut`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's cut, each
-    /// part whole): evidence, its grant-class parts and, recording a step placing a listed key, its
-    /// `sync.0`; keys, its `keys.0`. Beside a `keys.0` part, the commit's grant-class parts on
+    /// part whole): evidence, its grant-class parts and, placing a listed key, its `keys.0`; keys,
+    /// its `keys.0`. Beside a `keys.0` part, the commit's grant-class parts on
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
     /// Invariant (security): nothing outside `x`; a box part only beside its grant-class parts.
@@ -366,7 +366,7 @@ impl Engine {
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
             let take = match cut {
-                Cut::Evidence { step } => grant(ak) || (step && ak == "sync.0"),
+                Cut::Evidence { places } => grant(ak) || (places && ak == "keys.0"),
                 Cut::Keys => ak == "keys.0",
             };
             if take {
@@ -390,18 +390,18 @@ impl Engine {
     }
 
     /// The evidence `ev` closes `seeds` over (`Evidence::closure_of`, seeds not included), each
-    /// copy cut to evidence, added to `out`; a seed recording a step another places gets its
-    /// `sync.0` part too.
+    /// copy cut to evidence, added to `out`; a seed placing a key another lists gets its `keys.0`
+    /// part too.
     pub(crate) fn add_closure(&mut self, ev: &Ev, seeds: &BTreeSet<(CommitId, Tid)>, out: &mut Certs) {
         if seeds.is_empty() {
             return;
         }
-        let (members, stepped) = ev.closure_of(seeds);
+        let (members, placing) = ev.closure_of(seeds);
         for (c, x) in members.keys() {
-            self.add_cut(c, x, Cut::Evidence { step: stepped.contains(&(*c, *x)) }, out);
+            self.add_cut(c, x, Cut::Evidence { places: placing.contains(&(*c, *x)) }, out);
         }
-        for (c, x) in stepped.iter().filter(|s| seeds.contains(*s)) {
-            out.add(*c, self.parts_of(c, &BTreeSet::from([*x]), &["sync.0"]));
+        for (c, x) in placing.iter().filter(|s| seeds.contains(*s)) {
+            out.add(*c, self.parts_of(c, &BTreeSet::from([*x]), &["keys.0"]));
         }
     }
 
@@ -419,7 +419,7 @@ impl Engine {
             out.records.insert(e);
             let frozen: BTreeSet<(CommitId, Tid)> = ["roles.0", "signers.0"].into_iter().filter_map(|k| osis_base::Ak::new(k).ok()).flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
             for (c, x) in &frozen {
-                self.add_cut(c, x, Cut::Evidence { step: false }, out);
+                self.add_cut(c, x, Cut::Evidence { places: false }, out);
             }
             self.add_closure(ev, &frozen, out);
         }
@@ -523,7 +523,7 @@ impl Engine {
     /// `t`'s current `keys.0` commits (spec/permissions.md §4): every held commit whose `keys.0`
     /// body on `t` has a write live in `t`'s state, a compaction snapshot among them. So they rebuild
     /// the state whole: the newest keyset per role (forks included) with its box records, and
-    /// whichever commits last wrote the other fields (`step`).
+    /// whichever commits last wrote the other fields.
     pub fn current_keys(&mut self, t: &Tid) -> Result<BTreeSet<CommitId>> {
         let t = *t;
         self.read(|tx| current_keys_in(tx, &t))
@@ -563,7 +563,7 @@ impl Engine {
             let aks: &[&str] = if causes.contains(d) { &["roles.0", "keys.0"] } else { &["roles.0"] };
             let things: BTreeSet<Tid> = h.aspects.iter().filter(|a| aks.contains(&a.ak.as_str())).map(|a| a.tid).collect();
             for x in &things {
-                let mut parts = self.cut_parts(d, x, Cut::Evidence { step: false });
+                let mut parts = self.cut_parts(d, x, Cut::Evidence { places: false });
                 if causes.contains(d) {
                     parts.extend(self.cut_parts(d, x, Cut::Keys));
                 }
@@ -705,7 +705,9 @@ mod tests {
         let a = independent_thing(&mut lp, 0);
         lp.peers[0].engine.grant(&a, &p1, &grant(Role::Admin)).unwrap();
         lp.sync(0, 1).unwrap();
-        let rot = lp.peers[1].engine.rotate_leaving_out(&a, &Role::ALL, &[]).unwrap().unwrap();
+        // read and sync only: a rotation of write or admin would place the keys T's minting lists
+        // (spec/crypto.md §7), carrying it as T's evidence whoever holds A
+        let rot = lp.peers[1].engine.rotate_leaving_out(&a, &[Role::Sync, Role::Read], &[]).unwrap().unwrap();
         let k = lp.peers[1].engine.epochs(&a).unwrap().read.newest_held().unwrap().0;
         lp.sync(1, 0).unwrap();
         // T under A: its record grant makes A its mint admin

@@ -271,9 +271,9 @@ fn waiting_parts_boxes_are_read_in_either_order_spec_crypto_4() {
     let part = |t: Tid| on_blob(&blob, t);
     let (one, two, whole) = (part(g), part(h), blob.encode());
     let plain = {
-        // G's part is no `secrets.0` (an empty `sync.0`): only the waiting part's boxes can be read
+        // G's part is no `secrets.0` (an empty `signers.0`): only the waiting part's boxes can be read
         let mut cb = CommitBuilder::new(Kind::Role, ts, author, osis_commit::Path::default(), Form::Commit);
-        let lab = osis_base::Ak::new("sync.0").unwrap();
+        let lab = osis_base::Ak::new("signers.0").unwrap();
         let empty = forged_write(&cb, g, &lab, r.hi, &Value::Map(Default::default()));
         for aw in std::iter::once(empty).chain(pieces.iter().map(|p| AspectWrite::new(h, secrets.clone(), r.lo, r.hi, p.clone()))) {
             let mut aw = aw;

@@ -1,6 +1,6 @@
 //! What the store follows (notes/sync-store.md): the units this node syncs
-//! (`SyncsFollow`), the engine's caps, and the served path of each unit read here (its thing's
-//! `sync.0` record, spec/sync-store.md §5), each an `Effects` value, so a step costs what moved;
+//! (`SyncsFollow`), the engine's caps, and the served head of each unit held here (spec/sync-store.md
+//! §3, §5), each an `Effects` value, so a step costs what moved;
 //! the entries that did not open, parked under the read secrets that may open them (`Parked`);
 //! and the entries carrying a commit that pends here (`Carriers`).
 
@@ -10,7 +10,8 @@ use crate::types::{Holding, Result};
 use osis_base::memo::{Effects, Feed, Removals};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_engine::Engine;
-use osis_engine::sync::{Caps, Opened, Path};
+use osis_engine::sync::{Caps, Opened};
+use osis_blob::Head;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -18,8 +19,8 @@ use std::sync::Arc;
 pub struct Follow {
     set: SyncsFollow,
     caps: Effects<(), Arc<Caps>>,
-    /// Per unit read here, its thing and its recorded path.
-    paths: Effects<(Tid, Tid), Option<Arc<Path>>>,
+    /// Per unit held here, its thing and its head.
+    heads: Effects<(Tid, Tid), Option<Arc<Head>>>,
     /// Per awaited value, the read secrets it names, current or not, and whether they open its
     /// sections whole: what opens a parked entry.
     creds: Effects<Awaits, Keys>,
@@ -375,7 +376,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, paths: Effects::new("store: paths"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeMap::new(), carriers: Carriers::default() }
+        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeMap::new(), carriers: Carriers::default() }
     }
 }
 
@@ -428,13 +429,12 @@ impl Follow {
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
         for (s, was, now) in &moved {
-            // every holder serves the path its `sync.0` records, a node keeping S unread too
-            // (spec/sync-store.md §3)
+            // every holder serves its head, a node keeping S unread too (spec/sync-store.md §3)
             for t in was.iter().flat_map(|(ts, _)| ts.iter()) {
-                self.paths.unwant(&(*s, *t));
+                self.heads.unwant(&(*s, *t));
             }
             for t in now.iter().flat_map(|(ts, _)| ts.iter()) {
-                self.paths.want((*s, *t));
+                self.heads.want((*s, *t));
             }
             if self.read.remove(s).is_some() {
                 self.creds.unwant(&Awaits::Sync(*s));
@@ -466,12 +466,12 @@ impl Follow {
             store.set_caps(&c);
             acted = true;
         }
-        for (s, t) in self.paths.due() {
-            // a path no step of which counts here any more (its role entries gone with the
-            // thing's secrets) leaves the store's as it stands
-            let r = self.paths.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_tids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.path.steps.is_empty()).map(|o| o.path.clone())))?;
-            if let Some((_, Some(p))) = r {
-                store.serve_path(&s, &p)?;
+        for (s, t) in self.heads.due() {
+            // a head this node judges no more (a hint: no current sync secret held) leaves the
+            // store's as it stands
+            let r = self.heads.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_tids(&t)?.iter().find(|o| o.id == s && !o.hint && !o.head.is_empty()).map(|o| o.head.clone())))?;
+            if let Some((_, Some(h))) = r {
+                store.serve_head(&s, &h)?;
                 charge_unvouched(engine, store, &s)?;
                 acted = true;
             }

@@ -98,9 +98,9 @@ fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
 
 // spec/sync-store.md §2 (A thing's `created.0` writes go where its other parts go),
 // spec/commits.md §5 (What a held thing needs): node 0 mints t, gives node 1's account read on
-// it, mints u with admin t, gives node 1 sync on u (u gets a unit, written to `sync.0` on u),
-// telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
-// holds u, carries u's `sync.0` write under u's unit only, never under t's, so the quiet
+// it, mints u with admin t, gives node 1 sync on u (u gets a unit, its keysets written to `keys.0`
+// on u), telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
+// holds u, carries u's `keys.0` write under u's unit only, never under t's, so the quiet
 // check (a caught-up reader of t's unit lacks no body a holder there must hold) passes.
 #[test]
 fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2() {
@@ -108,7 +108,7 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let s = w.engine(0).unit_tid_of(&t).unwrap().unwrap();
-    let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "sync.0"))).collect();
+    let writes: Vec<CommitId> = w.engine(0).commit_ids().into_iter().filter(|c| w.engine(0).header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == u && a.ak.as_str() == "keys.0"))).collect();
     assert!(!writes.is_empty(), "u's unit is written");
     let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());
     assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");

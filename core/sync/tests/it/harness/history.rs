@@ -1398,11 +1398,11 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     && !excused
                     && !hides_log
                     && want == Some(Holding::Unread)
-                    && let Some((depth, recorded)) = recorded_steps(w, t, s)
+                    && let Some(heads) = readers_heads(w, t, s)
                 {
-                    let path = w.store(i).path(s).expect("path").map(|p| p.steps.iter().map(|st| st.id()).collect::<Vec<_>>()).unwrap_or_default();
-                    if path.len() != depth || !path.last().is_some_and(|h| recorded.contains(h)) {
-                        panic!("node {i} keeps thing {k} unread at step {:?} ({} deep), its readers' head is {depth} deep\n{}", path.last(), path.len(), why_role(w, i, t));
+                    let head = w.store(i).head(s).expect("head").map(|h| h.id());
+                    if !head.is_some_and(|h| heads.contains(&h)) {
+                        panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
                     }
                 }
                 if let Some(s) = &ids[k]
@@ -1418,17 +1418,17 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
     }
 }
 
-/// The length of the path an online node reading `t` records for its unit `s`, with every
-/// step its `sync.0` records, when one does.
-fn recorded_steps(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<(usize, BTreeSet<osis_blob::StepId>)> {
+/// The heads the online nodes reading `t` judge for its unit `s`, when one does.
+fn readers_heads(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<BTreeSet<osis_blob::HeadId>> {
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
+    let mut out = BTreeSet::new();
     for i in on {
         let reads = w.engine(i).sync_set().expect("sync set").ids.get(s).is_some_and(|(_, h)| *h == Holding::Read);
         if reads && let Some(o) = w.engine(i).unit_tids(t).expect("units").iter().find(|o| o.id == *s && !o.hint) {
-            return Some((o.path.steps.len(), o.tree.keys().copied().collect()));
+            out.insert(o.head.id());
         }
     }
-    None
+    (!out.is_empty()).then_some(out)
 }
 
 /// Debug builds: node `i`'s role on `t` and its secrets (`World::why_role`) and every node's open

@@ -30,7 +30,7 @@ use crate::session::RequestId;
 use crate::types::{ConnId, Result, SourceClass};
 use osis_base::{BlobId, Mono, Tid};
 use osis_base::memo::Effects;
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use osis_crypto::{Signature, SigningSecret, VerifyingKey};
 use osis_proto::{Code, DepositItem, Msg, OfferItem};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,8 +49,8 @@ type Key = (Tid, BlobId);
 pub trait Judge {
     /// The deposit key S's offers are signed with.
     fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>>;
-    /// The deposit key of recorded step `step` of S, where held (`Target::On`).
-    fn step_deposit_key(&mut self, s: &Tid, step: &StepId) -> Result<Option<SigningSecret>>;
+    /// The deposit key of a sync epoch of source head `head` of S, where held (`Target::On`).
+    fn head_deposit_key(&mut self, s: &Tid, head: &SrcHead) -> Result<Option<SigningSecret>>;
     /// Whether `b` is a role entry of S, signed so (`Target::On`: a pulled entry's row does not
     /// say).
     fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool;
@@ -64,8 +64,8 @@ impl Judge for osis_engine::Engine {
     fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
         Ok(self.signers(s)?.deposit)
     }
-    fn step_deposit_key(&mut self, s: &Tid, step: &StepId) -> Result<Option<SigningSecret>> {
-        Ok(self.read_credentials(s)?.and_then(|c| c.keys.get(step).and_then(|k| k.deposit.clone())))
+    fn head_deposit_key(&mut self, s: &Tid, head: &SrcHead) -> Result<Option<SigningSecret>> {
+        Ok(self.read_credentials(s)?.and_then(|c| head.iter().find_map(|(k, _)| c.at(&k.to_bytes())).map(|h| h.deposit.clone())))
     }
     fn role_entry(&mut self, s: &Tid, b: &BlobId) -> bool {
         osis_engine::Engine::role_entry(self, s, b)
@@ -80,9 +80,9 @@ impl Judge for osis_engine::Engine {
 pub enum Target {
     /// Sources of S keeping S unread.
     Stores,
-    /// The sources on these connections, each on the step given (signed with its deposit key):
+    /// The sources on these connections, each at the head given (signed with its deposit key):
     /// an entry of the store, deposited or not.
-    On(BTreeMap<ConnId, StepId>),
+    On(BTreeMap<ConnId, SrcHead>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -435,7 +435,7 @@ fn may_take(net: &impl Net, conn: ConnId, s: &Tid, target: &Target) -> bool {
 fn signing_key(judge: &mut dyn Judge, k: &Key, target: &Target, conn: ConnId) -> Result<Option<SigningSecret>> {
     match target {
         Target::On(on) => match on.get(&conn) {
-            Some(step) => judge.step_deposit_key(&k.0, step),
+            Some(head) => judge.head_deposit_key(&k.0, head),
             None => Ok(None),
         },
         Target::Stores => judge.deposit_key(&k.0),

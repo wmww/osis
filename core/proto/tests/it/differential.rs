@@ -76,24 +76,15 @@ fn opt_of(v: &Value, f: impl Fn(&Value) -> R) -> R {
     opt(v)?.map_or(Ok(()), f)
 }
 
-/// Canonical bytes of one CBOR item, as a byte string.
-fn canonical(v: &Value, max: usize) -> Result<Value, &'static str> {
-    let Value::Bytes(x) = v else { return Err("embedded bytes") };
-    ok(x.len() <= max, "embedded size")?;
-    let d = cbor::decode(x, &Limits::new(512, MAX_MESSAGE)).map_err(|_| "embedded cbor")?;
-    ok(cbor::encode(&d) == *x, "embedded canonical")?;
-    Ok(d)
-}
-
-/// spec/wire.md §8 `Step`, its canonical bytes.
-fn step(v: &Value) -> R {
-    let s = canonical(v, MAX_MESSAGE)?;
-    let a = tuple(&s, 7)?;
-    b(&a[0], SID)?;
-    opt_of(&a[1], |p| b(p, 32))?;
-    a[2..7].iter().try_for_each(|k| b(k, 32))?;
-    // the four role keys are Ed25519 public keys: bytes that are none are malformed
-    a[2..6].iter().try_for_each(|k| ok(matches!(k, Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "role key"))
+/// spec/wire.md §11.2 `head`: `[[sync_pk, [step_key*]]*]`, each list at most 64, the sync key
+/// an Ed25519 public key.
+fn head(v: &Value) -> R {
+    let cap = 64;
+    list(v, 0, cap, |e| {
+        let a = tuple(e, 2)?;
+        ok(matches!(&a[0], Value::Bytes(x) if osis_crypto::VerifyingKey::from_slice(x).is_ok()), "sync key")?;
+        list(&a[1], 0, cap, |k| b(k, 32))
+    })
 }
 
 fn val(v: &Value) -> R {
@@ -144,7 +135,7 @@ fn event(v: &Value, cursorless: bool) -> R {
         }
         (Some(1), 2) => b(&a[1], 32),
         (Some(2), 2) => ok(cursorless, "full outside a cursorless stream").and(boolean(&a[1])),
-        (Some(3), 2) => step(&a[1]),
+        (Some(3), 2) => head(&a[1]),
         // "for anything but room": not 0 (taken) and not 12 (room is told by Full)
         (Some(4), 3) => ok(cursorless, "refused outside a cursorless stream").and(b(&a[1], 32)).and(ok(uint(&a[2]).is_some_and(|c| c != 0 && c != 12), "refused code")),
         _ => Err("event"),
@@ -364,9 +355,9 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(distinct.len() == ids.len(), "a commit ID twice")
             })
         }),
-        // Head: a unit and `Opt(step ID)`; HeadReply: at most ⌊REPLY_BUDGET / 224⌋ steps
-        49 => n(2).and_then(|_| b(&a[0], SID)).and_then(|_| opt_of(&a[1], |x| b(x, 32))),
-        50 => n(1).and_then(|_| list(&a[0], 0, (REPLY_BUDGET / 224) as usize, step)),
+        // Head: a unit; HeadReply: a `head`
+        49 => n(1).and_then(|_| b(&a[0], SID)),
+        50 => n(1).and_then(|_| head(&a[0])),
         51 => n(1).and_then(|_| b(&a[0], SID)),
         _ => return Err("unknown kind"),
     };
@@ -445,40 +436,6 @@ fn nodes(v: &Value) -> usize {
     }
 }
 
-/// Mutates also inside the canonical bytes a byte string carries (steps),
-/// so their layouts are reached.
-fn mutate_embedded(v: &mut Value, r: &mut Rng) {
-    fn paths(v: &Value, here: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
-        match v {
-            Value::List(l) => {
-                for (i, x) in l.iter().enumerate() {
-                    here.push(i);
-                    paths(x, here, out);
-                    here.pop();
-                }
-            }
-            Value::Bytes(b) if b.len() > 40 && cbor::decode(b, &Limits::new(512, MAX_MESSAGE)).is_ok_and(|d| matches!(d, Value::List(_))) => out.push(here.clone()),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    paths(v, &mut Vec::new(), &mut out);
-    if out.is_empty() {
-        return;
-    }
-    let path = &out[r.below(out.len())];
-    let mut at = &mut *v;
-    for i in path {
-        let Value::List(l) = at else { return };
-        at = &mut l[*i];
-    }
-    let Value::Bytes(bytes) = at else { return };
-    let Ok(mut inner) = cbor::decode(bytes, &Limits::new(512, MAX_MESSAGE)) else { return };
-    let mut k = r.below(nodes(&inner));
-    mutate(&mut inner, &mut k, r);
-    *bytes = cbor::encode(&inner);
-}
-
 // spec/wire.md §11.2, §12: an independent decoder written from the layouts accepts exactly
 // what `Msg::decode` accepts, on every example and its mutations, and an accepted body
 // re-encodes to its bytes
@@ -498,10 +455,6 @@ fn decoder_agrees_with_the_spec_layouts_spec_wire_11_2() {
                 let i = r.below(body.len());
                 if r.next() & 1 == 1 { body[i] = r.next() as u8 } else { body.truncate(i.max(1)) }
                 body
-            }
-            1 => {
-                mutate_embedded(&mut v, &mut r);
-                cbor::encode(&v)
             }
             _ => {
                 for _ in 0..1 + r.below(3) {

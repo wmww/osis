@@ -8,7 +8,7 @@ use osis_commit::{CommitBlob, Envelope, Section};
 use osis_base::{BlobId, CommitId, Role, Tid, Time};
 use osis_crypto::{CryptoRngCore, Epoch, RoleKey, Secret32, SigningSecret};
 use osis_keys::ActorEpochs;
-use osis_blob::Step;
+use osis_blob::Head;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -164,7 +164,7 @@ impl BodyCtx {
     }
 }
 
-/// The role keys this node holds for a peer's head (spec/sync-store.md §2, spec/sync-store.md §6).
+/// The role keys this node holds for a head (spec/sync-store.md §2, spec/sync-store.md §6).
 #[derive(Clone, Default)]
 pub struct HeadKeys {
     /// Opens (any held secret, spec/crypto.md §4: opening is not encrypting under).
@@ -173,7 +173,7 @@ pub struct HeadKeys {
     pub sync_established: bool,
     /// Stamps and level-3 deletes (an established epoch).
     pub write: Option<SigningSecret>,
-    /// Unit-wide deletes and child steps (an established epoch).
+    /// Unit-wide deletes (an established epoch).
     pub delete: Option<SigningSecret>,
     /// Deposits (any held secret of the sync key's epoch).
     pub deposit: Option<SigningSecret>,
@@ -1054,17 +1054,18 @@ impl Engine {
         Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
     }
 
-    /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, spec/sync-store.md §6): any
-    /// held secret opens and deposits; stamps and deletes need an established epoch (spec/crypto.md §4).
-    pub fn head_keys(&mut self, g: &Tid, head: &Step) -> Result<HeadKeys> {
+    /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, §6): per
+    /// role, of the first head key whose secret is held here; any held secret opens and deposits,
+    /// stamps and deletes need an established epoch (spec/crypto.md §4).
+    pub fn head_keys(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
 
-    fn head_keys_derived(&mut self, g: &Tid, head: &Step) -> Result<HeadKeys> {
+    fn head_keys_derived(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
         let mut k = HeadKeys::default();
         if let Some(e) = self.epochs(g) {
             let keys = self.core.role_key_epochs(g);
-            if let Some((ep, s, _)) = matching(&keys.sync, &e, RoleKey::Sync, &head.keys.sync) {
+            if let Some((ep, s, _)) = head.keys(RoleKey::Sync).into_iter().find_map(|pk| matching(&keys.sync, &e, RoleKey::Sync, pk)) {
                 k.sync = Some(s);
                 k.deposit = e.sync.reading_secret(&ep).map(|s| osis_crypto::role_key(RoleKey::Deposit, s));
                 k.sync_established = self.established(g, &e, Role::Sync, &ep);
@@ -1074,39 +1075,31 @@ impl Engine {
                 k.write = w;
                 k.epochs[1] = Some(ep);
             }
-            if let Some((ep, s, checked)) = matching(&keys.delete, &e, RoleKey::Delete, &head.keys.delete) {
+            if let Some((ep, s, checked)) = head.keys(RoleKey::Delete).into_iter().find_map(|pk| matching(&keys.delete, &e, RoleKey::Delete, pk)) {
                 if checked && self.established(g, &e, Role::Admin, &ep) {
                     k.delete = Some(s);
                 }
                 k.epochs[2] = Some(ep);
             }
         }
-        // kept unread: a sync secret held, the head bearing its key, is established
-        // under S (spec/crypto.md §4 Established)
+        // kept unread: a held sync secret whose key the head bears
         if k.sync.is_none()
-            && let Some((ep, s)) = self.core.unread(g).candidates.iter().find(|(_, s)| crate::per_unit::unread::sync_key(s) == head.keys.sync.to_bytes())
+            && let Some((ep, s)) = self.core.unread(g).secrets.iter().find(|(_, s)| head.keys(RoleKey::Sync).iter().any(|pk| crate::per_unit::unread::sync_key(s) == pk.to_bytes()))
         {
             k.sync = Some(osis_crypto::role_key(RoleKey::Sync, s));
             k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, s));
             k.sync_established = true;
             k.epochs[0] = Some(*ep);
         }
-        // the deposit key derives from the sync secret whose sync key the head bears (spec/sync-store.md §2)
-        k.deposit = k.deposit.filter(|d| d.verifying_key() == head.keys.deposit);
         Ok(k)
     }
 
-    /// `head_keys`' write key alone (`Engine::step_write_key`).
-    pub(crate) fn head_write_key(&self, g: &Tid, head: &Step) -> Option<SigningSecret> {
-        let e = self.epochs(g)?;
-        self.head_write(g, &e, head)?.1
-    }
-
-    /// The epoch of `head`'s write key held of `g`'s epochs `e`, and the key where this node
-    /// stamps under it: stamps and deletes are encrypting under, never from a reading-only
-    /// secret, and only in an established epoch.
-    fn head_write(&self, g: &Tid, e: &ActorEpochs, head: &Step) -> Option<(Epoch, Option<SigningSecret>)> {
-        let (ep, s, checked) = matching(&self.core.role_key_epochs(g).write, e, RoleKey::Write, &head.keys.write)?;
+    /// The epoch of a head write key held of `g`'s epochs `e`, and the key where this node stamps
+    /// under it: stamps and deletes are encrypting under, never from a reading-only secret, and
+    /// only in an established epoch.
+    fn head_write(&self, g: &Tid, e: &ActorEpochs, head: &Head) -> Option<(Epoch, Option<SigningSecret>)> {
+        let keys = self.core.role_key_epochs(g);
+        let (ep, s, checked) = head.keys(RoleKey::Write).into_iter().find_map(|pk| matching(&keys.write, e, RoleKey::Write, pk))?;
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))
     }
 

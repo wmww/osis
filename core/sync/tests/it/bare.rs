@@ -86,7 +86,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new(), copies: Default::default() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
     let asks = [
-        Msg::Head { id: 2, unit_tid: s, after: None },
+        Msg::Head { id: 2, unit_tid: s },
         Msg::Delete { id: 3, unit_tid: s, items: vec![osis_blob::DeleteItem { blob, by: Vec::new(), sig: osis_crypto::Signature([7; 64]) }] },
         Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit_tid: s, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(s, vec![blob])] },
@@ -136,7 +136,7 @@ fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
-        assert!(matches!(&known[0], Msg::HeadReply { steps, .. } if !steps.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
+        assert!(matches!(&known[0], Msg::HeadReply { head, .. } if !head.is_empty()), "node {i} answers the public Head: {:?}", known[0]);
         assert_eq!(mask(&known[1..]), mask(&unknown[1..]), "node {i} answers the rest as for a random tid");
     }
 }

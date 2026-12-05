@@ -55,12 +55,10 @@ pub fn seeds() -> Vec<(&'static str, Vec<Vec<u8>>)> {
     let mut prefixes = field_bytes("blob", "prefix");
     prefixes.extend(field_bytes("blob", "blob"));
     prefixes.extend(field_bytes("blob", "padded"));
-    let steps = field_bytes("step", "step");
     let mut links = field_bytes("link", "bytes");
     links.extend(field_text("link", "text").into_iter().map(|t| [vec![0], t].concat()));
     vec![
         ("blob_prefix", prefixes),
-        ("step", steps),
         ("link", links),
         ("cbor_decode", cbor),
         ("proto_frame", proto),

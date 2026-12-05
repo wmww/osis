@@ -1266,7 +1266,7 @@ fn an_evicted_record_goes_whole_and_is_a_first_contact_spec_sync_opens_3() {
     let mut p = readers();
     let rid = p.a.opens.record(p.ca).unwrap();
     // rows of other modules in the record: a stand (store), a source's word (streams)
-    let stand = osis_sync::store::Stand { at: osis_base::Time(1), logged: osis_base::BlobId([1; 32]), head: osis_blob::StepId([2; 32]), fall: 0 };
+    let stand = osis_sync::store::Stand { at: osis_base::Time(1), logged: osis_base::BlobId([1; 32]), head: osis_blob::HeadId([2; 32]), fall: 0 };
     p.a.store.set_stand(Source::Record(rid), &S, b"body", Some(&stand)).unwrap();
     p.a.store.with_tx(|t| t.record_put_row(&rid, b'k', &S, &[3; 32], Vec::new())).unwrap();
     // in use: kept whatever the budget
@@ -1869,7 +1869,7 @@ fn a_node_with_no_path_asks_head_spec_sync_store_6() {
     g.table.set(S, Some(claimant(&st, &claim)));
     let mut p = Pair::new(g, k, Proven::default(), Proven::default());
     p.run();
-    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, after: None, .. } if *unit_tid == S)).count();
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S)).count();
     assert_eq!(heads(&p), 1, "asked Head once");
     let answered = p.log.iter().any(|(by_a, m)| !*by_a && matches!(m, Msg::Error { code: Code::UNKNOWN_UNIT, .. }));
     assert!(answered, "a node not holding S answers 13");

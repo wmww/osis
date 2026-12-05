@@ -162,61 +162,6 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permiss
     assert_eq!(r.body_valid(&k2, &d, &reg), Some(true), "and K's later write stands");
 }
 
-// notes/evidence-derivation.md, Engine hand tests (spec/crypto.md §7 Checked keys; spec/permissions.md §4 Evidence
-// of a commit): a write on D (delete base G) listing G's second step's keys; G issues a third step
-// and its `sync.0` is compacted. The snapshot records every step from the root on, each entry
-// keeping its recording write's stamp (so "recorded by a write ordered before the commit" reads
-// the same), and is a copy D's write requires: with the recording writes forgotten, the snapshot
-// alone places the listed keys.
-#[test]
-fn a_write_listing_an_old_step_after_sync_is_compacted_requires_the_snapshot_spec_crypto_7() {
-    use osis_engine::evidence::{Level, Reason};
-    let (mut lp, ps) = people(1);
-    let g = thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.make_independent(&g).unwrap();
-    let d = thing_of(&mut lp, 0, g);
-    let sync = Ak::new("sync.0").unwrap();
-    let issue = |lp: &mut LocalPeer| -> CommitId {
-        lp.advance(1000);
-        // a sync rotation makes a step due
-        lp.peers[0].engine.rotate_leaving_out(&g, &[osis_base::Role::Sync], &[]).unwrap();
-        let before: BTreeSet<CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();
-        lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
-        let new: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-        assert_eq!(new.len(), 1, "one commit records the step");
-        new[0]
-    };
-    let s2 = issue(&mut lp);
-    let w = write(&mut lp, 0, d, "w");
-    issue(&mut lp);
-    lp.advance(1000);
-    let snap = lp.peers[0].engine.snapshot(&g, &sync).unwrap().unwrap();
-    let e = &mut lp.peers[0].engine;
-    let copies = e.evidence_copies().unwrap();
-    let steps = copies[&(snap, g)][0].steps.clone();
-    let second = *copies[&(s2, g)][0].steps.first().expect("the second step's write records it");
-    assert!(steps.contains(&second) && steps.len() >= 3, "the snapshot records every step: {steps:?}");
-    // w lists the keys of the newest step its delete base G's `sync.0` recorded when it was
-    // written (spec/crypto.md §7 Header list): the second, placed for every thing up D's record
-    // chain, G among them
-    let dels = &copies[&(w, d)][0].dels;
-    assert!(dels.iter().any(|x| x.base == g) && dels.iter().all(|x| x.key == if x.level == Level::Admin { second.delete } else { second.write }), "{dels:?}");
-    // the step's entry in the snapshot keeps its recording write's stamp
-    let key = |f: &osis_crdt::Fragment| f.at(&[osis_crdt::PathSeg::Key(osis_base::Value::Bytes(second.id.to_vec())), osis_crdt::PathSeg::Field(0)]).and_then(|x| x.write_stamp().cloned());
-    let at_snap = key(&e.body_fragment(&snap, &g, &sync).unwrap().unwrap()).expect("the snapshot carries the step's entry");
-    assert_eq!(at_snap.ts, e.header(&s2).unwrap().ts);
-    assert!(at_snap.ts < e.header(&snap).unwrap().ts);
-    // D's write (unit D alone) requires the steps' copies; forgotten but the snapshot, it alone
-    let mut ev = osis_engine::evidence::held::derive(&copies, &[(d, vec![d])]);
-    let req = ev.required(&d).unwrap().clone();
-    assert!(req.contains_key(&(snap, g)) && req.contains_key(&(s2, g)), "{req:?}");
-    let recording: Vec<_> = req.keys().filter(|c| c.1 == g && c.0 != snap && copies[c].iter().any(|p| !p.steps.is_empty())).copied().collect();
-    ev.forget_all(recording);
-    assert_eq!(ev.check(), Ok(()));
-    let req = ev.required(&d).unwrap();
-    assert!(matches!(req.get(&(snap, g)), Some(Reason::Step(b, _)) if *b == g), "{req:?}");
-}
-
 // spec/permissions.md §4 Evidence of a unit (a function of the held commits and the unit,
 // computed again at every change of either), notes/principles.md (each change does work in
 // proportion to what changed): one more write on a granted thing costs the derivation the engine
@@ -257,11 +202,11 @@ fn a_write_costs_the_kept_derivation_what_it_moved_at_n_and_10n_spec_permissions
 }
 
 // spec/crypto.md §7 Checked keys, spec/permissions.md §4 Evidence of a commit: node N's write on
-// G while G is N's dependent lists N's step keys; G made independent, G's evidence holds N's
-// copy recording that step (`Reason::Step`). A reader handed G's commits and N's record but not
-// N's minting holds the write unjudgeable (not valid, kept); given the minting, it is valid.
+// G while G is N's dependent lists N's keys; G made independent, G's evidence holds N's copy
+// placing them (`Reason::Places`: N's minting). A reader handed G's commits and N's record but
+// not N's minting holds the write unjudgeable (not valid, kept); given the minting, it is valid.
 #[test]
-fn a_write_listing_its_mint_admins_step_requires_that_step_spec_crypto_7() {
+fn a_write_listing_its_mint_admins_keys_requires_their_placing_spec_crypto_7() {
     use osis_engine::evidence::Reason;
     let mut lp = LocalPeer::new(1, 0, crate::common::T0).unwrap();
     // the reader, apart: it holds none of N's commits
@@ -283,9 +228,9 @@ fn a_write_listing_its_mint_admins_step_requires_that_step_spec_crypto_7() {
     lp.peers[0].engine.grant(&g, &r, &grant_of(Role::Read)).unwrap();
     let e = &mut lp.peers[0].engine;
     let copies = e.evidence_copies().unwrap();
-    let minting = copies.keys().find(|k| k.1 == n && copies[*k].iter().any(|p| !p.steps.is_empty())).expect("N's minting records its root").0;
+    let minting = copies.keys().find(|k| k.1 == n && copies[*k].iter().any(|p| !p.places.is_empty())).expect("N's minting places its keys").0;
     let req = e.evidence(&[(g, vec![g])]).unwrap().required(&g).unwrap().clone();
-    assert!(matches!(req.get(&(minting, n)), Some(Reason::Step(b, _)) if *b == n), "{req:?}");
+    assert!(matches!(req.get(&(minting, n)), Some(Reason::Places(b, _)) if *b == n), "{req:?}");
     // G's commits, in the order made, and N's record: not N's minting
     let mut on_g: Vec<CommitId> = copies.keys().filter(|k| k.1 == g).map(|k| k.0).collect::<BTreeSet<_>>().into_iter().collect();
     on_g.sort_by_key(|c| lp.peers[0].engine.header(c).unwrap().ts);

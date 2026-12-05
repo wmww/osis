@@ -54,7 +54,6 @@ generated! {
     commit_headers => "commit/headers",
     blob_prefix => "blob/prefix",
     blob_blobs => "blob/blobs",
-    step_steps => "step/steps",
     link_link => "link/link",
     lan_announce => "lan/announce",
 }

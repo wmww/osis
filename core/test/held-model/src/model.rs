@@ -439,9 +439,8 @@ fn unknown(world: &World, exists: &BTreeSet<ThingId>, c: &Commit, p: &Part) -> b
     creation(p).is_none() && !exists.contains(&p.thing)
 }
 
-/// The steps placed on each thing (spec/crypto.md §7 Checked keys): those on a path from a
-/// root every step of which a recording part on the thing joined records, with the stamp
-/// from which the whole path is recorded; per (thing, level, key) the earliest such stamp.
+/// The keys placed on each thing (spec/crypto.md §7 Checked keys): per (thing, level, key) the
+/// earliest stamp of a placing part on the thing joined.
 struct StepKeys {
     keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64>,
 }
@@ -450,48 +449,27 @@ impl StepKeys {
     /// From the held bodies of parts in `recording` of `applied` commits, not `out` (waiting or
     /// thrown).
     fn of(live: &[&Commit], applied: &BTreeSet<CommitId>, out: &BTreeSet<PartRef>, recording: &BTreeSet<PartRef>) -> StepKeys {
-        // per thing, each step with the earliest stamp recording it
-        let mut recorded: BTreeMap<ThingId, BTreeMap<u64, (StepRec, u64)>> = BTreeMap::new();
+        let mut keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64> = BTreeMap::new();
         for c in live.iter().filter(|c| applied.contains(&c.id)) {
             for (i, p) in c.parts.iter().enumerate() {
                 if !recording.contains(&(c.id, i)) || out.contains(&(c.id, i)) || !matches!(p.body, Body::Held(_)) {
                     continue;
                 }
-                for s in &p.keys.steps {
-                    let e = recorded.entry(p.thing).or_default().entry(s.id).or_insert((*s, c.ts));
-                    e.1 = e.1.min(c.ts);
-                }
-            }
-        }
-        let mut keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64> = BTreeMap::new();
-        for (t, steps) in &recorded {
-            // from the roots down: a step's path is recorded from the latest stamp on it
-            let mut since: BTreeMap<u64, u64> = BTreeMap::new();
-            let mut todo: Vec<(u64, u64)> = steps.values().filter(|(s, _)| s.parent.is_none()).map(|(s, ts)| (s.id, *ts)).collect();
-            while let Some((id, at)) = todo.pop() {
-                if since.get(&id).is_some_and(|x| *x <= at) {
-                    continue;
-                }
-                since.insert(id, at);
-                todo.extend(steps.values().filter(|(s, _)| s.parent == Some(id)).map(|(s, ts)| (s.id, at.max(*ts))));
-            }
-            for (id, at) in since {
-                let s = steps[&id].0;
-                for level in [KeyLevel::Admin, KeyLevel::Writer] {
-                    let e = keys.entry((*t, level, s.bears(level))).or_insert(at);
-                    *e = (*e).min(at);
+                for &(level, key) in &p.keys.places {
+                    let e = keys.entry((p.thing, level, key)).or_insert(c.ts);
+                    *e = (*e).min(c.ts);
                 }
             }
         }
         StepKeys { keys }
     }
 
-    /// Whether a step on `t` bears `key` at `level` with its path recorded before `ts`.
+    /// Whether a part on `t` places `key` at `level` before `ts`.
     fn places(&self, t: ThingId, level: KeyLevel, key: KeyId, ts: u64) -> bool {
         self.keys.get(&(t, level, key)).is_some_and(|at| *at < ts)
     }
 
-    /// Whether a step on `t` is recorded before `ts`.
+    /// Whether a key on `t` is placed before `ts`.
     fn any_before(&self, t: ThingId, ts: u64) -> bool {
         self.keys.iter().any(|((x, _, _), at)| *x == t && *at < ts)
     }
@@ -499,9 +477,9 @@ impl StepKeys {
 
 /// spec/crypto.md §7 Checked keys, spec/commits.md §4 Unjudgeable: the things for which `c` lists
 /// a level-1 or level-3 key that is not right: for no thing on the record chain of the part's
-/// thing (itself first) does a step bear it recorded before `c`. A thing whose record chain is not
+/// thing (itself first) is it placed before `c`. A thing whose record chain is not
 /// known to a thing minted with a key is not judged (its parts are unjudgeable anyway); nor one
-/// whose first steps `c` records (First steps).
+/// whose first epochs `c` makes (First epochs).
 fn miskeyed(world: &World, placed: &StepKeys, c: &Commit) -> BTreeSet<ThingId> {
     let mut out = BTreeSet::new();
     for p in c.parts.iter().filter(|p| !p.keys.listed.is_empty()) {
@@ -520,9 +498,9 @@ fn miskeyed(world: &World, placed: &StepKeys, c: &Commit) -> BTreeSet<ThingId> {
     out
 }
 
-/// notes/dependence-proposal.md; interim, First steps: `c` is `t`'s minting by its record's key (it carries `t`'s
+/// spec/crypto.md §7 First epochs: `c` is `t`'s minting by its record's key (it carries `t`'s
 /// `created.0`, `t` is minted with a key and `c` is signed as `t`: no key grant is modelled), and
-/// no step on `t`'s record chain is recorded before it.
+/// no key on `t`'s record chain is placed before it.
 fn first_steps(world: &World, placed: &StepKeys, c: &Commit, t: ThingId, chain: &[ThingId]) -> bool {
     c.signer == t && world.minted_with_key(t) && c.parts.iter().any(|p| p.thing == t && p.aspect == Aspect::CREATED) && !chain.iter().any(|&x| placed.any_before(x, c.ts))
 }
@@ -730,10 +708,10 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     let mut o = Outcome::default();
     o.parked = parked(h);
     let dots = Dots::new(h);
-    // spec/crypto.md §7 Checked keys: steps are placed by valid `sync.0` writes alone. Every
-    // recording part may place at first; one that joins and is judged invalid is taken out and
-    // the held set joined again, until every recording part that joins is valid.
-    let mut recording: BTreeSet<PartRef> = h.commits.iter().flat_map(|c| c.parts.iter().enumerate().filter(|(_, p)| !p.keys.steps.is_empty()).map(|(i, _)| (c.id, i))).collect();
+    // spec/crypto.md §7 Checked keys: keys are placed by valid `keys.0` writes alone. Every
+    // placing part may place at first; one that joins and is judged invalid is taken out and
+    // the held set joined again, until every placing part that joins is valid.
+    let mut recording: BTreeSet<PartRef> = h.commits.iter().flat_map(|c| c.parts.iter().enumerate().filter(|(_, p)| !p.keys.places.is_empty()).map(|(i, _)| (c.id, i))).collect();
     let Joined { live, applied, waiting, thrown, revisit, view, tl, void, miskeyed } = loop {
         let j = join_held(h, &o.parked, ov, &dots, &recording);
         let fell: Vec<PartRef> = recording

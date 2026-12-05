@@ -8,7 +8,7 @@
 use osis_base::Tid;
 use osis_crypto::kdf::{beacon, sync_proof};
 use osis_crypto::{RoleKey, NodeRng, Secret32, SeededRng, SigningSecret, role_key, role_key_seed};
-use osis_blob::StepId;
+use osis_blob::HeadId;
 use osis_proto::{Code, DepositItem, Flow, Id, Msg, SharedItem};
 use osis_sync::opens::cred::{Bind, Shown, Tested};
 use osis_sync::opens::holds::{Creds, Holds};
@@ -20,20 +20,20 @@ use osis_sync::types::{ConnId, Credential, Cursor, Holding, Position};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// One unit's keys at one step: what its sync secret derives.
+/// One unit's keys at one head: what its sync secret derives.
 #[derive(Clone)]
 pub struct StepKeys {
-    pub id: StepId,
+    pub id: HeadId,
     pub sync: SigningSecret,
     pub proof: [u8; 32],
 }
 
 impl StepKeys {
-    /// Step `n` of a unit, its sync secret drawn from `seed` and `n`.
+    /// Head `n` of a unit, its sync secret drawn from `seed` and `n`.
     pub fn new(seed: u8, n: u8) -> StepKeys {
         let secret = Secret32::from_bytes([seed ^ 0x5a, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
         let s = role_key_seed(RoleKey::Sync, &secret);
-        StepKeys { id: StepId([seed.wrapping_add(n); 32]), sync: role_key(RoleKey::Sync, &secret), proof: sync_proof(&s) }
+        StepKeys { id: HeadId([seed.wrapping_add(n); 32]), sync: role_key(RoleKey::Sync, &secret), proof: sync_proof(&s) }
     }
 
     pub fn pk(&self) -> [u8; 32] {
@@ -62,14 +62,14 @@ pub fn store(head: &StepKeys) -> Creds {
 /// `store` holding the sync secrets of `older` steps of its path too.
 pub fn store_with(head: &StepKeys, older: &[&StepKeys]) -> Creds {
     let keys = std::iter::once(head).chain(older.iter().copied()).map(|st| (st.sync.clone(), Secret32::from_bytes(st.proof))).collect();
-    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: Some(head.id), keys, head: Some(head.pk()), claims: Vec::new() }, &[])
+    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: Some(head.id), keys, head: vec![head.pk()], claims: Vec::new() }, &[])
 }
 
 /// What a node keeping S unread holds before any step is registered there, granted the sync
 /// secrets of `steps` (newest first): the product's own, with no head.
 pub fn store_no_head(steps: &[&StepKeys]) -> Creds {
     let keys = steps.iter().map(|st| (st.sync.clone(), Secret32::from_bytes(st.proof))).collect();
-    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: None, keys, head: None, claims: Vec::new() }, &[])
+    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: None, keys, head: Vec::new(), claims: Vec::new() }, &[])
 }
 
 /// An honest side's view of what it holds (the `Holds` seam), set by the test.
@@ -78,8 +78,8 @@ pub struct Table {
     pub creds: BTreeMap<Tid, Arc<Creds>>,
     due: BTreeSet<Tid>,
     pub until: Position,
-    /// The paths Head answers gave (`Holds::hear_path`).
-    pub heard: BTreeMap<Tid, Vec<osis_blob::Step>>,
+    /// The heads Head answers gave (`Holds::hear_head`).
+    pub heard: BTreeMap<Tid, osis_blob::WireHead>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
     pub heads_answered: BTreeSet<Tid>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
@@ -128,8 +128,8 @@ impl Holds for Table {
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited
     }
-    fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>) {
-        self.heard.insert(*s, steps);
+    fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
+        self.heard.insert(*s, head);
     }
     fn answers_head(&mut self, s: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.contains(s)

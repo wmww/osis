@@ -255,33 +255,14 @@ pub enum KeyLevel {
     Writer,
 }
 
-/// A step a `sync.0` body records (spec/sync-store.md §2): its ID, its parent's (none for a
-/// root) and the keys it bears. Its signature is taken as verifying under its parent's
-/// delete key: no forged step is modelled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StepRec {
-    pub id: u64,
-    pub parent: Option<u64>,
-    pub delete: KeyId,
-    pub write: KeyId,
-}
-
-impl StepRec {
-    pub fn bears(&self, level: KeyLevel) -> KeyId {
-        match level {
-            KeyLevel::Admin => self.delete,
-            KeyLevel::Writer => self.write,
-        }
-    }
-}
-
 /// A part's delete keys (spec/crypto.md §7 Checked keys): the level-1 and level-3 keys its commit
-/// lists for its delta, and, on a `sync.0` part, the steps its body records. A part listing none
-/// is not checked.
+/// lists for its delta, and, on a `keys.0` part, the keys its body's keysets place (an admin
+/// keyset's delete key at level 1, a write keyset's write key at level 3). A part listing none is
+/// not checked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keys {
     pub listed: Vec<(KeyLevel, KeyId)>,
-    pub steps: Vec<StepRec>,
+    pub places: Vec<(KeyLevel, KeyId)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -429,6 +429,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
 - **Per-message caps**:
   - Delete: 1024 items.
   - Fetch: `MAX_FETCH_IDS` IDs in all its groups.
+  - `head` (HeadReply, event 3): 64 sync epochs, each with 64 step keys.
 
 ## 12. Decoder limits
 - Any object: CBOR nesting at most 512 deep, values inside it at most `MAX_VALUE_DEPTH` (spec/data-model.md §5); no array or map longer than the bytes that remain.

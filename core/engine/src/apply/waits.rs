@@ -21,9 +21,9 @@ pub enum Wake {
     Enters(Tid),
     /// The role inputs held moving (a grant write, a record, a rotation): a reach or an epoch.
     Moved,
-    /// The steps this thing's `sync.0` records moving (`Core::steps_recorded`): a delete key a
-    /// part lists for a thing whose record chain holds it may be placed (`Reason::Miskeyed`).
-    Steps(Tid),
+    /// The keys this thing's keysets place moving (`Core::placed_moved`): a delete key a part
+    /// lists for a thing whose record chain holds it may be placed (`Reason::Miskeyed`).
+    Keys(Tid),
     /// The wall clock reaching this time (a `ts` ahead, `Reason::Drift`).
     At(u64),
     /// What is gone on this thing changing (a purge request, an expiry): what reaches a
@@ -62,13 +62,13 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
     }
     // every thing a content part of it waits to see enter the node closure
     out.extend(core.waits.entries_of(id).iter().map(|t| Wake::Enters(*t)));
-    // every base up the record chain of a thing its keys wait on: its steps moving may place them
+    // every base up the record chain of a thing its keys wait on: its keysets moving may place them
     let keyed = match r {
         Reason::Miskeyed(t) => Some(*t),
         _ => None,
     };
     for t in keyed.iter().chain(core.waits.keyed_of(id)) {
-        out.extend(core.record_chain(t).filter_map(|s| s.thing()).map(Wake::Steps));
+        out.extend(core.record_chain(t).filter_map(|s| s.thing()).map(Wake::Keys));
     }
     if let Some(h) = h {
         // an expiry already passed was run (`expire_stored`): no wake, or the clock is due for good
@@ -417,8 +417,8 @@ pub(crate) struct Waits {
     pub open_due: bool,
     /// Things whose gone lists or purge requests moved since the last `wake`: `Wake::Thing`.
     pub lists_moved: BTreeSet<Tid>,
-    /// Things whose placed steps moved since the last `wake`: `Wake::Steps`.
-    pub steps_moved: BTreeSet<Tid>,
+    /// Things whose placed keys moved since the last `wake`: `Wake::Keys`.
+    pub keys_moved: BTreeSet<Tid>,
     /// Pending commits a thing entering the node closure woke in a transaction taking one unit
     /// alone (`Core::alone`, `apply::wake_entered`): the next `wake` names them, each its own
     /// unit. A superset is harmless (`wake` keeps those pending).
@@ -612,7 +612,7 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
         keys.push(Wake::Open);
     }
     keys.extend(std::mem::take(&mut core.waits.lists_moved).into_iter().map(Wake::Thing));
-    keys.extend(std::mem::take(&mut core.waits.steps_moved).into_iter().map(Wake::Steps));
+    keys.extend(std::mem::take(&mut core.waits.keys_moved).into_iter().map(Wake::Keys));
     let now = core.now().0;
     keys.extend(pend_on.range(Wake::At(0)..=Wake::At(now)).map(|(w, _)| *w));
     if std::mem::take(&mut core.waits.every_due) {

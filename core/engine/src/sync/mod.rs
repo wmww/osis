@@ -41,9 +41,9 @@ use crate::engine::DropFor;
 use crate::error::Result;
 use crate::per_unit::{Certs, HeadKeys};
 use crate::{Engine, Ingested};
-use osis_base::{Ak, BlobId, CommitId, Role, Tid, Time};
+use osis_base::{Ak, BlobId, CommitId, Tid, Time};
 use osis_crypto::{Secret32, SigningSecret, WRAP_LEN};
-use osis_blob::{Address, Step, StepId};
+use osis_blob::{Address, Head};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -145,12 +145,6 @@ pub struct HeldBlob {
     pub unit_tid: Tid,
     pub wrap: Wrap,
     pub bytes: Vec<u8>,
-}
-
-/// The steps of a unit from a root to its head (notes/dependence-proposal.md; interim).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Path {
-    pub steps: Vec<Step>,
 }
 
 /// What `open_entry` did with an entry's blob.
@@ -409,42 +403,63 @@ impl Holding {
     }
 }
 
-/// A unit a thing owns, with its recorded path and tree.
+/// A unit a thing owns, with its head here (spec/sync-store.md §3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnedUnit {
     pub id: Tid,
-    pub path: Arc<Path>,
-    /// Every step its `sync.0` records, every branch, by ID.
-    pub tree: Arc<BTreeMap<StepId, Step>>,
-    /// A hint: held while the node holds no sync secret of the thing's own (spec/sync-store.md §4).
+    pub head: Arc<Head>,
+    /// A hint: held while the node holds no sync secret of a current sync epoch of the thing's
+    /// own (spec/sync-store.md §4).
     pub hint: bool,
+}
+
+/// A sync secret of a unit's thing held here, by what it opens and signs with (spec/sync-store.md
+/// §2): its sync key, sync proof, and its sync and deposit keys.
+#[derive(Clone)]
+pub struct HeldSync {
+    pub epoch: osis_crypto::Epoch,
+    pub sync_pk: [u8; 32],
+    pub proof: [u8; 32],
+    pub sync: SigningSecret,
+    pub deposit: SigningSecret,
 }
 
 /// What a reader of S opens and acts with (spec/sync-opens.md §4, spec/sync-store.md §3).
 #[derive(Clone, Default)]
 pub struct ReadCredentials {
-    /// The recorded path's newest step.
-    pub head: Option<Step>,
-    /// The role keys held per recorded step.
-    pub keys: BTreeMap<StepId, HeadKeys>,
-    /// The sync proof (spec/sync-store.md §2) of each recorded step whose sync key this node holds,
-    /// deepest first.
-    pub proofs: Vec<(StepId, [u8; 32])>,
-    /// The sync proof and sync key of each sync secret of S's thing held here, newest first:
-    /// tested (spec/sync-opens.md §4 Admissible).
-    pub held_proofs: Vec<([u8; 32], [u8; 32])>,
-    /// The claim keys tested (spec/sync-opens.md §4 Admissible, tests): at its recorded head and the
-    /// head a Head answer gave (`Engine::hear_path`), where no sync secret held derives that step's
-    /// sync key, of each holder this node reaches S's thing through (`Engine::claimants`), each
-    /// with the sync key of the step it is a claim key at (which signs the answer).
-    pub claim_keys: Vec<([u8; 32], SigningSecret)>,
+    /// Its head of S.
+    pub head: Option<Arc<Head>>,
+    /// The role keys held at its head.
+    pub keys: HeadKeys,
+    /// Each sync secret of S's thing held here, newest first: tested (spec/sync-opens.md §4
+    /// Admissible), and what it acts with at a peer whose head bears its sync key.
+    pub held: Vec<HeldSync>,
+    /// The claim keys tested (spec/sync-opens.md §4 Admissible, tests): at the step keys of its
+    /// head and of the head a Head answer gave (`Engine::hear_head`), of each head sync epoch no
+    /// held sync secret derives, of each holder this node reaches S's thing through
+    /// (`Engine::claimants`), each with the sync key of its epoch where known (which signs the
+    /// answer).
+    pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
+}
+
+impl ReadCredentials {
+    /// The held sync secret whose sync key is `pk`.
+    pub fn at(&self, pk: &[u8; 32]) -> Option<&HeldSync> {
+        self.held.iter().find(|h| h.sync_pk == *pk)
+    }
+
+    /// The held sync secrets of its head's sync epochs.
+    pub fn at_head(&self) -> impl Iterator<Item = &HeldSync> {
+        let head: Vec<[u8; 32]> = self.head.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)).map(|k| k.to_bytes()).collect();
+        self.held.iter().filter(move |h| head.contains(&h.sync_pk))
+    }
 }
 
 /// The holders a node reaches S's thing through (spec/sync-opens.md §4 Admissible, tests): the
 /// KEM key pair of each read, then sync, keyset of each such holder it holds (newest first, each
 /// once),
-/// and whether the public is one (it tests the public's claim key): at every step, or at its head
-/// alone where it holds S without reading it.
+/// and whether the public is one (it tests the public's claim key): wherever it tests claims, or
+/// at its head alone where it holds S without reading it.
 #[derive(Clone, Default)]
 pub(crate) struct Claimants {
     /// Each holder's KEM key pairs, with the holder (none: a link's key).
@@ -455,8 +470,8 @@ pub(crate) struct Claimants {
     pub(crate) public_at_head: bool,
 }
 
-/// The claim key of a holder (`key`, one of its KEM key pairs; none: the public's) at a step of
-/// key `step_key` of `s` (spec/sync-store.md §3 Claim key).
+/// The claim key of a holder (`key`, one of its KEM key pairs; none: the public's) at a sync
+/// epoch of step key `step_key` of `s` (spec/sync-store.md §3 Claim key).
 pub(crate) fn claim_key_at(key: Option<&osis_crypto::KemSecret>, s: &Tid, step_key: &[u8; 32]) -> Option<SigningSecret> {
     match key {
         Some(k) => osis_crypto::claim_key(k.x25519(), step_key, s, step_key).ok(),
@@ -465,8 +480,7 @@ pub(crate) fn claim_key_at(key: Option<&osis_crypto::KemSecret>, s: &Tid, step_k
 }
 
 impl Claimants {
-    /// Each holder's key with the holder, then the public's (`None`) where it is one (at any
-    /// step or at the head alone).
+    /// Each holder's key with the holder, then the public's (`None`) where it is one.
     pub(crate) fn each(&self) -> impl Iterator<Item = (Option<Tid>, Option<&osis_crypto::KemSecret>)> {
         self.keys.iter().map(|(h, k)| (*h, Some(k))).chain((self.public || self.public_at_head).then_some((Some(Tid::PUBLIC), None)))
     }
@@ -475,8 +489,8 @@ impl Claimants {
 impl ReadCredentials {
     /// What tells two apart (`Engine::read_credentials` is a memo): its public values.
     #[allow(clippy::type_complexity)]
-    fn public(&self) -> (Option<StepId>, &BTreeMap<StepId, HeadKeys>, &[(StepId, [u8; 32])], &[([u8; 32], [u8; 32])], Vec<([u8; 32], [u8; 32])>) {
-        (self.head.as_ref().map(Step::id), &self.keys, &self.proofs, &self.held_proofs, self.claim_keys.iter().map(|(k, c)| (*k, c.verifying_key().to_bytes())).collect())
+    fn public(&self) -> (Option<osis_blob::HeadId>, &HeadKeys, Vec<([u8; 32], [u8; 32])>, Vec<(Option<[u8; 32]>, [u8; 32])>) {
+        (self.head.as_ref().map(|h| h.id()), &self.keys, self.held.iter().map(|h| (h.sync_pk, h.proof)).collect(), self.claim_keys.iter().map(|(k, c)| (*k, c.verifying_key().to_bytes())).collect())
     }
 }
 
@@ -523,7 +537,7 @@ impl Engine {
 
     // Held parts and bodies
 
-    /// Brings the facade values kept per entry (`Core::read_things` per unit; `Core::step_write_keys` per unit and step;
+    /// Brings the facade values kept per entry (`Core::read_things` per unit;
     /// `Core::wrap_blocks`, per actor and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
     /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per unit and commit) up to date with what moved since
@@ -537,7 +551,6 @@ impl Engine {
     pub fn follow(&mut self) -> Result<bool> {
         self.follow_rows()?;
         let moved = self.follow_read_things()?;
-        let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.step_write_keys, |e, (s, step)| e.step_write_key_now(s, step))? | moved;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.pass_wanted, |e, s| e.pass_wanted_fresh(s))? | moved;
         self.follow_own()?;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.wrap_blocks, |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))? | moved;
@@ -763,14 +776,14 @@ impl Engine {
         Ok(self.carrying_now(t, false)?.into_iter().collect())
     }
 
-    /// Unit `s`'s things here (`sync_things_of`): its owner by a held `sync.0`, or the
-    /// followed link's thing it names.
+    /// Unit `s`'s things here (`sync_things_of`): its owner, or the followed link's thing it
+    /// names.
     pub fn sync_owners(&mut self, s: &Tid) -> Result<Vec<Tid>> {
         self.sync_things_of(s)
     }
 
-    /// `thing`'s unit here, its tid (spec/sync-store.md §2 Unit), with its recorded path
-    /// (`Core::unit_here`: a hint while kept unread with no placed step bearing a held key).
+    /// `thing`'s unit here, its tid (spec/sync-store.md §2 Unit), with its head
+    /// (`Core::unit_here`: a hint while kept unread holding no current sync secret).
     pub fn unit_tids(&mut self, thing: &Tid) -> Result<Arc<Vec<OwnedUnit>>> {
         self.owned_units(thing)
     }
@@ -855,37 +868,6 @@ impl Engine {
     /// The blobs of commit `c` opened or sealed here.
     pub fn commit_blobs(&mut self, c: &CommitId) -> Result<Arc<Vec<BlobId>>> {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
-    }
-
-    /// The step due of `s` here (notes/dependence-proposal.md; interim): `Some` with
-    /// the role commits it would register (the rotations of the newest sync, write and admin
-    /// epochs and of those they supersede) when this node is an admin of S's thing holding an
-    /// epoch newer than its recorded head registers. Sync issues it
-    /// (`issue_due_step`) once each of those commits is logged under S here, so they are stamped
-    /// under the head a store keeping S unread holds.
-    pub fn due_step(&mut self, s: &Tid) -> Result<Option<DueStep>> {
-        let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
-        // the head as `issue_due_step` reads it (one derivation, `step_due`)
-        let Some(due) = self.read(|tx| crate::flows::steps::step_due(tx, &t))? else { return Ok(None) };
-        let epochs = due.epochs;
-        let mut out = std::collections::BTreeSet::new();
-        for r in [Role::Sync, Role::Write, Role::Admin] {
-            let re = epochs.role(r);
-            let Some(info) = re.newest().and_then(|e| re.get(&e)) else { continue };
-            out.extend(info.rotations.keys().copied());
-            for x in info.superseded_epochs() {
-                if let Some(i) = re.get(&x) {
-                    out.extend(i.rotations.keys().copied());
-                }
-            }
-        }
-        Ok(Some(DueStep { needs: Arc::new(out.into_iter().collect()) }))
-    }
-
-    /// Issues the step due of `s` (`due_step`, `issue_step`), recorded in its thing's `sync.0`.
-    pub fn issue_due_step(&mut self, s: &Tid) -> Result<Option<Step>> {
-        let Some((t, _)) = self.recorded_owner(s)? else { return Ok(None) };
-        self.issue_step(&t)
     }
 
     /// The commits logged with role commit `c` wherever it is logged (spec/crypto.md §4 Carried).
@@ -1006,11 +988,4 @@ mod tests_clock {
         e.set_now(t);
         assert!(e.reached(t));
     }
-}
-
-/// A step of a unit due here (`Engine::due_step`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DueStep {
-    /// The role commits it registers, each to be logged under the unit first.
-    pub needs: Arc<Vec<CommitId>>,
 }

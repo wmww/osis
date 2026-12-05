@@ -90,7 +90,10 @@ impl KeysBody {
                     lowerings.dedup();
                 }
                 let claim = ks.claim.as_ref().and_then(|x| osis_keys::aspects::from_schema(x).ok());
-                Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, claim })
+                let key = ks.key.as_ref().and_then(signing_key_bytes);
+                // when its write was made: a snapshot's copy keeps its rotation's stamp
+                let at = field(body, osis_keys::aspects::keyset_field(*role)).and_then(Fragment::write_stamp).map(|st| st.ts);
+                Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, claim, key, step_key: ks.step_key, at })
             })
             .collect();
         // per role, the keyset the body writes and the commits that wrote it (a delta's: its own
@@ -210,6 +213,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
         return;
     }
     let at = osis_perm::Point { ts: h.ts, node: h.signer, commit: *id };
+    let placed = core.placed_keys(actor);
     for k in keysets {
         if h.kind == Kind::Role {
             note_intro(core, h, id, actor, k.role, k.epoch);
@@ -221,8 +225,12 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
         if k.kem.is_some() {
             held.kem_in = Some(held.kem_in.map_or(at, |x| x.min(at)));
         }
+        // a body's keyset is placed from its write's stamp (a snapshot's copy keeps its rotation's)
+        let at = osis_perm::Point { ts: k.at.unwrap_or(at.ts).min(at.ts), ..at };
         if held.since.is_none_or(|x| at < x) {
             held.claim = k.claim;
+            held.key = k.key;
+            held.step_key = k.step_key;
         }
         held.since = Some(held.since.map_or(at, |x| x.min(at)));
         held.names.insert((k.names, h.signer));
@@ -235,6 +243,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
             core.touch();
         }
     }
+    core.placed_moved(actor, &placed);
 }
 
 /// The KEM key of held keyset `e` of role `r` of actor `m` (spec/crypto.md §3), read from the
@@ -310,6 +319,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
     }
     tx.core.touch();
     tx.core.ix.epoch_intro.retain(|(a, _, _), _| !actors.contains(a));
+    let placed: Vec<(Tid, crate::per_unit::placed::Placed)> = actors.iter().map(|a| (*a, tx.core.placed_keys(a))).collect();
     for a in actors {
         let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in held {
@@ -366,6 +376,9 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
                 }
             }
         }
+    }
+    for (a, before) in placed {
+        tx.core.placed_moved(&a, &before);
     }
     Ok(())
 }
@@ -561,8 +574,9 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
 
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
 /// cause (spec/wire.md §7 Left out: nonempty), a sync keyset without its claim epoch or another
-/// keyset with one (spec/wire.md §7 Claim epoch) is bad input (spec/commits.md §4): judged from
-/// the delta alone.
+/// keyset with one (spec/wire.md §7 Claim epoch), or a keyset whose public keys are not exactly
+/// its role's (spec/wire.md §7 Public keys: `key` on write and admin, a valid Ed25519 key;
+/// `step_key` on sync) is bad input (spec/commits.md §4): judged from the delta alone.
 pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()> {
     if !h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
         return Ok(());
@@ -574,7 +588,18 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if w.keysets.iter().any(|(r, ks)| ks.claim.is_some() != (*r == Role::Sync)) {
         return Err(crate::error::Error::BadInput("a claim epoch on other than a sync keyset"));
     }
+    let keyed = |r: &Role| matches!(r, Role::Write | Role::Admin);
+    if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r) || ks.key.is_some() != keyed(r) || ks.step_key.is_some() != (*r == Role::Sync)) {
+        return Err(crate::error::Error::BadInput("a keyset's public keys not its role's"));
+    }
     Ok(())
+}
+
+/// A `signing_key`'s raw Ed25519 public key, where it is a valid one.
+pub(crate) fn signing_key_bytes(k: &ct::SigningKey) -> Option<[u8; 32]> {
+    match k {
+        ct::SigningKey::Ed25519(b) => osis_crypto::VerifyingKey::from_slice(b).ok().map(|k| k.to_bytes()),
+    }
 }
 
 fn keyset_of_value(v: &Value) -> Option<ct::Keyset> {
@@ -1305,7 +1330,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
             let genuine = e0.read.secret(&e).unwrap().secret().clone();
             lp.sync(0, 1).unwrap();
             // the writer's `keys.0`: E's keyset with another secret's keys
-            let junk = osis_keys::keyset(&e, &Secret32::from_bytes([0x66; 32]).into(), &Default::default(), &Default::default(), true);
+            let junk = osis_keys::keyset(Role::Read, &e, &Secret32::from_bytes([0x66; 32]).into(), &Default::default(), &Default::default(), true);
             let mut mu = Mutation::new();
             mu.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Set(Some(junk.clone()).to_value()) }).unwrap();
             mu.unchecked();
@@ -1608,7 +1633,11 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let a = thing_of(&mut lp, o, tids[o]);
         lp.peers[o].engine.make_independent(&a).unwrap();
         let made = ids(&lp);
-        let g = *lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap().commits.last().unwrap();
+        let done = lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap();
+        let g = *done.commits.last().unwrap();
+        // what the grant made before it on H (its KEM keys published, spec/crypto.md §3): the
+        // keys the grant on H below lists are placed by it (spec/crypto.md §7 Checked keys)
+        let on_h_first: Vec<CommitId> = done.commits.iter().filter(|c| **c != g).copied().collect();
         assert!(made.difference(&before).all(|c| lp.peers[n].engine.header(c).is_none()), "N holds nothing of A");
         lp.hold_tells(true);
         send(&mut lp, o, n, &[g]);
@@ -1622,6 +1651,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         // the grant on H tells N by its signal (interim (notes/dependence-proposal.md Build order): was First entry)
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
+        send(&mut lp, o, n, &on_h_first);
         send(&mut lp, o, n, &on_h);
         assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret");
         assert!(read(&lp, &a).is_reading_only(&e), "the pending box to H opens: {e:?} is N's for reading");
@@ -1647,7 +1677,11 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let ids = |lp: &LocalPeer| lp.peers[o].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>();
         let a = thing_of(&mut lp, o, tids[o]);
         lp.peers[o].engine.make_independent(&a).unwrap();
-        let g = *lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap().commits.last().unwrap();
+        let done = lp.peers[o].engine.grant(&a, &h, &grant(Role::Read)).unwrap();
+        let g = *done.commits.last().unwrap();
+        // what the grant made before it on H (its KEM keys published): the keys the grant on H
+        // below lists are placed by it (spec/crypto.md §7 Checked keys)
+        let on_h_first: Vec<CommitId> = done.commits.iter().filter(|c| **c != g).copied().collect();
         // g's box to H, beside a part on H a later build wrote, signed again by O
         let gb = osis_commit::CommitBlob::decode(&lp.peers[o].engine.commit_bytes(&g).unwrap().unwrap()).unwrap();
         let gh = &gb.header;
@@ -1677,8 +1711,9 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         // the grant on H tells N by its signal (interim (notes/dependence-proposal.md Build order): was First entry)
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
+        send(&mut lp, o, n, &on_h_first);
         send(&mut lp, o, n, &on_h);
-        assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret");
+        assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret: pending {:?} miskeyed {:?} keysets of h {:?} placed {:?} explain {}", lp.peers[n].engine.pending(), lp.peers[n].engine.core.ix.miskeyed.iter().collect::<Vec<_>>(), lp.peers[n].engine.core.keysets_noted(&h).map(|(r, e, k)| (r, e.n(), k.key.is_some())).collect::<Vec<_>>(), lp.peers[n].engine.core.placed_keys(&h), on_h.iter().map(|c| lp.peers[o].engine.core.explain_keys(&lp.peers[o].engine.core.ix.commits.get(c).unwrap().header)).collect::<Vec<_>>().join(" | "));
         assert!(read(&lp, &a).is_reading_only(&e), "the parked box to H opens: {e:?} is N's for reading");
         lp.peers[n].engine.check_index();
     }

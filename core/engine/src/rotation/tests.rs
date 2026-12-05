@@ -847,7 +847,7 @@ fn forge_rotation(lp: &mut LocalPeer, w: usize, g: Tid, s: osis_crypto::Epoch, h
         .engine
         .run(|tx| {
             let held = tx.core.epochs(&g).unwrap();
-            let ks = osis_keys::keyset(&s, held.read.secret(&s).unwrap(), &Default::default(), &Default::default(), true);
+            let ks = osis_keys::keyset(Role::Read, &s, held.read.secret(&s).unwrap(), &Default::default(), &Default::default(), true);
             let state = crate::flows::secrets_in(tx, &g)?;
             let at = ct::Epoch { n: s.n(), nonce: *s.nonce() };
             let key = ct::HistoryKey { role: Role::Read, epoch: at.clone() };
@@ -993,7 +993,7 @@ fn writer_rotation_skips(list_s: bool) {
             let mut rot = osis_keys::rotate(&g, &[Role::Read].into(), &held, &secrets, &holders.holders, &osis_keys::Names::default(), &mut *tx.rng).unwrap();
             let r = &rot.rotated[0];
             let list: BTreeSet<osis_crypto::Epoch> = if list_s { [s].into() } else { BTreeSet::new() };
-            rot.keys.keysets.insert(Role::Read, osis_keys::keyset(&r.epoch, &r.secret, &list, &rot.names, true));
+            rot.keys.keysets.insert(Role::Read, osis_keys::keyset(Role::Read, &r.epoch, &r.secret, &list, &rot.names, true));
             crate::flows::put_secrets(&mut m, g, &rot.secrets, false)?;
             crate::flows::put_keysets(&mut m, g, &rot.keys)?;
             crate::engine::Engine::commit_tx(tx, m)?;
@@ -3045,12 +3045,15 @@ fn two_admins_giving_secrets_of_its_own_at_once_converge_spec_perm_3() {
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.unit_tid_of(&t).unwrap();
     assert_eq!(s, Some(t));
-    let roots = lp.peers[0].engine.unit_tids(&t).unwrap()[0].tree.values().filter(|st| st.prev.is_none()).count();
-    assert_eq!(roots, 2, "sibling roots");
-    let head = lp.peers[0].engine.core.listed_step(&t);
+    // the head's public keys: what every holder judges alike (its sync keys are a holder's own)
+    let public = |lp: &mut LocalPeer, i: usize| {
+        let h = lp.peers[i].engine.unit_tids(&t).unwrap()[0].head.clone();
+        (h.write.clone(), h.delete.clone(), h.step_keys().copied().collect::<BTreeSet<_>>())
+    };
+    let head = public(&mut lp, 0);
     for i in 0..5 {
         assert_eq!(lp.peers[i].engine.unit_tid_of(&t).unwrap(), s, "peer {i}: T's unit");
-        assert_eq!(lp.peers[i].engine.core.listed_step(&t), head, "peer {i}: one head");
+        assert_eq!(public(&mut lp, i), head, "peer {i}: one head");
         assert!(super::own_secrets_candidates(&lp.peers[i].engine.core, &g).is_empty(), "peer {i}: nothing left due");
     }
     write_on(&mut lp, 0, t, "x:a.0", 1);

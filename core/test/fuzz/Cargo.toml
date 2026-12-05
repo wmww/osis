@@ -75,13 +75,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "step"
-path = "fuzz_targets/step.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "link"
 path = "fuzz_targets/link.rs"
 test = false

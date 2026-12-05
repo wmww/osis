@@ -42,7 +42,6 @@ const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
 /// Per independent thing, the steps its `sync.0` places (`Indexes::steps`): a fast open takes
 /// them as verified where they were placed, reading no step signature again.
-const STEPS: &[u8] = b"node/steps";
 /// What each addendum commit says (`validity::AddendaParts`), by commit ID.
 pub(super) const ADDENDA: &[u8] = b"node/addenda";
 /// Per role commit, what perm's adaptation reads of its held `roles.0` parts (`validity::PermParts`): written with the commit record (`Tx::put_commit`), so an open
@@ -125,17 +124,18 @@ impl Rec for Role {
 impl Rec for super::HeldKeyset {
     fn to(&self) -> Value {
         let left_out: Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> = self.left_out.iter().flat_map(|(m, xs)| xs.iter().map(|(x, c)| (*m, *x, c.clone()))).collect();
-        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.claim.to()])
+        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.claim.to(), self.key.to(), self.step_key.to()])
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(f) = v else { return None };
-        let [lists, kem_in, since, names, left_out, lowerings, claim] = f.as_slice() else { return None };
+        let [lists, kem_in, since, names, left_out, lowerings, claim, key, step_key] = f.as_slice() else { return None };
+        let (key, step_key) = (Rec::from(key)?, Rec::from(step_key)?);
         let (lists, kem_in, since, names, lowerings, claim) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?, Rec::from(claim)?);
         let mut out: BTreeMap<Tid, BTreeMap<osis_crypto::Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
         for (m, x, c) in <Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> as Rec>::from(left_out)? {
             out.entry(m).or_default().insert(x, c);
         }
-        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, claim })
+        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, claim, key, step_key })
     }
 }
 /// `[holder, epoch]` pairs of a by-holder set map.
@@ -315,33 +315,6 @@ impl Rec for std::sync::Arc<osis_schema::core_types::RetentionSetting> {
     }
     fn from(v: &Value) -> Option<Self> {
         Codec::from_value(v).ok().map(std::sync::Arc::new)
-    }
-}
-/// Each placed step as `[step ID, [prev]?, sync key, write key, delete key, depth, since]`.
-impl Rec for Arc<crate::per_unit::steps::Recorded> {
-    fn to(&self) -> Value {
-        let step = |(id, p): (&osis_blob::StepId, &crate::per_unit::steps::Placed)| {
-            let prev = Value::List(p.prev.iter().map(|x| Value::bytes(&x.0)).collect());
-            Value::List(vec![Value::bytes(&id.0), prev, Value::bytes(&p.sync), Value::bytes(&p.write), Value::bytes(&p.delete), Value::uint(p.depth.into()), p.since.to()])
-        };
-        Value::List(self.steps.iter().map(step).collect())
-    }
-    fn from(v: &Value) -> Option<Self> {
-        let Value::List(x) = v else { return None };
-        let key = |v: &Value| <[u8; 32] as Rec>::from(v);
-        let step = |v: &Value| {
-            let Value::List(f) = v else { return None };
-            let [id, prev, sync, write, delete, depth, since] = f.as_slice() else { return None };
-            let prev = match <Vec<[u8; 32]> as Rec>::from(prev)?.as_slice() {
-                [] => None,
-                [p] => Some(osis_blob::StepId(*p)),
-                _ => return None,
-            };
-            let Value::Int(depth) = depth else { return None };
-            let p = crate::per_unit::steps::Placed { prev, sync: key(sync)?, write: key(write)?, delete: key(delete)?, depth: u32::try_from(*depth).ok()?, since: <Ts as Rec>::from(since)? };
-            Some((osis_blob::StepId(key(id)?), p))
-        };
-        Some(Arc::new(crate::per_unit::steps::Recorded::placed(x.iter().map(step).collect::<Option<_>>()?)))
     }
 }
 impl Rec for () {
@@ -716,6 +689,16 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
                 Some(x) => w.u8(1).u64(x.n()).raw(x.nonce()),
                 None => w.u8(0),
             };
+            for b in [&k.key, &k.step_key] {
+                w = match b {
+                    Some(b) => w.u8(1).raw(b),
+                    None => w.u8(0),
+                };
+            }
+            w = match k.at {
+                Some(t) => w.u8(1).u64(t.to_u64()),
+                None => w.u8(0),
+            };
         }
         w = w.u64(d.peer_delete_from);
     }
@@ -839,7 +822,10 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
                 lowerings.push(CommitId(r.arr()?));
             }
             let claim = if r.u8()? != 0 { Some(osis_crypto::Epoch::new(r.u64()?, r.arr()?).map_err(|_| Error::Corrupt("dropped keyset epoch"))?) } else { None };
-            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, claim });
+            let mut opt32 = || -> Result<Option<[u8; 32]>> { Ok(if r.u8()? != 0 { Some(r.arr()?) } else { None }) };
+            let (key, step_key) = (opt32()?, opt32()?);
+            let at = if r.u8()? != 0 { Some(Ts::from_u64(r.u64()?).ok_or(Error::Corrupt("dropped keyset stamp"))?) } else { None };
+            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, claim, key, step_key, at });
         }
         let peer_delete_from = r.u64()?;
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
@@ -901,7 +887,6 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_map(txn, RETENTION, &c.ix.retention, all)?;
     put_setmap(txn, ORIGINALS, &c.ix.originals, all)?;
     put_aspect_map(txn, SNAPSHOTS, &c.ix.snapshots, all)?;
-    put_map(txn, STEPS, &c.ix.steps, all)?;
     write_secrets(tx, all)?;
     Ok(())
 }
@@ -1086,11 +1071,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The persisted placed steps (`STEPS`), which a fast open takes in place of deriving them from
-/// the `sync.0` states (`Core::steps_loaded`).
-pub(crate) fn load_steps(tx: &mut Tx<'_>) -> Result<BTreeMap<Tid, Arc<crate::per_unit::steps::Recorded>>> {
-    scan::<Tid>(tx, STEPS)?.into_iter().map(|(k, v)| Ok((k, dec(&v)?))).collect()
-}
 
 #[cfg(test)]
 mod tests {

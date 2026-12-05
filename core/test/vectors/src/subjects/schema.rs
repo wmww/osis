@@ -24,9 +24,10 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         (tid(7).into(), Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None }),
     ]);
     let keys = Keys {
-        read: Some(Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, claim: None }),
+        read: Some(Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, claim: None, key: None, step_key: None }),
         sealed: BTreeMap::from([(BoxKey { holder: tid(12).into(), role: Role::Read, epoch: epoch(1) }, BTreeSet::from([epoch(3)]))]),
-        step: Some(StepKeys { delete: SigningKey::Ed25519(vec![8; 32]), write: SigningKey::Ed25519(vec![17; 32]) }),
+        write: Some(Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, claim: None, key: Some(SigningKey::Ed25519(vec![8; 32])), step_key: None }),
+        sync: Some(Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, claim: Some(epoch(1)), key: None, step_key: Some([17; 32]) }),
         ..Keys::default()
     };
     let secrets = Secrets {
@@ -39,14 +40,12 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         ]),
         history: BTreeMap::from([(HistoryKey { role: Role::Read, epoch: epoch(1) }, vec![17; 64])]),
     };
-    let unit_tids: SyncSteps = BTreeMap::from([([23; 32], StepRecord { step: vec![24; 10] })]);
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
         ("created with a key", "created.0", CREATED.encode(&CreationRecord::with_key(osis_base::SignKey([3; 32]), [4; 32]))),
         ("holders", "roles.0", ROLES.encode(&holders)),
         ("keys", "keys.0", KEYS.encode(&keys)),
         ("secrets", "secrets.0", SECRETS.encode(&secrets)),
-        ("sync", "sync.0", SYNC.encode(&unit_tids)),
         ("name", "name.0", NAME.encode(&"Trip".to_string())),
         ("body", "body.0", BODY.encode(&"# Plan\n".to_string())),
         ("tag", "tag.0", TAG.encode(&Tag { color: Some("#ff8800".into()) })),
@@ -64,7 +63,6 @@ fn through_key(ak: &str, v: &Value) -> Value {
         "roles.0" => ROLES.encode(&ROLES.decode(v).unwrap()),
         "keys.0" => KEYS.encode(&KEYS.decode(v).unwrap()),
         "secrets.0" => SECRETS.encode(&SECRETS.decode(v).unwrap()),
-        "sync.0" => SYNC.encode(&SYNC.decode(v).unwrap()),
         "name.0" => NAME.encode(&NAME.decode(v).unwrap()),
         "body.0" => BODY.encode(&BODY.decode(v).unwrap()),
         "tag.0" => TAG.encode(&TAG.decode(v).unwrap()),

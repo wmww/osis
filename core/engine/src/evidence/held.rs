@@ -7,7 +7,7 @@
 //! exactly the copies the derivation requires judges each of those bodies under osis-perm `paths`
 //! as the node holding everything does.
 
-use super::{CopyId, Del, Evidence, Kind, Level, Part, Step, Write};
+use super::{CopyId, Del, Evidence, Kind, Level, Part, Places, Write};
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{CommitId, Holder, Tid};
@@ -54,17 +54,16 @@ pub(crate) fn copies(tx: &mut Tx<'_>) -> Result<Copies> {
 /// `roles.0` aspect: one per grant write it makes there, else one with no grant write), per purge
 /// item on it a content part. Hops from the path the commit states for the thing (`None` while a
 /// split entry has not opened here); delete keys at levels 1 and 3 for each thing up the part's
-/// thing's record chain (the one whose steps bear a key places it, spec/crypto.md §7 Checked
-/// keys; the others place nothing); steps from a held `sync.0` body, snapshots included (a
-/// compaction snapshot carrying steps records them). It reads the commit's header and view, its
-/// role commit reading, the records up its things' chains and its held `sync.0` body: what a
+/// thing's record chain (the one whose keysets bear a key places it, spec/crypto.md §7 Checked
+/// keys; the others place nothing); placed keys from a held `keys.0` body, snapshots included. It reads the commit's header and view, its
+/// role commit reading, the records up its things' chains and its held `keys.0` body: what a
 /// derivation fed per commit follows.
 pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
     let id = *id;
     let Some(m) = tx.core.ix.commits.get(&id).cloned() else { return Ok(BTreeMap::new()) };
     let h = m.header.clone();
     let mut parts: BTreeMap<Tid, Vec<Part<Tid, Key32, Holder>>> = BTreeMap::new();
-    let mut steps_at: Vec<(Tid, usize, usize)> = Vec::new();
+    let mut places_at: Vec<(Tid, usize, usize)> = Vec::new();
     {
         let core: &Core = tx.core;
         let rc = core.ix.held.grant_commit(&id).cloned();
@@ -113,24 +112,24 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
                     let kind = Kind::Write(Write { holder: o.holder });
                     let mint = minted(&mut path.iter().copied().chain([rc.signer, t]));
                     let hops = osis_perm::paths::hops(&mint, rc.key, rc.signer, path, rc.direct, t, Some(o.holder), true);
-                    on.push(Part { kind, hops: Some(hops), dels: dels.clone(), steps: vec![] });
+                    on.push(Part { kind, hops: Some(hops), dels: dels.clone(), places: vec![] });
                 }
                 continue;
             }
-            if a.ak.as_str() == "sync.0" {
-                steps_at.push((t, on.len(), ai));
+            if a.ak.as_str() == "keys.0" {
+                places_at.push((t, on.len(), ai));
             }
-            on.push(Part { kind: Kind::Content, hops: hops(&t, false), dels, steps: vec![] });
+            on.push(Part { kind: Kind::Content, hops: hops(&t, false), dels, places: vec![] });
         }
         for item in &h.purge {
             let (t, _, _) = crate::retention::purge::item_names(item);
             parts.entry(*t).or_default().push(Part::new(Kind::Content, hops(t, false)));
         }
     }
-    for (t, i, ai) in steps_at {
-        let steps = recorded_steps(tx, &id, ai)?;
+    for (t, i, ai) in places_at {
+        let places = placed_keys(tx, &id, ai)?;
         if let Some(p) = parts.get_mut(&t).and_then(|v| v.get_mut(i)) {
-            p.steps = steps;
+            p.places = places;
         }
     }
     Ok(parts)
@@ -144,16 +143,14 @@ fn level(l: u8) -> Option<Level> {
     }
 }
 
-/// The steps the held `sync.0` body of commit `id` (aspect `ai`) records (`written_steps`). None
-/// where the body is not held; a step that does not parse is none.
-fn recorded_steps(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Vec<Step<Key32>>> {
+/// The keys the held `keys.0` body of commit `id` (aspect `ai`) places (spec/crypto.md §7 Checked
+/// keys): its admin keyset's delete key, its write keyset's write key. None where the body is not
+/// held.
+fn placed_keys(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Vec<Places<Key32>>> {
     let Some(f) = crate::apply::held_fragment(tx, id, ai)? else { return Ok(vec![]) };
-    let mut out = Vec::new();
-    for r in crate::per_unit::steps::written_steps(&f).values() {
-        let Ok(s) = osis_blob::step::Step::parse(&r.step) else { continue };
-        out.push(Step { id: s.id().0, prev: s.prev.map(|p| p.0), delete: s.keys.delete.to_bytes(), write: s.keys.write.to_bytes() });
-    }
-    Ok(out)
+    let w = crate::apply::keys::keys_write(&f);
+    let at = |r: osis_base::Role, level| w.keysets.get(&r).and_then(|k| k.key.as_ref()).and_then(crate::apply::keys::signing_key_bytes).map(|key| Places { level, key });
+    Ok([at(osis_base::Role::Admin, Level::Admin), at(osis_base::Role::Write, Level::Writer)].into_iter().flatten().collect())
 }
 
 /// The derivation over `copies`, with units `sids` (unit, its unit's things).
@@ -178,11 +175,11 @@ impl crate::Engine {
         osis_base::costs::paused(|| osis_perm::uncounted(|| osis_base::memo::unrecorded(|| self.read(copies))))
     }
 
-    /// The steps the held `sync.0` body of commit `id`'s aspect `ai` records (tests).
+    /// The keys the held `keys.0` body of commit `id`'s aspect `ai` places (tests).
     #[doc(hidden)]
-    pub fn recorded_steps(&mut self, id: &CommitId, ai: usize) -> Result<Vec<Step<Key32>>> {
+    pub fn placed_keys(&mut self, id: &CommitId, ai: usize) -> Result<Vec<Places<Key32>>> {
         let id = *id;
-        osis_base::costs::paused(|| osis_perm::uncounted(|| osis_base::memo::unrecorded(|| self.read(|tx| recorded_steps(tx, &id, ai)))))
+        osis_base::costs::paused(|| osis_perm::uncounted(|| osis_base::memo::unrecorded(|| self.read(|tx| placed_keys(tx, &id, ai)))))
     }
 
     /// The derivation over the held set with units `sids` (tests).

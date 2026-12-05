@@ -10,7 +10,7 @@ use crate::types::{ConnId, Entry, Result};
 use osis_base::{BlobId, CommitId, Tid, Ts, Time};
 use osis_engine::retention::Minting;
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, PartSet, PieceLink, ReadCredentials, SealedSet, Strip};
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ pub struct SrcView {
     /// It keeps S unread (a store source); else it reads S.
     pub store: bool,
     /// Its head for S, as its stream last named it.
-    pub head: Option<StepId>,
+    pub head: Option<SrcHead>,
     /// Its stream shows a role commit this node does not hold (spec/sync-judgement.md §3 Role
     /// entries first: deletes toward it wait while it does).
     pub role_unheld: bool,
@@ -147,9 +147,8 @@ pub trait Ground {
     fn own(&mut self, s: &Tid, c: &BodyId) -> Result<Vec<Entry>>;
     /// Whether entry `e` of `c`'s body under S stands as this node's log of it
     /// (spec/sync-judgement.md §3 Own store: stamped where it writes S): where it holds S's head
-    /// write key, one stamped under that key, but a role commit a recorded step waits on, stamped
-    /// under that step's parent where it holds its write key (notes/dependence-proposal.md; interim: one step
-    /// waits on it), own or a peer's alike; anywhere else, any entry held.
+    /// write key, one stamped under that key, own or a peer's alike; anywhere else, any entry
+    /// held.
     fn stands(&mut self, s: &Tid, c: &BodyId, e: &Entry) -> Result<bool> {
         let _ = (s, c, e);
         Ok(true)
@@ -211,7 +210,7 @@ pub trait Ground {
     /// stream showed). Moves only when that changes, never as it comes and goes.
     fn kept_at(&mut self, s: &Tid, at: &Source) -> bool;
     /// The source's head for S, as its stream last named it, up now or away.
-    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<StepId>;
+    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<SrcHead>;
     /// The sources, up now or away, whose stream shows an entry of `c` under S present (one
     /// showing it deleted only is never idle there, so its verdict moving judges it again).
     fn shown_at(&mut self, s: &Tid, c: &BodyId) -> Result<BTreeSet<Source>>;
@@ -249,15 +248,15 @@ pub trait Ground {
     /// The Delete of commit blob `b` this node can sign for a source on `head` (`Live::delete_item`):
     /// by the head's delete key, else by the delete keys of levels it holds. `None`: it holds
     /// neither, and the entry stays there until a holder connects or it expires.
-    fn delete_item(&mut self, s: &Tid, head: &StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>>;
+    fn delete_item(&mut self, s: &Tid, head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>>;
     /// A Delete of `b` on `conn` (`delete_item`): the request, if one went.
-    fn delete(&mut self, conn: ConnId, s: &Tid, head: &StepId, b: &BlobId) -> Result<Option<RequestId>>;
+    fn delete(&mut self, conn: ConnId, s: &Tid, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>>;
     /// `c`'s body given to the source on `conn`, on `head` (spec/sync-judgement.md §3 At a
     /// source keeping S unread): entry `b` is pulled as it is where `head`'s write key verifies
     /// its stamp, else offered there as a Deposit item of itself (spec/sync-store.md §6 Taking a
     /// stamped entry), signed with `head`'s deposit key. `true`: offered on `conn`. An own deposit
     /// is offered already (to every source keeping S unread), a peer's is not given.
-    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool>;
+    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool>;
     fn set_stand(&mut self, at: &Source, s: &Tid, c: &BodyId, stand: &Stand) -> Result<()>;
 
     /// The records S carries as certificates (spec/permissions.md §4 Logging certificates): what
@@ -369,7 +368,7 @@ pub trait Ground {
     /// A Delete of freed link `b` of `t` on `conn`, by the head's delete key where its held
     /// prefix bore the link, else by level (spec/sync-compaction.md §1 Freed links): the
     /// request, if one went.
-    fn delete_freed(&mut self, conn: ConnId, s: &Tid, head: &StepId, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
+    fn delete_freed(&mut self, conn: ConnId, s: &Tid, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let _ = (conn, s, head, b, t);
         Ok(None)
     }
@@ -415,18 +414,6 @@ pub trait Ground {
     fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
         let _ = cs;
         Ok(())
-    }
-    /// Whether this node's step of S is due and each role commit it registers is logged under S
-    /// in the own store (notes/dependence-proposal.md; interim: issued after logging the rotations it
-    /// registers, so they are stamped under the head a store keeping S unread holds).
-    fn step_ready(&mut self, s: &Tid) -> Result<bool> {
-        let _ = s;
-        Ok(false)
-    }
-    /// Issues the step due of S (`step_ready`): whether one was written.
-    fn issue_step(&mut self, s: &Tid) -> Result<bool> {
-        let _ = s;
-        Ok(false)
     }
 }
 
@@ -479,7 +466,7 @@ pub struct CertBlobsMissing {
     pub fetch: BTreeSet<(Source, osis_base::BlobId)>,
     /// Deletes owed at sources keeping S unread, once S's sources are heard out: each blob there
     /// losing to another blob there (spec/sync-store.md §6 Delete).
-    pub deletes: BTreeSet<(Source, StepId, osis_base::BlobId)>,
+    pub deletes: BTreeSet<(Source, SrcHead, osis_base::BlobId)>,
     /// What is missing waits for S's first sync here, or a complete pass begun after this pass
     /// place (`read::cert_blobs_missing`): a source's blob, pulled, may carry it.
     pub wait: Option<u64>,

@@ -453,8 +453,7 @@ impl Tx<'_> {
     /// does not fit (join whole, nothing noted in `dead`). The state is noted written.
     pub(crate) fn join_reset(&mut self, tid: &Tid, ak: &Ak, delta: &osis_crdt::Fragment, dead: Option<&mut crate::retention::Killed>) -> Result<Option<osis_crdt::Changes>> {
         let k = (*tid, ak.clone());
-        // an index derives from the whole state (`derive`): joined whole
-        if !self.core.pages.contains_key(&k) || derives(ak) {
+        if !self.core.pages.contains_key(&k) {
             return Ok(None);
         }
         // noted first: a failure midway evicts what it changed
@@ -591,21 +590,8 @@ impl Tx<'_> {
             Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, shred)?,
             None => self.txn.remove_aspect(tid, ak, shred)?,
         }
-        self.derive(tid, ak, f.as_ref());
         self.core.states.insert((*tid, ak.clone()), f);
         Ok(())
-    }
-
-    /// Keeps the index derived from states at the state `f` of `(tid, ak)`, whatever wrote it:
-    /// `Indexes::sync_recorded`, `Indexes::steps`.
-    fn derive(&mut self, tid: &Tid, ak: &Ak, f: Option<&Fragment>) {
-        if derives(ak) {
-            match f {
-                Some(_) => self.core.ix.sync_recorded.insert(*tid),
-                None => self.core.ix.sync_recorded.remove(tid),
-            };
-            self.core.steps_recorded(tid, f);
-        }
     }
 
     /// Writes a state a join changed: `touch` (`pages::touch_of` the delta) says what it
@@ -615,20 +601,13 @@ impl Tx<'_> {
     pub fn set_state_touched(&mut self, tid: &Tid, ak: &Ak, f: Option<Fragment>, touch: &pages::Touch, shred: Shred) -> Result<()> {
         let k = (*tid, ak.clone());
         let mut f = f;
-        // an index derives from the whole state (`derive`), never the pages loaded
-        if derives(ak)
-            && let (Some(st), Some(idx)) = (&mut f, self.core.pages.get_mut(&k))
-        {
-            pages::load_all(&mut self.txn, tid, ak, idx, st)?;
-        }
         if let (Some(st), Some(idx), Some(touch)) = (&f, self.core.pages.get_mut(&k), touch)
             && let Some(unit_state) = pages::write_touched(&mut self.txn, idx, tid, ak, st, touch, shred)?
         {
             if let Some(s) = unit_state {
                 self.txn.put_aspect(tid, ak, &AspectUnit { state: s }, shred)?;
             }
-            self.derive(tid, ak, f.as_ref());
-            self.core.states.insert(k, f);
+                self.core.states.insert(k, f);
             return Ok(());
         }
         if let (Some(st), Some(idx)) = (&mut f, self.core.pages.get_mut(&k)) {
@@ -831,8 +810,3 @@ pub(crate) fn clear_table(txn: &mut Transaction<'_>, t: osis_store::Table, start
     }
 }
 
-/// Whether an index derives from the state of aspect `ak` (`Tx::derive`): `sync.0`'s placed
-/// steps, read from the whole state.
-fn derives(ak: &Ak) -> bool {
-    ak.as_str() == "sync.0"
-}

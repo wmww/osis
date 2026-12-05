@@ -1371,7 +1371,7 @@ fn refetch(tx: &mut Tx<'_>, v: Vx, y: Tid, was_held: bool) -> Result<()> {
     for b in minting {
         tx.blobs.unreceived(&b);
     }
-    crate::flows::steps::pull_anew(tx, &t)
+    crate::flows::pull_anew(tx, &t)
 }
 
 /// Notes whether `v`'s strong to `y` counts for `Closure::targeted`; `y` losing its last is

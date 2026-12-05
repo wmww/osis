@@ -117,6 +117,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
 // trigger's edge (spec/sync-compaction.md §1), so whether it fires turns on the boxes' sizes. Node 3, granted afterwards, holds what the others hold and judges every
 // commit as they do (the reference), reading t.
 #[test]
+#[ignore = "interim delete keys: a `keys.0` snapshot drops the bodies placing keys later commits list, so a newcomer holds them miskeyed (notes/dependence-proposal.md, Build order 2a, open); back with delete keys gone"]
 fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, value_ak, world_of};

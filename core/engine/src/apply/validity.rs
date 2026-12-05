@@ -718,9 +718,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
     // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin
-    // (spec/crypto.md §3: by an admin). Invariant:
-    // the step keys a writer holding no `sync.0` lists (`secrets::published_keys`) are an
-    // admin's, written with the step (`flows::steps::put_step`), never a writer's.
+    // (spec/crypto.md §3: by an admin)
     if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
@@ -1096,7 +1094,7 @@ impl<'a> Judge<'a> {
         if core.ix.void.contains(id) {
             return false;
         }
-        // a commit's deltas on a thing for which it lists a level-1 or level-3 delete key no step
+        // a commit's deltas on a thing for which it lists a level-1 or level-3 delete key no keyset
         // places before it are unjudgeable, never invalid (`unjudgeable`; spec/crypto.md §7
         // Checked keys, spec/commits.md §4); their validity flag reads false meanwhile.
         // `Core::rekey` keeps the set, and names the commit stale wherever it moves
@@ -1198,7 +1196,7 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
 /// One pass of `rejudge_all`.
 fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
     // the keys held as wrong are checked again where what the check reads may have moved besides
-    // the steps (`Core::steps_recorded`): a record on a chain (the things judged again); every key
+    // the keysets (`Core::placed_moved`): a record on a chain (the things judged again); every key
     // on a thing whose chain became known (`Indexes::keys_due`)
     let due: Vec<Tid> = tx.core.ix.keys_due.iter().copied().collect();
     for t in &due {

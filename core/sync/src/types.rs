@@ -8,7 +8,27 @@ use osis_crypto::{NodeRng, Signature};
 use osis_engine::Engine;
 use osis_blob::{Address, Class};
 
-pub use osis_engine::sync::{Holding, Path, Wrap};
+pub use osis_engine::sync::{Holding, Wrap};
+
+/// A source's head of a unit as its stream or a Head answer named it (spec/sync-store.md §6
+/// Walk): per head sync epoch, its sync key and step keys (spec/wire.md §11.2 `head`).
+pub type SrcHead = std::sync::Arc<osis_blob::WireHead>;
+
+/// A source head's bytes, as rows keep it.
+pub fn src_head_bytes(h: &osis_blob::WireHead) -> Vec<u8> {
+    osis_base::cbor::encode(&osis_blob::wire_head_value(h))
+}
+
+/// A source head's ID: BLAKE3 of its bytes (`src_head_bytes`), what a stand records.
+pub fn src_head_id(h: &osis_blob::WireHead) -> osis_blob::HeadId {
+    osis_blob::HeadId(osis_base::hash::hash(&src_head_bytes(h)))
+}
+
+/// A source head read back from its bytes (`src_head_bytes`).
+pub fn src_head_of(b: &[u8]) -> Option<SrcHead> {
+    let v = osis_base::cbor::decode(b, &osis_base::Limits::new(8, osis_base::format::MAX_MESSAGE)).ok()?;
+    osis_blob::wire_head_from(&v).ok().map(std::sync::Arc::new)
+}
 pub use osis_store::RecordId;
 
 /// `resync_ms` (local policy, spec/sync.md): the wait after a peer refuses before asking again:

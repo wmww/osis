@@ -3,9 +3,9 @@
 
 **Principle: a key is right iff a step places it, from what is held.** A level-1 key is the delete key and a level-3 key the write key of a step on a path from a root that a thing up the delta's record chain records, each step recorded by a valid `sync.0` write stamped before the commit. No secret is read and nothing is remembered: every node holding the same writes places the same keys.
 
-## Listing (`CommitSecrets::key`, `Core::listed_step`)
+## Listing (`CommitSecrets::key`, `Core::listed_keys`)
 - The base's step is the deepest placed step (its head). A commit making a thing independent lists its former base's keys; a commit minting with a key lists its own root (First steps).
-- **A step is placed from the first write recording it** (`steps::earliest_stamp`): read from a later duplicate's stamp, a writer's own step would count as recorded after its next commit, which then waits miskeyed for good.
+- **A key is placed from its keyset's write stamp** (`KeysetRec::at`): a snapshot's copy keeps its rotation's stamp, so a write listing the key after the rotation is right wherever the snapshot stands in.
 - **A writer recording no step** (a link redeemer's join) lists the step keys in the base's `keys.0`, written with the step at the same stamp, so a later commit listing them is right.
 - **No held secret is read**: a rotation's keyset is written before the step registering it, so a key a held secret derives may be one no step bears yet, and a commit listing it would be unjudgeable for good. Rejected: counting a key from its keyset's stamp (a commit's verdict could hang on a `sync.0` write whose validity hangs on that commit: two fixpoints).
 

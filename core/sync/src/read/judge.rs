@@ -12,7 +12,7 @@ use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::retention::Minting;
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -47,13 +47,13 @@ pub(crate) enum Act {
     /// A Delete at a source keeping S unread, by its head's delete key (§3 Deletes); `full`: owed
     /// only while the source is full for S (a carrier it lacks counted as held, no role entry
     /// waited for), so it goes only on a connection the source told so.
-    Delete { at: Source, head: StepId, blob: BlobId, full: bool },
+    Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
     /// Logged again once past a delete at the source (§4), a fresh encryption: `old` leaves the
     /// own log; the stand records `head` and `fall`. `full`: as a Delete's.
-    Again { at: Source, head: StepId, fall: u64, old: Vec<BlobId>, full: bool },
+    Again { at: Source, head: SrcHead, fall: u64, old: Vec<BlobId>, full: bool },
     /// The body given to a source on `head` as own entry `blob`, a Deposit item of it where the
     /// head's write key does not verify its stamp (spec/sync-store.md §6 Taking a stamped entry).
-    Deposit { at: Source, head: StepId, blob: BlobId },
+    Deposit { at: Source, head: SrcHead, blob: BlobId },
     /// A held piece of a must-hold body into the own store (§1: the same blob, a filler wrap).
     LogPiece(BlobId),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
@@ -64,7 +64,7 @@ pub(crate) enum Act {
     /// Freed links).
     DropBlob(BlobId),
     /// A freed link deleted at a source keeping S unread whose stream shows it.
-    DeleteFreed { at: Source, head: StepId, blob: BlobId, thing: Tid },
+    DeleteFreed { at: Source, head: SrcHead, blob: BlobId, thing: Tid },
 }
 
 impl Act {
@@ -732,7 +732,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
                 continue;
             }
             known = true;
-            if let Some(head) = src.head {
+            if let Some(head) = src.head.clone() {
                 acts.insert((s, Act::DeleteFreed { at: src.at, head, blob: *b, thing: *t }));
             }
         }
@@ -758,11 +758,12 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, at: 
     let verdict = mine.verdicts.get(&(*s, *c)).cloned().unwrap_or(Verdict::Unjudged);
     let creds = g.credentials(s)?;
     let head = g.head_at(s, at);
-    let keys = head.and_then(|h| creds.as_ref()?.keys.get(&h).cloned());
-    let writer = keys.as_ref().is_some_and(|k| k.write.is_some());
+    // this node writes at the source where it holds a write key of its head, the source's head
+    // being its own (the keys it acts with there, spec/sync-store.md §4)
+    let keys = head.as_ref().and_then(|h| creds.as_ref().filter(|c| h.iter().any(|(k, _)| c.at(&k.to_bytes()).is_some()) || c.head.as_ref().is_some_and(|own| own.wire() == **h)).map(|c| c.keys.clone()));
+    let writer = keys.as_ref().is_some_and(|k| k.write.is_some()) && head.as_ref().zip(creds.as_ref().and_then(|c| c.head.as_ref())).is_some_and(|(h, own)| own.wire() == **h);
     let quiet = seen.present.is_empty() && seen.deleted.is_empty();
-    // a writer's own entries stand under the source's head where it writes it, but a role
-    // commit's pinned under a step's parent (`Ground::stands`)
+    // a writer's own entries stand under the source's head where it writes it
     let role = mine.held_roles.get(s).is_some_and(|r| r.contains(c));
     t.idle = quiet && ((writer && !role) || verdict != Verdict::Must);
     // unjudged calls for nothing yet but a strip's deletes: an entry gone here goes whatever the
@@ -777,17 +778,17 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, at: 
     };
     let calls = |g: &mut _, t: &mut Toward, src: &SrcView, full: bool| -> Result<()> {
         if f.is_some() {
-            at_source(g, mine, t, src, full, &seen, s, c, &verdict, head, creds, f.as_ref().is_some_and(|f| f.role))?;
+            at_source(g, mine, t, src, full, &seen, s, c, &verdict, head.clone(), creds, f.as_ref().is_some_and(|f| f.role))?;
         }
         if keys.is_some() && !seen.present.is_empty() {
-            deletes(g, mine, t, src, full, &seen, s, c, f.as_ref(), &verdict, head, creds)?;
+            deletes(g, mine, t, src, full, &seen, s, c, f.as_ref(), &verdict, head.clone(), creds)?;
         }
         Ok(())
     };
     // owed there as if full (what full adds only lets more go): nothing owed reads nothing of
     // the source's membership
     let mut owed = Toward::default();
-    calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head), role_unheld: false }, true)?;
+    calls(g, &mut owed, &SrcView { at: *at, store: true, head: Some(head.clone()), role_unheld: false }, true)?;
     t.wait = owed.wait;
     if owed.acts.is_empty() {
         return Ok(t);
@@ -818,8 +819,8 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Tid, c: &BodyId, at: 
 /// copy of itself.
 #[allow(clippy::too_many_arguments)]
 fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Tid, c: &BodyId, creds: &ReadCredentials, held: bool) -> Result<bool> {
-    let ours = creds.head.as_ref().map(|h| h.id());
-    if full || src.head.is_none() || src.head != ours {
+    let ours = creds.head.as_ref().map(|h| h.wire());
+    if full || src.head.is_none() || src.head.as_deref() != ours.as_ref() {
         return Ok(false);
     }
     let Some(roles) = (if held { mine.held_roles } else { mine.roles }).get(s) else { return Ok(false) };
@@ -837,7 +838,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Ti
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
 /// shows no role commit this node does not hold.
 #[allow(clippy::too_many_arguments)]
-fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, f: Option<&Facts>, verdict: &Verdict, head: StepId, creds: &ReadCredentials) -> Result<()> {
+fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, f: Option<&Facts>, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials) -> Result<()> {
     let why = match verdict {
         // an expired entry leaves every store by itself
         Verdict::MustNot(Why::Expired) => return Ok(()),
@@ -949,7 +950,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     // them nothing is sent
     for blob in blobs {
         if g.delete_item(s, &head, &blob)?.is_some() {
-            t.acts.insert(Act::Delete { at: src.at, head, blob, full: false });
+            t.acts.insert(Act::Delete { at: src.at, head: head.clone(), blob, full: false });
         }
     }
     Ok(())
@@ -978,7 +979,7 @@ fn dup((b, x): &(BlobId, BlobInfo)) -> Dup<'_> {
 
 /// A must-hold body the source lacks (§3 Giving a body; §4 Logged again once).
 #[allow(clippy::too_many_arguments)]
-fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, verdict: &Verdict, head: StepId, creds: &ReadCredentials, role: bool) -> Result<()> {
+fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Tid, c: &BodyId, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials, role: bool) -> Result<()> {
     // what the source holds of it carries the body (§3 Neither): nothing to relay
     if *verdict != Verdict::Must || (!seen.present.is_empty() && g.neither(s, c, &seen.present)?) {
         return Ok(());
@@ -986,13 +987,12 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     let own = g.own(s, c)?;
     if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
         // given as it is (pulled where stamped under the source's head, else deposited), but not
-        // to a source on an earlier step of the recorded path: the path is registered there
-        // first (notes/dependence-proposal.md; interim), and what this node holds stamped under a later step
-        // is taken as it is once the source stands there. A role commit goes there all the same:
-        // registering waits on the source holding the ones the step depends on, and an entry of
-        // it may be stamped under no step the source will stand on (a later head's, or a step
-        // parent the source was moved past)
-        let behind = !role && creds.head.as_ref().is_some_and(|h| h.id() != head) && creds.keys.contains_key(&head);
+        // to a source behind this node's head: the role commits go first, which move its head
+        // (spec/sync-judgement.md §3 Own store), and the rest once it stands at this node's head.
+        // Behind: its head's sync keys all this node's of epochs past (held, none its head's); a
+        // head naming a sync key this node does not hold is ahead of it or beside it
+        let own: Vec<[u8; 32]> = creds.head.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)).map(|k| k.to_bytes()).collect();
+        let behind = !role && !head.is_empty() && head.iter().all(|(k, _)| creds.at(&k.to_bytes()).is_some() && !own.contains(&k.to_bytes()));
         if !behind {
             t.acts.insert(Act::Deposit { at: src.at, head, blob: e.blob });
         }
@@ -1009,7 +1009,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
         return Ok(());
     }
     let fall = g.fall_mark(s, c);
-    if g.stand(&src.at, s, c)?.is_some_and(|st: Stand| st.head == head && st.fall == fall) {
+    if g.stand(&src.at, s, c)?.is_some_and(|st: Stand| st.head == crate::types::src_head_id(&head) && st.fall == fall) {
         return Ok(());
     }
     if role_wait(g, mine, src, full, s, c, creds, true)? {

@@ -190,6 +190,12 @@ pub struct KeysetRec {
     pub lowerings: Vec<CommitId>,
     /// A sync keyset's claim epoch (spec/crypto.md §3).
     pub claim: Option<osis_crypto::Epoch>,
+    /// A write keyset's write key, an admin keyset's delete key (spec/crypto.md §3).
+    pub key: Option<[u8; 32]>,
+    /// A sync keyset's step key (spec/sync-store.md §3).
+    pub step_key: Option<[u8; 32]>,
+    /// The stamp of the write in the body that wrote it (a snapshot's copy keeps its rotation's).
+    pub at: Option<Ts>,
 }
 
 /// A valid keyset body noted (`Indexes::keysets`): the epochs the supersedes lists of the bodies
@@ -215,6 +221,10 @@ pub struct HeldKeyset {
     /// A sync keyset's claim epoch (spec/crypto.md §3), as its earliest valid body names it
     /// (`since`): every node reads the same one.
     pub claim: Option<osis_crypto::Epoch>,
+    /// Its public key (a write keyset's write key, an admin keyset's delete key) and a sync
+    /// keyset's step key, as its earliest valid body names them (`since`).
+    pub key: Option<[u8; 32]>,
+    pub step_key: Option<[u8; 32]>,
 }
 
 /// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
@@ -584,9 +594,9 @@ indexes! {
     pub pend_openers: JMap<CommitId, Arc<Vec<Tid>>>,
     pub void: JSet<CommitId>,
     /// Per held commit, the things on which a delta of it lists a level-1 or level-3 delete key
-    /// no step places before it (`per_unit::steps`, spec/crypto.md §7 Checked keys): its deltas
+    /// no keyset places before it (`per_unit::placed`, spec/crypto.md §7 Checked keys): its deltas
     /// on that thing are invalid, its grant writes there read by nothing. Persisted with the
-    /// commit's parts row; judged again as the steps or records it reads move
+    /// commit's parts row; judged again as the keysets or records it reads move
     /// (`Core::rekey`).
     pub miskeyed: JSet<(CommitId, Tid)>,
     /// Role commits whose `miskeyed` things moved: their grant writes are read again
@@ -659,12 +669,6 @@ indexes! {
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
-    /// Things with a `sync.0` state (`Engine::things_with_units`), kept with the state
-    /// (`Tx::derive`).
-    pub sync_recorded: JSet<Tid>,
-    /// Per thing with a `sync.0` state, the steps it places (`per_unit::steps`, `Tx::derive`):
-    /// what delete keys are listed from and checked against (spec/crypto.md §7).
-    pub steps: JMap<Tid, Arc<crate::per_unit::steps::Recorded>>,
     /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
     /// commit creating it).
     pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), (osis_base::Holder, CommitId)>,
@@ -846,8 +850,8 @@ pub struct Core {
     /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
     /// roster.
     pub(crate) secrets_read: memo::Memo<Tid, Arc<osis_schema::core_types::Secrets>>,
-    /// `Engine::head_keys` per (independent thing, step) (`memo`): deriving them is some curve work.
-    pub(crate) head_keys: memo::Memo<(Tid, osis_blob::StepId), crate::per_unit::HeadKeys>,
+    /// `Engine::head_keys` per (independent thing, head) (`memo`): deriving them is some curve work.
+    pub(crate) head_keys: memo::Memo<(Tid, osis_blob::HeadId), crate::per_unit::HeadKeys>,
     /// `Engine::read_credentials` per unit (`memo`): sync reads them at each entry it judges,
     /// and they derive a key per held sync secret.
     pub(crate) read_credentials: memo::Memo<osis_base::Tid, Option<Arc<crate::sync::ReadCredentials>>>,
@@ -858,9 +862,6 @@ pub struct Core {
     pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
     /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
     pub(crate) dial_peers: memo::Memo<Tid, Arc<Vec<osis_base::Address>>>,
-    /// `Engine::step_needs` of every recorded step per unit (`memo`): sync asks a step's or a
-    /// role commit's at each role entry it judges.
-    pub(crate) steps_needs: memo::Memo<Tid, Arc<crate::sync::signing::StepsNeeds>>,
     /// `Engine::proven` per (claims, copies) digest (`memo`): opens reads a connection's per sync
     /// ID at each step.
     pub(crate) proven: memo::Memo<[u8; 32], Arc<Vec<crate::sync::ProvenThing>>>,
@@ -904,15 +905,13 @@ pub struct Core {
     pub(crate) store_rows: memo::Changes,
     /// `Core::epochs` per thing (`memo`).
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
-    /// `Core::held_sync_keys` per thing (`memo`).
-    pub(crate) held_sync_keys: memo::Memo<Tid, Arc<BTreeSet<[u8; 32]>>>,
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
     /// `Core::own_epochs` per thing (`memo`).
     pub(crate) own_epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
     /// `Core::listed_keys` per base (`memo`).
-    pub(crate) listed_keys: memo::Memo<Tid, Option<[Option<osis_crypto::VerifyingKey>; 2]>>,
+    pub(crate) listed_keys: memo::Memo<Tid, [Option<osis_crypto::VerifyingKey>; 2]>,
     /// The pass place (`sync::held`): one strictly increasing count that both stamps a role
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
@@ -1120,10 +1119,10 @@ pub struct Core {
     /// open their boxes by their seed's secrets. Derived: each is held exactly while
     /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
     pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
-    /// Per unit, the path a Head answer gave (spec/sync-store.md §6 Head: verified from a root by
-    /// sync, the answerer's word on its own head): the steps claims are computed at and entries
-    /// found by where this node records no path of its own. In memory only.
-    pub(crate) heard: memo::Stamped<Tid, Arc<Vec<osis_blob::Step>>>,
+    /// Per unit, the head a Head answer gave (spec/sync-store.md §6 Head: the answerer's word on
+    /// its own head): step keys claims are computed at and found by beside this node's own. In
+    /// memory only.
+    pub(crate) heard: memo::Stamped<Tid, Arc<osis_blob::WireHead>>,
     /// Entries per claim page this node writes (spec/wire.md §5 Claim pages): `CLAIM_PAGE`, a
     /// smaller power of two in tests (`Engine::set_claim_page`).
     pub(crate) claim_page: usize,
@@ -1291,9 +1290,6 @@ pub struct Core {
     /// `Engine::read_things_of` per unit asked (`memo::Cutoff`), refreshed by `follow` and
     /// before the memos reading it.
     pub(crate) read_things: memo::Cutoff<Tid, Arc<Vec<Tid>>>,
-    /// `Engine::step_write_key` per (unit, step) asked (`memo::Cutoff`), refreshed by
-    /// `follow`.
-    pub(crate) step_write_keys: memo::Cutoff<(Tid, osis_blob::StepId), crate::sync::set::WriteKey>,
     /// `Engine::setting_wants` (`memo`).
     pub(crate) setting_wants: memo::Memo<(), Arc<BTreeMap<Tid, u64>>>,
     /// `Engine::own_commits` per unit asked, followed per candidate (`sync::own`).
@@ -1345,7 +1341,7 @@ pub struct Wakes {
     pub reread: BTreeSet<CommitId>,
     /// Every awaiting entry is fetched again (a link key taken up: boxes may open to it).
     pub reopen_awaits: bool,
-    /// Units pulled anew (`flows::steps::pull_anew`).
+    /// Units pulled anew (`flows::pull_anew`).
     pub pulled_anew: BTreeSet<osis_base::Tid>,
 }
 
@@ -1872,7 +1868,6 @@ impl Core {
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
             epochs_of: _,
-            held_sync_keys: _,
             role_key_epochs: _,
             own_epochs_of: _,
             unread_of: _,
@@ -1888,7 +1883,6 @@ impl Core {
             sync_things: _,
             sync_set: _,
             dial_peers: _,
-            steps_needs: _,
             proven: _,
             addenda_owed: _,
             // built again from the journaled `ix.paths_unknown` (`apply::paths::Wait`)
@@ -1917,10 +1911,9 @@ impl Core {
             sync_rows: _,
             pass_wanted: _,
             read_things: _,
-            step_write_keys: _,
             setting_wants: _,
             links: _,
-            // heard paths: a Head answer's word, kept whatever is undone
+            // heard heads: a Head answer's word, kept whatever is undone
             heard: _,
             claim_page: _,
             caught_up: _,
@@ -2154,7 +2147,6 @@ impl Core {
             sync_things: memo::Memo::new("sync: things"),
             sync_set: memo::Memo::new("sync: sync set"),
             dial_peers: memo::Memo::new("sync: dial peers"),
-            steps_needs: memo::Memo::new("sync: steps needs"),
             proven: memo::Memo::new("sync: proven"),
             addenda_owed: crate::flows::addenda::Decides::default(),
             own_roles: memo::Cutoff::new("own roles"),
@@ -2270,7 +2262,6 @@ impl Core {
             held_link_keys: Default::default(),
             followed_links: Default::default(),
             epochs_of: memo::Memo::new("epochs"),
-            held_sync_keys: memo::Memo::new("held sync keys"),
             role_key_epochs: memo::Memo::new("role key epochs"),
             own_epochs_of: memo::Memo::new("own epochs"),
             unread_of: memo::Memo::new("unread"),
@@ -2329,7 +2320,6 @@ impl Core {
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
             read_things: memo::Cutoff::new("sync: read things"),
-            step_write_keys: memo::Cutoff::new("sync: step write keys"),
             setting_wants: memo::Memo::new("sync: setting wants"),
             own_commits: Default::default(),
             links: memo::Memo::new("held links"),

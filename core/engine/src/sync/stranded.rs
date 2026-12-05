@@ -66,7 +66,7 @@ pub struct Stranding {
     pub actor: Tid,
     /// The holder this node reads the actor through, as it judges it.
     pub holder: Tid,
-    /// The sync key of the newest step it reached (its recorded head; zeros recording none).
+    /// A sync key of its head (zeros where it knows none).
     pub step: [u8; 32],
     /// The holder's current `keys.0` commits: a report goes again when they move
     /// (spec/sync-status.md §3 Stranded).
@@ -149,13 +149,12 @@ impl Engine {
         self.stranding(s)
     }
 
-    /// The report of this node stranded on read unit `s`, naming the sync key of its recorded
-    /// head. `None` for a unit not read here.
+    /// The report of this node stranded on read unit `s`, naming a sync key of its head. `None` for a unit not read here.
     fn stranding(&mut self, s: &Tid) -> Result<Option<Stranding>> {
         let Some((t, o)) = self.read_unit(s)? else { return Ok(None) };
         let actor = self.core.reader_of(&t);
         let holder = self.own_holder(&actor);
-        let step = o.path.steps.last().map_or([0; 32], |st| st.keys.sync.to_bytes());
+        let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
         Ok(Some(Stranding { actor, holder, step, keys: self.current_keys(&holder)? }))
     }
 
@@ -186,9 +185,6 @@ impl Engine {
                 continue;
             }
             own.commits.entry(k).or_default().extend(self.cut_parts(&k, holder, crate::per_unit::Cut::Keys));
-            // and its `sync.0` there: a commit recording a step writes its step keys beside it,
-            // and a receiver judges a step by the record they key (spec/wire.md §9 Holder keys)
-            own.commits.entry(k).or_default().extend(h.aspect_parts(holder, "sync.0"));
             evidence.records.insert(h.signer);
             self.add_closure(&ev, &BTreeSet::from([(k, *holder)]), &mut evidence);
             self.carried_lowerings(&ev, holder, &k, &mut evidence);
@@ -253,18 +249,15 @@ impl Engine {
     /// Takes a report's holder keys of `holder` (spec/permissions.md §4, spec/wire.md §11.2): only
     /// what is on the holder's authority chain as judged while taking them (the holder, then
     /// each one's mint admin and current holders, transitively, judged again as what is taken
-    /// extends it): records of chain things, `keys.0` deltas on the holder and on the authors of
-    /// the holder's `keys.0` commits carried, `sync.0` deltas on chain things (the
-    /// steps placing the keys those commits list), `roles.0` deltas on chain things; each
-    /// commit, projected to those deltas, kept only if judged valid with every grant write it makes
+    /// extends it): records of chain things, `keys.0` deltas on the holder and on chain things
+    /// (the keysets placing the keys the commits taken list), `roles.0` deltas on chain things;
+    /// each commit, projected to those deltas, kept only if judged valid with every grant write it makes
     /// applied (`ingest_valid`), carried by `from` while it pends, one not kept judged again while
     /// others are taken (in whatever order they come). Everything else is ignored.
     /// Returns the commits taken.
     pub fn take_holder_keys(&mut self, holder: &Tid, keys: &Certificates, from: Option<Carrier>) -> Result<usize> {
         let blobs: Vec<CommitBlob> = keys.commits.iter().filter_map(|v| CommitBlob::decode(&osis_base::encode(v)).ok()).collect();
         let records: BTreeMap<Tid, CreationRecord> = keys.records.iter().map(|r| (r.tid(), r.clone())).collect();
-        // the authors of the holder's `keys.0` deltas carried: their `keys.0` is on the chain
-        let authors: BTreeSet<Tid> = blobs.iter().filter(|b| b.parts.iter().any(|p| b.header.aspects.get(p.ai).is_some_and(|a| a.tid == *holder && a.ak.as_str() == "keys.0"))).map(|b| b.header.signer).collect();
         let mut done: BTreeSet<usize> = BTreeSet::new();
         let mut learned: BTreeSet<Tid> = BTreeSet::new();
         let mut taken = 0;
@@ -286,10 +279,10 @@ impl Engine {
                 }
                 let on = |ai: usize| {
                     b.header.aspects.get(ai).is_some_and(|a| match a.ak.as_str() {
-                        "keys.0" => a.tid == *holder || chain.contains(&a.tid) && authors.contains(&a.tid),
-                        // the steps placing the keys a chain commit lists (the holder's, its
-                        // signers'): without them those keys are miskeyed
-                        "sync.0" => chain.contains(&a.tid),
+                        // the holder's keys, and the keysets placing the keys a chain commit
+                        // lists (the holder's, its signers'): without them those keys are
+                        // miskeyed
+                        "keys.0" => a.tid == *holder || chain.contains(&a.tid),
                         "roles.0" => chain.contains(&a.tid),
                         _ => false,
                     })

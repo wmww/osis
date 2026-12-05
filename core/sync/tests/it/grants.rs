@@ -271,8 +271,8 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
     let paged = w.store(1).entries(&s).unwrap().into_iter().map(|e| w.store(1).pages_of(&s, &e.blob).unwrap().len()).max();
     assert_eq!(paged, Some(4), "8 entries in 4 pages of 2");
     assert!(w.store(1).head_claim_keys(&s).unwrap().len() >= 8, "the store shows the claims in the pages at the head");
-    let head = w.store(1).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
-    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Carol's node took the head's sync secret from a page");
+    let head = w.store(1).head(&s).unwrap().expect("a head");
+    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Carol's node took the head's sync secret from a page");
     for (i, h) in [(2, bob), (3, dave)] {
         assert_eq!(w.engine(i).sync_holder(&s).unwrap(), None, "node {i} holds nothing of T yet");
         w.tell(0, t, h);
@@ -440,8 +440,8 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
     tell_bob(&mut w, t);
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
     let s = w.engine(0).unit_tid_of(&t).unwrap().expect("T's unit");
-    let head = w.store(0).path(&s).unwrap().expect("a path").steps.last().unwrap().keys.sync;
-    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key() == head), "Bob holds the head's sync secret");
+    let head = w.store(0).head(&s).unwrap().expect("a head");
+    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Bob holds the head's sync secret");
 }
 
 // spec/sync-store.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed

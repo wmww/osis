@@ -1,6 +1,5 @@
 //! Protocol version 1 messages (spec/wire.md §11.2) with their caps and decoder limits (§12).
-//! Steps, delete items and holder keys are osis-blob's types; the wire carries steps as their
-//! canonical bytes in byte strings. Decoding takes
+//! Heads, delete items and holder keys are osis-blob's types. Decoding takes
 //! only canonical CBOR (spec/data-model.md §5) in each kind's exact layout, so whatever decodes
 //! re-encodes to the bytes it came from.
 
@@ -11,8 +10,7 @@ use crate::limits::*;
 use crate::Proof;
 use osis_base::{BlobId, CommitId, Limits, Tid, Value, cbor};
 pub use osis_crypto::Signature;
-pub use osis_blob::{Certificates, DeleteItem, Step, StepId};
-use std::cell::Cell;
+pub use osis_blob::{Certificates, DeleteItem, WireHead};
 
 pub const WRAP_LEN: usize = osis_crypto::WRAP_LEN;
 /// A wrap: 57 bytes (spec/wire.md §5).
@@ -71,10 +69,9 @@ impl Cursor {
     }
 }
 
-/// `event := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [3, step] |
+/// `event := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [3, head] |
 /// [4, blob_id, code]` (spec/wire.md §11.2 Events).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(clippy::large_enum_variant)] // a step carries parsed keys; boxing buys nothing here
 pub enum Event {
     /// An entry added, or a deposited one stamped: its wrap and stamp replaced. No stamp:
     /// deposited.
@@ -84,7 +81,7 @@ pub enum Event {
     /// with no cursor.
     Full(bool),
     /// A new head.
-    Head(Step),
+    Head(WireHead),
     /// The sender refused a pulled entry for anything but room, with the refusal's code. Only
     /// in a Stream with no cursor.
     Refused(BlobId, Code),
@@ -209,7 +206,7 @@ pub enum OfferItem {
 pub struct SharedItem {
     pub code: Code,
     pub tag: Option<[u8; 32]>,
-    /// An open signature by the sync key of the replier's step.
+    /// An open signature by a head sync key of the replier.
     pub sig: Option<Signature>,
     /// Accepting a Hit: the replier's class.
     pub class: SourceClass,
@@ -232,10 +229,9 @@ pub enum Msg {
     Pong { id: Id, wall_ms: u64 },
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
-    /// The answerer's path of S after `after` (none: from its root; spec/sync-store.md §6 Head).
-    Head { id: Id, unit_tid: Tid, after: Option<StepId> },
-    /// Steps of the answerer's path, in order, at most `MAX_HEAD_STEPS`.
-    HeadReply { id: Id, steps: Vec<Step> },
+    /// The answerer's head of S (spec/sync-store.md §6 Head).
+    Head { id: Id, unit_tid: Tid },
+    HeadReply { id: Id, head: WireHead },
     Delete { id: Id, unit_tid: Tid, items: Vec<DeleteItem> },
     /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
     Fetch { id: Id, max_reply: u64, ids: Vec<(Tid, Vec<BlobId>)> },
@@ -492,8 +488,8 @@ impl Msg {
             M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
             M::Digest { digest } => vec![k, id, Value::bytes(digest)],
             M::Members { unit_tids, more } => vec![k, id, Value::List(unit_tids.iter().map(s).collect()), Value::Bool(*more)],
-            M::Head { unit_tid, after, .. } => vec![k, id, s(unit_tid), Value::opt(after.map(|x| Value::bytes(&x.0)))],
-            M::HeadReply { steps, .. } => vec![k, id, Value::List(steps.iter().map(step_value).collect())],
+            M::Head { unit_tid, .. } => vec![k, id, s(unit_tid)],
+            M::HeadReply { head, .. } => vec![k, id, osis_blob::wire_head_value(head)],
             M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
         };
         Value::List(items)
@@ -505,9 +501,8 @@ impl Msg {
     }
 
     /// Decodes a frame body, enforcing every layout rule and cap of spec/wire.md §11.2 and the
-    /// limits of §13. Memory: items are counted before they are built, those of the canonical
-    /// bytes a byte string carries (steps) included, so a message builds
-    /// at most `MAX_MESSAGE_ITEMS` values in all beside its bytes.
+    /// limits of §13. Memory: items are counted before they are built, so a message builds at
+    /// most `MAX_MESSAGE_ITEMS` values in all beside its bytes.
     pub fn decode(body: &[u8]) -> Result<Msg, Rejected> {
         // a body that is not canonical CBOR may still show its kind and id
         let bad = |error: Error| match peek_head(body) {
@@ -528,23 +523,7 @@ impl Msg {
             },
             _ => return Err(Rejected { kind: 0, id: 0, read: false, error: Error::Malformed("message head") }),
         };
-        decode_body(kind, id, v, &Items(Cell::new(MAX_MESSAGE_ITEMS - items))).map_err(|error| Rejected { kind, id, read: true, error })
-    }
-}
-
-/// The CBOR items a message may still build (spec/wire.md §12: at most `MAX_MESSAGE_ITEMS` in
-/// all): canonical bytes carried in a byte string are counted against it before they are decoded.
-struct Items(Cell<usize>);
-
-impl Items {
-    /// `bytes` decoded at `depth`, once its items fit what is left.
-    fn decode(&self, bytes: &[u8], depth: usize) -> Result<Value, Error> {
-        let limits = Limits::new(depth, MAX_MESSAGE);
-        let mut n = 0usize;
-        cbor::visit_items(bytes, &limits, &mut |_, _, _| n += 1)?;
-        let left = self.0.get().checked_sub(n).ok_or(Error::Cap("message items"))?;
-        self.0.set(left);
-        Ok(cbor::decode(bytes, &limits)?)
+        decode_body(kind, id, v).map_err(|error| Rejected { kind, id, read: true, error })
     }
 }
 
@@ -559,7 +538,7 @@ fn check_id(kind: u64, id: Id) -> Result<(), Error> {
     if ok { Ok(()) } else { Err(Error::Malformed("id")) }
 }
 
-fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
+fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
     check_id(kind, id)?;
     let mut f = Fields::range(v, 2, usize::MAX, "message")?;
     f.next()?;
@@ -620,14 +599,14 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
             anchor: opt_cursor_of(&mut f)?,
         })),
         42 => {
-            let events = events(f.list(0, usize::MAX, "events")?, n)?;
+            let events = events(f.list(0, usize::MAX, "events")?)?;
             if events.iter().any(|(_, e)| cursorless_only(e)) {
                 return Err(Error::Malformed("full or refused event outside a Stream with no cursor"));
             }
             Msg::PullReply(Box::new(PullReply { id, events, cursor: opt_cursor_of(&mut f)?, whole: f.bool()?, trimmed: f.bool()?, more: f.bool()?, report: f.bool()?, joins: joins(f.list(0, usize::MAX, "joins")?)? }))
         }
         43 => {
-            let st = Stream { events: events(f.list(0, usize::MAX, "events")?, n)?, cursor: opt_cursor_of(&mut f)?, report: f.bool()?, seq: f.uint()? };
+            let st = Stream { events: events(f.list(0, usize::MAX, "events")?)?, cursor: opt_cursor_of(&mut f)?, report: f.bool()?, seq: f.uint()? };
             let ok = match st.cursor {
                 Some(_) => !st.events.iter().any(|(_, e)| cursorless_only(e)),
                 None => st.seq == 0 && !st.report,
@@ -641,12 +620,8 @@ fn decode_body(kind: u64, id: Id, v: Value, n: &Items) -> Result<Msg, Error> {
         45 => Msg::Digest { digest: f.fixed()? },
         51 => Msg::HeadMoved { unit_tid: unit_tid(&mut f)? },
         46 => Msg::Members { unit_tids: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(|v| dec::fixed(v, "unit").map(Tid::from_bytes)).collect::<Result<_, _>>()?, more: f.bool()? },
-        49 => {
-            let unit_tid = unit_tid(&mut f)?;
-            let after = f.opt()?.map(|v| dec::fixed(v, "step id").map(StepId)).transpose()?;
-            Msg::Head { id, unit_tid, after }
-        }
-        50 => Msg::HeadReply { id, steps: f.list(0, MAX_HEAD_STEPS, "head steps")?.into_iter().map(|v| step(v, n)).collect::<Result<_, _>>()? },
+        49 => Msg::Head { id, unit_tid: unit_tid(&mut f)? },
+        50 => Msg::HeadReply { id, head: head(f.next()?)? },
         _ => return Err(Error::UnknownKind(kind)),
     };
     f.end()?;
@@ -709,13 +684,18 @@ fn unit_tid(f: &mut Fields) -> Result<Tid, Error> {
     Ok(Tid::from_bytes(f.fixed()?))
 }
 
-fn step(v: Value, n: &Items) -> Result<Step, Error> {
-    let bytes = dec::bytes(v, MAX_STEP_BYTES, "step")?;
-    Ok(Step::from_value(&n.decode(&bytes, MAX_OBJECT_DEPTH)?)?)
-}
-
-fn step_value(s: &Step) -> Value {
-    Value::Bytes(s.to_bytes())
+/// `head := [[sync_pk, [step_key*]]*]`, each list within `MAX_HEAD_KEYS`.
+fn head(v: Value) -> Result<WireHead, Error> {
+    let epochs = dec::list(v, 0, MAX_HEAD_KEYS, "head")?;
+    for e in &epochs {
+        if let Value::List(f) = e
+            && let [_, Value::List(ks)] = f.as_slice()
+            && ks.len() > MAX_HEAD_KEYS
+        {
+            return Err(Error::Cap("head step keys"));
+        }
+    }
+    Ok(osis_blob::wire_head_from(&Value::List(epochs))?)
 }
 
 fn offer_item(v: Value) -> Result<OfferItem, Error> {
@@ -795,7 +775,7 @@ fn fetched_value(f: &Fetched) -> Value {
     entry_item(&f.blob_id.0, f.entry.as_ref())
 }
 
-fn event(v: Value, n: &Items) -> Result<Event, Error> {
+fn event(v: Value) -> Result<Event, Error> {
     let mut f = Fields::range(v, 2, 5, "event")?;
     let e = match (f.uint()?, f.remaining()) {
         (0, 4) => Event::Added {
@@ -806,7 +786,7 @@ fn event(v: Value, n: &Items) -> Result<Event, Error> {
         },
         (1, 1) => Event::Deleted(BlobId(f.fixed()?)),
         (2, 1) => Event::Full(f.bool()?),
-        (3, 1) => Event::Head(step(f.next()?, n)?),
+        (3, 1) => Event::Head(head(f.next()?)?),
         (4, 2) => match (BlobId(f.fixed()?), Code(f.uint()?)) {
             (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
             (b, c) => Event::Refused(b, c),
@@ -822,7 +802,7 @@ fn event_value(e: &Event) -> Value {
         Event::Added { blob_id, blob, wrap, stamp } => vec![Value::uint(0), Value::bytes(&blob_id.0), Value::opt(blob.as_deref().map(Value::bytes)), Value::bytes(wrap), Value::opt(stamp.as_ref().map(|s| Value::bytes(&s.0)))],
         Event::Deleted(id) => vec![Value::uint(1), Value::bytes(&id.0)],
         Event::Full(full) => vec![Value::uint(2), Value::Bool(*full)],
-        Event::Head(step) => vec![Value::uint(3), step_value(step)],
+        Event::Head(h) => vec![Value::uint(3), osis_blob::wire_head_value(h)],
         Event::Refused(id, code) => vec![Value::uint(4), Value::bytes(&id.0), Value::uint(code.0)],
     })
 }
@@ -837,18 +817,18 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Added { blob, stamp, .. } => 1 + 1 + bstr(32) + opt(blob.as_ref().map(|b| bstr(b.len()))) + bstr(WRAP_LEN) + opt(stamp.map(|_| bstr(64))),
         Event::Deleted(_) => 1 + 1 + bstr(32),
         Event::Full(_) => 1 + 1 + 1,
-        Event::Head(s) => 1 + 1 + bstr(s.to_bytes().len()),
+        Event::Head(h) => 1 + 1 + cbor::head_len(h.len() as u64) + h.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>(),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
     };
     1 + bstr(osis_base::format::TID_LEN) + event
 }
 
-fn events(vs: Vec<Value>, n: &Items) -> Result<Vec<(Tid, Event)>, Error> {
+fn events(vs: Vec<Value>) -> Result<Vec<(Tid, Event)>, Error> {
     vs.into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "stream event")?;
             let s = unit_tid(&mut g)?;
-            let e = event(g.next()?, n)?;
+            let e = event(g.next()?)?;
             Ok((s, e))
         })
         .collect()

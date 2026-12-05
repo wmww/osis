@@ -740,8 +740,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("sync_cuts_under", &*ix.sync_cuts_under),
         ("sync_cuts_of", &*ix.sync_cuts_of),
         ("gone", &*ix.gone),
-        ("sync_recorded", &*ix.sync_recorded),
-        ("steps", &*ix.steps),
         ("miskeyed", &*ix.miskeyed),
         ("covered_under", &*ix.covered_under),
         ("handed", &*ix.handed),

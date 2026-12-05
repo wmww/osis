@@ -514,7 +514,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
             let purge_by = purge_by(&a.purge_by);
             let replaces = a.replaces.map(|o| cv.commit(&o));
             let listed = cv.listed(h, a);
-            let part = |body| hm::Part { thing, aspect, purge_by, body, stripped: BTreeSet::new(), replaces, keys: hm::Keys { listed: listed.clone(), steps: vec![] } };
+            let part = |body| hm::Part { thing, aspect, purge_by, body, stripped: BTreeSet::new(), replaces, keys: hm::Keys { listed: listed.clone(), places: vec![] } };
             let state = match &meta {
                 Some(m) if m.missing(ai) => Some(hm::Body::Missing),
                 Some(m) if m.is_dropped(ai) => {
@@ -541,14 +541,13 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
             }
             match h.kind {
                 _ if aspect == hm::Aspect::CREATED => parts.push(part(created(e, &mut cv, id, &a.tid))),
-                // a role commit's parts off `roles.0` (`keys.0`, `secrets.0`, `sync.0`) change no
-                // role: placeholders
-                // `sync.0` with the steps it records (spec/crypto.md §7 Checked keys)
+                // a role commit's parts off `roles.0` (`keys.0`, `secrets.0`) change no role:
+                // placeholders; `keys.0` with the keys it places (spec/crypto.md §7 Checked keys)
                 Kind::Role if a.ak.as_str() != "roles.0" => {
                     let mut p = part(hm::Body::Held(hm::Delta::Writes(hm::Frag::empty(0))));
-                    if a.ak.as_str() == "sync.0" {
-                        let steps = e.recorded_steps(id, ai).unwrap();
-                        p.keys.steps = steps.iter().map(|s| hm::StepRec { id: cv.key(&s.id), parent: s.prev.map(|x| cv.key(&x)), delete: cv.key(&s.delete), write: cv.key(&s.write) }).collect();
+                    if a.ak.as_str() == "keys.0" {
+                        let level = |l: osis_engine::evidence::Level| if l == osis_engine::evidence::Level::Admin { hm::KeyLevel::Admin } else { hm::KeyLevel::Writer };
+                        p.keys.places = e.placed_keys(id, ai).unwrap().iter().map(|x| (level(x.level), cv.key(&x.key))).collect();
                     }
                     parts.push(p);
                 }

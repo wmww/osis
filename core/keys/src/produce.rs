@@ -305,7 +305,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         // Holders, Foreign: its history box carries them; listed, the other side of a fork
         // below would find its own keysets stale, ForkDepth `FD_fork_list`)
         let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
-        let mut ks = keyset(&epoch, &secret, &listed, names, !bare.contains(&r));
+        let mut ks = keyset(r, &epoch, &secret, &listed, names, !bare.contains(&r));
         // a keyset with no cause is never recorded (spec/wire.md §7 Left out: nonempty, a reader
         // takes such a body as bad input); it would count for nothing (spec/crypto.md §4 Left
         // out: every block has a cause), and M stays unboxed all the same
@@ -322,14 +322,18 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         rotated.push(Rotated { role: r, epoch, secret, supersedes, floor });
     }
     // the sync keyset's claim epoch (spec/crypto.md §3): the newest current read epoch the
-    // rotator holds with the rotation applied, the new read epoch where read rotates with it
+    // rotator holds with the rotation applied, the new read epoch where read rotates with it; and
+    // its step key, from the claim epoch's roles secret (spec/sync-store.md §3 Step key)
     if let Some(ks) = keys.keysets.get_mut(&Role::Sync) {
         let read = held.role(Role::Read);
         let claim = match rotated.iter().find(|x| x.role == Role::Read) {
-            Some(x) => Some(x.epoch),
-            None => newest_of(read.current().iter().filter(|e| read.secret(e).is_some())),
+            Some(x) => Some((x.epoch, osis_crypto::roles_secret(x.secret.secret()))),
+            None => newest_of(read.current().iter().filter(|e| read.secret(e).is_some())).and_then(|e| Some((e, read.checked_roles(&e)?))),
         };
-        ks.claim = Some(to_schema(&claim.ok_or(Error::NoEpoch(Role::Read))?));
+        let (claim, roles) = claim.ok_or(Error::NoEpoch(Role::Read))?;
+        let sync = rotated.iter().find(|x| x.role == Role::Sync).ok_or(Error::NoEpoch(Role::Sync))?;
+        ks.claim = Some(to_schema(&claim));
+        ks.step_key = Some(osis_crypto::step_secret(sync.secret.secret(), &roles).public());
     }
     secrets.removed = removals(&in_history, held_secrets);
     // a holder with no keyset known for a role it holds is left unboxed (re-sealed later)

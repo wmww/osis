@@ -7,7 +7,6 @@ use common::*;
 use osis_base::{Role, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
-use osis_schema::core_types as ct;
 
 fn write_all(m: &mut Mutation, t: osis_base::Tid, n: i64, tag: &str) {
     m.set(t, &REG, &s(tag)).unwrap();
@@ -338,30 +337,3 @@ fn range_under_removed_key_absent_spec_crdt_5_6() {
     }
 }
 
-// spec: none (index derivation). notes/engine-paged.md (what derives from a state reads it whole): a `sync.0` state of a few fat
-// entries pages, and a write by pages (a covered body's shred, the state held in part) still
-// derives from the whole state: a node opened afresh derives the same index.
-#[test]
-fn a_paged_sync_state_derives_whole_spec_dm_6() {
-    let mut lp = net(1, 0);
-    let t = new_thing(&mut lp, 0);
-    let a = ak("sync.0");
-    for i in 1..=4u8 {
-        let l = ct::StepRecord { step: vec![i; 2000] };
-        let mut m = Mutation::new();
-        m.op(t, &ct::SYNC, PathOp { path: vec![PathSeg::Key(Value::Bytes(vec![i; 32]))], op: Op::Set(osis_schema::Codec::to_value(&l)) }).unwrap();
-        lp.peers[0].commit(m).unwrap().unwrap();
-    }
-    let e = &mut lp.peers[0].engine;
-    let s = e.snapshot(&t, &a).unwrap().unwrap();
-    assert!(e.core.pages.contains_key(&(t, a.clone())), "paged");
-    lp.peers[0].restart(0).unwrap();
-    let e = &mut lp.peers[0].engine;
-    let held: Vec<osis_base::CommitId> = e.core.ix.by_aspect.get(&(t, a.clone())).into_iter().flatten().map(|x| x.1).filter(|c| *c != s).collect();
-    for c in held {
-        if e.covered(&s, &c, &t, &a).unwrap() == Some(true) {
-            e.drop_body(&c, &t, &a).unwrap();
-        }
-    }
-    e.check_index();
-}

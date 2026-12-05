@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod counts;
 mod engine;
 mod hand;
-mod steps;
+mod places;
 mod walk;
 
 type Ev = Evidence<Id, Thing, Key>;

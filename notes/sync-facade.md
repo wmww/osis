@@ -15,7 +15,7 @@ Every value call is a memo or reads stamped rows (`sync/mod.rs`), so a module re
   - `held` is the blobs whose bytes the sync store holds under an entry of a unit carrying a body of `c` (`Live::held_blobs`): an engine row of a blob whose bytes left the store counts for nothing; a held blob tombstoned under S counts. Approximation: parts of a held section this node did not open are left out of the parts `wrap_secret` is asked for (they pass `passes_on` trivially; only a rotation's unopened `secrets.0` would change the wrap epoch).
   - `wrap_secret` gives nothing under a read epoch blocked here (spec/crypto.md §4 Encrypting under; `wrap_blocked`; a rotation's own wrap excepted): sync logs it once a rotation covers the departure. It reads the clock up to the next `until` or role commit in the components of S's actor and the node's account (`Core::bound_to_horizon`), so its readers wake there. Cost: one blocked-epoch walk and one horizon scan per wrap. Rejected: sealing each section under the epoch it opened under (a per-commit epoch table): safe too (Reseal.tla), but a second rule beside `passes_on`.
 - **The sync set**: `sync_things`, `thing_sync(t)`, `in_sync_things(t)`, `sync_held(s)` and `sync_held_added` (Sync set rows below; the walk: notes/node-closure.md).
-- **Keys**: `rotations_superseding`, `read_credentials(s)` (a memo per unit compared by public halves, as each key is a curve multiplication; claim keys among them), `unread_claim_keys` (what a node keeping S unread tests at a head none of its secrets derives), `head_keys`, `signers`, `step_needs` and `step_parent` (one memo per unit, `steps_needs`), `due_step(s)` and the command `issue_due_step(s)`.
+- **Keys**: `rotations_superseding`, `read_credentials(s)` (a memo per unit compared by public halves, as each key is a curve multiplication; claim keys among them), `unread_claim_keys` (what a node keeping S unread tests at a head none of its secrets derives), `head_keys`, `signers`, `stamp_key`.
 - **Peers**: `proving` (what this node proves: its node thing claiming each thing it holds a grant on, then link keys by tid, with copies of those grants; notes/sync-session.md Proving again), `proven(claims, copies)` (a peer's claims judged, a memo; copies taken in as a trial), `may_hold`, `writer_of`, `others_may_hold`.
 - **Stranded** (`sync/stranded.rs`, whose doc holds the rules; notes/sync-deposits.md `stranded`).
 - **Deposits**: `kept_sync_secrets(s)`, `logged_with(c)`.
@@ -55,7 +55,7 @@ Each wait's inputs and who moves them (a wake missing here is data that appears 
 - `MissingChain`/`UnknownCreated`, and the records a part awaits: every record and grant write goes through `Held` (`create`, `record_back`, the role commit writers), which notes `records` (`Record(t)`) or `moved` (`Moved`); `forget_record` only makes things wait.
 - `Outside(t)`: the node closure reading `t` (`wake_entered` at every transaction's end, from its member feed) or a kept copy, which is kept only at a loss of a thing the closure read, so it never turns `whole` on alone.
 - `Drift`, an expiry: the clock (`At`).
-- `Miskeyed`: the steps a thing up the record chain records moving (`Steps(t)`, `Core::steps_recorded`).
+- `Miskeyed`: the keys a thing up the record chain places moving (`Keys(t)`, `Core::placed_moved`).
 - `WaitBlobs`: Blob waits above.
 - `Parked`, `Unexamined`: an open (`open_due`).
 - Every stored copy: what is gone on a thing it writes (`persist_gone`, `purge::apply_request`: `Thing(t)`).

@@ -12,7 +12,8 @@ use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
 use osis_engine::per_unit::HeadKeys;
 use osis_engine::retention::{End, Minting, Standing};
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, Strip};
-use osis_blob::{Class, Step, StepId, StepKeys};
+use osis_blob::{Class, Head, HeadSync};
+use osis_sync::types::SrcHead;
 use osis_sync::read::{BlobInfo, Facts, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
 use osis_engine::sync::PieceLink;
 use osis_sync::deposits::Promotion;
@@ -45,29 +46,28 @@ fn key(role: RoleKey, e: u64) -> SigningSecret {
     role_key(role, &Secret32::from_bytes(b))
 }
 
-fn step(e: u64) -> Step {
+/// Head `e` of S: one epoch per role, its step key `[e; 32]`.
+fn head(e: u64) -> Head {
     let vk = |r| key(r, e).verifying_key();
-    Step {
-        unit_tid: S,
-        prev: None,
-        keys: StepKeys { sync: vk(RoleKey::Sync), write: vk(RoleKey::Write), delete: vk(RoleKey::Delete), deposit: vk(RoleKey::Write) },
-        step_key: [e as u8; 32],
-    }
+    Head::new(S, vec![HeadSync { sync: Some(vk(RoleKey::Sync)), deposit: Some(vk(RoleKey::Deposit)), step_keys: vec![[e as u8; 32]] }], vec![vk(RoleKey::Write)], vec![vk(RoleKey::Delete)])
 }
 
-/// A stamp under step `e`'s write key, as the fake ground signs and checks it.
+/// A source's word on head `e`.
+fn src(e: u64) -> SrcHead {
+    Arc::new(head(e).wire())
+}
+
+/// A stamp under head `e`'s write key, as the fake ground signs and checks it.
 fn stamp_at(e: u64) -> Signature {
     Signature([e as u8 + 1; 64])
 }
 
-/// A reader's credentials at head step `e`: a writer, with the delete key when `delete`.
+/// A reader's credentials at head `e`: a writer, with the delete key when `delete`.
 fn creds(e: u64, writer: bool, delete: bool) -> Arc<ReadCredentials> {
-    let hk = HeadKeys { sync: None, sync_established: true, write: writer.then(|| key(RoleKey::Write, e)), delete: delete.then(|| key(RoleKey::Delete, e)), deposit: None, epochs: [None; 3] };
-    let mut keys = BTreeMap::new();
-    for i in 0..=e {
-        keys.insert(step(i).id(), hk.clone());
-    }
-    Arc::new(ReadCredentials { head: Some(step(e)), keys, ..Default::default() })
+    let keys = HeadKeys { sync: None, sync_established: true, write: writer.then(|| key(RoleKey::Write, e)), delete: delete.then(|| key(RoleKey::Delete, e)), deposit: None, epochs: [None; 3] };
+    // the sync secrets of heads 0 to `e` held: an older head is one this node is past
+    let held = (0..=e).map(|i| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(i, [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, i).verifying_key().to_bytes(), proof: [i as u8; 32], sync: key(RoleKey::Sync, i), deposit: key(RoleKey::Deposit, i) }).collect();
+    Arc::new(ReadCredentials { head: Some(Arc::new(head(e))), keys, held, ..Default::default() })
 }
 
 fn meta() -> BodyMeta {
@@ -233,9 +233,6 @@ struct Fake {
     forgotten: Vec<CommitId>,
     /// Per commit, units holding an entry or tombstone of a blob of it (`known_under`).
     known: Stamped<CommitId, BTreeSet<Tid>>,
-    /// Per S, whether its step may be issued (`step_ready`), and the steps issued.
-    step: Stamped<Tid, bool>,
-    issued: Vec<Tid>,
 }
 
 impl Ground for Fake {
@@ -318,7 +315,7 @@ impl Ground for Fake {
         }
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, _s: &Tid, _head: &osis_blob::StepId, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete_freed(&mut self, conn: ConnId, _s: &Tid, _head: &SrcHead, b: &BlobId, _t: &Tid) -> Result<Option<osis_proto::msg::Id>> {
         self.sent.push(Sent::DeleteFreed(conn, *b));
         self.requests += 1;
         Ok(Some(self.requests))
@@ -469,8 +466,8 @@ impl Ground for Fake {
     fn kept_at(&mut self, s: &Tid, at: &Source) -> bool {
         self.srcs.get(&(*s, *at)).is_some_and(|v| v.store)
     }
-    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<StepId> {
-        self.srcs.get(&(*s, *at)).and_then(|v| v.head)
+    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<SrcHead> {
+        self.srcs.get(&(*s, *at)).and_then(|v| v.head.clone())
     }
     fn shown_at(&mut self, s: &Tid, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
@@ -492,14 +489,6 @@ impl Ground for Fake {
     }
     fn heard_out(&mut self, s: &Tid) -> Result<bool> {
         Ok(self.heard.get(s).copied().unwrap_or(false))
-    }
-    fn step_ready(&mut self, s: &Tid) -> Result<bool> {
-        Ok(self.step.get(s).copied().unwrap_or_default())
-    }
-    fn issue_step(&mut self, s: &Tid) -> Result<bool> {
-        self.issued.push(*s);
-        self.step.remove(s);
-        Ok(true)
     }
     fn stand(&mut self, at: &Source, s: &Tid, c: &BodyId) -> Result<Option<Stand>> {
         let c = &c.commit;
@@ -553,10 +542,10 @@ impl Ground for Fake {
         Ok(())
     }
     /// By the head's delete key alone (levels: the World tests, `deletes::`).
-    fn delete_item(&mut self, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
-        Ok(self.creds.get(s).and_then(|c| c.keys.get(head)?.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, s, *b))))
+    fn delete_item(&mut self, s: &Tid, _head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
+        Ok(self.creds.get(s).and_then(|c| c.keys.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, s, *b))))
     }
-    fn delete(&mut self, conn: ConnId, s: &Tid, head: &osis_blob::StepId, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
+    fn delete(&mut self, conn: ConnId, s: &Tid, head: &SrcHead, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
         if self.delete_item(s, head, b)?.is_none() {
             return Ok(None);
         }
@@ -564,11 +553,11 @@ impl Ground for Fake {
         self.requests += 1;
         Ok(Some(self.requests))
     }
-    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
+    fn deposit(&mut self, conn: ConnId, s: &Tid, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool> {
         // stamped under the source's head (this node's): pulled as it is
-        let ours = self.creds.get(s).and_then(|x| x.head.as_ref()).map(|h| h.id());
+        let ours = self.creds.get(s).and_then(|x| x.head.as_ref()).map(|h| h.wire());
         let stamp = self.own.get(&(*s, c.commit)).and_then(|v| v.iter().find(|e| e.blob == *b)).and_then(|e| e.stamp);
-        if ours == Some(*head) && stamp.is_some() && stamp == self.head_stamp(s) {
+        if ours.as_ref() == Some(&**head) && stamp.is_some() && stamp == self.head_stamp(s) {
             return Ok(false);
         }
         self.sent.push(Sent::Deposit(conn, *b));
@@ -582,13 +571,13 @@ impl Ground for Fake {
 }
 
 impl Fake {
-    /// The stamp this node signs under S's head write key, where it holds it: step `e`'s is
+    /// The stamp this node signs under S's head write key, where it holds it: head `e`'s is
     /// `stamp_at(e)`.
     fn head_stamp(&self, s: &Tid) -> Option<Signature> {
         let c = self.creds.get(s)?;
         let head = c.head.as_ref()?;
-        c.keys.get(&head.id())?.write.as_ref()?;
-        Some(stamp_at(head.step_key[0] as u64))
+        c.keys.write.as_ref()?;
+        Some(stamp_at(head.step_keys().next()?[0] as u64))
     }
 
     /// A `known` row written: the feed and the per-commit presence follow it.
@@ -654,7 +643,7 @@ impl W {
     fn source(&mut self, s: Tid, at: Source, conn: ConnId, store: bool) {
         let mut v = (*self.g.sources(&s)).clone();
         v.retain(|x| x.at != at);
-        v.push(SrcView { at, store, head: Some(step(0).id()), role_unheld: false });
+        v.push(SrcView { at, store, head: Some(src(0)), role_unheld: false });
         self.g.set_sources(s, v);
         self.g.conns.insert(at, conn);
     }
@@ -1243,7 +1232,7 @@ fn head_move_allows_one_more() {
         w.exchange();
     }
     w.g.creds.insert(S, creds(1, true, true));
-    w.edit_source(K, |x| x.head = Some(step(1).id()));
+    w.edit_source(K, |x| x.head = Some(src(1)));
     for _ in 0..2 {
         w.k_delete(cid(1));
         w.exchange();
@@ -1755,7 +1744,7 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement
     w.hold(cid(1), &[S], uncovered());
     w.settle();
     assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Deposit(..))), "{:?}", w.g.sent);
-    w.edit_source(K, |x| x.head = Some(step(1).id()));
+    w.edit_source(K, |x| x.head = Some(src(1)));
     let b = w.own_blobs(S, cid(1))[0];
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
@@ -2936,13 +2925,3 @@ fn a_copy_holding_no_named_delta_leaves_for_a_header_copy_spec_sync_judgement_2(
     assert!(!w.sent().any(|m| *m == Sent::Delete(KC, new)), "the header-only copy deleted at K");
 }
 
-// notes/dependence-proposal.md; interim: a step due with the rotations it registers logged is issued at once,
-// whatever connections are open.
-#[test]
-fn a_ready_step_is_issued_at_once_spec_sync_store_6() {
-    let mut w = W::new();
-    w.g.done.insert(S, 0);
-    w.g.step.insert(S, true);
-    w.hold(cid(60), &[S], uncovered());
-    assert_eq!(w.g.issued, vec![S]);
-}

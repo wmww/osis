@@ -2494,8 +2494,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // derived indexes from states (secrets: persisted, read again on a rebuild once its
     // re-judge settled the node's roles they are judged by, below)
     let aspects = tx.txn.all_aspects()?;
-    // a fast open's placed steps: verified where they were placed (`Core::steps_loaded`)
-    let mut steps = if fast { crate::engine::index::load_steps(tx)? } else { BTreeMap::new() };
     for (tid, ak) in aspects {
         match ak.as_str() {
             // what observing a `keys.0` state derives is the delete hints it ends, which a load
@@ -2505,26 +2503,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             // seeds are judged by D's epochs established, known only once loaded: the open
             // takes them up after (`Engine::take_account`), a reload keeps those held
             "account.0" => {}
-            // a state-list row is a state (`Tx::derive`)
-            "sync.0" => {
-                tx.core.ix.sync_recorded.insert(tid);
-                if let Some(f) = tx.state(&tid, &ak)?.cloned() {
-                    match fast {
-                        true => {
-                            if let Some(r) = steps.remove(&tid) {
-                                tx.core.steps_loaded(tid, r);
-                            }
-                        }
-                        false => tx.core.steps_recorded(&tid, Some(&f)),
-                    }
-                }
-            }
             _ => atomic::observe_state(tx, &tid, &ak)?,
         }
-    }
-    // a row with no `sync.0` state is taken as kept, so the index check sees it
-    for (tid, r) in steps {
-        tx.core.steps_loaded(tid, r);
     }
     if fast {
         // every delta's validity is persisted: nothing to re-judge
@@ -2538,10 +2518,12 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         }
     } else {
         tx.core.stale_all = true;
+        // the held keysets as the stored verdicts give them: the delete keys they place are what
+        // the re-judge checks headers against (spec/crypto.md §7 Checked keys)
+        let actors: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
+        keys::rebuild_keysets(tx, &actors)?;
         validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
         // the held keysets and boxes from the valid `keys.0` and `secrets.0` parts, now judged
-        // (nothing judges by them before)
-        let actors: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
         keys::rebuild_keysets(tx, &actors)?;
         // the `secrets.0` states read again under the roles the re-judge settled, by the open's
         // sweep (what the live node reads them by): before it, a removal whose delete keys were

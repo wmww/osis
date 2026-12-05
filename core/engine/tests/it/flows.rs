@@ -876,11 +876,9 @@ fn nodes_and_alice() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, p, pa, ps)
 }
 
-/// The head step of actor `a` at peer `k`: the one no other names as its parent.
-fn head_step(lp: &mut LocalPeer, k: usize, a: &Tid) -> osis_blob::Step {
-    let records = lp.peers[k].engine.get_typed(a, &ct::SYNC).unwrap().unwrap();
-    let steps: Vec<osis_blob::Step> = records.values().map(|r| osis_blob::parse_record(r).unwrap()).collect();
-    steps.iter().find(|x| !steps.iter().any(|y| y.prev == Some(x.id()))).unwrap().clone()
+/// The head of actor `a`'s unit at peer `k` (spec/sync-store.md §3).
+fn head_of(lp: &mut LocalPeer, k: usize, a: &Tid) -> std::sync::Arc<osis_blob::Head> {
+    lp.peers[k].engine.unit_tids(a).unwrap().iter().find(|o| o.id == *a).unwrap().head.clone()
 }
 
 // spec/permissions.md §3, spec/crypto.md §4 (Holders; Stale): the cascade: node d1
@@ -1353,22 +1351,6 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     assert_eq!(sealed_write(&mut lp, 1, doc, "by H's writer"), BTreeSet::from([0, 2]), "H's writer writes the doc; its admin and reader read it");
 }
 
-// spec/sync-store.md §2, spec/sync-store.md §6: after a rotation an admin issues a child of the peer's
-// head at the newest epochs.
-#[test]
-fn registration_step_after_rotation_spec_sync_5() {
-    let (mut lp, p, _pa, _) = nodes_and_alice();
-    let d1 = lp.peers[0].engine.tid();
-    let parent = head_step(&mut lp, 1, &p);
-    let had = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap().len();
-    assert!(lp.peers[1].engine.issue_step(&p).unwrap().is_none(), "nothing newer");
-    lp.peers[1].engine.lower(&p, &Lowering { holder: d1, new: None, retain: None }).unwrap();
-    let step = lp.peers[1].engine.issue_step(&p).unwrap().unwrap();
-    assert_eq!(step.prev, Some(parent.id()), "a child of the head");
-    let now = lp.peers[1].engine.get_typed(&p, &ct::SYNC).unwrap().unwrap();
-    assert_eq!(now.len(), had + 1);
-}
-
 // spec/sync-store.md §2 (deposit key): a party that reads only Y, a thing X holds a role on, holds
 // X's public key record (its `keys.0`, spec/permissions.md §4) and no key that signs a deposit
 // under X's unit; X's own reader holds one.
@@ -1382,27 +1364,26 @@ fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_store_2() {
     lp.peers[0].engine.grant(&x, &ps[2], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
     assert!(lp.peers[1].engine.get_typed(&x, &ct::KEYS).unwrap().is_some(), "peer 1 holds X's keys.0");
-    let head = head_step(&mut lp, 0, &x);
+    let head = head_of(&mut lp, 0, &x);
     assert!(lp.peers[2].engine.head_keys(&x, &head).unwrap().deposit.is_some(), "X's reader deposits");
     assert!(lp.peers[1].engine.head_keys(&x, &head).unwrap().deposit.is_none(), "a reader of Y does not");
 }
 
-// spec/sync-store.md §2 (deposit key; removing a sync holder): a removed reader signs deposits under the
-// head of its removal's sync epoch (until the removal's step counts) and holds no deposit key for
-// that step.
+// spec/sync-store.md §2 (deposit key; removing a sync holder), §3 (Head): a removed reader holds
+// no deposit key of the head its removal's rotation moves to.
 #[test]
-fn a_removed_reader_deposits_until_its_removals_step_spec_sync_store_2() {
+fn a_removed_reader_deposits_under_no_head_past_its_removal_spec_sync_store_2() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
-    let before = head_step(&mut lp, 0, &t);
+    let before = head_of(&mut lp, 0, &t);
     assert!(lp.peers[1].engine.head_keys(&t, &before).unwrap().deposit.is_some(), "a reader deposits");
     lp.peers[0].engine.lower(&t, &Lowering { holder: ps[1], new: None, retain: None }).unwrap();
-    let step = lp.peers[0].engine.issue_step(&t).unwrap().unwrap();
     spread(&mut lp);
-    assert_ne!(step.keys.deposit, before.keys.deposit, "the step moves the deposit key");
-    assert!(lp.peers[1].engine.head_keys(&t, &step).unwrap().deposit.is_none(), "removed: none at the removal's step");
+    let after = head_of(&mut lp, 0, &t);
+    assert_ne!(after.keys(osis_crypto::RoleKey::Deposit), before.keys(osis_crypto::RoleKey::Deposit), "the removal moves the deposit key");
+    assert!(lp.peers[1].engine.head_keys(&t, &after).unwrap().deposit.is_none(), "removed: none at the head past its removal");
 }
 
 // spec/crypto.md §4 (forks): two admins removing different holders concurrently fork the read
@@ -1554,26 +1535,6 @@ fn write_link_rotates_as_signer_spec_perm_3() {
     assert_eq!(lp.peers[2].engine.role_on(&d), Some(Role::Write));
     assert!(lp.peers[1].engine.epochs(&link.k).is_none_or(|e| e.read.secret(&e1).is_none()));
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]), "the removed joiner reads nothing new");
-}
-
-// spec/crypto.md §4, spec/sync-store.md §6: signing a step takes the holder's epochs: after a node left the account that administers the holder, no step is issued
-// until the holder rotates (its roles blocked meanwhile); then its step is, at the new epochs.
-#[test]
-fn issue_step_after_inside_removal_spec_sync_5() {
-    let (mut lp, p, pa, _) = nodes_and_alice();
-    let d1 = lp.peers[0].engine.tid();
-    let t = thing_of(&mut lp, 2, pa);
-    lp.peers[2].engine.grant(&t, &p, &grant_of(Role::Admin)).unwrap();
-    spread(&mut lp);
-    let t0 = newest_read(&lp, 1, t).unwrap();
-    lp.peers[1].engine.lower(&p, &Lowering { holder: d1, new: None, retain: None }).unwrap();
-    assert!(lp.peers[1].engine.issue_step(&t).unwrap().is_none(), "the holder has not rotated: nothing");
-    lp.peers[1].engine.ensure_rotated(&t).unwrap();
-    let step = lp.peers[1].engine.issue_step(&t).unwrap().unwrap();
-    let t1 = newest_read(&lp, 1, t).unwrap();
-    assert_ne!(t0, t1);
-    let (_, sync) = lp.peers[1].engine.epochs(&t).unwrap().sync.newest_held().map(|(e, s)| (e, s.clone())).unwrap();
-    assert_eq!(step.keys.sync, osis_crypto::role_key(osis_crypto::RoleKey::Sync, &sync).verifying_key());
 }
 
 // spec/crypto.md §4 (covers by names), spec/permissions.md §2 (finalize). A node granted write

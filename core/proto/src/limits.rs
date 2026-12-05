@@ -57,12 +57,9 @@ pub const CLIENT_SECRET_LEN: usize = 32;
 /// A client-port session id, exactly (spec/wire.md §11.2 Client port).
 pub const SESSION_ID_LEN: usize = 16;
 
-/// A step's greatest canonical encoding: seven fixed-size items, `prev` present (spec/wire.md §8).
-pub const MAX_STEP_BYTES: usize = 222;
-/// A step's greatest encoding as a byte string in a message (spec/wire.md §11.2 Head: 224).
-pub const MAX_STEP_WIRE: usize = MAX_STEP_BYTES + 2;
-/// Steps in one HeadReply (spec/wire.md §11.2 Head): ⌊`REPLY_BUDGET` / 224⌋.
-pub const MAX_HEAD_STEPS: usize = REPLY_BUDGET / MAX_STEP_WIRE;
+/// Sync epochs in a `head`, and step keys per epoch (spec/wire.md §11.2 Head). A head names one
+/// epoch per fork of its sync role; a `head` at both caps is about 140 KB.
+pub const MAX_HEAD_KEYS: usize = 64;
 
 /// Golomb-Rice parameter of a beacon filter (spec/wire.md §11.2 Beacons).
 pub const BEACON_P: u32 = 8;

@@ -12,8 +12,9 @@ use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-// spec/sync-store.md §2, spec/sync-opens.md §4 (admissible: the head's sync proof, the sync proofs
-// of the sync secrets held): of the node thing D's unit, its tid, its root.
+// spec/sync-store.md §2-§3, spec/sync-opens.md §4 (admissible: the sync proofs of the head's
+// sync keys, of the sync secrets held): of the node thing D's unit, its tid, its head of D's
+// current epochs.
 #[test]
 fn read_credentials_spec_sync_opens_4() {
     let (mut lp, _) = people(1);
@@ -24,13 +25,16 @@ fn read_credentials_spec_sync_opens_4() {
     let ids = e.unit_tids(&d).unwrap();
     assert_eq!(ids.len(), 1);
     assert!(!ids[0].hint);
-    let [head] = ids[0].path.steps.as_slice() else { panic!("its root") };
-    assert!(head.prev.is_none(), "a root");
-    let head = head.clone();
+    let head = ids[0].head.clone();
+    let sync = e.epochs(&d).unwrap().sync.newest_held().map(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key()).unwrap();
+    assert_eq!(head.keys(osis_crypto::RoleKey::Sync), vec![&sync], "its current sync epoch");
+    assert_eq!(head.write.len(), 1);
+    assert_eq!(head.delete.len(), 1);
     let rc = e.read_credentials(&ds).unwrap().expect("a reader of D");
-    assert_eq!(rc.head.as_ref().map(|s| s.id()), Some(head.id()));
-    assert_eq!(rc.proofs.first().map(|p| p.0), Some(head.id()), "the head's sync proof first");
-    assert_eq!(rc.held_proofs.first().map(|p| p.1), Some(head.keys.sync.to_bytes()), "the newest sync secret's proof, of the head's sync key");
+    assert_eq!(rc.head.as_deref(), Some(&*head));
+    assert_eq!(rc.at_head().next().map(|h| h.sync_pk), Some(sync.to_bytes()), "the head's sync proof");
+    assert_eq!(rc.held.first().map(|h| h.sync_pk), Some(sync.to_bytes()), "the newest sync secret's proof, of the head's sync key");
+    assert!(rc.keys.write.is_some() && rc.keys.delete.is_some(), "it writes and administers its head");
 }
 
 // spec/data-model.md §9 (`caps^.0`: each node's entry, on the thing its node root's
@@ -60,28 +64,31 @@ fn caps_read_from_the_nodes_entry_spec_sync_store_5() {
     assert_eq!(c.things.get(&t).map(|x| (x.entries, x.bytes)), Some((3, 4)));
 }
 
-// spec: none, notes/dependence-proposal.md; interim (an admin issues a step when it holds an epoch newer than its
-// recorded head registers, a child of that head, after logging the rotation commits it registers):
-// nothing is due until a removal rotates; then the step is due, naming the removal's rotation
-// among what it registers, and its issue records a child of the recorded head at the new sync
-// epoch, after which nothing is due.
+// spec/sync-store.md §3 (Head): any rotation moves the head, a writer's as an admin's, and every
+// holder judges it by the same rotations: a writer's rotation of write moves the head's write key at
+// the writer and at the admin, with no admin acting; a removal's rotation moves its sync key.
+// Fails with the head moved only by an admin's word.
 #[test]
-fn a_step_is_due_after_a_rotation_spec_sync_store_6() {
+fn any_rotation_moves_the_head_spec_sync_store_3() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
-    let s = lp.peers[0].engine.unit_tid_of(&t).unwrap().unwrap();
-    let head = |lp: &mut LocalPeer| lp.peers[0].engine.unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().clone();
-    assert!(lp.peers[0].engine.due_step(&s).unwrap().is_none(), "nothing newer");
-    let before = head(&mut lp);
-    let done = lp.peers[0].engine.lower(&t, &Lowering { holder: ps[1], new: None, retain: None }).unwrap();
-    let needs = lp.peers[0].engine.due_step(&s).unwrap().expect("the rotation's step is due");
-    assert!(needs.needs.contains(done.commits.last().unwrap()), "it registers the removal's rotation");
-    let step = lp.peers[0].engine.issue_due_step(&s).unwrap().expect("issued");
-    assert_eq!((step.prev, head(&mut lp).id()), (Some(before.id()), step.id()), "a child of the recorded head, recorded");
-    let sync = lp.peers[0].engine.epochs(&t).unwrap().sync.newest_held().map(|(_, x)| x.clone()).unwrap();
-    assert_eq!(step.keys.sync, osis_crypto::role_key(osis_crypto::RoleKey::Sync, &sync).verifying_key(), "at the new sync epoch");
-    assert!(lp.peers[0].engine.due_step(&s).unwrap().is_none(), "nothing due after it");
+    lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Write)).unwrap();
+    lp.peers[0].engine.grant(&t, &ps[2], &grant_of(Role::Read)).unwrap();
+    lp.hold(t);
+    lp.sync_all().unwrap();
+    let head = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.unit_tids(&t).unwrap().iter().find(|o| o.id == t).unwrap().head.clone();
+    let before = head(&mut lp, 0);
+    assert_eq!(head(&mut lp, 1), before, "one head at the admin and the writer");
+    lp.peers[1].engine.rotate_leaving_out(&t, &[Role::Write], &[]).unwrap().expect("the writer rotates write");
+    lp.sync_all().unwrap();
+    let after = head(&mut lp, 0);
+    assert_ne!(after.write, before.write, "the writer's rotation moved the head's write key");
+    assert_eq!(after.sync, before.sync, "and nothing else");
+    assert_eq!(head(&mut lp, 1), after, "alike at the writer");
+    lp.peers[0].engine.lower(&t, &Lowering { holder: ps[2], new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    let removed = head(&mut lp, 1);
+    assert_ne!(removed.sync, after.sync, "the removal's rotation moved the head's sync key");
 }
 
 /// Peers 0 and 1 nodes of one account (paired), peer 2 of another, which makes a thing and
@@ -264,25 +271,6 @@ fn a_crash_between_drop_and_clear_is_done_again_spec_perm_3() {
 }
 
 
-// spec: none, notes/dependence-proposal.md; interim (steps: registered only once the source holds the role commits its epochs
-// depend on): a root's needs are the rotations of its epochs, held here.
-#[test]
-fn a_step_needs_its_epochs_rotations_spec_sync_store_6() {
-    let (mut lp, _) = people(1);
-    let e = &mut lp.peers[0].engine;
-    let (me, root) = (e.tid(), e.node_root().unwrap());
-    let hold = |a: Tid| {
-        let mut m = Mutation::new();
-        m.op(root, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(a)) }).unwrap();
-        Ok::<_, osis_engine::Error>(m)
-    };
-    let d = e.mint_independent(&[osis_engine::MintAdmin::Thing(me)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
-    let ids = e.unit_tids(&d).unwrap();
-    let step = ids[0].path.steps[0].id();
-    let needs = e.step_needs(&ids[0].id, &step).unwrap();
-    assert!(!needs.is_empty());
-    assert!(needs.iter().all(|c| e.core.ix.commits.contains_key(c)));
-}
 
 /// The link keys `e` proves as besides its node thing (`proving`: what it acts for on the wire).
 fn link_keys_held(e: &mut osis_engine::Engine) -> BTreeSet<Tid> {
@@ -623,10 +611,9 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
     }
 }
 
-// spec/sync-store.md §2 (Unit): a commit that makes a thing independent also records a step
-// registering its new epochs in `sync.0`, in that one commit. A thing given secrets
-// of its own, by `make_independent` or by its first grant, has its unit, and the first commit
-// with a `secrets.0` part on it carries a `sync.0` write too.
+// spec/sync-store.md §2-§3 (Unit; Head): a thing given secrets of its own, by `make_independent`
+// or by its first grant, has its unit, and the first commit with a `secrets.0` part on it writes
+// its keysets, which its head is judged by.
 #[test]
 fn own_secrets_and_the_unit_come_in_one_commit_spec_sync_store_2() {
     for by_grant in [false, true] {
@@ -638,10 +625,10 @@ fn own_secrets_and_the_unit_come_in_one_commit_spec_sync_store_2() {
         let done = if by_grant { e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap() } else { e.make_independent(&t).unwrap() };
         assert!(e.unit_tid_of(&t).unwrap().is_some(), "a unit (by grant: {by_grant})");
         let secrets = Ak::new("secrets.0").unwrap();
-        let sync = ct::SYNC.name();
+        let keys = Ak::new("keys.0").unwrap();
         // the first commit with a secrets.0 part on t gives them (later ones box holders)
         let first = done.commits.iter().map(|c| e.header(c).unwrap()).find(|h| h.aspects.iter().any(|a| a.tid == t && a.ak == secrets)).expect("a commit gives t its secrets");
-        assert!(first.aspects.iter().any(|a| a.ak == sync), "the commit giving t secrets writes sync.0 (by grant: {by_grant})");
+        assert!(first.aspects.iter().any(|a| a.tid == t && a.ak == keys), "the commit giving t secrets writes its keysets (by grant: {by_grant})");
     }
 }
 
@@ -696,42 +683,38 @@ fn a_link_followed_enters_alone_spec_sync_set_2() {
     assert!(large <= small, "entered: {small} after 2 links, {large} after 20");
 }
 
-// spec/permissions.md §4 (Evidence of a unit: the `sync.0` writes recording the steps that
-// place a listed delete key; Copies: each entry on a thing outside the sync unit is a certificate
-// copy), spec/crypto.md §7 (Checked keys): G issues a second step (a commit writing G's `sync.0`
-// alone), then D is minted with admin G and granted, so D's writes list that step's keys. D's unit
-// carries the step's commit as a certificate copy on G, as it does every commit D's certificates
-// name: a reader of D alone (a link's redeemer) places the keys D's writes list.
+// spec/permissions.md §4 (Evidence of a unit: the `keys.0` parts placing a listed delete key;
+// Copies: each entry on a thing outside the sync unit is a certificate copy), spec/crypto.md §7
+// (Checked keys): G rotates admin and write, then D is minted with admin G and granted, so D's
+// writes list that rotation's keys. D's unit carries the rotation commit as a certificate copy on
+// G, as it does every commit D's certificates name: a reader of D alone (a link's redeemer)
+// places the keys D's writes list.
 #[test]
-fn a_step_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() {
+fn a_placing_rotation_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() {
     let (mut lp, ps) = people(2);
     let g = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.make_independent(&g).unwrap();
     let gs = lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap();
     lp.advance(1000);
-    // a sync rotation makes a step due
-    lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Sync], &[]).unwrap();
-    let before: BTreeSet<_> = lp.peers[0].engine.commit_ids().into_iter().collect();
-    lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
-    let step: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-    let [step] = step[..] else { panic!("one commit records the step: {step:?}") };
+    // a rotation of admin and write places the keys D's writes list
+    let step = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().expect("rotated");
     let d = thing_of(&mut lp, 0, g);
     lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
     let e = &mut lp.peers[0].engine;
     let ds = e.unit_tid_of(&d).unwrap().unwrap();
     assert_ne!(ds, gs, "D has a unit of its own");
     let certs = e.certificates(&d).unwrap();
-    assert!(certs.commits.contains_key(&step), "D's certificates name the step's commit: {certs:?}");
+    assert!(certs.commits.contains_key(&step), "D's certificates name the rotation: {certs:?}");
     for c in certs.commits.keys() {
         let b = e.sync_bodies(c).unwrap();
         assert!(b.keys().any(|(s, _)| *s == ds), "a commit D's certificates name is a body under D's unit: {c:?} {b:?}");
     }
     let b = e.sync_bodies(&step).unwrap();
-    assert!(b.iter().any(|((s, on), m)| *s == ds && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the step as a certificate copy on G: {b:?}");
+    assert!(b.iter().any(|((s, on), m)| *s == ds && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the rotation as a certificate copy on G: {b:?}");
 }
 
 // spec/permissions.md §4 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`
-// alone): a commit's bodies are a row refreshed by `Engine::follow`. A follower of the step's
+// alone): a commit's bodies are a row refreshed by `Engine::follow`. A follower of a rotation's
 // bodies settled before D exists is due once D's grant makes it a copy under D's unit and
 // `follow` runs, with nothing asking the bodies meanwhile, and reads them as a fresh engine over
 // the same state does.
@@ -742,14 +725,10 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() 
     lp.peers[0].engine.make_independent(&g).unwrap();
     let gs = lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap();
     lp.advance(1000);
-    // a sync rotation makes a step due
-    lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Sync], &[]).unwrap();
-    let before: BTreeSet<_> = lp.peers[0].engine.commit_ids().into_iter().collect();
-    lp.peers[0].engine.issue_step(&g).unwrap().unwrap();
-    let step: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-    let [step] = step[..] else { panic!("one commit records the step: {step:?}") };
+    // a rotation of admin and write places the keys D's writes list
+    let step = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().expect("rotated");
     let ids = |e: &mut osis_engine::Engine| e.sync_bodies(&step).unwrap().keys().map(|k| k.0).collect::<BTreeSet<_>>();
-    let mut fx: osis_base::memo::Effects<(), BTreeSet<osis_base::Tid>> = osis_base::memo::Effects::new("the step's bodies");
+    let mut fx: osis_base::memo::Effects<(), BTreeSet<osis_base::Tid>> = osis_base::memo::Effects::new("the rotation's bodies");
     fx.want(());
     let e = &mut lp.peers[0].engine;
     let Some((None, was)) = fx.settle(&(), || ids(e)) else { panic!("settled once") };

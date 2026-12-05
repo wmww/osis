@@ -20,8 +20,7 @@
 //! - `T/ s b` a tombstone (`Tomb`); `t/ at s b` tombstones by when they end, for the sweep;
 //!   `Y/ b s` the units holding a tombstone of blob `b` (whether a delete of it is recent here).
 //! - `x/ T s b` entries by prefix expiry, for the sweep.
-//! - `P/ s i` step `i` of S's path from its root: its bytes.
-//! - `H/ s` the length of S's path.
+//! - `H/ s` S's served head and the keys of the head before it (`store::head`).
 //! - `U/ s` S's usage (`Usage`); `u/ !bytes s` units by bytes used, most first, for "the one using most".
 //! - `w/ at s tag key src` rows a source holds of S that age out (stands, deletes seen), in the
 //!   part of the row (`store::source`).
@@ -34,7 +33,7 @@
 //!   in its sync unit reaches a thing whose record the engine lacks (`CipherStore::refetch`); `ANEW_SOME`,
 //!   pulled from the start only at the sources whose rows say so: told a refusal of S under
 //!   another head (spec/sync-streams.md §4 Refused; S's head moved kept unread over a refusal
-//!   told to a record's source, `path::register`), or whose room mark is owed (`Store::room_grew`,
+//!   told to a record's source, `head::serve`), or whose room mark is owed (`Store::room_grew`,
 //!   `Store::refused_may_be_gone`). `ANEW_SOME` is written over no other mark (those pull from
 //!   every source).
 //! - `R/ s cap` S kept unread is full (spec/sync-streams.md §4 Full): a pulled entry was refused
@@ -63,7 +62,6 @@ pub(crate) const TOMB: &[u8] = b"T/";
 pub(crate) const TOMB_AT: &[u8] = b"t/";
 pub(crate) const TOMB_BY_BLOB: &[u8] = b"Y/";
 pub(crate) const EXPIRY: &[u8] = b"x/";
-pub(crate) const STEP: &[u8] = b"P/";
 pub(crate) const USAGE: &[u8] = b"U/";
 pub(crate) const BY_USE: &[u8] = b"u/";
 pub(crate) const AGING: &[u8] = b"w/";
@@ -166,9 +164,6 @@ pub(crate) fn tomb_at_key(at: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
 }
 pub(crate) fn expiry_key(t: Time, s: &Tid, b: &BlobId) -> Vec<u8> {
     [EXPIRY, &t.0.to_be_bytes(), s.as_bytes(), &b.0].concat()
-}
-pub(crate) fn step_key(s: &Tid, i: u32) -> Vec<u8> {
-    [STEP, s.as_bytes(), &i.to_be_bytes()].concat()
 }
 pub(crate) fn anew_key(s: &Tid) -> Vec<u8> {
     [ANEW, s.as_bytes()].concat()
@@ -312,21 +307,16 @@ pub(crate) struct EntryRow {
 }
 
 /// A stamp verdict kept with its entry (notes/engine.md, Signature verdicts): the entry's stamp,
-/// over its wrap, verified under the write key of step `.0` of S's served path, the earliest step
-/// bearing that key (`vouch_of`). A check is a function of those bytes and that key alone, so it
-/// runs once where the entry enters and its verdict answers every later check under that key
-/// (`answers`); another key is checked anew. It is kept only with the wrap and stamp it was made
-/// on, and leaves every entry of S when its step leaves S's path (`path::serve`): as no earlier
-/// step bears the key, it is kept exactly while a step of the path bears it. Made only by a
-/// check, read back only from this node's rows.
+/// over its wrap, verified under write key `.0`. A check is a function of those bytes and that
+/// key alone, so it runs once where the entry enters and its verdict answers every later check
+/// under that key (`answers`); another key is checked anew. It is kept only with the wrap and
+/// stamp it was made on. Made only by a check, read back only from this node's rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Vouch(pub u32);
+pub(crate) struct Vouch(pub [u8; 32]);
 
-/// The verdict that a stamp verifying under `key` keeps: the earliest step of `path` with that
-/// write key, none where no step has it (`key` not on the served path yet).
-pub(crate) fn vouch_of(path: Option<&osis_engine::sync::Path>, key: &osis_crypto::VerifyingKey) -> Option<Vouch> {
-    let i = path?.steps.iter().position(|st| st.keys.write == *key)?;
-    Some(Vouch(u32::try_from(i).ok()?))
+/// The verdict that a stamp verifying under `key` keeps.
+pub(crate) fn vouch_of(key: &osis_crypto::VerifyingKey) -> Vouch {
+    Vouch(key.to_bytes())
 }
 
 /// Checks `stamp` on entry `b` of S under `wrap` against `key`, in either domain: the store's one
@@ -336,10 +326,9 @@ pub(crate) fn verify_stamp(key: &osis_crypto::VerifyingKey, s: &Tid, b: &BlobId,
     osis_blob::verify_stamp(key, s, b, wrap, stamp).ok()
 }
 
-/// Whether `kept` says a stamp verifies under `key`: its step of `path` has that write key.
-pub(crate) fn answers(path: Option<&osis_engine::sync::Path>, kept: Option<Vouch>, key: &osis_crypto::VerifyingKey) -> bool {
-    let (Some(path), Some(Vouch(i))) = (path, kept) else { return false };
-    path.steps.get(i as usize).is_some_and(|st| st.keys.write == *key)
+/// Whether `kept` says a stamp verifies under `key`.
+pub(crate) fn answers(kept: Option<Vouch>, key: &osis_crypto::VerifyingKey) -> bool {
+    kept.is_some_and(|v| v.0 == key.to_bytes())
 }
 
 const STAMPED: u8 = 1;
@@ -370,7 +359,7 @@ impl EntryRow {
             w = w.u64(t.0);
         }
         if let Some(v) = self.vouch {
-            w = w.u32(v.0);
+            w = w.raw(&v.0);
         }
         let src = |w: W, x: Option<Source>| match x {
             None => w.u8(0),
@@ -386,7 +375,7 @@ impl EntryRow {
         let wrap = r.array()?;
         let stamp = if flags & STAMPED != 0 { Some(Signature(r.array()?)) } else { None };
         let expires = if flags & EXPIRES != 0 { Some(Time(r.u64()?)) } else { None };
-        let vouch = if flags & VOUCHED != 0 { Some(Vouch(r.u32()?)) } else { None };
+        let vouch = if flags & VOUCHED != 0 { Some(Vouch(r.array()?)) } else { None };
         let (charged, brought) = (r.source()?, r.source()?);
         r.end()?;
         Ok(EntryRow {

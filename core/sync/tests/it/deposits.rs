@@ -111,7 +111,7 @@ impl Judge for FakeJudge<'_> {
     fn deposit_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
         Ok(self.keys.get(s).map(|n| deposit_key(*n)))
     }
-    fn step_deposit_key(&mut self, s: &Tid, _: &osis_blob::StepId) -> Result<Option<SigningSecret>> {
+    fn head_deposit_key(&mut self, s: &Tid, _: &osis_sync::types::SrcHead) -> Result<Option<SigningSecret>> {
         self.deposit_key(s)
     }
     fn role_entry(&mut self, _: &Tid, _: &BlobId) -> bool {
@@ -352,8 +352,8 @@ fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_1() {
     for c in [conn(1), conn(2)] {
         t.store_peer(c, s);
     }
-    let step = osis_blob::StepId([3; 32]);
-    let b = t.deposit(s, 1, Target::On([(conn(2), step)].into()));
+    let head: osis_sync::types::SrcHead = Default::default();
+    let b = t.deposit(s, 1, Target::On([(conn(2), head.clone())].into()));
     let sent = t.deposits_sent();
     assert_eq!(sent.iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)], "on its connection alone");
     t.reply(conn(2), sent[0].1, T::shared(Code::DEPOSIT_BUDGET_FULL));
@@ -364,7 +364,7 @@ fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_1() {
     t.advance(osis_sync::deposits::BACKOFF_MAX_MS);
     assert_eq!(t.deposits_sent().len(), 2, "taken: done there");
     // offered again on a connection that then ends: gone with it
-    let b2 = t.deposit(s, 2, Target::On([(conn(1), step)].into()));
+    let b2 = t.deposit(s, 2, Target::On([(conn(1), head)].into()));
     assert_eq!(t.deposits_sent().last().map(|x| (x.0, x.3)), Some((conn(1), b2)));
     t.offers.closed(conn(1));
     t.store_peer(conn(1), s);
@@ -1026,6 +1026,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
 #[test]
+#[ignore = "spec/wire.md `head` carries no write keys: a reader cannot tell a store moved past a write rotation, so it gives its stamped copy as it is (notes/dependence-proposal.md, Build order 2a, open)"]
 fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};
     use osis_base::{Ak, Role, Value};

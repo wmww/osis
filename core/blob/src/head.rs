@@ -1,0 +1,212 @@
+//! Heads (spec/sync-store.md §3, spec/wire.md §11.2 Head): a node's head of a unit is the role keys
+//! of its thing's head epochs, the current epochs covering every departure it knows. Nothing is
+//! signed or recorded: every holder judges it from the role entries it holds.
+
+use crate::cbor::{get_bytes, get_key};
+use crate::Error;
+use osis_base::cbor::{Limits, decode, encode};
+use osis_base::format::{MAX_MESSAGE, MAX_OBJECT_DEPTH};
+use osis_base::{Tid, Value};
+use osis_crypto::{RoleKey, VerifyingKey};
+
+/// One head sync epoch as a node knows it: its sync and deposit keys where it holds the epoch's
+/// sync secret, and its step keys (spec/sync-store.md §3 Step key).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HeadSync {
+    pub sync: Option<VerifyingKey>,
+    pub deposit: Option<VerifyingKey>,
+    pub step_keys: Vec<[u8; 32]>,
+}
+
+/// A node's head of unit `unit_tid` (spec/sync-store.md §3): per role, the keys of its head
+/// epochs (forks: every one), each list sorted and distinct. `delete`: the head admin epochs'
+/// delete keys (spec/crypto.md §7 interim).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Head {
+    pub unit_tid: Tid,
+    pub sync: Vec<HeadSync>,
+    pub write: Vec<VerifyingKey>,
+    pub delete: Vec<VerifyingKey>,
+}
+
+/// What a Head answer and a head event carry (spec/wire.md §11.2): per head sync epoch whose
+/// sync key the answerer knows, that key and its step keys.
+pub type WireHead = Vec<(VerifyingKey, Vec<[u8; 32]>)>;
+
+/// The ID of a head: what tells two heads apart (a head event's, a refusal's), BLAKE3 of its
+/// canonical bytes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct HeadId(pub [u8; 32]);
+
+const LIMITS: Limits = Limits::new(MAX_OBJECT_DEPTH, MAX_MESSAGE);
+
+fn keys_value(ks: &[VerifyingKey]) -> Value {
+    Value::List(ks.iter().map(|k| Value::bytes(&k.to_bytes())).collect())
+}
+
+fn keys_from(v: &Value, what: &'static str) -> Result<Vec<VerifyingKey>, Error> {
+    let Value::List(xs) = v else { return Err(Error::Malformed(what)) };
+    xs.iter().map(|x| get_key(x, what)).collect()
+}
+
+fn opt_key(v: &Value, what: &'static str) -> Result<Option<VerifyingKey>, Error> {
+    match v {
+        Value::List(x) => match x.as_slice() {
+            [] => Ok(None),
+            [k] => Ok(Some(get_key(k, what)?)),
+            _ => Err(Error::Malformed(what)),
+        },
+        _ => Err(Error::Malformed(what)),
+    }
+}
+
+fn step_keys_value(ks: &[[u8; 32]]) -> Value {
+    Value::List(ks.iter().map(|k| Value::bytes(k)).collect())
+}
+
+fn step_keys_from(v: &Value) -> Result<Vec<[u8; 32]>, Error> {
+    let Value::List(xs) = v else { return Err(Error::Malformed("step keys")) };
+    xs.iter().map(|x| get_bytes(x, "step key")).collect()
+}
+
+impl Head {
+    /// A head with each list sorted and distinct.
+    pub fn new(unit_tid: Tid, mut sync: Vec<HeadSync>, mut write: Vec<VerifyingKey>, mut delete: Vec<VerifyingKey>) -> Head {
+        for s in &mut sync {
+            s.step_keys.sort();
+            s.step_keys.dedup();
+        }
+        sync.sort();
+        sync.dedup();
+        for ks in [&mut write, &mut delete] {
+            ks.sort_by_key(VerifyingKey::to_bytes);
+            ks.dedup();
+        }
+        Head { unit_tid, sync, write, delete }
+    }
+
+    /// Whether it names no key at all.
+    pub fn is_empty(&self) -> bool {
+        self.sync.is_empty() && self.write.is_empty() && self.delete.is_empty()
+    }
+
+    /// The head keys of role key `r`.
+    pub fn keys(&self, r: RoleKey) -> Vec<&VerifyingKey> {
+        match r {
+            RoleKey::Sync => self.sync.iter().filter_map(|s| s.sync.as_ref()).collect(),
+            RoleKey::Deposit => self.sync.iter().filter_map(|s| s.deposit.as_ref()).collect(),
+            RoleKey::Write => self.write.iter().collect(),
+            RoleKey::Delete => self.delete.iter().collect(),
+        }
+    }
+
+    /// Whether `k` is a head key of role key `r`.
+    pub fn bears(&self, r: RoleKey, k: &VerifyingKey) -> bool {
+        self.keys(r).into_iter().any(|x| x == k)
+    }
+
+    /// Every step key of a head sync epoch.
+    pub fn step_keys(&self) -> impl Iterator<Item = &[u8; 32]> {
+        self.sync.iter().flat_map(|s| &s.step_keys)
+    }
+
+    /// What a Head answer carries of it (spec/wire.md §11.2).
+    pub fn wire(&self) -> WireHead {
+        self.sync.iter().filter_map(|s| Some((s.sync?, s.step_keys.clone()))).collect()
+    }
+
+    pub fn to_value(&self) -> Value {
+        let sync = self.sync.iter().map(|s| Value::List(vec![Value::List(s.sync.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), Value::List(s.deposit.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), step_keys_value(&s.step_keys)]));
+        Value::List(vec![Value::bytes(self.unit_tid.as_bytes()), Value::List(sync.collect()), keys_value(&self.write), keys_value(&self.delete)])
+    }
+
+    pub fn from_value(v: &Value) -> Result<Head, Error> {
+        let Value::List(items) = v else { return Err(Error::Malformed("head")) };
+        let [unit, sync, write, delete] = items.as_slice() else { return Err(Error::Malformed("head")) };
+        let Value::List(sync) = sync else { return Err(Error::Malformed("head sync")) };
+        let sync = sync
+            .iter()
+            .map(|s| {
+                let Value::List(f) = s else { return Err(Error::Malformed("head sync")) };
+                let [sk, dk, steps] = f.as_slice() else { return Err(Error::Malformed("head sync")) };
+                Ok(HeadSync { sync: opt_key(sk, "head sync key")?, deposit: opt_key(dk, "head deposit key")?, step_keys: step_keys_from(steps)? })
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Head::new(Tid::from_bytes(get_bytes(unit, "head unit")?), sync, keys_from(write, "head write key")?, keys_from(delete, "head delete key")?))
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        encode(&self.to_value())
+    }
+
+    pub fn parse(b: &[u8]) -> Result<Head, Error> {
+        Head::from_value(&decode(b, &LIMITS)?)
+    }
+
+    pub fn id(&self) -> HeadId {
+        HeadId(osis_base::hash::hash(&self.to_bytes()))
+    }
+}
+
+/// `head` on the wire: `[[sync_pk, [step_key*]]*]` (spec/wire.md §11.2).
+pub fn wire_head_value(h: &WireHead) -> Value {
+    Value::List(h.iter().map(|(k, ss)| Value::List(vec![Value::bytes(&k.to_bytes()), step_keys_value(ss)])).collect())
+}
+
+/// Reads `head` off the wire.
+pub fn wire_head_from(v: &Value) -> Result<WireHead, Error> {
+    let Value::List(xs) = v else { return Err(Error::Malformed("head")) };
+    xs.iter()
+        .map(|x| {
+            let Value::List(f) = x else { return Err(Error::Malformed("head epoch")) };
+            let [k, ss] = f.as_slice() else { return Err(Error::Malformed("head epoch")) };
+            Ok((get_key(k, "head sync key")?, step_keys_from(ss)?))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use osis_crypto::{Secret32, role_key};
+
+    /// Role secrets of a test unit.
+    pub(crate) struct Secrets {
+        pub write: Secret32,
+        pub admin: Secret32,
+        pub sync: Secret32,
+    }
+
+    pub(crate) const ID: Tid = Tid::from_bytes([5; 15]);
+
+    impl Secrets {
+        pub fn new(b: u8) -> Secrets {
+            Secrets { write: Secret32::from_bytes([b + 1; 32]), admin: Secret32::from_bytes([b + 2; 32]), sync: Secret32::from_bytes([b + 4; 32]) }
+        }
+
+        /// The head of one epoch per role.
+        pub fn head(&self) -> Head {
+            let vk = |r, s| role_key(r, s).verifying_key();
+            let sync = HeadSync { sync: Some(vk(RoleKey::Sync, &self.sync)), deposit: Some(vk(RoleKey::Deposit, &self.sync)), step_keys: vec![[0; 32]] };
+            Head::new(ID, vec![sync], vec![vk(RoleKey::Write, &self.write)], vec![vk(RoleKey::Delete, &self.admin)])
+        }
+    }
+
+    // spec/sync-store.md §3, spec/wire.md §11.2: a head round trips; its ID is BLAKE3 of its
+    // bytes; it names a key only at its own role; the wire form leaves out a sync epoch whose
+    // sync key is not known.
+    #[test]
+    fn heads_round_trip() {
+        let a = Secrets::new(10).head();
+        let b = Secrets::new(20).head();
+        let mut two = Head::new(ID, [a.sync.clone(), b.sync.clone()].concat(), [a.write.clone(), b.write.clone()].concat(), a.delete.clone());
+        assert_eq!(Head::parse(&two.to_bytes()).unwrap(), two);
+        assert_eq!(two.id().0, osis_base::hash::hash(&two.to_bytes()));
+        assert!(two.bears(RoleKey::Write, &b.write[0]) && !two.bears(RoleKey::Sync, &b.write[0]));
+        assert_ne!(a.id(), b.id());
+        two.sync[0].sync = None;
+        assert_eq!(two.wire().len(), 1);
+        assert_eq!(wire_head_from(&wire_head_value(&two.wire())).unwrap(), two.wire());
+        assert!(Head::parse(&[0x80]).is_err());
+    }
+}

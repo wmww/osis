@@ -678,29 +678,6 @@ fn void_grant_by_leaver_keeps_no_secrets_spec_perm_3() {
     assert!(!lp.peers[2].engine.epochs(&d).is_some_and(|e| e.holds_any()), "Carol kept D's secrets");
 }
 
-// spec/permissions.md §1 (role-class by admins): a writer's `sync.0` write, forged past its own node's writer-side refusal, is invalid where it is received (the
-// same write by its author once an admin applies).
-#[test]
-fn forged_role_class_unmerged_spec_perm_1() {
-    use osis_schema::{RawKey, core_types as ct};
-    let (mut lp, d, _, _) = setup();
-    let unit_tids: ct::SyncSteps = BTreeMap::from([([5; 32], ct::StepRecord { step: vec![1, 2, 3] })]);
-    let a = ak(ct::SYNC.ak());
-    let before = lp.peers[0].engine.get(&d, &a).unwrap();
-    let forged = forge_role_commit(&mut lp, 1, d, &a, &unit_tids.to_value(), 1);
-    lp.peers[0].receive(&forged, Vec::new()).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&d, &a).unwrap(), before, "a writer's role-class write applied");
-    // control: the same write by the same key applies once its author is an admin
-    let b = lp.peers[1].engine.tid();
-    grant_write(&mut lp.peers[0].engine, d, b, Some(grant(Role::Admin)), None);
-    lp.advance(1_000);
-    let honest = forge_role_commit(&mut lp, 1, d, &a, &unit_tids.to_value(), 100);
-    lp.peers[0].receive(&honest, Vec::new()).unwrap();
-    let Some(Value::Map(now)) = lp.peers[0].engine.get(&d, &a).unwrap() else { panic!("no steps") };
-    let Value::Map(forged) = unit_tids.to_value() else { unreachable!() };
-    assert!(forged.iter().all(|(k, v)| now.get(k) == Some(v)), "the admin's write applied");
-}
-
 // spec/permissions.md §5.2 (admin-only): a writer's node refuses its write of a `^` aspect,
 // durable or ephemeral; one forged past that is invalid at every node, its author's included;
 // the same write once its author holds admin applies everywhere
@@ -3259,49 +3236,6 @@ fn frontier_lists_commit_with_unheld_part_spec_perm_5_1() {
     lp.advance(1_000);
     let f = frontier_now(&mut lp, 0, &of(b, d));
     assert!(f.commits.contains(&c), "{f:?}");
-}
-
-/// Peer 1's key signs a commit (of `a`'s class) writing aspect `a` of `k` (a thing it has no
-/// role on), under a session of its own.
-fn forge_on(lp: &mut LocalPeer, k: Tid, a: &str) -> osis_commit::CommitBlob {
-    use osis_commit::Kind;
-    let b = lp.peers[1].engine.tid();
-    // peer 0 learns peer 1's record again: nothing there needs it, so it went at the last pass end
-    let own = lp.peers[1].engine.get_typed(&b, &osis_schema::core_types::CREATED).unwrap().unwrap();
-    lp.peers[0].engine.learn_records(vec![own]).unwrap();
-    let kind = if osis_schema::core_types::is_role_class(a) { Kind::Role } else { Kind::Content };
-    // a role commit is its own source (its body goes in the probe below: header only)
-    let form = if kind == Kind::Role { osis_commit::Form::Commit } else { forged_session(b) };
-    let ts = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
-    let mut cb = osis_commit::CommitBuilder::new(kind, ts, b, osis_commit::Path::default(), form);
-    let mut w = crate::common::forged_write(&cb, k, &ak(a), 1, &Value::Map(Default::default()));
-    if let Some(r) = osis_commit::retention::fixed_purge_by(a) {
-        w.purge_by = r;
-    }
-    cb.aspects.push(w);
-    crate::common::seal(lp, 1, cb, &[k])
-}
-
-// spec/sync-store.md §4: a step enters `sync.0` only by an admin's write: a stranger's header-only
-// commit listing `sync.0` on a thing (it applies, its part invalid) gives the thing no steps here.
-#[test]
-fn stranger_unit_listing_units_nothing_spec_sync_2() {
-    let mut lp = net(2, 0);
-    lp.sync_all().unwrap();
-    let me = lp.peers[0].engine.tid();
-    let mut m = Mutation::new();
-    let t = lp.peers[0].engine.new_thing(&mut m, me);
-    lp.peers[0].commit(m).unwrap();
-    lp.hold(t);
-    let mut blob = forge_on(&mut lp, t, "sync.0");
-    blob.parts.clear();
-    let id = blob.id();
-    let e = &mut lp.peers[0].engine;
-    assert_eq!(e.ingest(&blob.encode(), Vec::new()).unwrap(), Ingested::Applied(id));
-    assert!(!e.things_with_units().contains(&t), "a listing units nothing");
-    // nor after a reopen
-    e.reload().unwrap();
-    assert!(!e.things_with_units().contains(&t));
 }
 
 /// What a forged commit writes on one aspect: the value, or `None` for a part sent header only.

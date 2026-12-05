@@ -7,7 +7,6 @@ use crate::engine::Engine;
 use crate::error::Result;
 use osis_base::{CommitId, Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
-use osis_blob::StepId;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -172,9 +171,8 @@ impl Engine {
     }
 
     /// What a reader of `s` opens and acts with: per thing whose read secrets open `s`
-    /// (`opening_things`, each one judged), its recorded path's head, the keys held per recorded
-    /// step and the sync proofs and keys of the sync secrets held. `None` when `s` is no unit
-    /// this node reads.
+    /// (`opening_things`, each one judged), its head, the keys held there and the sync secrets
+    /// held. `None` when `s` is no unit this node reads.
     pub(crate) fn read_credentials_now(&mut self, s: &Tid) -> Result<Option<Arc<ReadCredentials>>> {
         let opening = self.opening_things(s)?;
         let things = if opening.is_empty() { self.sync_things_of(s)? } else { opening.clone() };
@@ -186,26 +184,38 @@ impl Engine {
             let Some(o) = self.owned_units(t)?.iter().find(|o| o.id == *s).cloned() else { continue };
             self.credentials_of(&mut c, t, &o)?;
         }
-        // claim keys at the recorded head and the heard one, where no held secret opens by proof
-        let held: BTreeSet<[u8; 32]> = c.held_proofs.iter().map(|(_, k)| *k).collect();
-        let heard = self.core.heard.get(s).and_then(|p| p.last().cloned());
-        let mut at: Vec<osis_blob::Step> = c.head.iter().cloned().chain(heard).filter(|st| !held.contains(&st.keys.sync.to_bytes())).collect();
-        at.dedup_by_key(|st| st.step_key);
+        // claim keys at the step keys of its head and the heard one, of each sync epoch no held
+        // secret opens by proof
+        let held: BTreeSet<[u8; 32]> = c.held.iter().map(|h| h.sync_pk).collect();
+        let mut at: Vec<(Option<[u8; 32]>, [u8; 32])> = Vec::new();
+        for h in c.head.iter() {
+            for e in h.sync.iter().filter(|e| !e.sync.is_some_and(|k| held.contains(&k.to_bytes()))) {
+                at.extend(e.step_keys.iter().map(|k| (e.sync.map(|x| x.to_bytes()), *k)));
+            }
+        }
+        for (k, ss) in self.core.heard.get(s).iter().flat_map(|h| h.iter()) {
+            if !held.contains(&k.to_bytes()) {
+                at.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)));
+            }
+        }
+        at.sort();
+        at.dedup();
         if !at.is_empty() {
             let claimants = self.claimants(s, &things);
-            for st in &at {
-                c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, &st.step_key)).map(|x| (st.keys.sync.to_bytes(), x)));
+            for (sync, step_key) in &at {
+                c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, step_key)).map(|x| (*sync, x)));
             }
         }
         Ok(Some(Arc::new(c)))
     }
 
-    /// The claim keys a node keeping `s` unread tests at `step`, a head none of its sync secrets
-    /// derives (spec/sync-opens.md §4 Admissible, tests): of each holder it reaches S's thing
-    /// through (`claimants`), the public's among them.
-    pub fn unread_claim_keys(&mut self, s: &Tid, step: &osis_blob::Step) -> Result<Vec<SigningSecret>> {
+    /// The claim keys a node keeping `s` unread tests at `head`, where none of its sync secrets
+    /// derives a head sync key (spec/sync-opens.md §4 Admissible, tests): of each holder it
+    /// reaches S's thing through (`claimants`), the public's among them, at each head step key.
+    pub fn unread_claim_keys(&mut self, s: &Tid, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
         let things = self.sync_things_of(s)?;
-        Ok(self.claimants(s, &things).each().filter_map(|(_, k)| super::claim_key_at(k, s, &step.step_key)).collect())
+        let claimants = self.claimants(s, &things);
+        Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, s, sk)).collect::<Vec<_>>()).collect())
     }
 
     /// The holders this node reaches `s`'s things `things` through (spec/sync-opens.md §4
@@ -260,54 +270,23 @@ impl Engine {
         super::Claimants { keys, public, public_at_head }
     }
 
-    /// The write key this node holds at step `step` of `s` (`read_credentials`' keys there,
-    /// `write`): what it stamps under at that step. Kept per (unit, step) from its first ask
-    /// (`Core::step_write_keys`, a `memo::Cutoff`, refreshed by `follow`): every entry of `s`
-    /// judged reads it, while what it is derived from (the things opening `s`, their units
-    /// and epochs) moves at each link or key of theirs.
-    pub fn step_write_key(&mut self, s: &Tid, step: &StepId) -> Result<Option<SigningSecret>> {
-        Ok(osis_base::memo::Cutoff::get_in(self, |e| &e.core.step_write_keys, &(*s, *step), |e, (s, step)| e.step_write_key_now(s, step))?.0)
-    }
-
-    /// `step_write_key` derived anew: as `credentials_of` keys each step, the last thing opening
-    /// `s` whose recorded path has `step`.
-    pub(crate) fn step_write_key_now(&mut self, s: &Tid, step: &StepId) -> Result<WriteKey> {
-        let mut out = None;
-        for t in self.opening_things(s)? {
-            let Some(o) = self.owned_units(&t)?.iter().find(|o| o.id == *s).cloned() else { continue };
-            if let Some(st) = o.path.steps.iter().find(|st| st.id() == *step) {
-                out = self.head_write_key(&t, st);
-            }
-        }
-        Ok(WriteKey(out))
+    /// The write key this node stamps entries of `s` with: its head's, held established
+    /// (`read_credentials`' keys).
+    pub fn stamp_key(&mut self, s: &Tid) -> Result<Option<SigningSecret>> {
+        Ok(self.read_credentials(s)?.and_then(|c| c.keys.write.clone()))
     }
 
     /// Adds what thing `t` of `s` (owning it as `o`) opens and acts with to `c`.
     fn credentials_of(&mut self, c: &mut ReadCredentials, t: &Tid, o: &OwnedUnit) -> Result<()> {
-        if let Some(st) = o.path.steps.last() {
-            c.head = Some(st.clone());
-        }
-        for step in &o.path.steps {
-            c.keys.insert(step.id(), self.head_keys(t, step)?);
-        }
+        c.head = Some(o.head.clone());
+        c.keys = self.head_keys(t, &o.head)?;
         if let Some(e) = self.core.epochs(t) {
-            // each held sync secret's key and proof derived once (a curve multiplication), then
-            // matched per step
-            let held: Vec<([u8; 32], [u8; 32])> = e
-                .role(Role::Sync)
-                .held_newest_first()
-                .into_iter()
-                .map(|(_, x)| {
-                    let seed = osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x);
-                    (osis_crypto::kdf::sync_proof(&seed), SigningSecret::from_seed(&seed).verifying_key().to_bytes())
-                })
-                .collect();
-            for step in o.path.steps.iter().rev() {
-                if let Some((p, _)) = held.iter().find(|(_, k)| *k == step.keys.sync.to_bytes()) {
-                    c.proofs.push((step.id(), *p));
-                }
+            // each held sync secret's key and proof derived once (a curve multiplication)
+            for (epoch, x) in e.role(Role::Sync).held_newest_first() {
+                let seed = osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x);
+                let sync = SigningSecret::from_seed(&seed);
+                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof: osis_crypto::kdf::sync_proof(&seed), deposit: osis_crypto::role_key(osis_crypto::RoleKey::Deposit, x), sync });
             }
-            c.held_proofs.extend(held);
         }
         Ok(())
     }
@@ -420,7 +399,7 @@ impl Engine {
             }
             // those held kept unread (`per_unit::unread`), judged by the caller against the steps
             // registered with this node
-            out.extend(self.core.unread(&t).candidates.iter().rev().map(|(e, x)| (*e, x.clone())));
+            out.extend(self.core.unread(&t).secrets.iter().rev().map(|(e, x)| (*e, x.clone())));
         }
         out.sort_by_key(|x| std::cmp::Reverse(x.0));
         out.dedup_by(|a, b| a.0 == b.0);
@@ -461,20 +440,3 @@ impl Engine {
         Ok(Arc::new(Caps { policy: c.policy, things: c.things.into_iter().map(|(t, x)| (t.0, ThingCaps { entries: x.entries, bytes: x.bytes })).collect() }))
     }
 }
-
-/// A write key, told apart by its public key (`Core::step_write_keys`' rows).
-#[derive(Clone)]
-pub(crate) struct WriteKey(pub(crate) Option<SigningSecret>);
-
-impl PartialEq for WriteKey {
-    fn eq(&self, o: &WriteKey) -> bool {
-        self.0.as_ref().map(SigningSecret::verifying_key) == o.0.as_ref().map(SigningSecret::verifying_key)
-    }
-}
-
-impl std::fmt::Debug for WriteKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.as_ref().map(SigningSecret::verifying_key).fmt(f)
-    }
-}
-

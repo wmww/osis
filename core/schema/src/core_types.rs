@@ -11,7 +11,7 @@ use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Ts, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role-class aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_CLASS: [&str; 5] = ["roles.0", "signers.0", "secrets.0", "keys.0", "sync.0"];
+pub const ROLE_CLASS: [&str; 4] = ["roles.0", "signers.0", "secrets.0", "keys.0"];
 
 pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
@@ -19,11 +19,10 @@ pub fn is_role_class(ak: &str) -> bool {
 
 /// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
 /// sync epoch its writer chose (spec/crypto.md §4, Roles secrets): every role-class part, what a
-/// holder judges role commits and establishes epochs by, `sync.0` among them: its steps place the
-/// delete keys every part lists (spec/crypto.md §7 Checked keys), so whoever opens a thing's role
-/// parts opens the steps that judge them, in the same blobs. Every holder of the actor opens
-/// them, a sync holder and one with a floor included; their contents are public keys, sealed
-/// boxes and entries, steps and grants. Nothing else goes there.
+/// holder judges role commits and establishes epochs by, the keysets placing the delete keys every
+/// part lists among them (spec/crypto.md §7 Checked keys). Every holder of the actor opens them, a
+/// sync holder and one with a floor included; their contents are public keys, sealed boxes and
+/// entries, and grants. Nothing else goes there.
 pub fn under_roles(ak: &str) -> bool {
     is_role_class(ak)
 }
@@ -160,15 +159,11 @@ codec_struct! {
 codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
-    /// the lowerings it carries: other commits', and whether its own commit is one, and a sync
-    /// keyset's claim epoch (spec/crypto.md §3, §4, §8).
+    /// the lowerings it carries: other commits', and whether its own commit is one, a sync
+    /// keyset's claim epoch, a write keyset's write key or an admin keyset's delete key (`key`),
+    /// and a sync keyset's step key (spec/crypto.md §3, §4, §8; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch> }
-}
-codec_struct! {
-    /// The delete and write keys of a step (spec/sync-store.md §2), as `keys.0` publishes them.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StepKeys { 0 delete: SigningKey, 1 write: SigningKey }
+    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch>, 12 key: Option<SigningKey>, 13 step_key: Option<[u8; 32]> }
 }
 codec_struct! {
     #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -205,18 +200,12 @@ codec_struct! {
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
 codec_struct! {
-    /// Step bytes (spec/wire.md §8).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StepRecord { 0 step: Vec<u8> }
-}
-codec_struct! {
-    /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets it names (spec/crypto.md
-    /// §4, Stale), and the keys of the step its `sync.0` records in the same write (§7).
+    /// `keys.0`: keysets per role, and per box to a holder, keyed as that box, the holder's
+    /// keysets it names (spec/crypto.md §4, Stale).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
-        10 step: Option<StepKeys>,
     }
 }
 codec_struct! {
@@ -343,8 +332,6 @@ codec_struct! {
 }
 
 pub type Holders = BTreeMap<Weak, Grant>;
-/// `sync.0`: a thing's steps by step ID (spec/sync-store.md §4).
-pub type SyncSteps = BTreeMap<[u8; 32], StepRecord>;
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
 pub const ROLES: Aspect<Holders> = Aspect::new("roles.0", &CORE);
@@ -356,7 +343,6 @@ pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
-pub const SYNC: Aspect<SyncSteps> = Aspect::new("sync.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -6,12 +6,13 @@
 //! the closure rules give over them. Changes come in by call (`add`, `forget`, `open_path`, `join`,
 //! `leave`, `add_sid`, `remove_sid`); each extends the closure from what it adds, or closes again from the unit's seeds
 //! where it can shrink it. `from_scratch` is the same closure from nothing. Generic over the thing
-//! (`T`), commit (`C`) and step (`S`: step IDs and their keys) types so it runs over held-model's
+//! (`T`), commit (`C`) and key (`S`) types so it runs over held-model's
 //! worlds as over the engine's.
 //!
 //! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
 //! edge of its stated paths and on each edge it writes, whatever their validity or order, and the
-//! `sync.0` writes recording the steps that place the delete keys it lists.
+//! `keys.0` parts writing the keysets that place the delete keys it lists (spec/crypto.md §7
+//! interim).
 
 use osis_base::memo::Stamps;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,8 +48,8 @@ type BodyAtoms<T, S, H> = (Vec<Edge<T, H>>, Vec<Del<T, S>>);
 /// A unit's evidence: each copy with the reason it is in it.
 pub type Required<C, T, S, H = T> = BTreeMap<CopyId<C, T>, Reason<T, S, H>>;
 
-/// Copies recording a step that places a listed key (`Evidence::stepped`).
-pub type Stepped<C, T> = BTreeSet<CopyId<C, T>>;
+/// Copies placing a listed key (`Evidence::placing`).
+pub type Placing<C, T> = BTreeSet<CopyId<C, T>>;
 
 /// A grant write's facts (its edge is (holder, the copy's thing)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,13 +59,13 @@ pub struct Write<H> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind<H> {
-    /// A part with no grant write: content, a purge request, a compaction snapshot, a `sync.0` write.
+    /// A part with no grant write: content, a purge request, a compaction snapshot, a `keys.0` write.
     Content,
     Write(Write<H>),
 }
 
-/// The level of a checked delete key (spec/crypto.md §7 Levels): a step's delete key (1) or its
-/// write key (3).
+/// The level of a checked delete key (spec/crypto.md §7 Levels): an admin epoch's delete key (1)
+/// or a write epoch's write key (3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
     Admin,
@@ -80,23 +81,12 @@ pub struct Del<T, S> {
     pub key: S,
 }
 
-/// A step a `sync.0` part records on its thing (spec/sync-store.md §2): its ID, its parent's, and
-/// the keys it bears at levels 1 and 3.
+/// A key a `keys.0` part places on its thing (spec/crypto.md §7 Checked keys): an admin keyset's
+/// delete key (level 1) or a write keyset's write key (level 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Step<S> {
-    pub id: S,
-    pub prev: Option<S>,
-    pub delete: S,
-    pub write: S,
-}
-
-impl<S: Copy> Step<S> {
-    fn key(&self, l: Level) -> S {
-        match l {
-            Level::Admin => self.delete,
-            Level::Writer => self.write,
-        }
-    }
+pub struct Places<S> {
+    pub level: Level,
+    pub key: S,
 }
 
 /// One part of a held copy.
@@ -108,14 +98,14 @@ pub struct Part<T, S, H = T> {
     pub hops: Option<Vec<Edge<T, H>>>,
     /// The delete keys it lists at levels 1 and 3.
     pub dels: Vec<Del<T, S>>,
-    /// The steps it records on its thing (a `sync.0` part).
-    pub steps: Vec<Step<S>>,
+    /// The keys it places on its thing (a `keys.0` part).
+    pub places: Vec<Places<S>>,
 }
 
 impl<T, S, H> Part<T, S, H> {
-    /// A part with no delete keys and no steps.
+    /// A part with no delete keys and placing none.
     pub fn new(kind: Kind<H>, hops: Option<Vec<Edge<T, H>>>) -> Self {
-        Part { kind, hops, dels: vec![], steps: vec![] }
+        Part { kind, hops, dels: vec![], places: vec![] }
     }
 }
 
@@ -124,8 +114,8 @@ impl<T, S, H> Part<T, S, H> {
 pub enum Reason<T, S, H = T> {
     /// A grant write on an edge the set uses.
     Grant(Edge<T, H>),
-    /// It records this step of the base's unit, on the path placing a listed delete key.
-    Step(T, S),
+    /// It places this listed delete key on the base.
+    Places(T, S),
 }
 
 /// Work done, by kind (count tests: notes/evidence-derivation.md, Incremental).
@@ -141,8 +131,8 @@ pub struct Counts {
     pub closes: usize,
     /// Bodies read (taken in or out of a unit).
     pub bodies: usize,
-    /// Steps a closure walked placing a delete key.
-    pub steps: usize,
+    /// Placings a closure walked for a delete key.
+    pub places: usize,
 }
 
 impl std::ops::Sub for Counts {
@@ -155,16 +145,9 @@ impl std::ops::Sub for Counts {
             visits: d(self.visits, b.visits),
             closes: d(self.closes, b.closes),
             bodies: d(self.bodies, b.bodies),
-            steps: d(self.steps, b.steps),
+            places: d(self.places, b.places),
         }
     }
-}
-
-/// A step held on a base: the step and the copies recording it.
-#[derive(Clone, Debug)]
-struct HeldStep<C, S> {
-    step: Step<S>,
-    by: BTreeSet<C>,
 }
 
 /// The held copies and what the closure looks them up by.
@@ -174,24 +157,21 @@ struct Ix<C, T, S, H> {
     on_thing: BTreeMap<T, BTreeSet<C>>,
     /// Copies with a grant write on the edge.
     on_edge: BTreeMap<Edge<T, H>, BTreeSet<CopyId<C, T>>>,
-    /// Steps recorded per (base, step ID).
-    steps: BTreeMap<(T, S), HeldStep<C, S>>,
-    /// Step IDs per (base, level, key) they bear.
-    bearing: BTreeMap<Del<T, S>, BTreeSet<S>>,
+    /// The copies placing each (base, level, key).
+    placed: BTreeMap<Del<T, S>, BTreeSet<C>>,
     /// The stamps of what a closure looks up (`Row`), and of each unit's closure: a derived
     /// value that read the derivation moves with the rows it read (`osis_base::memo`).
     stamps: Stamps,
 }
 
 /// What a reader of the derivation depends on, as its stamps name it: one closure lookup (a
-/// copy's parts, the copies on an edge, the steps bearing a key, a held step) or one unit's
+/// copy's parts, the copies on an edge, the copies placing a key) or one unit's
 /// closure (`required`, `edges`).
 #[derive(Hash)]
 enum Row<'a, C, T, S, H> {
     Copy(&'a CopyId<C, T>),
     Edge(&'a Edge<T, H>),
-    Bearing(&'a Del<T, S>),
-    Step(&'a (T, S)),
+    Placed(&'a Del<T, S>),
     Sid(&'a T),
 }
 
@@ -210,15 +190,14 @@ struct Closure<C, T, S, H> {
     members: Required<C, T, S, H>,
     edges: BTreeSet<Edge<T, H>>,
     dels: BTreeSet<Del<T, S>>,
-    /// The members recording a step on a path placing a listed key, whatever reason they
-    /// entered by: their `sync.0` part is in the cut (spec/permissions.md §4 Copies). A subset of
-    /// `members`.
-    stepped: BTreeSet<CopyId<C, T>>,
+    /// The members placing a listed key, whatever reason they entered by: their `keys.0` part is
+    /// in the cut (spec/permissions.md §4 Copies). A subset of `members`.
+    placing: BTreeSet<CopyId<C, T>>,
 }
 
 impl<C, T, S, H> Default for Closure<C, T, S, H> {
     fn default() -> Self {
-        Closure { members: BTreeMap::new(), edges: BTreeSet::new(), dels: BTreeSet::new(), stepped: BTreeSet::new() }
+        Closure { members: BTreeMap::new(), edges: BTreeSet::new(), dels: BTreeSet::new(), placing: BTreeSet::new() }
     }
 }
 
@@ -311,8 +290,7 @@ where
             copies: BTreeMap::new(),
             on_thing: BTreeMap::new(),
             on_edge: BTreeMap::new(),
-            steps: BTreeMap::new(),
-            bearing: BTreeMap::new(),
+            placed: BTreeMap::new(),
             stamps: Stamps::named("evidence"),
         };
         Evidence { ix, sids: BTreeMap::new(), edge_sids: BTreeMap::new(), member_sids: BTreeMap::new(), thing_sids: BTreeMap::new(), base_sids: BTreeMap::new(), counts: Counts::default() }
@@ -333,11 +311,11 @@ where
         self.sids.get(sid).map(|s| &s.closure.members)
     }
 
-    /// The copies of S's evidence recording a step that places a listed key (`Reason::Step`,
+    /// The copies of S's evidence placing a listed key (`Reason::Places`,
     /// whatever reason each entered by): those whose `sync.0` part S's cut holds.
-    pub fn stepped(&self, sid: &T) -> Option<&BTreeSet<CopyId<C, T>>> {
+    pub fn placing(&self, sid: &T) -> Option<&BTreeSet<CopyId<C, T>>> {
         self.ix.read(Row::Sid(sid));
-        self.sids.get(sid).map(|s| &s.closure.stepped)
+        self.sids.get(sid).map(|s| &s.closure.placing)
     }
 
     /// The edges S's evidence uses.
@@ -384,9 +362,8 @@ where
     /// closure from what each brings (its parts' known path edges, the edges its grant writes set,
     /// the delete keys it lists), the seeds left out. What a Prove's copies or a stranded report carry
     /// beside their copies.
-    /// Beside the members, the copies recording a step placing a listed key (`stepped`), seeds
-    /// included: a seed may record a step another places.
-    pub fn closure_of(&self, seeds: &BTreeSet<CopyId<C, T>>) -> (Required<C, T, S, H>, Stepped<C, T>) {
+    /// Beside the members, the copies placing a listed key (`placing`), seeds included.
+    pub fn closure_of(&self, seeds: &BTreeSet<CopyId<C, T>>) -> (Required<C, T, S, H>, Placing<C, T>) {
         let mut work = Vec::new();
         for c in seeds {
             self.ix.read(Row::Copy(c));
@@ -398,7 +375,7 @@ where
         let mut cl = Closure::default();
         close(&self.ix, &BTreeSet::new(), &mut cl, work, &mut Counts::default());
         cl.members.retain(|c, _| !seeds.contains(c));
-        (cl.members, cl.stepped)
+        (cl.members, cl.placing)
     }
 
     /// What the bodies on `unit`'s things bring, from nothing.
@@ -430,9 +407,9 @@ where
         let mut base_sids: BTreeMap<T, BTreeSet<T>> = BTreeMap::new();
         for (sid, s) in &self.sids {
             // the same copies (each with the first reason found, which may differ)
-            let scratch = self.closed_from_scratch(sid).map(|c| (c.members, c.stepped)).unwrap_or_default();
-            if scratch.0.keys().ne(s.closure.members.keys()) || scratch.1 != s.closure.stepped {
-                return Err(format!("sid {sid:?}: incremental {:?} from scratch {scratch:?}", (&s.closure.members, &s.closure.stepped)));
+            let scratch = self.closed_from_scratch(sid).map(|c| (c.members, c.placing)).unwrap_or_default();
+            if scratch.0.keys().ne(s.closure.members.keys()) || scratch.1 != s.closure.placing {
+                return Err(format!("sid {sid:?}: incremental {:?} from scratch {scratch:?}", (&s.closure.members, &s.closure.placing)));
             }
             let atoms = self.atoms_of(&s.unit, &mut Counts::default());
             if atoms != s.atoms {
@@ -544,18 +521,13 @@ where
         self.ix.stamps.moved();
         self.ix.wrote(Row::Copy(&c));
         self.ix.on_thing.entry(c.1).or_default().insert(c.0);
-        let mut steps = false;
+        let mut places = false;
         for p in &parts {
-            for s in &p.steps {
-                steps = true;
-                self.ix.wrote(Row::Step(&(c.1, s.id)));
-                let h = self.ix.steps.entry((c.1, s.id)).or_insert_with(|| HeldStep { step: *s, by: BTreeSet::new() });
-                h.by.insert(c.0);
-                for level in [Level::Admin, Level::Writer] {
-                    let d = Del { base: c.1, level, key: s.key(level) };
-                    self.ix.wrote(Row::Bearing(&d));
-                    self.ix.bearing.entry(d).or_default().insert(s.id);
-                }
+            for s in &p.places {
+                places = true;
+                let d = Del { base: c.1, level: s.level, key: s.key };
+                self.ix.wrote(Row::Placed(&d));
+                self.ix.placed.entry(d).or_default().insert(c.0);
             }
             let Kind::Write(w) = p.kind else { continue };
             let e = (w.holder, c.1);
@@ -566,8 +538,8 @@ where
             }
         }
         self.ix.copies.insert(c, parts);
-        // a step new to a base may extend or join a path placing a key (rare: close again)
-        if steps {
+        // a key placed anew on a base may be one a unit lists (rare: close again)
+        if places {
             todo.dirty.extend(self.base_sids.get(&c.1).into_iter().flatten().copied());
         }
         for sid in self.thing_sids.get(&c.1).cloned().unwrap_or_default() {
@@ -607,19 +579,10 @@ where
         self.ix.wrote(Row::Copy(c));
         remove_from(&mut self.ix.on_thing, &c.1, &c.0);
         for p in &parts {
-            for s in &p.steps {
-                self.ix.wrote(Row::Step(&(c.1, s.id)));
-                if let Some(h) = self.ix.steps.get_mut(&(c.1, s.id)) {
-                    h.by.remove(&c.0);
-                    if h.by.is_empty() {
-                        self.ix.steps.remove(&(c.1, s.id));
-                        for level in [Level::Admin, Level::Writer] {
-                            let d = Del { base: c.1, level, key: s.key(level) };
-                            self.ix.wrote(Row::Bearing(&d));
-                            remove_from(&mut self.ix.bearing, &d, &s.id);
-                        }
-                    }
-                }
+            for s in &p.places {
+                let d = Del { base: c.1, level: s.level, key: s.key };
+                self.ix.wrote(Row::Placed(&d));
+                remove_from(&mut self.ix.placed, &d, &c.0);
                 todo.dirty.extend(self.base_sids.get(&c.1).into_iter().flatten().copied());
             }
             let Kind::Write(w) = p.kind else { continue };
@@ -708,7 +671,7 @@ where
     fn extend(&mut self, sid: &T, work: Vec<Item<C, T, S, H>>) {
         let Some(s) = self.sids.get_mut(sid) else { return };
         let added = close(&self.ix, &s.unit, &mut s.closure, work, &mut self.counts);
-        if !added.edges.is_empty() || !added.members.is_empty() || added.stepped {
+        if !added.edges.is_empty() || !added.members.is_empty() || added.placing {
             self.ix.wrote(Row::Sid(sid));
         }
         for e in added.edges {
@@ -778,13 +741,13 @@ struct Added<C, T, H> {
     edges: Vec<Edge<T, H>>,
     members: Vec<CopyId<C, T>>,
     bases: Vec<T>,
-    /// Whether a copy joined `Closure::stepped`.
-    stepped: bool,
+    /// Whether a copy joined `Closure::placing`.
+    placing: bool,
 }
 
 /// The closure step (spec/permissions.md §4 Evidence of a commit), from `work` over the held
 /// copies: an edge brings every held copy with a grant write on it; a delete key brings the copies
-/// recording each step from the base's root to a step bearing it; a copy (outside the unit)
+/// placing it on its base; a copy (outside the unit)
 /// brings its parts' known path edges, the edges its grant writes set and the delete keys it lists.
 fn close<C, T, S, H>(ix: &Ix<C, T, S, H>, unit: &BTreeSet<T>, cl: &mut Closure<C, T, S, H>, mut work: Vec<Item<C, T, S, H>>, counts: &mut Counts) -> Added<C, T, H>
 where
@@ -793,7 +756,7 @@ where
     S: Ord + Copy + Hash,
     H: Ord + Copy + Hash,
 {
-    let mut added = Added { edges: vec![], members: vec![], bases: vec![], stepped: false };
+    let mut added = Added { edges: vec![], members: vec![], bases: vec![], placing: false };
     while let Some(item) = work.pop() {
         match item {
             Item::Edge(e) => {
@@ -810,19 +773,10 @@ where
                     continue;
                 }
                 added.bases.push(d.base);
-                // each step bearing the key, up to its root (a step's ID commits to its parent)
-                let mut walked = BTreeSet::new();
-                ix.read(Row::Bearing(&d));
-                let mut todo: Vec<S> = ix.bearing.get(&d).into_iter().flatten().copied().collect();
-                while let Some(id) = todo.pop() {
-                    ix.read(Row::Step(&(d.base, id)));
-                    let Some(h) = ix.steps.get(&(d.base, id)) else { continue };
-                    if !walked.insert(id) {
-                        continue;
-                    }
-                    counts.steps += 1;
-                    work.extend(h.by.iter().map(|c| Item::Copy((*c, d.base), Reason::Step(d.base, id))));
-                    todo.extend(h.step.prev);
+                ix.read(Row::Placed(&d));
+                for c in ix.placed.get(&d).into_iter().flatten() {
+                    counts.places += 1;
+                    work.push(Item::Copy((*c, d.base), Reason::Places(d.base, d.key)));
                 }
             }
             Item::Copy(c, why) => {
@@ -830,11 +784,11 @@ where
                 if unit.contains(&c.1) {
                     continue;
                 }
-                if matches!(why, Reason::Step(..)) && !cl.stepped.contains(&c) {
+                if matches!(why, Reason::Places(..)) && !cl.placing.contains(&c) {
                     ix.read(Row::Copy(&c));
                     if ix.copies.contains_key(&c) {
-                        cl.stepped.insert(c);
-                        added.stepped = true;
+                        cl.placing.insert(c);
+                        added.placing = true;
                     }
                 }
                 if cl.members.contains_key(&c) {

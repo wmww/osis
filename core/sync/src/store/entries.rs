@@ -316,21 +316,6 @@ fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &Tid, b: 
     Ok(())
 }
 
-/// Drops the stamp verdicts of S's entries in `t`'s part naming step `from` or later
-/// (`rows::Vouch`): those steps left S's path. O(S's entries), once per cut: a step's recording
-/// write losing validity, or a sibling step winning the head.
-pub(crate) fn unvouch_from(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, from: u32) -> Result<()> {
-    for (k, _) in t.scan_local(&[rows::ENTRY, s.as_bytes()].concat(), b"", usize::MAX)? {
-        let (_, b) = rows::tail_ids(&k)?;
-        if let Some(old) = get(t, s, &b)?
-            && old.vouch.is_some_and(|v| v.0 >= from)
-        {
-            change(t, env, s, &b, &old, EntryRow { vouch: None, ..old.clone() })?;
-        }
-    }
-    Ok(())
-}
-
 /// Stores a new entry `row` of S (no entry of `b` there yet), with `bytes` when they come with it.
 pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, mut row: EntryRow, bytes: Option<Vec<u8>>) -> Result<()> {
     match &bytes {

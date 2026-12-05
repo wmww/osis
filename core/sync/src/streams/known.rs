@@ -29,7 +29,7 @@ use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
 use osis_base::{BlobId, Tid};
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use osis_proto::Code;
 use osis_store::Transaction;
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,7 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) enum Op {
     Add(Tid, BlobId),
     Remove(Tid, BlobId),
-    Head(Tid, StepId),
+    Head(Tid, SrcHead),
     /// The source joined S keeping it unread (a store source, spec/sync-opens.md §4) or not.
     Kept(Tid, bool),
     /// Told on a connection (under `Source::Conn` only).
@@ -68,12 +68,12 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
         // the same head named again writes nothing: what read it does not move as a stream
         // rejoins
         Op::Head(s, h) => match source::get(t, src, HEAD, s, b"")? {
-            Some(v) if v == h.0 => Ok(()),
+            Some(v) if v == crate::types::src_head_bytes(h) => Ok(()),
             old => {
                 if old.is_some() {
                     lift_all(t, s)?;
                 }
-                source::put(t, src, HEAD, s, b"", h.0.to_vec())
+                source::put(t, src, HEAD, s, b"", crate::types::src_head_bytes(h))
             }
         },
         Op::Kept(s, k) => match source::get(t, src, KEPT, s, b"")? {
@@ -248,9 +248,9 @@ impl Known {
         Ok(rows.into_iter().filter_map(|(k, _)| Some(BlobId(k.try_into().ok()?))).collect())
     }
 
-    /// The source's step for S: the head its stream last named.
-    pub fn head(&self, src: Source, s: &Tid) -> Option<StepId> {
-        self.read(home(src), |t| Ok(source::get(t, src, HEAD, s, b"")?.and_then(|v| Some(StepId(v.try_into().ok()?)))))
+    /// The source's head for S: the head its stream last named.
+    pub fn head(&self, src: Source, s: &Tid) -> Option<SrcHead> {
+        self.read(home(src), |t| Ok(source::get(t, src, HEAD, s, b"")?.and_then(|v| crate::types::src_head_of(&v))))
     }
 
     /// Whether the source keeps S unread, as it last joined S (`Op::Kept`): kept with what its

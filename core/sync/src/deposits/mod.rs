@@ -30,7 +30,7 @@ use crate::session::{Incoming, RequestId, Sessions, To};
 use crate::store::Source;
 use crate::types::{ConnId, Cx, Here, Result, SourceClass};
 use osis_base::{BlobId, Mono, Tid};
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use osis_proto::Msg;
 
 /// What this module reads of sessions and opens, and how it sends.
@@ -163,9 +163,9 @@ impl Deposits {
         self.offers.closed(conn);
     }
 
-    /// Entry `b` of S offered as a Deposit item on `conn`, signed for step `head` (read's
+    /// Entry `b` of S offered as a Deposit item on `conn`, signed for source head `head` (read's
     /// `Act::Deposit`): until the source there takes it, or the connection ends.
-    pub fn offer_on(&mut self, conn: ConnId, s: Tid, b: BlobId, head: StepId) {
+    pub fn offer_on(&mut self, conn: ConnId, s: Tid, b: BlobId, head: SrcHead) {
         self.offers.add(s, b, Target::On([(conn, head)].into()));
     }
 

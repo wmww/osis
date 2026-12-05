@@ -5,7 +5,7 @@
 //! watches once (`Delivered`, bounded), and nothing of it kept.
 
 use super::Engine;
-use crate::engine::secrets::{CommitSecrets, published_keys};
+use crate::engine::secrets::CommitSecrets;
 use crate::engine::write::{Creates, check_role, run_ops};
 use crate::error::{Error, Result};
 use super::Written;
@@ -93,14 +93,12 @@ impl Engine {
                 let bytes = osis_crdt::encode_snapshot(&Snapshot { nonce, fragment, frontiers: Frontiers::default(), absorbed: BTreeMap::new(), facts: Default::default() }, &cx, Some(&mut Unpaged))?;
                 writes.push(AspectWrite { tid, ak, lo: 0, hi: 0, delta: bytes, replaces: None, original_floor: 0, purge_by: osis_commit::retention::EPHEMERAL_PURGE_BY });
             }
-            let things: Vec<Tid> = writes.iter().map(|w| w.tid).collect();
-            let published = published_keys(tx, &creates, &minted, things)?;
             // the relayed snapshot is judged by no path (a signal valid by its key)
             let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, actor), Form::Commit);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
             let keys = crate::engine::secrets::KeyCache::default();
-            let secrets = CommitSecrets { core: tx.core, purge_author: actor, created: &creates, minted: &minted, published: &published, keys: &keys };
+            let secrets = CommitSecrets { core: tx.core, purge_author: actor, created: &creates, minted: &minted, keys: &keys };
             let built = b.build(tx.core.id.signing(), &secrets, &mut MemoryBlobs::default(), &mut *tx.rng)?;
             Ok(EphCommit { id: built.commit.id(), blob: built.commit })
         })

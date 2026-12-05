@@ -17,7 +17,6 @@ pub mod link;
 pub mod padme;
 pub mod proto;
 pub mod sign;
-pub mod step;
 pub mod schema;
 pub mod tid;
 pub mod wrap;
@@ -39,7 +38,7 @@ pub struct Generated {
 }
 
 /// Every generator. A new one adds its line here.
-pub const GENERATED: [Generated; 20] = {
+pub const GENERATED: [Generated; 19] = {
     const fn g(name: &'static str, generate: fn() -> VecFile) -> Generated {
         Generated { name, generate, check: None }
     }
@@ -60,7 +59,6 @@ pub const GENERATED: [Generated; 20] = {
         g("commit/headers", commit::headers),
         g("blob/prefix", blob::prefixes),
         g("blob/blobs", blob::blobs),
-        g("step/steps", step::steps),
         g("link/link", link::links),
         g("lan/announce", lan::announce),
         Generated { name: "crdt/deltas", generate: crdt::deltas, check: Some(crdt::check) },

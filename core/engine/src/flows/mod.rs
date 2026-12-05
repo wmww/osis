@@ -1,7 +1,7 @@
 //! Role flows (spec/permissions.md; notes/engine-roles.md, Role flows): accounts, pairing,
 //! grants, changes and removals with their rotation,
 //! lowerings with their frontier, may-grant grants and self-removal,
-//! re-seal, registration steps, links, lost-access cleanup. Rotations, the
+//! re-seal, links, lost-access cleanup. Rotations, the
 //! cascade and departures live in `crate::rotation`.
 //!
 //! Flows build role commits with `Mutation` (`sign_as` for a held link key,
@@ -11,7 +11,6 @@
 
 pub(crate) mod addenda;
 pub mod grants;
-pub(crate) mod steps;
 pub(crate) mod links;
 mod create;
 pub(crate) mod roots;
@@ -86,7 +85,7 @@ pub(crate) const SEALED: u64 = 8;
 
 /// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3): the read,
 /// write and sync keysets it rotates and box records; every other is an admin's (the admin
-/// keyset, unit, step keys, and any field this list does not name).
+/// keyset and any field this list does not name).
 pub(crate) const WRITER_FIELDS: [u64; 4] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED];
 
 /// Removes from `m` every record of `actor`'s `keys.0` state at the roles `roles` a rotation
@@ -213,6 +212,33 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
 /// (`Core::unit_here`).
 pub(crate) fn unit_tid_of(tx: &mut Tx<'_>, tid: &Tid) -> Result<Option<Tid>> {
     Ok(tx.core.unit_here(tid).map(|(s, _)| s))
+}
+
+/// The units this node holds for `t` (`per_unit::actors::held_units`).
+pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<Tid>> {
+    Ok(crate::per_unit::actors::held_units(tx, t)?.into_iter().map(|o| o.id).collect())
+}
+
+/// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3
+/// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
+/// transaction commits; a test peer's fetch stand-in reads it (`Wakes::pulled_anew`).
+pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
+    for s in held_in(tx, t)? {
+        osis_base::costs::count("units pulled anew", 1);
+        tx.blobs.refetch(&s);
+        if let Some(w) = &mut tx.core.wakes {
+            w.pulled_anew.insert(s);
+        }
+    }
+    Ok(())
+}
+
+impl Engine {
+    /// The unit of `t` (`flows::unit_tid_of`).
+    pub fn unit_tid_of(&mut self, t: &Tid) -> Result<Option<Tid>> {
+        let g = *t;
+        self.read(|tx| unit_tid_of(tx, &g))
+    }
 }
 
 /// `secrets.0` of `actor`, decoded (`Core::secrets_read`).

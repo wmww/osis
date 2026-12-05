@@ -546,7 +546,7 @@ impl Streams {
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
             NodeEvent::Deleted { unit_tid, blob, .. } => Some((unit_tid, Event::Deleted(blob), false)),
-            NodeEvent::Head(s) => ctx.store.head(&s)?.map(|st| (s, Event::Head(st), false)),
+            NodeEvent::Head(s) => ctx.store.head(&s)?.map(|h| (s, Event::Head(h.wire()), false)),
         })
     }
 

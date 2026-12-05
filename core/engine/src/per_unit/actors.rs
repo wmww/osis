@@ -1,88 +1,81 @@
-//! Actors, entitlement and closure (spec/sync-store.md §2, spec/sync-judgement.md §1, spec/sync-set.md §2): a thing's independent (the thing if it
+//! Actors, entitlement and closure (spec/sync-store.md §2-§3, spec/sync-judgement.md §1, spec/sync-set.md §2): a thing's independent (the thing if it
 //! is independent, else its mint admin's), who may read it, and the units of an independent
-//! thing (`sync.0`).
+//! thing with their heads.
 
 use osis_base::memo::{Memo, Stamped};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
 use osis_base::{ChainStep, Tid, Role};
-use crate::sync::{OwnedUnit, Path};
+use crate::sync::OwnedUnit;
 use osis_crypto::{RoleKey, role_key};
-use osis_blob::{Step, StepId};
-use osis_schema::core_types as ct;
+use osis_blob::{Head, HeadSync};
 use crate::identity::Identity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The recorded path of a thing from its steps (notes/dependence-proposal.md; interim): root to head, the head
-/// being the newest recorded step (`head_of`). `None` when no step's path verifies.
-pub(crate) fn recorded_path(steps: &BTreeMap<StepId, Step>) -> Option<Path> {
-    let head = head_of(steps)?;
-    let mut path = Vec::new();
-    let mut at = Some(head);
-    while let Some(s) = at.and_then(|id| steps.get(&id)) {
-        path.push(s.clone());
-        at = s.prev;
+/// `t`'s head here (spec/sync-store.md §3 Head): of sync, write and admin, each current epoch of
+/// `t` that covers every departure from its role this node knows (`rotation::uncovered`), with its
+/// role keys: a sync epoch's sync and deposit keys where its secret is held, and its step key
+/// from its keyset; a write epoch's write key and an admin epoch's delete key from theirs. A
+/// current epoch not covering a departure is blocked at the head and names no key.
+///
+/// Who writes each input: the epochs and keysets come from held valid rotation commits (a
+/// rotator's of the role) and the boxes opened here; the departures from held grant writes. No
+/// clock or step decides it: every holder judging the same role entries has the same head.
+pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
+    let empty = || Head::new(*t, Vec::new(), Vec::new(), Vec::new());
+    let Some(e) = tx.core.epochs(t) else { return Ok(empty()) };
+    let deps = crate::rotation::departures(tx, t)?;
+    let (mut sync, mut write, mut delete) = (Vec::new(), Vec::new(), Vec::new());
+    for r in [Role::Sync, Role::Write, Role::Admin] {
+        let re = e.role(r);
+        for ep in re.current() {
+            if crate::rotation::uncovered(tx, t, r, &ep, &deps)? {
+                continue;
+            }
+            let ks = tx.core.keyset(t, r, &ep);
+            let key = ks.and_then(|k| k.key).and_then(|k| osis_crypto::VerifyingKey::from_bytes(&k).ok());
+            match r {
+                Role::Sync => {
+                    let s = re.reading_secret(&ep).map(|s| s.secret().clone());
+                    let vk = |k| s.as_ref().map(|s| role_key(k, s).verifying_key());
+                    sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: ks.and_then(|k| k.step_key).into_iter().collect() });
+                }
+                Role::Write => write.extend(key),
+                _ => delete.extend(key),
+            }
+        }
     }
-    path.reverse();
-    Some(Path { steps: path })
-}
-
-/// The head a node reading S takes from its `sync.0` steps (spec/sync-store.md §3 Head).
-pub(crate) fn head_of(steps: &BTreeMap<StepId, Step>) -> Option<StepId> {
-    super::steps::head(super::steps::placed_depths(steps))
-}
-
-/// `g`'s unit with its recorded path from decoded `sync.0` `m` (none whose path verifies: an
-/// empty path), `hint` as given.
-fn owned(m: &ct::SyncSteps, g: &Tid, hint: bool) -> OwnedUnit {
-    let id = *g;
-    let steps = osis_blob::sync_steps(&id, m);
-    let path = recorded_path(&steps).unwrap_or_default();
-    OwnedUnit { id, path: Arc::new(path), tree: Arc::new(steps), hint }
+    Ok(Head::new(*t, sync, write, delete))
 }
 
 impl Core {
-    /// Whether this node holds a sync secret of `g`'s own (`owns` judges `g`'s `sync.0` by it;
-    /// without one its entries are hints).
+    /// Whether this node holds a sync secret of `g`'s own (without one its unit is a hint).
     pub(crate) fn holds_own_sync(&self, g: &Tid) -> bool {
         self.own_record(g).is_some_and(|e| e.sync.holds_any()) || self.unread(g).holds_any()
     }
 
     /// Whether the secrets of `g` held here are sync secrets alone (one at least): it reads no
-    /// grant of `g`, so it keeps `g` unread, judged by its steps (spec/sync.md §3, spec/sync-judgement.md
-    /// §6), what it holds of `g`'s roster and `keys.0` being from when it read.
+    /// grant of `g`, so it keeps `g` unread, judged by its head (spec/sync.md §3, spec/sync-judgement.md
+    /// §6).
     pub(crate) fn holds_sync_alone(&self, g: &Tid) -> bool {
         let others = self.ix.secrets.get(g).is_some_and(|e| osis_keys::ROLES.iter().any(|r| *r != osis_base::Role::Sync && e.role(*r).holds_any()));
         self.holds_own_sync(g) && !others
     }
 
     /// `g`'s unit, its tid (spec/sync-store.md §2), where `g` is independent by what this node
-    /// holds (`sync.0` places a step of it, or `counts_independent`), with whether its recorded
-    /// path is a hint: kept unread (`holds_sync_alone`, its `sync.0` from when it read) with no
-    /// placed step bearing a held sync key. `None` where `g` is dependent here.
+    /// holds (`counts_independent`), with whether it is a hint: kept unread (`holds_sync_alone`)
+    /// holding the secret of no current sync epoch. `None` where `g` is dependent here
+    /// (notes/dependence-proposal.md; interim: every thing gets its unit with carriage).
     pub(crate) fn unit_here(&self, g: &Tid) -> Option<(Tid, bool)> {
-        let placed = self.ix.steps.get(g);
-        if placed.is_none() && !self.counts_independent(g) {
+        if !self.counts_independent(g) {
             return None;
         }
         let hint = self.holds_sync_alone(g) && {
-            let held = self.held_sync_keys(g);
-            !placed.is_some_and(|r| r.steps.values().any(|s| held.contains(&s.sync)))
+            let e = self.epochs(g);
+            !e.is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some()))
         };
         Some(((*g), hint))
-    }
-
-    /// The sync keys (spec/sync-store.md §3) of the sync secrets of `g` held here, reading-only
-    /// ones included (`memo`: a key derivation per secret, asked at every write listing a step).
-    pub(crate) fn held_sync_keys(&self, g: &Tid) -> Arc<BTreeSet<[u8; 32]>> {
-        self.held_sync_keys.get(g, || {
-            let e = self.epochs(g);
-            let mut out: BTreeSet<[u8; 32]> = e.iter().flat_map(|e| e.sync.held_newest_first()).map(|(_, s)| role_key(RoleKey::Sync, s).verifying_key().to_bytes()).collect();
-            // kept unread: the sync secrets held (`per_unit::unread`)
-            out.extend(self.unread(g).candidates.values().map(crate::per_unit::unread::sync_key));
-            Arc::new(out)
-        })
     }
 
     /// The independent of `t`, whose read role reads its deltas: `t` if independent,
@@ -147,38 +140,22 @@ impl Engine {
         (*self.core.timelines().keyless()).clone()
     }
 
-    /// Things with a `sync.0` state.
-    pub fn things_with_units(&self) -> Vec<Tid> {
-        self.core.ix.sync_recorded.iter().copied().collect()
-    }
-
-    /// `g`'s unit here (`held_units`), with its recorded path. Decoded once per
-    /// write of what it reads (`Core::unit_tids`), a destroyed thing's too. A `sync.0` the store refuses to read is the error, read again at the next ask.
+    /// `g`'s unit here (`held_units`), with its head. Derived once per write of what it reads
+    /// (`Core::unit_tids`), a destroyed thing's too.
     pub(crate) fn owned_units(&mut self, g: &Tid) -> Result<Arc<Vec<OwnedUnit>>> {
         Memo::get_in(self, |e| &e.core.unit_tids, g, |e| e.read(|tx| held_units(tx, g)).map(Arc::new))
     }
 }
 
-/// `g`'s `sync.0` state as held here (a destroyed thing's too: it stays, `retention::destroy`).
-fn recorded(tx: &mut Tx<'_>, g: &Tid) -> Result<ct::SyncSteps> {
-    use osis_schema::RawKey;
-    let ak = crate::flows::ak(ct::SYNC.ak())?;
-    Ok(match tx.state(g, &ak)?.and_then(osis_crdt::Fragment::read) {
-        Some(v) => ct::SYNC.decode(&v)?,
-        None => Default::default(),
-    })
-}
-
 /// `g`'s unit here (spec/sync-store.md §2), its tid, at most one: where `g` is independent here
 /// (`Core::unit_here`), or followed (`followed`), as a hint then.
 pub(crate) fn held_units(tx: &mut Tx<'_>, g: &Tid) -> Result<Vec<OwnedUnit>> {
-    let m = recorded(tx, g)?;
     let hint = match tx.core.unit_here(g) {
         Some((_, hint)) => hint,
         None if followed(tx.core, g) => true,
         None => return Ok(Vec::new()),
     };
-    Ok(vec![owned(&m, g, hint)])
+    Ok(vec![OwnedUnit { id: *g, head: Arc::new(head_of(tx, g)?), hint }])
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
@@ -310,61 +287,5 @@ pub(crate) fn followable(core: &Core, k: &Tid) -> bool {
         None => false,
         Some(None) => true,
         Some(Some(_)) => core.created(k).is_none_or(|r| r.link_target().is_some()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn root(id: Tid, b: u8) -> Step {
-        let a = osis_crypto::Secret32::from_bytes([b; 32]);
-        Step::root(id, osis_blob::StepKeys::derive(&a, &a, &a), [b; 32])
-    }
-
-    // spec/sync-store.md §3 (Head): of two tips at one depth (two admins promoting or stepping at
-    // once) the head is the lower step ID, whichever was recorded; a deeper step beats both,
-    // under either root.
-    #[test]
-    fn equal_depth_tips_take_the_lowest_step_id_spec_sync_store_3() {
-        let id = Tid::from_bytes([1; 15]);
-        let (a, b) = (root(id, 1), root(id, 2));
-        let of = |ss: &[&Step]| head_of(&ss.iter().map(|s| (s.id(), (*s).clone())).collect());
-        let low = a.id().min(b.id());
-        assert_eq!(of(&[&a, &b]), Some(low), "sibling roots");
-        assert_eq!(of(&[&b, &a]), Some(low));
-        let high = if low == a.id() { &b } else { &a };
-        let c = Step::child(high, high.keys, [3; 32]);
-        assert_eq!(of(&[&a, &b, &c]), Some(c.id()), "deeper, under the other root");
-        assert_eq!(recorded_path(&[&a, &b, &c].iter().map(|s| (s.id(), (*s).clone())).collect()).unwrap().steps, vec![high.clone(), c.clone()]);
-    }
-
-    // spec/sync-store.md §3 (Head), §4: the head and recorded path read only the steps of the
-    // thing's tid on a path from a root. A recorded step whose parent is not recorded counts for
-    // nothing; a deeper path of another unit, and a record that is no step, are ignored.
-    // Fails with the head taken among steps no record names as parent (the orphan hides the
-    // head), or with one bad record emptying the path.
-    #[test]
-    fn only_recorded_paths_of_the_thing_bear_on_its_head_spec_sync_store_3() {
-        let g = Tid::from_bytes([1; 15]);
-        let s0 = root(g, 1);
-        let a = Step::child(&s0, s0.keys, [1; 32]);
-        let unrecorded = Step::child(&a, s0.keys, [2; 32]);
-        let orphan = Step::child(&unrecorded, s0.keys, [3; 32]);
-        let o0 = root(Tid::from_bytes([2; 15]), 2);
-        let o1 = Step::child(&o0, o0.keys, [1; 32]);
-        let o2 = Step::child(&o1, o0.keys, [2; 32]);
-        let records = |ss: &[&Step], junk: bool| {
-            let mut m: ct::SyncSteps = ss.iter().map(|s| (s.id().0, osis_blob::step_record(s))).collect();
-            if junk {
-                m.insert([9; 32], ct::StepRecord { step: vec![1, 2, 3] });
-            }
-            m
-        };
-        let path = |m: &ct::SyncSteps| owned(m, &g, false).path.steps.iter().map(Step::id).collect::<Vec<_>>();
-        let want = vec![s0.id(), a.id()];
-        assert_eq!(path(&records(&[&s0, &a, &orphan], false)), want, "an orphan");
-        assert_eq!(path(&records(&[&s0, &a, &o0, &o1, &o2], false)), want, "another unit's path");
-        assert_eq!(path(&records(&[&s0, &a], true)), want, "a record that is no step");
     }
 }

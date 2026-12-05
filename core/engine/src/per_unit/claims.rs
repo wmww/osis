@@ -7,7 +7,7 @@ use osis_base::{Role, Tid};
 use osis_blob::{Claim, ClaimBlock};
 use osis_commit::{CommitBlob, Header, SectionSeal};
 use osis_crypto::{CryptoRngCore, WPayload, Epoch, KemPublicKey, RoleKey, Secret32, X25519Secret, role_key};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What an encryption of a commit holds of one thing its role parts are on: the thing, its sync
 /// ID, the key of the section holding those parts (none where it went verbatim) and the boxes
@@ -152,60 +152,48 @@ impl Engine {
     }
 }
 
-/// The step key of each sync key on a known path (`Engine::step_keys`).
-type StepKeys = BTreeMap<[u8; 32], [u8; 32]>;
+/// Step keys (spec/sync-store.md §3 Step key).
+type StepKeys = BTreeSet<[u8; 32]>;
 
 /// What a claim of a blob under S gives this node (spec/sync-store.md §3 Taking a claim): S's
 /// thing, the blob key and the key of the section holding the commit's role parts on it.
 pub(crate) type Took = Option<(Tid, Secret32, Secret32)>;
 
 impl Engine {
-    /// Takes a path a Head answer gave for `s` (`Core::heard`; verified from a root by the
-    /// caller): the steps this node computes claim keys at and finds claims by while it records no
-    /// path of `s` of its own. The same again moves nothing.
-    pub fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>) {
-        if self.core.heard.get(s).is_some_and(|p| **p == steps) {
+    /// Takes the head a Head answer gave for `s` (`Core::heard`): the step keys this node
+    /// computes claim keys at beside its own. The same again moves nothing.
+    pub fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
+        if self.core.heard.get(s).is_some_and(|h| **h == head) {
             return;
         }
-        self.core.heard.insert(*s, std::sync::Arc::new(steps));
+        self.core.heard.insert(*s, std::sync::Arc::new(head));
     }
 
-    /// The length of the path heard for `s` (`hear_path`).
-    pub fn heard_len(&self, s: &Tid) -> usize {
-        self.core.heard.get(s).map_or(0, |p| p.len())
-    }
-
-    /// The step key of each sync key on a path of `s` this node knows: the recorded paths of `s`'s
-    /// things, the heard one, and `more` (a store's path), by sync key.
-    /// With the sync key of the head: the last step of the longest of those paths.
-    fn step_keys(&mut self, s: &Tid, things: &[Tid], more: &[osis_blob::Step]) -> Result<(StepKeys, Option<[u8; 32]>)> {
-        let mut out = BTreeMap::new();
-        let mut head: (usize, Option<[u8; 32]>) = (0, None);
-        let mut take = |out: &mut StepKeys, steps: &[osis_blob::Step]| {
-            out.extend(steps.iter().map(|st| (st.keys.sync.to_bytes(), st.step_key)));
-            if steps.len() > head.0 {
-                head = (steps.len(), steps.last().map(|st| st.keys.sync.to_bytes()));
-            }
-        };
+    /// The step keys of `s` this node finds claims at: those of every sync keyset of `s`'s
+    /// things `things` held, the heard head's, and `more` (a store's head's); with those of a
+    /// head sync epoch (its own heads', the heard one's, `more`).
+    fn step_keys(&mut self, s: &Tid, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
+        let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
+        head.extend(self.core.heard.get(s).iter().flat_map(|h| h.iter()).flat_map(|(_, ss)| ss.iter().copied()));
+        let mut all = head.clone();
         for t in things {
             for o in self.owned_units(t)?.iter().filter(|o| o.id == *s) {
-                take(&mut out, &o.path.steps);
+                head.extend(o.head.step_keys().copied());
             }
+            all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
         }
-        let heard = self.core.heard.get(s).cloned().unwrap_or_default();
-        take(&mut out, &heard);
-        take(&mut out, more);
-        Ok((out, head.1))
+        all.extend(head.iter().copied());
+        Ok((all, head))
     }
 
     /// A claim of a holder this node reaches `s`'s thing through (`claimants`) in blob `bytes`
-    /// under `s`, opened (spec/sync-store.md §3 Taking a claim): found by its claim key at the step
-    /// key of the sync key its block is bound to (a block that does not verify under `s` counts
-    /// for nothing); the public's, where this node holds `s` without reading it, only in a block
-    /// bound to its head. `path`: a path of `s` known beside this node's own; `pages`: the bytes
-    /// of the blob's claim pages held (spec/wire.md §5 Claim pages), a claim in a page not given
-    /// not found.
-    pub(crate) fn take_claims(&mut self, s: &Tid, bytes: &[u8], path: &[osis_blob::Step], pages: &[Vec<u8>]) -> Result<Took> {
+    /// under `s`, opened (spec/sync-store.md §3 Taking a claim): found by its claim key at a step
+    /// key known here (`step_keys`; a block that does not verify under `s` counts for nothing);
+    /// the public's, where this node holds `s` without reading it, only at a head step key.
+    /// `head`: the step keys of a head of `s` known beside this node's own; `pages`: the bytes of
+    /// the blob's claim pages held (spec/wire.md §5 Claim pages), a claim in a page not given not
+    /// found.
+    pub(crate) fn take_claims(&mut self, s: &Tid, bytes: &[u8], head: &[[u8; 32]], pages: &[Vec<u8>]) -> Result<Took> {
         let Ok(Some(prefix)) = osis_blob::clear_prefix(bytes) else { return Ok(None) };
         if prefix.blocks().is_empty() || osis_blob::is_claim_page(bytes) {
             return Ok(None);
@@ -214,29 +202,30 @@ impl Engine {
         let pages: BTreeMap<osis_base::BlobId, (ClaimBlock, [u8; 16])> = pages.iter().filter_map(|p| osis_blob::read_page(p)).map(|(id, b, salt)| (id, (b, salt))).collect();
         let things = self.sync_things_of(s)?;
         let Some(thing) = things.first().copied() else { return Ok(None) };
-        let (steps, head) = self.step_keys(s, &things, path)?;
+        let (steps, head) = self.step_keys(s, &things, head)?;
         let claimants = self.claimants(s, &things);
         for block in prefix.blocks() {
-            let Some(step_key) = steps.get(block.sync_pk()) else { continue };
             if !block.verifies(s, prefix.salt()) {
                 continue;
             }
-            // the public's claim key held without reading S: in the blocks bound to the head alone
-            let public = claimants.public || (claimants.public_at_head && head.as_ref() == Some(block.sync_pk()));
             // its claims: inline, or those of each page it names that verifies under S by the
             // same sync key
             let paged = block.pages().iter().filter_map(|id| pages.get(id)).filter(|(b, salt)| b.sync_pk() == block.sync_pk() && b.verifies(s, salt));
             let claims: Vec<&osis_blob::Claim> = block.claims().iter().chain(paged.flat_map(|(b, _)| b.claims())).collect();
-            for (_, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
-                let Some(key) = crate::sync::claim_key_at(k, s, step_key) else { continue };
-                let key = key.verifying_key().to_bytes();
-                let Some(c) = claims.iter().find(|c| c.key == key) else { continue };
-                let keys = match k {
-                    Some(kem) => osis_crypto::open_w(kem, s, &c.key, &c.w),
-                    None => osis_crypto::read_public_w(&c.w),
-                };
-                if let Some(k) = keys {
-                    return Ok(Some((thing, k.blob_key, k.section_key)));
+            for step_key in &steps {
+                // the public's claim key held without reading S: at the head alone
+                let public = claimants.public || (claimants.public_at_head && head.contains(step_key));
+                for (_, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
+                    let Some(key) = crate::sync::claim_key_at(k, s, step_key) else { continue };
+                    let key = key.verifying_key().to_bytes();
+                    let Some(c) = claims.iter().find(|c| c.key == key) else { continue };
+                    let keys = match k {
+                        Some(kem) => osis_crypto::open_w(kem, s, &c.key, &c.w),
+                        None => osis_crypto::read_public_w(&c.w),
+                    };
+                    if let Some(k) = keys {
+                        return Ok(Some((thing, k.blob_key, k.section_key)));
+                    }
                 }
             }
         }

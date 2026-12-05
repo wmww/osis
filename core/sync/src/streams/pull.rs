@@ -14,7 +14,7 @@ use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Tid};
 use osis_engine::sync::Holding;
-use osis_blob::{Class, Prefix, StepId};
+use osis_blob::{Class, HeadId, Prefix};
 use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stamp, Stream, Wrap};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -38,7 +38,7 @@ pub(super) struct Place {
     stale: BTreeSet<Tid>,
     /// The head of S this node last told this source a refusal of S under (no head: `None`),
     /// until S is pulled from the start there (spec/sync-streams.md §4 Refused). Row `TOLD`.
-    pub told: BTreeMap<Tid, Option<StepId>>,
+    pub told: BTreeMap<Tid, Option<HeadId>>,
     /// The anchor: a position of the source's own log at or past its events of every entry this
     /// node counts it holding from its Applieds (spec/sync-streams.md §4 Reports), which this
     /// node's Pulls name until a reply on the connection checked it. Row `ANCHOR`, written by the
@@ -78,7 +78,7 @@ impl Place {
         for (s, _, v) in t.record_tag_rows(rec, TOLD)? {
             let head = match v.len() {
                 0 => None,
-                _ => Some(StepId(v.try_into().map_err(|_| osis_store::Error::Corrupt("streams told row"))?)),
+                _ => Some(HeadId(v.try_into().map_err(|_| osis_store::Error::Corrupt("streams told row"))?)),
             };
             p.told.insert(s, head);
         }
@@ -1140,10 +1140,10 @@ impl Streams {
     }
 
     /// A stamp new to entry `b` of S held here under the same wrap, applied in stream order (the
-    /// step's commit a writer logged before stamping under it is held by then): the store logs it
-    /// on an entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
-    /// any peer's stamp, and replaces a held one not under the head S's `sync.0` records here
-    /// (`Ground::head_write`; the served path may still be the old one) by one that is (stamped in
+    /// rotation a writer logged before stamping under it is held by then): the store logs it on an
+    /// entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
+    /// any peer's stamp, and replaces a held one not under S's head as the engine judges it here
+    /// (`Ground::head_write`; the served head may still be the old one) by one that is (stamped in
     /// place on a head move, spec/sync-judgement.md §3 Own store; spec/sync-store.md §5 Peer budget:
     /// one that does not verify replaces no stamp held), each stamp checked once (`Store::take_stamp`).
     fn new_stamp(&mut self, ctx: &mut Ctx, src: Source, s: &Tid, b: &BlobId, wrap: &Wrap, stamp: &Stamp) {
@@ -1756,7 +1756,7 @@ impl Streams {
                         gone.insert(*s);
                     }
                 }
-                Event::Head(step) => ops.push((src, Op::Head(*s, step.id()))),
+                Event::Head(h) => ops.push((src, Op::Head(*s, std::sync::Arc::new(h.clone())))),
                 _ => {}
             }
         }

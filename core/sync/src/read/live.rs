@@ -5,7 +5,7 @@
 use super::{Ask, Why};
 use super::ground::{BlobInfo, CertBlobsMissing, SyncCutsDue, Facts, Ground, PieceAt, Seen, SrcView};
 use osis_engine::sync::PieceLink;
-use osis_blob::StepId;
+use crate::types::SrcHead;
 use crate::opens::Opens;
 use crate::session::{RequestId, Sessions, To};
 use crate::store::{Source, Stand};
@@ -81,13 +81,24 @@ pub struct Live<'a, 'b> {
 }
 
 
-/// The write key of the head S's store serves, where this node holds it (established): what it
-/// stamps under. The served head, not the one `sync.0` records: the store's stream names a head
-/// (its head event) before any stamp under it, so a reader that holds the step's commit before
-/// it applies the stamp knows the key.
+/// The write key of S's head, where this node holds it (established): what it stamps under
+/// (`Engine::stamp_key`).
 fn stamp_key(cx: &mut Cx, s: &Tid) -> Result<Option<SigningSecret>> {
-    let Some(head) = cx.store.head_id(s)? else { return Ok(None) };
-    Ok(cx.engine.step_write_key(s, &head)?)
+    Ok(cx.engine.stamp_key(s)?)
+}
+
+/// The keys this node acts with at a source on head `head` of S (spec/sync-store.md §4 Keys in
+/// use): its own head's write and delete keys, and the sync and deposit keys of a sync epoch of
+/// `head` whose secret it holds (none held: its own head's).
+fn keys_at(cx: &mut Cx, s: &Tid, head: &SrcHead) -> Result<Option<osis_engine::per_unit::HeadKeys>> {
+    let Some(c) = cx.engine.read_credentials(s)? else { return Ok(None) };
+    let mut k = c.keys.clone();
+    if let Some(h) = head.iter().find_map(|(pk, _)| c.at(&pk.to_bytes())) {
+        k.sync = Some(h.sync.clone());
+        k.deposit = Some(h.deposit.clone());
+        k.sync_established = true;
+    }
+    Ok(Some(k))
 }
 
 /// The entry this node logs of its own under `s`: stamped where it writes S's served head, else
@@ -167,18 +178,6 @@ impl Live<'_, '_> {
 
     fn derive_stamp_vk(&mut self, s: &Tid) -> Result<Option<osis_crypto::VerifyingKey>> {
         Ok(stamp_key(self.cx, s)?.map(|w| w.verifying_key()))
-    }
-
-    /// Where an entry of role commit `c` that a recorded step of S waits on is stamped: that
-    /// step's parent (`Engine::step_parent`) where this node holds its write key, with that key,
-    /// so a source standing there takes it before the step is registered (spec/sync-store.md §6
-    /// Steps). `None`: anything else, stamped under the served head.
-    fn pinned(&mut self, s: &Tid, id: &BodyId) -> Result<Option<(osis_blob::Step, osis_crypto::SigningSecret)>> {
-        if !self.cx.engine.read_facts(s, id)?.role {
-            return Ok(None);
-        }
-        let Some(p) = self.cx.engine.step_parent(s, &id.commit)? else { return Ok(None) };
-        Ok(self.cx.engine.step_write_key(s, &p.id())?.map(|w| (p, w)))
     }
 
     /// `c`'s body under `s` as a fresh encryption (logging again, a body with no held
@@ -418,12 +417,8 @@ impl Ground for Live<'_, '_> {
         Ok(out)
     }
     fn stands(&mut self, s: &Tid, c: &BodyId, e: &Entry) -> Result<bool> {
-        // a pinned role commit stands only where it is pinned, whatever the head: an entry under
-        // the head (logged as the head moved) is restamped there
-        match self.pinned(s, c)? {
-            Some((p, _)) => Ok(e.stamp.is_some() && self.cx.store.stamp_under(s, &e.blob, &[p.keys.write])?),
-            None => self.under_head(s, e),
-        }
+        let _ = c;
+        self.under_head(s, e)
     }
     fn holds_body(&mut self, meta: &BodyMeta, b: &BlobId) -> Result<bool> {
         Ok(self.cx.engine.body_held_by(meta, b))
@@ -441,12 +436,7 @@ impl Ground for Live<'_, '_> {
         if stamp_key(self.cx, s)?.is_none() {
             return Ok(());
         }
-        // a pinned role commit where it is pinned, anything else under the served head
-        let mut w = None;
-        if let Some(c) = self.cx.engine.blob_body(s, b)? {
-            w = self.pinned(s, &c)?.map(|(_, w)| w);
-        }
-        let Some(w) = w.or(stamp_key(self.cx, s)?) else { return Ok(()) };
+        let Some(w) = stamp_key(self.cx, s)? else { return Ok(()) };
         // judged here, whoever logged it first: a pulled entry's row does not say
         let role = self.cx.engine.role_entry(s, b);
         // its claim pages first, under the same key (spec/wire.md §5 Claim pages)
@@ -519,7 +509,7 @@ impl Ground for Live<'_, '_> {
     fn kept_at(&mut self, s: &Tid, at: &Source) -> bool {
         self.streams.known().kept(*at, s)
     }
-    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<StepId> {
+    fn head_at(&mut self, s: &Tid, at: &Source) -> Option<SrcHead> {
         self.streams.known().head(*at, s)
     }
     fn shown_at(&mut self, s: &Tid, c: &BodyId) -> Result<BTreeSet<Source>> {
@@ -622,8 +612,8 @@ impl Ground for Live<'_, '_> {
         self.fetches.push((conn, *s, Ask::Body(*c)));
         Ok(())
     }
-    fn delete_item(&mut self, s: &Tid, head: &StepId, b: &BlobId) -> Result<Option<DeleteItem>> {
-        let Some(keys) = self.cx.engine.read_credentials(s)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
+    fn delete_item(&mut self, s: &Tid, head: &SrcHead, b: &BlobId) -> Result<Option<DeleteItem>> {
+        let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
         if keys.delete.is_some() {
             return Ok(delete_item(&keys, s, *b, true, None));
         }
@@ -633,23 +623,26 @@ impl Ground for Live<'_, '_> {
         };
         Ok(delete_item(&keys, s, *b, false, basis.as_ref()))
     }
-    fn delete(&mut self, conn: ConnId, s: &Tid, head: &StepId, b: &BlobId) -> Result<Option<RequestId>> {
+    fn delete(&mut self, conn: ConnId, s: &Tid, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>> {
         let Some(item) = self.delete_item(s, head, b)? else { return Ok(None) };
         Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit_tid: *s, items: vec![item] })))
     }
-    fn deposit(&mut self, conn: ConnId, s: &Tid, _c: &BodyId, head: &StepId, b: &BlobId) -> Result<bool> {
+    fn deposit(&mut self, conn: ConnId, s: &Tid, _c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool> {
         let Some(e) = self.cx.store.entry(s, b)? else { return Ok(false) };
         if e.deposited {
             return Ok(false);
         }
-        let write = self.cx.store.path(s)?.and_then(|p| p.steps.iter().find(|st| st.id() == *head).map(|st| st.keys.write));
-        if let Some(w) = write
+        // stamped under a write key of this node's head: pulled as it is where that is the
+        // source's head too (its head's sync keys this node's)
+        let own = self.cx.engine.read_credentials(s)?.and_then(|c| c.head.clone());
+        let same = own.as_ref().is_some_and(|h| h.wire() == **head);
+        if let Some(h) = own.filter(|_| same)
             && e.stamp.is_some()
-            && self.cx.store.stamp_under(s, b, &[w])?
+            && self.cx.store.stamp_under(s, b, &h.write)?
         {
             return Ok(false);
         }
-        self.gives.push((conn, *s, *b, *head));
+        self.gives.push((conn, *s, *b, head.clone()));
         Ok(true)
     }
     fn set_stand(&mut self, at: &Source, s: &Tid, c: &BodyId, stand: &Stand) -> Result<()> {
@@ -722,11 +715,11 @@ impl Ground for Live<'_, '_> {
         let stores: Vec<SrcView> = if loses { self.sources(s).iter().filter(|x| x.store).cloned().collect() } else { Vec::new() };
         let mut deletes = BTreeSet::new();
         for src in &stores {
-            let Some(head) = src.head else { continue };
+            let Some(head) = src.head.clone() else { continue };
             let shown: Vec<BlobId> = rows.keys().copied().filter(|b| self.blob_shown(&src.at, s, b)).collect();
             for b in &shown {
                 if shown.iter().any(|o| beats(o, b)) {
-                    deletes.insert((src.at, head, *b));
+                    deletes.insert((src.at, head.clone(), *b));
                 }
             }
         }
@@ -792,22 +785,6 @@ impl Ground for Live<'_, '_> {
             self.cx.engine.forget_cert_blob(s, b)?;
         }
         Ok(())
-    }
-    fn step_ready(&mut self, s: &Tid) -> Result<bool> {
-        let Some(due) = self.cx.engine.due_step(s)? else { return Ok(false) };
-        for c in due.needs.iter() {
-            let mut logged = false;
-            for b in self.cx.engine.commit_blobs(c)?.iter() {
-                logged |= self.cx.store.entry(s, b)?.is_some_and(|e| e.stamp.is_some());
-            }
-            if !logged {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-    fn issue_step(&mut self, s: &Tid) -> Result<bool> {
-        Ok(self.cx.engine.issue_due_step(s)?.is_some())
     }
     fn log_cert_blob(&mut self, s: &Tid, tids: &BTreeSet<osis_base::Tid>) -> Result<()> {
         let sealed = self.cx.engine.seal_records(s, tids, self.cx.rng)?;
@@ -899,9 +876,9 @@ impl Ground for Live<'_, '_> {
         self.cx.store.drop_entry(s, b, Vec::new())?;
         Ok(())
     }
-    fn delete_freed(&mut self, conn: ConnId, s: &Tid, head: &StepId, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
+    fn delete_freed(&mut self, conn: ConnId, s: &Tid, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let Some(f) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
-        let Some(keys) = self.cx.engine.read_credentials(s)?.and_then(|c| c.keys.get(head).cloned()) else { return Ok(None) };
+        let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
         let Some(item) = delete_item(&keys, s, f.link.blob, f.borne, self.cx.engine.freed_delete_basis(&f).as_ref()) else { return Ok(None) };
         Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit_tid: *s, items: vec![item] })))
     }

@@ -830,10 +830,6 @@ fn own_secrets_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecor
     if key {
         m.minted.insert(t, rot.preview(&held)?);
     }
-    // the rule (spec/sync-store.md §2): its own role secrets and the step registering them, in
-    // this one commit
-    let after = rot.preview(&held)?;
-    crate::flows::steps::independent_steps(tx, &mut m, t, &after, &rot.keys)?;
     let c = Engine::commit_tx(tx, m)?;
     Ok(Some((c, rot)))
 }

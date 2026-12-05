@@ -3,7 +3,7 @@
 //!
 //! One store of ciphertext per node for every unit it holds, read and kept unread alike:
 //! entries (wrap or filler, stamp, deposited flag), tombstones, blob bytes once per node, the
-//! path each unit serves, the node log with its per-unit index, usage against the caps and
+//! head each unit serves, the node log with its per-unit index, usage against the caps and
 //! the deposit budget, charges against each peer's budget, and the rows a source's record keeps
 //! of what this node logged again there. Ephemeral entries, their tombstones and bytes live in a
 //! second store kept in memory (`Inner::ram`), with the same rows and the same rules
@@ -23,7 +23,7 @@ mod cipher;
 mod claims;
 mod entries;
 mod memory;
-mod path;
+mod head;
 pub(crate) mod rows;
 pub(crate) mod source;
 mod follow;
@@ -54,8 +54,8 @@ use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
 use osis_base::{BlobId, Tid, Time};
-use osis_engine::sync::{Caps, Held, Holding, Path, SyncSet};
-use osis_blob::{Class, DeleteItem, Prefix, Step, StepId};
+use osis_engine::sync::{Caps, Held, Holding, SyncSet};
+use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
 use osis_store::{Ciphertext, LogRead, LoggedEvent, NodeEvent, Shred, Suspended, Transaction};
 use rows::{EntryRow, R, Vouch, W};
@@ -84,7 +84,7 @@ use rows::tag::{ROOM_AT, SEEN, STAND};
 pub struct Policy {
     /// Entries of one unit kept unread (0: it takes no entry but role entries; infinity: disk).
     pub entries: u64,
-    /// Bytes of one unit kept unread: blobs, entry and tombstone overheads, path.
+    /// Bytes of one unit kept unread: blobs, entry and tombstone overheads, head.
     pub bytes: u64,
     /// Bytes of every unit kept unread; past it the one using most gives way.
     pub total_bytes: u64,
@@ -142,7 +142,7 @@ impl Policy {
 pub struct Stand {
     pub at: Time,
     pub logged: BlobId,
-    pub head: StepId,
+    pub head: HeadId,
     pub fall: u64,
 }
 
@@ -152,7 +152,7 @@ impl Stand {
     }
     fn decode(v: &[u8]) -> Result<Stand> {
         let mut r = R::new(v);
-        Ok(Stand { at: Time(r.u64()?), logged: BlobId(r.array()?), head: StepId(r.array()?), fall: r.u64()? })
+        Ok(Stand { at: Time(r.u64()?), logged: BlobId(r.array()?), head: HeadId(r.array()?), fall: r.u64()? })
     }
 }
 
@@ -163,7 +163,7 @@ pub(crate) struct Env<'a> {
     pub caps: &'a Caps,
     pub policy: &'a Policy,
     pub mem: &'a mut Memory,
-    pub paths: &'a mut path::Paths,
+    pub heads: &'a mut head::Heads,
     /// Bytes used by every unit kept unread; `None` until counted.
     pub total: Option<Total>,
 }
@@ -245,9 +245,8 @@ pub(crate) struct Inner {
     caps: Caps,
     policy: Policy,
     mem: Memory,
-    paths: path::Paths,
+    heads: head::Heads,
     total: Option<Total>,
-    /// When each unit last took a child step past its caps (spec/sync-store.md §6).
     /// The units kept unread at a head whose sync key this node holds no box for
     /// (spec/sync-judgement.md §6): they take no entry, as with no head (`unread` sets them).
     unheld: BTreeSet<Tid>,
@@ -381,8 +380,8 @@ impl Inner {
     }
 
     fn tx<T>(&mut self, memory: bool, commit: bool, f: impl FnOnce(&mut Transaction<'_>, &mut Env<'_>) -> Result<T>) -> Result<T> {
-        let Inner { store, ram, rng, now, holdings, caps, policy, mem, paths, total, .. } = self;
-        let mut env = Env { now: *now, holdings, caps, policy, mem, paths, total: *total };
+        let Inner { store, ram, rng, now, holdings, caps, policy, mem, heads, total, .. } = self;
+        let mut env = Env { now: *now, holdings, caps, policy, mem, heads, total: *total };
         let mut t = if memory { ram.transaction(&mut **rng)? } else { store.transaction(&mut **rng)? };
         t.set_memory(memory);
         let r = f(&mut t, &mut env).and_then(|r| {
@@ -392,7 +391,7 @@ impl Inner {
             }
             Ok(r)
         });
-        env.paths.end(commit && r.is_ok(), &env.mem.stamps);
+        env.heads.end(commit && r.is_ok(), &env.mem.stamps);
         r
     }
 
@@ -493,7 +492,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), paths: path::Paths::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -688,11 +687,8 @@ impl Store {
         let mut g = self.lock();
         let Some((_, row)) = g.find(s, b)? else { return Ok(false) };
         let Some(stamp) = row.stamp else { return Ok(false) };
-        if row.vouch.is_some() {
-            let path = g.read(|t, env| path::read(t, env, s))?;
-            if keys.iter().any(|k| rows::answers(path.as_deref(), row.vouch, k)) {
-                return Ok(true);
-            }
+        if keys.iter().any(|k| rows::answers(row.vouch, k)) {
+            return Ok(true);
         }
         Ok(keys.iter().any(|k| rows::verify_stamp(k, s, b, &row.wrap, &stamp).is_some()))
     }
@@ -814,7 +810,7 @@ impl Store {
     /// A cursor over the units to fetch anew: those raised to read or owed a pull from the
     /// start at some sources (a head move, a room mark owed) whose pull anew is still owed (`N/`
     /// `ANEW_RAISED`, `ANEW_SOME`, a restart's or a module restart's before it included), then
-    /// each one owed from now on (`set_unheld`, `set_holdings`, `serve_path`, `room_grew`,
+    /// each one owed from now on (`set_unheld`, `set_holdings`, `serve_head`, `room_grew`,
     /// `refused_may_be_gone`), with whether the marks were
     /// read (a failure: the caller fails its step). O(the marks) to make.
     pub fn anew_feed(&self) -> (osis_base::memo::Feed<Tid>, Result<()>) {
@@ -884,44 +880,57 @@ impl Store {
         self.lock().write_in(true, |t, env| entries::set_estimate(t, env, b, n))
     }
 
-    /// Whether entry `e`'s stamp verifies under S's head write key (a relay-only entry at a
+    /// Whether entry `e`'s stamp verifies under a head write key of S (a relay-only entry at a
     /// node keeping S unread, spec/sync-store.md §6 Relay-only).
     pub fn stamp_vouches(&self, s: &Tid, e: &Entry) -> Result<bool> {
         let Some(stamp) = e.stamp else { return Ok(false) };
         self.lock().read(|t, env| Ok(head_vouch(t, env, s, &e.blob, &e.wrap, &stamp, None)?.is_some()))
     }
 
-    /// The head S's path ends at.
-    pub fn head(&self, s: &Tid) -> Result<Option<Step>> {
-        self.lock().read(|t, env| Ok(path::head(t, env, s)?.map(|(_, st)| st)))
+    /// The head S serves.
+    pub fn head(&self, s: &Tid) -> Result<Option<Arc<Head>>> {
+        self.lock().read(|t, env| head::head(t, env, s))
     }
 
-    /// S's head claim keys (spec/sync-store.md §3 Bound): the claim keys of its entries' blocks bound to its
-    /// head's sync key; none with no head.
+    /// S's head claim keys (spec/sync-store.md §3 Bound): the claim keys of its entries' blocks
+    /// bound to a head sync key; none with no head.
     pub fn head_claim_keys(&self, s: &Tid) -> Result<Vec<[u8; 32]>> {
-        self.lock().read(|t, env| match path::head(t, env, s)? {
-            Some((_, head)) => claims::bound_to(t, s, &head.keys.sync.to_bytes()),
-            None => Ok(Vec::new()),
+        self.lock().read(|t, env| {
+            let mut out = Vec::new();
+            for k in head::head(t, env, s)?.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)) {
+                out.extend(claims::bound_to(t, s, &k.to_bytes())?);
+            }
+            Ok(out)
         })
     }
 
-    /// S's entries with a claim block bound to its head's sync key (spec/sync-store.md §3 Bound).
+    /// S's entries with a claim block bound to a head sync key (spec/sync-store.md §3 Bound).
     pub fn head_bound_entries(&self, s: &Tid) -> Result<Vec<BlobId>> {
-        self.lock().read(|t, env| match path::head(t, env, s)? {
-            Some((_, head)) => claims::entries_bound_to(t, s, &head.keys.sync.to_bytes()),
-            None => Ok(Vec::new()),
+        self.lock().read(|t, env| {
+            let mut out = Vec::new();
+            for k in head::head(t, env, s)?.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)) {
+                out.extend(claims::entries_bound_to(t, s, &k.to_bytes())?);
+            }
+            Ok(out)
         })
     }
 
     /// Whether S takes nothing (`unheld`) and blob `bytes` carries a claim block bound to its
-    /// head's sync key: what a stopped S still tests for its claims, keeping none
-    /// (spec/sync-judgement.md §6 Stops).
+    /// head: what a stopped S still tests for its claims, keeping none (spec/sync-judgement.md §6
+    /// Stops). A head sync epoch whose sync key this node does not know binds any block: its
+    /// claims are found by claim key alone.
     pub fn stopped_bound(&self, s: &Tid, bytes: &[u8]) -> Result<bool> {
         let mut g = self.lock();
         if !g.unheld.contains(s) {
             return Ok(false);
         }
-        g.read(|t, env| Ok(path::head(t, env, s)?.is_some_and(|(_, head)| claims::binds(s, bytes, &head.keys.sync.to_bytes()))))
+        g.read(|t, env| {
+            let Some(h) = head::head(t, env, s)? else { return Ok(false) };
+            if h.sync.iter().any(|e| e.sync.is_none()) {
+                return Ok(osis_blob::clear_prefix(bytes).ok().flatten().is_some_and(|p| p.blocks().iter().any(|x| x.verifies(s, p.salt()))));
+            }
+            Ok(h.keys(osis_crypto::RoleKey::Sync).iter().any(|k| claims::binds(s, bytes, &k.to_bytes())))
+        })
     }
 
     /// S's entries with a claim block bound to sync key `pk` (a heard head's, spec/sync-store.md
@@ -941,14 +950,9 @@ impl Store {
         self.lock().read(|t, _| claims::entries_bound_to(t, s, pk))
     }
 
-    /// The head's ID (`head`'s `Step::id`, without parsing it).
-    pub fn head_id(&self, s: &Tid) -> Result<Option<StepId>> {
-        self.lock().read(|t, env| path::head_id(t, env, s))
-    }
-
-    /// S's path from its root: a kept-unread S's registered one, a read S's served one.
-    pub fn path(&self, s: &Tid) -> Result<Option<Arc<Path>>> {
-        self.lock().read(|t, env| path::read(t, env, s))
+    /// The ID of the head S serves.
+    pub fn head_id(&self, s: &Tid) -> Result<Option<HeadId>> {
+        Ok(self.head(s)?.map(|h| h.id()))
     }
 
     // Writes by this node's own judgement
@@ -972,10 +976,10 @@ impl Store {
 
     /// A peer's stamp `stamp` for held entry `b` of S under the same wrap, applied in stream
     /// order (spec/sync-streams.md §4 Applying): logged on an entry held unstamped, judged as any
-    /// peer's stamp (charged to `from` unless it vouches); one under `head` (the write key of the
-    /// head S's `sync.0` records, which the served path may not follow yet) replaces a held one
-    /// that is not (stamped in place on a head move), vouched by that head. A held stamp's kept
-    /// verdict answers for it, and the new one is checked once.
+    /// peer's stamp (charged to `from` unless it vouches); one under `head` (a head write key of
+    /// S's thing as the engine judges it, which the served head may not follow yet) replaces a
+    /// held one that is not (stamped in place on a head move). A held stamp's kept verdict
+    /// answers for it, and the new one is checked once.
     pub fn take_stamp(&mut self, s: &Tid, b: &BlobId, wrap: &crate::types::Wrap, stamp: &osis_crypto::Signature, head: Option<osis_crypto::VerifyingKey>, from: Source) -> Result<()> {
         let Some(e) = self.entry(s, b)? else { return Ok(()) };
         if e.stamp == Some(*stamp) || e.wrap != *wrap || self.blob_len(b)?.is_none() {
@@ -983,8 +987,7 @@ impl Store {
         }
         let at_head = match head {
             Some(k) if e.stamp.is_some() && self.stamp_under(s, b, &[k])? => return Ok(()),
-            // its verdict where `head` is on the served path already
-            Some(k) if rows::verify_stamp(&k, s, b, wrap, stamp).is_some() => Some(self.lock().read(|t, env| Ok(rows::vouch_of(path::read(t, env, s)?.as_deref(), &k)))?),
+            Some(k) if rows::verify_stamp(&k, s, b, wrap, stamp).is_some() => Some(Some(rows::vouch_of(&k))),
             _ => None,
         };
         let e = Entry { stamp: Some(*stamp), deposited: false, ..e };
@@ -992,9 +995,9 @@ impl Store {
             Some(v) => self.log_checked(s, e, None, None, Some(v), false).map(drop),
             // a held stamp stays (`log`: one that does not vouch replaces none)
             None => {
-                // checked under the served head as any peer's stamp: once, where that is `head`
-                let served = self.lock().read(|t, env| path::head(t, env, s))?.map(|(_, st)| st.keys.write);
-                let checked = (head.is_some() && served == head).then_some(None);
+                // checked under the served head as any peer's stamp: once, where it bears `head`
+                let served = self.head(s)?;
+                let checked = head.filter(|k| served.is_some_and(|h| h.bears(osis_crypto::RoleKey::Write, k))).map(|_| None);
                 self.log_checked(s, e, None, Some(from), checked, false).map(drop)
             }
         }
@@ -1152,15 +1155,12 @@ impl Store {
         g.write_in(memory, |t, env| entries::change(t, env, s, b, &old, EntryRow { elsewhere: true, ..old.clone() }))
     }
 
-    /// S's served path, as its `sync.0` records it; a head move logs a head event.
-    pub fn serve_path(&mut self, s: &Tid, p: &Path) -> Result<()> {
+    /// S's served head, as the engine judges it; a head move logs a head event.
+    pub fn serve_head(&mut self, s: &Tid, h: &Head) -> Result<()> {
         let mut g = self.lock();
-        let served = g.write(|t, env| path::serve(t, env, s, p))?;
-        if let Some(from) = served.cut {
-            g.write_in(true, |t, env| entries::unvouch_from(t, env, s, from))?;
-        }
+        let moved = g.write(|t, env| head::serve(t, env, s, h))?;
         // refusals told under the old head are shown again (`anew_feed`)
-        if served.moved {
+        if moved {
             g.mem.anew.wrote_added(s, true, true);
         }
         Ok(())
@@ -1171,8 +1171,8 @@ impl Store {
     /// A stamped entry a node keeping S unread pulled (spec/sync-store.md §6 Taking a stamped
     /// entry), with its bytes. Refused: S not kept unread (14); an oversized (3) or malformed (2)
     /// blob; a relay-only one (14: relay-only rules); its prefix expiry passed (7); its blob ID
-    /// tombstoned (6); no stamp or a bad one (1); a stamp under an earlier write key of the path
-    /// (9); past S's caps (12) unless a role entry: S full, a room mark at each of `from` (the
+    /// tombstoned (6); no stamp or a bad one (1); a stamp under a write key of the head served
+    /// before (9); past S's caps (12) unless a role entry: S full, a room mark at each of `from` (the
     /// sources whose place passes the entry once it settles, `wait_room`). A deposited entry of its blob ID takes the
     /// stamp; a stamped one changes nothing, and one held with this wrap and stamp is taken (0) unjudged:
     /// shown again (a pull from the start), it is no refusal under a head that moved since.
@@ -1198,11 +1198,10 @@ impl Store {
                 return Ok(Err(Code::TOMBSTONED));
             }
             let Some(stamp) = e.stamp else { return Ok(Err(Code::REFUSED)) };
-            let Some(k) = path::kept(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
-            let Some((_, head)) = k.head() else { return Ok(Err(Code::REFUSED)) };
-            match rows::verify_stamp(&head.keys.write, s, &b, &e.wrap, &stamp) {
-                Some(signed) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, rows::vouch_of(Some(&k.path), &head.keys.write)))),
-                None if path::earlier(t, env, s, |st| rows::verify_stamp(&st.keys.write, s, &b, &e.wrap, &stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
+            let Some(head) = head::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
+            match head.write.iter().find_map(|k| Some((rows::verify_stamp(k, s, &b, &e.wrap, &stamp)?, k))) {
+                Some((signed, k)) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Some(rows::vouch_of(k))))),
+                None if head::earlier(t, env, s, |k| rows::verify_stamp(k, s, &b, &e.wrap, &stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
                 None => Ok(Err(Code::REFUSED)),
             }
         })?;
@@ -1294,14 +1293,16 @@ impl Store {
         let mem_usage = g.read_in(true, |t, _| entries::usage(t, &s))?;
         let unheld = g.unheld.contains(&s);
         let checked = g.read(|t, env| {
-            let Some(path) = path::kept(t, env, &s)?.filter(|_| !unheld) else { return Ok(Err(Code::RATE_LIMITED)) };
-            let Some(head) = path.path.steps.last() else { return Ok(Err(Code::RATE_LIMITED)) };
+            let Some(head) = head::head(t, env, &s)?.filter(|_| !unheld) else { return Ok(Err(Code::RATE_LIMITED)) };
             if held {
                 return Ok(Err(Code::OK));
             }
-            let Ok(signed) = osis_blob::verify_deposit(&head.keys.deposit, &s, &b, &d.wrap, &d.sig) else { return Ok(Err(Code::DECLINED)) };
+            let Some(signed) = head.keys(osis_crypto::RoleKey::Deposit).into_iter().find_map(|k| osis_blob::verify_deposit(k, &s, &b, &d.wrap, &d.sig).ok()) else { return Ok(Err(Code::DECLINED)) };
             let role = signed == osis_blob::Signed::RoleEntry;
-            let claims = claims::bound_to(t, &s, &head.keys.sync.to_bytes())?.len();
+            let mut claims = 0;
+            for k in head.keys(osis_crypto::RoleKey::Sync) {
+                claims += claims::bound_to(t, &s, &k.to_bytes())?.len();
+            }
             let (be, bb) = deposit_budget(&policy, claims);
             let u = entries::usage(t, &s)?;
             if u.deposits + mem_usage.deposits + 1 > be || u.deposit_bytes + mem_usage.deposit_bytes + size > bb {
@@ -1337,7 +1338,7 @@ impl Store {
     /// removes the entry, leaving a tombstone (0); for an entry not held it changes nothing: 0 by
     /// the delete key where a tombstone of the blob exists (a repeat), else 1 (by levels always:
     /// the prefix is gone), so no peer adds a row for a blob this node does not hold. One
-    /// verifying under an earlier step's keys only is 9, any other 1. 13: S not held; 14: S read.
+    /// verifying under the keys of the head served before only is 9, any other 1. 13: S not held; 14: S read.
     /// One transaction for the durable items; each reads only its blob's prefix: a blob the
     /// engine makes on demand (`rows::BlobRow`) has its prefix in `made` (`take_delete_made`).
     pub fn take_delete(&mut self, s: &Tid, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
@@ -1354,8 +1355,8 @@ impl Store {
             Some(Holding::Read | Holding::Stub) => return all(Code::DECLINED),
             Some(Holding::Unread) => {}
         }
-        let public = g.read(|t, env| Ok(path::head(t, env, s)?.map(|(_, st)| osis_crypto::public_claim_key(s, &st.step_key).verifying_key().to_bytes())))?;
-        if by.is_none_or(|c| public.is_some_and(|k| *c == Credential::ClaimKey(k))) {
+        let public: Vec<[u8; 32]> = g.read(|t, env| Ok(head::head(t, env, s)?.iter().flat_map(|h| h.step_keys().map(|k| osis_crypto::public_claim_key(s, k).verifying_key().to_bytes()).collect::<Vec<_>>()).collect()))?;
+        if by.is_none_or(|c| public.iter().any(|k| *c == Credential::ClaimKey(*k))) {
             return all(Code::NOT_OPEN);
         }
         let now = g.now;
@@ -1372,7 +1373,8 @@ impl Store {
         let mut ephemeral = Vec::new();
         let tomb = || Removal::Tomb(Tombstone { at: now, deleted: true, note: Vec::new() });
         let out = g.write(|t, env| {
-            let Some((_, head)) = path::head(t, env, s)?.filter(|_| !unheld) else { return Ok(vec![Code::UNKNOWN_UNIT; items.len()]) };
+            let Some(head) = head::head(t, env, s)?.filter(|_| !unheld) else { return Ok(vec![Code::UNKNOWN_UNIT; items.len()]) };
+            let before = head::kept(t, env, s)?.and_then(|k| k.before.clone());
             let mut out = Vec::with_capacity(items.len());
             for d in items {
                 let b = d.blob;
@@ -1393,7 +1395,7 @@ impl Store {
                     } else {
                         Code::REFUSED
                     }
-                } else if path::earlier(t, env, s, |st| d.verify(st, prefix.as_ref()).is_ok())? {
+                } else if before.as_deref().is_some_and(|h| d.verify(h, prefix.as_ref()).is_ok()) {
                     Code::NOT_HEAD_KEY
                 } else {
                     Code::REFUSED
@@ -1537,7 +1539,7 @@ impl Store {
             Ok(source::forget_sync(t, s)?)
         })?;
         g.write(|t, env| {
-            path::erase(t, env, s)?;
+            head::erase(t, env, s)?;
             empty(t, env)?;
             t.log_forget(*s)?;
             // S's rows in every record go with its `changed_at` (spec/sync-opens.md §3)
@@ -1931,16 +1933,15 @@ fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> 
     })
 }
 
-/// The verdict on `stamp` of entry `b` of S under `wrap` by S's head write key, in either domain
-/// (`kept`, a verdict on exactly this wrap and stamp, answering when it is that key's): none
-/// when it does not verify.
+/// The verdict on `stamp` of entry `b` of S under `wrap` by a head write key of S, in either
+/// domain (`kept`, a verdict on exactly this wrap and stamp, answering when it is that key's):
+/// none when it does not verify.
 fn head_vouch(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Tid, b: &BlobId, wrap: &[u8], stamp: &osis_crypto::Signature, kept: Option<Vouch>) -> Result<Option<Vouch>> {
-    let Some(k) = path::kept(t, env, s)? else { return Ok(None) };
-    let Some((_, head)) = k.head() else { return Ok(None) };
-    if rows::answers(Some(&k.path), kept, &head.keys.write) {
+    let Some(head) = head::head(t, env, s)? else { return Ok(None) };
+    if head.write.iter().any(|k| rows::answers(kept, k)) {
         return Ok(kept);
     }
-    Ok(rows::verify_stamp(&head.keys.write, s, b, wrap, stamp).and_then(|_| rows::vouch_of(Some(&k.path), &head.keys.write)))
+    Ok(head.write.iter().find(|k| rows::verify_stamp(k, s, b, wrap, stamp).is_some()).map(rows::vouch_of))
 }
 
 /// Removes every entry of S in `t`'s part, as expired (no event). O(S's entries).

@@ -5,147 +5,9 @@
 //! readers keep in their own stores.
 
 use crate::harness::World;
-use osis_base::{Ak, Role, Value};
+use osis_base::{Role, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Holding;
-
-// spec/sync-judgement.md §3 (Own store: stamped when it writes S, a pulled entry stamped in place;
-// Giving a body), spec/sync-store.md §6 (Taking a stamped entry: a stamp under a
-// superseded write key is refused), notes/dependence-proposal.md; interim (steps: the registrar logs the rotation stamped under the
-// source's head): node 0 (admin) writes t three times and a large value while node 1, keeping t's unit S unread,
-// is off, then rotates t's write secret, issuing a step. Each own entry of node 0 stands stamped under
-// the new head, the rotations the step registers under the step before it. With node 0 off,
-// node 2 (a reader, no writer) registers the path at node 1, which takes the write node 0 logs as
-// node 0 stamped it: node 2 deposits no write, at node 1's old head (it registers the step there
-// first) or its new one, and registers the step only once node 1 holds the write rotation (holding
-// no write secret to tell the step's write epoch, it reads the current one), so nothing is refused.
-#[test]
-fn a_head_move_restamps_own_entries_and_readers_deposit_nothing_spec_sync_judgement_3() {
-    use crate::harness::history::{Gives, three, value_ak};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
-    assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)));
-    w.power_off(1);
-    let mut writes = Vec::new();
-    for i in 0..3 {
-        writes.push(w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &value_ak(), &Value::Int(i)).unwrap();
-            e.commit(m).unwrap().unwrap()
-        }));
-    }
-    // a large value: its chunk and tree-node blobs go under S as own entries too
-    let mut big = vec![0u8; osis_base::format::CHUNK_THRESHOLD + 1];
-    osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(1), &mut big);
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &Ak::new("u:big.0").unwrap(), &Value::Bytes(big)).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
-    w.run();
-    let pieces = w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_none()).count();
-    assert!(pieces > 2, "pieces and record blobs logged: {pieces}");
-    let path = |w: &mut World| w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
-    let before = path(&mut w).steps.len();
-    let a0 = w.node(0).account.unwrap();
-    w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
-    w.run();
-    let p = path(&mut w);
-    assert_eq!(p.steps.len(), before + 1, "the rotation's step issued");
-    let (parent, head) = (&p.steps[before - 1], &p.steps[before]);
-    let needs = w.engine(0).step_needs(&s, &head.id()).unwrap();
-    assert!(!needs.is_empty());
-    for e in w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own) {
-        let c = w.engine(0).blob_commit(&e.blob);
-        let key = if c.is_some_and(|c| needs.contains(&c)) { &parent.keys.write } else { &head.keys.write };
-        let stamp = e.stamp.expect("stamped");
-        assert!(osis_blob::verify_stamp(key, &s, &e.blob, &e.wrap, &stamp).is_ok(), "own entry {:?} of {c:?} stamped under its step", e.blob);
-    }
-    // a rotation the step waits on held under no stamp that stands here (a stamp of no key
-    // standing in, or one under the new head: logged as the head moved) is stamped in place
-    // under the step's parent, not the new head, so a store behind can still take it
-    let (rb, rc) = w.store(0).entries(&s).unwrap().into_iter().find_map(|e| w.engine(0).blob_commit(&e.blob).filter(|c| needs.contains(c)).map(|c| (e, c))).expect("an entry of a rotation the step registers");
-    let at_head = w.engine(0).step_write_key(&s, &head.id()).unwrap().expect("node 0 writes the head");
-    for stamp in [osis_crypto::Signature([7; 64]), osis_blob::sign_stamp(&at_head, &s, &rb.blob, &rb.wrap, rb.role)] {
-        w.store(0).clone().log(&s, osis_sync::types::Entry { stamp: Some(stamp), ..rb.clone() }, None, None).unwrap();
-        w.power_off(0);
-        w.power_on(0);
-        w.run();
-        let e = w.store(0).entry(&s, &rb.blob).unwrap().expect("kept");
-        assert!(e.own && e.stamp.is_some_and(|x| osis_blob::verify_stamp(&parent.keys.write, &s, &e.blob, &e.wrap, &x).is_ok()), "{rc:?} stamped under the parent: {e:?}");
-    }
-    // node 0's own entries of the writes it still logs (the last; the others are replaced)
-    let logged: Vec<osis_base::BlobId> = w.store(0).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(0).blob_commit(&e.blob).is_some_and(|c| writes.contains(&c))).map(|e| e.blob).collect();
-    assert!(!logged.is_empty());
-    w.power_off(0);
-    w.power_on(1);
-    w.run();
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), Some(head.id()), "node 2 registered the step at node 1");
-    for b in &logged {
-        assert!(w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.stamp.is_some()), "{b:?} taken at node 1 as node 0 stamped it");
-    }
-    let deposited: Vec<osis_sync::types::Entry> = w.store(1).entries(&s).unwrap().into_iter().filter(|e| e.deposited).collect();
-    assert!(!deposited.iter().any(|e| w.engine(2).blob_commit(&e.blob).is_some_and(|c| writes.contains(&c))), "node 2 deposits no write: {deposited:?}");
-    // node 2, holding no write secret, registered the step only once node 1 held the write
-    // rotation, so node 1 took it as node 0 stamped it, never refused (code 9). (Node 2 may log
-    // an encryption of its own beside it: a rotation's parts are role parts, which any holder
-    // encrypts, spec/crypto.md §4 Roles secrets, and it holds the rotation from its offer before
-    // S's stream shows it, spec/permissions.md §4 Logging certificates.)
-    for c in needs.iter() {
-        let blobs = w.engine(0).commit_blobs(c).unwrap();
-        assert!(blobs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.stamp.is_some() && !e.deposited)), "rotation {c:?} taken stamped at node 1");
-    }
-}
-
-// notes/dependence-proposal.md; interim (each role commit a recorded step depends on is waited on by one
-// step, stamped under its parent; Taking a stamped entry: one under a superseded write key goes
-// as a deposit), spec/sync-judgement.md §3 (Giving a body): node 0 rotates t's write secret twice
-// while node 1, keeping t's unit S unread, is off, issuing two steps; the second's write epoch
-// supersedes the first's. In every node's view the steps wait on disjoint commits, each stamped
-// under the parent of the step waiting on it, and the second does not wait on the first's
-// rotation. Node 1, moved one step at a time, holds every commit each step waits on: node 2 (no
-// write secret) waits on the write rotations only at the step that brought the newest write key,
-// so it may register the first step before node 1 took that step's rotation, stamped by node 0
-// under root; node 0 then gives it as a deposit.
-#[test]
-fn a_store_moved_step_by_step_holds_what_each_step_waits_on_spec_sync_store_6() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    let path = |w: &mut World| w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.clone();
-    let before = path(&mut w).steps.len();
-    w.power_off(1);
-    let a0 = w.node(0).account.unwrap();
-    for _ in 0..2 {
-        w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
-        w.run();
-    }
-    let p = path(&mut w);
-    assert_eq!(p.steps.len(), before + 2, "a step per rotation");
-    w.power_on(1);
-    w.run();
-    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), p.steps.last().map(|st| st.id()));
-    for i in [0, 2] {
-        let mut seen = std::collections::BTreeSet::new();
-        for (k, st) in p.steps.iter().enumerate() {
-            for c in w.engine(i).step_needs(&s, &st.id()).unwrap().iter() {
-                assert!(seen.insert(*c), "node {i}: {c:?} waited on by two steps");
-                let parent = w.engine(i).step_parent(&s, c).unwrap().map(|x| x.id());
-                assert_eq!(parent, k.checked_sub(1).map(|j| p.steps[j].id()), "node {i}: {c:?} under step {k}'s parent");
-            }
-        }
-    }
-    let (first, second) = (p.steps[before].id(), p.steps[before + 1].id());
-    let firsts = w.engine(0).step_needs(&s, &first).unwrap();
-    assert!(!firsts.is_empty() && !w.engine(0).step_needs(&s, &second).unwrap().is_empty());
-    for (k, st) in p.steps.iter().enumerate().skip(1) {
-        for c in w.engine(0).step_needs(&s, &st.id()).unwrap().iter() {
-            let blobs = w.engine(0).commit_blobs(c).unwrap();
-            let held: Vec<_> = blobs.iter().map(|b| w.store(1).entry(&s, b).unwrap()).collect();
-            let own: Vec<_> = blobs.iter().map(|b| w.store(0).entry(&s, b).unwrap()).collect();
-            assert!(held.iter().any(|e| e.as_ref().is_some_and(|e| e.role)), "{c:?} of step {k} of {} held at node 1, a role entry: {held:?} node 0 {own:?}", p.steps.len());
-        }
-    }
-}
 
 // spec/sync-store.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
 // ID S unread and node 2 reads it. Node 0 removes node 1's account while cut off from node 1, so
@@ -355,13 +217,12 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
     assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
 }
 
-// notes/dependence-proposal.md; interim (a reader registers at each source keeping S unread the steps after
-// the source's step), spec/sync-opens.md §6 (whether or not a connection holds its record):
-// node 0 rotates t's write secret, issuing a step, while node 1 (keeping S
-// unread) is apart from every reader, its record held by no connection; once they meet again the
-// step is registered there, with nothing else moving.
+// spec/sync-store.md §3 (Head: any rotation moves it), §6 (A store moves), spec/sync-opens.md §6
+// (whether or not a connection holds its record): node 0, an admin, rotates t's write secret while
+// node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
+// they meet again node 1's head moves to node 0's, with nothing else moving.
 #[test]
-fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_store_6() {
+fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -371,12 +232,12 @@ fn a_step_issued_while_a_store_is_away_is_registered_when_it_is_back_spec_sync_s
     let a0 = w.node(0).account.unwrap();
     w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
     w.run();
-    let head = w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().path.steps.last().unwrap().id();
-    let at1 = |w: &World| w.store(1).path(&s).unwrap().and_then(|p| p.steps.last().map(|st| st.id()));
-    assert_ne!(at1(&w), Some(head), "away: not registered");
+    let head = w.engine(0).unit_tids(&t).unwrap().iter().find(|o| o.id == s).unwrap().head.id();
+    let at1 = |w: &World| w.store(1).head_id(&s).unwrap();
+    assert_ne!(at1(&w), Some(head), "away: not moved");
     w.heal();
     w.run();
-    assert_eq!(at1(&w), Some(head), "back: registered");
+    assert_eq!(at1(&w), Some(head), "back: moved");
 }
 
 // spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t

@@ -8,7 +8,7 @@ Test conventions: notes/sync-test-harness.md (one harness, one fast test per spe
 ## Reference graph properties with no sync world test
 Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.
 - Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one unit or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
-- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's step counts there (engine `flows::a_removed_reader_deposits_until_its_removals_step_*`).
+- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's rotation moves the head there (engine `flows::a_removed_reader_deposits_under_no_head_past_its_removal_*`).
 
 ## Scenarios from the old sync's issues
 Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by unit).

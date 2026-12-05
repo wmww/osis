@@ -12,7 +12,7 @@ use osis_base::{ChainStep, CreationRecord, RecordLink, RecordChain, Role, Tid, V
 use osis_crypto::{DeleteSecret, Epoch, Secret32, VerifyingKey, dedup_secret};
 use osis_keys::{ActorEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
 use osis_schema::RawKey;
-use osis_schema::core_types::{HistoryKey, Secrets, SigningKey};
+use osis_schema::core_types::{HistoryKey, Secrets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -120,8 +120,8 @@ impl Core {
     /// The opened epochs of `tid` when they make it an independent thing here: it is
     /// in `independent`, is minted with a key (independent from its minting) or no known thing,
     /// or, no keyset part of it held (`keyset_parts`), holds an epoch with a held valid rotation
-    /// commit or snapshot, or, reading none of its role commits (`reads_none`), a sync secret a
-    /// step of its `sync.0` bears (`stepped`). Not by this node's own rotation alone: that commit
+    /// commit or snapshot, or, reading none of its role commits (`reads_none`), a sync secret
+    /// whose keyset is held (`keyed_sync`). Not by this node's own rotation alone: that commit
     /// may have turned invalid. Its `Rotated` establishment is not computed: `own_epochs` is the
     /// view.
     pub(crate) fn own_record(&self, tid: &Tid) -> Option<&ActorEpochs> {
@@ -137,34 +137,29 @@ impl Core {
             return None;
         }
         let rotated = || ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.rotated()));
-        (rotated() || self.reads_none(tid) && self.stepped(tid, e)).then_some(e)
+        (rotated() || self.reads_none(tid) && self.keyed_sync(tid, e)).then_some(e)
     }
 
     /// Whether this node reads none of `tid`'s role commits (spec/crypto.md §4 Roles secrets): it
     /// holds no read secret of it, neither boxed nor through the thing its secrets would derive
-    /// from. Only such a node counts a box and a step independent (`stepped`, `Unread`): a reader
-    /// counts by a keyset alone, so a box no keyset follows splits no read
-    /// (`tests_planted::an_admins_plant_splits_no_read_after_its_lowering`).
+    /// from. Only such a node counts a box and a keyset independent (`keyed_sync`, `Unread`): a reader
+    /// counts by a keyset alone, so a box no keyset follows splits no read.
     pub(crate) fn reads_none(&self, tid: &Tid) -> bool {
         let reads = |e: &ActorEpochs| e.role(Role::Read).holds_any();
         !self.ix.secrets.get(tid).is_some_and(reads) && !self.created(tid).and_then(|r| r.mint_admin()).and_then(|m| self.epochs(&m)).is_some_and(|m| reads(&m))
     }
 
-    /// Whether a step `tid`'s `sync.0` places bears the sync key of a sync secret of it held in
-    /// `e` (interim (notes/dependence-proposal.md Build order): was Counts as independent): only a thing
-    /// with role secrets of its own has boxes, and a grantee's box arrives before the rotation
-    /// that made its epoch.
+    /// Whether a sync secret of `tid` held in `e` has its keyset held (interim
+    /// (notes/dependence-proposal.md Build order): goes with dependent things): only a thing with
+    /// role secrets of its own has boxes, and a grantee's box arrives before the rotation that made
+    /// its epoch.
     ///
-    /// Invariant: a box is any writer's word, a step an admin's (`per_unit::steps`: placed from
-    /// valid `sync.0` writes alone, verified to their root), and the step binds this very
-    /// secret. So no writer below admin makes a dependent thing count independent anywhere by a
-    /// box of its choosing (`tests_planted::box_on_a_dependent_thing_splits_nobody`), nor one
-    /// lowered since by its old word: its `sync.0` write is judged at its point
-    /// (`a_lowered_admins_step_splits_nobody`). An admin's step and box with no keyset count
-    /// only at a boxed node keeping the thing unread (`reads_none`), which reads no keyset of it.
-    fn stepped(&self, tid: &Tid, e: &ActorEpochs) -> bool {
-        let Some(steps) = self.ix.steps.get(tid) else { return false };
-        e.sync.held().any(|(_, s)| steps.bears_sync(&osis_crypto::role_key(osis_crypto::RoleKey::Sync, s).verifying_key().to_bytes()))
+    /// Invariant: a box is any writer's word, a keyset its role's rotator's (held only from a valid
+    /// body). So no writer below admin makes a dependent thing count independent anywhere by a
+    /// box of its choosing (`tests_planted::box_on_a_dependent_thing_splits_nobody`). It counts
+    /// only at a boxed node keeping the thing unread (`reads_none`).
+    fn keyed_sync(&self, tid: &Tid, e: &ActorEpochs) -> bool {
+        e.sync.held().any(|(ep, _)| self.keyset(tid, Role::Sync, &ep).is_some())
     }
 
     /// The opened epochs of a dependent thing `tid` that are not its own (`own_epochs`): what a
@@ -578,9 +573,6 @@ pub struct CommitSecrets<'c> {
     /// The first epochs of things the commit mints with a key, its rotation from none
     /// (`Mutation::minted`).
     pub minted: &'c crate::engine::write::Minted,
-    /// The step keys `keys.0` publishes for delete bases recording no step here
-    /// ([`published_keys`]).
-    pub published: &'c BTreeMap<(Tid, Role), VerifyingKey>,
     /// The delete keys found for things outside the commit, by the thing and role: the things a
     /// commit writes mostly share a delete base, and the node's state does not move while one
     /// commit's framings are made.
@@ -602,41 +594,10 @@ fn base_of(created: &crate::engine::write::Creates, minted: &crate::engine::writ
     }
 }
 
-/// The step keys `keys.0` publishes for the delete bases of `tids` that record no step here
-/// (`CommitSecrets::key`; spec/crypto.md §7 Header list): written with the step a `sync.0`
-/// records, so a step recorded before the reading commit bears them.
-pub(crate) fn published_keys(tx: &mut crate::engine::Tx<'_>, created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, tids: impl IntoIterator<Item = Tid>) -> Result<BTreeMap<(Tid, Role), VerifyingKey>> {
-    // each thing outside the commit found once: the things a commit writes mostly share one base
-    let mut need = std::collections::BTreeSet::new();
-    let mut outside = std::collections::BTreeSet::new();
-    for t in tids {
-        if let Some(Err(up)) = base_of(created, minted, &t)
-            && outside.insert(up)
-            && let Some(DeleteBase(b, _)) = tx.core.delete_base(&up)
-            && tx.core.listed_step(&b).is_none()
-        {
-            need.insert(b);
-        }
-    }
-    let key = |k: &SigningKey| match k {
-        SigningKey::Ed25519(k) => VerifyingKey::from_slice(k).ok(),
-    };
-    let mut out = BTreeMap::new();
-    for b in need {
-        let Some(s) = Core::keys_in(tx, &b)?.and_then(|k| k.step) else { continue };
-        for (r, k) in [(Role::Admin, &s.delete), (Role::Write, &s.write)] {
-            if let Some(vk) = key(k) {
-                out.insert((b, r), vk);
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// Whether a content write on `tid` can list its admin and write delete keys (`CommitSecrets`,
-/// `published` from `published_keys`): what every write on it needs, whatever its purge-by.
-pub(crate) fn holds_listed_keys(core: &Core, created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, published: &BTreeMap<(Tid, Role), VerifyingKey>, keys: &KeyCache, tid: &Tid) -> bool {
-    let s = CommitSecrets::own(core, created, minted, published, keys);
+/// Whether a content write on `tid` can list its admin and write delete keys (`CommitSecrets`):
+/// what every write on it needs, whatever its purge-by.
+pub(crate) fn holds_listed_keys(core: &Core, created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, keys: &KeyCache, tid: &Tid) -> bool {
+    let s = CommitSecrets::own(core, created, minted, keys);
     osis_commit::Secrets::admin_key(&s, tid).is_some() && osis_commit::Secrets::write_key(&s, tid).is_some()
 }
 
@@ -644,8 +605,7 @@ pub(crate) fn holds_listed_keys(core: &Core, created: &crate::engine::write::Cre
 /// what a header lists at that level for `t` (`CommitSecrets::key`).
 pub(crate) fn writer_delete_key_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result<Option<VerifyingKey>> {
     let (created, minted) = Default::default();
-    let published = published_keys(tx, &created, &minted, [*t])?;
-    Ok(osis_commit::Secrets::write_key(&CommitSecrets::own(tx.core, &created, &minted, &published, &KeyCache::default()), t))
+    Ok(osis_commit::Secrets::write_key(&CommitSecrets::own(tx.core, &created, &minted, &KeyCache::default()), t))
 }
 
 /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
@@ -729,15 +689,14 @@ impl osis_commit::Secrets for HandSecrets {
 
 impl crate::Engine {
     /// [`HandSecrets`] for the things of `records`, their delete keys as this engine lists them
-    /// (ask the node that minted the thing: a forging peer often records no step of its base). A record this
+    /// (ask the node that minted the thing: a forging peer often holds no keyset of its base). A record this
     /// engine does not hold counts as created by the commit.
     #[doc(hidden)]
     pub fn hand_secrets(&self, records: &[CreationRecord]) -> HandSecrets {
         let created: crate::engine::write::Creates = records.iter().filter(|r| self.core.created(&r.tid()).is_none()).map(|r| (r.tid(), r.clone())).collect();
         let cache = KeyCache::default();
-        let published = BTreeMap::new();
         let minted = Default::default();
-        let s = CommitSecrets::own(&self.core, &created, &minted, &published, &cache);
+        let s = CommitSecrets::own(&self.core, &created, &minted, &cache);
         let mut out = HandSecrets::default();
         for r in records {
             let t = r.tid();
@@ -772,30 +731,25 @@ impl osis_commit::Secrets for CommitSecrets<'_> {
 
 impl<'c> CommitSecrets<'c> {
     /// A build as this node writes.
-    fn own(core: &'c Core, created: &'c crate::engine::write::Creates, minted: &'c crate::engine::write::Minted, published: &'c BTreeMap<(Tid, Role), VerifyingKey>, keys: &'c KeyCache) -> Self {
-        CommitSecrets { core, purge_author: core.tid(), created, minted, published, keys }
+    fn own(core: &'c Core, created: &'c crate::engine::write::Creates, minted: &'c crate::engine::write::Minted, keys: &'c KeyCache) -> Self {
+        CommitSecrets { core, purge_author: core.tid(), created, minted, keys }
     }
 
-    /// The delete key of role `r` of `tid`'s delete base (spec/crypto.md §7 Header list): that
-    /// role's key of the newest step the base's `sync.0` records here (`Core::listed_step`), else
-    /// of the step its `keys.0` publishes (`published`); a base this commit mints with a key, its
-    /// root's, which the commit records (its keys are its minting epochs' step keys).
-    /// `None`: no step of the base known here, and nothing is written under it.
+    /// The delete key of role `r` of `tid`'s delete base (spec/crypto.md §7 Header list): the key
+    /// of its newest current epoch of that role whose keyset bears one (`Core::listed_keys`); a
+    /// base this commit mints with a key, its first epochs' keys, which the commit places.
+    /// `None`: none known here, and nothing is written under it.
     ///
-    /// Invariant: every key listed for a base outside the commit is one a step recorded before
-    /// the commit bears (spec/crypto.md §7 Checked keys): a recorded step is, and so is the
-    /// published one, which `keys.0` takes in the commit recording it (`flows::steps::put_step`).
-    /// No held secret is read for it: a step key a held secret derives may be one no step bears
-    /// yet (a rotation's epoch before its step).
+    /// Invariant: every key listed for a base outside the commit is one a held keyset bears, its
+    /// body held valid before the commit (spec/crypto.md §7 Checked keys). No held secret is read
+    /// for it: a key a held secret derives may be one no keyset here bears.
     fn key(&self, tid: &Tid, r: Role) -> Option<VerifyingKey> {
         match base_of(self.created, self.minted, tid)? {
             Ok(DeleteBase(_, e)) => e.and_then(|e| newest_delete_key(&e, r)),
             Err(t) => *self.keys.borrow_mut().entry((t, r)).or_insert_with(|| {
                 let DeleteBase(b, _) = self.core.delete_base(&t)?;
-                match self.core.listed_keys(&b) {
-                    Some([delete, write]) => if r == Role::Admin { delete } else { write },
-                    None => self.published.get(&(b, r)).copied(),
-                }
+                let [delete, write] = self.core.listed_keys(&b);
+                if r == Role::Admin { delete } else { write }
             }),
         }
     }

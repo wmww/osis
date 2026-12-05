@@ -1,4 +1,4 @@
-//! A fixed unit (steps, keys) from fixed seeds, one message of
+//! A fixed unit (its head, keys) from fixed seeds, one message of
 //! every kind built on it and one rejection per kind (spec/wire.md §8, §11.2), shared by tests,
 //! conformance vectors and fuzz seeds. Fixed inputs only, so construction cannot fail on data.
 #![allow(clippy::expect_used)]
@@ -8,7 +8,7 @@ use crate::msg::*;
 use crate::{Proof, Prover};
 use osis_base::{BlobId, CreationRecord, Tid, Value, Time, cbor};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
-use osis_blob::{Prefix, Step, StepKeys, sign_stamp};
+use osis_blob::{Head, HeadSync, Prefix, sign_stamp};
 
 /// The listener's static key and the Hello challenge the examples sign opens and proofs for.
 pub const STATIC_KEY: [u8; 32] = [0x5e; 32];
@@ -18,11 +18,10 @@ fn s32(b: u8) -> Secret32 {
     Secret32::from_bytes([b; 32])
 }
 
-/// One thing's unit: a root and a child of it, both registering the same role keys.
+/// One thing's unit and its head of one epoch per role.
 pub struct Fixture {
     pub unit_tid: Tid,
-    pub root: Step,
-    pub child: Step,
+    pub head: Head,
     pub sync: SigningSecret,
     pub write: SigningSecret,
     pub delete: SigningSecret,
@@ -30,18 +29,17 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`; the root's step key from `b+5`, the child's from `b+4`; sync secret `b+8`.
+    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`; its step key from `b+5`; sync secret `b+8`.
     pub fn new(b: u8) -> Fixture {
         let (write, admin, sync) = (s32(b + 1), s32(b + 2), s32(b + 8));
         let unit_tid = Tid::from_bytes([b; osis_base::format::TID_LEN]);
-        let keys = StepKeys::derive(&sync, &write, &admin);
         let delete = role_key(RoleKey::Delete, &admin);
-        let root = Step::root(unit_tid, keys, X25519Secret::from_secret(&s32(b + 5)).public());
-        let child = Step::child(&root, keys, X25519Secret::from_secret(&s32(b + 4)).public());
+        let vk = |r, s| role_key(r, s).verifying_key();
+        let epoch = HeadSync { sync: Some(vk(RoleKey::Sync, &sync)), deposit: Some(vk(RoleKey::Deposit, &sync)), step_keys: vec![X25519Secret::from_secret(&s32(b + 5)).public()] };
+        let head = Head::new(unit_tid, vec![epoch], vec![vk(RoleKey::Write, &write)], vec![delete.verifying_key()]);
         Fixture {
             unit_tid,
-            root,
-            child,
+            head,
             sync: role_key(RoleKey::Sync, &sync),
             write: role_key(RoleKey::Write, &write),
             delete,
@@ -109,10 +107,9 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("ping", Msg::Ping { id: 3, wall_ms: 1_700_000_000_000 }),
         ("pong", Msg::Pong { id: 3, wall_ms: 1_700_000_000_123 }),
         ("status", Msg::Status { id: 14, codes: vec![Code::OK, Code::NOT_HEAD_KEY] }),
-        ("head", Msg::Head { id: 15, unit_tid: l, after: Some(f.root.id()) }),
-        ("head from the roots", Msg::Head { id: 16, unit_tid: l, after: None }),
-        ("head reply", Msg::HeadReply { id: 15, steps: vec![f.child.clone()] }),
-        ("head reply at the head", Msg::HeadReply { id: 16, steps: vec![] }),
+        ("head", Msg::Head { id: 15, unit_tid: l }),
+        ("head reply", Msg::HeadReply { id: 15, head: f.head.wire() }),
+        ("head reply of no head", Msg::HeadReply { id: 16, head: vec![] }),
         ("delete", Msg::Delete { id: 14, unit_tid: l, items: vec![DeleteItem::sign(&f.delete, &l, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &l, id(0xd2)).expect("fixed delete")] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(l, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
@@ -159,7 +156,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(l, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
         (
             "pull reply",
-            Msg::PullReply(Box::new(PullReply { id: top(41), events: vec![(l, added.clone()), (l, Event::Deleted(id(0xb7))), (l, Event::Head(f.child.clone()))], cursor: Some(cursor(0x2e)), whole: false, trimmed: false, more: true, report: true, joins: vec![(other, Some(cursor(0x2f)))] })),
+            Msg::PullReply(Box::new(PullReply { id: top(41), events: vec![(l, added.clone()), (l, Event::Deleted(id(0xb7))), (l, Event::Head(f.head.wire()))], cursor: Some(cursor(0x2e)), whole: false, trimmed: false, more: true, report: true, joins: vec![(other, Some(cursor(0x2f)))] })),
         ),
         ("stream", Msg::Stream(Box::new(Stream { events: vec![(l, added.clone())], cursor: Some(cursor(0x30)), report: true, seq: 3 }))),
         ("stream with no events", Msg::Stream(Box::new(Stream { events: vec![], cursor: Some(cursor(0x30)), report: true, seq: 0 }))),
@@ -197,7 +194,7 @@ fn bytes(n: usize, b: u8) -> Value {
 
 /// One rejected body per kind (and a few more): `(name, rule, body)`, `rule` naming the layout
 /// rule of spec/wire.md §11 it breaks: `cbor`, `id`, `count`, `size`, `range`, `order`,
-/// `shape`, `step`, `depth`.
+/// `shape`, `depth`.
 pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
     let m = |n: &str| ms.get(n).cloned().expect("an example");
@@ -220,8 +217,8 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("ping with id 0", "id", with(&m("ping"), 1, Some(int(0)))),
         ("pong without wall_ms", "shape", with(&m("pong"), 2, None)),
         ("status of no codes", "count", with(&m("status"), 2, Some(list(vec![])))),
-        ("head with a step ID of 31 bytes", "size", with(&m("head"), 3, Some(list(vec![bytes(31, 1)])))),
-        ("head reply with a step that does not parse", "step", with(&m("head reply"), 2, Some(list(vec![bytes(200, 0)])))),
+        ("head with a tid of 14 bytes", "size", with(&m("head"), 2, Some(bytes(14, 1)))),
+        ("head reply with a sync key of 31 bytes", "size", with(&m("head reply"), 2, Some(list(vec![list(vec![bytes(31, 1), list(vec![])])])))),
         ("delete of no items", "count", with(&m("delete"), 3, Some(list(vec![])))),
         ("delete with levels descending", "order", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), list(vec![list(vec![int(2), bytes(64, 2)]), list(vec![int(1), bytes(64, 2)])]), bytes(64, 3)])])))),
         ("fetch with max_reply below SMALL_REPLY", "range", with(&m("fetch"), 2, Some(int(16_383)))),

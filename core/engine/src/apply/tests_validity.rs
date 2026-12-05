@@ -648,8 +648,8 @@ mod keys_tests {
     use osis_schema::core_types as ct;
     use osis_schema::Codec;
 
-    // spec/permissions.md §3: a `keys.0` field other than the read, write and sync keysets and box
-    // records is an admin's to write. A writer's write of the admin keyset is invalid.
+    // spec/permissions.md §1 (role-class by admins), §3: a `keys.0` field other than the read,
+    // write and sync keysets and box records is an admin's to write. A writer's write of the admin keyset is invalid.
     #[test]
     fn writer_cannot_write_admin_keys_fields_spec_crypto_3() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));

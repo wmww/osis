@@ -6,7 +6,7 @@ use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
 use osis_crypto::{DeleteSecret, RoleKey, Secret32, SeededRng, SigningSecret, WRAP_LEN, role_key};
 use osis_engine::sync::{Caps, Holding, SyncSet};
-use osis_blob::{Class, DeleteItem, Prefix, Step};
+use osis_blob::{Class, DeleteItem, Prefix};
 use osis_proto::{Code, DepositItem};
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot, NodeEvent, RecordId};
 use osis_sync::store::{Source, Stand};
@@ -14,7 +14,7 @@ use osis_sync::types::{ConnId, Credential, Entry};
 use osis_sync::Store;
 use std::collections::BTreeMap;
 use crate::harness::caps;
-use crate::harness::sid::{Serve, Sid, THING};
+use crate::harness::sid::{Serve, Sid, Step, THING};
 
 /// One simulated device: the store reopens over it after a crash.
 struct Dev {
@@ -57,7 +57,7 @@ fn one_unread() -> (Dev, Sid, Store) {
 fn unread(dev: &Dev, s: &Sid) -> Store {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(s, Holding::Unread)])).unwrap();
-    st.serve(s, std::slice::from_ref(&s.steps[0]));
+    st.serve(&s.steps[0]);
     st
 }
 
@@ -100,7 +100,7 @@ fn stamped_entries_refused_and_taken_spec_sync_store_6() {
     let (b, bytes) = blob(100, Class::Durable, None, &[]);
     let old = stamped(&s, b, false);
     let c1 = s.rotate(60);
-    st.serve(&s, std::slice::from_ref(&c1));
+    st.serve(&c1);
     assert_eq!(st.take_stamped(&s.id, &old, bytes.clone(), &[]).unwrap(), Code::NOT_HEAD_KEY, "superseded write key");
     let mut bad = stamped(&s, b, false);
     bad.wrap = wrap(9);
@@ -285,7 +285,7 @@ fn a_total_counts_give_way_as_room_spec_sync_streams_4() {
     let (s, o) = (Sid::new(10), Sid::new(11));
     let mut st = unread(&dev, &s);
     st.set_sync_set(&holding(&[(&s, Holding::Unread), (&o, Holding::Unread)])).unwrap();
-        st.serve(&o, std::slice::from_ref(&o.steps[0]));
+        st.serve(&o.steps[0]);
     for n in 0..3 {
         let (b, x) = blob(200 + n, Class::Durable, None, &[]);
         assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap(), Code::OK);
@@ -444,7 +444,7 @@ fn deposit_answers_spec_sync_deposits_1() {
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::DECLINED, "not synced");
     st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::RATE_LIMITED, "no head yet");
-        st.serve(&s, std::slice::from_ref(&s.steps[0]));
+        st.serve(&s.steps[0]);
     let mut forged = deposit(&s, &bytes, false);
     forged.wrap = wrap(7);
     assert_eq!(st.take_deposit(&forged, None).unwrap(), Code::DECLINED, "bad signature");
@@ -700,11 +700,11 @@ fn deletes_by_levels_reach_only_the_signers_right_spec_sync_store_6() {
     s.write = Secret32::from_bytes([60; 32]);
     let st1 = s.issue();
     s.steps.push(st1.clone());
-    st.serve(&s, std::slice::from_ref(&st1));
+    st.serve(&st1);
     refused(&mut st, by(writers, &old_write, &[(3, &w3)]), Code::NOT_HEAD_KEY, "the lowered writer's level-3 key under its old write key");
     // X removed: write and sync rotate
     let c2 = s.rotate(70);
-    st.serve(&s, std::slice::from_ref(&c2));
+    st.serve(&c2);
     refused(&mut st, by(authors, &old_sync, &[(2, &x)]), Code::NOT_HEAD_KEY, "the removed author's level-2 key under its old sync key");
     // under the current head the same keys delete
     assert_eq!(st.take_delete(&s.id, &[by(authors, &s.sync_key(), &[(2, &x)])], OPEN).unwrap(), [Code::OK]);
@@ -800,14 +800,14 @@ fn bytes_once_per_node_spec_sync_store_5() {
     assert!(st.kept_bytes(&b).unwrap().is_none());
 }
 
-// notes/engine.md (Signature verdicts): a stamp's kept verdict names the step of S's path it
-// verified under; once that step leaves the path, the verdict leaves every entry of S (durable
-// and in memory), so a step put in its place with another write key is never answered by it.
+// notes/engine.md (Signature verdicts): a stamp's kept verdict names the write key it verified
+// under; a head with another write key in its place is never answered by it (durable and in
+// memory).
 #[test]
-fn a_stamp_verdict_leaves_with_its_step() {
+fn a_stamp_verdict_answers_for_its_key_alone() {
     let (_dev, s, mut st) = one_unread();
-    let first = s.child(s.root(), 1, 60);
-    st.serve(&s, std::slice::from_ref(&first));
+    let first = s.child(1, 60);
+    st.serve(&first);
     let under = Sid { write: osis_crypto::Secret32::from_bytes([60; 32]), ..s.clone() };
     let (d, dx) = blob(100, Class::Durable, None, &[]);
     let (e, ex) = blob(101, Class::Ephemeral, Some(10 * MAX_DRIFT_MS), &[]);
@@ -817,11 +817,11 @@ fn a_stamp_verdict_leaves_with_its_step() {
     for b in [d, e] {
         assert!(st.stamp_under(&s.id, &b, &[first.keys.write]).unwrap());
     }
-    // the path forks at that step: another step 1, another write key
-    let other = s.child(s.root(), 1, 61);
-    st.serve(&s, std::slice::from_ref(&other));
+    // another head in its place, another write key
+    let other = s.child(1, 61);
+    st.serve(&other);
     for b in [d, e] {
-        assert!(!st.stamp_under(&s.id, &b, &[other.keys.write]).unwrap(), "a verdict under a step gone answers for the step in its place");
+        assert!(!st.stamp_under(&s.id, &b, &[other.keys.write]).unwrap(), "a verdict under a key gone answers for the head in its place");
     }
 }
 
@@ -842,34 +842,34 @@ fn a_stamp_verdict_stays_with_its_wrap() {
     assert!(!st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap(), "its verdict over the old wrap answers for the new one");
 }
 
-// notes/sync-store.md (Stamp verdicts): a verdict names the earliest step bearing its key, so a
-// cut that leaves a step bearing that key keeps it: the stamp still counts, unchecked again.
+// notes/sync-store.md (Stamp verdicts): a verdict names its key, so a head move that keeps that
+// write key keeps it: the stamp still counts, unchecked again.
 #[test]
-fn a_stamp_verdict_stays_while_a_step_bears_its_key() {
+fn a_stamp_verdict_stays_while_the_head_bears_its_key() {
     let (_dev, s, mut st) = one_unread();
-    let a = s.child(s.root(), 1, 60);
-    let b2 = s.child(&a, 2, 60);
-    st.serve(&s, &[a.clone(), b2]);
+    let a = s.child(1, 60);
+    let b2 = s.child(2, 60);
+    st.serve(&b2);
     let under = Sid { write: Secret32::from_bytes([60; 32]), ..s.clone() };
     let (b, x) = blob(100, Class::Durable, None, &[]);
     assert_eq!(st.take_stamped(&s.id, &stamped(&under, b, false), x, &[]).unwrap(), Code::OK);
-    st.serve(&s, std::slice::from_ref(&a));
+    st.serve(&a);
     osis_base::costs::take();
     assert!(st.stamp_under(&s.id, &b, &[a.keys.write]).unwrap());
     let checked: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store: stamps verified").map(|(.., n)| n).sum();
-    assert_eq!(checked, 0, "the verdict answers under the step left bearing its key");
+    assert_eq!(checked, 0, "the verdict answers under a head bearing its key");
 }
 
-// notes/sync-store.md (Stamp verdicts): whatever the served path does (cut back, forward, onto
-// siblings, write keys repeating), a kept verdict answers as a fresh check would, durable and in
-// memory. Write key seeds: 10 (the root's), 60, 61.
+// notes/sync-store.md (Stamp verdicts): whatever the served head does (write keys moving and
+// coming back), a kept verdict answers as a fresh check would, durable and in memory. Write key
+// seeds: 10 (the first head's), 60, 61.
 #[test]
-fn a_stamp_verdict_answers_as_a_check_across_path_moves() {
+fn a_stamp_verdict_answers_as_a_check_across_head_moves() {
     let (_dev, s, mut st) = one_unread();
     let seeds = [10u8, 60, 61];
     let key = |w: u8| Sid { write: Secret32::from_bytes([w; 32]), ..s.clone() };
-    let pub_key = |w: u8| s.child(s.root(), 0, w).keys.write;
-    let mut path = vec![(s.root().clone(), 10u8)];
+    let pub_key = |w: u8| s.child(0, w).keys.write;
+    let mut at = 10u8;
     let mut held: Vec<(BlobId, u8)> = Vec::new();
     let (mut r, mut n) = (0x9e37_79b9_7f4a_7c15u64, 1u64);
     let mut next = |m: u64| {
@@ -880,18 +880,12 @@ fn a_stamp_verdict_answers_as_a_check_across_path_moves() {
     };
     for round in 0..40 {
         if next(2) == 0 {
-            // cut to a random length (at least the root), then 0 to 2 steps on
-            path.truncate(1 + next(path.len() as u64) as usize);
-            for _ in 0..next(3) {
-                let w = seeds[next(3) as usize];
-                n += 1;
-                let st_ = s.child(&path.last().unwrap().0, n, w);
-                path.push((st_, w));
-            }
-            let steps: Vec<Step> = path.iter().map(|(x, _)| x.clone()).collect();
-            st.serve_path(&s.id, &osis_engine::sync::Path { steps }).unwrap();
+            // a head move to a random write key
+            at = seeds[next(3) as usize];
+            n += 1;
+            st.serve(&s.child(n, at));
         } else {
-            let w = path.last().unwrap().1;
+            let w = at;
             let id = 200 + round;
             let class = if next(2) == 0 { Class::Durable } else { Class::Ephemeral };
             let expiry = (class == Class::Ephemeral).then_some(10 * MAX_DRIFT_MS);
@@ -1019,7 +1013,7 @@ fn caps_govern_unread_and_the_largest_gives_way_spec_sync_store_6() {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(&s1, Holding::Unread), (&s2, Holding::Unread), (&r, Holding::Read)])).unwrap();
     for s in [&s1, &s2] {
-        st.serve(s, std::slice::from_ref(&s.steps[0]));
+        st.serve(&s.steps[0]);
     }
     st.set_caps(&caps(&[("total_bytes", 12_000), ("memory_bytes", 1500)]));
     let mut first = None;
@@ -1082,8 +1076,8 @@ fn log_reads_by_member_and_until_spec_sync_streams_3() {
     let (s1, s2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(&s1, Holding::Unread), (&s2, Holding::Unread)])).unwrap();
-    st.serve(&s1, std::slice::from_ref(&s1.steps[0]));
-    st.serve(&s2, std::slice::from_ref(&s2.steps[0]));
+    st.serve(&s1.steps[0]);
+    st.serve(&s2.steps[0]);
     let mut bs = Vec::new();
     for i in 0..3 {
         let (b, x) = blob(100 + i, Class::Durable, None, &[]);
@@ -1168,7 +1162,7 @@ fn shred_drops_everything_of_s_spec_sync_set_3() {
     assert!(!st.first_synced(&s.id).unwrap(), "S's first sync goes with it (spec/sync-streams.md §5)");
     assert!(st.with_tx(|t| t.record_get_row(&rec, b'O', &s.id, b"k")).unwrap().is_none(), "S's rows in every record go");
     assert!(st.with_tx(|t| t.record_get_row(&rec, b'O', &other, b"k")).unwrap().is_some());
-    assert!(st.entries(&s.id).unwrap().is_empty() && st.path(&s.id).unwrap().is_none());
+    assert!(st.entries(&s.id).unwrap().is_empty() && st.head(&s.id).unwrap().is_none());
     assert!(st.tombstone(&s.id, &b2).unwrap().is_none() && st.kept_bytes(&b).unwrap().is_none());
     assert!(events_of(&st, &s.id).is_empty());
     assert_eq!(st.usage(&s.id).unwrap().0, osis_sync::store::Usage::default());
@@ -1208,7 +1202,7 @@ fn ops(st: &mut Store, s: &Sid, rec: RecordId, child: &Step, step: usize) {
             code_of(acted)
         }
         11 => {
-            st.serve(s, std::slice::from_ref(child));
+            st.serve(child);
             Code::OK
         }
         12 => code_of(st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 2_000)).unwrap()),
@@ -1221,10 +1215,10 @@ fn code_of(ok: bool) -> Code {
     if ok { Code::OK } else { Code::REFUSED }
 }
 
-/// What the store holds of S that a reader observes: entries, tombstones, events, bytes, path,
+/// What the store holds of S that a reader observes: entries, tombstones, events, bytes, head,
 /// usage, and the rows `read` keeps of S in `rec`.
 fn observe(st: &Store, s: &Sid, rec: RecordId, n: usize) -> String {
-    let mut out = format!("{:?}\n{:?}\n{:?}\n", st.entries(&s.id).unwrap(), events_of(st, &s.id), st.path(&s.id).unwrap());
+    let mut out = format!("{:?}\n{:?}\n{:?}\n", st.entries(&s.id).unwrap(), events_of(st, &s.id), st.head(&s.id).unwrap());
     for i in 0..n {
         let (b, _) = blob(100 + i, Class::Durable, Some(5_000), &[]);
         out += &format!("{:?} {:?}\n", st.tombstone(&s.id, &b).unwrap(), st.kept_bytes(&b).unwrap().map(|v| v.len()));
@@ -1313,7 +1307,7 @@ fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
     set.push((&s, Holding::Unread));
     st.set_sync_set(&holding(&set)).unwrap();
     for x in others.iter().chain([&s]) {
-        st.serve(x, std::slice::from_ref(&x.steps[0]));
+        st.serve(&x.steps[0]);
     }
     for (j, o) in others.iter().enumerate() {
         for i in 0..n {
@@ -1373,11 +1367,11 @@ fn removal_and_expiry_cost_alike_at_any_size_spec_sync_store_5() {
 fn store_values_are_due_when_their_rows_move() {
     use osis_base::memo::Effects;
     let (_dev, mut s, mut st) = one_unread();
-    let mut heads: Effects<Tid, Option<Step>> = Effects::new("test heads");
+    let mut heads: Effects<Tid, Option<std::sync::Arc<osis_blob::Head>>> = Effects::new("test heads");
     let mut lists: Effects<Tid, Vec<Entry>> = Effects::new("test entries");
     heads.want(s.id);
     lists.want(s.id);
-    let settle = |heads: &mut Effects<Tid, Option<Step>>, lists: &mut Effects<Tid, Vec<Entry>>, st: &Store| {
+    let settle = |heads: &mut Effects<Tid, Option<std::sync::Arc<osis_blob::Head>>>, lists: &mut Effects<Tid, Vec<Entry>>, st: &Store| {
         for k in heads.due() {
             heads.settle(&k, || st.head(&k).unwrap());
         }
@@ -1398,12 +1392,12 @@ fn store_values_are_due_when_their_rows_move() {
     settle(&mut heads, &mut lists, &st);
     let other = Sid::new(40);
     st.set_sync_set(&holding(&[(&s, Holding::Unread), (&other, Holding::Unread)])).unwrap();
-    st.serve(&other, std::slice::from_ref(&other.steps[0]));
+    st.serve(&other.steps[0]);
     let (o, ox) = blob(102, Class::Durable, None, &[]);
     st.take_stamped(&other.id, &stamped(&other, o, false), ox, &[]).unwrap();
     assert!(heads.due().is_empty() && lists.due().is_empty(), "writes under another unit");
     let c1 = s.rotate(60);
-    st.serve(&s, std::slice::from_ref(&c1));
+    st.serve(&c1);
     assert_eq!(heads.due(), [s.id], "a served path moved the head");
 }
 
@@ -1459,7 +1453,7 @@ fn reader(s: &Sid, peer_bytes: u64) -> Store {
     let mut st = Dev::new().open();
     st.set_sync_set(&holding(&[(s, Holding::Read)])).unwrap();
     st.set_caps(&caps(&[("peer_bytes", peer_bytes)]));
-    st.serve_path(&s.id, &osis_engine::sync::Path { steps: s.steps.clone() }).unwrap();
+    st.serve_head(&s.id, &s.head().head).unwrap();
     st
 }
 
@@ -1496,7 +1490,7 @@ fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_store_5() {
     st.with_tx(|t| t.record_put_row(&rec, PRESENT, &s.id, &b.0, Vec::new())).unwrap();
     st.gone(Source::Conn(ConnId(7))).unwrap();
     s.rotate(80);
-    st.serve_path(&s.id, &osis_engine::sync::Path { steps: s.steps.clone() }).unwrap();
+    st.serve_head(&s.id, &s.head().head).unwrap();
     assert!(st.charge_unvouched(&s.id, &b).unwrap(), "charged to the record that showed it: kept");
     st.gone(Source::Record(rec)).unwrap();
     assert!(st.entry(&s.id, &b).unwrap().is_none(), "gone with that record");
@@ -1514,7 +1508,7 @@ fn a_start_passes_on_what_connections_brought_spec_sync_store_5() {
     let start = |st: &mut Store, s: &Sid| {
         st.set_sync_set(&holding(&[(s, Holding::Read)])).unwrap();
         st.set_caps(&caps(&[("peer_bytes", 10_000)]));
-        st.serve_path(&s.id, &osis_engine::sync::Path { steps: s.steps.clone() }).unwrap();
+        st.serve_head(&s.id, &s.head().head).unwrap();
     };
     let mut st = dev.open();
     start(&mut st, &s);
@@ -1565,7 +1559,7 @@ fn old_key_carriers(n: usize, budget: Option<u64>) -> (usize, bool, usize) {
     st.gone(Source::Conn(ConnId(7))).unwrap();
     assert!(st.entry(&s.id, &went).unwrap().is_some(), "vouched: it stays with its peer gone");
     s.rotate(80);
-    st.serve_path(&s.id, &osis_engine::sync::Path { steps: s.steps.clone() }).unwrap();
+    st.serve_head(&s.id, &s.head().head).unwrap();
     let (fresh, xf) = blob(91, Class::Durable, None, &[]);
     assert_eq!(st.log(&s.id, stamped(&s, fresh, false), Some(xf), Some(c)).unwrap(), Code::OK);
     let kept = olds.iter().filter(|(b, _)| st.charge_unvouched(&s.id, b).unwrap()).count();

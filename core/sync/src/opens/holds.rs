@@ -27,11 +27,12 @@ pub struct Creds {
     pub shows: Vec<Shown>,
     /// Credentials it tests, in test order.
     pub tests: Vec<Tested>,
-    /// The sync key of this node's head (its step kept unread, its newest recorded step read):
-    /// what signs an answer to a Hit on a claim key.
+    /// A head sync key of this node held (kept unread or read): what signs an answer to a Hit on
+    /// a claim key.
     pub step: Option<osis_crypto::SigningSecret>,
-    /// The sync key of its head (none: no head here): a member opened by a credential of another
-    /// is ended (spec/sync-opens.md §4 One open rule).
+    /// A sync key of its head, the one `step` holds where it holds one (none: no head known
+    /// here): a member opened by a credential of another is ended (spec/sync-opens.md §4 One open
+    /// rule).
     pub head: Option<[u8; 32]>,
 }
 
@@ -51,34 +52,30 @@ impl Creds {
         for (k, p) in &uc.keys {
             c.tests.push(Tested::Proof(*p.expose(), k.verifying_key().to_bytes()));
         }
-        if let Some(head) = uc.head {
-            c.tests.extend(uc.claims.iter().map(|key| Tested::ClaimKey { key: key.clone(), sync: head }));
+        if let Some(head) = uc.head.first() {
+            c.tests.extend(uc.claims.iter().map(|key| Tested::ClaimKey { key: key.clone(), sync: *head }));
         }
         c.step = uc.step.and(uc.keys.first().map(|(k, _)| k.clone()));
-        c.head = uc.head;
+        c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or(uc.head.first().copied());
         c
     }
 
     /// What a reader of S holds (spec/sync-opens.md §4 Admissible): it shows the sync proof of
-    /// each distinct sync key on its path whose sync secret it holds and its head claim keys
-    /// (`claims`), and tests the sync proofs of the sync secrets it
-    /// holds, newest first, then its claim keys (`ReadCredentials::claim_keys`).
+    /// each head sync key whose sync secret it holds and its head claim keys (`claims`), and
+    /// tests the sync proofs of the sync secrets it holds, newest first, then its claim keys
+    /// whose sync key it knows (`ReadCredentials::claim_keys`).
     pub fn reader(rc: &ReadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds::default();
-        let mut keys = std::collections::BTreeSet::new();
-        for (id, p) in &rc.proofs {
-            let Some(k) = rc.keys.get(id).and_then(|k| k.sync.as_ref()).map(|k| k.verifying_key().to_bytes()) else { continue };
-            if keys.insert(k) {
-                c.shows.push(Shown::Proof(*p, k));
-            }
+        for h in rc.at_head() {
+            c.shows.push(Shown::Proof(h.proof, h.sync_pk));
         }
         if let Some(head) = &rc.head {
             c.shows.extend(claims.iter().map(|x| Shown::ClaimKey(*x)));
-            c.head = Some(head.keys.sync.to_bytes());
-            c.step = rc.keys.get(&head.id()).and_then(|k| k.sync.clone());
+            c.step = rc.keys.sync.clone();
+            c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or_else(|| head.keys(osis_crypto::RoleKey::Sync).first().map(|k| k.to_bytes()));
         }
-        c.tests = rc.held_proofs.iter().map(|(p, k)| Tested::Proof(*p, *k)).collect();
-        c.tests.extend(rc.claim_keys.iter().map(|(sync, key)| Tested::ClaimKey { key: key.clone(), sync: *sync }));
+        c.tests = rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)).collect();
+        c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: key.clone(), sync: (*sync)? })));
         c
     }
 
@@ -117,16 +114,15 @@ pub trait Holds {
     fn named(&mut self, proven: &Proven) -> Named;
     /// An ended member's `until` (spec/sync-opens.md §6): at a node keeping S unread the position
     /// of its head's event; at a reader the highest position at which an entry in S of a rotation
-    /// superseding `by`'s sync epoch, or of a role commit the recorded step past `by`'s sync key
-    /// waits on, was first logged, else the node log's end.
+    /// superseding `by`'s sync epoch was first logged, else the node log's end.
     fn until(&mut self, s: &Tid, by: &Credential) -> Position;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
-    /// A verified path of S a Head answer gave (`Engine::hear_path`).
-    fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>);
+    /// The head of S a Head answer gave (`Engine::hear_head`).
+    fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead);
     /// Whether a peer proving `proven` is answered Head of S not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, s: &Tid, proven: &Proven) -> bool;
@@ -183,23 +179,21 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Tid) -> Option<Arc<Creds>> {
 }
 
 /// An ended member's `until` (spec/sync-opens.md §6): kept unread, the position of S's head
-/// event; read and opened by an older step's sync proof, the highest position at which an entry
-/// in S of a rotation superseding that step's sync epoch, of a certificate ranked at that epoch or
-/// one it supersedes (`Engine::certificate_blobs_ranked`), or of a role commit the recorded step
-/// past that sync key waits on, was first logged (a store takes that step only holding those);
-/// else (or none such) the log's end.
+/// event; read and opened by an older sync epoch's sync proof, the highest position at which an
+/// entry in S of a rotation superseding that sync epoch, or of a certificate ranked at that epoch
+/// or one it supersedes (`Engine::certificate_blobs_ranked`), was first logged; else (or none
+/// such) the log's end.
 pub(crate) fn member_until(cx: &mut Cx, s: &Tid, by: &Credential) -> crate::types::Result<Position> {
     let end = cx.store.log_bounds()?.0;
     match (cx.store.synced(s), by) {
         (Some((_, Holding::Unread)), _) => Ok(cx.store.head_at(s)?.unwrap_or(end)),
         (Some((_, Holding::Read | Holding::Stub)), Credential::SyncProof(k)) => {
             let rc = cx.engine.read_credentials(s)?;
-            let e = rc.as_ref().and_then(|rc| rc.keys.values().find(|h| h.sync.as_ref().is_some_and(|x| x.verifying_key().to_bytes() == *k)).and_then(|h| h.epochs[0]));
-            let (mut commits, certs) = match e {
+            let e = rc.as_ref().and_then(|rc| rc.at(k)).map(|h| h.epoch);
+            let (commits, certs) = match e {
                 Some(e) => (cx.engine.rotations_superseding(s, &e)?, cx.engine.certificate_blobs_ranked(s, &e)?),
                 None => (Vec::new(), Vec::new()),
             };
-            commits.extend(step_past_needs(cx, s, k)?);
             let mut blobs = certs;
             for c in commits {
                 blobs.extend(cx.engine.commit_blobs(&c)?.iter().copied());
@@ -212,15 +206,6 @@ pub(crate) fn member_until(cx: &mut Cx, s: &Tid, by: &Credential) -> crate::type
         }
         _ => Ok(end),
     }
-}
-
-/// The role commits the recorded step of S moving past sync key `k` waits on (`Engine::step_needs`):
-/// the first recorded step not bearing `k` after the last bearing it.
-fn step_past_needs(cx: &mut Cx, s: &Tid, k: &[u8; 32]) -> crate::types::Result<Vec<osis_base::CommitId>> {
-    let Some(path) = cx.store.path(s)? else { return Ok(Vec::new()) };
-    let Some(last) = path.steps.iter().rposition(|st| st.keys.sync.to_bytes() == *k) else { return Ok(Vec::new()) };
-    let Some(past) = path.steps.get(last + 1) else { return Ok(Vec::new()) };
-    Ok(cx.engine.step_needs(s, &past.id())?.to_vec())
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -277,21 +262,18 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.answers_head(s, &p)).unwrap_or(false)
     }
 
-    fn hear_path(&mut self, s: &Tid, steps: Vec<osis_blob::Step>) {
-        // the longest path heard stands: a shorter answer is a peer behind
-        let known = self.cx.engine.heard_len(s);
-        let Some(head) = steps.last().map(|st| st.keys.sync.to_bytes()) else { return };
-        if steps.len() <= known {
-            return;
-        }
-        self.cx.engine.hear_path(s, steps);
-        // held as a stub: its entries bound to the heard head, come before the step was known,
-        // are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
+    fn hear_head(&mut self, s: &Tid, head: osis_blob::WireHead) {
+        let keys: Vec<[u8; 32]> = head.iter().map(|(k, _)| k.to_bytes()).collect();
+        self.cx.engine.hear_head(s, head);
+        // held as a stub: its entries bound to the heard head, come before its step keys were
+        // known, are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
         if self.cx.store.synced(s).is_some_and(|(_, h)| h == Holding::Stub) {
-            for b in self.cx.store.entries_bound_to(s, &head).unwrap_or_default() {
-                let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };
-                let pages = crate::store::page_bytes(self.cx.engine, self.cx.store, &bytes).unwrap_or_default();
-                let _ = self.cx.engine.open_entry(s, &b, &e.wrap, &bytes, &pages, 0);
+            for k in &keys {
+                for b in self.cx.store.entries_bound_to(s, k).unwrap_or_default() {
+                    let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };
+                    let pages = crate::store::page_bytes(self.cx.engine, self.cx.store, &bytes).unwrap_or_default();
+                    let _ = self.cx.engine.open_entry(s, &b, &e.wrap, &bytes, &pages, 0);
+                }
             }
         }
     }

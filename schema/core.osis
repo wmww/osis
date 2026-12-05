@@ -151,12 +151,11 @@ type keyset = struct {
     /// A sync keyset's claim epoch: the read epoch whose roles secret its claim key takes
     /// (spec/sync-store.md §3); absent in every other keyset.
     claim 8: option<epoch>,
-};
-
-/// The delete and write keys of a step of an actor's unit (spec/sync-store.md §2).
-type step_keys = struct {
-    delete 0: signing_key,
-    write 1: signing_key,
+    /// A write keyset's write key, an admin keyset's delete key (spec/sync-store.md §2); absent
+    /// in every other keyset.
+    key 12: option<signing_key>,
+    /// A sync keyset's 32-byte public step key (spec/sync-store.md §3); absent in every other.
+    step_key 13: option<blob>,
 };
 
 /// An actor's public keys (spec/crypto.md §3).
@@ -169,10 +168,6 @@ aspect keys.0: struct {
     /// Per box of the actor's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
-    /// The keys of the step its `sync.0` records in the same write: what a writer holding no
-    /// `sync.0` of the actor lists (spec/crypto.md §7 Header list). Written by an admin, with the
-    /// step.
-    step 10: option<step_keys>,
 };
 
 type box_key = struct {
@@ -215,17 +210,6 @@ aspect secrets.0: struct {
 };
 
 // ---- Syncing ----
-// An independent thing syncs under its tid: nodes keeping it unread hold encrypted data they
-// cannot read, and its steps tell which keys may fetch and add to it (spec/sync-store.md §2).
-
-/// One step: tells every holder of the thing which keys it is synced under from now on
-/// (spec/wire.md §8).
-type step_record = struct {
-    step 0: blob,
-};
-
-/// A thing's steps, by step ID (spec/sync-store.md §4).
-aspect sync.0: map<blob, step_record>;
 
 /// A node's dial entry: its 32-byte dialable key and the URLs it is dialed at.
 type dial = struct {

@@ -256,8 +256,8 @@ enum Req {
     Beacons { generation: u64 },
     Offer,
     Lost,
-    /// A Head of S, with the steps its earlier answers gave (asked again from the last).
-    Head { s: Tid, got: Vec<osis_blob::Step> },
+    /// A Head of S.
+    Head { s: Tid },
 }
 
 /// An Offer item sent, to read its answer by.
@@ -1557,7 +1557,7 @@ impl Opens {
             Msg::Beacons { generation, base, f, lo, hi, gcs, more, .. } => self.beacons(ctx, conn, id, generation, base, f, (lo, hi), &gcs, more),
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Lost { items, .. } => self.lost(ctx, conn, id, items, moved),
-            Msg::Head { unit_tid, after, .. } => self.head_answer(ctx, conn, id, &unit_tid, after.as_ref()),
+            Msg::Head { unit_tid, .. } => self.head_answer(ctx, conn, id, &unit_tid),
             _ => {}
         }
     }
@@ -1602,22 +1602,8 @@ impl Opens {
             (Req::Beacons { generation }, m) => self.beacons_answered(ctx, conn, id, generation, &m),
             (Req::Offer, Msg::Shared { items, .. }) => self.answered(ctx, conn, items, moved),
             (Req::Offer, _) => self.answered(ctx, conn, Vec::new(), moved),
-            (Req::Head { s, mut got }, Msg::HeadReply { steps, .. }) => {
-                let full = steps.len() == osis_proto::limits::MAX_HEAD_STEPS;
-                got.extend(steps);
-                // a full page: asked again from its last step
-                if full && let Some(last) = got.last().map(osis_blob::Step::id) {
-                    let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s, after: Some(last) });
-                    if let Some(c) = self.conns.get_mut(&conn) {
-                        c.reqs.insert(id, Req::Head { s, got });
-                    }
-                    return;
-                }
-                // taken only as a path from a root: the answerer's word on its own head
-                if osis_blob::is_path(&s, &got) {
-                    ctx.holds.hear_path(&s, got);
-                }
-            }
+            // the answerer's word on its own head
+            (Req::Head { s }, Msg::HeadReply { head, .. }) => ctx.holds.hear_head(&s, head),
             (Req::Head { .. }, _) => {}
         }
     }
@@ -1637,19 +1623,13 @@ impl Opens {
         ctx.holds.answers_head(s, &proven)
     }
 
-    /// Answers a Head (spec/sync-store.md §6 Head): the steps of this node's path of S after `after`
-    /// (none: from its root) through its head, at most `MAX_HEAD_STEPS`, where S is open on
-    /// the peer is answered Head there (`answers_head`); else, or for a step not on its path, 13,
-    /// as for an S it does not hold.
-    fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &Tid, after: Option<&osis_blob::StepId>) {
-        let path = if self.answers_head(ctx, conn, s) { ctx.store.synced(s).and_then(|_| ctx.store.path(s).ok().flatten()) } else { None };
-        let start = path.as_ref().and_then(|p| match after {
-            None => Some(0),
-            Some(a) => p.steps.iter().position(|st| st.id() == *a).map(|i| i + 1),
-        });
-        let reply = match (path, start) {
-            (Some(p), Some(i)) if !p.steps.is_empty() => Msg::HeadReply { id, steps: p.steps.iter().skip(i).take(osis_proto::limits::MAX_HEAD_STEPS).cloned().collect() },
-            _ => Msg::Error { id, code: Code::UNKNOWN_UNIT },
+    /// Answers a Head (spec/sync-store.md §6 Head): this node's head of S (`Head::wire`) where
+    /// the peer is answered Head there (`answers_head`); else 13, as for an S it does not hold.
+    fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, s: &Tid) {
+        let head = if self.answers_head(ctx, conn, s) { ctx.store.synced(s).and_then(|_| ctx.store.head(s).ok().flatten()) } else { None };
+        let reply = match head {
+            Some(h) => Msg::HeadReply { id, head: h.wire() },
+            None => Msg::Error { id, code: Code::UNKNOWN_UNIT },
         };
         ctx.wire.answer(conn, id, reply);
     }
@@ -1678,9 +1658,9 @@ impl Opens {
         }
         osis_base::costs::count("opens: Head asked", 1);
         c.asked_head.insert(s, at);
-        let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s, after: None });
+        let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: s });
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.reqs.insert(id, Req::Head { s, got: Vec::new() });
+            c.reqs.insert(id, Req::Head { s });
         }
     }
 

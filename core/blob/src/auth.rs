@@ -4,7 +4,7 @@
 
 use crate::blob::{Level, Prefix};
 use crate::cbor::{get_bytes, get_uint};
-use crate::step::Step;
+use crate::head::Head;
 use crate::Error;
 use osis_base::cbor::encode;
 use osis_base::format::{DELETE_ADMIN, DELETE_WRITER};
@@ -169,7 +169,7 @@ impl DeleteItem {
     /// commitments): without levels the delete key; with them, each delete-key signature under
     /// a group's commitment at its level, every group covered by one, and the role key the
     /// levels need (spec/sync-store.md §6).
-    pub fn verify(&self, head: &Step, prefix: Option<&Prefix>) -> Result<(), Error> {
+    pub fn verify(&self, head: &Head, prefix: Option<&Prefix>) -> Result<(), Error> {
         let levels = self.levels();
         let d = delete_digest(&head.unit_tid, &self.blob, &levels);
         let role = key_for_levels(&levels)?;
@@ -199,7 +199,7 @@ impl DeleteItem {
                 return Err(Error::Verify("no commitment group"));
             }
         }
-        head.keys.get(role).verify(Domain::Delete, &d, &self.sig).map_err(|_| Error::Verify("delete signature"))
+        head.keys(role).into_iter().any(|k| k.verify(Domain::Delete, &d, &self.sig).is_ok()).then_some(()).ok_or(Error::Verify("delete signature"))
     }
 
     pub fn to_value(&self) -> Value {
@@ -237,7 +237,7 @@ fn by_from_value(v: &Value) -> Result<Vec<(Level, Signature)>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::step::tests::Secrets;
+    use crate::head::tests::Secrets;
     use osis_crypto::{Secret32, role_key};
 
     // spec/sync-store.md §6, spec/wire.md §11.2: stamps and deposits verify
@@ -245,20 +245,20 @@ mod tests {
     #[test]
     fn entry_signatures() {
         let g = Secrets::new(30);
-        let s0 = g.root();
+        let s0 = g.head();
         let (l, b, w) = (s0.unit_tid, BlobId([1; 32]), [2u8; 49]);
         let write = role_key(RoleKey::Write, &g.write);
         let stamp = sign_stamp(&write, &l, &b, &w, false);
-        assert_eq!(verify_stamp(&s0.keys.write, &l, &b, &w, &stamp).unwrap(), Signed::Plain);
-        assert_eq!(verify_stamp(&s0.keys.write, &l, &b, &w, &sign_stamp(&write, &l, &b, &w, true)).unwrap(), Signed::RoleEntry, "a role entry's stamp says so");
-        assert!(verify_stamp(&s0.keys.sync, &l, &b, &w, &stamp).is_err());
+        assert_eq!(verify_stamp(&s0.write[0], &l, &b, &w, &stamp).unwrap(), Signed::Plain);
+        assert_eq!(verify_stamp(&s0.write[0], &l, &b, &w, &sign_stamp(&write, &l, &b, &w, true)).unwrap(), Signed::RoleEntry, "a role entry's stamp says so");
+        assert!(verify_stamp(s0.keys(RoleKey::Sync)[0], &l, &b, &w, &stamp).is_err());
         let mut altered = w;
         altered[48] ^= 1;
-        assert!(verify_stamp(&s0.keys.write, &l, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
+        assert!(verify_stamp(&s0.write[0], &l, &b, &altered, &stamp).is_err(), "a stamp binds the wrap");
         let digest = entry_digest(&l, &b, &w);
-        assert!(s0.keys.write.verify(Domain::Deposit, &digest, &stamp).is_err());
+        assert!(s0.write[0].verify(Domain::Deposit, &digest, &stamp).is_err());
         let dep = role_key(RoleKey::Deposit, &g.sync);
-        s0.keys.deposit.verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
+        s0.keys(RoleKey::Deposit)[0].verify(Domain::Deposit, &digest, &sign_deposit(&dep, &l, &b, &w, false)).unwrap();
     }
 
     // spec/sync-store.md §6 (Delete): the keys `cover_levels` picks sign a Delete the
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn cover_levels_signs_what_the_store_takes() {
         let g = Secrets::new(40);
-        let s0 = g.root();
+        let s0 = g.head();
         let l = s0.unit_tid;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let dk = |b: u8| DeleteSecret::write(&Secret32::from_bytes([b; 32]));
@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn deletes() {
         let g = Secrets::new(40);
-        let s0 = g.root();
+        let s0 = g.head();
         let l = s0.unit_tid;
         let (sync, write) = (role_key(RoleKey::Sync, &g.sync), role_key(RoleKey::Write, &g.write));
         let salt = [5u8; 16];

@@ -42,7 +42,7 @@ pub enum Ask {
 
 /// An entry of S read gives the source on a connection as a Deposit item of itself, signed for
 /// the source's head (spec/sync-judgement.md §3 Giving a body), by deposits' offers.
-pub type Give = (ConnId, Tid, BlobId, osis_blob::StepId);
+pub type Give = (ConnId, Tid, BlobId, crate::types::SrcHead);
 
 use crate::opens::Opens;
 use crate::session::{Incoming, Sessions};
@@ -100,9 +100,6 @@ pub struct Read {
     /// Per S, the sync-only cuts S carries set against their logs in the own store: each missing
     /// one logged, a duplicate or one carried no more unlogged (`Ground::sync_cuts_due`).
     sync_cuts: Effects<Tid, Arc<SyncCutsDue>>,
-    /// Per S, whether this node's step of S is due with the rotations it registers logged here
-    /// (`Ground::step_ready`): issued then, whatever connections are open.
-    steps: Effects<Tid, bool>,
     /// Per freed link (blob, thing), what it calls for under each S carrying its thing, and
     /// whether an entry of it is still known (spec/sync-compaction.md §1 Freed links).
     freed: Effects<(BlobId, Tid), judge::Freed>,
@@ -156,7 +153,6 @@ impl Default for Read {
             cert_blobs: Effects::new("read: certificate blobs"),
             cert_records: Effects::new("read: certificate records"),
             sync_cuts: Effects::new("read: sync-only cuts"),
-            steps: Effects::new("read: steps"),
             freed: Effects::new("read: freed"),
             pieces: pieces::Pieces::default(),
             local: Effects::new("read: local"),
@@ -282,7 +278,6 @@ impl Read {
             for (s, on) in now.keys() {
                 self.judged.want((*s, id(on)));
                 self.follow_cert_blobs(g, s);
-                self.steps.want(*s);
             }
             // a unit no longer carrying it stays followed until nothing of it is left there
         }
@@ -315,7 +310,6 @@ impl Read {
                 self.judged.want(*k);
             }
             self.follow_cert_blobs(g, &s);
-            self.steps.want(s);
         }
         let mut acted = false;
         // the records each S carries, as one record blob per rank of those its own store lacks, while a
@@ -370,9 +364,9 @@ impl Read {
             }
             let before = was.map(|w| w.deletes.clone()).unwrap_or_default();
             for (at, head, blob) in before.difference(&now.deletes) {
-                self.owed.remove(&(s, None, Act::Delete { at: *at, head: *head, blob: *blob, full: false }));
+                self.owed.remove(&(s, None, Act::Delete { at: *at, head: head.clone(), blob: *blob, full: false }));
             }
-            for (at, head, blob) in now.deletes.difference(&before).copied().collect::<Vec<_>>() {
+            for (at, head, blob) in now.deletes.difference(&before).cloned().collect::<Vec<_>>() {
                 self.act(g, &s, None, Act::Delete { at, head, blob, full: false })?;
                 acted = true;
             }
@@ -407,23 +401,6 @@ impl Read {
             }
             for k in &now.missing {
                 g.log_sync_cut(&s, k)?;
-                acted = true;
-            }
-        }
-        // the step due of each S, once the rotations it registers are logged here (spec/sync-store.md
-        // §6 Steps); tried again whenever what it read moves while ready (a role blocked here
-        // issues nothing until the rotation that unblocks it)
-        for s in self.steps.due() {
-            if !g.reads(&s) {
-                self.steps.unwant(&s);
-                continue;
-            }
-            let mut ready = false;
-            self.steps.try_settle(&s, || {
-                ready = g.step_ready(&s)?;
-                Ok::<bool, crate::types::Error>(ready)
-            })?;
-            if ready && g.issue_step(&s)? {
                 acted = true;
             }
         }
@@ -727,7 +704,7 @@ impl Read {
             (Act::Again { head, fall, old, .. }, Some(c)) => {
                 // a fresh encryption under this unit alone; its stand first, durably
                 if let Some(logged) = g.log_own(s, c, true, &[])? {
-                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, head: *head, fall: *fall })?;
+                    g.set_stand(&at, s, c, &Stand { at: g.now(), logged, head: crate::types::src_head_id(head), fall: *fall })?;
                     for b in old {
                         g.drop_own(s, b, c)?;
                     }
@@ -739,13 +716,13 @@ impl Read {
     }
 
     /// The store sources of S this node gives a must-hold body (a role commit: `role`) it lacks
-    /// (`judge::toward`): where this node is no writer at their head, every one; where it is, a
-    /// role commit alone (its entry may be pinned under a step's parent, `Ground::stands`;
-    /// anything else stands under the head, and the source pulls it).
+    /// (`judge::toward`): where this node is no writer at their head (its own head another, or it
+    /// holds no write key of it), every one; where it is, a role commit alone (anything else
+    /// stands under the head, and the source pulls it).
     fn giving_to(&self, g: &mut impl Ground, s: &Tid, role: bool) -> Result<Vec<Source>> {
         let creds = g.credentials(s)?;
-        let writer = |h: &osis_blob::StepId| creds.as_ref().and_then(|c| c.keys.get(h)).is_some_and(|k| k.write.is_some());
-        Ok(g.sources(s).iter().filter(|x| x.store && (role || !x.head.is_some_and(|h| writer(&h)))).map(|x| x.at).collect())
+        let writer = |h: &crate::types::SrcHead| creds.as_ref().is_some_and(|c| c.keys.write.is_some() && c.head.as_ref().is_some_and(|own| own.wire() == **h));
+        Ok(g.sources(s).iter().filter(|x| x.store && (role || !x.head.as_ref().is_some_and(writer))).map(|x| x.at).collect())
     }
 
     /// Answers to its own requests: a Delete taken (its one item answered 0) is done; refused,

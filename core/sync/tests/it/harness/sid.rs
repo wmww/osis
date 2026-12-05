@@ -1,11 +1,42 @@
-//! A unit's secrets and steps, as an admin issues them (the store's and streams' tests).
+//! A unit's secrets and the heads they make (the store's and streams' tests): each `Step` is the
+//! head of one set of role secrets, one epoch per role.
 
 use osis_base::Tid;
-use osis_blob::{Step, StepKeys};
-use osis_crypto::{RoleKey, Secret32, SigningSecret, X25519Secret, role_key};
+use osis_blob::{Head, HeadId, HeadSync};
+use osis_crypto::{RoleKey, Secret32, SigningSecret, VerifyingKey, X25519Secret, role_key};
 
-/// A unit's role secrets and the steps issued so far, from its root: one secret is its first
-/// secret of every role, so the root bears its first keys.
+/// The public role keys of one head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keys {
+    pub sync: VerifyingKey,
+    pub write: VerifyingKey,
+    pub delete: VerifyingKey,
+    pub deposit: VerifyingKey,
+}
+
+/// One head of a unit: its keys and step key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub head: Head,
+    pub keys: Keys,
+    pub step_key: [u8; 32],
+}
+
+impl Step {
+    fn of(id: Tid, sync: &Secret32, write: &Secret32, admin: &Secret32, step_key: [u8; 32]) -> Step {
+        let vk = |r, s| role_key(r, s).verifying_key();
+        let keys = Keys { sync: vk(RoleKey::Sync, sync), write: vk(RoleKey::Write, write), delete: vk(RoleKey::Delete, admin), deposit: vk(RoleKey::Deposit, sync) };
+        let head = Head::new(id, vec![HeadSync { sync: Some(keys.sync), deposit: Some(keys.deposit), step_keys: vec![step_key] }], vec![keys.write], vec![keys.delete]);
+        Step { head, keys, step_key }
+    }
+
+    pub fn id(&self) -> HeadId {
+        self.head.id()
+    }
+}
+
+/// A unit's role secrets and the heads made so far: one secret is its first secret of every
+/// role, so the first head bears its first keys.
 #[derive(Clone)]
 pub struct Sid {
     pub id: Tid,
@@ -17,7 +48,7 @@ pub struct Sid {
 
 pub const THING: Tid = Tid::from_bytes([0x51; 15]);
 
-/// A step key standing for step `n`'s.
+/// A step key standing for head `n`'s.
 fn step_key(n: u64) -> [u8; 32] {
     X25519Secret::from_secret(&Secret32::from_bytes([n as u8 ^ 0x3c; 32])).public()
 }
@@ -26,12 +57,8 @@ impl Sid {
     pub fn new(b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
         let id = Tid::from_bytes([b; 15]);
-        let keys = StepKeys::derive(&g, &g, &g);
-        let root = Step::root(id, keys, step_key(0));
+        let root = Step::of(id, &g, &g, &g, step_key(0));
         Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }
-    }
-    pub fn keys(&self) -> StepKeys {
-        StepKeys::derive(&self.sync, &self.write, &self.admin)
     }
     pub fn delete(&self) -> SigningSecret {
         role_key(RoleKey::Delete, &self.admin)
@@ -45,11 +72,11 @@ impl Sid {
     pub fn deposit_key(&self) -> SigningSecret {
         role_key(RoleKey::Deposit, &self.sync)
     }
-    /// The next step (a child of the last).
+    /// The head of the secrets as they are now.
     pub fn issue(&self) -> Step {
-        Step::child(self.steps.last().unwrap(), self.keys(), step_key(self.steps.len() as u64))
+        Step::of(self.id, &self.sync, &self.write, &self.admin, step_key(self.steps.len() as u64))
     }
-    /// Rotates the write and sync secrets and issues the next step.
+    /// Rotates the write and sync secrets: the head they make.
     pub fn rotate(&mut self, b: u8) -> Step {
         self.write = Secret32::from_bytes([b; 32]);
         self.sync = Secret32::from_bytes([b + 1; 32]);
@@ -57,12 +84,10 @@ impl Sid {
         self.steps.push(st.clone());
         st
     }
-    /// Step `n`, a child of `parent`, whose write secret is `[w; 32]` (the other secrets as
-    /// they are; nothing issued here changes).
-    pub fn child(&self, parent: &Step, n: u64, w: u8) -> Step {
-        let write = Secret32::from_bytes([w; 32]);
-        let keys = StepKeys::derive(&self.sync, &write, &self.admin);
-        Step::child(parent, keys, step_key(n))
+    /// Head `n` whose write secret is `[w; 32]` (the other secrets as they are; nothing made
+    /// here changes).
+    pub fn child(&self, n: u64, w: u8) -> Step {
+        Step::of(self.id, &self.sync, &Secret32::from_bytes([w; 32]), &self.admin, step_key(n))
     }
     pub fn root(&self) -> &Step {
         &self.steps[0]
@@ -72,20 +97,13 @@ impl Sid {
     }
 }
 
-/// `Store::serve_path` of the store's path with `steps` spliced on: from a root, or after the
-/// step its first `prev` names (as the store's path would follow `sync.0` recording them).
+/// `Store::serve_head` of `step`'s head.
 pub trait Serve {
-    fn serve(&mut self, s: &Sid, steps: &[Step]);
+    fn serve(&mut self, step: &Step);
 }
 
 impl Serve for osis_sync::Store {
-    fn serve(&mut self, s: &Sid, steps: &[Step]) {
-        let mut path = self.path(&s.id).unwrap().map(|p| p.steps.clone()).unwrap_or_default();
-        match steps.first().and_then(|f| f.prev) {
-            None => path.clear(),
-            Some(p) => path.truncate(path.iter().position(|x| x.id() == p).map_or(0, |i| i + 1)),
-        }
-        path.extend(steps.iter().cloned());
-        self.serve_path(&s.id, &osis_engine::sync::Path { steps: path }).unwrap();
+    fn serve(&mut self, step: &Step) {
+        self.serve_head(&step.head.unit_tid, &step.head).unwrap();
     }
 }
