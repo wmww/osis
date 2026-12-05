@@ -19,3 +19,6 @@ osis-engine/disputes::a_part_missing_again_that_turns_invalid_drops_as_invalid -
 osis-engine/disputes::a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1 - issues/keyset-placing-pends.md self-removal applies
 osis-engine/keys::rotation_out_of_order_spec_crypto_4 - issues/keyset-placing-pends.md secret
 osis-engine/validity::differing_copies_join_by_copy_order_alike_spec_perm_5_2 - issues/keyset-placing-pends.md Miskeyed
+osis-engine/rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer holds W.s boxes
+osis-engine/rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer lacks X1.s keyset
+osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state

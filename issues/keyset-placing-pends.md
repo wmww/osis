@@ -11,6 +11,7 @@ Failing (cause checked for the first, guessed for the rest from their messages: 
 - osis-engine `disputes::a_part_never_received_dropped_as_invalid_is_fetched_once_valid`, `late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1`, `a_part_missing_again_that_turns_invalid_drops_as_invalid`, `a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1`
 - osis-engine `keys::rotation_out_of_order_spec_crypto_4` (keys.rs:88)
 - osis-engine `validity::differing_copies_join_by_copy_order_alike_spec_perm_5_2` (validity.rs:1585, `Pending(.., Miskeyed(..))`)
+- After a `keys.0` compaction (a joining node lacks the replaced keyset bodies that placed the keys its commits list): osis-engine properties `rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4` (every seed), `own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4` (seeds 0-3).
 - Hangs, ignored: osis-engine `sides::tests::a_remover_sides_with_its_own_counter_removal_spec_permissions_5_1` (a placing cycle guessed: notes/dependence-proposal.md Build order 2a).
 
 Fix: each test hands the receiver the rotation placing the keys, or the design drops per-blob delete keys (notes/dependence-proposal.md, Questions for Tess), which ends key checks.
