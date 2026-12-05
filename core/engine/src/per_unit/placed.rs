@@ -107,7 +107,7 @@ impl Core {
     pub(crate) fn explain_keys(&self, h: &Header) -> String {
         let per = |a: &osis_commit::AspectEntry| {
             let keys: Vec<String> = a.keys.iter().filter_map(|k| h.keys.get(*k)).filter(|k| k.level != DELETE_AUTHOR).map(|k| format!("{}:{:?}", k.level, self.key_base(&a.tid, k.level, &k.key, Some(h.ts)))).collect();
-            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?} independent {}", s.thing().map(|t| self.placed_keys(&t).values().copied().collect::<Vec<_>>()), s.thing().is_some_and(|t| self.ix.independent.contains(&t)))).collect();
+            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?} own unit {}", s.thing().map(|t| self.placed_keys(&t).values().copied().collect::<Vec<_>>()), s.thing().is_some_and(|t| self.own_unit(&t)))).collect();
             format!("{} {} [{}] chain {chain:?}", a.tid, a.ak.as_str(), keys.join(" "))
         };
         h.aspects.iter().map(per).collect::<Vec<_>>().join("; ")
@@ -206,6 +206,8 @@ mod tests {
         let g = lp.peers[0].engine.new_thing(&mut m, alice);
         lp.peers[0].commit(m).unwrap();
         lp.hold(g);
+        // random epochs: each rotation's keysets place its keys
+        lp.peers[0].engine.set_actor(&g, true).unwrap();
         lp.peers[0].engine.grant(&g, &bob, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, g);
@@ -313,6 +315,7 @@ mod tests {
         let mut m = Mutation::new();
         let to = lp.peers[1].engine.new_thing(&mut m, bob);
         lp.peers[1].commit(m).unwrap();
+        lp.peers[1].engine.set_actor(&to, true).unwrap();
         let before = lp.commit_ids(1);
         lp.peers[1].engine.grant(&g, &to, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         lp.sync_all().unwrap();
