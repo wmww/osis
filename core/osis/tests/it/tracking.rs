@@ -21,7 +21,7 @@ fn pumped(seed: u64) -> Osis {
     pumped_at(seed, &clock())
 }
 
-/// A thing minted under the account's home, in its unit: many of them add no units.
+/// A thing minted with the account's home as admin, in its unit: many of them add no units.
 fn thing(db: &Osis) -> Tid {
     things(db, 1)[0]
 }

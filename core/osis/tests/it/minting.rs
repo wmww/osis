@@ -16,9 +16,9 @@ fn pumped() -> Osis {
 
 /// Makes one thing, held where it lives: minted with the account's home as admin, in its unit
 /// (interim carriage), else with the account as admin (a unit of its own).
-fn mint(db: &Osis, under_home: bool) {
+fn mint(db: &Osis, with_home: bool) {
     let mut w = db.write();
-    match under_home {
+    match with_home {
         true => drop(w.create_held_with_admin(crate::common::home(db)).unwrap()),
         false => drop(w.create_held().unwrap()),
     }
@@ -30,15 +30,15 @@ fn mint(db: &Osis, under_home: bool) {
 /// such mintings, since an aspect the mintings write (the account's `holds.0`)
 /// compacts once its bodies outweigh a snapshot (spec/sync-compaction.md §1), a cost its trigger
 /// spreads over the writes it covers.
-fn next(n: usize, under_home: bool) -> BTreeMap<&'static str, u64> {
+fn next(n: usize, with_home: bool) -> BTreeMap<&'static str, u64> {
     let db = pumped();
     for _ in 0..n {
-        mint(&db, under_home);
+        mint(&db, with_home);
     }
     let mut runs = Vec::new();
     for _ in 0..3 {
         costs::take();
-        mint(&db, under_home);
+        mint(&db, with_home);
         runs.push(costs::take().into_iter().map(|(k, _, c)| (k, c)).collect::<BTreeMap<_, _>>());
     }
     let kinds: std::collections::BTreeSet<&'static str> = runs.iter().flat_map(|r| r.keys().copied()).collect();
@@ -57,7 +57,7 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 }
 
 // spec/sync-set.md §2 (Cost: a change costs work in proportion to what it adds; Minting a thing): one more thing
-// minted under the account's home, in its unit, moves its own unit membership alone (no memo over the
+// minted with the account's home as admin, in its unit, moves its own unit membership alone (no memo over the
 // whole unit: bodies, facts, own commits and judgements re-read only what it names) and no other
 // thing's certificates: every counted kind flat from 80 to 400 such things (the root's `holds.0`
 // paged at both: a set pages from about 3 KB). Among them: a role is read back from its thing
@@ -68,9 +68,9 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // strongs leaving the unit, not its every thing (`read`), and status takes the one own commit
 // it made, not the account's every one (`status: own commits taken`).
 #[test]
-fn minting_a_thing_under_home_costs_what_it_changed_spec_sync_set_2() {
+fn minting_a_thing_with_home_costs_what_it_changed_spec_sync_set_2() {
     let (small, big) = (next(80, true), next(400, true));
-    assert_eq!(grown(&small, &big), [], "work of the next thing under home grew with the things held");
+    assert_eq!(grown(&small, &big), [], "work of the next thing minted with admin home grew with the things held");
 }
 
 // spec/sync-set.md §2 (Cost; Minting a thing): one more thing minted with the account moves no other unit's dial peers, lost access,
