@@ -9,7 +9,7 @@ Tess's order: get the dependent-things refactor and its direct consequences land
 
 ## Waiting on Tess
 - **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.
-- **Dependent things**: notes/dependence-proposal.md, Questions.
+- **Dependent things**: notes/dependence-proposal.md, Build order.
 - issues/readers-see-readers.md: proposal; question: writers always see every reader?
 - Every other question is an issue tagged `tess-call`.
 

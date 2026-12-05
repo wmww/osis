@@ -3,7 +3,6 @@
 > Priority: normal
 > Tags: engine, sync, tests
 
-## Interim delete keys (awaiting Tess, notes/dependence-proposal.md, Questions for Tess, in order)
 
 ## Ignored for step 3 (carriage rewrites osis-sync's units)
 Label `step 3 (notes/dependence-proposal.md Build order): <guess>`, each cause guessed from its assertion: units carried by mint admins and interim own units (Core::own_unit, rotation::randomize), their stores, claims and heads.
