@@ -1,5 +1,5 @@
 # Carriage under the epoch direction
-> Summary: Carriage design (spec written; the walk per thing, units by address, opens per sharing point and kept units at readers built, the held-set log, wanted things and holder stubs' claim keys not: notes/dependence-proposal.md Build order 3): an address per thing among readers, a bag per kept thing toward keepers, opens per sharing point, finding by a held-set log. The rules are spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5; this note keeps why, the measured costs, what is open, what branch `cleat-addresses` says, and the build order.
+> Summary: Carriage design (spec written; the walk per thing, units by address, opens per sharing point, the held-set log, holder stubs and kept units at readers built, wanted things not: notes/dependence-proposal.md Build order 3): an address per thing among readers, a bag per kept thing toward keepers, opens per sharing point, finding by a held-set log. The rules are spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5; this note keeps why, the measured costs, what is open, what branch `cleat-addresses` says, and the build order.
 
 Inputs: notes/dependence-proposal.md (cause 1, Tess's answers), notes/thing-sync-study.md (costs), branch `cleat-addresses`. Models: held-model `addresses` (`Rule::CRED`) and `reconcile` (core/test/held-model/README.md).
 
