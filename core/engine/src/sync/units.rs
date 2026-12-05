@@ -810,8 +810,7 @@ impl Core {
     /// with an effective role on `x` now (`Timelines::roles_now`: through holders and record
     /// grants), the public aside. Who writes it: the admins of `x` and of each thing on the way.
     pub(crate) fn covering_now(&self, x: &Tid) -> std::collections::BTreeMap<Tid, Role> {
-        let ts = crate::flows::now_ts(self);
-        let (roles, _) = self.timelines().roles_now(x, ts);
+        let roles = self.roles_held_now(x);
         let mut out: std::collections::BTreeMap<Tid, Role> = roles.iter().filter(|(p, _)| **p != Tid::PUBLIC && self.sharing_point(p)).map(|(p, r)| (*p, *r)).collect();
         // one whose record is not held is opened as a sharing point (`Engine::is_sharing_point`)
         if self.created(x).is_none() || self.sharing_point(x) {
@@ -822,17 +821,30 @@ impl Core {
 
     /// `Engine::stub_covering` of thing `x`: the sharing points covering `x` at sync or above
     /// (`covering_now`), and each sharing point on which `x`'s effective role now is sync or above
-    /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin
-    /// (`Held::reach`). Who writes it: the admins of `x` and of each thing on the way.
+    /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin that are
+    /// no leaf (`Held::reach_branching`: a leaf is no sharing point and reaches nothing), so a
+    /// node thing's search costs what its account shares, not what it holds. Who writes it: the
+    /// admins of `x` and of each thing on the way.
     pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
-        let ts = crate::flows::now_ts(self);
         let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p).collect();
-        for p in self.ix.held.reach(&std::collections::BTreeSet::from([*x])) {
-            if p != *x && self.sharing_point(&p) && self.timelines().roles_now(&p, ts).0.get(x).is_some_and(|r| *r >= Role::Sync) {
+        let reached = self.ix.held.reach_branching(&std::collections::BTreeSet::from([*x]));
+        osis_base::costs::count("sync: stub covering things judged", reached.len() as u64);
+        for p in reached {
+            if p != *x && self.sharing_point(&p) && self.roles_held_now(&p).get(x).is_some_and(|r| *r >= Role::Sync) {
                 out.insert(p);
             }
         }
         out
+    }
+
+    /// The effective roles on `x` now (`Timelines::roles_now`), read on the memo clock up to the
+    /// first `until` they depend on: a memo reading them moves when that passes, not at every
+    /// tick.
+    fn roles_held_now(&self, x: &Tid) -> std::sync::Arc<std::collections::BTreeMap<Tid, Role>> {
+        self.time.at(|now| {
+            let (roles, until) = self.timelines().roles_now(x, crate::flows::ts_at(now));
+            (roles, until.map(|u| u.0))
+        })
     }
 
     /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or ever given a grant

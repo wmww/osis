@@ -39,6 +39,8 @@ pub struct Held {
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1).
     mint_admin_of: BTreeMap<Tid, BTreeSet<Tid>>,
+    /// Mint admin -> the things whose record names it that are no leaf (`branches_of`).
+    branching: BTreeMap<Tid, BTreeSet<Tid>>,
     /// Commit -> its grant commit held here.
     ids: BTreeMap<CommitId, Arc<RoleCommit>>,
     log: Vec<Undo>,
@@ -73,6 +75,7 @@ enum Row<'a> {
     Named(&'a Tid),
     Writes(&'a Tid),
     MintAdminOf(&'a Tid),
+    Branching(&'a Tid),
     Id(&'a CommitId),
 }
 
@@ -99,6 +102,22 @@ impl Held {
         self.rest.read(&Row::MintAdminOf(t));
         self.mint_admin_of.get(t).into_iter().flatten()
     }
+    /// The things whose record names `t` as mint admin that are no leaf: a leaf holds no grant
+    /// write naming it (`granted_on`), names no mint admin, is minted with no key and holds no
+    /// grant write naming a thing other than its mint admin (so it is no sharing point, by any
+    /// validity). A leaf reaches nothing and is reached only through its mint admin, which holds
+    /// admin there: what reaches only sharing points needs no leaf (`reach_branching`).
+    pub fn branches_of(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
+        self.rest.read(&Row::Branching(t));
+        self.branching.get(t).into_iter().flatten()
+    }
+
+    /// `reach` over the things that are no leaf (`branches_of`): O(those reached), however many
+    /// leaves are minted below them.
+    pub fn reach_branching(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
+        walk(from, |t, s| s.extend(self.branches_of(t).chain(self.granted_on(t))))
+    }
+
     /// The actors named as a holder on some thing (grant writes, a creation record naming its
     /// mint admin).
     pub fn holders(&self) -> impl Iterator<Item = &Tid> {
@@ -252,6 +271,19 @@ impl Held {
                 self.mint_admin_of.remove(&up);
             }
             self.rest.wrote(&Row::MintAdminOf(&up), self.mint_admin_of.contains_key(&up));
+            if let Some(b) = self.branching.get_mut(&up)
+                && b.remove(&t)
+            {
+                if b.is_empty() {
+                    self.branching.remove(&up);
+                }
+                self.rest.wrote(&Row::Branching(&up), self.branching.contains_key(&up));
+            }
+            self.rebranch(up);
+        }
+        self.rebranch(t);
+        if let Some(up) = self.created.get(&t).and_then(CreationRecord::mint_admin) {
+            self.rebranch(up);
         }
         if same {
             // the same record: nothing perm reads changed
@@ -287,6 +319,7 @@ impl Held {
                     self.granted.remove(&m);
                 }
                 self.rest.wrote(&Row::Granted(&m), self.granted.contains_key(&m));
+                self.rebranch(m);
             }
             if !self.holders.contains_key(&m) {
                 self.rest.wrote(&Row::Holders, true);
@@ -344,6 +377,24 @@ impl Held {
                 self.writes.remove(&o.target);
             }
             self.rest.wrote(&Row::Writes(&o.target), self.writes.contains_key(&o.target));
+            self.rebranch(o.target);
+        }
+    }
+
+    /// Lists `t` in `branching` under its mint admin where it is no leaf (`branches_of`), and
+    /// nowhere otherwise: called on each change of what that reads.
+    fn rebranch(&mut self, t: Tid) {
+        let Some(up) = self.created.get(&t).and_then(CreationRecord::mint_admin) else { return };
+        let keyed = self.created.get(&t).is_some_and(|r| r.key().is_some());
+        let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| h.thing().is_some_and(|h| h != up)));
+        let branch = keyed || shares || self.granted.contains_key(&t) || self.mint_admin_of.contains_key(&t);
+        let s = self.branching.entry(up).or_default();
+        let moved = if branch { s.insert(t) } else { s.remove(&t) };
+        if s.is_empty() {
+            self.branching.remove(&up);
+        }
+        if moved {
+            self.rest.wrote(&Row::Branching(&up), self.branching.contains_key(&up));
         }
     }
 
@@ -480,7 +531,7 @@ impl Held {
 impl Journaled for Held {
     #[cfg(test)]
     fn contents(&self) -> String {
-        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.ids)
+        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids)
     }
     type Mark = usize;
     fn commit(&mut self) {

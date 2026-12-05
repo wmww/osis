@@ -742,7 +742,7 @@ pub fn shared(n: usize) -> World {
         if n > 1 {
             steps.push(Step::Run);
         }
-        steps.extend([Step::Cut(0, 1), Step::Run, Step::Cut(0, 2), Step::Run]);
+        steps.extend([Step::Cut(0, 1), Step::Run, Step::Cut(0, 2), Step::Run, Step::Cut(1, 2), Step::Run]);
         let _ = super::play(&mut w, &steps, String::new());
         w
     })

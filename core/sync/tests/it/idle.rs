@@ -33,9 +33,14 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of units shared;
 // Joining: no join for a member at the stream's cursor), spec/sync-opens.md §5 (filter: additions
 // of the units whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
-// reader, and of the writer and a node keeping every thing unread, sends the same bytes at n and
-// 10n shared units (but for the widths of the integers it names). Both pairs dial at once, so
-// one connection closes with a filter generation unanswered on it.
+// reader, of the writer and a node keeping every thing unread, and of those two, sends the same
+// bytes at n and 10n shared units (but for the widths of the integers it names). Both pairs dial
+// at once, so one connection closes with a filter generation unanswered on it.
+//
+// spec/sync-opens.md §4 (Held-set log: how a node may name a unit moves only by its sync set
+// and the sharing points covering it): time passing between meetings re-derives no unit's
+// naming (its covering and stub covering read the clock only up to the next `until` they depend
+// on).
 //
 // spec/sync.md §2 (Work in proportion to change: Each event re-judges only what it touches): the
 // same reconnects judge nothing of a member again: no stranding (S's sources are read only where
@@ -62,16 +67,23 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4() {
     const READER: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "sync set: entered", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
+    const NAMING: &[&str] = &["opens naming", "sync: covering", "sync: stub covering"];
     const MEMBERS: u64 = (10 * N - N) as u64;
     let at = |n| {
         let mut w = shared(n);
-        [reconnect(&mut w, 0, 2), reconnect(&mut w, 0, 1)]
+        [reconnect(&mut w, 0, 2), reconnect(&mut w, 0, 1), reconnect(&mut w, 1, 2)]
     };
     let (small, large) = (at(N), at(10 * N));
+    let ((sa, ca), (sb, cb)) = (&small[2], &large[2]);
+    assert!(*sb <= sa + 32, "with a reader and a node keeping them unread: {sa} bytes at n, {sb} at 10n");
+    for k in NAMING {
+        let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
+        assert!(b <= a, "with a reader and a node keeping them unread: {k} {a} at n, {b} at 10n");
+    }
     for (i, (who, named)) in [("a reader", READER), ("a node keeping them unread", STORE)].into_iter().enumerate() {
         let ((sa, ca), (sb, cb)) = (&small[i], &large[i]);
         assert!(*sb <= sa + 32, "with {who}: {sa} bytes at n, {sb} at 10n");
-        for k in named {
+        for k in named.iter().chain(NAMING) {
             let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
             assert!(b <= a, "with {who}: {k} {a} at n, {b} at 10n");
         }

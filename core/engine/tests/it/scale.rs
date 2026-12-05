@@ -2335,6 +2335,43 @@ fn removal_with_things(k: usize) -> [Work; 2] {
     [remover, sibling]
 }
 
+/// Peer 0 of a 2-node account mints `k` things with A that nobody shares; then, its node thing's
+/// stub covering read, it mints one more and shares it with its own node: the stub covering read
+/// again (a new sharing point its node syncs).
+fn stub_covering_with_things(k: usize) -> Work {
+    let (mut lp, acc) = account_nodes(2);
+    let a = acc.thing;
+    let mut m = Mutation::new();
+    for i in 0..k {
+        let t = lp.peers[0].engine.new_thing(&mut m, a);
+        m.set(t, &crate::common::REG, &s(&format!("t{i}"))).unwrap();
+    }
+    lp.peers[0].commit(m).unwrap().unwrap();
+    let node = lp.peers[0].engine.tid();
+    let unit = osis_engine::sync::Unit::thing(node);
+    lp.peers[0].engine.stub_covering(&unit).unwrap();
+    let (_, w) = measured_at(&mut lp, 0, |lp| {
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, a);
+        lp.peers[0].commit(m).unwrap().unwrap();
+        lp.peers[0].engine.grant(&t, &node, &grant(Role::Read)).unwrap();
+        let covering = lp.peers[0].engine.stub_covering(&unit).unwrap();
+        assert!(covering.contains(&t), "the shared thing covers the node's stub");
+    });
+    w
+}
+
+// spec/sync-opens.md §4 Covers (a thing unit in the stub class: the sharing points on which its
+// thing holds sync or above), spec/sync.md §2 (work in proportion to change): a node thing's
+// stub covering, read again after a thing of its account is shared, judges the things its account
+// shares, not those minted with it and shared with nobody.
+#[test]
+fn a_node_things_stub_covering_is_flat_in_unshared_things_spec_sync_opens_4() {
+    let [small, big] = [10, 100].map(stub_covering_with_things);
+    flat("stub covering", small.n("sync: stub covering things judged"), big.n("sync: stub covering things judged"));
+    assert!(small.n("sync: stub covering things judged") > 0, "the stub covering was judged again");
+}
+
 // spec/sync-set.md §2 Cost, notes/dependence-proposal.md (derived epochs): a removal from A
 // changes A's epochs alone; the derived epochs of things minted with A, shared with nobody,
 // follow without per-thing work, at the remover and at a sibling taking it: A's rotation judges
