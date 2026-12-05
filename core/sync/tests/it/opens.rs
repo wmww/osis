@@ -1783,7 +1783,7 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
 }
 
 // Its removal: at a reader by J, at a node keeping S unread by the step registered there.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 #[test]
 fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     use crate::harness::history::Gives;
@@ -1794,7 +1794,7 @@ fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
 // Node 1 restarts while node 2 is away and hears of the removal after: the record, read from its
 // rows at the take, is judged there.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
     let restarted = |w: &mut crate::harness::World, t: osis_base::Tid| {
         w.power_off(1);
@@ -1809,7 +1809,7 @@ fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
 // rotation reaching node 1. Its read secret's sync proof stays of the head until the rotation's
 // step (§4 One open rule), so what it is served is what it held the secret for.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 does not take node 0's write once node 2 is away (setup)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     let expire = |w: &mut crate::harness::World, t: osis_base::Tid| {
         let a2 = w.node(2).account.unwrap();

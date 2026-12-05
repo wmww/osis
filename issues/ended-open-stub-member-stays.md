@@ -1,0 +1,8 @@
+# An ended open stays while a stub member never reaches its until
+> Summary: a rotation ends an open (an older read proof), the read unit closes at `until`, but a holder stub's thing unit found within the same open gets no reported position at or past `until` (nothing of it is logged after), so the ended open never goes, no Hit is tested on P while it stands, and the peer never opens P at the new epoch.
+> Priority: normal
+> Tags: sync, spec
+
+Cause checked by trace. `opens::a_removal_while_away_serves_nothing_after_it_*`, `a_removal_after_a_restart_*` and `an_until_passing_while_away_*` (ignored with this cause) fail at their setup, opens.rs:1770 `node 1 took the write`: node 1 still reads t's old value. Node 0 removes node 2 from t; the read rotation makes node 1's read proof of a superseded epoch at node 0, so node 0's open of t toward node 1 is ended (`until` 140, the log's end: spec/sync-opens.md §6 gives no end for a read epoch, issues/removal-ending-a-sharing-point.md). t's thing unit closes at `until`; node 1's account's thing unit (a holder stub, named in every open) stays found within the ended open with no reported position past 140, since nothing of it is logged after and no stream message moves its position. `sweep` keeps the ended open (a member still stays by it), `test` skips P while it stands, and node 1 never Hits with its new read proof.
+
+Spec gap: §6 closes an ended member only once its reported position reaches `until`. A member with nothing logged between where it stands and `until` has been served everything it will be; a rule closing it then (or a stream message carrying the cursor past `until` to such members) is needed. Not modelled.
