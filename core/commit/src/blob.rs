@@ -490,7 +490,7 @@ impl Envelope {
     }
 
     /// Decodes a commit blob plaintext. Linked header lists stay unresolved; part indices
-    /// are checked against the header once resolved (`prefix_groups`).
+    /// are checked against the header once resolved.
     pub fn decode(b: &[u8]) -> Result<Envelope, Error> {
         let Some([hv, sv, ss]) = item::list(Item::parse(b, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("commit blob arity")) };
         let header = Header::read(hv, false)?;
