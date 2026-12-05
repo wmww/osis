@@ -297,7 +297,7 @@ impl Engine {
 
     /// The holders whose claims this node tries on `s`'s things `things` (spec/sync-opens.md §4
     /// Admissible, tests): every actor whose read or sync keysets it holds (its own things, those
-    /// boxed to it, its link keys, those it derives), whichever roster names them: a holder
+    /// boxed to it, its link keys), whichever roster names them: a holder
     /// chain to a thing is learned only from the thing's roster at its head, which a node trying
     /// claims does not hold. And the public where it redeems a locator or the public holds a role
     /// there (at any step), or where it holds `s` without reading it (at its head). Brute force:
@@ -317,7 +317,10 @@ impl Engine {
                 None => {}
             }
         }
-        let mut actors: BTreeSet<Tid> = std::iter::once(me).chain(self.core.timelines().edges_at(None).targets(&me).copied()).collect();
+        // only a holder is boxed, so claimed (spec/sync-store.md §3 Claims), and only an actor
+        // holds (spec/crypto.md §3 Actors): a thing whose epochs derive from its mint admin's
+        // is none, however many the node is mint admin of
+        let mut actors: BTreeSet<Tid> = BTreeSet::from([me]);
         actors.extend(self.core.ix.secrets.keys_held().copied());
         actors.extend(self.core.ix.actors.iter().filter(|(_, a)| **a).map(|(t, _)| *t));
         actors.extend(self.core.link_keys.keys().copied());

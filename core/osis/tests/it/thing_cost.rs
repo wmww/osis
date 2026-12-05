@@ -106,7 +106,7 @@ fn make(a: &Node, b: &Node, home: Tid, by_account: bool, label: &str, show: bool
 
 // The breakdown table of notes/thing-cost.md, through the API; `THING_COST=1` prints it. Either
 // way a thing is minted, it costs one commit or more (with the compactions of home's `holds.0`
-// every few makes) and the same order of rows and download.
+// every few makes), the same order of rows and download, and no KEM work.
 #[test]
 fn what_a_thing_costs_as_the_app_mints_it() {
     let (sa, sb) = (MemStore::new(), MemStore::new());
@@ -152,6 +152,10 @@ fn what_a_thing_costs_as_the_app_mints_it() {
     let sum = |all: &[Cost], f: &dyn Fn(&Cost) -> i64| all.iter().map(f).sum::<i64>();
     for (all, label) in [(per(false, "minted with home"), "home"), (per(true, "minted with the account, held by home"), "account")] {
         assert!(all.iter().all(|c| c.commits >= 1), "minted with {label}: a commit");
+        // a thing nobody shared publishes no KEM key and is sealed to by nobody: no claim is
+        // tried with its derived keys
+        let kem = |m: &BTreeMap<&'static str, u64>| m.keys().any(|k| k.starts_with("kem"));
+        assert!(all.iter().all(|c| !kem(&c.minting_ops) && !kem(&c.reader_ops)), "minted with {label}: no KEM work");
         let (rows, download) = (sum(&all, &|c| c.minting_rows), sum(&all, &|c| c.download as i64));
         assert!(rows < 2_000 * n as i64 && download < 1_300 * n as i64, "minted with {label}: minting node rows {rows} B, download {download} B over {n}");
     }
