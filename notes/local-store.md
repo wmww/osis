@@ -11,7 +11,7 @@ No storage engine erases reliably (SSD wear levelling, copy-on-write filesystems
 - Commit blobs and chunks are encrypted under random keys (spec/crypto.md §5); chunk keys travel in links (spec/data-model.md §6). A content-derived chunk key would make every retained chunk ID a fingerprint and leave nothing to shred (spec/crypto.md, Nothing guessable).
 - Shredding a version: drop the wraps of its commit blob. Its deltas, hence its root links, hence every tree node and chunk only this version reached, become unreadable. Surviving chunks stay reachable through the live tree. Purge cost is independent of value size.
 - Dedup of large values is by reuse: an editor recomputes content-defined boundaries over the new content, matches chunks by keyed content hash against the current tree's links and reuses their (ID, key), unless the chunk must be re-encrypted (spec/sync-store.md §1). This covers dedup across edits, nodes and editors; two parties independently creating equal content for one thing get two blobs, and there is no cross-thing dedup.
-- The dedup secret keys content hashes only, never encryption, so it may stay permanent. Chunk IDs are hashes of ciphertext under random keys, so deletion lists and node log events are not fingerprints. Delete-key commitments derive from salts and public keys, never from content.
+- The dedup secret keys content hashes only, never encryption, so it may stay permanent. Chunk IDs are hashes of ciphertext under random keys, so deletion lists and node log events are not fingerprints.
 
 ## Units
 What a node holds and the unit each lives in:
@@ -34,7 +34,7 @@ What a node holds and the unit each lives in:
 ## What "dropped" means for a blob under several units
 - Also held under another unit the node reads: keep the blob and that unit's wrap, drop only the purged unit's wrap.
 - Under a unit the node keeps unread: keep; the wrap is unopenable here.
-- A node keeping S unread, or a relay, never has plaintext; it honours delete-key signatures, S's delete key and expiry, nothing else. Its copy stays openable by anyone holding the read secret until a delete-key holder deletes it (spec/crypto.md, Deleted stays deleted). A node keeps entries for sync in its own `Store` (not the engine's: it holds no role secrets) and every removal there shreds: a node keeping a unit it also reads holds the read secret, so a wrap kept on disk after a delete would open the blob.
+- A node keeping S unread, or a relay, never has plaintext; it honours Deletes signed under its head's write keys and expiry, nothing else. Its copy stays openable by anyone holding the read secret until a writer of S deletes it (spec/crypto.md, Deleted stays deleted). A node keeps entries for sync in its own `Store` (not the engine's: it holds no role secrets) and every removal there shreds: a node keeping a unit it also reads holds the read secret, so a wrap kept on disk after a delete would open the blob.
 
 ## Cost
 - Reads: one unit decrypt per aspect load, cached. Writes: every unit version gets a fresh key, so a commit seals the units it changed, the tree nodes above them (one per level per distinct parent) and the top: work in proportion to what changed, plus a path as tall as the store needs (`a_write_seals_one_path_as_tall_as_the_slots_need`, `paged::a_small_write_seals_its_page_and_the_top`). Scale tests count bytes handed to the store, not backend bytes: the path's full nodes (about 11 KB a level) step up a level at 256 slots, so a change's backend bytes double between a store below and above it.

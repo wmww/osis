@@ -12,11 +12,11 @@ osis is a decentralized data layer: apps manage small-to-large interconnected da
 
 ## Code
 Crate graph and its rules: notes/architecture.md.
-- `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, steps, large values, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per unit), `osis` (the app API), `bench`.
-- `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
+- `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, heads, large values, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per unit), `osis` (the app API), `bench`.
+- `libs/account` osis-account (accounts on the `osis` API; notes/accounts.md); `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
 - `cli/` osis-cli (binary `osis`; notes/cli.md); `schema/` first-party schema files (notes/std.md).
 - `core/test/`: `sim` the deterministic simulator (notes/test-sim.md), `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, `held-model`, and `tla` (TLA+ models).
-- `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `spec_map.py`, `mutate.py`; notes/gate.md).
+- `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `spec_map.py`, `mutate.py`, `ignores.py` (ignored tests by label); notes/gate.md).
 
 ## Running
 - CLI: `cargo run --bin osis -- --help`; `osis -s DIR init`, writes, `osis serve`.
@@ -24,7 +24,7 @@ Crate graph and its rules: notes/architecture.md.
 - Models: `cargo run --bin roles-model`; `core/test/tla/run.sh <module>` (Java).
 
 ## Finding a note
-Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Index notes group families: notes/sync.md (sync-*), notes/engine.md (engine-*), notes/engine-retention.md. What to work on next: notes/priorities.md. Which promises hold: notes/promises.md. The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
+Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Index notes group families: notes/sync.md (sync-*), notes/engine.md (engine-*), notes/engine-retention.md. What to work on next: notes/priorities.md. Which promises hold: notes/promises.md. Keys, heads and carriage as built, and why: notes/dependence-proposal.md. The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
 ## Direction
 The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it (a realm), notes become osis documents, and Tess joins in the app.

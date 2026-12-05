@@ -34,4 +34,4 @@ The rules are spec/crypto.md §4 Derived epochs; this note keeps why.
 
 A first run found a leak through history: a node re-boxing at a derived epoch blocked at it (a salt fork made without knowing x's removal) wrote a history box carrying the covering epoch, which x opened. The rule that already forbids new history at a blocked epoch closes it; the model carries it.
 
-Not modelled: write and admin roles separately, floors, steps, a fight's contested lowerings, temporal liveness (re-boxes eventually reaching everyone).
+Not modelled: write and admin roles separately, floors, a fight's contested lowerings, temporal liveness (re-boxes eventually reaching everyone).

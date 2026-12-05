@@ -79,7 +79,7 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 42, 43. A write's key hop brings the grant writes on it; a key hop no held write puts pends, never judges invalid.
 
 ## held-model `closure`
-core/test/held-model/src/closure.rs, tests `tests/it/spec_closure.rs` (24 tests, about a second); first entry by stubs and signals is `closure::entry` (`spec_entry`, the sync differential's oracle: notes/stubs.md, notes/test-properties.md). `closure` walks by the own things' roles over the world's grants, with no stubs; it leaves out validity, disputes, rotation, the wire, sealing, purge and storage rows.
+core/test/held-model/src/closure.rs, tests `tests/it/spec_closure.rs` (24 tests, about a second); first entry by stubs and signals is `closure::entry` (`spec_entry`, the sync differential's oracle: notes/stubs.md, notes/test-properties.md). `closure` walks by the own things' roles over the world's grants, with no stubs; it leaves out validity, disputes, rotation, the wire, sealing, purge and storage rows. It still models dependent and independent things (`Kind::Dependent`); to be rewritten with every thing its own (issues/deprecated-terms.md).
 - **Model**: strongs as an OR-set of edges; a thing's keys are the independent things it holds read on, transitively (a chain gives its lowest role, the best chain counts); a sync unit walks from T by strongs through things T's keys open; nodes sync each independent thing their own things hold a role on and every one those units hold; `Net` is a pass between connected peers; `Tree` a spanning tree for removing a strong.
 - **P1 Sync units agree**: every reader of T computes the same unit, and reading more changes nothing. Walking by the reader's keys instead of T's flips a shared store every round.
 - **P2 Carrying settles** in any delivery order; deletes are per holder (a node's view decides), so a concurrent re-add survives.
@@ -88,7 +88,6 @@ core/test/held-model/src/closure.rs, tests `tests/it/spec_closure.rs` (24 tests,
 - **P5 Removing a strong cheaply**: the spanning tree with re-attaching equals from-scratch reachability after every edit.
 - **P6 Ephemeral strongs**: a thing held only by an ephemeral strong survives a restart while a connected peer holds it.
 - **The Hole**: without a rule carrying it, a removal never reaches a node syncing only the grantee, for a dependent target or a chained grant: that node keeps the thing and logs it again for good. The model's rule carries a role commit naming a holder under that holder's unit and every thing whose keys reach it; the spec carries it by the stubs of the holders on a unit's chains (spec/sync-set.md §2 Stubs).
-- A dependent thing in two sync units reaches across only through a node syncing both; an independent thing has no such limit.
 
 ### P5 counts
 Work is edges examined plus parent-chain steps, at n = 50 / 500. The ancestor step tries the target's other referrers first, each by walking its parent chain.

@@ -7,7 +7,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 
 ## Concepts
 - **Terms** (spec/permissions.md §1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
-- Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it becomes independent when it first needs holders of its own. Identity is the tid, so keys rotate freely.
+- Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it gets random epochs only when a holder outside its mint admin needs them (spec/crypto.md §4 Derived epochs). Identity is the tid, so keys rotate freely.
 - A role on a thing covers both editing the thing and acting as it: only the role-class aspects would differ, and they are admin-gated anyway.
 - Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fight (notes/disputes.md).
 - Not promised: anonymity against network, timing and style analysis; removal reaching a thing's holders before one of the remover's nodes next syncs it.
@@ -17,14 +17,14 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 
 ## Sharing
 - Sharing never changes a tid or mint admin. Moving a thing is a grant then a removal (notes/moves.md).
-- One note: a grant on N, explicit secrets on N, N with its own unit. A set: an independent thing with holders, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
+- One note: a grant on N, boxes of N's epochs to the grantee. A set: a thing with holders, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
 - A strong grants no roles: a grant does not extend to what its thing references.
 - Rejected: a separate holder thing per thing at creation (doubles thing count); a grant-set thing listing shared tids (a verifier could only check N's writes after syncing the set); per-thing derived content keys plus an encrypted hint per blob (loses crypto-shredding and add-a-wrap sharing).
 
 ## Patterns
-- **Grant on a thing**: ad-hoc share of one or a few things (the thing becomes independent: about 2.6 KB of boxes per holder, so not per note in a folder).
+- **Grant on a thing**: ad-hoc share of one or a few things (about 2.6 KB of boxes per holder, and a re-box after each rotation of the mint admin, so not per note in a folder).
 - **Shared holder** (spreadsheet): one thing is the mint admin of everything, all writers edit everything, removal by the frontier rule.
-- **Root thing**: a minimal root thing whose admins are a few accounts; an organization's shared spaces, chats and docs are minted with the root, or one of its dependents, as admin. Root admins can remove anyone below; a departing founder is an admin removal; a shared space can shed the account that minted it.
+- **Root thing**: a minimal root thing whose admins are a few accounts; an organization's shared spaces, chats and docs are minted with the root, or a thing minted with it, as admin. Root admins can remove anyone below; a departing founder is an admin removal; a shared space can shed the account that minted it.
 - **Shared tag** (notes/tags.md): the tag is a holder; things keep their record and each gets a grant for the tag (a few KB of secrets per thing, a lazy rotation per thing per roster change), sub-tags get the same grant so rosters nest; writers may also mint things with the tag as admin. Per-holder grants on each thing do not work: entitlement puts a thing under the tag's unit only when the tag may read it.
 - **Chat**: notes/chat.md. **Realm**: notes/realms.md.
 - **Participation needs write**: anyone who posts under a unit stamps with its write key, so a shared space's participants are writers of the space's thing; what they write is bounded by entitlement and their grants; a writer removing a strong releases what only it held (spec/sync-set.md §3).

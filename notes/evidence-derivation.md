@@ -5,7 +5,7 @@
 
 ## Input
 Per held **copy** (commit ID, thing), held whole (a commit's grant writes on a thing are one `roles.0` delta, spec/crdt.md §2), its parts on that thing (`evidence::Part`), as the derivation's own structs (independent of header types):
-- `kind`: content (anything with no grant write: content, purge requests, snapshots, `sync.0`) or a grant write (`Write`: its holder, and `gives_read`: read or above, any `until`, no self-removal, applied in the walk here).
+- `kind`: content (anything with no grant write: content, purge requests, snapshots) or a grant write (`Write`: its holder, and `gives_read`: read or above, any `until`, no self-removal, applied in the walk here).
 - `hops`: the edges of the path its commit states for that thing, key hop first (a hop's holder is a thing or a key: the derivation is generic over its holder type, `evidence::Holds`); `None` while not known here (a split entry waiting to open: notes/path-form.md); `open_path` when it opens. A part with no known path brings no path edges.
 - Per unit: its thing and its unit's things (`join`, `leave`).
 
@@ -28,7 +28,7 @@ Copies are keyed per thing, so a thing's record reaches a reader only by the rec
 ## Steps
 
 ## Incremental
-State per unit: `atoms` (per edge, the bodies bringing it) and the closure (`members`, `edges`). Global indexes: copies per thing, per edge written, per holder. Reverse: edge → units using it, copy → units holding it as member, thing → units whose unit holds it, base → units placing its keys.
+State per unit: `atoms` (per edge, the bodies bringing it) and the closure (`members`, `edges`). Global indexes: copies per thing, per edge written, per holder. Reverse: edge → units using it, copy → units holding it as member, thing → units whose unit holds it.
 
 Monotone changes extend the closure from what they add (`close`); a change that can shrink it (a forget, a body's last atom gone, a retag out) marks the units it touches dirty, and each is closed again from its atoms and seeds (O(its closure), never O(its bodies)).
 
@@ -50,7 +50,7 @@ The module takes changes by call and does work in proportion to them. Its lookup
 A removal reaches a thing other than its own by the evidence closure (wherever a node holds both it and a write on its edge it judges) and by **carried lowerings** (spec/crypto.md §4): a keyset of M lists the explicit lowerings below write or admin its rotator holds applied on M or below it, and is held only with those grant writes. `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries (`carried_lowerings`) beside the derivation's output; the derivation does not seed its closure with them, as held-model's `Rule::keysets` does (issues/engine-evidence-trails-model.md: making them a seed).
 
 ## The engine's input (`evidence::held`)
-`held::copies` reads every commit in `ix.commits` (any validity) into copies, from the index and the held `sync.0` bodies, nothing kept:
+`held::copies` reads every commit in `ix.commits` (any validity) into copies, from the index, nothing kept:
 - Per aspect on a thing one part; a `roles.0` aspect one part per grant write its commit makes there (`ix.held.grant_commit`: kind, holder, `gives_read` from the edge, no self-removal), hops by `osis_perm::paths::hops` along the role commit's one path; every other aspect and each purge item a content part, hops from `validity::stated` (`None` while a split entry is unopened). An unresolved removal (no ops) is one content part.
 - Records: `held::mint`, every held record naming a mint admin.
 
@@ -58,7 +58,7 @@ A removal reaches a thing other than its own by the evidence closure (wherever a
 
 ## The kept derivation (`evidence::kept`)
 The engine keeps one derivation (`Core::evidence`, `Engine::kept_evidence`): every held commit's copies, every held record's mint admin, each read thing (`SyncRows::read`) as a unit with itself as its thing and its sync unit. Each input is followed per key by a `memo::Effects` (a held commit's `copy_parts`, a thing's mint admin, whether a thing is read, whether a read thing's unit holds a thing), wanted from the containers' feeds (`ix.commits`, `SyncRows::read`, `Closure::read_feed`), so an ask settles the keys whose reads were written since the last and gives each difference to the derivation (`add`, `forget_all`, `add_record`, `remove_record`, `add_sid`, `remove_sid`, `join`, `leave`). A rollback moves the stamps it undoes, so the keys it touched settle again.
-- A commit's copies change without the commit: a record up one of its things' chains arriving, its role commit reading resolving, its split entry opening, its `sync.0` body arriving. `copy_parts` reads each through a stamped container, so the commit is due by itself; nothing names these cases.
+- A commit's copies change without the commit: a record up one of its things' chains arriving, its role commit reading resolving, its split entry opening. `copy_parts` reads each through a stamped container, so the commit is due by itself; nothing names these cases.
 - `sync/certified.rs` follows each read thing's certificates by what deriving them read (`Effects<Tid, Certs>`; `sync_certificates`: `required`, `edges`, and `closure_of` for mintings, frozen history and current keys, each a stamped read of the derivation's rows, beside the engine's indexes), so a follow derives the certificates of the things whose inputs moved and writes their rows' differences (`Certified::put`). A certificate is its seeds closed over records: each record's contribution (the records up its chain, its mintings with their evidence: `Engine::record_certificates`) is a memo per record (`Core::record_certs`), merged per follow, so a make derives the new record's alone; the merge and the rows' diff stay O(the certificate), set operations only. A memo answer read through `Engine::certificates`' copy is the kept derivation's (no closure reads a unit); one derived on the copy reads the copy's stamps, which move when it drops. The follow is counted (`certified: follows`, `certificates: record contributions derived`; osis `minting::minting_a_thing_with_admin_home_costs_what_it_changed_*` flat at 80 and 400 things). The asks outside a follow read the derivation as it stands (`evidence_now`); `Engine::certificates` of a thing not read adds it as a unit on a copy.
 - A copy of the engine copies the derivation (`kept::Own`): its stamps are the copy's, as the copy's followers' reads are (`osis_base::copying`). Shared by `Arc` between a world and its copy, the copy's first change cloned it outside the copy and its followers kept reading the stamps of a table nothing wrote.
 - Oracles: `Engine::kept_differs` (the kept copies, records, units and each unit's required copies and edges against `held::derive` over the same inputs, and the derivation's own `check`) and `certified_differs` (each read thing's followed certificates against `sync_certificates` anew, the rows against those written from nothing), run by `check_evidence` and, in debug builds, at the 1st, 2nd, 4th, ... follow of each engine.

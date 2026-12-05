@@ -56,7 +56,7 @@ A bin at nodes keeping S unread (writers retire entries with a soft key, restore
 - spec/sync-compaction.md §2: a superseded ephemeral part vanishes whole so a later removal or undo of the superseding write does not show it again; the rest of an applied ephemeral commit's trees are fetched at once because peers hold them in memory only.
 
 ## Accepted
-- An ex-writer or ex-admin keeps old-step delete keys and, as a reader, the sync key, so it can delete its own old `author` bodies or old `admin` bodies at nodes keeping S unread; healed by any holder's next pass (spec/sync-judgement.md §4). Level 3 needs the write key, so `writer` bodies are safe.
+- An ex-writer deletes at a node keeping S unread only until that node's head moves past its removal (a Delete is signed under a head write key); what it deleted is healed by any holder's next pass (spec/sync-judgement.md §4).
 - A malicious current writer can wipe `writer`-purgeable bodies at nodes keeping S unread; write access already lets it reset them everywhere.
 - Storage at nodes keeping S unread under `author` and `author_or_admin` grows with superseded bodies until a snapshot with the right over them is written and their right holders sync: under `author_or_admin` an admin's or their author's, under `author` their author's only. So departed authors' `author` bodies stay for good, their `author_or_admin` ones until an admin compacts (a removal is the natural moment). Measured in notes/growth.md.
 - Bounds read on a node's own clock straddle: two nodes either side of a keep-at-least bound or a grant's `until` may delete and log one body again for as long as their clocks differ; spec/sync-judgement.md §4 bounds it to one logging per change of ground.

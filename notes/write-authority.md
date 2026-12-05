@@ -18,15 +18,15 @@ Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's e
   - A malicious current writer of T can delete any entry at T's stores (today: `writer`-class deltas and its own). Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation. spec/sync-hostile.md §2 changes accordingly.
 - Given up: a thing's admin who only reads S deleting at S's stores itself (per-blob levels gave it that); its purge reaches them through S's writers.
 
-## 2. The head: current epochs, no steps
+## 2. The head: current covering epochs
 The rules are spec/sync-store.md §3 Head. Why:
 - **Covering, found by the model** (`HC_nocover`): a writer rotating concurrently with a lowering boxes the lowered writer at an epoch that stays current; a store taking stamps under any current epoch keeps taking that writer's.
-- **The gap it closed**: with admin-issued steps a writer's rotation moved no head until an admin was online, so a removed sync holder kept opening and a lowered writer kept stamping meanwhile.
+- **Why any rotation moves the head**: with heads moved only by admin-issued steps, a writer's rotation would move no head until an admin was online, so a removed sync holder would keep opening and a lowered writer keep stamping meanwhile.
 - **Junk keys**: a writer can publish a write key whose secret it boxes to nobody else, making itself the only stamper until an honest writer, finding no secret it holds for a current epoch, rotates (model: `Junk`, `Follow` holds). Availability only.
-- **Reworked, not done here**: StepKeys (sealing a holder by keysets its steps bind) becomes keysets bound by their rotation commits; the Steps and Entry models; notes/sync-access.md.
+- **Models still to rework**: core/test/tla StepKeys (sealing a holder by keysets its steps bind) becomes keysets bound by their rotation commits; the Steps and Entry models.
 
 ## 3. Derived write keys: why additive is sound
-The rule is spec/crypto.md §4 Derived epochs (write and delete keys; May derive).
+The rule is spec/crypto.md §4 Derived epochs (write keys; May derive).
 - With §1 and §2, the only public keys anyone without the secret checks are a write epoch's write key (stores of T's bag) and a sync epoch's step key (sync-only claimants and their stores). Admin epochs need none; read epochs a KEM key only where published for actors.
 - **Soundness for this use**:
   - A child scalar plus the parent's public key gives the parent's scalar (a_M = a_T − t), so every sibling's. A derived write epoch must never reach a holder that lacks its parent. Symmetric secrets (read, sync, and the seed material of everything else) stay hardened kdf outputs and may be boxed anywhere.

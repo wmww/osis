@@ -4,7 +4,7 @@
 ## Learns
 - Of each thing it keeps unread: the tid, its unit and sync secrets (spec/sync-store.md §2 What a sync holder learns).
 - Overlaps between units (shared commit blobs and certificate copies; list and record blobs and per-unit copies share nothing). Nesting only as far as overlap shows it.
-- Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs), the delete-key commitments per level (which kinds of right may delete), expiry times, arrival times, deletions and pending deletion times.
+- Blob counts, padded sizes, each blob's class (durable, ephemeral, relay-only), which entries carry a filler wrap (chunk, tree-node and page blobs), expiry times, arrival times, deletions and pending deletion times.
 - Which units one connection opens (so: holds a credential of), and client addresses.
 - Which accounts and other things dial it: a dialer proves the things it acts for (its node thing, its account, link keys) to every key it chose to dial (spec/sync-opens.md §2), so the node links them to the units the connection opens; a node key only between nodes of one account.
 - The roster bucket of each boxing commit's claim blocks (padded to a power of two with dummies, spec/sync-store.md §3) and of a rotation commit, by its padded size; which claim keys open S toward it, and when.

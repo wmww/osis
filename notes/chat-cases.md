@@ -208,8 +208,8 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 |---|---|---|
 | Does removing a member from the top realm remove them from every channel at once? | yes | yes |
 | Does one commit protect all new content from the removed member (channels re-key on the next sync)? | yes | yes⁴¹ |
-| Does cutting the removed member's write and sync keys need an admin step per channel per node keeping the chat unread? | no | no⁴¹ |
-| Can the removed member keep writing junk to a channel until its step is registered there? | no | yes! |
+| Does cutting the removed member's write and sync keys need an admin act per channel per node keeping the chat unread? | no | no⁴¹ |
+| Can the removed member keep writing junk to a channel until the channel's re-key reaches each node keeping it unread? | no | yes! |
 | Removal under 10 MB sent at 1000 members and 100 channels? | yes | yes⁴² |
 | Removal under 10 MB sent at 100,000 members (nested rosters) and 100 channels? | yes | yes⁴² |
 | Does a member's lost node or leave cost the next poster the top realm's whole rotation? | no | yes! |
@@ -268,9 +268,9 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 38. admins may always purge (spec/commits.md §5): no setting makes a message undeletable.
 39. the purge author is a member of every thing's stated path, so validity checks it (notes/path-form.md, Whom a write is by): a valid commit's purge author is its sender.
 40. 2.7 MB of key boxes, plus the frontier: about 34 B per message the member ever sent (3.4 MB at 10^5; past the list bound the rest go in the remover's addenda, notes/removal.md Frontier encoding). Past about 2x10^5 messages from the member, no.
-41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's step (in its re-key) registered at each node keeping it unread, which any reader holding the path does (spec/sync-store.md §6); until then the removed member reads ciphertext and can log entries.
+41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's re-key at each node keeping it unread, where it moves the head; any holder giving it does (spec/sync-store.md §6 A store moves); until then the removed member reads ciphertext and can log entries.
 42. At 1000: 2.7 MB plus about 11 KB per channel, spread over members' passes. At 100,000 with tiers of 1000: the tier (2.7 MB), the top realm (100 boxes), then channels; estimated.
-43. All three roles rotate on every realm and chat the mod administered, admins only; the ex-mod keeps delete keys until each unit is stepped.
+43. All three roles rotate on every realm and chat the mod administered, admins only; the ex-mod can delete at stores until each unit's head moves past its removal.
 44. Every syncing node logs its path's evidence (11.5 KB per account) and keys (1.5 KB) under each unit it reads: about 13 MB once at 1000; about 1.4 GB at 100,000.
 45. By roles, no: a role is the maximum over paths and `until` only ends a grant. Mods write a muted set with a time; honest clients hide and mods purge; a modified client posts on.
 46. Messages on a thing minted with admin the chat, with an admin grant for the delete role (spec/permissions.md §1): purge without roster or lock; one more rotation per kick.
@@ -281,6 +281,6 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 51. Grant the private channel only to a role realm. Left: the nodes keeping it unread see its unit, and a purge across channels shows their tids.
 52. Entry counts are drowned by certificates (no kind in the log); a latest-time register per channel on the realm, written by posters, is the cheap source.
 53. Threads and forum posts are reply chains inside the channel, grouped by the app.
-54. A thing the realm reads (minted with it as admin, or granted to it) is in the realm's sync unit while a strong on the realm references it; an independent one syncs under its own unit too. Whether writers may remove one is the realm schema's choice: strongs in an admin-only aspect (`^`, spec/data-model.md §2) only admins remove; in `holds.0` any member may, and the thing leaves the realm's sync unit, going where nothing else references it (spec/sync-set.md §3).
+54. A thing the realm reads (minted with it as admin, or granted to it) is in the realm's sync unit while a strong on the realm references it; it syncs under its own unit too. Whether writers may remove one is the realm schema's choice: strongs in an admin-only aspect (`^`, spec/data-model.md §2) only admins remove; in `holds.0` any member may, and the thing leaves the realm's sync unit, going where nothing else references it (spec/sync-set.md §3).
 55. Every thing's role history is kept forever and readable by its holders.
 56. Roles: lower the top realm's role on each channel, one commit per channel; one step only as a client-honored flag.

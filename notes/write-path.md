@@ -21,8 +21,8 @@ So no kind of thing signs: a node root is an ordinary thing minted with its node
 
 ### What a path is
 - For each thing T a commit writes, it states a path [A1, ..., Ak]: no thing twice, none of them S. Its **hops** are the key hop, then consecutive members of [S, A1, ..., Ak, T], each joined by **descent** (record grants down the mint chain) where the first is a mint ancestor of the second, else by its direct grant. The path's role on T is the minimum over its hops.
-- Only grant holders and the things they hold on are listed; dependents below the last listed thing are reached by descent.
-- **Why descent**: had a path to end at a holder on T's independent, a thing becoming independent would change which paths are valid, and a concurrent write by a node unaware of the promotion would fall (spec/permissions.md, Same thing, other cost). Record grants stand through a promotion.
+- Only grant holders and the things they hold on are listed; things minted down from the last listed thing are reached by descent.
+- **Why descent**: record grants are grants like any, so a path down a mint chain needs no listing per hop, and which epochs a thing has (derived or random) never changes which paths are valid.
 - **A write acts only as things on its chain**: its purge author is S or a listed thing.
 - **The end**: a write needs its role on T, except a self-removal, which needs admin on the grant's holder X: its path ends at X.
 
@@ -113,7 +113,7 @@ No eager delivery: nothing logs a removal for its own sake.
 
 ## 3. Core without accounts
 **Rule: core has things, signing keys, roles and paths; an account is an arrangement of them a library makes.**
-- An account is an ordinary independent thing A: its roster is its members, its private things its dependents. A role on A reaches everything A holds a role on, so a space to share is another realm.
+- An account is an ordinary thing A: its roster is its members, its private things those minted with it. A role on A reaches everything A holds a role on, so a space to share is another realm.
 - **The last admin is a writer's check only** (spec/permissions.md §1 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
 - What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
