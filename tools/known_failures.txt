@@ -24,6 +24,7 @@ osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md held-model differs: validity of commit
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736124,OSIS_ORDER_LEN=60 issues/stood-rotation-unkept.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference

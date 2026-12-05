@@ -1,5 +1,5 @@
 # Commits listing keys a rotation places pend where the rotation has not arrived
-> Summary: Since keysets place interim delete keys (heads, notes/dependence-proposal.md Build order 2a), every rotation moves the keys a write lists, so a node receiving a write before the rotation placing its keys holds it pending (Miskeyed), and a re-judge can oscillate; seven osis-engine tests built on the old order and two `keys.0`-compaction properties fail (each passes with key checks off), one hangs (ignored).
+> Summary: Since keysets place interim delete keys (heads, notes/dependence-proposal.md Build order 2a), every rotation moves the keys a write lists, so a node receiving a write before the rotation placing its keys holds it pending (Miskeyed); seven osis-engine tests built on the old order and two `keys.0`-compaction properties fail (each passes with key checks off).
 > Priority: normal
 > Tags: engine, tests
 
@@ -11,6 +11,5 @@ Failing, each passing with key checks off (`Core::wrong_keys` empty), so key pla
 - osis-engine `keys::rotation_out_of_order_spec_crypto_4` (keys.rs:88)
 - osis-engine `validity::differing_copies_join_by_copy_order_alike_spec_perm_5_2` (validity.rs:1585, `Pending(.., Miskeyed(..))`)
 - After a `keys.0` compaction (a joining node lacks the replaced keyset bodies that placed the keys its commits list): osis-engine properties `rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4` (every seed), `own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4` (seeds 0-3).
-- Hangs, ignored: osis-engine `sides::tests::a_remover_sides_with_its_own_counter_removal_spec_permissions_5_1` (a placing cycle, traced: notes/dependence-proposal.md Build order 2a).
 
 Fix: each test hands the receiver the rotation placing the keys, or the design drops per-blob delete keys (notes/dependence-proposal.md, Questions for Tess), which ends key checks.

@@ -718,6 +718,10 @@ indexes! {
     /// `Dropped::keysets`), each with those bodies' commits: (actor, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/crypto.md §4, Held keyset).
     pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
+    /// The keys invalid `keys.0` bodies placed while they stood (spec/crypto.md §7 Checked
+    /// keys): (actor, role, key) -> per body, (the stamp it places from, the `ts` of the cut that
+    /// ended it). A body that never stood places nothing.
+    pub stood: JMap<(Tid, osis_base::Role, [u8; 32]), BTreeSet<(Ts, Ts)>>,
     /// The box records of each epoch (spec/crypto.md §4 Box records): (actor, role, epoch) for
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
@@ -1471,6 +1475,11 @@ impl Core {
         self.ix.keysets_invalid.run(actor_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
+    /// Every key of actor `m` an invalid `keys.0` body placed while it stood (`Indexes::stood`).
+    pub(crate) fn stood_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, [u8; 32], &BTreeSet<(Ts, Ts)>)> {
+        self.ix.stood.run(actor_run(m), (*m, osis_base::Role::Sync, [0; 32])..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
+    }
+
     /// Whether keyset `e` of role `r` of `m` is held invalid (spec/crypto.md §4, Held keyset): an
     /// invalid body writes it and no valid one does.
     pub(crate) fn keyset_invalid(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> bool {
@@ -2171,6 +2180,7 @@ impl Core {
             ix: Indexes {
                 keysets: JMap::by_run(|k| actor_run(&k.0)),
                 keysets_invalid: JMap::by_run(|k| actor_run(&k.0)),
+                stood: JMap::by_run(|k| actor_run(&k.0)),
                 sealed: JMap::by_run(|k| actor_run(&k.0)),
                 boxed: JMap::by_run(|k| actor_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| actor_run(&k.0)),

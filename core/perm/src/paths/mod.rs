@@ -558,6 +558,12 @@ impl<S: Store> Paths<S> {
         self.facts.judge(&self.timeline, c, ix, &mut Counts::default())
     }
 
+    /// Up to where part `ix` of `c`, a delta not valid over what is held, stood: the key of the
+    /// first cut that ended it (`None`: it never stood, or no cut ended it).
+    pub fn stood_until(&self, c: &Commit, ix: u32) -> Option<Key> {
+        self.facts.stood_until(&self.timeline, c, ix, &mut Counts::default())
+    }
+
     /// The right part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
     /// or not (`None`: no request): the same point query as `right`.
     pub fn judge_right(&self, c: &Commit, ix: u32) -> Option<Right> {

@@ -296,9 +296,18 @@ fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
     }
 }
 
-/// Notes the keysets an invalid `keys.0` body of `actor` (commit `id`) writes
-/// (`Indexes::keysets_invalid`).
-fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRec]) {
+/// Notes the keysets an invalid `keys.0` body of `actor` (part `ai` of commit `id`) writes
+/// (`Indexes::keysets_invalid`), and the keys it placed while it stood (`Indexes::stood`).
+fn note_invalid(core: &mut Core, id: &CommitId, ai: usize, actor: &Tid, keysets: &[KeysetRec]) {
+    // read off the walk; one behind the held set (a batch's middle) is read once it is given the
+    // change: the thing is judged again then, which notes the body again (`rejudge_once`)
+    let walk = !core.ix.held.is_touched();
+    if !walk {
+        core.stale_things.insert(*actor);
+    }
+    let until = core.ix.commits.get(id).filter(|_| walk).and_then(|m| super::validity::stood_until(core, id, &m.header, &m.view, ai));
+    let h_ts = core.ix.commits.get(id).map(|m| m.header.ts);
+    let placed = core.placed_keys(actor);
     for k in keysets {
         let key = (*actor, k.role, k.epoch);
         let mut at = core.ix.keysets_invalid.get(&key).cloned().unwrap_or_default();
@@ -306,7 +315,17 @@ fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRe
             core.ix.keysets_invalid.insert(key, at);
             core.touch();
         }
+        // placed from its write's stamp, as a valid body (`note_keysets`), up to the cut that ended it
+        let (Some(until), Some(ts), Some(pk)) = (until, h_ts, k.key) else { continue };
+        let since = k.at.unwrap_or(ts).min(ts);
+        let key = (*actor, k.role, pk);
+        let mut spans = core.ix.stood.get(&key).cloned().unwrap_or_default();
+        if spans.insert((since, until)) {
+            core.ix.stood.insert(key, spans);
+            core.touch();
+        }
     }
+    core.placed_moved(actor, &placed);
 }
 
 /// Re-derives `epoch_intro`, `keysets`, `sealed` and `boxed` of `actors` from their valid
@@ -337,6 +356,10 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
         for (r, e) in invalid {
             tx.core.ix.keysets_invalid.remove(&(*a, r, e));
         }
+        let stood: Vec<(Role, [u8; 32])> = tx.core.stood_noted(a).map(|x| (x.0, x.1)).collect();
+        for (r, k) in stood {
+            tx.core.ix.stood.remove(&(*a, r, k));
+        }
     }
     let ak = osis_base::Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
     for a in actors {
@@ -346,10 +369,10 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
             let Some(ai) = m.aspect(a, &ak) else { continue };
             if !m.valid_at(ai) {
                 if let Some(d) = m.dropped(ai) {
-                    note_invalid(tx.core, &id, a, &d.keysets);
+                    note_invalid(tx.core, &id, ai, a, &d.keysets);
                 }
                 if let Some(d) = super::held_part(tx, &id, ai)? {
-                    note_invalid(tx.core, &id, a, &KeysBody::of(d.fragment()).recs);
+                    note_invalid(tx.core, &id, ai, a, &KeysBody::of(d.fragment()).recs);
                 }
                 continue;
             }
@@ -607,7 +630,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
             note_sealed(tx.core, &a.tid, &k.sealed);
         } else {
-            note_invalid(tx.core, id, &a.tid, &k.recs);
+            note_invalid(tx.core, id, *ai, &a.tid, &k.recs);
         }
     }
     // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::boxed`)

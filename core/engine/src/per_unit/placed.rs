@@ -1,14 +1,21 @@
 //! The delete keys placed on a thing (spec/crypto.md §7 interim: Header list, Checked keys): a
 //! write epoch's write key and an admin epoch's delete key, each placed by the earliest held
-//! valid body of its keyset (`HeldKeyset::key`, `since`). Read off the held keysets (`Indexes::
-//! keysets`), so a function of the thing's held valid `keys.0` bodies alone.
+//! valid body of its keyset (`HeldKeyset::key`, `since`), and by each invalid body from its
+//! stamp up to the cut that ended it (`Indexes::stood`). Read off the held keysets, so a
+//! function of the thing's held `keys.0` bodies and their standing alone.
 //!
 //! Invariant (what the check rests on): a level-1 or level-3 key a header lists is taken as right
-//! only where it is a key a valid keyset of a thing up the written thing's record chain bears,
-//! that keyset's body ordered before the commit. Only a rotator of the role writes its keyset,
-//! and no secret this node holds is read: every node holding the same bodies places the same
-//! keys. A non-admin signer's own key is placed by no keyset, so a part listing it applies
-//! nowhere (unjudgeable, `Core::miskeyed`).
+//! only where it is a key a keyset of a thing up the written thing's record chain bears, that
+//! keyset's body ordered before the commit and standing at it: valid, or ended only by a cut
+//! ordered at or after the commit. Only a rotator of the role writes its keyset, and no secret
+//! this node holds is read: every node holding the same bodies places the same keys. A
+//! non-admin signer's own key is placed by no keyset, so a part listing it applies nowhere
+//! (unjudgeable, `Core::miskeyed`).
+//!
+//! Invariant (why judging ends): a commit's key verdict reads only what is ordered before it. A
+//! cut the commit makes (or one after it) cannot unplace the keys it lists, so its verdict never
+//! flips with the validity it moves (a removal listing the keys of the rotation its list leaves
+//! out would otherwise flip both forever).
 
 use crate::engine::Core;
 use osis_base::format::{DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER};
@@ -16,8 +23,20 @@ use osis_base::{CommitId, Role, Tid, Ts};
 use osis_commit::Header;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Per (level, key), the earliest stamp a keyset placing it is held from.
-pub(crate) type Placed = BTreeMap<(u8, [u8; 32]), Ts>;
+/// Per (level, key), each span a keyset body places it over: from a stamp, up to and including
+/// the `ts` of the cut that ended the body (`None`: valid, for good).
+pub(crate) type Placed = BTreeMap<(u8, [u8; 32]), BTreeSet<(Ts, Option<Ts>)>>;
+
+/// Whether `spans` place a key for a commit at `ts` (`None`: at any): after a span's stamp, at
+/// or before its end (a commit is judged at the start of its `ts`, before any cut at it).
+fn places(spans: &BTreeSet<(Ts, Option<Ts>)>, ts: Option<Ts>) -> bool {
+    spans.iter().any(|(since, until)| ts.is_none_or(|ts| *since < ts && until.is_none_or(|u| ts <= u)))
+}
+
+/// Whether every span of `before` lies within one of `after`.
+fn covered(before: &BTreeSet<(Ts, Option<Ts>)>, after: Option<&BTreeSet<(Ts, Option<Ts>)>>) -> bool {
+    before.iter().all(|(s, u)| after.is_some_and(|a| a.iter().any(|(s2, u2)| s2 <= s && u2.is_none_or(|u2| u.is_some_and(|u| u <= u2)))))
+}
 
 /// The level a keyset of role `r` places its key at.
 fn level_of(r: Role) -> Option<u8> {
@@ -31,10 +50,15 @@ fn level_of(r: Role) -> Option<u8> {
 impl Core {
     /// The keys `t`'s held keysets place (`Placed`). O(keysets of `t`).
     pub(crate) fn placed_keys(&self, t: &Tid) -> Placed {
-        let mut out = Placed::new();
+        let mut valid: BTreeMap<(u8, [u8; 32]), Ts> = BTreeMap::new();
         for (r, _, k) in self.keysets_noted(t) {
             let (Some(level), Some(key), Some(since)) = (level_of(r), k.key, k.since) else { continue };
-            out.entry((level, key)).and_modify(|s| *s = (*s).min(since.ts)).or_insert(since.ts);
+            valid.entry((level, key)).and_modify(|s| *s = (*s).min(since.ts)).or_insert(since.ts);
+        }
+        let mut out: Placed = valid.into_iter().map(|(k, s)| (k, BTreeSet::from([(s, None)]))).collect();
+        for (r, key, spans) in self.stood_noted(t) {
+            let Some(level) = level_of(r) else { continue };
+            out.entry((level, key)).or_default().extend(spans.iter().map(|(s, u)| (*s, Some(*u))));
         }
         out
     }
@@ -50,7 +74,7 @@ impl Core {
         // keys only placed, or placed earlier: no key held as right turns wrong, but on a minting
         // of `t` read as listing its first epochs' keys (`first_keys`), which a key placed before
         // it turns to the check
-        let grew = before.iter().all(|(k, since)| after.get(k).is_some_and(|s| s <= since));
+        let grew = before.iter().all(|(k, spans)| covered(spans, after.get(k)));
         self.waits.keys_moved.insert(*t);
         let again: BTreeSet<CommitId> = match grew {
             // the usual move (a rotation): only a commit held as wrong may turn, O(those)
@@ -99,7 +123,7 @@ impl Core {
             && h.key.is_none()
             && h.aspects.iter().any(|x| x.tid == *t && x.ak.as_str() == osis_commit::retention::CREATED)
             && self.created(t).is_some_and(|r| r.key().is_some())
-            && !self.record_chain(t).filter_map(|s| s.thing()).any(|x| self.placed_keys(&x).values().any(|since| *since < h.ts))
+            && !self.record_chain(t).filter_map(|s| s.thing()).any(|x| self.placed_keys(&x).values().flatten().any(|(since, _)| *since < h.ts))
     }
 
     /// What the key check reads of header `h`, for a failing check's message: per delta listing
@@ -107,7 +131,7 @@ impl Core {
     pub(crate) fn explain_keys(&self, h: &Header) -> String {
         let per = |a: &osis_commit::AspectEntry| {
             let keys: Vec<String> = a.keys.iter().filter_map(|k| h.keys.get(*k)).filter(|k| k.level != DELETE_AUTHOR).map(|k| format!("{}:{:?}", k.level, self.key_base(&a.tid, k.level, &k.key, Some(h.ts)))).collect();
-            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?}", s.thing().map(|t| self.placed_keys(&t).values().copied().collect::<Vec<_>>()))).collect();
+            let chain: Vec<String> = self.record_chain(&a.tid).map(|s| format!("{s:?} placed {:?}", s.thing().map(|t| self.placed_keys(&t).into_values().flatten().collect::<Vec<_>>()))).collect();
             format!("{} {} [{}] chain {chain:?}", a.tid, a.ak.as_str(), keys.join(" "))
         };
         h.aspects.iter().map(per).collect::<Vec<_>>().join("; ")
@@ -179,7 +203,7 @@ impl Core {
     pub(crate) fn key_base(&self, t: &Tid, level: u8, key: &[u8; 32], ts: Option<Ts>) -> Option<Tid> {
         for step in self.record_chain(t) {
             let cur = step.thing()?;
-            if self.placed_keys(&cur).get(&(level, *key)).is_some_and(|since| ts.is_none_or(|ts| *since < ts)) {
+            if self.placed_keys(&cur).get(&(level, *key)).is_some_and(|spans| places(spans, ts)) {
                 return Some(cur);
             }
         }
@@ -231,7 +255,7 @@ mod tests {
             let core = &p.engine.core;
             let placed = core.placed_keys(&g);
             for (level, key) in [(DELETE_ADMIN, delete), (DELETE_WRITER, write)] {
-                let since = *placed.get(&(level, key)).expect("placed");
+                let since = placed.get(&(level, key)).and_then(|s| s.first()).expect("placed").0;
                 assert!(core.key_right(&t, level, &key, Ts::MAX), "a thing under g lists g's key");
                 assert!(core.key_right(&g, level, &key, Ts::MAX));
                 assert!(!core.key_right(&t, level, &key, since), "not before the body placing it");
@@ -289,7 +313,7 @@ mod tests {
         let minting = (*core.ix.commits.get(&c).unwrap().header).clone();
         assert!(core.wrong_keys(&minting).is_empty(), "its minting lists its first epochs' keys");
         let listed = minting.keys.iter().position(|k| k.level != DELETE_AUTHOR).unwrap();
-        let since = core.placed_keys(&n).values().copied().min().unwrap();
+        let since = core.placed_keys(&n).values().flatten().map(|(s, _)| *s).min().unwrap();
         assert_eq!(since, minting.ts, "its minting places its first keys");
         let mut later = minting.clone();
         later.ts = Ts::from_u64(minting.ts.to_u64() + 1).unwrap();
@@ -408,4 +432,86 @@ mod tests {
         assert!(!e.pends(&c));
     }
 
+
+    // spec/crypto.md §7 (Checked keys), spec/permissions.md §5.2: bob, admin of g, rotates (R);
+    // alice then removes bob with a list leaving R out, listing R's keys. The removal cuts R's
+    // path, so R is invalid, but R stood at the removal: its keys are right there, and the
+    // removal applies everywhere. Judged by R's validity alone, the removal's keys and R's
+    // validity flip each other forever (re-judging never settles: the pass bound in
+    // `rejudge_all`). R's keys are right before the removal and wrong after it.
+    #[test]
+    fn a_removal_listing_the_keys_of_a_rotation_its_list_leaves_out_applies_spec_crypto_7() {
+        let (mut lp, g, _) = world();
+        let bob = lp.peers[1].engine.tid();
+        lp.peers[0].engine.grant(&g, &bob, &ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let r = lp.peers[1].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let [delete, _] = lp.peers[0].engine.core.listed_keys(&g).map(|k| k.unwrap().to_bytes());
+        let mut m = Mutation::new();
+        lp.peers[0].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, bob)).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<CommitId>::new()));
+        m.unchecked();
+        lp.peers[0].engine.core.skip_writer_rules = true;
+        let cut = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.peers[0].engine.core.skip_writer_rules = false;
+        lp.sync_all().unwrap();
+        for p in &lp.peers {
+            let core = &p.engine.core;
+            let (rm, cm) = (core.ix.commits.get(&r).unwrap(), core.ix.commits.get(&cut).unwrap());
+            assert!(rm.valid().iter().all(|v| !v), "R falls to the cut");
+            assert!(core.wrong_keys(&cm.header).is_empty() && cm.valid().iter().all(|v| *v), "the removal lists R's keys and applies");
+            assert!(!p.engine.roster(&g).contains_key(&bob), "bob removed");
+            let (rts, cts) = (rm.header.ts, cm.header.ts);
+            assert!(core.key_right(&g, DELETE_ADMIN, &delete, cts) && core.key_right(&g, DELETE_ADMIN, &delete, Ts::from_u64(rts.to_u64() + 1).unwrap()));
+            assert!(!core.key_right(&g, DELETE_ADMIN, &delete, Ts::from_u64(cts.to_u64() + 1).unwrap()), "not after the cut");
+        }
+    }
+
+    // spec/crypto.md §7 (Checked keys): where a rotation stood moves with the cuts of its path. Bob,
+    // admin of g beside carol, rotates (R), sent to alice alone; carol, not holding R, removes bob,
+    // her list leaving R out; alice later removes bob with a list leaving R out, listing R's keys.
+    // Bob gets alice's removal first, R standing at it, then carol's earlier cut: R stood only up
+    // to it, so alice's removal turns wrong (the end every order of delivery reaches).
+    #[test]
+    fn an_earlier_cut_arriving_late_ends_where_a_rotation_stood_spec_crypto_7() {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let mut m = Mutation::new();
+        let g = lp.peers[0].engine.new_thing(&mut m, tids[0]);
+        lp.peers[0].commit(m).unwrap();
+        lp.hold(g);
+        lp.peers[0].engine.set_actor(&g, true).unwrap();
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let r = lp.peers[1].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().unwrap();
+        lp.sync(1, 0).unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        lp.advance(1_000);
+        let mut m = Mutation::new();
+        lp.peers[0].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[1])).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<CommitId>::new()));
+        m.unchecked();
+        lp.peers[0].engine.core.skip_writer_rules = true;
+        let cut = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.peers[0].engine.core.skip_writer_rules = false;
+        lp.sync(0, 1).unwrap();
+        assert!(!lp.peers[1].engine.core.miskeyed(&cut, &g), "R stands at alice's removal while carol's cut is not held");
+        lp.sync(2, 1).unwrap();
+        lp.sync_all().unwrap();
+        for p in &lp.peers {
+            let core = &p.engine.core;
+            assert!(core.ix.commits.get(&r).unwrap().valid().iter().all(|v| !v), "R falls to carol's cut");
+            // held miskeyed at its writer (an own commit stays), pending elsewhere
+            let pends = p.engine.pending().iter().any(|(c, why)| *c == cut && matches!(why, crate::Reason::Miskeyed(_)));
+            assert!(pends || core.miskeyed(&cut, &g), "R stood only up to carol's cut, before alice's removal");
+        }
+    }
 }

@@ -503,6 +503,12 @@ impl<S: Store> Timeline<S> {
         self.paths.judge(h, ix)
     }
 
+    /// The `ts` of the cut that ended part `ix` of `h`, a delta not valid over what is held
+    /// (`Paths::stood_until`; `None`: it never stood, or no cut ended it).
+    pub fn stood_until(&self, h: &paths::Commit, ix: u32) -> Option<Ts> {
+        self.paths.stood_until(h, ix).map(|k| k.ts)
+    }
+
     /// The grant `key` holds on `thing` after every applied write (§1 Key grant): its last applied
     /// write's value, else the record's key's admin from the start. `until` is not judged here.
     pub fn key_grant(&self, key: &SignKey, thing: &Tid) -> Option<Grant> {

@@ -8,7 +8,7 @@ use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, Tx, View};
 use crate::error::{Error, Result};
 use osis_commit::{Decoded, Header, Kind};
-use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Value};
+use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Ts, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind, Way};
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
@@ -991,6 +991,12 @@ pub(crate) fn reading_of(core: &Core, id: &CommitId, h: &Header, view: &View) ->
     read(core, id, h, view, true)
 }
 
+/// The `ts` of the cut that ended part `ai` of held commit `id`, a delta not valid
+/// (`osis_perm::Timeline::stood_until`; `None`: it never stood, or no cut ended it).
+pub(crate) fn stood_until(core: &Core, id: &CommitId, h: &Header, view: &View, ai: usize) -> Option<Ts> {
+    core.timelines().stood_until(&read(core, id, h, view, false).deltas(), u32::try_from(ai).ok()?)
+}
+
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
 /// out: judging the commit's own deltas reads neither (`Judge::by_path`), and listing them
 /// costs O(the commits carried).
@@ -1151,7 +1157,17 @@ impl<'a> Judge<'a> {
 pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
     let _s = osis_base::costs::span("rejudge");
     let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
+    // each pass after the first follows a verdict the one before moved, and every verdict reads
+    // only what it rests on, never back through itself (`per_unit::placed`, why judging ends):
+    // the passes are bounded by the held commits (debug builds)
+    #[cfg(debug_assertions)]
+    let (mut passes, bound) = (0usize, 2 * tx.core.ix.commits.len() + 4);
     loop {
+        #[cfg(debug_assertions)]
+        {
+            passes += 1;
+            debug_assert!(passes <= bound, "re-judging did not settle in {bound} passes: {:?}", tx.core.stale_commits);
+        }
         super::paths::refresh(tx);
         out.extend(rejudge_once(tx, rebuild, judged)?);
         if !tx.core.stale() {
@@ -1243,6 +1259,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     // a missing part judged again and still invalid may be judgeable now (a record come): it
     // drops if judged invalid (`retention::drop_invalid`)
     let mut missing_due: Vec<CommitId> = Vec::new();
+    // the actors of `keys.0` parts judged again and invalid: where such a body stood may have
+    // moved with its path's cuts (`Indexes::stood`), so their keysets are noted again
+    let mut stood_due: BTreeSet<Tid> = BTreeSet::new();
     {
         let core: &Core = tx.core;
         let mut judge = Judge::new(core);
@@ -1257,6 +1276,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 }
                 let v = judge.part(&m.header, &m.view, id, ai);
                 let old = m.valid_at(ai);
+                if !v && a.ak.as_str() == "keys.0" {
+                    stood_due.insert(a.tid);
+                }
                 if !v && !old && m.missing(ai) {
                     missing_due.push(*id);
                 }
@@ -1352,6 +1374,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         tx.core.index_validity(&id);
     }
     drop(judge);
+    keyset_flips.extend(stood_due);
     tx.core.drop_due.extend(missing_due);
     for (t, ak) in falls {
         crate::sync::falls::fell(tx, &t, &ak)?;
