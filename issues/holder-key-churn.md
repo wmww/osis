@@ -20,6 +20,6 @@ Measured in the engine (the commits of `grant`, `lower` and `ensure_rotated` pac
 | a member removed from H | H's rotation: 2.7 KB + 4.9 KB per remaining writer (12.5 KB at 2 holders, 32.2 KB at 6; a reader's boxes are 2.7 KB) | every reader of H, every box of it (a commit applies only with all its pages, spec/crdt.md §8) |
 | H's content changes | the change | every syncer of H's unit, path users included |
 
-So with m members and k independent things below H, one removal costs, by design and before any change here:
+So with m members and k things H holds a role on by grant, one removal costs, by design and before any change here:
 - **H's rotation, in m**: 52 KB at 10 members, 4.9 MB at 1,000 (2.7 MB if they only read), downloaded by each member: m times that across the network. Claims page (spec/wire.md §5 Claim pages), so nothing caps direct members; nested three deep at fan-out 47 a removal costs every member the top rotation (about 230 KB), and the members of the two holders below it theirs.
-- **A rotation of every thing below H, in k**: lazy (stale boxes, spec/crypto.md §4), 11.7 KB or more each, required for confidentiality (notes/test-scale.md Cost goals: "in proportion to the rosters of what it could read"). Fundamental; candidates are judged against it.
+- **A rotation of every thing H holds a role on by grant, in k** (things minted with H whose epochs are derived move with H's and need none, spec/crypto.md §4 Derived epochs): lazy (stale boxes, spec/crypto.md §4), 11.7 KB or more each, required for confidentiality (notes/test-scale.md Cost goals: "in proportion to the rosters of what it could read"). Fundamental; candidates are judged against it.

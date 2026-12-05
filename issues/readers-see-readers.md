@@ -8,8 +8,8 @@ An admin turns on hide-readers for a thing (an admin-only role-class aspect). Af
 
 ## Who learns what
 - **Admin, writer**: everything, as today. This can't be avoided: a writer rotates, and a rotation boxes every holder, so it has to see them all. The only way out is admin-only rotation, which notes/keys.md (Who rotates) rejects.
-- **Reader**: the public tier (grants that gave write or admin, with their evidence and keys, steps, the creation record, the public's grant). It also sees its own grant, its boxes and the grants on its own path (a member of holder H sees H's grant). Reader counts show only to within a factor of two (padding). Two readers that sync together learn they share the thing (proofs and opens show it).
-- **Sync holder (a store)**: the public tier and its own grant. Today it sees the whole roster, so it gains too. Steps and stamps are public tier, so it loses nothing.
+- **Reader**: the public tier (grants that gave write or admin, with their evidence and keys, the creation record, the public's grant). It also sees its own grant, its boxes and the grants on its own path (a member of holder H sees H's grant). Reader counts show only to within a factor of two (padding). Two readers that sync together learn they share the thing (proofs and opens show it).
+- **Sync holder (a store)**: the public tier and its own grant. Today it sees the whole roster, so it gains too. Head keys and stamps are public tier, so it loses nothing.
 
 ## Mechanism
 1. **Tier per grant.** A grant is in the writer tier for as long as none of its writes has given write or above. Its writes, its holder's public key record and the box records naming it go in a role section keyed by the **write** roles secret. The first write giving write or above moves the grant to the public tier, carrying its earlier writes along (promoting a reader shows its history). If a writer holds a writer-tier write on a grant that is public in its own timeline (written in parallel with the promotion), it logs a public-tier copy. Until that copy arrives, readers lack that write, as they would lack any removal not yet received. No public-tier verdict reads a writer-tier write: a write that is no longer hidden is public.
@@ -28,7 +28,7 @@ spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-store.m
 - A grant made by a reader with `may_grant`: the reader can't write the claim, so the grantee finds its box once a writer re-seals it.
 
 ## What it gives up
-- **Readers serving readers.** Readers no longer re-seal each other, bridge each other's key changes (notes/key-holding.md, When keys are current) or grant each other through the thing. A removal from a hidden holder reaches only as far as that holder's own nodes or a writer carry it. A hidden reader left out while no writer syncs stays out.
+- **Readers serving readers.** Readers no longer re-seal each other, carry each other's key changes (notes/key-holding.md, When keys are current) or grant each other through the thing. A removal from a hidden holder reaches only as far as that holder's own nodes or a writer carry it. A hidden reader left out while no writer syncs stays out.
 - **Finding peers.** Readers find writers, stores and peers they already know. They no longer find each other by roster.
 - Strict hiding (readers never sync each other): would need opens and proofs that don't show the role. Dropped, as Tess allowed.
 
@@ -38,4 +38,4 @@ Readers see no grant at all, only those a held write's path names, so a writer s
 - Readers lose all writer peers to sync with, Stranded targets and re-seals of writers.
 - They can no longer judge covering for writer departures (names they don't see).
 
-An intermediary thing per recipient is no answer (an independent thing each, and the readers of the intermediary see each other).
+An intermediary thing per recipient is no answer (a thing with its own holders each, and the readers of the intermediary see each other).

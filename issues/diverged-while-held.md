@@ -16,6 +16,7 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
 - **The second of two grantees**: ends without its keys (issues/second-grantee-loses-keys.md, unreproduced).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
+- **Carriage left open by the dependent-things build** (notes/dependence-proposal.md Build order): a store apart from a reader while the head moved never reopens (issues/store-apart-never-reopened.md); a reader stops its kept unit at a head move (issues/kept-unit-at-reader-dropped-at-head-move.md); a unit stops at once when a thing's class moves (issues/units-stop-at-once.md); a locator's target dropped before it is reached (issues/locator-target-dropped-before-reached.md).
 - **Differential classes**: a thing kept unread behind its readers' head; a caught-up reader lacking a must-hold body; a stub the model does not follow (issues/differential-classes.md, undiagnosed).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, a source dropping S and keeping it again, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
 

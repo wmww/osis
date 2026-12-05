@@ -10,8 +10,8 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 | Class | Seeds failing on main |
 |---|---|
 | A stub the model does not follow | full size 18 |
-| A thing kept unread behind its readers' head | small `881276323559`, 3 (tools/known_failures.txt) |
-| A caught-up reader lacks a must-hold body at quiet | small `684376802703` (tools/known_failures.txt) |
+| A thing kept unread behind its readers' head | small `881276323559`, 3 (seen when heads were step trees; replay) |
+| A caught-up reader lacks a must-hold body at quiet | small `684376802703` (replay) |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | An engine Corrupt at the end of a history | none now |
 | A node reads a thing the model does not | small seed 1 (cause unchecked; seen once the harness mints only with actors: `NewIn` waits for an admin's `Rotate`) |
@@ -20,7 +20,7 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 "node 0's sync set holds thing 4 as Some(Stub), the model None". Node 0 holds thing 4 (minted by node 2 in a thing node 0's account reads by a grant; the public reads it too) as a stub alone, its node closure no reader of it; the model has it neither held nor followed. Not the sync-set rule for things the node closure reads (fails alike with it undone). Undiagnosed: start from which of held-model's stub routes (`View::followed`: opened keys, a held signal, a unit's reference or chain) should name thing 4, and which node rule brought it.
 
 ## A thing kept unread behind its readers' head
-"node 0 keeps thing 0 unread at step .. (3 deep), its readers' head is 5 deep". Not shrunk. A full-size seed once showed the shape: node 1's account given sync on thing 0, removed, given read, removed and given sync again; node 1 kept thing 0 unread by the last grant's claim alone (the older claims' epochs not covering the removal) and stayed at that step while the readers' head moved two steps on.
+Node 0 keeps thing 0 unread at a head its readers have moved past. Not shrunk. A full-size seed once showed the shape: node 1's account given sync on thing 0, removed, given read, removed and given sync again; node 1 kept thing 0 unread by the last grant's claim alone (the older claims' epochs not covering the removal) and stayed at that head while the readers' head moved on.
 
 ## A caught-up reader lacks a must-hold body at quiet
 "must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(0, 2, ..)]". Not shrunk, not diagnosed.

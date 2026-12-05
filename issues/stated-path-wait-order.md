@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: engine, perm
 
-Where it matters: two grant writes of one commit, one on a hop of the other's stated path, the first also on a record grant descending to a thing the commit writes by another aspect (`keys.0`, `secrets.0`, `sync.0`). Honest role commits change one grant (spec/commits.md §2), so only a hostile commit can reach it, and then only its own parts' waits differ.
+Where it matters: two grant writes of one commit, one on a hop of the other's stated path, the first also on a record grant descending to a thing the commit writes by another aspect (`keys.0`, `secrets.0`). Honest role commits change one grant (spec/commits.md §2), so only a hostile commit can reach it, and then only its own parts' waits differ.
 
 Why not done: a held `RoleCommit` keeps its grant writes alone, not the things its other parts write; `Held` would keep the commit's written things, or the engine would read the header back, for a case no honest writer makes. held-model places by every thing written (`World::stated`).

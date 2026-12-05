@@ -3,5 +3,5 @@
 > Priority: low
 > Tags: crypto, engine
 
-- Readers of a link's salt: reuse (`Framing::keeps`, a link carried verbatim bears its prefix's salt) and nothing else since delete keys went; both can derive it.
+- Readers of a link's salt: reuse (`Framing::keeps`, a link carried verbatim bears its prefix's salt) and nothing else; both can derive it.
 - What it takes: the LINK format and its vectors (spec/data-model.md §5-§6, spec/crypto.md §6), the sites reading `Link::salt`.

@@ -1,5 +1,5 @@
 # Engine evidence trails held-model
-> Summary: The engine's evidence derivation (`osis_engine::evidence`) lacks the carried-lowering seed (a required keyset's carried lowerings), so the model differential runs with held-model's `Rule::keysets` off; and the derivation's delete-key steps have no model oracle (held-model has no steps).
+> Summary: The engine's evidence derivation (`osis_engine::evidence`) lacks the carried-lowering seed (a required keyset's carried lowerings), so the model differential runs with held-model's `Rule::keysets` off; and the derivation reads parts the node no longer holds.
 > Priority: normal
 > Tags: engine, tests
 
@@ -7,4 +7,4 @@
 - **Key hops**: the evidence differential skips story worlds with a grant write on a key hop or a commit signed by a key other than its author's own (`tests/it/evidence/mod.rs` `other_keys`, roles-model moves 54, 55). Check what the derivation does with them and drop the filter.
 
 ## The derivation's input
-`evidence::held` `copy_parts` reads a commit's parts from its header, not from what the node holds (`Meta::hold`): a part dropped as covered, purged or never received still feeds its path's grants and delete keys into S's evidence while the header is held. spec/permissions.md §4 derives evidence "of what the node holds … of each body under S"; decide whether a lasting header (spec/commits.md §5, must-hold) keeps its parts' evidence, then feed the derivation that. The model differential cannot see it: both the incremental and the from-scratch builds read `copy_parts` (notes/evidence-derivation.md: the engine-input adapter is not built).
+`evidence::held` `copy_parts` reads a commit's parts from its header, not from what the node holds (`Meta::hold`): a part dropped as covered, purged or never received still feeds its path's grants into S's evidence while the header is held. spec/permissions.md §4 derives evidence "of what the node holds … of each body under S"; decide whether a lasting header (spec/commits.md §5, must-hold) keeps its parts' evidence, then feed the derivation that. The model differential cannot see it: both the incremental and the from-scratch builds read `copy_parts` (notes/evidence-derivation.md: the engine-input adapter is not built).

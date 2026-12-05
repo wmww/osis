@@ -1,14 +1,14 @@
 # A departed party reads later role parts
-> Summary: A commit giving read epochs (rotation, grant, re-seal) is wrapped under an epoch they supersede, so a party removed at epoch e opens their role parts (who was granted, keysets, box keys; never a box or content) while it still opens S at a peer lacking S's step for e. Tess: a violation of the strict model, accepted for shipping; take any fix that adds no complexity or other tradeoff.
+> Summary: A commit giving read epochs (rotation, grant, re-seal) is wrapped under an epoch they supersede, so a party removed at epoch e opens their role parts (who was granted, keysets, box keys; never a box or content) while it still opens S at a peer whose head is behind e. Tess: a violation of the strict model, accepted for shipping; take any fix that adds no complexity or other tradeoff.
 > Priority: low
 > Tags: security, crypto, engine, sync
 
 A face of issues/roster-shown-past-promise.md.
 
-**Decided:** a violation of the strict model, not to be acted on before shipping; fix it if a way comes up with no added complexity or other tradeoff. In practice a lag or ordering effect: with everyone online and an admin removing, the step for e is issued at once and registered at each store as the rotation reaches it, and a peer holding the step serves the removed party's older credential only up to that step's end (spec/sync-opens.md §4 One open rule), so it fetches nothing later; it shows only through a store behind the step, a rotation by a writer (no step until an admin acts), or a grant made before the step spreads.
+**Decided:** a violation of the strict model, not to be acted on before shipping; fix it if a way comes up with no added complexity or other tradeoff. In practice a lag or ordering effect: any rotation moves a peer's head as it takes the rotation commit, and a peer at e serves the removed party's older credential only up to that epoch's end (spec/sync-opens.md §4 One open rule), so it fetches nothing later; it shows only through a peer whose head is behind e, or a grant made before the rotation spreads.
 
 ## The leak
-Role parts of commits giving e (spec/crypto.md §5, Who wraps under what, the exception): wrapped under the epoch e supersedes, whose roles secret X still holds, until S's step for e reaches the peers X uses (admin-only, so after a writer's removal until an admin next writes). Smallest: X removed from S at the rotation minting e; Y grants Z read on S; X opens the grant's role parts (Z's name, the box keys). The wrap exists because a recipient may hold only an older epoch and have no other way to be told.
+Role parts of commits giving e (spec/crypto.md §5, Who wraps under what, the exception): wrapped under the epoch e supersedes, whose roles secret X still holds, until the rotation to e reaches the peers X uses. Smallest: X removed from S at the rotation minting e; Y grants Z read on S; X opens the grant's role parts (Z's name, the box keys). The wrap exists because a recipient may hold only an older epoch and have no other way to be told.
 
 ## What closing needs
 A recipient lacking e learns e only from its box, which sits in `secrets.0` inside the role section inside the blob whose key is in the wrap. So the wrap and that section must open with something every such recipient holds before it holds e, and the only thing they hold that X does not is their own KEM key. Candidates:
