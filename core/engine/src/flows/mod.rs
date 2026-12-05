@@ -178,7 +178,15 @@ impl Core {
     /// holder's. The record grant stands without it.
     pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
         let mint = self.mint_admin(actor);
-        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && (Some(*m) == mint || m.is_public() || self.is_actor(m))).collect()
+        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && (Some(*m) == mint || m.is_public() || !self.unmade(m))).collect()
+    }
+
+    /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): a `keys.0` of it is
+    /// held, its current one unmarked, and it is not minted with a key. A holder whose `keys.0`
+    /// (or record) has not reached this node is not: a granter judged it an actor, and nothing
+    /// here says otherwise (a sibling node lacks the records of the nodes paired after it).
+    pub(crate) fn unmade(&self, tid: &Tid) -> bool {
+        !self.is_actor(tid) && self.ix.keyset_parts.get(tid).is_some_and(|x| !x.is_empty())
     }
 
     /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`
