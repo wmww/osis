@@ -1,5 +1,5 @@
 # A claim open ends at its hitter once it holds proofs, but stays whole at the peer
-> Summary: a node that opened P by a head claim key ends that open once it holds P's secrets (it tests claims no more), while the peer still holds it whole; the peer's read Hit is then answered OK by an open that does not rise, so the two sides hold P at different levels and the hitter's read thing unit is never shared. The rule that fixes it is known; landing it breaks three tests that pass only through the end-and-reopen path.
+> Summary: a node that opened P by a head claim key ends that open once it holds P's secrets (it tests claims no more), while the peer still holds it whole; the peer's read Hit is then answered OK by an open that does not rise, so the two sides hold P at different levels and the hitter's read thing unit is never shared. The rule that fixes it is known; landing it breaks three tests that pass only through the end-and-reopen path. 14 ignored `step 3` tests carry this cause.
 > Priority: normal
 > Tags: sync
 
