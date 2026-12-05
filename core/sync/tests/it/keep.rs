@@ -339,8 +339,8 @@ fn commits_of(w: &mut World, i: usize, blobs: impl IntoIterator<Item = osis_base
     blobs.into_iter().filter_map(|b| w.engine(i).blob_commit(&b)).collect()
 }
 
-// spec/sync-set.md §2 (Units: a commit goes under every unit whose scope holds a thing it touches;
-// T's kept unit's scope is T's readable closure): node 0 makes T and X, X written `k` times;
+// spec/sync-set.md §2 (Units: a commit goes under every unit whose scope holds a thing it touches,
+// T's kept unit's scope its readable closure): node 0 makes T and X, X written `k` times;
 // node 1 keeps T unread, node 2 (never meeting node 1, so holding no kept unit) reads T and X, and
 // T reads X. Node 0 attaches X to T (T's strong to X): node 2, a reader of both, takes the
 // strong's commit alone, and node 1 takes every commit of X under T's kept unit, whatever `k`
