@@ -457,6 +457,11 @@ impl Closure {
         self.left.contains_key(t)
     }
 
+    /// The class `t` was held at when it left the node closure, while not released.
+    pub(crate) fn left_at(&self, t: &Tid) -> Option<Class> {
+        self.left.get(t).copied()
+    }
+
     /// The things on `t`'s path in the node closure's tree, from `t` up to the node root.
     pub(crate) fn path_of(&self, t: &Tid) -> Vec<Tid> {
         let mut out = vec![*t];
