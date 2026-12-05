@@ -161,7 +161,7 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
 // him to sync), then grants him read again and tells him; Bob, his strong kept, reads her next
 // write: the role commits he holds give read again.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a regrant re-entering the interim own unit"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 fn a_reader_granted_again_reads_again_spec_sync_set_2() {
     for lowered in [false, true] {
         let (mut w, t) = held(Role::Read);

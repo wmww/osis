@@ -75,7 +75,7 @@ fn an_ended_link_is_not_redeemed_spec_permissions_7() {
 // 2 then redeems node 1's link. Node 2 already shares a stream with node 1, so K1 joins it
 // mid-stream and L's grant (roster) arrives before K1's keyset (fetched last: wrapped under the
 // epoch it supersedes); the join waits for the keyset, never fails for want of it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): links redeemed under thing units (join, K's unit)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
     let mut w = three_nodes();
@@ -380,7 +380,6 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_permissi
 // its section with the target's `created.0` sealed; once the secrets arrive it opens, the record
 // lets K1's grant on the target apply, and the join is written.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_streams_4() {
     let mut w = three_nodes();
     let links: Vec<ShareLink> = (0..2).map(|i| {

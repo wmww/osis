@@ -216,7 +216,7 @@ fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
 // spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
 // paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
 // refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_refused_removal_removes_no_one() {
     use crate::harness::script::*;

@@ -174,7 +174,6 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_
 // (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
 // as at n.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: units carried by mint admins (interim own units)"]
 fn what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4() {
     let (small, large) = (cost(N), cost(LARGE));
     let count = |c: &Cost| c.unkept.values().flatten().filter(|b| !c.lost.contains(b)).count();

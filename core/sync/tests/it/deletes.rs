@@ -484,7 +484,6 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
 // for it; unstripped, node 0 receives the minting commit whole (the harness checks every must-hold
 // body reached at quiet). It passes with that strip too: node 0 counts the part covered either way
 // (the next test), so no test catches it (issues/strip-rule-gaps.md).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_receives_a_part_whose_cover_was_covered_whole_spec_sync_judgement_2() {
     covers_cover(false);
@@ -496,7 +495,6 @@ fn a_reader_receives_a_part_whose_cover_was_covered_whole_spec_sync_judgement_2(
 // in turn by a snapshot no write of the minting commit is left in; that snapshot still lists the
 // minting commit, held by its writer, so node 0, receiving the commit stripped, counts the part
 // covered, not missing, and reads the value. Fails if a snapshot lists only what occurs in it.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_counts_a_stripped_part_covered_by_its_covers_cover_spec_crdt_8() {
     covers_cover(true);
@@ -714,7 +712,6 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_j
 // Rejoined, node 2 receives the minting commit, so the thing's record. Fails if a part dropped
 // here that strips nothing makes the rest unloggable.
 #[test]
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a dependent carried under its account's unit"]
 fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling_spec_sync_judgement_2() {
     let mut w = crate::harness::siblings();
     w.partition(1, 2);

@@ -282,7 +282,6 @@ fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
 // T1 granted read on T0 (T0's first grant) and T1 -> T0: Bob, a reader of T1, reads T0 and what
 // was written on it before it was independent. T0's role commits reach him under T1's unit as
 // per-unit copies, logged though a certificate copy of fewer parts was logged there first.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_of_a_thing_reads_what_it_is_granted_spec_sync_set_2() {
     let (mut w, t0, t1) = shared_through_a_thing(false);
@@ -691,7 +690,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // independent), and removes T0's record grant or lowers it to sync. Only once that settled does
 // Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
 // T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
     for to in [None, Some(Role::Sync)] {
@@ -780,7 +779,6 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 // admin on T2 by their record grants, each independent (or T1 left dependent): Alice, a reader of T0,
 // reads T1 and T2, and what is written on T2 after it was made independent.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: a chain of record grants carried in one unit"]
 fn a_reader_reads_down_a_chain_of_standing_record_grants_spec_sync_set_2() {
     for key1 in [false, true] {
         let (mut w, _t0, t1, t2) = record_chain_of_three(key1);
@@ -897,7 +895,7 @@ fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // spec/permissions.md §3 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
 // his own, the grant with key access) and Alice read on T1 only; she holds both. Bob removes her from T1
 // saying retain: she keeps a copy of T1, and of T0 by T1's live grant.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyed_way();
@@ -922,7 +920,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
 // reaches it. Bob removes T1's grant saying retain: Alice keeps a
 // copy of T0. The sibling's grant arrives, ordered first: T1's grant was keyless before its removal,
 // so the copy goes, as at a node that held every write together.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
     let mut w = siblings();
@@ -1007,7 +1005,7 @@ fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_sto
 // spec/permissions.md §3 (Retain: an ended way by a grant with key access just before its removal
 // keeps): Bob grants T1 read on T0 (both his own, the grant with key access) and Alice read on T1 only; she
 // holds both. Bob removes T1's grant saying retain: she keeps a copy of T0 and still reads T1.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn an_ended_keyed_grant_keeps_a_copy_spec_permissions_3() {
     let (mut w, (_, t0, t1)) = keyed_way();
@@ -1097,7 +1095,7 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer_spec_sync_set_3() {
 // T1 read on T0 (keyless) and Alice read on T1; she holds both. Bob removes T1's grant saying retain,
 // then removes Alice from T0: the ended keyless grant read nothing of T0, so it keeps her no copy.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyless_way();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
@@ -1157,7 +1155,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
 // rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs ranked at her epoch).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
@@ -1216,7 +1214,7 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
+#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     let mut w = siblings();

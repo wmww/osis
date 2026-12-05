@@ -40,7 +40,13 @@ impl Core {
             // up the record chain, then each view from the top down in this one run: a memo read
             // per hop would run every hop's view again at each checked hit (debug builds)
             let mut chain = vec![*tid];
-            while let Some(m) = chain.last().and_then(|t| self.mint_admin(t)) {
+            // a thing whose record is not held: the mint admin a found chain names, to pick the
+            // secrets tried on what arrives of it (spec/sync-opens.md §4 Wanted)
+            let up = |t: &Tid| match self.created(t) {
+                Some(c) => c.mint_admin(),
+                None => self.found.above(t),
+            };
+            while let Some(m) = chain.last().and_then(up) {
                 if chain.contains(&m) || chain.len() > osis_base::format::MAX_CHAIN_DEPTH {
                     break;
                 }

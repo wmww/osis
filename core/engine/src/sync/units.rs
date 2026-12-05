@@ -450,10 +450,13 @@ impl Closure {
         self.left.contains_key(t)
     }
 
-    /// The things of the vertices `t`'s vertices hang from: the referrers bringing it in.
+    /// The things of the vertices `t`'s vertices hang from: the referrers bringing it in; where
+    /// `t` is wanted, those whose strong awaits its record.
     pub(crate) fn referrers(&self, t: &Tid) -> BTreeSet<Tid> {
         let ks = self.tree.held.get(t).into_iter().flatten();
-        ks.filter_map(|k| self.tree.parent.get(&(*k, *t)).map(|(_, p)| *p)).filter(|p| p != t).collect()
+        let held = ks.filter_map(|k| self.tree.parent.get(&(*k, *t)).map(|(_, p)| *p));
+        let awaiting = self.unknown.get(t).into_iter().flatten().map(|(_, p)| *p);
+        held.chain(awaiting).filter(|p| p != t).collect()
     }
 
     /// The things on `t`'s path in the node closure's tree, from `t` up to the node root.

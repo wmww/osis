@@ -1,0 +1,10 @@
+# A holder chain to a strong's target is found by no one
+> Summary: a node reaching X only by a strong, whose role on X comes through a holder R it was never shown (X grants R, R grants the node's own thing or the public), never opens X's role entries: they open only by R's claim, and the node learns R only from those role entries. The spec's claimants (spec/sync-opens.md §4 Admissible, tests) cannot be judged before X's roster is held; held-model `addresses` lets any holder the node holds a role on claim, which the spec does not say and which costs O(things held) per role entry.
+> Priority: normal
+> Tags: sync, spec, tess-call
+
+Cause checked by trace. osis-sync `stubs::a_two_hop_chain_*` and `a_three_hop_chain_*` (ignored with this cause; both also meet issues/claim-open-ended-asymmetric.md first): node 1 redeems public U, which strongs X; X grants R read, R grants U read. X is wanted, found and followed as a stub; its role entries are wrapped under X's sync roles secret (spec/crypto.md §5), which node 1 gets only by R's claim in X's grant to R. Node 1's claimants for X are its own things, U (the referrer) and the holders on X's roster, which it cannot read yet. R is never a claimant, so X's roster never opens. A direct grant to U works (`stubs::a_roster_holder_is_followed_as_a_stub_alone_*`).
+
+Telling does not help: a told grantee B of R (R's locator) reads R, but its claimants for X still lack R. The model never meets this: its histories tell every node reaching a grantee through holders (`history_told`), and its claimants are every holder the node holds a role on (`Opens::Shared`).
+
+Options: (a) claimants for a thing whose roster is not held include every thing whose read or sync keysets the node holds (the model's rule; one DH per such thing per step key, per thing followed so); (b) the spec says a role through a holder chain counts only once the node holds the chain's role entries some other way (the chain tests' premise goes); (c) the Found answer names the holders on the asker's chain (the peer then judges the asker's roles, which nothing else lets it see).

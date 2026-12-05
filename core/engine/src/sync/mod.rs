@@ -379,13 +379,13 @@ pub(crate) struct Entered {
 /// peer's word, which costs stubs followed until the record arrives.
 #[derive(Clone)]
 pub(crate) struct Found {
-    chains: BTreeMap<Tid, Vec<Tid>>,
+    chains: osis_base::memo::Stamped<Tid, Vec<Tid>>,
     pub(crate) by: osis_base::memo::Stamped<Tid, BTreeSet<Tid>>,
 }
 
 impl Default for Found {
     fn default() -> Found {
-        Found { chains: BTreeMap::new(), by: osis_base::memo::Stamped::named("sync: found") }
+        Found { chains: osis_base::memo::Stamped::named("sync: found chains"), by: osis_base::memo::Stamped::named("sync: found") }
     }
 }
 
@@ -393,6 +393,19 @@ impl Found {
     /// The wanted things found, each with its chain.
     pub(crate) fn chains(&self) -> &BTreeMap<Tid, Vec<Tid>> {
         &self.chains
+    }
+
+    /// The thing above `x` on a found chain (`x` a found thing or one of its chain's): the
+    /// mint admin a peer named, by which the secrets tried on `x`'s record blobs and role entries
+    /// are picked while its record is not held (spec/sync-opens.md §4 Wanted).
+    pub(crate) fn above(&self, x: &Tid) -> Option<Tid> {
+        self.by.get(x)?.iter().find_map(|t| {
+            let chain = self.chains.get(t)?;
+            match t == x {
+                true => chain.first().copied(),
+                false => chain.iter().position(|y| y == x).and_then(|i| chain.get(i + 1)).copied(),
+            }
+        })
     }
 
     /// Sets wanted thing `t`'s chain (none: found no more).
