@@ -1,5 +1,5 @@
 # Being dependent changes behaviour, not only cost
-> Summary: Broken at the root: "Same thing, other cost" (spec/permissions.md, Properties). A dependent thing has no address of its own, so being dependent changes what users see: writes stop crossing between its holders, a public thing stops being public for strangers once it gets its own keys, a grant to or on it may be refused or wait on an admin, and its mint admin stays special. Users meet it as data that quietly stops syncing or sharing that quietly narrows. The umbrella of the faces below.
+> Summary: Broken at the root: "Same thing, other cost" (spec/permissions.md, Properties). A dependent thing has no address of its own, so being dependent changes what users see: writes stop crossing between its holders, a public thing stops being public for strangers once it gets its own keys, and its mint admin stays special. Users meet it as data that quietly stops syncing or sharing that quietly narrows. The umbrella of the faces below.
 > Priority: normal
 > Tags: tess-call, perm, sync, spec, engine
 
@@ -13,7 +13,6 @@ Four causes (notes/dependence-proposal.md): D has no address; D's keys are all-o
 - **The public's read**: lost at promotion for strangers (issues/public-read-through-holders.md).
 - **A dependent no reader of its unit can bridge**: a strong to it brings nothing (issues/differential-classes.md, the 229264942808 class).
 - **A dependent holder**: a grant to D needs a promotion the granter may not make (issues/dependent-carriage.md, case 5).
-- **Promotion needs an admin**: a may-grant writer is refused a grant on D, and a due promotion waits for an unrelated pass (issues/behaviour-depends-on-own-keys.md, Fixable locally; issues/own-secrets-waits.md).
 - **Grants without history through the mint admin**: read D's state only but all of D''s history (issues/history-less-grant.md, From now through holders).
 - **Adminless D, a weak to D, `Osis::keys`**: each answers differently for D and D' (issues/behaviour-depends-on-own-keys.md, Fixable locally).
 - **The mint admin stays special**: the stub by the record, delete keys up the record chain, chain depth, the record naming it for good (issues/behaviour-depends-on-own-keys.md, The mint admin stays special).

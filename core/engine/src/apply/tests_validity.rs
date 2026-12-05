@@ -3,13 +3,15 @@ use crate::local_peer::LocalPeer;
 use crate::Mutation;
 use osis_base::{Tid, Value};
 
-/// A thing whose mint admin is `admin`, made and committed by peer 0.
+/// A thing whose mint admin is `admin`, made and committed by peer 0, its four roles rotated
+/// random: these tests judge box writes, and a random epoch is boxed to the mint admin.
 fn thing(lp: &mut LocalPeer, admin: Tid) -> Tid {
     let mut m = Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, admin);
     m.set(t, &osis_base::Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(t);
+    crate::rotation::tests::rotate_random(lp, 0, t, &osis_keys::ROLES.into_iter().collect());
     t
 }
 
@@ -355,7 +357,7 @@ mod tests {
         }
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
-    // spec/permissions.md §3 (A `keys.0` delta writing `steps` entries alone): a
+    // spec/permissions.md §3 (A `keys.0` delta writing `steps` and `derived` entries alone): a
     // reader's delta putting and removing `steps` entries is valid; one resetting the field, or
     // writing `steps` beside the actor mark, needs admin. Failed when every field but a
     // writer's needed admin.
@@ -537,6 +539,8 @@ mod tests {
         m.set(t, &ak, &Value::Int(1)).unwrap();
         lp.peers[0].commit(m).unwrap();
         lp.hold(t);
+        // random epochs: the grant of admin below rotates nothing beside its grant write
+        crate::rotation::tests::rotate_random(&mut lp, 0, t, &osis_keys::ROLES.into_iter().collect());
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
         lp.peers[0].engine.grant(&t, &h, &ct::Grant { role: Role::Write, ..read.clone() }).unwrap();

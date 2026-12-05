@@ -789,6 +789,9 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant_spec_perm_5_2() {
         m.set(t, &ak("x:v.0"), &Value::Int(0)).unwrap();
         lp.peers[a].commit(m).unwrap();
         lp.hold(t);
+        // a random write epoch: the write grant below rotates nothing, its grant write takes the
+        // next ts
+        crate::rotation::tests::rotate_random(&mut lp, a, t, &[Role::Write].into());
         let bob = lp.peers[b].engine.tid();
         lp.peers[a].engine.grant(&t, &bob, &grant(Role::Read)).unwrap();
         lp.sync_all().unwrap();

@@ -1,5 +1,5 @@
 # Holders wait with no bound for one particular node
-> Summary: Broken at the root: No designated node (notes/principles.md, Shape of the design): several things wait, with no bound, for a node holding one particular power to act or connect: a dependent's promotion for an admin's pass, a left-out holder for a writer that reads it, a store on a step no running node holds, a stopped store for a re-grant it cannot learn, readers of a junk-deposited section for a writer that opens it. That node may be gone for good. Users see a member or device locked out of data it may read until someone else's device happens to act. The umbrella of the faces below.
+> Summary: Broken at the root: No designated node (notes/principles.md, Shape of the design): several things wait, with no bound, for a node holding one particular power to act or connect: a left-out holder for a writer that reads it, a store on a step no running node holds, a stopped store for a re-grant it cannot learn, readers of a junk-deposited section for a writer that opens it. That node may be gone for good. Users see a member or device locked out of data it may read until someone else's device happens to act. The umbrella of the faces below.
 > Priority: normal
 > Tags: tess-call, sync, keys, perm, spec
 
@@ -9,7 +9,6 @@ The principle: no design waits for a particular node to do something; any node m
 Some steps only a node with a particular power can take: promoting (an admin), re-sealing a left-out holder (a node that may rotate and knows the holder's keyset), registering a store's step (a holder of that step's secrets), promoting a genuine deposit (a writer opening its section). The design counts on such a node eventually acting, or meeting the waiter; the waiter has no route to ask anyone else, and no other holder may act for it.
 
 ## Faces
-- **A dependent's promotion** waits for an admin's pass (issues/own-secrets-waits.md; issues/behaviour-depends-on-own-keys.md, Promotion needs an admin).
 - **A left-out holder** waits for a writer of the thing and one of its nodes to connect (issues/left-out-holder-waits-for-a-writer.md).
 - **A store on a step no running node holds** waits forever to register (issues/sync-unbuilt.md, Convergence).
 - **Readers of a junk-deposited section** wait for a writer that opens it (rule: spec/sync-hostile.md §2, "until a writer of S that opens the section is online").

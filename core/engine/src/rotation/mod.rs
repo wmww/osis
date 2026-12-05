@@ -330,10 +330,14 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
     let deps = departures(tx, a)?;
     let blocked = blocked_roles_of(tx, who, a, Walk::Encrypt)?;
     let mut out = BTreeSet::new();
-    let roles: Vec<Role> = ROLES.into_iter().filter(|r| may.contains(r) && !kept.contains(r) && !epochs.role(*r).current().is_empty()).collect();
+    // a derived epoch the record grant no longer stands at (the mint admin's departure from the
+    // role, spec/crypto.md §4 Covers): not current, and nothing covers it; the role rotates
+    // random (May derive)
+    let lapsed = |r: Role| !epochs.role(r).lapsed().is_empty();
+    let roles: Vec<Role> = ROLES.into_iter().filter(|r| may.contains(r) && !kept.contains(r) && (!epochs.role(*r).current().is_empty() || lapsed(*r))).collect();
     for r in roles {
         let held = tx.core.names_held(a);
-        let mut due = blocked.contains(&r);
+        let mut due = blocked.contains(&r) || lapsed(r);
         // any current epoch, not only the newest, missing a known departure: a fork made unaware
         // of it stays current otherwise and may win the (n, nonce) order, and a holder
         // anchored on it never moves to the knowing one. One whose secret this node lacks is
@@ -517,10 +521,18 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
-    // a derived new sync epoch: its step key for the holders outside the mint admin it boxes
-    let salt = rot.keys.keysets.get(&Role::Sync).and_then(|ks| ks.salt);
-    let new = rot.role(Role::Sync).zip(derive.roles.get(&Role::Sync)).zip(salt).map(|((x, (base, _)), salt)| (x.epoch, osis_keys::Derivation { base: *base, salt }));
-    flows::put_steps(tx, m, a, &rot.secrets, new)?;
+    // the new derived epochs: their named epochs of the mint admin, and a sync one's step key,
+    // for the holders outside the mint admin it boxes
+    let new: BTreeMap<Role, (osis_crypto::Epoch, osis_keys::Derivation)> = roles
+        .iter()
+        .filter_map(|r| {
+            let salt = rot.keys.keysets.get(r).and_then(|ks| ks.salt)?;
+            let (base, _) = derive.roles.get(r)?;
+            Some((*r, (rot.role(*r)?.epoch, osis_keys::Derivation { base: *base, salt })))
+        })
+        .collect();
+    flows::put_steps(tx, m, a, &rot.secrets, new.get(&Role::Sync).copied())?;
+    flows::put_named(tx, m, a, &rot.secrets, &new)?;
     Ok(rot)
 }
 
@@ -686,6 +698,11 @@ pub(crate) fn ensure_rotated_but(tx: &mut Tx<'_>, who: Tid, a: Tid, rewriting: &
     let rotated = rotate_below(tx, who, a, Some(keep), Due::Encrypt, done)?;
     rotate_above(tx, who, rotated, Some(keep), done)?;
     let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(BTreeSet::new()) };
+    if who == tx.core.tid() {
+        for (m, roles) in rebox_due(tx, &a)? {
+            reseal_write(tx, a, m, &roles, Reseal::Missing, false, done)?;
+        }
+    }
     blocked_roles(tx, &who, &a)
 }
 
@@ -756,6 +773,9 @@ fn below(core: &Core, who: &Tid, x: &Tid) -> Vec<Tid> {
 /// here; the upward cascade (`rotate_above`) follows only a rotation below.
 fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
     let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(false) };
+    if who == tx.core.tid() && !rebox_due(tx, &a)?.is_empty() {
+        return Ok(true);
+    }
     let mut entered = BTreeSet::from([a]);
     let mut next = vec![a];
     while let Some(x) = next.pop() {
@@ -828,27 +848,6 @@ pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -
         return Ok(());
     }
     let (c, rot) = actor_rot(tx, t, None, None, Some(actor), done)?;
-    recorded(tx, t, c, &rot, done)
-}
-
-/// Whether `t`'s `keys.0` holds a keyset of a random epoch, or `t` was minted with a key
-/// (`randomize`).
-pub(crate) fn random_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
-    if tx.core.created(t).is_some_and(|r| r.key().is_some()) {
-        return Ok(true);
-    }
-    let keys = crate::engine::Core::keys_in(tx, t)?;
-    Ok(keys.is_some_and(|k| osis_keys::ROLES.iter().any(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.salt.is_none()))))
-}
-
-/// An admin's random rotation of all four roles of `t` (interim: notes/dependence-proposal.md
-/// Build order, step 3 piece 4), before its first holder outside its mint admin, who could not
-/// open its derived epochs. Nothing where its epochs are random already (`random_keys`).
-pub(crate) fn randomize(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    if random_keys(tx, &t)? {
-        return Ok(());
-    }
-    let (c, rot) = actor_rot(tx, t, None, None, None, done)?;
     recorded(tx, t, c, &rot, done)
 }
 
@@ -983,6 +982,32 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
     Ok(out)
 }
 
+/// The re-boxes due before this node encrypts under `a` (spec/crypto.md §4 Re-box): each holder
+/// outside the mint admin the re-seal trigger names (`reseal_candidates`) at a role where it
+/// lacks a box at a current derived epoch this node holds, as after a rotation of the mint admin
+/// moved it. Re-sealed before the write, so its log carries the re-box first: a node holding the
+/// thing only moves its head by it before it takes the write (model depcarry `ReboxFirst`).
+fn rebox_due(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
+    let Some(mint) = tx.core.mint_admin(a) else { return Ok(Vec::new()) };
+    let Some(epochs) = tx.core.epochs(a) else { return Ok(Vec::new()) };
+    let derived = |r: Role| epochs.role(r).current().into_iter().filter(|e| epochs.role(r).get(e).is_some_and(osis_keys::EpochInfo::is_derived)).collect::<BTreeSet<_>>();
+    if osis_keys::ROLES.iter().all(|r| derived(*r).is_empty()) {
+        return Ok(Vec::new());
+    }
+    let secrets = secrets_in(tx, a)?;
+    let mut out = Vec::new();
+    for (m, roles) in reseal_candidates(tx, a)? {
+        if m == mint {
+            continue;
+        }
+        let roles: BTreeSet<Role> = roles.into_iter().filter(|r| osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| derived(*r).contains(e) && epochs.role(*r).secret(e).is_some())).collect();
+        if !roles.is_empty() {
+            out.push((m, roles));
+        }
+    }
+    Ok(out)
+}
+
 /// The holders of `a` whose grant `who` may finalize (`flows::grants::finalizable`: past its
 /// `until` by this node's clock): their departure is due here, so no grant or re-seal by `who`
 /// boxes them, whether or not the finalize can be written yet (spec/permissions.md §2).
@@ -1021,14 +1046,20 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
     let me = tx.core.tid();
     let before = done.commits.len();
     ensure_rotated(tx, me, a, done)?;
+    // a rotation just made boxed the holder at the new epoch already
+    let rotated = done.commits.len() > before;
+    reseal_write(tx, a, holder, roles, which, rotated, done)
+}
+
+/// `reseal_one_into` past its rotations (`rotated`: whether it made one).
+fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal, rotated: bool, done: &mut Done) -> Result<()> {
+    let me = tx.core.tid();
     let epochs = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the actor"))?;
     let secrets = secrets_in(tx, &a)?;
     let role = tx.core.key_holders(&a).into_iter().find(|(m, _)| *m == holder).map(|x| x.1).ok_or(Error::Misuse("not a current holder"))?;
     if ended_holders(tx.core, &me, &a).contains(&holder) {
         return Err(Error::Misuse("the holder's grant has ended: it is finalized, not re-sealed"));
     }
-    // a rotation just made boxed the holder at the new epoch already
-    let rotated = done.commits.len() > before;
     let rcpt = match members::sealed(tx, &me, &a, &holder, role)? {
         Sealed::Boxed(r) => r,
         Sealed::Out => return Err(Error::Misuse("the holder has no key access or no keyset this node may seal it to")),
@@ -1066,6 +1097,7 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
     flows::put_steps(tx, &mut m, a, &w, None)?;
+    flows::put_named(tx, &mut m, a, &w, &BTreeMap::new())?;
     done.add(Engine::commit_tx(tx, m)?);
     Ok(())
 }
@@ -1106,6 +1138,10 @@ pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     // the higher role's secrets, and its own departure does not block it)
     let mut hist = history_boxes(tx, &me, &a)?;
     hist.retain(|(r, _), _| *r <= role);
+    // a derived epoch's history only for the holders outside the mint admin boxed there: those
+    // through it derive the earlier epochs (spec/crypto.md §4 History box)
+    let secrets = secrets_in(tx, &a)?;
+    hist.retain(|(r, e), _| !epochs.role(*r).get(e).is_some_and(osis_keys::EpochInfo::is_derived) || secrets.boxes.keys().any(|k| k.role == *r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e)));
     let w = osis_keys::history_adds(&a, &epochs, &hist)?;
     if w.is_empty() {
         return Ok(done);

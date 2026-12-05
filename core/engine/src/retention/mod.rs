@@ -2051,22 +2051,20 @@ mod tests {
         assert_eq!(e.run(left).unwrap(), two, "the write undone");
     }
 
-    // spec/commits.md §5, spec/crypto.md §5 (Passing on), spec/commits.md §5 Purge on replace:
-    // a writer that may not yet pass on the replaced writes (the commit giving the thing secrets
-    // of its own is not here) writes nothing on it, so the replacement applies there and the
-    // replaced body stays; once that commit comes it covers it, so the end is the one of it coming
-    // first: whatever arrives last of body, replacement, role and keys triggers the cover
+    // spec/commits.md §5 Purge on replace, spec/crypto.md §4 (Established: a salt rotation's
+    // epoch at a holder through the mint admin holding no box of the thing): bob, a writer through
+    // `t`'s mint admin, given the puts under a salt rotation's epoch before or after that
+    // rotation's commit, covers the replaced one once both are here, alike
     #[test]
-    fn writer_covers_once_its_thing_turns_independent_in_any_order_spec_commits_5() {
+    fn writer_covers_under_a_salt_rotation_in_any_order_spec_commits_5() {
         let end = |keys_first: bool| {
-            let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+            let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
             lp.sync_all().unwrap();
-            let (alice, bob, carol) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+            let (alice, bob) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
             let x = Ak::new("x:v.0").unwrap();
             let none = osis_schema::PurgeBy::Writer;
             let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-            // bob writes `t` by his write on its mint admin `g`, which holds it: `t` keeps g's
-            // secrets
+            // bob writes `t` by his write on its mint admin `g`: `t`'s epochs derive from g's epochs
             let mut m = Mutation::new();
             let g = lp.peers[0].engine.new_thing(&mut m, alice);
             lp.peers[0].commit(m).unwrap();
@@ -2080,6 +2078,9 @@ mod tests {
             lp.sync(0, 1).unwrap();
             // alice keeps both bodies uncovered (as when her cover is still on its way)
             lp.peers[0].engine.keep_bodies(true);
+            // a salt rotation of `t`'s read: the puts go under its epoch, which bob derives through
+            // `g` but counts established only with that rotation's commit
+            crate::rotation::tests::rotate_as(&mut lp, 0, t, &[Role::Read].into(), &[]).unwrap();
             let mut puts = Vec::new();
             for v in [1, 2] {
                 lp.advance(1000);
@@ -2087,16 +2088,11 @@ mod tests {
                 m.set(t, &x, &Value::Int(v)).unwrap().purge_by(t, &x, none).unwrap();
                 puts.push(lp.peers[0].commit(m).unwrap().unwrap());
             }
-            // a first holder by the flow makes `t` independent, its `keys.0` and `sync.0` in
-            // that commit: bob gets the rest, then the two puts and that commit in either order
-            lp.peers[0].engine.grant(&t, &carol, &grant(Role::Read)).unwrap();
-            lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap();
+            // bob gets the rest, then the two puts and the rotation commit in either order
             let pks = lp.packages_to(0, 1).unwrap();
             let carries = |id: &CommitId| lp.peers[0].engine.writes_keyset(&t, id);
             let (key_pks, other): (Vec<_>, Vec<_>) = pks.into_iter().partition(|pk| carries(&pk.id));
             let (put_pks, rest): (Vec<_>, Vec<_>) = other.into_iter().partition(|pk| puts.contains(&pk.id));
-            // his grant's fire comes with the last
-            lp.hold_tells(true);
             for pk in &rest {
                 lp.deliver(1, pk).unwrap();
             }
@@ -2104,12 +2100,6 @@ mod tests {
             for pk in first {
                 lp.deliver(1, pk).unwrap();
             }
-            if !keys_first {
-                let e = &mut lp.peers[1].engine;
-                assert_eq!(e.get(&t, &x).unwrap(), Some(Value::Int(2)));
-                assert!(super::held_part(&e.core, &puts[0], &t, &x).is_some(), "no cover yet: the replaced body stays");
-            }
-            lp.hold_tells(false);
             for pk in last {
                 lp.deliver(1, pk).unwrap();
             }
@@ -2122,7 +2112,7 @@ mod tests {
         // the live put is no purge-on-replace body: only the replaced one goes here (the live one
         // is the compaction trigger's, node-sync's)
         assert_eq!(keys_first, (Some(Value::Int(2)), vec![false, true], 1), "bob covers on the replacement");
-        assert_eq!(end(false), keys_first, "bob covers once t turns independent here");
+        assert_eq!(end(false), keys_first, "bob covers once the salt rotation is here");
     }
 
     // spec/sync-compaction.md §1 (carriers): a body with live writes needs a carrier, spec/permissions.md §5.2: a

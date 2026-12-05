@@ -725,6 +725,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("stood", &*ix.stood),
         ("actors", &*ix.actors),
         ("steps", &*ix.steps),
+        ("named", &*ix.named),
         ("destroyed", &*ix.destroyed),
         ("keyset_parts", &*ix.keyset_parts),
         ("holder_keys", &*ix.holder_keys),

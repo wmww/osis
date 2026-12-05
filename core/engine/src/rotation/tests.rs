@@ -347,7 +347,7 @@ pub(super) fn settle(lp: &mut LocalPeer, admins: &[usize], actors: &[Tid]) -> us
 /// Peer `i` rotates `rot` of `g` (no departure), boxing every holder the rules give but those of
 /// `leave`, each boxed only up to its role there (none at `None`): a rotation that, by the seal
 /// rule or by design, leaves them out. The epochs it made.
-pub(super) fn rotate_as(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Role>, leave: &[(Tid, Option<Role>)]) -> crate::Result<Vec<osis_crypto::Epoch>> {
+pub(crate) fn rotate_as(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Role>, leave: &[(Tid, Option<Role>)]) -> crate::Result<Vec<osis_crypto::Epoch>> {
     lp.peers[i].engine.run(|tx| {
         let held = tx.core.epochs(&g).unwrap();
         let holders = super::recipients(tx, &tx.core.tid(), &g, leave)?;
@@ -357,6 +357,21 @@ pub(super) fn rotate_as(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Rol
         super::record(tx, g, &r)?;
         Ok(r.rotated.iter().map(|x| x.epoch).collect())
     })
+}
+
+/// Peer `i` rotates `rot` of `g` random (tests whose premise is a thing with random epochs: its
+/// mint admin boxed, an admin box to write over).
+pub(crate) fn rotate_random(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Role>) {
+    lp.peers[i].engine.run(|tx| {
+        tx.random.push(g);
+        let held = tx.core.epochs(&g).unwrap();
+        let holders = super::recipients(tx, &tx.core.tid(), &g, &[])?;
+        let mut m = Mutation::new();
+        let r = super::rotation_into(tx, &mut m, g, rot, &held, &holders, crate::rotation::Departs::No)?;
+        crate::engine::Engine::commit_tx(tx, m)?;
+        super::record(tx, g, &r)
+    })
+    .unwrap();
 }
 
 /// Peer `i` rotates `roles` of `a` as a malicious writer would: boxing every current holder,

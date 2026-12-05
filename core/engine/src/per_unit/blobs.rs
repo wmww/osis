@@ -980,6 +980,8 @@ impl Engine {
         let id = *c;
         let mut given = BTreeSet::new();
         let mut rotation = false;
+        // the salt of a salt rotation the commit makes: only it tells that salt
+        let mut new_salts: BTreeSet<[u8; 16]> = BTreeSet::new();
         // each of `a`'s parts, held; of a `secrets.0` in pieces (spec/wire.md §4 Pieces), each
         // these deltas carry and any other held
         let mut reads = Vec::new();
@@ -998,6 +1000,7 @@ impl Engine {
             let epochs: Vec<std::result::Result<Epoch, osis_keys::Error>> = if ak == "keys.0" {
                 let ks = crate::apply::keys::keys_write(&f).keysets.remove(&role);
                 rotation = ks.is_some();
+                new_salts.extend(ks.as_ref().and_then(|ks| ks.salt));
                 ks.map(|ks| osis_keys::aspects::from_schema(&ks.epoch)).into_iter().collect()
             } else {
                 crate::apply::keys::secrets_write(&f).boxes.keys().filter(|k| k.role == role).map(|k| osis_keys::aspects::from_schema(&k.epoch)).collect()
@@ -1019,11 +1022,16 @@ impl Engine {
             return Ok(GivingWrap::Lacking);
         }
         // role parts go under the sync roles secret (spec/crypto.md §4 Roles secrets); any other
-        // part needs the read secret. Never an epoch of a salt it gives: a salt rotation's
-        // epochs at earlier epochs of the mint admin are what it supersedes, but derive from a
-        // salt only the commit tells (spec/crypto.md §4 Derived epochs)
-        let salts: BTreeSet<[u8; 16]> = given.iter().filter_map(|e| re.get(e)?.derived.map(|d| d.salt)).collect();
-        let held = |s: &Epoch| (if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() }) && !re.get(s).and_then(|i| i.derived).is_some_and(|d| salts.contains(&d.salt));
+        // part needs the read secret. Never an epoch of a salt its salt rotation makes: that
+        // rotation's epochs at earlier epochs of the mint admin are what it supersedes, but
+        // derive from a salt only the commit tells (spec/crypto.md §4 Derived epochs). A re-box
+        // at an epoch moved with the mint admin goes under the same salt's earlier epoch
+        let held = |s: &Epoch| (if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() }) && !re.get(s).and_then(|i| i.derived).is_some_and(|d| new_salts.contains(&d.salt));
+        // epochs superseding nothing (a thing's first, derived from the mint admin's or not) take
+        // the plain rule
+        if re.superseded_by(&given).is_some_and(|x| x.is_empty()) {
+            return Ok(GivingWrap::Plain);
+        }
         Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
     }
 

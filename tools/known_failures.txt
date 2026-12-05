@@ -31,3 +31,5 @@ osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-
 osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/order-plain-fails-on-main.md step \d+: not carried
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
+osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
+osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author

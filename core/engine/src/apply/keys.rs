@@ -430,8 +430,9 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
 }
 
 /// Re-reads what each of `things`' current `keys.0` says beside its keysets: whether it is an
-/// actor (spec/crypto.md §3 Actors: the mark, `Indexes::actors`) and the step keys of its derived
-/// sync epochs (`steps`, `Indexes::steps`). Called on every `keys.0` state change, once a
+/// actor (spec/crypto.md §3 Actors: the mark, `Indexes::actors`), the step keys of its derived
+/// sync epochs (`steps`, `Indexes::steps`) and its named epochs of the mint admin (`derived`,
+/// `Indexes::named`). Called on every `keys.0` state change, once a
 /// keyset part is noted, after validity flips and at load. A held keyset part whose commit is
 /// forgotten goes from `keyset_parts`.
 pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
@@ -454,6 +455,18 @@ pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTr
             match actor {
                 true => tx.core.ix.actors.insert(*t),
                 false => tx.core.ix.actors.remove(t),
+            };
+        }
+        let named: osis_keys::Named = keys
+            .iter()
+            .flat_map(|k| &k.derived)
+            .filter_map(|(k, d)| Some(((k.role, osis_keys::aspects::from_schema(&k.epoch).ok()?), osis_keys::Derivation { base: osis_keys::aspects::from_schema(&d.base).ok()?, salt: d.salt })))
+            .collect();
+        if !tx.core.ix.named.get(t).map_or(named.is_empty(), |x| *x == named) {
+            tx.core.touch();
+            match named.is_empty() {
+                true => tx.core.ix.named.remove(t),
+                false => tx.core.ix.named.insert(*t, named),
             };
         }
         let steps: std::collections::BTreeMap<osis_crypto::Epoch, [u8; 32]> = keys.iter().flat_map(|k| &k.steps).filter_map(|(e, k)| Some((osis_keys::aspects::from_schema(e).ok()?, *k))).collect();
@@ -1760,6 +1773,9 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let t = thing_of(&mut lp, o, tids[o]);
+        // an actor, its epochs random throughout: what A's history boxes carry is held by no
+        // derivation
+        lp.peers[o].engine.set_actor(&t, true).unwrap();
         lp.peers[o].engine.grant(&t, &tids[a], &grant(Role::Admin)).unwrap();
         for _ in 0..2 {
             lp.peers[o].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap();

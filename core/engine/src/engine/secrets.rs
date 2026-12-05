@@ -62,6 +62,13 @@ impl Core {
 
     fn view_epochs(&self, tid: &Tid, base: Option<&ActorEpochs>) -> Option<ActorEpochs> {
         let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
+        // the mint admin's epochs `keys.0` names stand for those whose secrets are not held
+        // (spec/crypto.md §4 Re-box)
+        let named = self.ix.named.get(tid).filter(|_| self.mint_admin(tid).is_some()).map(|n| ActorEpochs::named_base(base, n));
+        let base = match &named {
+            Some(b) => b.as_ref(),
+            None => base,
+        };
         if record.is_none() && base.is_none() {
             return None;
         }
@@ -282,7 +289,7 @@ impl Core {
             let _ = osis_keys::open_histories(actor, secrets, alts, &mut scratch, unchecked);
             for r in ROLES {
                 for (e, i) in scratch.role(r).epochs() {
-                    if i.derived.is_some() && covers(r, e) && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty() || x.secret.is_none()) && !i.names.is_empty() {
+                    if i.derived.is_some() && covers(r, e) && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty()) && !i.names.is_empty() {
                         let into = epochs.role_mut(r).observe(*e);
                         into.names = i.names.clone();
                         into.supersedes = i.supersedes.clone();
@@ -293,8 +300,10 @@ impl Core {
         }
         let full = epochs.take_full();
         epochs.set_chainless(Default::default());
-        let held_any = epochs.holds_any();
-        ((held_any && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
+        // a record already kept (its rotations noted) keeps what a salt rotation's history box
+        // says though no secret of it is held here: a holder through the mint admin derives them all
+        let keep = epochs.holds_any() || before.is_some();
+        ((keep && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
     }
 
     /// `ingest_secrets` over the entries of `actor`'s `secrets.0` state `st` that a change touched:

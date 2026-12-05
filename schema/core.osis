@@ -178,6 +178,15 @@ aspect keys.0: struct {
     actor 11: bool = false,
     /// Per derived sync epoch, its public step key (spec/crypto.md §3).
     steps 12: map<epoch, blob> = {},
+    /// Per derived epoch a change boxed a holder outside the mint admin at, its salt and the
+    /// mint admin's epoch it derives from (spec/crypto.md §4 Re-box).
+    derived 13: map<history_key, derivation> = {},
+};
+
+/// Where a derived epoch comes from: its 16-byte salt and the mint admin's epoch.
+type derivation = struct {
+    salt 0: blob,
+    base 1: epoch,
 };
 
 type box_key = struct {

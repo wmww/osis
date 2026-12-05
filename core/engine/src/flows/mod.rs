@@ -26,11 +26,11 @@ use crate::Mutation;
 use osis_base::{Ak, CommitId, Tid, Role, Value, Time};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::Secret32;
+use std::collections::{BTreeMap, BTreeSet};
 use osis_keys::{KeysWrite, HolderKeys, Recipient, SecretsWrite};
 use osis_perm::At;
 use osis_schema::core_types::{self as ct, Keys, Secrets};
 use osis_schema::{RawKey, Codec};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// A flow's result: the commits written. What travels is derived from them by the sync judgement.
@@ -116,6 +116,37 @@ pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result
 
 /// `keys.0`'s field of derived step keys (spec/crypto.md §3 `steps`; spec/wire.md §7).
 pub(crate) const STEPS: u64 = 12;
+
+/// `keys.0`'s field of named epochs of the mint admin (spec/crypto.md §4 Re-box; spec/wire.md §7).
+pub(crate) const DERIVED: u64 = 13;
+
+/// `keys.0`'s fields a holder boxing another may write beside its boxes, needing read alone
+/// (`validity::rotation_required`).
+pub(crate) const READER_FIELDS: [u64; 2] = [STEPS, DERIVED];
+
+/// Puts into `m` the named epoch of the mint admin of each derived epoch of `a` that `w` boxes a
+/// holder outside the mint admin at (spec/crypto.md §4 Re-box): such a holder, holding none of
+/// the mint admin's secrets of that role, establishes the epoch by it, and a node keeping `a`
+/// unread moves its head by it. Entries stay once put: a superseded derived epoch stays
+/// established there (its secret carried on, a rotation wrapped under it). `new`: a rotation's
+/// new derived epochs, not yet in this node's view. Nothing where every entry is there already.
+pub(crate) fn put_named(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWrite, new: &BTreeMap<Role, (osis_crypto::Epoch, osis_keys::Derivation)>) -> Result<()> {
+    let Some(mint) = tx.core.mint_admin(&a) else { return Ok(()) };
+    let epochs = tx.core.epochs(&a);
+    let held = tx.core.ix.named.get(&a).cloned().unwrap_or_default();
+    for k in w.boxes.keys().filter(|k| k.holder.0 != mint) {
+        let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
+        let d = match new.get(&k.role) {
+            Some((x, d)) if *x == e => Some(*d),
+            _ => epochs.as_ref().and_then(|x| x.role(k.role).get(&e)).and_then(|i| i.derived),
+        };
+        let Some(d) = d.filter(|d| held.get(&(k.role, e)) != Some(d)) else { continue };
+        let key = osis_keys::aspects::history_key(k.role, &e).to_value();
+        let v = ct::Derivation { salt: d.salt, base: osis_keys::aspects::to_schema(&d.base) };
+        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(DERIVED), PathSeg::Key(key)], op: Op::Set(v.to_value()) })?;
+    }
+    Ok(())
+}
 
 /// Puts into `m` the step key of each derived sync epoch of `a` that `w` boxes a holder outside
 /// the mint admin at, where this node derives it (a reader of its epoch of the mint admin), and

@@ -14,7 +14,7 @@ use osis_keys::{Departure, ROLES, box_holder, roles_up_to};
 
 use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A role-lowering grant write: `holder`'s new grant on the target (`None` removes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,15 +104,6 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if !holder.is_public() && !tx.core.is_actor(&holder) {
         return Err(Error::NotActor(holder));
     }
-    // random epochs before a holder outside its mint admin, who could not open the derived ones
-    // (interim, until a box at a derived epoch names its epoch of the mint admin and its re-box
-    // rules are built: notes/dependence-proposal.md Build order, step 3 piece 4)
-    if tx.core.mint_admin(&target).is_some_and(|m| m != holder) && !rotation::random_keys(tx, &target)? {
-        if !admin {
-            return Err(Error::Permission { tid: target, needs: Role::Admin });
-        }
-        rotation::randomize(tx, target, &mut done)?;
-    }
     // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): the mint admin's
     // roles up to the granted one keyed, and each granted role at or above write whose current
     // epochs are derived rotated random first, so no derived write or admin epoch reaches the
@@ -194,6 +185,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some(w) = &boxes {
         put_secrets(&mut m, target, w, !admin)?;
         super::put_steps(tx, &mut m, target, w, None)?;
+        super::put_named(tx, &mut m, target, w, &BTreeMap::new())?;
     }
     #[cfg(test)]
     if let Some(w) = tx.core.junk_boxes.take() {

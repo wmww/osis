@@ -704,7 +704,7 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
 }
 
 /// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: `steps`
-/// entries alone need read; a writer rotates sync, read and write, only an admin the admin role;
+/// and `derived` entries alone need read; a writer rotates sync, read and write, only an admin the admin role;
 /// a box record needs the role its key names, as its box does, beside that role's keyset (else
 /// admin); at least write. A delta that is not a plain struct (a write or
 /// reset of the whole value) replaces every field: admin.
@@ -718,19 +718,21 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
         return Some(Role::Admin);
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
-    // `steps` entries need read (spec/crypto.md §3: any node boxing a holder outside the mint
-    // admin at a derived sync epoch, a reader); a reset of the field, admin
-    if let Some(field) = st.field(crate::flows::STEPS) {
+    // `steps` and `derived` entries need read (spec/crypto.md §3, §4 Re-box: any node boxing a
+    // holder outside the mint admin at a derived epoch, a reader granting by may-grant); a reset
+    // of either field, admin
+    for f in crate::flows::READER_FIELDS {
+        let Some(field) = st.field(f) else { continue };
         if field.has_reset() || !matches!(field.slot(osis_crdt::Encoding::Map), Some(osis_crdt::SlotRef::Frag(Fragment::Map(_)))) {
             return Some(Role::Admin);
         }
-        if st.field_ids().all(|id| id == crate::flows::STEPS) {
-            return Some(Role::Read);
-        }
     }
-    // a writer touches only `flows::WRITER_FIELDS` (and `steps`); every other field needs admin
-    // (spec/crypto.md §3: by an admin)
-    if st.field_ids().any(|id| id != crate::flows::STEPS && !crate::flows::WRITER_FIELDS.contains(&id)) {
+    if st.field_ids().next().is_some() && st.field_ids().all(|id| crate::flows::READER_FIELDS.contains(&id)) {
+        return Some(Role::Read);
+    }
+    // a writer touches only `flows::WRITER_FIELDS` (and the reader fields); every other field
+    // needs admin (spec/crypto.md §3: by an admin)
+    if st.field_ids().any(|id| !crate::flows::READER_FIELDS.contains(&id) && !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
     let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write) };

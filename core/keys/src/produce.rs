@@ -283,7 +283,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let re = held.role(r);
         // current and unsuperseded: an epoch whose names this node does not meet is current
         // wherever its secret is not held, so it counts for n and is listed
-        let current: BTreeSet<Epoch> = re.current().into_iter().chain(re.unsuperseded()).collect();
+        let current: BTreeSet<Epoch> = re.current().into_iter().chain(re.unsuperseded()).chain(re.lapsed()).collect();
         // no epoch of any role at all (none derived either: minted with a key), n counted
         // as 0; an actor with epochs of other roles but none current of this one cannot rotate it
         let n = match current.iter().map(Epoch::n).max() {
