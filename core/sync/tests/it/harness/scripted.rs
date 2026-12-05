@@ -449,6 +449,8 @@ pub struct Adv {
     /// The honest side's connection.
     pub peer: ConnId,
     next: u32,
+    /// What the honest side sent that `offer` read past: `find` answers its pages.
+    skipped: Vec<(ConnId, Msg)>,
 }
 
 impl Adv {
@@ -466,7 +468,7 @@ impl Adv {
         let peer = if h_dialed { ConnId(9) } else { ConnId(ConnId::ACCEPTED | 9) };
         h.pipe.binds.insert(peer, (hb, adv_proves));
         h.take(peer, Incoming::Proved);
-        Adv { bind: ab, peer, next: 0 }
+        Adv { bind: ab, peer, next: 0, skipped: Vec::new() }
     }
 
     pub fn id(&mut self) -> Id {
@@ -538,7 +540,28 @@ impl Adv {
         let id = self.id();
         self.send(h, Msg::Offer { id, items });
         let sent = h.sent();
-        shared(&sent, id).expect("an Offer is answered")
+        let answer = shared(&sent, id).expect("an Offer is answered");
+        self.skipped.extend(sent);
+        answer
+    }
+
+    /// Adv finds the units of its open of P with honest `h` (spec/sync-opens.md §4 Listing): a
+    /// size at a round past any `h` began and past anything `h` may name, so `h` lists; each of
+    /// `h`'s pages there answered sharing every unit at `class`.
+    pub fn find(&mut self, h: &mut Side, p: Tid, class: osis_sync::types::SourceClass) {
+        self.next += 1;
+        let round = 1000 + u64::from(self.next);
+        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Size, n: u64::MAX, round, units: Vec::new(), more: false });
+        let mut sent = std::mem::take(&mut self.skipped);
+        sent.extend(h.sent());
+        for (_, m) in sent {
+            if let Msg::Units { tid, kind: osis_proto::UnitsKind::List | osis_proto::UnitsKind::Name, units, .. } = m
+                && tid == p
+            {
+                let units = units.into_iter().map(|(u, _)| (u, Some(class))).collect();
+                self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units, more: false });
+            }
+        }
     }
 
     /// Adv's Hit on match value `m` of S on this connection.

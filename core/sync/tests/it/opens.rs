@@ -663,11 +663,11 @@ fn an_older_steps_proof_proves_nothing_spec_sync_opens_4() {
 // join merged); an ended member there closes with a Lost naming `until` once the stream passes
 // it, and not before.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
     let until = k.table.until;
@@ -684,11 +684,11 @@ fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
 
 // ON_endhead (spec/sync-opens.md §6): an open by a sync proof is re-judged at a rotation.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     assert_eq!(adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &K), sig: None, level: osis_proto::Level::Sync }])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
     assert!(k.opens.members(adv.peer)[&K].until.is_some(), "ended");
@@ -846,13 +846,13 @@ fn a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6() {
 // spec/sync-opens.md §6 (Lost): a Lost for a member open here closes it, ending or not, and is
 // answered with this side's own Lost naming where it stopped for the peer (its reported position,
 // or `until` where lower); a Lost naming no member open here is not answered.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
     for ending in [false, true] {
         let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
         let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
         adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.find(&mut k, K.tid, SourceClass::Store);
         k.reported(adv.peer, K, 3);
         if ending {
             k.table.set(K, Some(store_with(&s1, &[&s0])));
@@ -876,11 +876,11 @@ fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
 // stream may be served past `until` with S's entries there skipped, so it still closes with a Lost
 // naming `until` once the stream passes it, the peer rejoining from there.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_ended_member_admissible_again_stays_ended_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
     let until = k.opens.members(adv.peer)[&K].until.expect("ended");
@@ -1483,13 +1483,13 @@ fn cursor(p: u64) -> Option<osis_proto::Cursor> {
 // spec/sync-opens.md §6 (Where it stopped): a side that closed a member at its `until` keeps
 // where its own stream holds it until the peer's Lost, then the position that Lost names: opened
 // again on that connection, it rejoins from there.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() {
     for answered in [false, true] {
         let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
         let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
         adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.find(&mut k, K.tid, SourceClass::Store);
         k.table.set(K, Some(store_with(&s1, &[&s0])));
         k.settle();
         k.reported(adv.peer, K, k.table.until);
@@ -1501,6 +1501,7 @@ fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() 
         }
         k.moved.clear();
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
+        adv.find(&mut k, K.tid, SourceClass::Store);
         let want = if answered { Rejoin::From(Some(5u64.to_be_bytes().to_vec())) } else { Rejoin::Held };
         assert!(k.moved.contains(&Moved::Joined(adv.peer, K, want.clone())), "answered {answered}: {want:?} in {:?}", k.moved);
     }
@@ -1542,7 +1543,6 @@ fn a_kept_stop_goes_with_its_connection_spec_sync_opens_6() {
 
 // spec/sync-opens.md §6 (Where it stopped): a node that stops holding S sends a Lost naming S and
 // none on each connection keeping S's stop, and that Lost makes the peer forget its own.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): per-unit opens on thing units; piece 2 replaces them"]
 #[test]
 fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
     // b's own stop of S is kept (closed at its until, before any Lost): the Lost naming none
@@ -1550,6 +1550,7 @@ fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
     k.reported(adv.peer, K, k.table.until);
@@ -1561,6 +1562,7 @@ fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
     // and k, leaving S with a stop kept, tells the peer
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
     k.reported(adv.peer, K, k.table.until);
@@ -1658,12 +1660,10 @@ fn a_sources_class_follows_what_the_peer_holds_spec_sync_opens_4() {
     assert_eq!(at1(&mut w), 0, "node 2 deleted its purged write at node 1");
 }
 
-// spec/sync-opens.md §4 (Source: a side opens S only while its class is still the one it
-// declared in that exchange): store K Hits the sync proof Adv shows, declaring it keeps S unread;
-// K comes to read S before Adv's valid answer arrives. K opens nothing at the class it declared
-// (Adv would class it a store for the member's life): a member there, if any, is at its new class.
+// spec/sync-opens.md §4 (Source: a side declares its own class when it names S or answers it;
+// which credential opened the open says nothing of it): store K Hits the sync proof Adv shows;
+// K comes to read S before Adv's answer arrives. The member found then is at K's class then.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class_spec_sync_opens_4() {
     let s0 = StepKeys::new(1, 0);
     for moved in [false, true] {
@@ -1679,9 +1679,11 @@ fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class_spec_s
         }
         let tag = adv.tag_on(&s0.proof, &K);
         adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
+        adv.find(&mut k, K.tid, SourceClass::Store);
         let own = k.opens.members(adv.peer).get(&K).map(|m| m.own);
-        let want = if moved { None } else { Some(SourceClass::Store) };
-        assert_eq!(own, want, "moved {moved}");
+        // a class is declared at finding, whichever Hit opened P: the class now
+        let want = if moved { SourceClass::Reader } else { SourceClass::Store };
+        assert_eq!(own, Some(want), "moved {moved}");
     }
 }
 
