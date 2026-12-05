@@ -687,7 +687,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // independent), and removes T0's record grant or lowers it to sync. Only once that settled does
 // Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
 // T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
+#[ignore = "issues/units-stop-at-once.md: to Sync, Alice never gets node 2's grant and lowering"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
     for to in [None, Some(Role::Sync)] {
