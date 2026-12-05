@@ -694,13 +694,13 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
     e.core.ix.commits.iter().filter(|(_, m)| !m.header.kind.is_compaction() && m.header.aspects.iter().any(|a| a.tid == g && osis_schema::core_types::is_content(a.ak.as_str()))).map(|(c, _)| *c).collect()
 }
 
-// spec/crypto.md §4 (Floors: a dependent thing's epoch reads its base epoch's floor), §5 (Passing
-// on): T, a dependent thing minted with admin `g`, has content from before A's cut for N. A seals T's content
-// under the cut's derived epoch at the cut's floor, so T's commit from before it is neither
-// wrapped nor sealed again there, and A owes T's state a snapshot as `g`'s own.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since secrets per thing"]
+// spec/crypto.md §4 (Floors: a derived epoch reads its base epoch's floor; State at a cut), §5
+// (Passing on): T, minted with admin `g` and its read epochs derived from g's, has content from
+// before A's cut for N. A seals T's content under the cut's derived epoch at the cut's floor, so
+// T's commit from before it is neither wrapped nor sealed again there, and A owes T's state a
+// snapshot as `g`'s own.
 #[test]
-fn dependent_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
+fn derived_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
     let (mut lp, g, tids) = granted(2, &[]);
     let n = tids[1];
     let t = {
@@ -717,7 +717,7 @@ fn dependent_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
     assert_eq!(f, cut.n(), "T's content is sealed below the cut's floor");
     for c in &old {
         let parts: Vec<usize> = (0..lp.peers[0].engine.header(c).unwrap().aspects.len()).collect();
-        assert!(lp.peers[0].engine.wrap_secret(&g, Some((c, &parts))).unwrap().is_none(), "T's commit from before the cut is wrapped under it");
+        assert!(lp.peers[0].engine.wrap_secret(&t, Some((c, &parts))).unwrap().is_none(), "T's commit from before the cut is wrapped under it");
     }
     assert!(lp.sealed(0, &old.iter().copied().collect::<Vec<_>>()).unwrap().is_empty(), "T's commit from before the cut is sealed again under it");
     let snaps = lp.peers[0].engine.core.ix.snapshots.get(&(t, osis_base::Ak::new("x:m.0").unwrap())).map_or(0, |s| s.len());

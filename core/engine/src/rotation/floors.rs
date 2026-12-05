@@ -221,8 +221,8 @@ fn stateful(ak: &osis_base::Ak) -> bool {
 
 /// State at a cut (spec/crypto.md §4): where the floor of the epoch this node seals `a`'s
 /// content under (`Core::seal_epoch`) rose past what it last owed for, it owes a snapshot
-/// (`retention::purge::owe_resnapshot`) of every content aspect of a thing whose secrets are
-/// `a`'s holding a body written below that floor (or of unknown floor): the snapshot, sealed under
+/// (`retention::purge::owe_resnapshot`) of every content aspect of a thing whose read secrets are
+/// `a`'s or derived from them (`sealed_as`) holding a body written below its floor (or of unknown floor): the snapshot, sealed under
 /// that epoch, carries the current state to a holder granted without history, which never opens
 /// those bodies (spec/crypto.md §5 Passing on). Signals hold no state, so nothing of them goes.
 /// Run by a cut's author in its grant and by every node at the end of a complete pass: a scan of
@@ -235,7 +235,7 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     if !any_floor(tx.core, a) {
         return Ok(());
     }
-    let late: Vec<(Tid, osis_base::Ak)> = tx.core.ix.resnapshots_owed.iter().filter(|(t, _)| tx.core.secret_actor(t) == Some(*a)).flat_map(|(t, m)| m.keys().map(|ak| (*t, ak.clone()))).collect();
+    let late: Vec<(Tid, osis_base::Ak)> = tx.core.ix.resnapshots_owed.iter().filter(|(t, _)| sealed_as(tx.core, t, a)).flat_map(|(t, m)| m.keys().map(|ak| (*t, ak.clone()))).collect();
     tx.core.resnapshots_due.extend(late);
     let Some((_, f)) = tx.core.seal_epoch(a) else { return Ok(()) };
     let key = [crate::engine::records::CUT_SETTLED, a.as_bytes().as_slice()].concat();
@@ -243,8 +243,20 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     if f <= settled {
         return Ok(());
     }
-    let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.by_aspect.keys().filter(|(t, ak)| stateful(ak) && tx.core.secret_actor(t) == Some(*a)).cloned().collect();
-    for (t, ak) in aspects {
+    let mut of: BTreeMap<Tid, Option<u64>> = BTreeMap::new();
+    let aspects: Vec<(Tid, osis_base::Ak, u64)> = tx
+        .core
+        .ix
+        .by_aspect
+        .keys()
+        .filter(|(_, ak)| stateful(ak))
+        .filter_map(|(t, ak)| {
+            // each thing's own seal floor: a derived epoch's is its base's (spec/crypto.md §4 Floors)
+            let f = *of.entry(*t).or_insert_with(|| sealed_as(tx.core, t, a).then(|| tx.core.seal_epoch(t).map_or(0, |(_, f)| f)));
+            f.map(|f| (*t, ak.clone(), f))
+        })
+        .collect();
+    for (t, ak, f) in aspects {
         let held = below(tx, &t, &ak, f, true)?;
         if !held.is_empty() {
             crate::retention::purge::owe_resnapshot(tx, &t, &ak, held, true)?;
@@ -252,6 +264,20 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     }
     tx.txn.put_local(&key, &f.to_le_bytes(), osis_store::Shred::No)?;
     Ok(())
+}
+
+/// Whether thing `t`'s content is sealed under `a`'s read secrets or ones derived from them
+/// (spec/crypto.md §4 State at a cut): `t` is `a`, or the read epoch it seals under is derived from
+/// its mint admin's, which is so in turn.
+fn sealed_as(core: &Core, t: &Tid, a: &Tid) -> bool {
+    let mut x = *t;
+    let mut seen = BTreeSet::new();
+    while x != *a {
+        let derived = core.epochs(&x).is_some_and(|e| osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.get(&ep)).is_some_and(|i| i.is_derived()));
+        let Some(m) = core.mint_admin(&x).filter(|_| derived && seen.insert(x)) else { return false };
+        x = m;
+    }
+    true
 }
 
 /// State at a cut, for part `ai` of commit `c` (header `h`) applied here: one opened under an
