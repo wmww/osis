@@ -1136,7 +1136,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
     f.fx.want((v, y));
     if new {
         let held = f.gone.contains_key(&y);
-        refetch(tx, v, y, held)?;
+        refetch(tx, y, held)?;
     }
     let core = &*tx.core;
     let got = match f.fx.settle(&(v, y), || given_by(core, v, y, strong)) {
@@ -1158,15 +1158,14 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
     Ok(got)
 }
 
-/// A new grant of vertex `v` to `y`, which the node held as certificates alone or not at all when
+/// A new grant to `y`, which the node held as certificates alone or not at all when
 /// the transaction began (`retention::needed::Holding`: not in the node closure, nor leaving it,
 /// nor dropped from it in this transaction, `was_held`), unless the pass in flight brought a
 /// minting of `y` while the node held none and nothing of `y` was forgotten since
-/// (`Core::brought`): the units that carry `y` and its referrer are pulled anew from every source,
-/// so what was forgotten of `y` (its content outside the node closure, a body judged outside the
+/// (`Core::brought`): `y`'s units are pulled anew from every source, so what was forgotten of `y` (its content outside the node closure, a body judged outside the
 /// required set before the strong arrived) is fetched again (spec/sync-judgement.md §3 Dropped
 /// bodies). Once per new grant, durable before the transaction adding it commits.
-fn refetch(tx: &mut Tx<'_>, v: Vx, y: Tid, was_held: bool) -> Result<()> {
+fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     let cl = &tx.core.ix.closure;
     if was_held || cl.holds(&y) || cl.left().contains_key(&y) || tx.core.brought.contains(&y) {
         return Ok(());
@@ -1176,8 +1175,9 @@ fn refetch(tx: &mut Tx<'_>, v: Vx, y: Tid, was_held: bool) -> Result<()> {
     for b in minting {
         tx.blobs.unreceived(&b);
     }
-    let units: BTreeSet<Tid> = [v.1, y].iter().filter_map(|t| tx.core.secret_actor(t)).collect();
-    for u in units {
+    // every part on `y` is a body under its own thing unit: the referrer's units carry nothing of
+    // it to fetch again
+    if let Some(u) = tx.core.secret_actor(&y) {
         crate::flows::pull_anew(tx, &u)?;
     }
     Ok(())

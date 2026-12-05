@@ -4,7 +4,7 @@
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, Holder, world_of};
+use crate::harness::history::{Gives, world_of};
 use crate::harness::{Fetches, World, fixture, fixture_with, play};
 use osis_base::BlobId;
 use osis_engine::sync::Holding;
@@ -199,63 +199,76 @@ fn a_node_holding_an_entry_of_s_has_its_head_logged_spec_sync_streams_4() {
     }
 }
 
-/// `world_of(0, 2, 3)` where node 2 has made thing t, then node 0 is cut off from both peers;
-/// built once per process (`fixture_with`).
+/// `world_of(0, 2, 3)` where node 2 has made thing t and node 0 is cut off from node 2; built once
+/// per process (`fixture_with`).
 fn cut_off() -> (World, osis_base::Tid) {
     fixture_with("first cut off", || {
         let mut w = world_of(0, 2, 3);
-        let _ = play(&mut w, &[New(2), Run, Partition(0, 1), Partition(0, 2)], String::new());
+        let _ = play(&mut w, &[New(2), Run, Partition(0, 2)], String::new());
         let t = w.history.things[0].0;
         (w, t)
     })
 }
 
-/// Node 2's bodies are must-hold under S at node 0, and node 0 logs each.
-fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) {
+/// Node 0 grants node 1's account sync on t (a new kept unit S at the store, node 1), stepped until
+/// node 0 shares S with node 1 (held by spec/sync-set.md §2 Kept units at readers), then cut off
+/// from it too, before its first sync of S ends: its log of node 2's bodies under S waits for a
+/// complete pass, which waits for node 1, recorded holding S. S.
+fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
+    let _ = play(w, &[Grant(0, 0, 1, Gives::Syncs)], String::new());
+    let s = osis_engine::sync::Unit::kept(t);
+    let mut steps = 0;
+    while !w.node(0).node.status_of(&s).is_some_and(|x| !x.sources.is_empty()) {
+        assert!(w.step_or_wake(), "node 0 comes to hold S");
+        steps += 1;
+        assert!(steps < 100_000);
+    }
+    w.partition(0, 1);
+    s
+}
+
+/// Whether node 2's bodies are must-hold under S at node 0, and node 0 logs each.
+fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) -> bool {
     let must: Vec<_> = w.engine(0).commit_ids().into_iter().filter(|c| w.node(0).node.read().verdict(s, c) == Some(osis_sync::read::Verdict::Must)).collect();
-    assert!(!must.is_empty(), "node 2's bodies must-hold under S");
-    assert!(must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some())), "logged");
+    !must.is_empty() && must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some()))
 }
 
 // spec/sync-judgement.md §3 (Own store: another's body logged only once S's first sync here ended
-// or a complete pass of S did), spec/sync-status.md §1 (PASS_WAIT_MS: a complete pass with no
-// source waits for a peer to be waited for): node 0, cut off from both peers, gives node 1's
-// account sync on node 2's thing, a new unit S. Its log of node 2's bodies under S waits for
-// the pass, still under way when a run's horizon, shorter than `PASS_WAIT_MS`, is reached (as at
-// a pass begun late in a run, after a failed step restarted the node); quiet waits it out, so
-// every must-hold body is logged (`World::run`'s quiet check).
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): premise gone: a reader holds a kept unit only once a store names it (spec/sync-set.md §2 Kept units at readers); rewrite with the store online"]
+// or a complete pass of S did), spec/sync-status.md §1 (PASS_WAIT_MS: a complete pass waits for a
+// recorded peer holding S): node 0 grants node 1's account sync on node 2's thing (a new kept unit
+// S) and is cut off from node 1 once it named S (`named_then_cut`). Its log of node 2's bodies
+// under S waits for the pass, still under way when a run's horizon, shorter than
+// `PASS_WAIT_MS`, is reached (as at a pass begun late in a run, after a failed step restarted the
+// node); quiet waits it out, so every must-hold body is logged (`World::run`'s quiet check).
 #[test]
 fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
     let (mut w, t) = cut_off();
+    let s = named_then_cut(&mut w, t);
     w.horizon_ms = osis_proto::limits::PASS_WAIT_MS / 2;
-    let _ = play(&mut w, &[Give(0, 0, Holder::Node(1), Gives::Syncs), Run], String::new());
-    let s = osis_engine::sync::Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    w.run();
     assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
-    must_hold_logged(&mut w, &s);
+    assert!(must_hold_logged(&mut w, &s), "node 2's bodies logged");
 }
 
 // spec/sync-status.md §1 (PASS_WAIT_MS: a pass's start is dated durably), spec/sync-streams.md §1
-// (Waits: a pass's start outlives a restart): node 0, cut off from both peers, gives node 1's
-// account sync on node 2's thing (a new unit S, its log of node 2's bodies held back for the
-// pass) and restarts every quarter of `PASS_WAIT_MS`; the pass ends `PASS_WAIT_MS` after it first
-// began all the same, and the bodies are logged. Fails with a pass's wait counted from each start.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): premise gone: a reader holds a kept unit only once a store names it (spec/sync-set.md §2 Kept units at readers); rewrite with the store online"]
+// (Waits: a pass's start outlives a restart): as `a_log_waits_out_its_pass`, node 0 restarting
+// every quarter of `PASS_WAIT_MS`; the pass ends `PASS_WAIT_MS` after it first began all the same,
+// and the bodies are logged. Fails with a pass's wait counted from each start.
 #[test]
 fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
     use osis_proto::limits::PASS_WAIT_MS;
     let (mut w, t) = cut_off();
-    let _ = play(&mut w, &[Give(0, 0, Holder::Node(1), Gives::Syncs)], String::new());
-    let s = osis_engine::sync::Unit::kept(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let s = named_then_cut(&mut w, t);
     for _ in 0..3 {
         w.advance(PASS_WAIT_MS / 4);
         assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_some()), "under way");
+        assert!(!must_hold_logged(&mut w, &s), "node 2's bodies wait for the pass");
         w.power_off(0);
         w.power_on(0);
     }
     w.advance(PASS_WAIT_MS / 4 + 60_000);
     assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
-    must_hold_logged(&mut w, &s);
+    assert!(must_hold_logged(&mut w, &s), "node 2's bodies logged");
 }
 
 /// By hand: every counter and the frame census of the first sync at n and 10n members

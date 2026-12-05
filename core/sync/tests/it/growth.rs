@@ -176,7 +176,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
 // much at 10n as at n: the store keeps S's head parsed and the engine its head, each changed
 // where what it reads moves.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): sync secrets kept unread for an interim own unit"]
+#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): node 0's rotations of thing 0 are derived sync epochs (it holds the mint admin's); the first (n 4) reaches node 1 (kept unread, outside the mint admin) with a re-seal also boxing a superseded derived n 3 (so 2 new secrets, growth.rs:145 expects 1), every later one (n 5..) never reaches it: no box of a derived epoch to an outside holder (spec/crypto.md §4 Re-box)"]
 fn rotations_keep_keysets_flat_spec_commits_5() {
     let (mut w, _) = setup(Gives::Reads);
     keysets_after_rotations(&mut w, 1);
@@ -996,7 +996,7 @@ fn declined_grants_count_alike_beside_neighbours() {
         },
         &named![
             a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3,
-            a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5,
+            a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5,
             a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3,
             a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5,
             a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_streams_4,
@@ -1004,7 +1004,7 @@ fn declined_grants_count_alike_beside_neighbours() {
             a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6,
             a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3,
             a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6,
-            an_independent_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3,
+            an_actor_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3,
             each_write_crosses_each_pair_on_one_connection_spec_sync_opens_1,
             expired_things_return_storage_to_a_fresh_nodes_spec_commits_5,
             granted_and_redeemed_things_return_storage_to_a_fresh_worlds_spec_sync_set_3,
@@ -1151,12 +1151,11 @@ fn a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3() {
 }
 
 // spec/sync-judgement.md §3 (Restart and forgetting: an own entry logs a commit held here),
-// spec/sync-set.md §3 (Nothing of R stays): node 0 mints an independent thing with its
-// account as admin, held from D, grants the account admin on it by a grant write and releases it; no own
-// entry of a commit forgotten then stays under any unit, D's included (the grant's commit goes
-// there as a grant naming the account, spec/sync-judgement.md §2, until nothing held needs the
-// thing).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things (every read thing a unit)"]
+// spec/sync-set.md §3 (Nothing of R stays), spec/commits.md §5 (A released thing): node 0 mints a
+// thing T with its account D as admin, held from D, writes it, grants D admin on it by a grant
+// write and releases it. T's commits whose every part is on T (its value, the grant) are
+// forgotten, and no own entry of one stays under any unit; the minting, with its part on D's
+// `holds.0`, stays held.
 #[test]
 fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3() {
     use osis_schema::core_types::HOLDS;
@@ -1171,18 +1170,17 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
         t
     });
     w.run();
-    let ds = Unit::thing(w.engine(0).unit_tid_of(&d).unwrap().unwrap());
     // the own entries of commits with a part on t, under every unit
     let mut logged = Vec::new();
     for (s, _) in w.store(0).syncs() {
         for e in w.store(0).entries(&s).unwrap() {
-            let on_t = w.engine(0).blob_of(&e.blob).and_then(|x| w.engine(0).header(&x.commit)).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t));
+            let commit = w.engine(0).blob_of(&e.blob).map(|x| x.commit);
+            let on_t = commit.and_then(|c| w.engine(0).header(&c)).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t));
             if e.own && on_t {
-                logged.push((s, e.blob));
+                logged.push((commit.unwrap(), e.blob));
             }
         }
     }
-    assert!(logged.iter().any(|(s, _)| *s == ds), "a commit on the thing is logged under D's unit");
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
@@ -1190,10 +1188,12 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
     });
     w.run();
     assert!(w.engine(0).core.created(&t).is_none(), "released");
-    let forgotten: Vec<_> = logged.iter().filter(|(_, b)| w.engine(0).blob_of(b).is_none()).collect();
-    assert!(forgotten.iter().any(|(s, _)| *s == ds), "a commit logged under D's unit is forgotten");
-    for (s, b) in forgotten {
-        assert!(w.store(0).entry(s, b).unwrap().is_none(), "an own entry of a forgotten commit under {s:?}");
+    let forgotten: Vec<_> = logged.iter().filter(|(c, _)| w.engine(0).header(c).is_none()).collect();
+    assert!(forgotten.len() >= 2, "t's value and grant forgotten: {forgotten:?} of {logged:?}");
+    assert!(forgotten.len() < logged.len(), "the minting stays: {logged:?}");
+    for (c, b) in forgotten {
+        let naming = w.store(0).naming(b).unwrap();
+        assert!(naming.is_empty(), "an own entry of forgotten commit {c:?} under {naming:?}");
     }
 }
 
@@ -1240,7 +1240,7 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
 // one of its rank: the store keeps one per rotation).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
+#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): each lowering's rotation of thing 0 by node 0 is a derived sync epoch (n 5, 6, ..); node 1 (kept unread, outside the mint admin) is boxed none of them (spec/crypto.md §4 Re-box), holds n 4 at most and stays at round 1's head, and node 0 stops holding S's kept unit, so it notes no record blob of S: [2, 0, 0, 0, 0] at growth.rs:1262"]
 fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
@@ -1339,42 +1339,31 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
     (out, sum("units pulled anew"), sum("opens: hits on nothing shown"))
 }
 
-/// Frame counts by kind with what filter false positives add taken out (at most `fp` of them):
-/// each Head asked after a declined Hit (spec/sync-store.md §6 Head), its answer, and the Offer
+/// The frame kinds a filter's false positive may add to (`fp` counted, each a Hit on nothing
+/// shown, declined): a Head asked after it (spec/sync-store.md §6 Head), its answer, and the Offer
 /// testing again once it is answered.
-fn less_false_positives(f: &Frames, fp: u64) -> BTreeMap<(usize, &'static str), u64> {
-    let mut out: BTreeMap<(usize, &'static str), u64> = f.iter().map(|(k, v)| (*k, v.0)).collect();
-    for x in [0, 1] {
-        let heads = out.remove(&(x, "Head")).unwrap_or(0);
-        assert!(heads <= fp, "node {x} asked {heads} Heads beside {fp} false positives");
-        out.remove(&(1 - x, "HeadReply"));
-        if let Some(o) = out.get_mut(&(x, "Offer")) {
-            *o -= heads.min(*o);
-        }
-    }
-    out
-}
+const FALSE_POSITIVE_KINDS: [&str; 3] = ["Head", "HeadReply", "Offer"];
 
 // spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: a thing another node of
-// the account makes reaches its second node in the commit minting it, which brings its record
-// (taken alone from the thing's sealed section, the thing not yet held): nothing of the thing was
-// forgotten, so its unit is not pulled anew. Each make, 3 and 30 of them after 3, crosses as its
-// stream frames alone, the same at n and 10n, with no Pull listing the unit. (A's `holds.0`
-// grows a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things (every read thing a unit)"]
+// the account makes reaches its second node with nothing of it forgotten, so no unit is pulled
+// anew: not where the commit minting it brings its record, nor where A's `holds.0` snapshot
+// covered that commit's part under A's unit first, so the strong comes without the minting (every
+// third make here): the thing's own unit is new, synced from the start, and A's carries nothing
+// of it. Each make, 3 and 30 of them after 3, costs the same frames (its thing unit's first sync
+// among them), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
+// a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
 fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
     w.run();
-    makes(&mut w, 3, a_dependent);
-    let ((n, a), (n10, a10)) = (makes(&mut w, 3, a_dependent), makes(&mut w, 30, a_dependent));
+    makes(&mut w, 3, a_thing);
+    let ((n, a), (n10, a10)) = (makes(&mut w, 3, a_thing), makes(&mut w, 30, a_thing));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
     let kinds = |f: &Frames| f.iter().map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
     let per = |f: &Frames, by: u64| kinds(f).into_iter().map(|(k, c)| (k, c / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(per(&n, 3), per(&n10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
-    assert!(!n10.keys().any(|k| k.1.starts_with("Pull")), "no pull: {n10:?}");
 }
 
 // spec/sync-streams.md §4 (Reports: a server counts what its peer reported applied, the count
@@ -1390,9 +1379,9 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
     w.add_node();
     w.pair(0);
     w.run();
-    makes(&mut w, 1, a_dependent);
+    makes(&mut w, 1, a_thing);
     let backup = w.backup(1);
-    makes(&mut w, 3, a_dependent);
+    makes(&mut w, 3, a_thing);
     let counted = |w: &World| w.node(0).node.streams().known().rows_all().unwrap();
     let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, Unit, osis_base::BlobId)> {
         let status = w.node(0).node.status();
@@ -1412,40 +1401,47 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
 }
 
 // spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/slim-design.md B
-// (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a dependent make's commit writes the thing's value and A's `holds.0` part; a compaction
-// snapshot of A's `holds.0` covers that part, which leaves the record, while the value stays live.
-// Over 10 makes after 3, A's compactions among them, neither node keeps any blob's bytes: each
-// blob is made again from its record and seal.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things (every read thing a unit)"]
+// (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a make's
+// commit writes the thing's value and A's `holds.0` part; a compaction snapshot of A's `holds.0`
+// covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
+// A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
+// its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
+// certificates (spec/permissions.md §4 Logging certificates), which nothing makes again.
 #[test]
-fn a_dependent_make_keeps_no_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5() {
+fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
     w.run();
-    makes(&mut w, 3, a_dependent);
+    makes(&mut w, 3, a_thing);
     let before = [w.disk_use(0), w.disk_use(1)];
-    makes(&mut w, 10, a_dependent);
+    makes(&mut w, 10, a_thing);
     for (i, b) in before.iter().enumerate() {
-        let a = w.disk_use(i);
-        for d in [0, 1] {
-            assert_eq!((a[d].2, a[d].3), (b[d].2, b[d].3), "node {i} disk {d}: blobs (count, bytes) after 10 makes, before");
+        let store = w.store(i).clone();
+        for (s, _) in store.syncs() {
+            for e in store.entries(&s).unwrap() {
+                if w.store_holds_bytes(i, &e.blob) {
+                    assert!(w.engine(i).cert_blob_noted(&s, &e.blob), "node {i} keeps the bytes of {:?} under {s:?}, no record blob", e.blob);
+                }
+            }
         }
+        let a = w.disk_use(i);
+        assert_eq!(a[1].2 - b[1].2, 10, "node {i}: record blobs kept, one per make");
+        assert_eq!((a[0].2, a[0].3), (b[0].2, b[0].3), "node {i} engine disk: blobs (count, bytes) after 10 makes, before");
     }
 }
 
-/// A dependent of `a` held by `a`'s `holds.0` (`Engine::new_thing`), with a small value.
-fn a_dependent(e: &mut osis_engine::Engine, a: Tid) {
+/// A thing minted with `a` and held by `a`'s `holds.0` (`Engine::new_thing`), with a small value.
+fn a_thing(e: &mut osis_engine::Engine, a: Tid) {
     let mut m = Mutation::new();
     let t = e.new_thing(&mut m, a);
     m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
     e.commit(m).unwrap();
 }
 
-/// An independent thing minted with admin `a` (`Engine::mint_actors`): its own-secrets
-/// rotation carrying its record, then a commit of its small value and `a`'s strong to it in
-/// `holds.0`.
-fn an_independent(e: &mut osis_engine::Engine, a: Tid) {
+/// An actor minted with admin `a` (`Engine::mint_actors`), then a commit of its small value and
+/// `a`'s strong to it in `holds.0`.
+fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
     use osis_schema::core_types::HOLDS;
     e.mint_actors(&[osis_engine::MintAdmin::Thing(a)], |ts| {
         let mut m = Mutation::new();
@@ -1506,8 +1502,8 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
 #[test]
 #[ignore = "by hand: prints notes/slim-design.md's Today table (three worlds)"]
 fn today_table() {
-    today_row("one dependent, one small value, alone", |_| Box::new(a_dependent));
-    today_row("a 1-byte change on one dependent", |w| {
+    today_row("one thing, one small value, alone", |_| Box::new(a_thing));
+    today_row("a 1-byte change on one thing", |w| {
         let a = w.node(0).account.unwrap();
         let t = w.write(0, |e| {
             let mut m = Mutation::new();
@@ -1525,28 +1521,33 @@ fn today_table() {
             e.commit(m).unwrap();
         })
     });
-    today_row("one independent (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_independent));
+    today_row("one actor (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_actor));
 }
 
-// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: an independent thing
-// another node of the account makes reaches its second node as its rotation (its minting) and
-// then its content commit, carrying A's strong to it, in a later transaction of the same pass:
-// nothing of the thing was forgotten between them, so A's unit is not pulled anew. At 3 and 30
-// makes after 3 no unit is pulled anew, and the frames (but what filter false positives add)
-// and PullReply bytes per make (the new thing's own unit's first sync) are the same at n and 10n.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): work grows with things (every read thing a unit)"]
+// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: an actor another node of
+// the account mints (`mint_actors`) reaches its second node as A's strong to it, its minting
+// being under its own thing unit alone: wanted and found (spec/sync-opens.md §4 Wanted), the unit
+// is new and synced from the start, so no unit is pulled anew (fails with A's pulled anew at the
+// strong). At 3 and 30 makes after 3 the frames (but what filter false positives add) and
+// PullReply bytes per make (the actor's unit's first sync) are the same at n and 10n.
 #[test]
-fn an_independent_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
+fn an_actor_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
     w.run();
-    makes(&mut w, 3, an_independent);
-    let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_independent), makes_counting(&mut w, 30, an_independent));
+    makes(&mut w, 3, an_actor);
+    let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_actor), makes_counting(&mut w, 30, an_actor));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
-    // a filter's false positive costs a declined Hit and a Head: chance, not growth
-    let per = |f: &Frames, fp: u64, by: u64| less_false_positives(f, fp).into_iter().map(|(k, c)| (k, c / by)).collect::<BTreeMap<_, _>>();
-    assert_eq!(per(&n, fp, 3), per(&n10, fp10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
+    // a filter's false positive costs a declined Hit, a Head and an Offer at most: chance, not growth
+    let per = |f: &Frames, by: u64| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1)).map(|(k, v)| (*k, v.0 / by)).collect::<BTreeMap<_, _>>();
+    assert_eq!(per(&n, 3), per(&n10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
+    for x in [0, 1] {
+        for kind in FALSE_POSITIVE_KINDS {
+            let count = |f: &Frames| f.get(&(x, kind)).map_or(0, |v| v.0);
+            assert!(count(&n10) <= 10 * count(&n) + fp10, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10})", count(&n), count(&n10));
+        }
+    }
     // a Pull each way per make: the new thing's own unit's first sync, the same bytes each make
     let pulled = |f: &Frames, by: u64| f.iter().filter(|(k, _)| k.1 == "PullReply").map(|(k, v)| (k.0, v.1 / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");

@@ -888,6 +888,13 @@ impl World {
         })
     }
 
+    /// Whether node `i`'s sync store disk holds blob `b`'s bytes (not made again from its seal,
+    /// spec/sync-store.md §5 Across units).
+    pub fn store_holds_bytes(&self, i: usize, b: &osis_base::BlobId) -> bool {
+        use osis_store::Backend;
+        self.node(i).disks.store.0.blob_len(b).ok().flatten().is_some()
+    }
+
     /// Debug builds: why node `i` still holds `t` (`Engine::why_kept`; notes/test-harnesses.md,
     /// Why kept and row dumps).
     #[cfg(debug_assertions)]
