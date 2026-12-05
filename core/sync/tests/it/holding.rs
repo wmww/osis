@@ -232,10 +232,9 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them_spec_perm
     w.engine(1).check_index();
 }
 
-// spec/sync-set.md §1; interim (notes/dependence-proposal.md Build order), was §2 local part: a node's local part. A node of an account makes a dependent
-// thing minted with its node root as admin, held from there: the node writes it as itself, holds and reads it,
-// and no unit carries it, so its sibling never holds it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
+// spec/sync-set.md §1, §2 (Node closure): a node of an account makes a thing minted with its node
+// root as admin, held from there: the node writes it as itself, holds and reads it, and nothing its
+// sibling holds reaches it, so the sibling never holds it.
 #[test]
 fn a_thing_under_the_node_root_stays_on_its_node_spec_sync_set_2() {
     let mut w = siblings();
@@ -256,7 +255,6 @@ fn a_thing_under_the_node_root_stays_on_its_node_spec_sync_set_2() {
     w.run();
     assert!(w.engine(1).closure_holds(&x), "held in the local part");
     assert_eq!(value(&mut w, 1, &x), Some(Value::Str("still mine".into())));
-    assert!(w.engine(1).carrying(&x).unwrap().is_empty(), "under no unit");
     assert!(!w.engine(2).knows(&x), "the sibling never holds it");
 }
 
@@ -610,7 +608,6 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_
 // while node 0 removes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
 // 1 alone: its view still holds X, so it logs X's value there again; node 0, meeting node 1
 // alone, takes Y -> X and reads X again from the store.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it_spec_sync_set_3() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
@@ -699,7 +696,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // independent), and removes T0's record grant or lowers it to sync. Only once that settled does
 // Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
 // T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
     for to in [None, Some(Role::Sync)] {
@@ -878,7 +875,7 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly_spec_sync_set_2() {
 // T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 made
 // independent) and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent_spec_sync_judgement_1() {
     let (mut w, (alice, _, t0)) = alice_reads_t0();
@@ -933,13 +930,14 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
 // reaches it. Bob removes T1's grant saying retain: Alice keeps a
 // copy of T0. The sibling's grant arrives, ordered first: T1's grant was keyless before its removal,
 // so the copy goes, as at a node that held every write together.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
     let mut w = siblings();
     let alice = w.node(0).account.unwrap();
     let t0 = make(&mut w, 1, None, "t0");
     let t1 = make(&mut w, 1, None, "t1");
+    w.write(1, |e| e.set_actor(&t0, true)).unwrap();
     w.told(1, t1, alice, &grant(Role::Read)).unwrap();
     for t in [t0, t1] {
         strong(&mut w, 0, None, t, true);
@@ -977,6 +975,7 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
         let mut w = siblings();
         let t0 = make(&mut w, 1, None, "t0");
         let t1 = make(&mut w, 1, None, "t1");
+        w.write(1, |e| e.set_actor(&t0, true)).unwrap();
         w.run();
         w.partition(0, 2);
         w.partition(1, 2);
@@ -1001,7 +1000,7 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
 }
 
 // The promotions alone: a re-seal of the sibling's epoch boxes Alice.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(false);
@@ -1009,7 +1008,7 @@ fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
 
 // Bob's grant of T1 on T0 closes a cycle with the sibling's (ordered first, it makes Bob's keyless):
 // a rotation of T1, which boxes Alice at the epoch it is wrapped under, replaces the re-seal.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(true);
@@ -1168,7 +1167,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
 // rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs ranked at her epoch).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
@@ -1188,7 +1187,7 @@ fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
 // weak: she reads T1 through T0, holding T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's unit up to her removal and judges it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     let mut w = siblings();
@@ -1228,7 +1227,7 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     let mut w = siblings();
@@ -1325,7 +1324,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
 // then removes K; node 1 sealing node 2's chain under T0's unit afresh after both wraps it
 // under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
 // newest is wrapped under, or under the newest).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
@@ -1347,7 +1346,7 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
 // held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
 // held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
 // under the newest).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): setup fails (UnknownThing or NotActor at a grant; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();

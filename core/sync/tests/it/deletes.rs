@@ -484,7 +484,7 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
 // for it; unstripped, node 0 receives the minting commit whole (the harness checks every must-hold
 // body reached at quiet). It passes with that strip too: node 0 counts the part covered either way
 // (the next test), so no test catches it (issues/strip-rule-gaps.md).
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_receives_a_part_whose_cover_was_covered_whole_spec_sync_judgement_2() {
     covers_cover(false);
@@ -496,7 +496,7 @@ fn a_reader_receives_a_part_whose_cover_was_covered_whole_spec_sync_judgement_2(
 // in turn by a snapshot no write of the minting commit is left in; that snapshot still lists the
 // minting commit, held by its writer, so node 0, receiving the commit stripped, counts the part
 // covered, not missing, and reads the value. Fails if a snapshot lists only what occurs in it.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_counts_a_stripped_part_covered_by_its_covers_cover_spec_crdt_8() {
     covers_cover(true);

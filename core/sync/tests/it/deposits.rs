@@ -663,7 +663,7 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
 // account (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path
 // does not take; node 2's later step (C, removing node 1) lists past the other sibling (B) only.
 // Healed, node 1 judges the removal from the role entries it holds and holds nothing of S.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_store_6() {
     use osis_base::Role;
@@ -717,7 +717,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 // rotates the admin secret before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
     let (mut w, (t, s)) = sibling_world();

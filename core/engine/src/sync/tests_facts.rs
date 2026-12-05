@@ -188,14 +188,13 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
 // sections: the higher blob ID loses, or either where it may not stand. Unopened sections the
 // other lacks: spare, unless the other lacks a part this one holds. A part only a blob carries
 // that the other adds: needed, and not once that part is overwritten.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): kept units at readers"]
 #[test]
 fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
     use super::Loss::{Needed, Spare};
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;
-    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let s = crate::sync::Unit::thing(t);
     let copy = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S").copy;
     let h = e.header(&c).unwrap();
     let on = |k: &str| h.aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
@@ -224,7 +223,7 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
 // S's body of a commit is a per-unit copy (a grant: a role part on a thing other than S's
 // actor), a shared blob of the same parts beside the copy is its duplicate whatever its ID, and
 // leaves the own log as spare; the copy never loses to it.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): kept units at readers"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a grant on a thing as a per-unit copy under its mint admin's thing unit)"]
 #[test]
 fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     use super::Loss::Spare;

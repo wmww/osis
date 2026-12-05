@@ -92,7 +92,7 @@ fn debug_dumps_name_units_commits_and_rounds() {
 // spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
 // secrets its account's boxes give read the profile as derived from the account until the
 // profile's keyset arrives: it holds the profile and syncs its unit, across a restart.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_paired_node_enters_the_profile_spec_sync_set_1() {
     let mut w = crate::harness::siblings();
