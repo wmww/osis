@@ -27,9 +27,9 @@ pub fn seed() -> VecFile {
     let tid = Tid::from_bytes([0x01; 15]);
     let mut c = case("dependent thing secrets", "spec/crypto.md §3").with("base-secret", hex(seed.expose())).with("tid", hex(tid.as_bytes()));
     for (n, r) in [("read", Role::Read), ("write", Role::Write), ("admin", Role::Admin)] {
-        c = c.with(&format!("thing-secret-{n}"), hex(thing_role_secret(&seed, r, &tid).expose()));
+        c = c.with(&format!("thing-secret-{n}"), hex(thing_role_secret(&seed, r, &tid, &osis_crypto::ZERO_SALT).expose()));
     }
-    c = c.with("read-kem-public", hex(role_kem(&thing_role_secret(&seed, Role::Read, &tid)).public().as_bytes()));
+    c = c.with("read-kem-public", hex(role_kem(&thing_role_secret(&seed, Role::Read, &tid, &osis_crypto::ZERO_SALT)).public().as_bytes()));
     cases.push(c);
 
     let unit_tid = Tid::from_bytes([0x0a; 15]);

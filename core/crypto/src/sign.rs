@@ -1,9 +1,16 @@
 //! Ed25519 with strict verification over `domain || digest` (spec/crypto.md §1, §2).
 //! No batch verification: single verification is the only one, so the two trivially agree.
 
+use crate::kdf;
 use crate::{Error, Secret32, agility_bytes, agility_value};
-use osis_base::Value;
+use curve25519_dalek::Scalar;
+use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
+use ed25519_dalek::Sha512;
+use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
+use osis_base::format::TID_LEN;
+use osis_base::{Tid, Value};
 use std::fmt;
+use zeroize::Zeroizing;
 
 /// Signature domains, one per signed object (spec/crypto.md §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -66,24 +73,68 @@ impl Domain {
     }
 }
 
-/// Ed25519 private key from a 32-byte seed. Zeroized on drop; `Debug` redacted.
-#[derive(Clone)]
-pub struct SigningSecret(ed25519_dalek::SigningKey);
+/// Ed25519 private key: the RFC 8032 scalar and nonce prefix with its public key, from a 32-byte
+/// seed or additively derived from another (`derive`). Zeroized on drop; `Debug` redacted.
+pub struct SigningSecret {
+    esk: ExpandedSecretKey,
+    vk: ed25519_dalek::VerifyingKey,
+}
+
+impl Clone for SigningSecret {
+    fn clone(&self) -> SigningSecret {
+        SigningSecret { esk: ExpandedSecretKey { scalar: self.esk.scalar, hash_prefix: self.esk.hash_prefix }, vk: self.vk }
+    }
+}
 
 impl SigningSecret {
     /// RFC 8032 key from its 32-byte seed (spec/wire.md §8: role keys are seeded by a kdf output).
     pub fn from_seed(seed: &Secret32) -> SigningSecret {
-        SigningSecret(ed25519_dalek::SigningKey::from_bytes(seed.expose()))
+        let esk = ExpandedSecretKey::from(seed.expose());
+        let vk = ed25519_dalek::VerifyingKey::from(&esk);
+        SigningSecret { esk, vk }
     }
+
+    /// The key of a derived epoch of thing `tid` under `salt` (spec/crypto.md §4 Derived epochs,
+    /// Write and delete keys): scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`),
+    /// nonce prefix `kdf("key nonce", p, tid || salt)`, p this key's prefix.
+    ///
+    /// Invariant: parent and child never sign with one nonce. RFC 8032's nonce is
+    /// H(prefix || message); were the prefix shared, one message signed by both would give one R
+    /// under two scalars a and a + t with t public, and the two signatures would give a away. Each
+    /// derived key's prefix is its own kdf output, so its nonces are unrelated to its parent's.
+    pub fn derive(&self, tid: &Tid, salt: &[u8; 16]) -> Result<SigningSecret, Error> {
+        let t = tweak(self.vk.as_bytes(), tid, salt);
+        let esk = ExpandedSecretKey { scalar: self.esk.scalar + t, hash_prefix: *kdf::kdf(kdf::KEY_NONCE, &self.esk.hash_prefix, &tid_salt(tid, salt)).expose() };
+        let vk = ed25519_dalek::VerifyingKey::from(&esk);
+        if vk.is_weak() {
+            return Err(Error::BadKey);
+        }
+        Ok(SigningSecret { esk, vk })
+    }
+
     pub fn verifying_key(&self) -> VerifyingKey {
-        VerifyingKey(self.0.verifying_key())
+        VerifyingKey(self.vk)
     }
     /// Signs `domain || digest`.
     pub fn sign(&self, domain: Domain, digest: &[u8; 32]) -> Signature {
-        use ed25519_dalek::Signer;
         osis_base::costs::count("sign", 1);
-        Signature(self.0.sign(&domain.message(digest)).to_bytes())
+        Signature(raw_sign::<Sha512>(&self.esk, &domain.message(digest), &self.vk).to_bytes())
     }
+}
+
+/// `tid || salt`, a derived epoch's kdf input (spec/crypto.md §4 Derived epochs).
+pub(crate) fn tid_salt(tid: &Tid, salt: &[u8; 16]) -> Vec<u8> {
+    let mut x = Vec::with_capacity(TID_LEN + 16);
+    x.extend_from_slice(tid.as_bytes());
+    x.extend_from_slice(salt);
+    x
+}
+
+/// The tweak t = `kdf("key tweak", A, tid || salt)` read as 64 XOF bytes, little-endian, mod ℓ.
+fn tweak(a: &[u8; 32], tid: &Tid, salt: &[u8; 16]) -> Scalar {
+    let mut wide = Zeroizing::new([0u8; 64]);
+    kdf::kdf_xof(kdf::KEY_TWEAK, a, &tid_salt(tid, salt), &mut wide[..]);
+    Scalar::from_bytes_mod_order_wide(&wide)
 }
 
 impl fmt::Debug for SigningSecret {
@@ -115,6 +166,16 @@ impl VerifyingKey {
     }
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0.to_bytes()
+    }
+    /// The public key of `SigningSecret::derive` of this key's secret: A + t·B. Whoever holds
+    /// this key computes it (spec/crypto.md §4 Derived epochs).
+    pub fn derive(&self, tid: &Tid, salt: &[u8; 16]) -> Result<VerifyingKey, Error> {
+        let p = self.0.to_edwards() + &tweak(self.as_bytes(), tid, salt) * ED25519_BASEPOINT_TABLE;
+        let k = ed25519_dalek::VerifyingKey::from(p);
+        if k.is_weak() {
+            return Err(Error::BadKey);
+        }
+        Ok(VerifyingKey(k))
     }
     pub fn as_bytes(&self) -> &[u8; 32] {
         self.0.as_bytes()
@@ -193,7 +254,6 @@ mod tests {
     // spec/crypto.md §1: Ed25519 is RFC 8032 (its section 7.1, test 1: empty message).
     #[test]
     fn rfc8032_known_answer() {
-        use ed25519_dalek::Signer;
         let seed: [u8; 32] = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
         let sk = SigningSecret::from_seed(&Secret32::from_bytes(seed));
         let pk: [u8; 32] = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
@@ -202,7 +262,7 @@ mod tests {
             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155",
             "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
         ));
-        assert_eq!(sk.0.sign(b"").to_bytes(), sig);
+        assert_eq!(raw_sign::<Sha512>(&sk.esk, b"", &sk.vk).to_bytes(), sig);
     }
 
     // spec/crypto.md §2: a signature verifies under its own domain only.
@@ -288,6 +348,68 @@ mod tests {
         let e = Signature::from_value(&other).unwrap_err();
         assert_eq!((e, e.class()), (Error::UnknownCase(2), osis_base::ErrorClass::Parked));
         assert!(Signature::from_value(&pk.to_value()).is_err());
+    }
+
+    // spec/crypto.md §4 Derived epochs (Write and delete keys): the derived key verifies under the
+    // public derivation computed from the parent's public key alone, composes per hop, and is
+    // distinct per tid and salt.
+    #[test]
+    fn derived_keys() {
+        let parent = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
+        let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
+        let (s1, s2) = ([3u8; 16], [4u8; 16]);
+        let child = parent.derive(&t1, &s1).unwrap();
+        assert_eq!(child.verifying_key(), parent.verifying_key().derive(&t1, &s1).unwrap());
+        let d = [7u8; 32];
+        let sig = child.sign(Domain::Stamp, &d);
+        child.verifying_key().verify(Domain::Stamp, &d, &sig).unwrap();
+        assert!(parent.verifying_key().verify(Domain::Stamp, &d, &sig).is_err());
+        let keys = [child.verifying_key(), parent.derive(&t2, &s1).unwrap().verifying_key(), parent.derive(&t1, &s2).unwrap().verifying_key(), parent.verifying_key()];
+        assert_eq!(keys.iter().collect::<std::collections::BTreeSet<_>>().len(), 4);
+        // a second hop: the grandchild's public key from the child's public key
+        let grand = child.derive(&t2, &s2).unwrap();
+        assert_eq!(grand.verifying_key(), parent.verifying_key().derive(&t1, &s1).unwrap().derive(&t2, &s2).unwrap());
+        grand.verifying_key().verify(Domain::Commit, &d, &grand.sign(Domain::Commit, &d)).unwrap();
+        // the tweak follows the spec's formula: (a + t)·B with t from kdf("key tweak", A, tid || salt)
+        let mut wide = [0u8; 64];
+        kdf::kdf_xof("key tweak", parent.verifying_key().as_bytes(), &[[1u8; 15].as_slice(), &[3u8; 16]].concat(), &mut wide);
+        let t = Scalar::from_bytes_mod_order_wide(&wide);
+        assert_eq!(child.esk.scalar, parent.esk.scalar + t);
+        assert_eq!(child.esk.hash_prefix, *kdf::kdf("key nonce", &parent.esk.hash_prefix, &[[1u8; 15].as_slice(), &[3u8; 16]].concat()).expose());
+    }
+
+    // spec/crypto.md §4 Derived epochs: a parent and its derived key never share a nonce. The same
+    // message signed by both (and by a sibling) gives distinct R; with a shared prefix it would
+    // not, and the two signatures would give the parent's scalar away (shown below).
+    #[test]
+    fn derived_keys_never_share_a_nonce() {
+        let parent = SigningSecret::from_seed(&Secret32::from_bytes([9; 32]));
+        let t = Tid::from_bytes([1; 15]);
+        let kids = [parent.derive(&t, &[1; 16]).unwrap(), parent.derive(&t, &[2; 16]).unwrap()];
+        let grand = kids[0].derive(&t, &[1; 16]).unwrap();
+        for i in 0u8..32 {
+            let d = [i; 32];
+            let rs: std::collections::BTreeSet<[u8; 32]> = [&parent, &kids[0], &kids[1], &grand].iter().map(|k| k.sign(Domain::Stamp, &d).0[..32].try_into().unwrap()).collect();
+            assert_eq!(rs.len(), 4, "message {i}");
+        }
+        // what an own prefix prevents: the child signing with the parent's prefix reuses its R, and
+        // S1 - S2 = k1·a - k2·(a + t) gives a = (S1 - S2 + k2·t) / (k1 - k2)
+        let m = Domain::Stamp.message(&[0; 32]);
+        let tw = tweak(parent.vk.as_bytes(), &t, &[1; 16]);
+        let shared = ExpandedSecretKey { scalar: parent.esk.scalar + tw, hash_prefix: parent.esk.hash_prefix };
+        let shared_vk = ed25519_dalek::VerifyingKey::from(&shared);
+        let (g1, g2) = (raw_sign::<Sha512>(&parent.esk, &m, &parent.vk).to_bytes(), raw_sign::<Sha512>(&shared, &m, &shared_vk).to_bytes());
+        assert_eq!(g1[..32], g2[..32], "a shared prefix shares R");
+        let k = |vk: &ed25519_dalek::VerifyingKey| {
+            use ed25519_dalek::Digest;
+            Scalar::from_hash(Sha512::new().chain_update(&g1[..32]).chain_update(vk.as_bytes()).chain_update(&m))
+        };
+        let s = |g: &[u8; 64]| Scalar::from_canonical_bytes(g[32..].try_into().unwrap()).unwrap();
+        let (k1, k2) = (k(&parent.vk), k(&shared_vk));
+        assert_eq!((s(&g1) - s(&g2) + k2 * tw) * (k1 - k2).invert(), parent.esk.scalar);
+        // with its own prefix the child's R differs, and the recovery fails
+        let own = raw_sign::<Sha512>(&kids[0].esk, &m, &kids[0].vk).to_bytes();
+        assert_ne!(own[..32], g1[..32]);
     }
 
     // spec: none (notes/architecture.md §3: Debug of a private key shows only the public half)

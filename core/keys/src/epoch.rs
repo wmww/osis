@@ -850,7 +850,7 @@ impl ActorEpochs {
     /// The epoch and secret of role `r` of dependent thing `tid` derived from mint admin epoch `e`
     /// with secret `s` (spec/crypto.md §3): one entry of `derived`.
     pub fn derived_epoch(tid: &Tid, r: Role, e: &Epoch, s: &Secret32) -> (Epoch, Secret32) {
-        let ds = thing_role_secret(s, r, tid);
+        let ds = thing_role_secret(s, r, tid, &osis_crypto::ZERO_SALT);
         // never falls back: n is below the cap, within the int range
         let de = Epoch::derive(tid, r, derived_n(e.n()), &ds).unwrap_or(*e);
         (de, ds)
@@ -1206,7 +1206,7 @@ mod tests {
         assert_eq!(k.admin.current(), vec![ka]);
         let t = Tid::from_bytes([3; 15]);
         let d = ActorEpochs::derived(&k, &t);
-        let want = thing_role_secret(&link_key_role_secret(&seed, Role::Write), Role::Write, &t);
+        let want = thing_role_secret(&link_key_role_secret(&seed, Role::Write), Role::Write, &t, &osis_crypto::ZERO_SALT);
         let dz = Epoch::derive(&t, Role::Write, 1, &want).unwrap();
         assert_eq!(d.write.current(), vec![dz]);
         assert_eq!(d.write.secret(&dz).map(|s| s.secret()), Some(&want));
@@ -1219,7 +1219,7 @@ mod tests {
         }
         base.read.observe(ep(3, 0));
         let d = ActorEpochs::derived(&base, &t);
-        let de = |b: u8| Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&Secret32::from_bytes([b; 32]), Role::Read, &t)).unwrap();
+        let de = |b: u8| Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&Secret32::from_bytes([b; 32]), Role::Read, &t, &osis_crypto::ZERO_SALT)).unwrap();
         let ph = |e: Epoch| Epoch::new(e.n(), placeholder_nonce(&e)).unwrap();
         assert_eq!(d.read.current(), vec![de(2), ph(ep(2, 0))]);
         assert!(d.read.superseded(&de(1)));
@@ -1245,7 +1245,7 @@ mod tests {
                 base.read.set_established(e, Provenance::Rotated);
             }
             let d = ActorEpochs::derived(&base, &t);
-            let old = Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&s(b), Role::Read, &t)).unwrap();
+            let old = Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&s(b), Role::Read, &t, &osis_crypto::ZERO_SALT)).unwrap();
             assert!(crate::is_newer(&d.read.newest().unwrap(), &old));
         }
         let mut base = ActorEpochs::default();

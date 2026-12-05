@@ -106,11 +106,18 @@ pub const PATH_COMMIT: &str = "path commit";
 /// A claim page's blob key, from its commit blob's key and its own salt (spec/wire.md §5 Claim pages).
 pub const CLAIM_PAGE: &str = "claim page";
 
+/// A derived epoch's step secret, from its epoch of the mint admin's (spec/sync-store.md §3).
+pub const THING_STEP: &str = "thing step";
+/// The additive tweak of a derived epoch's signing key (spec/crypto.md §4 Derived epochs).
+pub const KEY_TWEAK: &str = "key tweak";
+/// The nonce prefix of a derived epoch's signing key (spec/crypto.md §4 Derived epochs).
+pub const KEY_NONCE: &str = "key nonce";
+
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 38] = [
+pub const PURPOSES: [&str; 41] = [
     THING_SYNC, THING_READ, THING_WRITE, THING_ADMIN, ROLE_SYNC, ROLE_READ, ROLE_WRITE, ROLE_ADMIN, SIGN, KEM, CREATION_NONCE, BOX, HISTORY, EPOCH, ROLES, WRAP, SECTION,
     DELTA, LINK, LINK_TREE, DELETE_BLIND, DELETE_NONCE, LINK_BLIND, THING_BLIND, SYNC_KEY, SYNC_WRITE, SYNC_DELETE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
-    BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH, PATH_COMMIT, CLAIM_PAGE,
+    BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH, PATH_COMMIT, CLAIM_PAGE, THING_STEP, KEY_TWEAK, KEY_NONCE,
 ];
 
 // Full derive_key contexts used directly (not through `kdf`).
