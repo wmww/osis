@@ -404,7 +404,6 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back_spec_permissions_3()
 // removes her from T0 while the other grants her sync on T1, still boxing her T1's read secret;
 // Alice holds T1. Her role there shows only sync, so she keeps T1 unread and reads none of it.
 #[test]
-#[ignore = "hangs since a mint admin's record grants publish no KEM key (passes with them publishing): engine loop, untraced (issues/epochs-build-failures.md)"]
 fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");

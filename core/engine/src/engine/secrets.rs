@@ -1,7 +1,7 @@
-//! Secrets the engine holds (spec/crypto.md §3–§4): epochs of independent things, made by its own
-//! rotations (a thing minted with its key among them: the node thing, its secrets nobody's but
-//! this store's) or opened from `secrets.0`, kept in the store per thing; derived secrets of
-//! dependent things; a held link key's, from its seed; dedup secrets from creation records,
+//! Secrets the engine holds (spec/crypto.md §3–§4): epochs made by its own rotations (a thing
+//! minted with its key among them: the node thing, its secrets nobody's but this store's) or
+//! opened from `secrets.0`, kept in the store per thing; derived epochs, from the mint admin's;
+//! a held link key's, from its seed; dedup secrets from creation records,
 //! delete keys (spec/crypto.md §7), and the `Secrets` osis-commit asks for when building a
 //! commit.
 
@@ -112,8 +112,8 @@ impl Core {
     }
 
     /// The delete secrets this node may hold along the record chain of `tid`, itself first: a
-    /// delete key a header lists for `tid` is one of them (a thing made independent
-    /// keeps content of its derived era under its former base's keys).
+    /// delete key a header lists for `tid` is one of them (content written under derived
+    /// epochs stays under the base's keys it was written with).
     pub(crate) fn delete_chain(&self, tid: &Tid) -> Vec<ActorEpochs> {
         let mut out = Vec::new();
         for step in self.record_chain(tid) {
@@ -188,16 +188,13 @@ impl Core {
         // an epoch whose history key the read stands for names and lists only what its live
         // entries there say once opened under its held secret (`open_histories` sets that below),
         // whether or not the node's roles give the role now
+        let covers = |r: Role, e: &Epoch| match read {
+            SecretsRead::State => true,
+            SecretsRead::Keys(ks) => ks.contains(&osis_keys::aspects::history_key(r, e)),
+            SecretsRead::Pending(_) => false,
+        };
         let clear_covered = |re: &mut osis_keys::RoleEpochs, r: Role| {
-            let covered: Vec<Epoch> = re
-                .epochs()
-                .map(|(e, _)| *e)
-                .filter(|e| match read {
-                    SecretsRead::State => true,
-                    SecretsRead::Keys(ks) => ks.contains(&osis_keys::aspects::history_key(r, e)),
-                    SecretsRead::Pending(_) => false,
-                })
-                .collect();
+            let covered: Vec<Epoch> = re.epochs().map(|(e, _)| *e).filter(|e| covers(r, e)).collect();
             for e in &covered {
                 re.clear_history(e);
             }
@@ -269,14 +266,17 @@ impl Core {
         // derived secret (spec/crypto.md §4 Derived epochs); the record keeps what it says (names,
         // listed epochs, floor), never the derived secret, which the view derives. A pending
         // commit's entries count for nothing here (spec/crypto.md §4 Reading-only secrets), and
-        // read alone they would overwrite what the state's say
+        // read alone they would overwrite what the state's say. Only an epoch whose history key
+        // the read stands for (cleared above, so what it holds now is what its live entries say):
+        // another's view entry is the record's own merged with what derivation adds, and written
+        // back it would grow the record on every partial read and shrink again on a whole one
         if let (Some(b), None) = (&base, unchecked) {
             let mut scratch = epochs.clone();
             scratch.add_derived(b, actor, |_| false);
             let _ = osis_keys::open_histories(actor, secrets, alts, &mut scratch, unchecked);
             for r in ROLES {
                 for (e, i) in scratch.role(r).epochs() {
-                    if i.derived.is_some() && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty() || x.secret.is_none()) && !i.names.is_empty() {
+                    if i.derived.is_some() && covers(r, e) && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty() || x.secret.is_none()) && !i.names.is_empty() {
                         let into = epochs.role_mut(r).observe(*e);
                         into.names = i.names.clone();
                         into.supersedes = i.supersedes.clone();
@@ -333,12 +333,21 @@ impl Core {
         // learned: the held epochs changed over the whole read (a step may undo an earlier one's
         // reading, so per-step changes do not say)
         let before = self.ix.secrets.get(actor).cloned();
+        // the epochs a held secret opens, derived ones included (a salt rotation's history box is
+        // at a derived epoch, opened by the derived secret: its mint admin's epochs, learned
+        // later, reach it here); each key added is read whole as a touched one
+        let base = self.base_epochs(actor);
         loop {
-            self.ingest_secrets(actor, &s, SecretsRead::Keys(&whole), &alts);
+            let read: std::collections::BTreeSet<HistoryKey> = whole.iter().cloned().chain(s.history.keys().cloned()).collect();
+            self.ingest_secrets(actor, &s, SecretsRead::Keys(&read), &alts);
             let Some(e) = self.ix.secrets.get(actor) else { break };
+            let mut view = e.clone();
+            if let Some(b) = &base {
+                view.add_derived(b, actor, |_| false);
+            }
             let candidates: Vec<Value> = ROLES
                 .iter()
-                .flat_map(|r| e.role(*r).epochs().filter(|(_, i)| i.secret.is_some()).map(|(ep, _)| osis_schema::Codec::to_value(&osis_keys::aspects::history_key(*r, ep))).collect::<Vec<_>>())
+                .flat_map(|r| view.role(*r).epochs().filter(|(_, i)| i.secret.is_some()).map(|(ep, _)| osis_schema::Codec::to_value(&osis_keys::aspects::history_key(*r, ep))).collect::<Vec<_>>())
                 .collect();
             let mut more = false;
             for k in &candidates {
@@ -463,8 +472,7 @@ impl osis_keys::Held for NamesHeld<'_> {
     }
 }
 
-/// The delete base of a thing (spec/crypto.md §7): an independent thing, with its epochs when
-/// held.
+/// The delete base of a thing (spec/crypto.md §7, interim), with its epochs when held.
 pub(crate) struct DeleteBase(pub(crate) Tid, pub(crate) Option<Arc<ActorEpochs>>);
 
 /// What a commit build asks for (osis-commit `Secrets`).
@@ -487,7 +495,7 @@ pub struct CommitSecrets<'c> {
 pub(crate) type KeyCache = std::cell::RefCell<BTreeMap<(Tid, Role), Option<VerifyingKey>>>;
 
 /// Where the delete base of `tid` is found ([`Core::delete_base`]): a thing `created` in this
-/// commit is dependent, so it uses that of the next thing up its record chain: one minted with a
+/// commit has no keysets yet, so it uses that of the next thing up its record chain: one minted with a
 /// key here, at the epochs its minting gives it (`Ok`), or the first thing outside the commit
 /// (`Err`).
 fn base_of(created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, tid: &Tid) -> Option<std::result::Result<DeleteBase, Tid>> {
