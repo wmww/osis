@@ -81,7 +81,7 @@ pub enum Reason<T, H = T> {
 /// Work done, by kind (count tests: notes/evidence-derivation.md, Incremental).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Atom counts moved (a body's edges and delete keys in a unit).
+    /// Atom counts moved (a body's edges in a unit).
     pub atoms: usize,
     /// Edges a closure took in.
     pub edges: usize,

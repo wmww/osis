@@ -1,5 +1,5 @@
 # Evidence derivation
-> Summary: `osis_engine::evidence` as built: the copies a unit requires, derived from a node's held copies and the unit's unit by spec/permissions.md §4 under E1 (every grant write on a stated path's edges and on the edges a member writes) with delete-key placings; the engine keeps one fed per commit (`evidence::kept`), read by `sync/certified.rs`; the engine's input and check (`evidence::held`), engine hand tests; inputs, output, what re-derives what and its cost; the differential against held-model `Stage::E1` (0 disagreements), hand worlds and counts; carried lowerings, added beside it.
+> Summary: `osis_engine::evidence` as built: the copies a unit requires, derived from a node's held copies and the unit's unit by spec/permissions.md §4 under E1 (every grant write on a stated path's edges and on the edges a member writes); the engine keeps one fed per commit (`evidence::kept`), read by `sync/certified.rs`; the engine's input and check (`evidence::held`), engine hand tests; inputs, output, what re-derives what and its cost; the differential against held-model `Stage::E1` (0 disagreements), hand worlds and counts; carried lowerings, added beside it.
 
 **Principle: a unit's evidence is a function of the copies the node holds and the unit's unit: the least set the spec's rules close over them. Nothing is logged once and remembered; a change re-derives exactly what it can move, and the incremental answer is the from-scratch answer by construction (same closure step, same seeds).**
 
@@ -7,18 +7,17 @@
 Per held **copy** (commit ID, thing), held whole (a commit's grant writes on a thing are one `roles.0` delta, spec/crdt.md §2), its parts on that thing (`evidence::Part`), as the derivation's own structs (independent of header types):
 - `kind`: content (anything with no grant write: content, purge requests, snapshots, `sync.0`) or a grant write (`Write`: its holder, and `gives_read`: read or above, any `until`, no self-removal, applied in the walk here).
 - `hops`: the edges of the path its commit states for that thing, key hop first (a hop's holder is a thing or a key: the derivation is generic over its holder type, `evidence::Holds`); `None` while not known here (a split entry waiting to open: notes/path-form.md); `open_path` when it opens. A part with no known path brings no path edges.
-- `dels`: the delete keys it lists at levels 1 and 3 for its thing's delete base (`Del`: base, level, key; spec/crypto.md §7).
 - Per unit: its thing and its unit's things (`join`, `leave`).
 
 No validity, no order: E1 takes every held write "whatever their validity or order", so the derivation reads no walk output itself. The one verdict in its input is `gives_read`: an invalid or pending write giving read opens no keys. A copy re-derives when its writes' standing moves (`copy_parts` reads the walk, stamped).
 
 ## Output
-`required(sid)`: every copy on a thing outside the unit in S's evidence, with one **reason** each (`Reason`: a write on an edge the set uses; a write placing a listed key). `placing(sid)`: the members placing a listed key, whatever reason each entered by (a copy keeps one reason, so a member entering by an edge and also placing such a key is told apart only here): those whose `keys.0` part S's cut holds; `closure_of` returns them beside its members, seeds included. Bodies (held copies on unit things) are S's sync unit blobs, not output. `from_scratch(sid)` the same from nothing. A copy is a whole (commit, thing), never keyed by commit alone (a role commit on two things is two copies). Records (members' creation records up their record chains) are not output: `per_unit/certs.rs` takes them from the bodies' and copies' paths.
+`required(sid)`: every copy on a thing outside the unit in S's evidence, with one **reason** each (`Reason`: a write on an edge the set uses). `closure_of` returns the members of a seed set's closure, seeds included. Bodies (held copies on unit things) are S's sync unit blobs, not output. `from_scratch(sid)` the same from nothing. A copy is a whole (commit, thing), never keyed by commit alone (a role commit on two things is two copies). Records (members' creation records up their record chains) are not output: `per_unit/certs.rs` takes them from the bodies' and copies' paths.
 
 ## The rule (spec/permissions.md §4 under E1)
 S's evidence is the least set of copies holding:
-- **seeds**: the bodies' known path edges and listed delete keys (`atoms`, counted per body).
-- **closure**: an edge brings every held copy with a grant write on it; a delete key brings every held copy placing it on its base at its level; a member copy (outside the unit) brings its parts' known path edges, the edge each of its grant writes sets, and the keys it lists.
+- **seeds**: the bodies' known path edges (`atoms`, counted per body).
+- **closure**: an edge brings every held copy with a grant write on it; a member copy (outside the unit) brings its parts' known path edges and the edge each of its grant writes sets.
 
 "The edge each of its grant writes sets" is finding 9's clause: a removal applies only once the creations of the entries it resets are held (spec/permissions.md §2), and those creations are writes on the edges the commit writes. held-model's `Rule::commit_grants` brings the edges of the commit's *other* parts; the two give the same members (a member's own edge's writes are already in: it entered by that edge, or as a travel seed whose edge's writes all name the same open holder).
 
@@ -29,23 +28,23 @@ Copies are keyed per thing, so a thing's record reaches a reader only by the rec
 ## Steps
 
 ## Incremental
-State per unit: `atoms` (per edge and per key, the bodies bringing it) and the closure (`members`, `edges`, `dels`). Global indexes: copies per thing, per edge written, per holder; placings. Reverse: edge → units using it, copy → units holding it as member, thing → units whose unit holds it, base → units placing its keys.
+State per unit: `atoms` (per edge, the bodies bringing it) and the closure (`members`, `edges`). Global indexes: copies per thing, per edge written, per holder. Reverse: edge → units using it, copy → units holding it as member, thing → units whose unit holds it, base → units placing its keys.
 
-Monotone changes extend the closure from what they add (`close`); a change that can shrink it (a forget, a body's last atom gone, a retag out, a placing moved) marks the units it touches dirty, and each is closed again from its atoms and seeds (O(its closure), never O(its bodies)).
+Monotone changes extend the closure from what they add (`close`); a change that can shrink it (a forget, a body's last atom gone, a retag out) marks the units it touches dirty, and each is closed again from its atoms and seeds (O(its closure), never O(its bodies)).
 
 | change | cost |
 |---|---|
 | body appended on a path of k edges | k atom increments per unit whose unit holds its thing; an edge new to S closes from it |
 | copy with a grant write on edge e | the units using e take it: O(those + what it brings); no body scan |
 | path entry opens | its edges' atoms where a body; pushed into each closure holding it as member |
-| body forgotten | its atoms out; S closes again only where it was the last on an edge or key; `forget_all` closes each unit once |
+| body forgotten | its atoms out; S closes again only where it was the last on an edge; `forget_all` closes each unit once |
 | thing joins or leaves S's unit (b bodies) | b bodies' atoms; S dirty if it held copies on the thing, or on leaving |
 | a unit taken back (`remove_sid`) | its unit, open set and closure leave the reverse indexes: O(those) |
 | from scratch for S | linear in bodies·k + closure |
 
-Memory per unit: its used edges and keys, members and reasons, atom counts: O(edges and keys its bodies use + copies), not O(bodies).
+Memory per unit: its used edges, members and reasons, atom counts: O(edges its bodies use + copies), not O(bodies).
 
-The module takes changes by call and does work in proportion to them. Its lookups are stamped (`Ix::stamps`, one key per `Row`: a copy's parts, the copies on an edge, the copies placing a key, a unit's closure; any other read is of the whole), so a value derived from it (`osis_base::memo`: a read thing's certificates) is due exactly when a row it read was written. A unit's row is written where its closure moved (`extend` adding an edge or member, `reclose` ending on another closure), never by a body that only counts an atom.
+The module takes changes by call and does work in proportion to them. Its lookups are stamped (`Ix::stamps`, one key per `Row`: a copy's parts, the copies on an edge, a unit's closure; any other read is of the whole), so a value derived from it (`osis_base::memo`: a read thing's certificates) is due exactly when a row it read was written. A unit's row is written where its closure moved (`extend` adding an edge or member, `reclose` ending on another closure), never by a body that only counts an atom.
 
 ## Carried lowerings
 A removal reaches a thing other than its own by the evidence closure (wherever a node holds both it and a write on its edge it judges) and by **carried lowerings** (spec/crypto.md §4): a keyset of M lists the explicit lowerings below write or admin its rotator holds applied on M or below it, and is held only with those grant writes. `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries (`carried_lowerings`) beside the derivation's output; the derivation does not seed its closure with them, as held-model's `Rule::keysets` does (issues/engine-evidence-trails-model.md: making them a seed).
@@ -53,10 +52,7 @@ A removal reaches a thing other than its own by the evidence closure (wherever a
 ## The engine's input (`evidence::held`)
 `held::copies` reads every commit in `ix.commits` (any validity) into copies, from the index and the held `sync.0` bodies, nothing kept:
 - Per aspect on a thing one part; a `roles.0` aspect one part per grant write its commit makes there (`ix.held.grant_commit`: kind, holder, `gives_read` from the edge, no self-removal), hops by `osis_perm::paths::hops` along the role commit's one path; every other aspect and each purge item a content part, hops from `validity::stated` (`None` while a split entry is unopened). An unresolved removal (no ops) is one content part.
-- `dels`: the aspect's header keys at levels 1 and 3, each for every thing up the record chain.
-- `places`: the admin keyset's delete key and the write keyset's write key a held `keys.0` body writes.
 - Records: `held::mint`, every held record naming a mint admin.
-- Header keys are gone with per-blob delete keys: evidence brings grant writes alone.
 
 **The check** (`Engine::check_evidence`, tests; run by the order harness's `node_checks` and `evidence::engine`): per thing t with a held part, as a unit whose unit is t alone, the derivation built with the copies in reverse order and units last agrees with the one built units first, `check` holds (incremental = from scratch), and a reader holding t's parts plus exactly the required copies judges every part on t (content validity, grant write status) under osis-perm `Paths::evaluate` of the engine's readings (`validity::reading`, empty trust) as the node holding everything. This is the engine side of the joint property; a full engine-to-held-model `Stage::E1` adapter would test the derivation the plain differential already compares, so it is not built. Withholding the copies fails it on the role-paths world.
 
@@ -72,7 +68,6 @@ The engine keeps one derivation (`Core::evidence`, `Engine::kept_evidence`): eve
 
 ## Engine hand tests (`evidence/engine.rs`)
 - Finding 9: X removes K and Q from A in one commit; K wrote D through [A] before (listed) and after. D's evidence holds the removal and both creations; a reader engine handed D's bodies, A's record and exactly the required copies judges both writes as X; one handed them less X's grant to Q holds the removal unresolved and takes K's later write as valid.
-- Placings under role compaction: a `keys.0` snapshot carries only the newest keysets, so a key placed by an older keyset is placed only while that body is held (notes/dependence-proposal.md, Build order: open under interim delete keys).
 
 ## The differential
 Worlds run under held-model `evidence`'s `Rule::fixed` (`Rule::keysets` off); at every held set: per step of a world, for every node's held set and every unit's held entries, for every unit, the copies kept incrementally and from scratch against the model's required parts on things outside the unit under that rule less chain stubs, by (commit, thing). The model's required set seeds chain stubs' role entries too; the spec's evidence of a unit is its bodies' alone, and the engine added the stubs a unit carried beside it (gone: stubs follow their own thing units), so comparing the derivation against `Rule::fixed` whole fails wherever a chain holder is a stub; each held set's `gives_read` is the model's own judgement over it (`World::reads_valid`), as the engine feeds its walk's. The model writes each part of a commit as an event of its own, so a held set can split a copy: no node holds such a set; it is stepped through and `check`ed, not compared. Story worlds with key-hop writes or foreign keys are skipped.
@@ -87,4 +82,3 @@ Worlds run under held-model `evidence`'s `Rule::fixed` (`Rule::keysets` off); at
 - From scratch: one body read each; a unit keeps the same edges, atoms and copies at n and 10n.
 - A write naming a thing on its path: no earlier write naming it read.
 - A body forgotten: 2 atoms and no close while another body uses its edges; the last on an edge one close of m visits (m = 10, 1,000); a compaction's 10 last bodies in one `forget_all`: one close.
-- A body listing a placed key: no placing walked, no close, beside 10 and 100 placing writes.

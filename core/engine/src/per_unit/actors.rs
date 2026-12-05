@@ -13,11 +13,11 @@ use crate::identity::Identity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `t`'s head here (spec/sync-store.md §3 Head): of sync, write and admin, each current epoch of
-/// `t` that covers every departure from its role this node knows (`rotation::uncovered`), with its
-/// role keys: a sync epoch's sync and deposit keys where its secret is held, and the step keys
-/// known of it (`Core::step_keys`); a write epoch's write key and an admin epoch's delete key from theirs. A
-/// current epoch not covering a departure is blocked at the head and names no key.
+/// `t`'s head here (spec/sync-store.md §3 Head): of sync and write, each current epoch of `t` that
+/// covers every departure from its role this node knows (`rotation::uncovered`), with its role
+/// keys: a sync epoch's sync and deposit keys where its secret is held, and the step keys known of
+/// it (`Core::step_keys`); a write epoch's write key from its keyset. A current epoch not covering
+/// a departure is blocked at the head and names no key.
 ///
 /// Who writes each input: the epochs and keysets come from held valid rotation commits (a
 /// rotator's of the role) and the boxes opened here; the departures from held grant writes. No

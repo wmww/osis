@@ -51,11 +51,8 @@ pub(crate) fn copies(tx: &mut Tx<'_>) -> Result<Copies> {
 /// Held commit `id`'s copies, per thing its parts there: per aspect on the thing a part (a
 /// `roles.0` aspect: one per grant write it makes there, else one with no grant write), per purge
 /// item on it a content part. Hops from the path the commit states for the thing (`None` while a
-/// split entry has not opened here); delete keys at levels 1 and 3 for each thing up the part's
-/// thing's record chain (the one whose keysets bear a key places it
-/// keys; the others place nothing); placed keys from a held `keys.0` body, snapshots included. It reads the commit's header and view, its
-/// role commit reading, the records up its things' chains and its held `keys.0` body: what a
-/// derivation fed per commit follows.
+/// split entry has not opened here). It reads the commit's header and view and its role commit
+/// reading: what a derivation fed per commit follows.
 pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
     let id = *id;
     let Some(m) = tx.core.ix.commits.get(&id).cloned() else { return Ok(BTreeMap::new()) };

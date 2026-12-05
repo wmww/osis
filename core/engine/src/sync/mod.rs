@@ -97,9 +97,9 @@ pub struct BlobOf {
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
     /// its commit stops pending (`apply::unpend`, through `take_redeliver`).
     pub unchecked: bool,
-    /// Its prefix salt and the aspects its sections list: with the header, the commitments its
-    /// prefix bears, kept past its bytes for a Delete by levels (spec/sync-judgement.md §3
-    /// Dropped bodies).
+    /// Its prefix salt and the aspects its sections list, kept past its bytes: with the header,
+    /// what makes its prefix again (`Engine::regenerate`) and what its sealed sections wait for
+    /// (`Engine::blob_awaits_secrets`).
     pub salt: [u8; 16],
     pub ais: PartSet,
     /// What makes the blob again from the commit as held (`Engine::regenerate`): `None` for a blob
