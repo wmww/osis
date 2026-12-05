@@ -20,15 +20,6 @@ impl osis_commit::Secrets for Secrets {
     fn dedup(&self, _: &Tid) -> Option<osis_crypto::Secret32> {
         Some(osis_crypto::Secret32::from_bytes([1; 32]))
     }
-    fn admin_key(&self, _: &Tid) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([2; 32])).verifying_key())
-    }
-    fn purge_author_key(&self) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([3; 32])).verifying_key())
-    }
-    fn write_key(&self, _: &Tid) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([4; 32])).verifying_key())
-    }
 }
 
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`

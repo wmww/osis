@@ -348,7 +348,7 @@ fn absent_key_typed_spec_5_6() {
 fn large_values_equal_by_hash_spec_5_5() {
     use osis_base::{BlobId, Link};
     let view = AnyView;
-    let link = |blob: u8| Value::link(Link { hash: [9; 32], blob: BlobId([blob; 32]), suite: 1, key: [blob; 32], salt: [0; 16], del: osis_base::Del::NONE });
+    let link = |blob: u8| Value::link(Link { hash: [9; 32], blob: BlobId([blob; 32]), suite: 1, key: [blob; 32], salt: [0; 16] });
     let a = node(1);
     let b = node(2);
     // Set: concurrent adds of one content read once; an add of it again writes nothing.

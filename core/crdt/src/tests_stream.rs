@@ -34,7 +34,7 @@ impl PageSink for Blobs {
         let mut blob = [0u8; 32];
         blob[..8].copy_from_slice(&(self.pages.len() as u64).to_le_bytes());
         self.pages.push(p.to_vec());
-        Ok(Link { hash: osis_base::hash::hash(p), blob: BlobId(blob), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+        Ok(Link { hash: osis_base::hash::hash(p), blob: BlobId(blob), suite: 1, key: [0; 32], salt: [0; 16] })
     }
     fn params(&self) -> PageParams {
         self.params
@@ -208,7 +208,7 @@ fn recut(r: &mut Rng, i: &Input) -> Option<Input> {
         3 => b.clear(),
         4 => std::mem::swap(&mut a, &mut b),
         _ => {
-            let l = Link { hash: osis_base::hash::hash(&q.pages[k]), blob: BlobId([0; 32]), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE };
+            let l = Link { hash: osis_base::hash::hash(&q.pages[k]), blob: BlobId([0; 32]), suite: 1, key: [0; 32], salt: [0; 16] };
             q.pages[k - 1] = osis_base::encode(&V::List(vec![V::link(l)]));
             return Some(Input { root: i.root.clone(), pages: Some(q), cx: i.cx.clone(), snapshot: i.snapshot });
         }

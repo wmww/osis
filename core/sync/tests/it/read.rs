@@ -50,7 +50,7 @@ fn key(role: RoleKey, e: u64) -> SigningSecret {
 /// Head `e` of S: one epoch per role, its step key `[e; 32]`.
 fn head(e: u64) -> Head {
     let vk = |r| key(r, e).verifying_key();
-    Head::new(S.tid, vec![HeadSync { sync: Some(vk(RoleKey::Sync)), deposit: Some(vk(RoleKey::Deposit)), step_keys: vec![[e as u8; 32]] }], vec![vk(RoleKey::Write)], vec![vk(RoleKey::Delete)])
+    Head::new(S.tid, vec![HeadSync { sync: Some(vk(RoleKey::Sync)), deposit: Some(vk(RoleKey::Deposit)), step_keys: vec![[e as u8; 32]] }], vec![vk(RoleKey::Write)])
 }
 
 /// A source's word on head `e`.
@@ -63,9 +63,9 @@ fn stamp_at(e: u64) -> Signature {
     Signature([e as u8 + 1; 64])
 }
 
-/// A reader's credentials at head `e`: a writer, with the delete key when `delete`.
-fn creds(e: u64, writer: bool, delete: bool) -> Arc<ReadCredentials> {
-    let keys = HeadKeys { sync: None, sync_established: true, write: writer.then(|| key(RoleKey::Write, e)), delete: delete.then(|| key(RoleKey::Delete, e)), deposit: None, epochs: [None; 3] };
+/// A reader's credentials at head `e`: a writer (who deletes) when `writer`.
+fn creds(e: u64, writer: bool) -> Arc<ReadCredentials> {
+    let keys = HeadKeys { sync: None, write: writer.then(|| key(RoleKey::Write, e)), deposit: None, epochs: [None; 2] };
     // the sync secrets of heads 0 to `e` held: an older head is one this node is past
     let held = (0..=e).map(|i| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(i, [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, i).verifying_key().to_bytes(), proof: [i as u8; 32], sync: key(RoleKey::Sync, i), deposit: key(RoleKey::Deposit, i) }).collect();
     Arc::new(ReadCredentials { head: Some(Arc::new(head(e))), keys, held, ..Default::default() })
@@ -542,9 +542,9 @@ impl Ground for Fake {
         self.sent.push(Sent::Want(conn, *c));
         Ok(())
     }
-    /// By the head's delete key alone (levels: the World tests, `deletes::`).
+    /// By the head's write key.
     fn delete_item(&mut self, s: &Unit, _head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
-        Ok(self.creds.get(s).and_then(|c| c.keys.delete.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.name(), *b))))
+        Ok(self.creds.get(s).and_then(|c| c.keys.write.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.name(), *b))))
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
         if self.delete_item(s, head, b)?.is_none() {
@@ -633,8 +633,8 @@ impl W {
     /// A writer of S holding the delete key, K a store source at head 0.
     fn new() -> W {
         let mut g = Fake::default();
-        g.creds.insert(S, creds(0, true, true));
-        g.creds.insert(S2, creds(0, true, true));
+        g.creds.insert(S, creds(0, true));
+        g.creds.insert(S2, creds(0, true));
         let mut w = W { g, read: Read::default(), pulls: true, taken: Vec::new() };
         w.source(S, K, KC, true);
         w.source(S2, K, KC, true);
@@ -898,12 +898,12 @@ fn a_strip_deletes_at_k_once_k_carries_the_rest_spec_sync_judgement_2() {
 }
 
 // spec/sync-judgement.md §3 (own store) (aged-covers): an entry covered and dropped leaves the own
-// store with no delete key, and a body its author keeps as local data under another writer's
+// store of a node not writing S, which sends no Delete, and a body its author keeps as local data under another writer's
 // cover leaves the log too, so K does not pull it back once its tombstone expires (HN_ownlog).
 #[test]
-fn covered_entry_leaves_own_log_without_a_delete_key() {
+fn covered_entry_leaves_own_log_without_a_delete() {
     let mut w = W::new();
-    w.g.creds.insert(S, creds(0, true, false));
+    w.g.creds.insert(S, creds(0, false));
     w.hold(cid(1), &[S], uncovered());
     w.hold(cid(2), &[S], uncovered());
     w.exchange();
@@ -1232,7 +1232,7 @@ fn head_move_allows_one_more() {
         w.k_delete(cid(1));
         w.exchange();
     }
-    w.g.creds.insert(S, creds(1, true, true));
+    w.g.creds.insert(S, creds(1, true));
     w.edit_source(K, |x| x.head = Some(src(1)));
     for _ in 0..2 {
         w.k_delete(cid(1));
@@ -1495,7 +1495,7 @@ fn a_peers_entry_stands_as_the_log_spec_sync_judgement_3() {
     let peer = |b: u8, stamped: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: stamped.then_some(stamp_at(0)), deposited: !stamped, own: false, role: false, class: Class::Durable, expires: None };
     for (writer, stamped, restamps) in [(true, true, 0), (false, false, 0), (true, false, 1)] {
         let mut w = W::new();
-        w.g.creds.insert(S, creds(0, writer, true));
+        w.g.creds.insert(S, creds(0, writer));
         w.g.own.insert((S, cid(1)), vec![peer(66, stamped), peer(67, stamped)]);
         // a deposit duplicating another adds no delta (`deposits::adds_delta`)
         w.g.promotions.insert(BlobId([67; 32]), Promotion::No);
@@ -1661,7 +1661,7 @@ fn head_moved(n: u8) -> W {
     w.exchange();
     assert_eq!(w.g.logged.len(), n as usize);
     osis_base::costs::take();
-    w.g.creds.insert(S, creds(1, true, true));
+    w.g.creds.insert(S, creds(1, true));
     w.settle();
     w
 }
@@ -1685,7 +1685,7 @@ fn a_head_move_restamps_each_own_entry_once_spec_sync_judgement_3() {
         assert!(w.g.own.iter().all(|(_, v)| v.iter().all(|e| e.stamp == Some(stamp_at(1)))), "every own entry under step 1's key");
         w.settle();
         assert_eq!(w.g.restamped.len(), n as usize, "a settle with no head move stamps nothing");
-        w.g.creds.insert(S, creds(2, true, true));
+        w.g.creds.insert(S, creds(2, true));
         w.settle();
         assert_eq!(w.g.restamped.len(), 2 * n as usize, "the next head move stamps each again");
     }
@@ -1741,7 +1741,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
 fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement_3() {
     let mut w = W::new();
     w.pulls = false;
-    w.g.creds.insert(S, creds(1, false, false));
+    w.g.creds.insert(S, creds(1, false));
     w.hold(cid(1), &[S], uncovered());
     w.settle();
     assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Deposit(..))), "{:?}", w.g.sent);
@@ -1758,7 +1758,7 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement
 fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head_spec_sync_store_6() {
     let mut w = W::new();
     w.pulls = false;
-    w.g.creds.insert(S, creds(1, false, false));
+    w.g.creds.insert(S, creds(1, false));
     let mut f = uncovered();
     f.role = true;
     w.hold(cid(1), &[S], f);
@@ -1881,7 +1881,7 @@ fn logs_only_while_a_reader_can_pull() {
     // a head move's stamp in place is a log too: it waits for a reader, then is made once
     w.g.unpullable.insert(S, ());
     w.settle();
-    w.g.creds.insert(S, creds(1, true, true));
+    w.g.creds.insert(S, creds(1, true));
     w.settle();
     assert!(w.g.restamped.is_empty(), "stamped while no reader can pull");
     w.g.unpullable.remove(&S);
@@ -1923,7 +1923,7 @@ fn a_pull_flip_judges_only_what_is_to_log() {
 fn a_body_this_node_may_not_log_is_may_hold_until_it_may_spec_sync_judgement_2() {
     let mut w = W::new();
     w.pulls = false;
-    w.g.creds.insert(S, creds(0, false, false));
+    w.g.creds.insert(S, creds(0, false));
     w.g.unloggable.insert((S, cid(1)), ());
     w.hold(cid(1), &[S], uncovered());
     w.settle();
@@ -2216,7 +2216,7 @@ fn bid(i: u8) -> BlobId {
 
 /// A piece link to blob `bid(i)` (a chunk when `leaf`).
 fn pl(i: u8, leaf: bool) -> PieceLink {
-    let link = osis_base::Link { hash: [i; 32], blob: bid(i), suite: 0, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE };
+    let link = osis_base::Link { hash: [i; 32], blob: bid(i), suite: 0, key: [0; 32], salt: [0; 16] };
     PieceLink::new(link, None, leaf)
 }
 
@@ -2320,7 +2320,7 @@ fn plw(i: u32, leaf: bool) -> PieceLink {
     let mut b = [0u8; 32];
     b[..4].copy_from_slice(&i.to_be_bytes());
     b[4] = 0xee;
-    let link = osis_base::Link { hash: b, blob: BlobId(b), suite: 0, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE };
+    let link = osis_base::Link { hash: b, blob: BlobId(b), suite: 0, key: [0; 32], salt: [0; 16] };
     PieceLink::new(link, None, leaf)
 }
 

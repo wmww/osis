@@ -20,8 +20,8 @@ pub mod tree;
 pub mod unit;
 
 pub use addr::{Address, address_from_text, address_to_text};
-pub use auth::{DeleteItem, Signed, cover_levels, delete_digest, entry_digest, key_for_levels, sign_deposit, sign_stamp, verify_deposit, verify_stamp};
-pub use blob::{Class, Group, Level, Prefix, blob_id, check_size, frame, frame_under, open, open_commit, clear_prefix, unwrap_any, wrap_order};
+pub use auth::{DeleteItem, Signed, delete_digest, entry_digest, sign_deposit, sign_stamp, verify_deposit, verify_stamp};
+pub use blob::{Class, Prefix, blob_id, check_size, frame, frame_under, open, open_commit, clear_prefix, unwrap_any, wrap_order};
 pub use chunks::{LargeParams, chunk_value, read_value, string_head};
 pub use claim::{CLAIM_LEN, CLAIM_PAGE, Claim, ClaimBlock, PageFrame, Paged, frame_page, is_claim_page, padded_count, read_page};
 pub use error::Error;
@@ -29,4 +29,4 @@ pub use certificates::Certificates;
 pub use link::{DialHint, Link, Locator, ShareLink, link_peers, peers_from, peers_value};
 pub use head::{Head, HeadId, HeadSync, WireHead, wire_head_from, wire_head_value};
 pub use unit::{UNIT_LEN, UNIT_NAME_LEN, Unit, UnitKind, UnitName};
-pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, Written, linked_prefix_inputs, read_tree, write_tree};
+pub use tree::{BlobFetch, BlobReader, BlobSink, BlobStore, BlobWriter, Framing, Reuse, HashSink, LinkSource, MemoryBlobs, TreeReader, TreeSink, TreeWriter, read_tree, write_tree};

@@ -95,7 +95,7 @@ impl SigningSecret {
     }
 
     /// The key of a derived epoch of thing `tid` under `salt` (spec/crypto.md §4 Derived epochs,
-    /// Write and delete keys): scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`),
+    /// Write key): scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`),
     /// nonce prefix `kdf("key nonce", p, tid || salt)`, p this key's prefix.
     ///
     /// Invariant: parent and child never sign with one nonce. RFC 8032's nonce is
@@ -350,7 +350,7 @@ mod tests {
         assert!(Signature::from_value(&pk.to_value()).is_err());
     }
 
-    // spec/crypto.md §4 Derived epochs (Write and delete keys): the derived key verifies under the
+    // spec/crypto.md §4 Derived epochs (Write key): the derived key verifies under the
     // public derivation computed from the parent's public key alone, composes per hop, and is
     // distinct per tid and salt.
     #[test]

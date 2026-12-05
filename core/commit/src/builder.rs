@@ -1,9 +1,9 @@
 //! The commit builder (spec/commits.md §1, spec/wire.md §4).
 
 use crate::blob::{CommitBlob, Part, Sigs};
-use crate::header::{AspectEntry, DeleteKey, Form, Header, Kind, Links, ListField, PurgeItem, aspect_order, purge_bytes};
+use crate::header::{AspectEntry, Form, Header, Kind, Links, ListField, PurgeItem, aspect_order, purge_bytes};
 use crate::groups::{COMMIT_PAST_BLOB, blob_bound};
-use crate::keys::{Prefix, Secrets, delete_keys};
+use crate::keys::{Prefix, Secrets};
 use crate::lists::{BlobSink, write_list};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB, MAX_LIST_BYTES};
@@ -11,7 +11,7 @@ use osis_base::{Ak, BlobId, CommitId, Tid, Ts};
 use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, delta_hash};
 use osis_schema::PurgeBy;
 use crate::path::{Path, Paths, Split};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The writes of one `(tid, ak)` in a commit: one part, or one piece of a `secrets.0` written in
 /// pieces (spec/wire.md §4 Pieces: several writes of it, sharing every field but the delta).
@@ -59,7 +59,7 @@ pub struct CommitBuilder {
     pub undoes: Option<CommitId>,
     /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/permissions.md §5).
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
-    /// The header's blind (spec/crypto.md §7): given when taken before the build (a rotation's
+    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry): given when taken before the build (a rotation's
     /// departs mark names it), else drawn at build.
     pub blind: Option<[u8; 16]>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
@@ -117,27 +117,23 @@ impl CommitBuilder {
             b
         });
 
-        // parts in canonical order (an aspect's pieces by hash), with their delete keys and
-        // delta hashes
+        // parts in canonical order (an aspect's pieces by hash), with their delta hashes
         let mut hashed = Vec::with_capacity(self.aspects.len());
         for a in std::mem::take(&mut self.aspects) {
             let dedup = secrets.dedup(&a.tid).ok_or(Error::Build("dedup secret not supplied"))?;
             hashed.push((delta_hash(&dedup, &a.delta), a));
         }
         hashed.sort_by(|(h, a), (g, b)| (aspect_order(&a.tid, a.ak.as_str()), h).cmp(&(aspect_order(&b.tid, b.ak.as_str()), g)));
-        let mut aspect_keys = Vec::with_capacity(hashed.len());
         let mut entries = Vec::with_capacity(hashed.len());
         let mut deltas = Vec::with_capacity(hashed.len());
         for (hash, a) in hashed {
             let (lo, hi) = if kind.has_own_writes() { (a.lo, a.hi) } else { (0, 0) };
-            aspect_keys.push(delete_keys(secrets, &a.tid, &a.purge_by)?);
             entries.push(AspectEntry {
                 tid: a.tid,
                 ak: a.ak,
                 lo,
                 hi,
                 purge_by: a.purge_by,
-                keys: Vec::new(),
                 hash,
                 replaces: a.replaces,
                 original_floor: if a.replaces.is_some() { a.original_floor } else { 0 },
@@ -145,12 +141,6 @@ impl CommitBuilder {
             deltas.push(a.delta);
         }
 
-        // delete keys: one per distinct (level, key), in their order; an aspect's ascend with
-        // its levels
-        let keys: Vec<DeleteKey> = aspect_keys.iter().flatten().copied().collect::<BTreeSet<_>>().into_iter().collect();
-        for (entry, ks) in entries.iter_mut().zip(&aspect_keys) {
-            entry.keys = ks.iter().map(|k| keys.binary_search(k).map_err(|_| Error::Build("delete key table"))).collect::<Result<_, _>>()?;
-        }
         let mut purge = std::mem::take(&mut self.purge);
         purge.sort_by_cached_key(purge_bytes);
 
@@ -193,7 +183,6 @@ impl CommitBuilder {
             purge,
             undoes: self.undoes,
             blind,
-            keys,
             frontier: self.frontier,
             links: Links::default(),
             ephemeral: self.ephemeral,
@@ -227,8 +216,7 @@ impl CommitBuilder {
             let mut prefix = || {
                 let mut salt = [0u8; 16];
                 rng.fill_bytes(&mut salt);
-                // header-list chunks and tree nodes commit to no delete key (spec/wire.md §5)
-                Prefix { salt, thing: self.signer, expiry: header.expires, keys: Vec::new() }
+                Prefix { salt, expiry: header.expires }
             };
             let mut rec = Recording { sink: &mut *sink, written: &mut written };
             let link = write_list(&bytes, dedup, &mut rec, &mut prefix)?;

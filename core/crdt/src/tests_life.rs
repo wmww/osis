@@ -158,7 +158,7 @@ impl PageSink for Cas {
     fn put(&mut self, p: &[u8]) -> Result<osis_base::Link, crate::PageError> {
         let hash = osis_base::hash::hash(p);
         self.pages.insert(hash, p.to_vec());
-        Ok(osis_base::Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+        Ok(osis_base::Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
     }
     fn params(&self) -> PageParams {
         self.params.unwrap_or(PageParams::FORMAT)

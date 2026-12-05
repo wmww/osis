@@ -663,7 +663,6 @@ fn rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4(
 // snapshot's copies name the removal by their writes' stamps, so a node granted X1 afterwards,
 // fed what B holds, holds those keysets as B does.
 #[test]
-#[ignore = "interim delete keys: a `keys.0` snapshot drops the bodies placing keys later commits list, so a newcomer holds them miskeyed (notes/dependence-proposal.md, Build order 2a, open); back with delete keys gone"]
 fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated_spec_crypto_4() {
     let (mut s, rm) = w_removed_from_x1();
     let (x1, b) = (s.x1(), s.node(B));

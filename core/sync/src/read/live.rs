@@ -89,7 +89,7 @@ fn stamp_key(cx: &mut Cx, s: &Unit) -> Result<Option<SigningSecret>> {
 }
 
 /// The keys this node acts with at a source on head `head` of S (spec/sync-store.md §4 Keys in
-/// use): its own head's write and delete keys, and the sync and deposit keys of a sync epoch of
+/// use): its own head's write key, and the sync and deposit keys of a sync epoch of
 /// `head` whose secret it holds (none held: its own head's).
 fn keys_at(cx: &mut Cx, s: &Unit, head: &SrcHead) -> Result<Option<osis_engine::per_unit::HeadKeys>> {
     let Some(c) = cx.engine.read_credentials(s)? else { return Ok(None) };
@@ -97,7 +97,6 @@ fn keys_at(cx: &mut Cx, s: &Unit, head: &SrcHead) -> Result<Option<osis_engine::
     if let Some(h) = head.sync.iter().find_map(|(pk, _)| c.at(&pk.to_bytes())) {
         k.sync = Some(h.sync.clone());
         k.deposit = Some(h.deposit.clone());
-        k.sync_established = true;
     }
     Ok(Some(k))
 }
@@ -609,14 +608,7 @@ impl Ground for Live<'_, '_> {
     }
     fn delete_item(&mut self, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<DeleteItem>> {
         let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
-        if keys.delete.is_some() {
-            return Ok(delete_item(&keys, s, *b, true, None));
-        }
-        let basis = match self.cx.engine.blob_delete_basis(b) {
-            Some(x) => Some(x),
-            None => self.cx.engine.cert_delete_basis(s, b)?,
-        };
-        Ok(delete_item(&keys, s, *b, false, basis.as_ref()))
+        Ok(delete_item(&keys, s, *b))
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>> {
         let Some(item) = self.delete_item(s, head, b)? else { return Ok(None) };
@@ -836,7 +828,7 @@ impl Ground for Live<'_, '_> {
     fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let Some(f) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
         let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
-        let Some(item) = delete_item(&keys, s, f.link.blob, f.borne, self.cx.engine.freed_delete_basis(&f).as_ref()) else { return Ok(None) };
+        let Some(item) = delete_item(&keys, s, f.link.blob) else { return Ok(None) };
         Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
     }
     fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
@@ -881,23 +873,9 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
     k
 }
 
-/// A Delete of blob `b` at a source on head keys `keys` (spec/sync-store.md §6 Delete): by the
-/// head's delete key where held and `by_key` (it deletes every entry there), else by levels over
-/// `basis` with the role key they need (`osis_blob::cover_levels`; the sync key only of an
-/// established epoch). One rule for every blob a node deletes at a source keeping S unread:
-/// commit blobs, freed links and certificate blobs alike.
-fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId, by_key: bool, basis: Option<&osis_engine::sync::DeleteBasis>) -> Option<DeleteItem> {
-    if by_key && let Some(d) = &keys.delete {
-        return Some(DeleteItem::sign(d, &s.name(), b));
-    }
-    let basis = basis?;
-    let role = |r: osis_crypto::RoleKey| match r {
-        osis_crypto::RoleKey::Write => keys.write.clone(),
-        osis_crypto::RoleKey::Sync if keys.sync_established => keys.sync.clone(),
-        _ => None,
-    };
-    let dks = osis_blob::cover_levels(&basis.prefix, &basis.blind, &basis.held, |r| role(r).is_some())?;
-    let levels: Vec<osis_blob::Level> = dks.iter().map(|x| x.0).collect();
-    let key = role(osis_blob::key_for_levels(&levels).ok()?)?;
-    DeleteItem::sign_by(&key, &dks, basis.prefix.salt(), &basis.blind, &s.name(), b).ok()
+/// A Delete of blob `b` at a source on head keys `keys` (spec/sync-store.md §6 Delete): by its
+/// head's write key, held only by a current writer of S's thing. One rule for every blob a node
+/// deletes at a source keeping S unread: commit blobs, freed links and certificate blobs alike.
+fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId) -> Option<DeleteItem> {
+    keys.write.as_ref().map(|w| DeleteItem::sign(w, &s.name(), b))
 }

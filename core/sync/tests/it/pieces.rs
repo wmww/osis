@@ -96,7 +96,6 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_delete
 // while cut off; node 0, not having seen the reuse, purges its write, freeing those chunks, and
 // deletes them at node 1. Node 2 comes back, finds the reused chunks deleted at every source, and
 // writes the value again with them re-encrypted; node 0, reaching only node 1, reads it whole.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_store_1() {
     let (mut w, t, s) = three(Gives::Writes);
@@ -211,13 +210,13 @@ fn a_write_is_one_blob_however_many_read_it_spec_sync_judgement_3() {
 // spec/commits.md §4 (a commit blob whose prefix disagrees with its header is bad input; a blob
 // holding a part that does not match is no encryption of the commit and is not kept,
 // spec/sync-judgement.md §3 Own store): a writer frames its own commit, whose aspect list goes by
-// link, again under commitments to a key of its own (so the thing's admins cannot delete it at a
-// node keeping S unread), stamps it and serves it beside the genuine blob. A reader opening both before the
+// link, again under another class than its header gives, stamps it and serves it beside the
+// genuine blob. A reader opening both before the
 // list arrives checks both once it does: it reads the commit and keeps no entry of the framed
 // blob. Fails if a blob opened before its lists resolve is never opened again (the reader reads
 // nothing of the commit, and keeps the framed blob as one of it).
 #[test]
-fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_commits_4() {
+fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve_spec_commits_4() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
@@ -238,8 +237,7 @@ fn a_blob_framed_under_other_commitments_is_dropped_once_its_lists_resolve_spec_
     let rng = &mut osis_crypto::SeededRng::from_u64(9);
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();
-    let mine = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])).verifying_key();
-    let p = osis_blob::Prefix::for_groups(*prefix.salt(), &body.blind, prefix.expiry(), &[vec![(1, mine)]]).unwrap().with_class(osis_blob::Class::Durable);
+    let p = osis_blob::Prefix::new(*prefix.salt(), prefix.expiry()).unwrap().with_class(osis_blob::Class::Ephemeral);
     let (key, bytes) = osis_blob::frame(&p, &pt, rng).unwrap();
     let framed = osis_blob::blob_id(&bytes);
     let ws = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().expect("a wrap secret");

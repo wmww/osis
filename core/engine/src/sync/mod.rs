@@ -127,20 +127,6 @@ impl BlobOf {
     }
 }
 
-/// A commitment group's delete keys (level, key), with the thing whose chain holds its level-1
-/// and level-3 secrets.
-pub(crate) type DeleteGroup = (Tid, Vec<(u8, [u8; 32])>);
-
-/// What a Delete by levels of a blob signs for (spec/crypto.md §7, spec/sync-store.md §6): the
-/// commitments its prefix bears as this node computes them (from the keys its header or link
-/// names; a blob framed otherwise refuses the signature), its blind, and the delete secrets held
-/// here for those keys, with their levels.
-pub struct DeleteBasis {
-    pub prefix: osis_blob::Prefix,
-    pub blind: [u8; 16],
-    pub held: Vec<(u8, osis_crypto::DeleteSecret)>,
-}
-
 /// A blob of a commit held in the sync store, with an entry's wrap of it under a unit: what a
 /// fresh encryption copies sections from (`Engine::seal_body`).
 #[derive(Clone, Debug)]
@@ -609,12 +595,10 @@ impl std::fmt::Debug for ReadCredentials {
 /// The keys this node signs entries of a unit with (spec/sync-deposits.md).
 #[derive(Clone, Default)]
 pub struct Signers {
-    /// Its head's write key, established here: stamps.
+    /// Its head's write key, established here: stamps and deletes.
     pub stamp: Option<SigningSecret>,
     /// The deposit key its head bears, from a held sync secret.
     pub deposit: Option<SigningSecret>,
-    /// Its head's delete key, established here: clearing deposits.
-    pub delete: Option<SigningSecret>,
 }
 
 /// `caps^.0` of this node (spec/sync-store.md §5 Caps).
@@ -809,46 +793,6 @@ impl Engine {
     /// A cursor over the freed links judged from now on (`memo::Feed`).
     pub fn freed_feed(&self) -> osis_base::memo::Feed<(BlobId, Tid)> {
         self.core.ix.freed.feed()
-    }
-
-    /// What a Delete by levels of commit blob `b` signs for (`DeleteBasis`): the groups of the
-    /// aspects its sections list, under its salt and its header's blind. `None`: `b` names no
-    /// commit held here.
-    pub fn blob_delete_basis(&mut self, b: &BlobId) -> Option<DeleteBasis> {
-        let row = self.core.ix.blob_parts.get(b)?.clone();
-        let h = self.header(&row.commit)?;
-        let mut groups: Vec<DeleteGroup> = Vec::new();
-        for a in row.ais.iter().filter_map(|ai| h.aspects.get(*ai)) {
-            let keys: Vec<(u8, [u8; 32])> = a.keys.iter().filter_map(|i| h.keys.get(*i)).map(|k| (k.level, k.key)).collect();
-            if !groups.iter().any(|(_, g)| *g == keys) {
-                groups.push((a.tid, keys));
-            }
-        }
-        // level 2 is the commit's one purge author's (spec/crypto.md §7)
-        let purge_author = self.core.ix.commits.get(&row.commit).map(|m| m.view.purge_author)?;
-        self.delete_basis(row.salt, h.blind, &purge_author, &groups)
-    }
-
-    /// A `DeleteBasis` of a blob with prefix `salt` and blind `blind` whose groups are `groups`
-    /// (each with the thing whose chain holds its level-1 and level-3 secrets), `purge_author` the
-    /// purge author whose chain holds level 2 (spec/crypto.md §7). `None`: a key that is no Ed25519 point.
-    pub(crate) fn delete_basis(&self, salt: [u8; 16], blind: [u8; 16], purge_author: &Tid, groups: &[DeleteGroup]) -> Option<DeleteBasis> {
-        let mut keyed = Vec::with_capacity(groups.len());
-        for (_, keys) in groups {
-            keyed.push(keys.iter().map(|(l, k)| Some((*l, osis_crypto::VerifyingKey::from_bytes(k).ok()?))).collect::<Option<Vec<_>>>()?);
-        }
-        let prefix = osis_blob::Prefix::for_groups(salt, &blind, None, &keyed).ok()?;
-        let author = self.core.delete_chain(purge_author);
-        let mut held: Vec<(u8, osis_crypto::DeleteSecret)> = Vec::new();
-        for (t, keys) in groups {
-            let thing = self.core.delete_chain(t);
-            for (l, k) in keys {
-                if !held.iter().any(|(hl, d)| hl == l && d.verifying_key().to_bytes() == *k) {
-                    held.extend(crate::engine::Core::delete_secret(*l, k, &thing, &author).map(|d| (*l, d)));
-                }
-            }
-        }
-        Some(DeleteBasis { prefix, blind, held })
     }
 
     /// Freed link `b` of thing `t`, while judged freed and in the set (stamped).

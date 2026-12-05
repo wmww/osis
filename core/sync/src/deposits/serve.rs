@@ -17,17 +17,7 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
             // open by a credential of this node's head: a member not ended (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
             let by = net.member(conn, &unit_tid).filter(|m| m.until.is_none()).map(|m| m.by);
-            // a blob the engine makes on demand shows its prefix made again
-            let mut made = std::collections::BTreeMap::new();
-            for d in &items {
-                if h.store.made(&d.blob).unwrap_or(false)
-                    && let Ok(Some(v)) = crate::store::blob_bytes(h.engine, h.store, &d.blob)
-                    && let Ok(p) = osis_blob::Prefix::parse(&v)
-                {
-                    made.insert(d.blob, p);
-                }
-            }
-            let codes = h.store.take_delete_made(&unit_tid, &items, by.as_ref(), &made).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
+            let codes = h.store.take_delete(&unit_tid, &items, by.as_ref()).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }
         _ => Msg::Error { id, code: Code::UNSUPPORTED },

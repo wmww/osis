@@ -2,7 +2,7 @@
 
 use crate::header::{FOREVER, Header};
 use crate::Error;
-use osis_base::format::{DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER, ROLE_KEEP_MS};
+use osis_base::format::ROLE_KEEP_MS;
 use osis_base::Ts;
 use osis_base::Ak;
 use osis_schema::core_types::{is_addenda, is_role_class, RetentionEntry, RetentionSetting};
@@ -100,15 +100,6 @@ pub fn write_expires(ak: &str, ts: Ts, defaults: Option<&AspectDefaults>, set: O
 /// ROLE_KEEP`, whatever its deltas' bounds, ending at the commit's expiry.
 pub fn purge_keep_until(h: &Header) -> Option<u64> {
     (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS).min(h.expires.unwrap_or(u64::MAX)))
-}
-
-/// Delete levels a delta of purge-by `r` calls for (spec/crypto.md §7).
-pub(crate) fn delete_levels(r: &PurgeBy) -> &'static [u8] {
-    match r {
-        PurgeBy::Admin => &[DELETE_ADMIN],
-        PurgeBy::AuthorOrAdmin => &[DELETE_ADMIN, DELETE_AUTHOR],
-        PurgeBy::Writer => &[DELETE_ADMIN, DELETE_AUTHOR, DELETE_WRITER],
-    }
 }
 
 /// What a setting's entry says of an AK's replaced bodies (spec/commits.md §5 The setting).

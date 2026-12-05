@@ -679,31 +679,6 @@ impl<S: Store> Facts<S> {
         tl.role_before(&h, &t, &d.pos) >= Some(r) || tl.last_before(&h, &t, &d.pos).is_some_and(|(id, a)| a.cuts(r) && answered.contains(&id) && a.before.filter(|v| v.alive_at(Some(d.pos.ts))).map(|v| v.role) >= Some(r))
     }
 
-    /// Up to where part `ix` of `c`, a delta not valid, stood (spec/crypto.md §7 Checked keys):
-    /// the key of the first cut of its path ordered at or after it that it does not stand
-    /// against, where it stands against every earlier one (`stands`, `answered`). `None`: it
-    /// never stood, or no cut ends it (it is invalid for another cause).
-    pub(super) fn stood_until(&self, tl: &Walk, c: &Commit, ix: u32, counts: &mut Counts) -> Option<Key> {
-        let p = c.parts.get(usize::try_from(ix).ok()?)?;
-        let PartKind::Delta(d) = &p.kind else { return None };
-        let f = self.fact(c, WriteId(c.id, ix), p, d);
-        if !f.well {
-            return None;
-        }
-        let answered = self.answered(tl, &f, self.vouchable(&f), counts);
-        let mut end: Option<Key> = None;
-        for &e in &f.hops {
-            counts.content += 1;
-            if !Self::gave(tl, &f, f.needs, &answered, e) {
-                return None;
-            }
-            if let Some(k) = tl.cuts_from(&e.0, &e.1, f.needs, &f.pos).into_iter().find(|c| !answered.contains(c)).and_then(|c| tl.key_of(&c)) {
-                end = Some(end.map_or(k, |x| x.min(k)));
-            }
-        }
-        end
-    }
-
     /// (b): it stands against every cut of its path below `r`, each answered by its own
     /// frontier.
     fn listed(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {

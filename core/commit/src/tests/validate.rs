@@ -1,6 +1,6 @@
 //! Header validation and retention (spec/wire.md §4, spec/commits.md §2, §5, §6).
 
-use crate::tests::{dkey, sample_header, t, ts};
+use crate::tests::{sample_header, t, ts};
 use crate::retention::purge_keep_until;
 use crate::*;
 use crate::header::aspect_order;
@@ -16,12 +16,6 @@ fn invalid(h: &Header) -> Error {
 fn validate_layout() {
     let h = sample_header();
     h.validate().unwrap();
-    let mut x = h.clone();
-    x.keys.swap(0, 1);
-    assert!(matches!(invalid(&x), Error::Malformed(_)));
-    let mut x = h.clone();
-    x.keys.push(dkey(3, 3));
-    assert!(matches!(invalid(&x), Error::Malformed(_)), "unused delete key");
     let mut x = h.clone();
     let mut a2 = x.aspects[0].clone();
     a2.tid = t(0);
@@ -49,8 +43,6 @@ fn validate_kinds() {
     x.aspects[0].hi = 0;
     assert!(invalid(&x).to_string().contains("writer"));
     x.aspects[0].purge_by = PurgeBy::Writer;
-    x.keys.push(dkey(3, 3));
-    x.aspects[0].keys = vec![0, 1, 2];
     x.validate().unwrap();
 }
 
@@ -67,8 +59,6 @@ fn own_cover_flag_spec_wire_4() {
     x.aspects[0].lo = 0;
     x.aspects[0].hi = 0;
     x.aspects[0].purge_by = PurgeBy::Writer;
-    x.keys.push(dkey(3, 3));
-    x.aspects[0].keys = vec![0, 1, 2];
     x.validate().unwrap();
     let marked = x.encode();
     assert_eq!(Header::decode(&marked).unwrap(), x);
@@ -111,10 +101,8 @@ pub(crate) fn role_header(ak: &str) -> Header {
     let a = &mut h.aspects[0];
     a.ak = Ak::new(ak).unwrap();
     a.purge_by = retention::ROLE_PURGE_BY;
-    a.keys = vec![0];
     a.hash = [1; 32];
     h.expires = None;
-    h.keys.truncate(1);
     h
 }
 
@@ -291,8 +279,6 @@ fn ephemeral_purge_by_writer_spec_commits_2() {
     let mut session = sample_header();
     session.undoes = None;
     session.ephemeral = Some(EphClass::Plain);
-    session.keys.push(dkey(3, 3));
-    session.aspects[0].keys = vec![0, 1, 2];
     session.aspects[0].purge_by = crate::retention::EPHEMERAL_PURGE_BY;
     let mut snapshot = session.clone();
     snapshot.form = Form::Commit;
@@ -307,8 +293,6 @@ fn ephemeral_purge_by_writer_spec_commits_2() {
         h.validate().unwrap();
         let mut x = h.clone();
         x.aspects[0].purge_by = PurgeBy::AuthorOrAdmin;
-        x.aspects[0].keys = vec![0, 1];
-        x.keys.truncate(2);
         assert!(invalid(&x).to_string().contains("writer"), "{}", invalid(&x));
     }
     relay.validate().unwrap();
@@ -328,15 +312,13 @@ fn ephemeral_shape_spec_commits_2() {
     let mut h = sample_header();
     h.undoes = None;
     h.ephemeral = Some(EphClass::Plain);
-    h.keys.push(dkey(3, 3));
-    h.aspects[0].keys = vec![0, 1, 2];
     h.aspects[0].purge_by = crate::retention::EPHEMERAL_PURGE_BY;
     h.validate().unwrap();
     let mut x = h.clone();
     x.purge.push(PurgeItem::Aspect { tid: t(9), ak: Ak::new("app:title.0").unwrap() });
     assert!(invalid(&x).to_string().contains("purge or linked"), "{}", invalid(&x));
     let mut x = h.clone();
-    x.links.aspects = Some(osis_base::Link { hash: [1; 32], blob: osis_base::BlobId([2; 32]), suite: 1, key: [7; 32], salt: [0; 16], del: osis_base::Del::NONE });
+    x.links.aspects = Some(osis_base::Link { hash: [1; 32], blob: osis_base::BlobId([2; 32]), suite: 1, key: [7; 32], salt: [0; 16] });
     assert!(invalid(&x).to_string().contains("purge or linked"), "{}", invalid(&x));
     // a role snapshot (of `keys.0`, as a durable one would be) is neither
     let mut x = h.clone();
@@ -346,8 +328,6 @@ fn ephemeral_shape_spec_commits_2() {
     x.aspects[0].ak = Ak::new("keys.0").unwrap();
     (x.aspects[0].lo, x.aspects[0].hi) = (0, 0);
     x.aspects[0].purge_by = crate::retention::ROLE_PURGE_BY;
-    x.aspects[0].keys = vec![0];
-    x.keys.truncate(1);
     assert!(invalid(&x).to_string().contains("neither a content commit"), "{}", invalid(&x));
     x.ephemeral = None;
     x.validate().unwrap();
@@ -368,8 +348,6 @@ fn session_form_spec_commits_3() {
     h.ephemeral = Some(EphClass::Plain);
     assert!(invalid(&h).to_string().contains("purge-by"), "the durable commit's purge-by");
     h.aspects[0].purge_by = crate::retention::EPHEMERAL_PURGE_BY;
-    h.keys.push(dkey(3, 3));
-    h.aspects[0].keys = vec![0, 1, 2];
     h.validate().unwrap();
     let mut x = h.clone();
     x.form = Form::Commit;
@@ -395,7 +373,7 @@ fn session_form_spec_commits_3() {
 // head's width steps at 24, 256 and 65536 bytes), delete keys by `[level, key]` (any u8 level)
 #[test]
 fn sort_orders_match_canonical_bytes() {
-    use osis_base::cbor::{put_array, put_bytes, put_text, put_uint};
+    use osis_base::cbor::{put_array, put_bytes, put_text};
     let mut aks = Vec::new();
     for len in [0, 1, 2, 22, 23, 24, 25, 254, 255, 256, 257, 65535, 65536, 65537] {
         for fill in *b"az" {
@@ -422,21 +400,6 @@ fn sort_orders_match_canonical_bytes() {
             assert_eq!(aspect_order(ta, aa).cmp(&aspect_order(tb, ab)), ba.cmp(bb), "{} {}", aa.len(), ab.len());
         }
     }
-    let keys: Vec<(DeleteKey, Vec<u8>)> = (0..=255u8)
-        .flat_map(|level| [[0u8; 32], [1; 32], [0xff; 32]].map(|key| DeleteKey { level, key }))
-        .map(|k| {
-            let mut b = Vec::new();
-            put_array(&mut b, 2);
-            put_uint(&mut b, u64::from(k.level));
-            put_bytes(&mut b, &k.key);
-            (k, b)
-        })
-        .collect();
-    for (ka, ba) in &keys {
-        for (kb, bb) in &keys {
-            assert_eq!(ka.cmp(kb), ba.cmp(bb));
-        }
-    }
 }
 
 // spec/wire.md §4 Pieces: a `secrets.0` written in pieces is one wire aspect listing each piece's
@@ -450,9 +413,8 @@ fn pieced_secrets_aspect_spec_wire_4() {
     h.form = Form::Commit;
     h.expires = None;
     h.undoes = None;
-    h.keys = vec![dkey(1, 1)];
     h.path = Paths::One(Path::default());
-    let piece = |hash: u8| AspectEntry { tid: t(3), ak: Ak::new("secrets.0").unwrap(), lo: 1, hi: 4, purge_by: crate::retention::ROLE_PURGE_BY, keys: vec![0], hash: [hash; 32], replaces: None, original_floor: 0 };
+    let piece = |hash: u8| AspectEntry { tid: t(3), ak: Ak::new("secrets.0").unwrap(), lo: 1, hi: 4, purge_by: crate::retention::ROLE_PURGE_BY, hash: [hash; 32], replaces: None, original_floor: 0 };
     h.aspects = vec![piece(1), piece(2), piece(7)];
     h.validate().unwrap();
     let b = h.encode();

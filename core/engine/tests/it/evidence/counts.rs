@@ -3,7 +3,7 @@
 //! unit (X mints them and D; X grants K on H1, each Hj on the next, Hk on D).
 use osis_engine::evidence::{Counts, Edge, Evidence, Kind, Part, Write};
 
-type E = Evidence<u32, u16, u32>;
+type E = Evidence<u32, u16>;
 const X: u16 = 1;
 const K: u16 = 2;
 const D: u16 = 100;

@@ -6,7 +6,7 @@
 Seen at offset 100902736118 (a gate's), each alike on origin/main and with the epochs review's fixes:
 - `OSIS_ORDER_SEED=100902736133 OSIS_ORDER_LEN=60` (also 100902736160, 100902736167): "letting go of role commits giving nothing (N) moved a read: <tid> roles.0".
 - `OSIS_ORDER_SEED=100902736157 OSIS_ORDER_LEN=60`: "held-model differs: validity of commit".
-- `OSIS_ORDER_SEED=100902736124 OSIS_ORDER_LEN=60`: "letting go of role commits giving nothing (3) moved a read" (cause checked: issues/stood-rotation-unkept.md).
+- `OSIS_ORDER_SEED=100902736124 OSIS_ORDER_LEN=60`: "letting go of role commits giving nothing (3) moved a read" (cause was the stood-rotation key placing, gone with delete keys; replay to check).
 
 Causes of the others untraced.
 

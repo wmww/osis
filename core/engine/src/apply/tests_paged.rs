@@ -82,7 +82,7 @@ fn of(mut lp: LocalPeer, t: Tid, whole: bool) -> World {
     for p in &mut lp.peers {
         p.engine.core.whole_apply = whole;
     }
-    // a hand-built commit stamped `now` comes after the steps whose keys it lists (notes/delete-keys.md, Tests)
+    // a hand-built commit stamped `now` comes after the steps whose keys it lists
     lp.advance(1);
     World { lp, t, log: Vec::new(), stored: crate::engine::Kept::new("paged world: stored checks") }
 }
@@ -934,9 +934,7 @@ fn forge_snapshot_sec(w: &mut World, by: usize, ak: &Ak, ts: osis_base::Ts, f: o
     use osis_commit::{Form, Kind, writer_ctx};
     let t = w.t;
     let author = w.lp.peers[by].engine.tid();
-    let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let keys = osis_commit::delete_keys(&sec, &t, &purge_by).unwrap();
-    let framing = osis_blob::Framing { thing: t, dedup: osis_commit::Secrets::dedup(&sec, &t).unwrap(), expiry: None, keys: keys.iter().map(|k| (k.level, k.verifying_key().unwrap())).collect(), class: if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable } };
+    let framing = osis_blob::Framing { dedup: osis_commit::Secrets::dedup(&sec, &t).unwrap(), expiry: None, class: if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable } };
     let mut blobs = osis_blob::MemoryBlobs::default();
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let snap = osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: f, frontiers: Default::default() };
@@ -982,11 +980,9 @@ fn seal_snapshot(w: &mut World, by: usize, ak: &Ak, ts: osis_base::Ts, sec: &cra
     Package { id: c.id(), bytes: c.encode(), blobs: blobs.0.into_iter().collect() }
 }
 
-/// A page sink framing each page under `framing`, its commitments one group per key if `split`,
-/// and handing back each link as `relink` makes it.
+/// A page sink framing each page under `framing`, its links passed through `relink`.
 struct Reframing<'a> {
     framing: osis_blob::Framing,
-    split: bool,
     blobs: &'a mut osis_blob::MemoryBlobs,
     rng: osis_crypto::SeededRng,
     relink: &'a dyn Fn(osis_base::Link) -> osis_base::Link,
@@ -994,13 +990,12 @@ struct Reframing<'a> {
 impl osis_crdt::PageSink for Reframing<'_> {
     fn put(&mut self, plaintext: &[u8]) -> std::result::Result<osis_base::Link, osis_crdt::PageError> {
         let f = &self.framing;
-        let (salt, key, lb) = osis_blob::linked_prefix_inputs(&mut self.rng);
-        let groups: Vec<Vec<_>> = if self.split { f.keys.iter().map(|k| vec![*k]).collect() } else { vec![f.keys.clone()] };
-        let prefix = osis_blob::Prefix::for_groups(salt, &f.blind(&lb), f.expiry, &groups).unwrap().with_class(f.class);
-        let (key, blob) = osis_blob::frame_under(key, &prefix, plaintext).unwrap();
+        let salt = osis_blob::Prefix::random_salt(&mut self.rng);
+        let prefix = osis_blob::Prefix::new(salt, f.expiry).unwrap().with_class(f.class);
+        let (key, blob) = osis_blob::frame(&prefix, plaintext, &mut self.rng).unwrap();
         let id = osis_blob::blob_id(&blob);
         self.blobs.0.insert(id, blob);
-        let link = osis_base::Link { hash: osis_crypto::link_hash(&f.dedup, plaintext), blob: id, suite: osis_crypto::SUITE_1, key: *key.expose(), salt, del: f.del().unwrap() };
+        let link = osis_base::Link { hash: osis_crypto::link_hash(&f.dedup, plaintext), blob: id, suite: osis_crypto::SUITE_1, key: *key.expose(), salt };
         Ok((self.relink)(link))
     }
     fn params(&self) -> osis_crdt::PageParams {
@@ -1008,50 +1003,34 @@ impl osis_crdt::PageSink for Reframing<'_> {
     }
 }
 
-/// spec/crypto.md §7 Page links, spec/commits.md §4: a page's link names its delta's delete keys
-/// and its blob's prefix is its delta's framing (that link's salt and commitments, as one group;
-/// the commit's expiry and class). Node 0's paged snapshot is bad by itself at node 3, nothing of
-/// it kept waiting, when its pages are framed for another level-1 key (the link naming it too,
-/// or naming the delta's keys over a blob bearing the other), its links name another salt, its
-/// pages' commitments are split one group per key (a Delete then needs every key's holder), or
-/// its pages expire or are ephemeral while the commit neither expires nor is; framed for the delta
-/// it applies. Who writes each input: the snapshot's writer, its pages and their links.
+/// spec/commits.md §4 (a page not framed for the delta), spec/wire.md §5: a page's blob prefix is
+/// its delta's framing: its link's salt, the commit's expiry and class. Node 0's paged snapshot
+/// is bad by itself at node 3, nothing of it kept waiting, when its links name another salt or
+/// its pages expire or are ephemeral while the commit neither expires nor is; framed for the
+/// delta it applies. Who writes each input: the snapshot's writer, its pages and their links.
 #[test]
-fn page_not_framed_for_its_delta_is_bad_spec_crypto_7() {
+fn page_not_framed_for_its_delta_is_bad_spec_commits_4() {
     use osis_commit::{Form, Kind, writer_ctx};
     let a = aks()[0].clone();
-    let other = osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([0x77; 32])).verifying_key();
-    let key = |f: &mut osis_blob::Framing| f.keys[0].1 = other;
     let expiry = |f: &mut osis_blob::Framing| f.expiry = Some(osis_base::Time(u64::MAX >> 2));
     let class = |f: &mut osis_blob::Framing| f.class = osis_blob::Class::Ephemeral;
     let same = |_: &mut osis_blob::Framing| {};
-    // (name, the pages' framing from the delta's, its commitments split, the links naming the
-    // delta's keys anyway, the links naming another salt, the outcome)
-    type Case<'a> = (&'a str, &'a dyn Fn(&mut osis_blob::Framing), bool, bool, bool, &'a str);
-    let cases: [Case<'_>; 7] = [
-        ("framed for the delta", &same, false, false, false, "Applied"),
-        ("link and blob name another key", &key, false, false, false, "Page(Framing)"),
-        ("blob bears another key", &key, false, true, false, "Page(Framing)"),
-        ("link names another salt", &same, false, false, true, "Page(Framing)"),
-        ("the delta's keys split into groups", &same, true, false, false, "Page(Framing)"),
-        ("pages expire", &expiry, false, false, false, "Page(Framing)"),
-        ("pages ephemeral", &class, false, false, false, "Page(Framing)"),
+    // (name, the pages' framing from the delta's, the links naming another salt, the outcome)
+    type Case<'a> = (&'a str, &'a dyn Fn(&mut osis_blob::Framing), bool, &'a str);
+    let cases: [Case<'_>; 4] = [
+        ("framed for the delta", &same, false, "Applied"),
+        ("link names another salt", &same, true, "Page(Framing)"),
+        ("pages expire", &expiry, false, "Page(Framing)"),
+        ("pages ephemeral", &class, false, "Page(Framing)"),
     ];
-    for (name, reframe, split, relink, resalt, want) in cases {
+    for (name, reframe, resalt, want) in cases {
         let mut w = world(false);
         let (t, by) = (w.t, 0);
         let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
         let sec = hand(&mut w);
-        let keys = osis_commit::delete_keys(&sec, &t, &osis_commit::retention::snapshot_purge_by(a.as_str())).unwrap();
-        let framing = osis_blob::Framing { thing: t, dedup: osis_commit::Secrets::dedup(&sec, &t).unwrap(), expiry: None, keys: keys.iter().map(|k| (k.level, k.verifying_key().unwrap())).collect(), class: osis_blob::Class::Durable };
-        assert!(keys.len() >= 2 || !split, "{name}: one key splits into one group");
-        let mut framed = framing.clone();
+        let mut framed = osis_blob::Framing { dedup: osis_commit::Secrets::dedup(&sec, &t).unwrap(), expiry: None, class: osis_blob::Class::Durable };
         reframe(&mut framed);
-        let listed = framing.del().unwrap();
         let fix = move |mut l: osis_base::Link| {
-            if relink {
-                l.del = listed;
-            }
             if resalt {
                 l.salt[0] ^= 1;
             }
@@ -1059,7 +1038,7 @@ fn page_not_framed_for_its_delta_is_bad_spec_crypto_7() {
         };
         let mut blobs = osis_blob::MemoryBlobs::default();
         let snap = osis_crdt::Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [7; 16], fragment: forged_map(now, ENTRIES, 0x80), frontiers: Default::default() };
-        let mut sink = Reframing { framing: framed, split, blobs: &mut blobs, rng: osis_crypto::SeededRng::from_u64(0), relink: &fix };
+        let mut sink = Reframing { framing: framed, blobs: &mut blobs, rng: osis_crypto::SeededRng::from_u64(0), relink: &fix };
         let bytes = osis_crdt::encode_snapshot(&snap, &writer_ctx(Form::Commit, Kind::ContentSnapshot, now, w.lp.peers[by].engine.tid(), 0, 0), Some(&mut sink)).unwrap();
         drop(sink);
         assert!(blobs.0.len() >= 2, "{name}: not paged");
@@ -2348,7 +2327,7 @@ fn a_fill_goes_on_past_failed_writes_and_reloads_spec_commits_4() {
 /// wait lacks wakes it, whatever path holds it. A commit waiting at node 3 for pages node 3 then
 /// holds by a write of its own (a forger's commit linking the pages that write makes: its root
 /// list taken from the same write in a copy of the world, its delete keys those the write lists,
-/// spec/crypto.md §7 Page links) is woken by that write, nothing delivered. Fails with an own
+/// spec/commits.md §4) is woken by that write, nothing delivered. Fails with an own
 /// write's holds not noted.
 #[test]
 fn an_own_write_holding_a_wanted_page_ends_the_wait_spec_commits_4() {
@@ -2379,9 +2358,7 @@ fn an_own_write_holding_a_wanted_page_ends_the_wait_spec_commits_4() {
     let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
     let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(60)).unwrap();
     let same: Reroot<'_> = &|_, _| top.clone();
-    let mut sec = hand(&mut w);
-    let h = osis_commit::CommitBlob::decode(&x.bytes).unwrap().header;
-    sec.purge_author = h.keys.iter().find(|k| k.level == osis_base::format::DELETE_AUTHOR).map(|k| k.verifying_key().unwrap());
+    let sec = hand(&mut w);
     let y = forge_snapshot_sec(&mut w, 0, &a, now, f, &|_, _| {}, false, Some(same), sec);
     let p = &mut w.lp.peers[3];
     p.engine.ingest(&y.bytes, Vec::new()).unwrap();

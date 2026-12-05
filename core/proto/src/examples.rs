@@ -6,7 +6,7 @@
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
 use crate::{Proof, Prover};
-use osis_base::{BlobId, CreationRecord, Tid, Value, Time, cbor};
+use osis_base::{BlobId, CreationRecord, Tid, Value, cbor};
 use osis_crypto::{RoleKey, SeededRng, Secret32, SigningSecret, X25519Secret, role_key};
 use osis_blob::{Head, HeadSync, Prefix, sign_stamp};
 
@@ -26,37 +26,30 @@ pub struct Fixture {
     pub head: Head,
     pub sync: SigningSecret,
     pub write: SigningSecret,
-    pub delete: SigningSecret,
     pub deposit: SigningSecret,
 }
 
 impl Fixture {
-    /// The thing's tid all bytes `b`; its role secrets from bytes `b+1`, `b+2`; its step key from `b+5`; sync secret `b+8`.
+    /// The thing's tid all bytes `b`; its write secret from bytes `b+1`; its step key from `b+5`; sync secret `b+8`.
     pub fn new(b: u8) -> Fixture {
-        let (write, admin, sync) = (s32(b + 1), s32(b + 2), s32(b + 8));
+        let (write, sync) = (s32(b + 1), s32(b + 8));
         let unit_tid = Tid::from_bytes([b; osis_base::format::TID_LEN]);
-        let delete = role_key(RoleKey::Delete, &admin);
         let vk = |r, s| role_key(r, s).verifying_key();
         let epoch = HeadSync { sync: Some(vk(RoleKey::Sync, &sync)), deposit: Some(vk(RoleKey::Deposit, &sync)), step_keys: vec![X25519Secret::from_secret(&s32(b + 5)).public()] };
-        let head = Head::new(unit_tid, vec![epoch], vec![vk(RoleKey::Write, &write)], vec![delete.verifying_key()]);
+        let head = Head::new(unit_tid, vec![epoch], vec![vk(RoleKey::Write, &write)]);
         Fixture {
             unit_tid,
             unit: osis_blob::Unit::thing(unit_tid).name(),
             head,
             sync: role_key(RoleKey::Sync, &sync),
             write: role_key(RoleKey::Write, &write),
-            delete,
             deposit: role_key(RoleKey::Deposit, &sync),
         }
     }
 
     /// A framed blob of `n`-derived plaintext under a prefix with salt `n` and no expiry.
     pub fn blob(n: u8) -> Vec<u8> {
-        Fixture::blob_with(n, None, vec![])
-    }
-
-    pub fn blob_with(n: u8, expiry: Option<u64>, commitments: Vec<[u8; 33]>) -> Vec<u8> {
-        let p = Prefix::new([n; 16], expiry.map(Time), if commitments.is_empty() { vec![] } else { vec![commitments] }).expect("fixed prefix");
+        let p = Prefix::new([n; 16], None).expect("fixed prefix");
         osis_blob::frame(&p, &[n; 20], &mut SeededRng::from_seed([n; 32])).expect("small blob").1
     }
 
@@ -101,7 +94,6 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let deposited = Fixture::blob(2);
     let dep_wrap = [0x78; WRAP_LEN];
     let dep_sig = osis_blob::sign_deposit(&f.deposit, &u, &osis_blob::blob_id(&deposited), &dep_wrap, false);
-    let dk = osis_crypto::DeleteSecret::write(&s32(0x7a));
     let open = |k: &SigningSecret| osis_crypto::sign_open(k, false, &l, &CHALLENGE, &STATIC_KEY);
     let gcs = crate::filter::encode_gcs(&[3, 200, 201, 511], 0);
     vec![
@@ -114,7 +106,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("head", Msg::Head { id: 15, unit_tid: l }),
         ("head reply", Msg::HeadReply { id: 15, head: f.head.wire() }),
         ("head reply of no head", Msg::HeadReply { id: 16, head: Default::default() }),
-        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(&f.delete, &u, id(0xd1)), DeleteItem::sign_by(&f.sync, &[(2, &dk)], &[0x7d; 16], &[0x7e; 16], &u, id(0xd2)).expect("fixed delete")] }),
+        ("delete", Msg::Delete { id: 14, unit: u, items: vec![DeleteItem::sign(&f.write, &u, id(0xd1)), DeleteItem::sign(&f.write, &u, id(0xd2))] }),
         ("fetch", Msg::Fetch { id: top(19), max_reply: 32_768, ids: vec![(u, vec![id(0xb2), id(0xb5)])] }),
         ("fetch reply", Msg::FetchReply { id: top(19), items: vec![Fetched { blob_id: id(0xb2), entry: Some((Fixture::blob(3), [0x79; WRAP_LEN], None)) }, Fetched { blob_id: id(0xb5), entry: None }] }),
         ("want", Msg::Want { id: top(47), max_reply: 32_768, ids: vec![(u, vec![osis_base::CommitId([0xc1; 32]), osis_base::CommitId([0xc4; 32])])] }),
@@ -229,7 +221,7 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("head with a tid of 14 bytes", "size", with(&m("head"), 2, Some(bytes(14, 1)))),
         ("head reply with a sync key of 31 bytes", "size", with(&m("head reply"), 2, Some(list(vec![list(vec![bytes(31, 1), list(vec![])])])))),
         ("delete of no items", "count", with(&m("delete"), 3, Some(list(vec![])))),
-        ("delete with levels descending", "order", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), list(vec![list(vec![int(2), bytes(64, 2)]), list(vec![int(1), bytes(64, 2)])]), bytes(64, 3)])])))),
+        ("delete item of three items", "shape", with(&m("delete"), 3, Some(list(vec![list(vec![bytes(32, 1), list(vec![]), bytes(64, 3)])])))),
         ("fetch with max_reply below SMALL_REPLY", "range", with(&m("fetch"), 2, Some(int(16_383)))),
         ("fetch of no groups", "count", with(&m("fetch"), 3, Some(list(vec![])))),
         ("fetch of a group of no ids", "count", with(&m("fetch"), 3, Some(list(vec![list(vec![bytes(15, 0x0a), list(vec![])])])))),

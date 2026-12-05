@@ -161,7 +161,7 @@ RULES = [
     ("spec/sync-store.md", "6", "delete opened", "taken at a node keeping S unread only on a connection where S is open"),
     ("spec/sync-store.md", "6", "stamp refusals", "Refused: a bad stamp"),
     ("spec/sync-deposits.md", "1", "deposit refusals", "Answers: 0 taken"),
-    ("spec/sync-store.md", "6", "delete keys", "one delete signature per commitment group of the blob's prefix"),
+    ("spec/sync-store.md", "6", "delete", "each item one signature under a head write key"),
     ("spec/sync-streams.md", "1", "flow control", "MUST NOT close a connection over unwritten bytes below"),
     ("spec/sync-judgement.md", "3", "between readers", "no Delete or Deposit item is sent between readers"),
     ("spec/sync-deposits.md", "1", "deposit budget", "one per unit, shared by its durable and ephemeral deposits"),

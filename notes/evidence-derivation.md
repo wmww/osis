@@ -8,7 +8,6 @@ Per held **copy** (commit ID, thing), held whole (a commit's grant writes on a t
 - `kind`: content (anything with no grant write: content, purge requests, snapshots, `sync.0`) or a grant write (`Write`: its holder, and `gives_read`: read or above, any `until`, no self-removal, applied in the walk here).
 - `hops`: the edges of the path its commit states for that thing, key hop first (a hop's holder is a thing or a key: the derivation is generic over its holder type, `evidence::Holds`); `None` while not known here (a split entry waiting to open: notes/path-form.md); `open_path` when it opens. A part with no known path brings no path edges.
 - `dels`: the delete keys it lists at levels 1 and 3 for its thing's delete base (`Del`: base, level, key; spec/crypto.md §7).
-- `places`: the keys a `keys.0` part's keysets place on its thing (`Places`: level and key; spec/crypto.md §7 Checked keys).
 - Per unit: its thing and its unit's things (`join`, `leave`).
 
 No validity, no order: E1 takes every held write "whatever their validity or order", so the derivation reads no walk output itself. The one verdict in its input is `gives_read`: an invalid or pending write giving read opens no keys. A copy re-derives when its writes' standing moves (`copy_parts` reads the walk, stamped).
@@ -28,7 +27,6 @@ E1 takes every held grant write on a stated path's edges, whatever its validity,
 Copies are keyed per thing, so a thing's record reaches a reader only by the record rule (`certblobs::minting_opens`) or an account's public record (`current_keys`), never by a copy made for another reason; state a reader lacks that way shows as a must-hold body a caught-up reader lacks (the harness's quiet check) or a commit pending on a record.
 
 ## Steps
-Per (base, level, key) the copies placing it. A key's placings are taken inside the closure (`Item::Del`), memoized per closure (`dels`). A copy placing a key arriving or leaving closes again every unit placing a key of that base (`base_sids`): keys move only with rotations, a rare path paid at closure size. A body listing a key another body lists walks nothing (counted atom).
 
 ## Incremental
 State per unit: `atoms` (per edge and per key, the bodies bringing it) and the closure (`members`, `edges`, `dels`). Global indexes: copies per thing, per edge written, per holder; placings. Reverse: edge → units using it, copy → units holding it as member, thing → units whose unit holds it, base → units placing its keys.
@@ -58,7 +56,7 @@ A removal reaches a thing other than its own by the evidence closure (wherever a
 - `dels`: the aspect's header keys at levels 1 and 3, each for every thing up the record chain.
 - `places`: the admin keyset's delete key and the write keyset's write key a held `keys.0` body writes.
 - Records: `held::mint`, every held record naming a mint admin.
-- Header keys are keyset keys (`Core::listed_keys`), so placing evidence places them on engine data; a key's base is the thing up the record chain whose held keysets place it (`Core::key_base`), else the thing's delete base.
+- Header keys are gone with per-blob delete keys: evidence brings grant writes alone.
 
 **The check** (`Engine::check_evidence`, tests; run by the order harness's `node_checks` and `evidence::engine`): per thing t with a held part, as a unit whose unit is t alone, the derivation built with the copies in reverse order and units last agrees with the one built units first, `check` holds (incremental = from scratch), and a reader holding t's parts plus exactly the required copies judges every part on t (content validity, grant write status) under osis-perm `Paths::evaluate` of the engine's readings (`validity::reading`, empty trust) as the node holding everything. This is the engine side of the joint property; a full engine-to-held-model `Stage::E1` adapter would test the derivation the plain differential already compares, so it is not built. Withholding the copies fails it on the role-paths world.
 

@@ -454,21 +454,6 @@ fn kept((class, expires): (Class, Option<Time>), now: Time) -> std::result::Resu
     }
 }
 
-/// The clear prefix of held blob `b`, read alone (never the ciphertext): reads twice as much
-/// while the prefix runs past what was read, so at most twice its length. `None`: not held, or
-/// no prefix this build parses (no commitments).
-fn read_prefix(t: &mut Transaction<'_>, b: &BlobId) -> Result<Option<Prefix>> {
-    let mut n = 256usize;
-    loop {
-        let Some(v) = t.read_blob(b, 0, n)? else { return Ok(None) };
-        match Prefix::parse(&v) {
-            Ok(p) => return Ok(Some(p)),
-            Err(osis_blob::Error::Malformed(_)) if v.len() == n && n < MAX_BLOB => n = n.saturating_mul(2),
-            Err(_) => return Ok(None),
-        }
-    }
-}
-
 fn expired(at: Option<Time>, now: Time) -> bool {
     at.is_some_and(|t| t.0 <= now.0)
 }
@@ -1349,21 +1334,12 @@ impl Store {
     /// Delete items for S (spec/sync-store.md §6 Delete, spec/wire.md §11.2 Delete): taken only at
     /// a node keeping S unread, on a connection where S is open (`by`, the credential it opened by:
     /// a member not ended) by one other than the public's claim key at its head, which anyone
-    /// computes (else every item 8); each by the head's delete key, or by delete keys of levels covering every
-    /// commitment group of the blob's prefix with the head's write or sync key. A verified one
-    /// removes the entry, leaving a tombstone (0); for an entry not held it changes nothing: 0 by
-    /// the delete key where a tombstone of the blob exists (a repeat), else 1 (by levels always:
-    /// the prefix is gone), so no peer adds a row for a blob this node does not hold. One
-    /// verifying under the keys of the head served before only is 9, any other 1. 13: S not held; 14: S read.
-    /// One transaction for the durable items; each reads only its blob's prefix: a blob the
-    /// engine makes on demand (`rows::BlobRow`) has its prefix in `made` (`take_delete_made`).
+    /// computes (else every item 8); each by a head write key. A verified one removes the entry,
+    /// leaving a tombstone (0); for an entry not held it changes nothing: 0 where a tombstone of
+    /// the blob exists (a repeat), else 1, so no peer adds a row for a blob this node does not
+    /// hold. One verifying under the keys of the head served before only is 9, any other 1. 13: S
+    /// not held; 14: S read.
     pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
-        self.take_delete_made(s, items, by, &BTreeMap::new())
-    }
-
-    /// `take_delete`, with the prefixes of the blobs the engine makes on demand (read through
-    /// `blob_bytes` by the caller).
-    pub fn take_delete_made(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>, made: &BTreeMap<BlobId, Prefix>) -> Result<Vec<Code>> {
         let mut g = self.lock();
         let all = |c: Code| Ok(vec![c; items.len()]);
         match g.holding(s) {
@@ -1377,11 +1353,11 @@ impl Store {
         }
         let now = g.now;
         let unheld = g.unheld.contains(s);
-        // what the memory part holds of each blob: entry, tombstone, prefix
+        // what the memory part holds of each blob: entry, tombstone
         let in_mem = g.read_in(true, |t, _| {
             let mut m = BTreeMap::new();
             for d in items {
-                m.insert(d.blob, (entries::get(t, s, &d.blob)?.is_some(), entries::tombstone(t, s, &d.blob)?.is_some(), read_prefix(t, &d.blob)?));
+                m.insert(d.blob, (entries::get(t, s, &d.blob)?.is_some(), entries::tombstone(t, s, &d.blob)?.is_some()));
             }
             Ok(m)
         })?;
@@ -1394,24 +1370,20 @@ impl Store {
             let mut out = Vec::with_capacity(items.len());
             for d in items {
                 let b = d.blob;
-                let (mem_held, mem_tomb, mem_prefix) = in_mem.get(&b).cloned().unwrap_or_default();
-                let prefix = match mem_prefix {
-                    Some(p) => Some(p),
-                    None => read_prefix(t, &b)?.or_else(|| made.get(&b).cloned()),
-                };
-                let code = if d.verify(&s.name(), &head, prefix.as_ref()).is_ok() {
+                let (mem_held, mem_tomb) = in_mem.get(&b).copied().unwrap_or_default();
+                let code = if d.verify(&s.name(), &head).is_ok() {
                     if mem_held {
                         ephemeral.push(b);
                         Code::OK
                     } else if entries::get(t, s, &b)?.is_some() {
                         entries::remove(t, env, s, &b, tomb())?;
                         Code::OK
-                    } else if d.by.is_empty() && (mem_tomb || entries::tombstone(t, s, &b)?.is_some()) {
+                    } else if mem_tomb || entries::tombstone(t, s, &b)?.is_some() {
                         Code::OK
                     } else {
                         Code::REFUSED
                     }
-                } else if before.as_deref().is_some_and(|h| d.verify(&s.name(), h, prefix.as_ref()).is_ok()) {
+                } else if before.as_deref().is_some_and(|h| d.verify(&s.name(), h).is_ok()) {
                     Code::NOT_HEAD_KEY
                 } else {
                     Code::REFUSED

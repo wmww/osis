@@ -119,19 +119,11 @@ fn join(v: &Value) -> R {
     opt_of(&a[1], cursor)
 }
 
-/// `ditem := [blob_id, [[level, dsig]*], sig]`, levels ascending, distinct, within 1..3.
+/// `ditem := [blob_id, sig]`.
 fn ditem(v: &Value) -> R {
-    let a = tuple(v, 3)?;
+    let a = tuple(v, 2)?;
     b(&a[0], 32)?;
-    let mut last = 0;
-    for p in arr(&a[1])? {
-        let p = tuple(p, 2)?;
-        let l = uint(&p[0]).ok_or("level")?;
-        ok((1..=3).contains(&l) && l > last, "levels")?;
-        last = l;
-        b(&p[1], 64)?;
-    }
-    b(&a[2], 64)
+    b(&a[1], 64)
 }
 
 fn event(v: &Value, cursorless: bool) -> R {

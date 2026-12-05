@@ -28,7 +28,7 @@ Tests failing on main wait for the structural work; each has its issue and a lin
 
 ## Parked on Tess
 Questions for Tess are issues tagged `tess-call`, by kind:
-- **The model**: what a sync holder opens beyond role entries (sync-holder-sees: role commit headers, the role-entry wording); deletes by a lowered writer at stores (lowered-writer-deletes-at-stores: both options broken, a design pass later); writes through a destroyed holder stamped after its destruction (destroyed-holder-write-authority); a late purge of a replacer bringing back a body dropped under its cover (covered-drop-final).
+- **The model**: what a sync holder opens beyond role entries (sync-holder-sees: role commit headers, the role-entry wording); writes through a destroyed holder stamped after its destruction (destroyed-holder-write-authority); a late purge of a replacer bringing back a body dropped under its cover (covered-drop-final).
 - **Parked by Tess**: connection-lived data (connection-lived-data: is keeper lifetime orthogonal to memory/disk storage? four questions and the wording of the properties it changes); recovery past a thing's admins (recovery-design).
 - **Product and API**: client auth (client-auth), schema discovery and templates (schema-discovery, schema-templates), core aspects in the schema (schema-docs-need-internals), two sync defaults (sync-tess-calls: dial hints on, a store showing what it keeps), picked numbers (magic-number-review). Settings (settings) has her direction but is not core-first.
 - **App and workflow**: accessibility (app-accessibility-off), unused theme patterns and fonts (kit-unused-theme-vocabulary), `wt` fixes to forward (notes/complaints/upstream-wt.md), a C allocator for tests (test-time, Levers that need Tess).

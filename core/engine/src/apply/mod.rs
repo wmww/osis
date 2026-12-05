@@ -68,9 +68,6 @@ pub enum Reason {
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
     Outside(Tid),
-    /// Unjudgeable: its commit lists for this thing a delete key no held step up its record
-    /// chain places (spec/crypto.md §7 Checked keys), until the steps move.
-    Miskeyed(Tid),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
     /// A page of a paged delta or a blob of a linked header list has not arrived.
@@ -690,12 +687,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // epoch or a `ts` ahead names another wait
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
     let hostile = origin == Origin::Local && tx.core.skip_writer_rules;
-    // Invariant: a received part whose commit lists for its thing a key no held step places is
-    // held only as any unjudgeable part, under Pending storage and its bounds on unvouched input
-    // (spec/commits.md §4), never applied as a body, so made-up keys grow no store past those
-    // bounds. A node's own commit listing one applies its part invalid and is refused
-    // (`apply_local`)
-    let wrong = if origin == Origin::Local { BTreeSet::new() } else { tx.core.wrong_keys(&h) };
     for (ai, a) in h.aspects.iter().enumerate() {
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
@@ -711,9 +702,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             // nothing but certificates applies on a thing outside the node closure: content waits
             // until it enters (a node's own commits write only what it holds, `check_written`)
             unjudged.insert(ai, Reason::Outside(a.tid));
-        } else if a.ak.as_str() != osis_commit::retention::CREATED && wrong.contains(&a.tid) {
-            // a minting's `created.0` needs no authority (spec/permissions.md §1)
-            unjudged.insert(ai, Reason::Miskeyed(a.tid));
         }
     }
     // the slots a held purge request emptied while they waited (`retention::strip_purged`; perhaps just
@@ -925,7 +913,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         minted_record(h, id, p, &a.tid, interner)?;
     }
     let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
-    let mut paged = BlobReader::judging(dedup, h, a.tid, &mut blobs);
+    let mut paged = BlobReader::judging(dedup, h, &mut blobs);
     let reader: &mut dyn osis_crdt::PageSource = &mut paged;
     // a snapshot's carried writes stamped after the commit (spec/crdt.md §8: a node's next stamp
     // exceeds every stamp it holds, §2.2)
@@ -1046,10 +1034,8 @@ fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &CommitId, whole:
 
 /// Whether part `ai` of an applied commit (`h`, its view `view`), held or not, cannot be judged
 /// here (spec/commits.md §4 Unjudgeable): what `examine` waits for, read from the held records
-/// (`header_wait`, `thing_wait`), its thing's path opens nowhere here (a split commit's,
-/// spec/wire.md §4 `Split`), or its commit lists for its thing a key no held step places
-/// (`Core::miskeyed`: a wrong key and a step whose `sync.0` write is not held read alike; never
-/// its `created.0`, which needs no authority). Its
+/// (`header_wait`, `thing_wait`), or its thing's path opens nowhere here (a split commit's,
+/// spec/wire.md §4 `Split`). Its
 /// validity flag reads false meanwhile, but it is not judged invalid
 /// (`retention::drops_invalid`).
 pub(crate) fn unjudgeable(core: &crate::engine::Core, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
@@ -1059,7 +1045,6 @@ pub(crate) fn unjudgeable(core: &crate::engine::Core, id: &CommitId, h: &Header,
     header_wait(h, &held).is_err()
         || view.paths.as_deref().is_some_and(|p| !p.contains_key(&a.tid))
         || thing_wait(core, h, id, a, path.as_ref().map(|p| (p.0.as_slice(), p.1)), &held, &|t, core| core.created(t).cloned()).is_some()
-        || (a.ak.as_str() != osis_commit::retention::CREATED && core.miskeyed(id, &a.tid))
 }
 
 /// Applies or stores one decoded commit blob.
@@ -1595,7 +1580,6 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Reason::MissingChain(_) => "own commit not applicable: a record on its chain is missing",
             Reason::UnknownCreated(_) => "own commit not applicable: a thing's record is unknown",
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
-            Reason::Miskeyed(_) => "own commit not applicable: a delete key no step places",
             Reason::Drift => "own commit not applicable: ts drift",
             Reason::WaitBlobs => "own commit not applicable: blobs missing",
             Reason::Parked | Reason::Unexamined | Reason::Fault => "own commit not applicable: parked",
@@ -2388,7 +2372,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 }
             }
             atomic::index_commit(tx.core, &id, &m.view);
-            tx.core.note_keys_of(&id, &m.header);
             tx.core.put_meta(id, m);
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
@@ -2512,13 +2495,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         tx.core.stale_under.clear();
         tx.core.stale_commits.clear();
         tx.core.stale_all = false;
-        for t in tx.core.ix.keys_due.iter().copied().collect::<Vec<_>>() {
-            tx.core.ix.keys_due.remove(&t);
-        }
     } else {
         tx.core.stale_all = true;
-        // the held keysets as the stored verdicts give them: the delete keys they place are what
-        // the re-judge checks headers against (spec/crypto.md §7 Checked keys)
+        // the held keysets as the stored verdicts give them, which the re-judge reads (heads)
         let actors: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
         keys::rebuild_keysets(tx, &actors)?;
         validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
@@ -2924,19 +2903,6 @@ mod tests {
             assert!(p0.engine.creation(&t).is_some());
             assert_eq!(p0.engine.get(&t, &reg).unwrap(), Some(Value::Int(i as i64 + 1)));
         }
-        // the mint admin's tree: the last thing's delete keys derive from its mint admin's secrets
-        // through the two created above it (spec/crypto.md §3, §7)
-        let mut m = Mutation::new();
-        let d = p0.engine.new_thing(&mut m, x);
-        let e = p0.engine.new_thing(&mut m, d);
-        let f = p0.engine.new_thing(&mut m, e);
-        m.set(f, &reg, &Value::Int(4)).unwrap();
-        m.purge_by(f, &reg, osis_schema::PurgeBy::Writer).unwrap();
-        let id = p0.commit(m).unwrap().unwrap();
-        let h = p0.engine.header(&id).unwrap();
-        let wf = h.aspects.iter().find(|w| w.tid == f && w.ak == reg).unwrap();
-        let levels: Vec<u8> = wf.keys.iter().map(|i| h.keys[*i].level).collect();
-        assert_eq!(levels, [1, 2, 3]);
         // a writer of X gets no admin on what it creates below X: no grants there
         let adm = ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
         for depth in [1, 3] {

@@ -12,7 +12,7 @@ use crate::paging::Step;
 use crate::seq;
 use crate::stamp::{Dot, DotRange, Interner, Source, SourceKind, Stamp, max_opt};
 use crate::wire::{Dec, Delta, DeltaCtx, DeltaKind, Enc, Facts, Frontiers, NONCE_LEN, Snapshot, Track, Walk, as_array, as_uint};
-use osis_base::cbor::{Item, List, encode_into, head_len, link_len, put_array, put_bytes, put_link, put_map, put_uint};
+use osis_base::cbor::{Item, List, encode_into, head_len, LINK_LEN, put_array, put_bytes, put_link, put_map, put_uint};
 use osis_base::format::{MAX_BLOB, MAX_OBJECT_DEPTH, MAX_VALUE_DEPTH};
 use osis_base::{CanonicalBytes, Limits, Link, PageCutter, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +43,7 @@ fn put_links(out: &mut Vec<u8>, links: &[Link]) {
 
 /// `put_links(links).len()`.
 fn links_len(links: &[Link]) -> usize {
-    head_len(links.len() as u64).saturating_add(links.iter().map(link_len).sum())
+    head_len(links.len() as u64).saturating_add(links.len().saturating_mul(LINK_LEN))
 }
 
 /// An element array (or, `map`, a struct's field map or an enum's payload map) as written (§8,
@@ -246,7 +246,7 @@ impl Levels {
             lv.links.push(link);
             return self.close(k, params, sink);
         }
-        lv.size = lv.size.saturating_add(link_len(&link));
+        lv.size = lv.size.saturating_add(LINK_LEN);
         lv.links.push(link);
         // a list above the target holds two links or more at any sensible parameters; one link
         // stays a list whatever its size, so the levels end
@@ -1471,7 +1471,7 @@ pub mod oracle {
         fn put(&mut self, p: &[u8]) -> Result<osis_base::Link, PageError> {
             self.pages.push(p.to_vec());
             let hash = osis_base::hash::hash(p);
-            Ok(osis_base::Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+            Ok(osis_base::Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
         }
         fn params(&self) -> PageParams {
             self.params
@@ -1606,7 +1606,7 @@ mod tests_levels {
         fn put(&mut self, _: &[u8]) -> Result<Link, PageError> {
             self.0 += 1;
             let hash = osis_base::hash::hash(&self.0.to_le_bytes());
-            Ok(Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+            Ok(Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
         }
     }
 
@@ -1726,7 +1726,7 @@ mod tests_levels {
             let mut hash = osis_base::hash::hash(p);
             hash[0] = if f64::from(hash[1]) < self.zero * 256.0 { 0 } else { 1 };
             self.by.insert(hash, p.to_vec());
-            Ok(Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+            Ok(Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
         }
     }
 
@@ -1867,7 +1867,7 @@ mod tests_levels {
         let link = |closes: bool, i: u8| {
             let mut hash = [i; 32];
             hash[0] = u8::from(!closes);
-            Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE }
+            Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] }
         };
         let (c, o) = (|i| link(true, i), |i| link(false, i));
         let fresh = || LinkTree::new(params);

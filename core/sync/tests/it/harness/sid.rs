@@ -11,7 +11,6 @@ use osis_crypto::{RoleKey, Secret32, SigningSecret, VerifyingKey, X25519Secret, 
 pub struct Keys {
     pub sync: VerifyingKey,
     pub write: VerifyingKey,
-    pub delete: VerifyingKey,
     pub deposit: VerifyingKey,
 }
 
@@ -25,10 +24,10 @@ pub struct Step {
 }
 
 impl Step {
-    fn of(id: Unit, sync: &Secret32, write: &Secret32, admin: &Secret32, step_key: [u8; 32]) -> Step {
+    fn of(id: Unit, sync: &Secret32, write: &Secret32, step_key: [u8; 32]) -> Step {
         let vk = |r, s| role_key(r, s).verifying_key();
-        let keys = Keys { sync: vk(RoleKey::Sync, sync), write: vk(RoleKey::Write, write), delete: vk(RoleKey::Delete, admin), deposit: vk(RoleKey::Deposit, sync) };
-        let head = Head::new(id.tid, vec![HeadSync { sync: Some(keys.sync), deposit: Some(keys.deposit), step_keys: vec![step_key] }], vec![keys.write], vec![keys.delete]);
+        let keys = Keys { sync: vk(RoleKey::Sync, sync), write: vk(RoleKey::Write, write), deposit: vk(RoleKey::Deposit, sync) };
+        let head = Head::new(id.tid, vec![HeadSync { sync: Some(keys.sync), deposit: Some(keys.deposit), step_keys: vec![step_key] }], vec![keys.write]);
         Step { unit: id, head, keys, step_key }
     }
 
@@ -44,7 +43,6 @@ pub struct Sid {
     pub id: Unit,
     pub sync: Secret32,
     pub write: Secret32,
-    pub admin: Secret32,
     pub steps: Vec<Step>,
 }
 
@@ -66,24 +64,18 @@ impl Sid {
     }
     fn of(id: Unit, b: u8) -> Sid {
         let g = Secret32::from_bytes([b; 32]);
-        let root = Step::of(id, &g, &g, &g, step_key(0));
-        Sid { id, sync: g.clone(), write: g.clone(), admin: g, steps: vec![root] }
-    }
-    pub fn delete(&self) -> SigningSecret {
-        role_key(RoleKey::Delete, &self.admin)
+        let root = Step::of(id, &g, &g, step_key(0));
+        Sid { id, sync: g.clone(), write: g, steps: vec![root] }
     }
     pub fn write_key(&self) -> SigningSecret {
         role_key(RoleKey::Write, &self.write)
-    }
-    pub fn sync_key(&self) -> SigningSecret {
-        role_key(RoleKey::Sync, &self.sync)
     }
     pub fn deposit_key(&self) -> SigningSecret {
         role_key(RoleKey::Deposit, &self.sync)
     }
     /// The head of the secrets as they are now.
     pub fn issue(&self) -> Step {
-        Step::of(self.id, &self.sync, &self.write, &self.admin, step_key(self.steps.len() as u64))
+        Step::of(self.id, &self.sync, &self.write, step_key(self.steps.len() as u64))
     }
     /// Rotates the write and sync secrets: the head they make.
     pub fn rotate(&mut self, b: u8) -> Step {
@@ -96,7 +88,7 @@ impl Sid {
     /// Head `n` whose write secret is `[w; 32]` (the other secrets as they are; nothing made
     /// here changes).
     pub fn child(&self, n: u64, w: u8) -> Step {
-        Step::of(self.id, &self.sync, &Secret32::from_bytes([w; 32]), &self.admin, step_key(n))
+        Step::of(self.id, &self.sync, &Secret32::from_bytes([w; 32]), step_key(n))
     }
     pub fn root(&self) -> &Step {
         &self.steps[0]

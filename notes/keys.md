@@ -3,7 +3,7 @@
 
 Principle: **rotating needs only the role to rotate**, never a prior secret; every other key rule is one of the three promises below.
 
-Other key notes: how a node learns the keys it seals to: notes/key-holding.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; sealing to holders (depth 0, key cycles): notes/keys-holders.md; grants without history: notes/history-less-grant.md; delete keys: notes/delete-keys.md; the osis-keys crate: notes/keys-impl.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: core/test/tla/rotation/README.md.
+Other key notes: how a node learns the keys it seals to: notes/key-holding.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; sealing to holders (depth 0, key cycles): notes/keys-holders.md; grants without history: notes/history-less-grant.md; the osis-keys crate: notes/keys-impl.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: core/test/tla/rotation/README.md.
 
 ## Structure
 - **A KEM key per role, one box per (holder, role, epoch)**: effective role is the minimum along the chain, so a box sealed to A's write key must open only for A's writers. With A holding admin on T and readers of its own, one KEM key per thing would hand A's readers T's admin secret. A box per holder carrying all its roles, sealed at its top role, would lock out its lower-role holders; and a rotation of one role touches that role's boxes only. Cheaper variants (one ML-KEM key per thing plus an X25519 key per role; roles sharing a key while their holders coincide): rejected, notes/chat.md Costs.

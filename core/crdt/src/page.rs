@@ -15,8 +15,8 @@ pub enum PageError {
     Missing,
     /// The page failed its content hash or decryption. BadInput.
     Corrupt,
-    /// The page's link or blob is not its delta's framing: other delete keys than the delta
-    /// lists, or another salt, expiry or class (spec/crypto.md §7 Page links). BadInput.
+    /// The page's link or blob is not its delta's framing: another salt than its link bears, or
+    /// another expiry or class than its commit's (spec/commits.md §4). BadInput.
     Framing,
     /// Storage failure. Local.
     Storage,
@@ -199,8 +199,6 @@ pub struct MemoryPages {
     pub written: Vec<[u8; 32]>,
     next: u64,
     params: PageParams,
-    /// The delete keys its links name, as a framing's would (spec/crypto.md §7 Page links).
-    pub del: osis_base::Del,
 }
 
 impl Default for MemoryPages {
@@ -215,7 +213,7 @@ impl MemoryPages {
     }
     /// With non-format parameters (tests).
     pub fn with_params(params: PageParams) -> MemoryPages {
-        MemoryPages { pages: HashMap::new(), written: Vec::new(), next: 0, params, del: osis_base::Del::NONE }
+        MemoryPages { pages: HashMap::new(), written: Vec::new(), next: 0, params }
     }
     pub fn len(&self) -> usize {
         self.pages.len()
@@ -235,7 +233,7 @@ impl PageSink for MemoryPages {
         }
         self.pages.insert(hash, plaintext.to_vec());
         self.written.push(hash);
-        Ok(Link { hash, blob: BlobId(blob), suite: 1, key: [0; 32], salt: [0; 16], del: self.del })
+        Ok(Link { hash, blob: BlobId(blob), suite: 1, key: [0; 32], salt: [0; 16] })
     }
     fn params(&self) -> PageParams {
         self.params

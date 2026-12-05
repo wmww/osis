@@ -9,7 +9,6 @@ mod certs;
 pub(crate) mod claims;
 pub(crate) use certs::{Cut, judged_valid};
 pub(crate) mod opened;
-pub(crate) mod placed;
 pub(crate) mod unread;
 
 pub use blobs::{Body, Cert, CertRanks, HeadKeys, OpenedBlob, Sealed, fetch_order, frame_envelope};

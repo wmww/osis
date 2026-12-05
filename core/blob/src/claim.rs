@@ -303,7 +303,7 @@ mod tests {
         let real: Vec<Claim> = (0..5u8).map(|i| Claim { key: [i; 32], w: vec![i; W_LEN] }).collect();
         let mut blobs = Vec::new();
         let mut frame = |ps: &[u8; 16], b: &ClaimBlock| {
-            let page = frame_page(Prefix::new(*ps, None, Vec::new())?, b, &key)?;
+            let page = frame_page(Prefix::new(*ps, None)?, b, &key)?;
             let id = crate::blob_id(&page);
             blobs.push(page);
             Ok(id)

@@ -4,7 +4,7 @@
 //! are built by hand with real stated paths, the walk's plain input, with a minimal adapter (`Node`) from it to the derivation's `Part`s.
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
 use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, List, Part as PPart, PartKind, Paths};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, List, Part as PPart, PartKind, Paths};
 use osis_perm::{Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -118,7 +118,7 @@ fn hops(records: &BTreeMap<Tid, Tid>, c: &Commit, p: &PPart) -> Vec<(Tid, Tid)> 
 /// The node holding `held` and what the derivation takes of it: one copy per (commit, thing).
 struct Node {
     paths: Paths,
-    ev: Evidence<CommitId, Tid, Key>,
+    ev: Evidence<CommitId, Tid>,
 }
 
 impl Node {
@@ -130,7 +130,7 @@ impl Node {
             ev.join(&tid(D), tid(t));
         }
         for c in held {
-            let mut by: BTreeMap<Tid, Vec<Part<Tid, Key>>> = BTreeMap::new();
+            let mut by: BTreeMap<Tid, Vec<Part<Tid>>> = BTreeMap::new();
             for p in &c.parts {
                 let kind = match &p.kind {
                     PartKind::Grant(e) => {

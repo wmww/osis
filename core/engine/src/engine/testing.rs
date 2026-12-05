@@ -33,9 +33,8 @@ impl Engine {
         self.core.waits.untaken_len()
     }
 
-    /// The grant writes held role commit `id` makes, whatever the delete keys it lists (none while
-    /// a reset names a write not held, `validity::grant_writes_of`, nor for a split commit): the
-    /// applied ones (`ix.held`) less a miskeyed commit's left out.
+    /// The grant writes held role commit `id` makes (none while a reset names a write not held,
+    /// `validity::grant_writes_of`, nor for a split commit): the applied ones (`ix.held`).
     #[doc(hidden)]
     pub fn grant_writes(&mut self, id: &CommitId) -> Result<Vec<osis_perm::GrantOp>> {
         let id = *id;
@@ -722,7 +721,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("epoch_intro", &*ix.epoch_intro),
         ("keysets", &*ix.keysets),
         ("keysets_invalid", &*ix.keysets_invalid),
-        ("stood", &*ix.stood),
         ("actors", &*ix.actors),
         ("steps", &*ix.steps),
         ("named", &*ix.named),
@@ -740,7 +738,6 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("commit_blobs", &*ix.commit_blobs),
         ("cert_blobs", &*ix.cert_blobs),
         ("gone", &*ix.gone),
-        ("miskeyed", &*ix.miskeyed),
         ("covered_under", &*ix.covered_under),
         ("handed", &*ix.handed),
         ("handed_under", &*ix.handed_under),
@@ -1047,7 +1044,7 @@ mod tests {
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
         // `addenda_gathered`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["rekeyed", "keys_due", "forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
+        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_opened", "pend_openers", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_wake"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

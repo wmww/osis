@@ -11,7 +11,7 @@ use super::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use crate::sync::units::Written;
 use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, PurgeItem, writer_ctx};
-use osis_base::{Ak, ChainStep, CommitId, CreationRecord, Holder, Role, Tid, Ts, Value, Time, record_chain};
+use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Holder, Role, Tid, Ts, Value, Time, record_chain};
 use osis_crdt::{AnyView, DeltaBuilder, CounterRange, Delta, Fragment, Op, PathOp, Source, View, Writer, encode_delta};
 use osis_blob::{BlobWriter, Framing};
 use osis_perm::At;
@@ -39,10 +39,6 @@ pub(crate) struct AspectMut {
 /// Creation records of a commit by tid (each `tid` is a hash: computed once).
 pub(crate) type Creates = BTreeMap<Tid, CreationRecord>;
 
-/// The first epochs of the things a commit mints with a key, from its rotation from none
-/// (spec/permissions.md §3): their delete base is themselves, at those epochs.
-pub(crate) type Minted = BTreeMap<Tid, osis_keys::ActorEpochs>;
-
 /// Writes that become one commit.
 #[derive(Clone, Debug)]
 pub struct Mutation {
@@ -50,7 +46,6 @@ pub struct Mutation {
     /// New things minted as actors, in order, ahead of the commit (`Mutation::create_actor`,
     /// `Engine::write`).
     pub(crate) actors: Vec<CreationRecord>,
-    pub(crate) minted: Minted,
     pub(crate) aspects: BTreeMap<(Tid, Ak), AspectMut>,
     pub(crate) actor: Option<Tid>,
     /// `Engine::write` holds the mutation to `actor`'s own roles first (`Mutation::confine`).
@@ -96,7 +91,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), minted: Minted::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
     }
 
     /// The actor this node acts for (header field 2); default the node itself.
@@ -718,7 +713,7 @@ pub(crate) struct Resolved {
     /// (spec/crdt.md §8).
     pub snapshot: Option<SnapshotPart>,
     /// Chunk blobs of large values the delta introduces.
-    pub chunks: Vec<osis_blob::Written>,
+    pub chunks: Vec<BlobId>,
 }
 
 /// A snapshot delta (spec/crdt.md §8): its state, read a page at a time as it is encoded.
@@ -755,7 +750,6 @@ pub(crate) struct CommitPlan {
     pub actor: Tid,
     pub form: Form,
     pub creates: Creates,
-    pub minted: Minted,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
     pub frontier: Option<osis_perm::Frontier>,
@@ -763,7 +757,7 @@ pub(crate) struct CommitPlan {
     pub signer: Tid,
     /// The key it is signed by where that is not `signer`'s record's (the header names it).
     pub key: Option<osis_base::SignKey>,
-    /// The header's blind (spec/crypto.md §7: the commit blob's; chunks and pages carry their
+    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry: the commit blob's; chunks and pages carry their
     /// own link blinds).
     pub blind: [u8; 16],
     /// The commit's expiry (spec/commits.md §6): every delta's.
@@ -825,21 +819,14 @@ pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, a
     Ok((purge_by, expires))
 }
 
-/// Blob framing of one aspect's delta in a commit of `plan` with purge-by `purge_by`
-/// (spec/crypto.md §7): its thing's dedup secret, the commit's expiry, the delete keys the
-/// purge-by calls for, of the class of `memory` (a memory commit's blobs are held in memory,
-/// spec/wire.md §5). `keys`: the commit's [`super::secrets::KeyCache`].
-pub(crate) fn framing_for(core: &Core, memory: bool, plan: &CommitPlan, keys: &super::secrets::KeyCache, tid: &Tid, purge_by: &PurgeBy) -> Result<Framing> {
-    // a writer knowing no keys of the thing's delete base writes nothing on it, whatever the
-    // delta's purge-by (spec/crypto.md §7 Header list)
-    if !super::secrets::holds_listed_keys(core, &plan.creates, &plan.minted, keys, tid) {
-        return Err(Error::Permission { tid: *tid, needs: Role::Write });
-    }
-    let secrets = CommitSecrets { core, purge_author: plan.actor, created: &plan.creates, minted: &plan.minted, keys };
-    let keys = osis_commit::delete_keys(&secrets, tid, purge_by)?;
+/// Blob framing of one aspect's delta in a commit of `plan` (spec/wire.md §5): its thing's dedup
+/// secret, the commit's expiry, of the class of `memory` (a memory commit's blobs are held in
+/// memory).
+pub(crate) fn framing_for(core: &Core, memory: bool, plan: &CommitPlan, tid: &Tid) -> Result<Framing> {
+    let secrets = CommitSecrets { core, created: &plan.creates };
     let dedup = osis_commit::Secrets::dedup(&secrets, tid).ok_or(Error::UnknownThing(*tid))?;
     let class = if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable };
-    Ok(Framing { thing: *tid, dedup, expiry: plan.expires.map(Time), class, keys: keys.iter().map(|k| Ok((k.level, k.verifying_key()?))).collect::<std::result::Result<_, osis_commit::Error>>()? })
+    Ok(Framing { dedup, expiry: plan.expires.map(Time), class })
 }
 
 /// A request's delta on its thing (spec/commits.md §5 Purge): `purge.0`, which carries no expiry,
@@ -948,7 +935,6 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.signer;
-    let keys = super::secrets::KeyCache::default();
     // the mark goes only on a commit that needs it: one marking nothing it leaves would say
     // more than its author meant
     let adminless = plan.adminless && crate::apply::validity::needs_adminless_mark(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment)));
@@ -960,7 +946,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         if expires != plan.expires && !plan.restores {
             return Err(Error::Misuse("a commit's deltas share one expiry"));
         }
-        let framing = framing_for(tx.core, tx.txn.is_memory(), &plan, &keys, &d.tid, &purge_by)?;
+        let framing = framing_for(tx.core, tx.txn.is_memory(), &plan, &d.tid)?;
         let cx = writer_ctx(plan.form, plan.kind, plan.ts, node, d.lo, d.hi);
         #[cfg(debug_assertions)]
         if let Some(s) = &d.snapshot {
@@ -996,8 +982,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
             for bytes in &deltas {
                 linked.extend(super::large::delta_links(tx, &framing.dedup, bytes)?.iter().map(|l| l.blob));
             }
-            for w in d.chunks.iter().filter(|w| !linked.contains(&w.id)) {
-                tx.blobs.release(&w.id, tx.txn.is_memory())?;
+            for b in d.chunks.iter().filter(|b| !linked.contains(*b)) {
+                tx.blobs.release(b, tx.txn.is_memory())?;
             }
         }
         if plan.form.counted() && plan.kind.has_own_writes() {
@@ -1036,7 +1022,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     b.ephemeral = tx.txn.is_memory().then_some(osis_commit::EphClass::Plain);
     let built = {
         let core: &Core = tx.core;
-        let secrets = CommitSecrets { core, purge_author: plan.actor, created: &plan.creates, minted: &plan.minted, keys: &keys };
+        let secrets = CommitSecrets { core, created: &plan.creates };
         let mut seed = [0u8; 32];
         tx.rng.fill_bytes(&mut seed);
         let mut list_rng = osis_crypto::SeededRng::from_seed(seed);
@@ -1216,7 +1202,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     // under `Engine::leaving_adminless`, a grant write may carry the adminless mark (`build`)
     let adminless = tx.core.leave_adminless && kind == Kind::Role && m.aspects.keys().any(|(_, ak)| crate::apply::validity::grant_ak(ak.as_str()));
-    let base = CommitPlan { kind, ts, actor: m.actor.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), minted: std::mem::take(&mut m.minted), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless };
+    let base = CommitPlan { kind, ts, actor: m.actor.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.actor, ts)?;
     }
@@ -1288,7 +1274,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let form = plan.form;
     let mut next_ctr = 1u64;
     let mut deltas: Vec<Resolved> = Vec::new();
-    let keys = super::secrets::KeyCache::default();
     for ((tid, ak), mut am) in aspects {
         // a `retention^.0` delta is read alone: it writes the whole value
         if ak.as_str() == osis_commit::retention::RETENTION && !tx.core.skip_writer_rules {
@@ -1324,9 +1309,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 }
             }
         }
-        let purge_by = am.purge_by.unwrap_or_default();
         let framing = match kind {
-            Kind::Content => Some(framing_for(tx.core, memory, &plan, &keys, &tid, &purge_by)?),
+            Kind::Content => Some(framing_for(tx.core, memory, &plan, &tid)?),
             _ => None,
         };
         // what the ops address (map keys, fields, set values: a large one by its link, as the

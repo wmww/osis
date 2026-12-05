@@ -1,5 +1,5 @@
 # Write authority checked by keys
-> Summary: Why store authority follows the current roles of the thing whose bag a store keeps: heads by current covering epochs (spec'd: spec/sync-store.md §3) and additive derived write keys (spec'd: spec/crypto.md §4), with the reasons and model findings; and the open proposal to drop per-blob delete keys (a bag's current writers delete, as they stamp), its one fundamental limit and its question for Tess. Model: core/test/tla/heads.
+> Summary: Why store authority follows the current roles of the thing whose bag a store keeps: heads by current covering epochs (spec'd: spec/sync-store.md §3) additive derived write keys (spec'd: spec/crypto.md §4) and deletes by a bag's current writers (spec'd: spec/sync-store.md §6), with the reasons, the one fundamental limit and the model findings. Model: core/test/tla/heads.
 
 Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's epoch is derived from the mint admin's epoch or random, chosen by its rotator; no dependent/independent state; derivation only while the record grant stands. **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not).
 
@@ -13,12 +13,10 @@ Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's e
 - **Delete**: one signature by such a key, over any entries of T's bag. Expiry and caps aside, nothing else removes an entry at a store.
 - **Who deletes what**: a writer of T on its own judgement as a reader of T's bag (spec/sync-judgement.md §3: must-not-hold, covered and dropped, purged, losing certificates). A purge of a carried thing D reaches T's stores once a writer of T judges the request (it reads D: D is in T's sync unit because T's keys open D). Stamping already works so: a writer of D that is not a writer of T deposits, and a writer of T promotes.
 - **Follows roles**: lowering a writer rotates write; the rotation moves the head (§2); the lowered party's key stops at each store that holds the rotation.
-- **What goes**: delete levels and their keys (spec/crypto.md §7 whole: header lists, Checked keys, First steps, Page links checks, commitments, delete blind, thing and link blinds' delete use, delete nonce, certificate blob commitment), the delete base, the admin epoch's delete key and the head's delete key, the prefix's commitment groups (spec/sync-store.md §1, spec/wire.md §5), Chunk reuse's delete-key triggers, miskeyed and unjudgeable-by-key states, steps riding as evidence, notes/delete-keys.md, issues/lowered-writer-deletes-at-stores.md (solved: its option 1, with the carried-bag cost taken as the principle). Purge-by stays: it is the model's right, judged by readers.
 - **Costs and residues**:
   - A purger of D that is not a writer of T no longer deletes at T's stores itself (today: a level key plus T's sync key). Until a writer of T passes, the ciphertext stays at T's stores; readers do not fetch it (must-not-hold). A store taking a stamp waits on T's writers already.
   - A malicious current writer of T can delete any entry at T's stores (today: `writer`-class deltas and its own). Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation. spec/sync-hostile.md §2 changes accordingly.
-  - Less per write: no listed keys in headers, no commitments in prefixes, no key check at readers.
-- notes/sync-reasons.md (Delete keys) records why levels exist: a thing's admin who only reads S could delete at S's stores (Tess: "signatures over hashed tokens"). This design gives that up: question 1.
+- Given up: a thing's admin who only reads S deleting at S's stores itself (per-blob levels gave it that); its purge reaches them through S's writers.
 
 ## 2. The head: current epochs, no steps
 The rules are spec/sync-store.md §3 Head. Why:
@@ -35,7 +33,3 @@ The rule is spec/crypto.md §4 Derived epochs (write and delete keys; May derive
   - **Nonces**: Ed25519's deterministic nonce comes from a secret prefix; the child needs its own (kdf of the parent's, tid, counter), else one message signed under parent and child shares r and two equations give the scalar. That stamps cover the unit tid must not be what saves it.
   - Related keys: EdDSA hashes the public key into the challenge, and additive tweaks hashed from the parent public key are the BIP32 non-hardened and Tor v3 setting, analysed as secure for Schnorr-type signatures (Das, Erwig, Faust, Loss, Riahi, "The Exact Security of BIP32 Wallets", CCS 2021). A child that is the identity or of small order has negligible probability; strict verification rejects it anyway.
   - Linkability: anyone with A_M and the tid links A_T to M. Only T's keepers compute A_T, and they hold T's record already. Nothing new.
-  - The §7 blind commitments go with §1. Had they stayed: a blob committing to a parent and a child key under one salt and blind would sign one digest with one nonce under two scalars, recovering the key.
-
-## Question for Tess
-1. **Drop per-blob delete keys**: deletes at a bag's stores by its thing's current writers only (compared with the alternatives in notes/purge-options.md). A purge of a thing reaches another bag's stores through that bag's writers, and a malicious writer can delete any entry of its bag at stores (availability, recovered by holders). Adopt?

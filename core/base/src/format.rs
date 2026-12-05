@@ -60,18 +60,9 @@ pub const TREE_MAX_LEVEL: u64 = 48;
 
 /// Blob framing version (spec/wire.md §5). fixed.
 pub const BLOB_FRAMING_VERSION: u8 = 1;
-/// Bytes of a blob prefix before its commitment groups: version, salt, expiry, class, le16 group count
+/// Bytes of a blob prefix before its claim blocks' count: version, salt, expiry, class
 /// (spec/wire.md §5).
-pub const PREFIX_FIXED_LEN: usize = 28;
-/// Bytes of one prefix commitment: level, then the 32-byte blinded delete key (spec/wire.md §5).
-pub const COMMITMENT_LEN: usize = 33;
-/// Delete levels (spec/crypto.md §7): keys derived from the thing's admin secret, from the write
-/// secret of the commit's purge author, from the thing's write secret. fixed.
-pub const DELETE_ADMIN: u8 = 1;
-/// See `DELETE_ADMIN`. fixed.
-pub const DELETE_AUTHOR: u8 = 2;
-/// See `DELETE_ADMIN`. fixed.
-pub const DELETE_WRITER: u8 = 3;
+pub const PREFIX_FIXED_LEN: usize = 26;
 
 /// Largest relay-only blob, prefix included (spec/wire.md §2, spec/sync-store.md §6, spec/sync-compaction.md §2). fixed.
 /// Resource bound: each relay goes to every subscriber, so it bounds the traffic one relay

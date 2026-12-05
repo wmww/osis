@@ -629,7 +629,7 @@ impl osis_crdt::PageSink for Counted {
     fn put(&mut self, plaintext: &[u8]) -> std::result::Result<Link, osis_crdt::PageError> {
         self.0 = self.0.saturating_add(plaintext.len());
         let hash = osis_base::hash::hash(plaintext);
-        Ok(Link { hash, blob: BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE })
+        Ok(Link { hash, blob: BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
     }
 }
 

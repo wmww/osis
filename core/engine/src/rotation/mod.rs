@@ -913,9 +913,6 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
     }
     let rot = cut_into(tx, &mut m, t, &ROLES.into_iter().collect(), &held, &holders, Departs::No, false, seed)?;
     m.op(t, &osis_schema::core_types::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(osis_base::Value::Bool(true)) })?;
-    if key {
-        m.minted.insert(t, rot.preview(&held)?);
-    }
     let c = Engine::commit_tx(tx, m)?;
     Ok((c, rot))
 }

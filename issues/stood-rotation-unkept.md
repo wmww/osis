@@ -1,9 +1,0 @@
-# An invalid rotation that stood is evidence but gives nothing, and held-model places otherwise
-> Summary: A delete key is placed by a `keys.0` body that stood at the commit (spec/crypto.md §7 Checked keys), so an invalid rotation can carry the keys a kept commit lists; the engine still counts it as giving nothing (`Meta::gives`), so a release lets it go and the commit pends again, and held-model places keys by its own rule (every joined placing part, less those judged invalid, repeated), so the order property differs on such histories.
-> Priority: normal
-> Tags: engine, tests
-
-Reached only by a cut whose list leaves out a rotation whose keys it lists (an honest list names every rotation its writer received), e.g. `OSIS_ORDER_SEED=100902736124 OSIS_ORDER_LEN=60`: a key's self-lowering (24c8.. in that seed) listing the keys of its own rotation and carrying no frontier.
-
-- **Keeping** (checked, by replay): with "a role commit giving nothing" (`Meta::gives`) the stood rotation goes on `release_entry` (and at sync), and the cut listing its keys turns miskeyed. order.rs `let_go_alike` fails "letting go of role commits giving nothing (3) moved a read: <tid> roles.0". With such a rotation counted as giving, that seed passes `let_go_alike`. Fix: what a node keeps (spec/permissions.md §5.1) takes the placing commits of the keys its kept commits list, a stood invalid body among them, as a flag in `Meta` so `gives_feed` sees it.
-- **held-model** (checked): `model.rs` `judge` places keys from every joined placing part, takes out those judged invalid and joins again until none falls; it never puts one back, so it ends with the rotation valid and placing nothing, and a write listing its keys pends for good. The same seed, with keeping fixed, fails "held-model differs: validity of commit 7bb8.. t:reg.0: model Some(true), node Some(false)". Fix: held-model places by standing (`osis_perm::Timeline::stood_until`'s rule).

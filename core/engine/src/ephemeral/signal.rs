@@ -85,7 +85,7 @@ impl Engine {
         let me = self.core.tid();
         self.run(|tx| {
             let cx = osis_commit::writer_ctx(Form::Commit, Kind::ContentSnapshot, ts, me, 0, 0);
-            let (creates, minted) = (Creates::new(), Default::default());
+            let creates = Creates::new();
             let mut writes = Vec::with_capacity(deltas.len());
             for (tid, ak, fragment) in deltas {
                 let mut nonce = [0u8; osis_crdt::NONCE_LEN];
@@ -97,8 +97,7 @@ impl Engine {
             let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, actor), Form::Commit);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
-            let keys = crate::engine::secrets::KeyCache::default();
-            let secrets = CommitSecrets { core: tx.core, purge_author: actor, created: &creates, minted: &minted, keys: &keys };
+            let secrets = CommitSecrets { core: tx.core, created: &creates };
             let built = b.build(tx.core.id.signing(), &secrets, &mut MemoryBlobs::default(), &mut *tx.rng)?;
             Ok(EphCommit { id: built.commit.id(), blob: built.commit })
         })

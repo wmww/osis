@@ -593,18 +593,6 @@ indexes! {
     /// `pend_opened`'s keys per pending commit.
     pub pend_openers: JMap<CommitId, Arc<Vec<Tid>>>,
     pub void: JSet<CommitId>,
-    /// Per held commit, the things on which a delta of it lists a level-1 or level-3 delete key
-    /// no keyset places before it (`per_unit::placed`, spec/crypto.md §7 Checked keys): its deltas
-    /// on that thing are invalid, its grant writes there read by nothing. Persisted with the
-    /// commit's parts row; judged again as the keysets or records it reads move
-    /// (`Core::rekey`).
-    pub miskeyed: JSet<(CommitId, Tid)>,
-    /// Role commits whose `miskeyed` things moved: their grant writes are read again
-    /// (`validity::resolve_unresolved`). Empty between transactions.
-    pub rekeyed: JSet<CommitId>,
-    /// Things whose record chain became known: the keys every commit on them lists are judged
-    /// at the next re-judge (`validity::rejudge_once`), with the walk whole.
-    pub keys_due: JSet<Tid>,
     /// Freed links judged freed, by (blob, thing) (`retention::freed`): what sync deletes.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
@@ -726,10 +714,6 @@ indexes! {
     /// `Dropped::keysets`), each with those bodies' commits: (actor, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/crypto.md §4, Held keyset).
     pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
-    /// The keys invalid `keys.0` bodies placed while they stood (spec/crypto.md §7 Checked
-    /// keys): (actor, role, key) -> per body, (the stamp it places from, the `ts` of the cut that
-    /// ended it). A body that never stood places nothing.
-    pub stood: JMap<(Tid, osis_base::Role, [u8; 32]), BTreeSet<(Ts, Ts)>>,
     /// The box records of each epoch (spec/crypto.md §4 Box records): (actor, role, epoch) for
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
@@ -906,8 +890,6 @@ pub struct Core {
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
-    /// `Core::listed_keys` per base (`memo`).
-    pub(crate) listed_keys: memo::Memo<Tid, [Option<osis_crypto::VerifyingKey>; 2]>,
     /// The pass place (`sync::held`): one strictly increasing count that both stamps a role
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
@@ -1426,13 +1408,6 @@ impl Core {
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
         self.stale_commits.extend(c.reached.iter().map(|w| w.0));
         let below = self.ix.held.below(&c.created);
-        // a key on a thing whose record chain was not known is checked once it is
-        // (`Indexes::keys_due`)
-        if !c.created.is_empty() {
-            for t in &below {
-                self.ix.keys_due.insert(*t);
-            }
-        }
         self.stale_things.extend(below);
         let holders: BTreeSet<Tid> = c.grants().map(|p| p.0).chain(c.created.iter().copied()).collect();
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
@@ -1488,10 +1463,6 @@ impl Core {
         self.ix.keysets_invalid.run(actor_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
-    /// Every key of actor `m` an invalid `keys.0` body placed while it stood (`Indexes::stood`).
-    pub(crate) fn stood_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, [u8; 32], &BTreeSet<(Ts, Ts)>)> {
-        self.ix.stood.run(actor_run(m), (*m, osis_base::Role::Sync, [0; 32])..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
-    }
 
     /// Whether keyset `e` of role `r` of `m` is held invalid (spec/crypto.md §4, Held keyset): an
     /// invalid body writes it and no valid one does.
@@ -1670,7 +1641,7 @@ impl Core {
 
     /// Whether some validity waits for `rejudge_all`.
     pub fn stale(&self) -> bool {
-        self.stale_all || !self.stale_things.is_empty() || !self.stale_commits.is_empty() || !self.stale_authors.is_empty() || !self.ix.keys_due.is_empty()
+        self.stale_all || !self.stale_things.is_empty() || !self.stale_commits.is_empty() || !self.stale_authors.is_empty()
     }
 
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).
@@ -1871,7 +1842,6 @@ impl Core {
             epochs_of: _,
             role_key_epochs: _,
             unread_of: _,
-            listed_keys: _,
             live_bodies: _,
             covers: _,
             pieces_below: _,
@@ -2195,7 +2165,6 @@ impl Core {
             ix: Indexes {
                 keysets: JMap::by_run(|k| actor_run(&k.0)),
                 keysets_invalid: JMap::by_run(|k| actor_run(&k.0)),
-                stood: JMap::by_run(|k| actor_run(&k.0)),
                 sealed: JMap::by_run(|k| actor_run(&k.0)),
                 boxed: JMap::by_run(|k| actor_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| actor_run(&k.0)),
@@ -2272,7 +2241,6 @@ impl Core {
             epochs_of: memo::Memo::new("epochs"),
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),
-            listed_keys: memo::Memo::new("listed keys"),
             store_rows,
             time: Default::default(),
             // judged once after an open: a commit applied before a restart left it owed

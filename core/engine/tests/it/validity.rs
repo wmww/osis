@@ -15,8 +15,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const DAY: u64 = 86_400_000;
 
-
-
 fn remove(lp: &mut LocalPeer, admin: usize, t: Tid, holder: Tid) {
     let scope = of(holder, t);
     let f = frontier_now(lp, admin, &scope);
@@ -172,7 +170,7 @@ fn a_void_minting_still_creates_spec_commits_4() {
     assert!(h.form == session_of(&lp, 0), "the minting is of Alice's session");
     let lo = h.aspects.iter().find(|x| x.tid == t && x.ak.as_str() == "t:reg.0").unwrap().lo;
     let ts = osis_base::Ts::make(Time(h.ts.wall_ms().0 + 5), 0).unwrap();
-    let second = forge_reg_keyed(&mut lp, 0, t, &ak("t:reg.0"), lo, ts, "second", true);
+    let second = forge_reg_by(&mut lp, 0, t, &ak("t:reg.0"), lo, ts, "second");
     assert_eq!(lp.peers[1].engine.get_typed(&t, &REG).unwrap(), Some(s("new")));
     lp.peers[1].receive(&second, Vec::new()).unwrap();
     assert_eq!(lp.peers[1].engine.get_typed(&t, &REG).unwrap(), None, "both commits are void");
@@ -182,12 +180,11 @@ fn a_void_minting_still_creates_spec_commits_4() {
 /// Bob's key signs a commit of his engine's session on `d`'s `ak` with counters from `lo`
 /// (any he used before included), setting the register to `v` at `ts`.
 fn forge_reg(lp: &mut LocalPeer, d: Tid, ak: &osis_base::Ak, lo: u64, ts: osis_base::Ts, v: &str) -> Vec<u8> {
-    forge_reg_keyed(lp, 1, d, ak, lo, ts, v, true)
+    forge_reg_by(lp, 1, d, ak, lo, ts, v)
 }
 
-/// `forge_reg` by peer `by`, listing the keys an honest writer of `d` lists (`listed`) or made-up ones.
-#[allow(clippy::too_many_arguments)]
-fn forge_reg_keyed(lp: &mut LocalPeer, by: usize, d: Tid, ak: &osis_base::Ak, lo: u64, ts: osis_base::Ts, v: &str, listed: bool) -> Vec<u8> {
+/// `forge_reg` by peer `by`.
+fn forge_reg_by(lp: &mut LocalPeer, by: usize, d: Tid, ak: &osis_base::Ak, lo: u64, ts: osis_base::Ts, v: &str) -> Vec<u8> {
     use crate::common::{forged_write, held_secrets, seal_with};
     let b = lp.peers[by].engine.tid();
     let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, b, osis_commit::Path::default(), crate::common::session_of(lp, by));
@@ -195,96 +192,7 @@ fn forge_reg_keyed(lp: &mut LocalPeer, by: usize, d: Tid, ak: &osis_base::Ak, lo
     aw.purge_by = osis_base::PurgeBy::Writer;
     cb.aspects.push(aw);
     let secrets = held_secrets(lp, &[d]);
-    let secrets = if listed { secrets } else { secrets.all_made_up() };
     seal_with(lp.peers[by].engine.identity().signing(), cb, &secrets).unwrap().encode()
-}
-
-// spec/crypto.md §7 (Checked keys: a delta on T of a commit listing for T a key that is not right
-// applies nowhere), spec/commits.md §4 (Unjudgeable): a delta listing, at level 1 or 3, a key no
-// step up its thing's record chain bears applies at no reader, and the same write listing the
-// step's keys does. Bob, a writer of `d`, signs a write listing made-up keys (keys he could
-// hold, to delete the blob at a store whatever its purge-by).
-#[test]
-fn a_delta_listing_a_key_no_step_bears_applies_nowhere_spec_crypto_7() {
-    let (mut lp, d, _, _) = setup();
-    let x = ak("x:other.0");
-    let first = put(&mut lp, 1, d, &x, &s("first"));
-    sync(&mut lp, 1, 0);
-    let h = lp.peers[1].engine.header(&first).unwrap();
-    let ts = osis_base::Ts::make(Time(h.ts.wall_ms().0 + 5), 0).unwrap();
-    let forged = forge_reg_keyed(&mut lp, 1, d, &x, h.aspects[0].hi, ts, "forged", false);
-    lp.peers[0].receive(&forged, Vec::new()).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&d, &x).unwrap(), Some(s("first")), "its key is on no step");
-    // at another reader as well
-    sync(&mut lp, 1, 2);
-    lp.peers[2].receive(&forged, Vec::new()).unwrap();
-    assert_eq!(lp.peers[2].engine.get(&d, &x).unwrap(), Some(s("first")));
-    // the same write listing the step's keys applies: the keys alone kept the other out
-    let listed = forge_reg(&mut lp, d, &x, h.aspects[0].hi + 1, ts, "listed");
-    for i in [0, 2] {
-        lp.peers[i].receive(&listed, Vec::new()).unwrap();
-        assert_eq!(lp.peers[i].engine.get(&d, &x).unwrap(), Some(s("listed")), "peer {i}");
-    }
-    lp.advance(1000);
-    put(&mut lp, 2, d, &x, &s("third"));
-    sync(&mut lp, 2, 0);
-    for i in [0, 2] {
-        assert_eq!(lp.peers[i].engine.get(&d, &x).unwrap(), Some(s("third")), "peer {i}");
-    }
-}
-
-// spec/commits.md §4 (Unjudgeable: a commit judged on missing evidence is never judged invalid
-// for it), spec/sync-judgement.md §2 (Judged invalid): a delta listing a key no held step
-// places waits for the step (the reader cannot tell a wrong key from a `sync.0` write it lacks),
-// so its body under the thing's unit is not judged invalid: judged so, the reader would unlog
-// it, perhaps its last carrier, while the step that places it is on its way.
-#[test]
-fn a_body_listing_an_unplaced_key_is_not_judged_invalid_spec_commits_4() {
-    let (mut lp, d, _, _) = setup();
-    let x = ak("x:other.0");
-    let first = put(&mut lp, 1, d, &x, &s("first"));
-    sync(&mut lp, 1, 0);
-    let h = lp.peers[1].engine.header(&first).unwrap();
-    let ts = osis_base::Ts::make(Time(h.ts.wall_ms().0 + 5), 0).unwrap();
-    let forged = forge_reg_keyed(&mut lp, 1, d, &x, h.aspects[0].hi, ts, "forged", false);
-    let id = osis_commit::CommitBlob::decode(&forged).unwrap().id();
-    lp.peers[0].receive(&forged, Vec::new()).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&d, &x).unwrap(), Some(s("first")), "the delta waits");
-    let e = &mut lp.peers[0].engine;
-    let sd = osis_engine::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
-    assert!(!e.body_facts(&sd, &osis_engine::sync::BodyId::unit(id)).unwrap().invalid, "unjudgeable, not invalid");
-}
-
-/// Peer 0 of `setup` given `k` of Bob's writes listing made-up keys, each by an entry let go
-/// after: the commits peer 0 holds or keeps pending, more than before.
-fn kept_after_miskeyed(k: u64) -> usize {
-    let (mut lp, d, _, _) = setup();
-    let x = ak("x:other.0");
-    let first = put(&mut lp, 1, d, &x, &s("first"));
-    sync(&mut lp, 1, 0);
-    let h = lp.peers[1].engine.header(&first).unwrap();
-    let ts = osis_base::Ts::make(Time(h.ts.wall_ms().0 + 5), 0).unwrap();
-    let kept = |e: &mut osis_engine::Engine| e.commit_ids().len() + e.pending().len();
-    let before = kept(&mut lp.peers[0].engine);
-    for i in 0..k {
-        let forged = forge_reg_keyed(&mut lp, 1, d, &x, h.aspects[0].hi + 2 * i, ts, "forged", false);
-        let id = osis_commit::CommitBlob::decode(&forged).unwrap().id();
-        assert_eq!(lp.peers[0].receive(&forged, Vec::new()).unwrap(), Ingested::Pending(id, osis_engine::Reason::Miskeyed(d)), "it pends");
-        lp.peers[0].engine.release_entry(&id).unwrap();
-    }
-    assert_eq!(lp.peers[0].engine.get(&d, &x).unwrap(), Some(s("first")));
-    kept(&mut lp.peers[0].engine) - before
-}
-
-// spec/commits.md §4 (Unjudgeable; Pending storage), spec/crypto.md §7 (Checked keys): a commit
-// whose every part lists a key no held step places pends, kept only while an entry carries it
-// (so within the bounds on unvouched input), never held as a body: a reader pushing n or 10n
-// such writes leaves nothing once their entries go.
-#[test]
-fn miskeyed_writes_pend_and_go_with_their_entries_spec_commits_4() {
-    for k in [3, 30] {
-        assert_eq!(kept_after_miskeyed(k), 0, "at {k}");
-    }
 }
 
 /// The ID of an applied ingest.
@@ -1689,7 +1597,6 @@ fn snapshot_copy_of_a_delta_never_held_counts_spec_perm_5_2() {
     }
 }
 
-
 // spec/commits.md §5 (the snapshot holds each live write of the body with the body's payload), spec/crdt.md §4.1 (copy order): a writer's snapshot copying a held write with
 // another value covers neither that write's body nor the honest snapshot carrying it, whichever
 // copy wins; the honest snapshot, stamped earlier, never covers it.
@@ -1988,7 +1895,6 @@ fn reader_copy_voids_no_valid_carrier_spec_perm_5_2() {
         assert_eq!(tags(&mut lp, 3, d), BTreeSet::from(["bob".to_string()]), "forged first: {forged_first}, after a restart");
     }
 }
-
 
 // spec/crdt.md §4.6, spec/permissions.md §5.2: Bob's write is carried, without its commit, by
 // Alice's valid snapshots S and S2 (later, covering S) and a reader's invalid one R. Dropping S's
@@ -2877,13 +2783,12 @@ fn inflated_snapshot_claims_count_nothing_spec_crdt_8() {
 /// A content commit signed by peer `by`'s key carrying only `created.0` of `rec`'s thing at `ts`,
 /// its delta `ops` run from counter `lo` (the record's view, else untyped), purgeable by `admin`.
 fn forge_created(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord, ts: osis_base::Ts, lo: u64, ops: &[osis_crdt::PathOp], typed: bool) -> Result<Vec<u8>, String> {
-    forge_minting(lp, by, rec, ts, lo, ops, typed, osis_schema::PurgeBy::default(), rec.expires(), true)
+    forge_minting(lp, by, rec, ts, lo, ops, typed, osis_schema::PurgeBy::default(), rec.expires())
 }
 
-/// `forge_created` with purge-by `purge_by`, in a commit expiring at `expires`, listing the
-/// delete keys an honest minting of the record lists (`listed`) or made-up ones.
+/// `forge_created` with purge-by `purge_by`, in a commit expiring at `expires`.
 #[allow(clippy::too_many_arguments)]
-fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord, ts: osis_base::Ts, lo: u64, ops: &[osis_crdt::PathOp], typed: bool, purge_by: osis_schema::PurgeBy, expires: Option<u64>, listed: bool) -> Result<Vec<u8>, String> {
+fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord, ts: osis_base::Ts, lo: u64, ops: &[osis_crdt::PathOp], typed: bool, purge_by: osis_schema::PurgeBy, expires: Option<u64>) -> Result<Vec<u8>, String> {
     use osis_commit::{AspectWrite, CommitBuilder, Kind, writer_ctx};
     use osis_crdt::{DeltaBuilder, Delta, Writer, encode_delta};
     let view = osis_schema::core_schema().view("created.0").unwrap();
@@ -2907,7 +2812,6 @@ fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord,
     cb.aspects.push(aw);
     cb.expires = expires;
     let secrets = lp.peers[0].engine.hand_secrets(std::slice::from_ref(rec));
-    let secrets = if listed { secrets } else { secrets.all_made_up() };
     Ok(crate::common::seal_with(lp.peers[by].engine.identity().signing(), cb, &secrets).map_err(|e| format!("{e:?}"))?.encode())
 }
 
@@ -2916,7 +2820,7 @@ fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord,
 fn reminting(lp: &mut LocalPeer, rec: &osis_base::CreationRecord, k: u64, lo: u64, by: osis_base::PurgeBy, expires: Option<u64>) -> Vec<u8> {
     use osis_crdt::{Op, PathOp};
     let ts = osis_base::Ts::make(Time(lp.peers[1].engine.now().0 + k), 0).unwrap();
-    forge_minting(lp, 1, rec, ts, lo, &[PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) }], true, by, expires, true).unwrap()
+    forge_minting(lp, 1, rec, ts, lo, &[PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) }], true, by, expires).unwrap()
 }
 
 /// Peer 0's purge of `x`'s creation.
@@ -3085,30 +2989,6 @@ fn padded_durable_created_refused_spec_commits_2() {
     assert!(matches!(lp.peers[0].engine.snapshot(&x, &ak("created.0")), Err(osis_engine::Error::Misuse(_))));
 }
 
-// spec/crypto.md §7 (Checked keys: `created.0` excepted), spec/permissions.md §1 (a record needs
-// no authority): Bob's minting of x listing made-up delete keys leaves every other delta of it
-// unjudgeable, but its `created.0` hashes to x's tid and applies: x exists at Alice's node.
-#[test]
-fn a_minting_listing_unplaced_keys_still_creates_spec_crypto_7() {
-    use osis_crdt::{Op, PathOp};
-    let (mut lp, d, b, _) = setup();
-    lp.peers[0].engine.grant(&d, &b, &grant(Role::Write)).unwrap();
-    lp.sync_all().unwrap();
-    lp.peers[1].engine.hold(osis_base::Strong(d)).unwrap();
-    let mut m = Mutation::new();
-    let x = lp.peers[1].engine.new_thing(&mut m, d);
-    m.set(x, &REG, &s("x")).unwrap();
-    lp.peers[1].commit(m).unwrap().unwrap();
-    lp.hold(x);
-    let rec = lp.peers[1].engine.get_typed(&x, &osis_schema::core_types::CREATED).unwrap().unwrap();
-    let ts = osis_base::Ts::make(Time(lp.peers[1].engine.now().0 + 1), 0).unwrap();
-    let forged = forge_minting(&mut lp, 1, &rec, ts, 5000, &[PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) }], true, osis_schema::PurgeBy::default(), rec.expires(), false).unwrap();
-    let id = osis_commit::CommitBlob::decode(&forged).unwrap().id();
-    lp.peers[0].receive(&forged, Vec::new()).unwrap();
-    assert_eq!(lp.peers[0].engine.get_typed(&x, &osis_schema::core_types::CREATED).unwrap(), Some(rec));
-    assert_eq!(lp.peers[0].engine.creation(&x).map(|c| c.commit), Some(id), "the minting creates x");
-}
-
 // spec/crdt.md §8 (frontiers and absorbed are no receipts), spec/permissions.md §5.2 (a valid s vouches for every write it carries): Bob's tags are compacted into Carol's snapshot S
 // and their blobs gone, so late admin Dan holds only S and his removal of Bob does not cover
 // them; Alice and Carol, still holding Bob's commits, judge them invalid, but S keeps the tags at
@@ -3167,8 +3047,6 @@ fn late_joiner_after_compaction_keeps_writes_spec_crdt_8() {
     }
     assert!(!lp.peers[0].engine.roster(&d).contains_key(&b));
 }
-
-
 
 // spec/permissions.md §5.1 (frontier; a commit is listed whether a still holds its body, dropped it or compacted it),
 // notes/removal.md, Frontier encoding: Bob writes a kept register twice and Carol, any writer, snapshots it

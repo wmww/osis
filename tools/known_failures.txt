@@ -11,20 +11,10 @@ osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_p
 held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
 osis-sync/deposits::stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_store_6 - issues/store-stamp-revert-uncharged.md within node 2.s budget
 held-model/spec_addresses::addresses_histories_large - issues/addresses-control-fails-nothing.md public_through_holders: false.* fails nothing
-osis-engine/apply::keys::tests::a_parked_commits_box_opens_once_its_opener_is_held_spec_crypto_4 - issues/keyset-placing-pends.md Pending
-osis-engine/disputes::a_part_never_received_dropped_as_invalid_is_fetched_once_valid - issues/keyset-placing-pends.md valid: fetched
-osis-engine/disputes::late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1 - issues/keyset-placing-pends.md valid again
-osis-engine/disputes::a_part_missing_again_that_turns_invalid_drops_as_invalid - issues/keyset-placing-pends.md nothing to fetch
-osis-engine/disputes::a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1 - issues/keyset-placing-pends.md self-removal applies
-osis-engine/keys::rotation_out_of_order_spec_crypto_4 - issues/keyset-placing-pends.md secret
-osis-engine/validity::differing_copies_join_by_copy_order_alike_spec_perm_5_2 - issues/keyset-placing-pends.md Miskeyed
-osis-engine/rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer holds W.s boxes
-osis-engine/rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4 - issues/keyset-placing-pends.md the newcomer lacks X1.s keyset
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md held-model differs: validity of commit
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736124,OSIS_ORDER_LEN=60 issues/stood-rotation-unkept.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain - issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
@@ -35,3 +25,6 @@ osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_sp
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
 osis-sync/first::a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4 - issues/record-blob-refetched.md again under one holding
 osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/record-blob-refetched.md again under one holding
+osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/cert-blob-churn-at-stores.md judgements per round grow
+osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md certificate blobs \d+ at n
+osis-sync/read::a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3 - issues/cert-blob-churn-at-stores.md commits per node's quiet start

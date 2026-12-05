@@ -602,7 +602,6 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open_
 // while node 0 removes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
 // 1 alone: its view still holds X, so it logs X's value there again; node 0, meeting node 1
 // alone, takes Y -> X and reads X again from the store.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it_spec_sync_set_3() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
@@ -955,9 +954,7 @@ fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
 // (Checked keys: a step is recorded from the first valid write recording it): Bob's offline
 // sibling grants T0 read on T1, making T1 independent; Bob, apart, grants Alice read on T1,
 // making it independent too, and Alice holds it. Both record a root of T1's one unit. Once the
-// sibling is back, Alice and Bob hold the sibling's grant (a step placed from a later write
-// recording it would count the sibling's step as recorded after its own grant, which listed its
-// keys, so the grant would wait miskeyed for good).
+// sibling is back, Alice and Bob hold the sibling's grant.
 fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
     // up to Bob's grants, built once per process (`fixture_with`)
     let (mut w, (t0, t1)) = fixture_with("holding concurrent promotions", || {
@@ -1062,7 +1059,6 @@ fn an_until_passing_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
 // it drops), spec/permissions.md §3 (Lost access: a node syncing a unit of the thing waits for
 // a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
 // strong before syncing. Her write reaches Bob before she lets T go.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn an_own_write_before_a_dropped_strong_reaches_its_peer_spec_sync_set_3() {
     let mut w = contacts();
@@ -1109,7 +1105,6 @@ fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // node 2, also reads T and declares it keeps T unread, so node 1 offers it the Deposit item; Alice
 // promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
 // fetches nothing: it reads the grant only because it opened the deposit it took.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
     let mut w = siblings();

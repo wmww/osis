@@ -100,11 +100,7 @@ mod tests {
     }
 
     fn framing() -> Framing {
-        Framing { thing: osis_base::Tid::from_bytes([5; 15]), dedup: Secret32::from_bytes([7; 32]), expiry: Some(Time(99)), keys: vec![(3, dk(3))], class: crate::blob::Class::Durable }
-    }
-
-    fn dk(b: u8) -> osis_crypto::VerifyingKey {
-        osis_crypto::DeleteSecret::write(&Secret32::from_bytes([b; 32])).verifying_key()
+        Framing { dedup: Secret32::from_bytes([7; 32]), expiry: Some(Time(99)), class: crate::blob::Class::Durable }
     }
 
     fn read_back(store: &mut MemoryBlobs, f: &Framing, root: Link, max_len: usize, room: usize) -> Result<(Value, usize), Error> {
@@ -294,28 +290,14 @@ mod tests {
         assert!(reused == 0 && written > n / 2);
     }
 
-    // spec/sync-store.md §1: the re-encryption rule: a reused blob keeps its encryption unless its
-    // class is another, its expiry is earlier than the new delta's or its commitments to the thing's delete keys are
-    // not exactly the new delta's; purge author's (level-2) commitments need not match beside an admin or
-    // writer key, but need the new delta's own key where it lists no level 2 or only level 2: else
-    // that author could delete a blob the delta's purge-by gives it no right over.
+    // spec/sync-store.md §1 Chunk reuse: a reused blob keeps its encryption unless its class is
+    // another or its expiry is earlier than the new delta's.
     #[test]
     fn reencryption_rule() {
-        let fr = |expiry: Option<u64>, keys: Vec<(u8, u8)>| Framing { thing: osis_base::Tid::from_bytes([5; 15]), dedup: Secret32::from_bytes([7; 32]), expiry: expiry.map(Time), keys: keys.into_iter().map(|(l, b)| (l, dk(b))).collect(), class: crate::blob::Class::Durable };
-        let base = fr(Some(100), vec![(1, 1), (2, 2), (3, 3)]);
+        let fr = |expiry: Option<u64>| Framing { dedup: Secret32::from_bytes([7; 32]), expiry: expiry.map(Time), class: crate::blob::Class::Durable };
+        let base = fr(Some(100));
         let d = data(5_000, 0);
-        let cases = [
-            (fr(Some(100), vec![(1, 1), (2, 2), (3, 3)]), true),
-            (fr(Some(50), vec![(1, 1), (2, 2), (3, 3)]), true),
-            (fr(Some(100), vec![(1, 1), (2, 9), (3, 3)]), true),
-            (fr(Some(100), vec![(1, 1), (3, 3)]), false),
-            (fr(Some(101), vec![(1, 1), (2, 2), (3, 3)]), false),
-            (fr(None, vec![(1, 1), (2, 2), (3, 3)]), false),
-            (fr(Some(100), vec![(1, 1), (2, 2), (3, 4)]), false),
-            (fr(Some(100), vec![(2, 2), (3, 3)]), false),
-            (fr(Some(100), vec![(1, 1), (2, 2)]), false),
-            (Framing { class: crate::blob::Class::Ephemeral, ..fr(Some(100), vec![(1, 1), (2, 2), (3, 3)]) }, false),
-        ];
+        let cases = [(fr(Some(100)), true), (fr(Some(50)), true), (fr(Some(101)), false), (fr(None), false), (Framing { class: crate::blob::Class::Ephemeral, ..fr(Some(100)) }, false)];
         for (i, (f2, keep)) in cases.into_iter().enumerate() {
             let mut store = MemoryBlobs::default();
             let (root, n, _) = rewrite(&mut store, &base, 1, &d, None);
@@ -328,42 +310,23 @@ mod tests {
                 assert_eq!(p.expiry(), f2.expiry, "case {i}");
             }
         }
-        // author-only chunks: the same author's reuse keeps them; another's, or a delta with no
-        // level 2, does not
-        for (keys, keep) in [(vec![(2, 2)], true), (vec![(2, 9)], false), (vec![], false), (vec![(1, 1)], false)] {
-            let mut store = MemoryBlobs::default();
-            let (root, _, _) = rewrite(&mut store, &fr(None, vec![(2, 2)]), 1, &d, None);
-            let (root2, _, _) = rewrite(&mut store, &fr(None, keys.clone()), 2, &d, Some(root));
-            assert_eq!(root2 == root, keep, "{keys:?}");
-        }
-        // a chunk no author can delete needs no level 2 to stay
-        let mut store = MemoryBlobs::default();
-        let (root, _, _) = rewrite(&mut store, &fr(None, vec![]), 1, &d, None);
-        assert_eq!(rewrite(&mut store, &fr(None, vec![(2, 2)]), 2, &d, Some(root)).0, root);
-        let mut store = MemoryBlobs::default();
-        let (root, n, _) = rewrite(&mut store, &fr(None, vec![(3, 3)]), 1, &d, None);
-        let (_, written, _) = rewrite(&mut store, &fr(Some(5), vec![(3, 3)]), 2, &d, Some(root));
-        assert_eq!((written, n > 0), (0, true));
     }
 
-    // spec/data-model.md §5, spec/sync-store.md §1: a written link carries its blob's prefix salt and
-    // its framing's keys as Del; a link whose salt or Del the blob's prefix does not bear is
-    // never reused (the reuser copies links verbatim), its blob written afresh.
+    // spec/data-model.md §5, spec/sync-store.md §1: a written link carries its blob's prefix salt; a
+    // link whose salt the blob's prefix does not bear is never reused (the reuser copies links
+    // verbatim), its blob written afresh.
     #[test]
-    fn link_carries_salt_and_del_and_reuse_checks_them() {
-        let f = Framing { keys: vec![(1, dk(1)), (2, dk(2))], ..framing() };
+    fn link_carries_salt_and_reuse_checks_it() {
+        let f = framing();
         let mut store = MemoryBlobs::default();
         let d = data(20_000, 0);
         let (root, n, _) = rewrite(&mut store, &f, 1, &d, None);
         let p = crate::blob::Prefix::parse(&store.0[&root.blob]).unwrap();
         assert_eq!(root.salt, *p.salt());
-        assert_eq!(root.del, f.del().unwrap());
-        assert!(crate::tree::bears(&p, &root.del, &f.blind(&osis_crypto::link_blind(&root.key))));
         assert_eq!(rewrite(&mut store, &f, 2, &d, Some(root)).0, root, "an honest link is reused");
-        for (i, forged) in [Link { del: osis_base::Del::from_keys([(1, dk(1).to_bytes())]).unwrap(), ..root }, Link { salt: [9; 16], ..root }].into_iter().enumerate() {
-            let (again, written, reused) = rewrite(&mut store, &f, 3, &d, Some(forged));
-            assert_ne!(again.blob, root.blob, "case {i}");
-            assert!(written >= 1 && written < n && reused > 0, "case {i}: the root afresh, the honest links below it reused: {written} of {n}");
-        }
+        let forged = Link { salt: [9; 16], ..root };
+        let (again, written, reused) = rewrite(&mut store, &f, 3, &d, Some(forged));
+        assert_ne!(again.blob, root.blob);
+        assert!(written >= 1 && written < n && reused > 0, "the root afresh, the honest links below it reused: {written} of {n}");
     }
 }

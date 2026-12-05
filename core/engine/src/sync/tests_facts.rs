@@ -67,10 +67,8 @@ fn a_blob_under_another_expiry_is_refused_spec_sync_store_1() {
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();
     assert_eq!(prefix.expiry(), Some(expires));
-    let env = osis_commit::Envelope::decode(&pt).unwrap();
-    let groups = osis_commit::prefix_groups(&env.header, env.ais().iter().copied()).unwrap();
     let mut framed = |at: Option<osis_base::Time>| {
-        let p = osis_blob::Prefix::for_delete_keys(osis_blob::Prefix::random_salt(rng), &env.header.blind, at, &groups).unwrap().with_class(osis_blob::Class::Durable);
+        let p = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), at).unwrap();
         let (key, blob) = osis_blob::frame(&p, &pt, rng).unwrap();
         e.open_commit(&blob, &key)
     };
@@ -133,8 +131,8 @@ fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId
     let sealed = e.seal(&body, osis_blob::Class::Durable, &[], rng).unwrap().expect("sealed");
     let (key, bytes) = if junk {
         let (prefix, pt) = osis_blob::open(&sealed.blob, &sealed.key).unwrap();
-        let mine = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])).verifying_key();
-        let p = osis_blob::Prefix::for_groups(*prefix.salt(), &body.blind, prefix.expiry(), &[vec![(1, mine)]]).unwrap().with_class(osis_blob::Class::Durable);
+        // another class than the header's marker gives: a prefix disagreeing with its header
+        let p = osis_blob::Prefix::new(*prefix.salt(), prefix.expiry()).unwrap().with_class(osis_blob::Class::Ephemeral);
         osis_blob::frame(&p, &pt, rng).unwrap()
     } else {
         (sealed.key.clone(), sealed.blob.clone())

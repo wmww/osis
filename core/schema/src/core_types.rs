@@ -19,8 +19,7 @@ pub fn is_role_class(ak: &str) -> bool {
 
 /// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
 /// sync epoch its writer chose (spec/crypto.md §4, Roles secrets): every role-class part, what a
-/// holder judges role commits and establishes epochs by, the keysets placing the delete keys every
-/// part lists among them (spec/crypto.md §7 Checked keys). Every holder of the thing opens them, a
+/// holder judges role commits and establishes epochs by. Every holder of the thing opens them, a
 /// sync holder and one with a floor included; their contents are public keys, sealed boxes and
 /// entries, grants and the actor mark. Nothing else goes there.
 pub fn under_roles(ak: &str) -> bool {
@@ -160,9 +159,9 @@ codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, a sync
-    /// keyset's claim epoch, a write keyset's write key or an admin keyset's delete key (`key`),
+    /// keyset's claim epoch, a write keyset's write key (`key`),
     /// a sync keyset's step key, a derived rotation's salt and offset, and the salts of the derived
-    /// epochs it lists (spec/crypto.md §3, §4, §8; spec/sync-store.md §3).
+    /// epochs it lists (spec/crypto.md §3, §4, §7; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch>, 9 salt: Option<[u8; 16]>, 10 offset: Option<u64>, 11 salts: BTreeSet<[u8; 16]>, 12 key: Option<SigningKey>, 13 step_key: Option<[u8; 32]> }
 }

@@ -12,21 +12,18 @@ pub enum RoleKey {
     Sync,
     /// From the write secret.
     Write,
-    /// From the admin secret.
-    Delete,
     /// From the sync secret, as the sync key: every holder of the thing derives it.
     Deposit,
 }
 
 impl RoleKey {
-    pub const ALL: [RoleKey; 4] = [RoleKey::Sync, RoleKey::Write, RoleKey::Delete, RoleKey::Deposit];
+    pub const ALL: [RoleKey; 3] = [RoleKey::Sync, RoleKey::Write, RoleKey::Deposit];
 
     /// The role whose secret derives the key.
     pub fn role(self) -> Role {
         match self {
             RoleKey::Sync | RoleKey::Deposit => Role::Sync,
             RoleKey::Write => Role::Write,
-            RoleKey::Delete => Role::Admin,
         }
     }
 }
@@ -42,7 +39,6 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
     let purpose = match role {
         RoleKey::Sync => kdf::SYNC_KEY,
         RoleKey::Write => kdf::SYNC_WRITE,
-        RoleKey::Delete => kdf::SYNC_DELETE,
         RoleKey::Deposit => kdf::SYNC_DEPOSIT,
     };
     kdf(purpose, secret.expose(), &[])
@@ -89,10 +85,9 @@ mod tests {
         let pk = |r| role_key(r, &s).verifying_key();
         assert_ne!(pk(RoleKey::Sync), role_key(RoleKey::Sync, &Secret32::from_bytes([8; 32])).verifying_key());
         assert_ne!(pk(RoleKey::Sync), pk(RoleKey::Write));
-        assert_ne!(pk(RoleKey::Delete), pk(RoleKey::Write));
         assert_ne!(pk(RoleKey::Deposit), pk(RoleKey::Sync));
-        let expect = SigningSecret::from_seed(&kdf("sync delete", &[9; 32], &[]));
-        assert_eq!(pk(RoleKey::Delete), expect.verifying_key());
+        let expect = SigningSecret::from_seed(&kdf("sync write", &[9; 32], &[]));
+        assert_eq!(pk(RoleKey::Write), expect.verifying_key());
     }
 
     // spec/wire.md §11.2: an open signature binds unit, challenge and static key.

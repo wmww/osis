@@ -241,28 +241,6 @@ pub struct Part {
     pub stripped: std::collections::BTreeSet<CommitId>,
     /// A signal edit's claim (`edits::listing`, notes/signal-edits-design.md): the fire this part replaces.
     pub replaces: Option<CommitId>,
-    /// The delete keys its commit lists for it and the steps it records (spec/crypto.md §7).
-    pub keys: Keys,
-}
-
-/// A delete key, by identity (spec/crypto.md §7).
-pub type KeyId = u64;
-
-/// A listed key's level: 1, a step's delete key; 3, its write key (level 2 is not checked).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum KeyLevel {
-    Admin,
-    Writer,
-}
-
-/// A part's delete keys (spec/crypto.md §7 Checked keys): the level-1 and level-3 keys its commit
-/// lists for its delta, and, on a `keys.0` part, the keys its body's keysets place (an admin
-/// keyset's delete key at level 1, a write keyset's write key at level 3). A part listing none is
-/// not checked.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Keys {
-    pub listed: Vec<(KeyLevel, KeyId)>,
-    pub places: Vec<(KeyLevel, KeyId)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

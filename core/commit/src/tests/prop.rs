@@ -1,6 +1,6 @@
 //! Property tests (spec/wire.md §4, spec/sync-judgement.md §1).
 
-use crate::tests::{SESSION, dkey, t, ts};
+use crate::tests::{SESSION, t, ts};
 use crate::tests::build::{key, rng};
 use crate::tests::verify::{TestSecrets, register_delta};
 use crate::*;
@@ -18,12 +18,12 @@ fn tid() -> impl Strategy<Value = Tid> {
 }
 
 fn aspect() -> impl Strategy<Value = AspectEntry> {
-    (tid(), "[a-z]{1,8}", 0u64..100, 0u64..100, purge_by(), proptest::collection::vec(0usize..8, 0..3), any::<[u8; 32]>(), proptest::option::of((any::<[u8; 32]>(), 0u64..3)))
-        .prop_map(|(tid, ak, lo, hi, purge_by, keys, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, keys, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
+    (tid(), "[a-z]{1,8}", 0u64..100, 0u64..100, purge_by(), any::<[u8; 32]>(), proptest::option::of((any::<[u8; 32]>(), 0u64..3)))
+        .prop_map(|(tid, ak, lo, hi, purge_by, hash, replaces)| AspectEntry { tid, ak: Ak::new(format!("{ak}.0")).unwrap(), lo, hi, purge_by, hash, replaces: replaces.map(|r| CommitId(r.0)), original_floor: replaces.map_or(0, |r| r.1) })
 }
 
 fn link() -> impl Strategy<Value = Link> {
-    (any::<[u8; 32]>(), any::<[u8; 32]>()).prop_map(|(hash, b)| Link { hash, blob: BlobId(b), suite: 1, key: [7; 32], salt: [0; 16], del: osis_base::Del::NONE })
+    (any::<[u8; 32]>(), any::<[u8; 32]>()).prop_map(|(hash, b)| Link { hash, blob: BlobId(b), suite: 1, key: [7; 32], salt: [0; 16] })
 }
 
 prop_compose! {
@@ -33,9 +33,8 @@ prop_compose! {
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
         blind in any::<[u8; 16]>(),
-        keys in proptest::collection::vec((1u8..4, any::<u8>()), 0..4),
         frontier in proptest::option::of(0u8..4),
-        links in proptest::collection::vec(proptest::option::of(link()), 4),
+        links in proptest::collection::vec(proptest::option::of(link()), 3),
     ) -> Header {
         let mut l = Links::default();
         for (f, x) in ListField::ALL.into_iter().zip(links) {
@@ -61,30 +60,22 @@ prop_compose! {
                 None => PurgeItem::Author { tid, ak: Ak::new("p.0").unwrap(), author: tid },
             }).collect(),
             undoes: undoes.map(CommitId), blind,
-            keys: keys.into_iter().map(|(level, b)| dkey(level, b)).collect(),
             frontier: frontier.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),
             links: l,
             ephemeral: None,
             own_cover: false, adminless: false,
         };
         // the lists' rule: sorted and distinct
-        for a in &mut h.aspects {
-            a.keys.sort();
-            a.keys.dedup();
-        }
         h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
         h.aspects.dedup_by(|a, b| a.tid == b.tid && a.ak == b.ak);
         h.purge.sort_by_key(crate::header::purge_bytes);
         h.purge.dedup();
-        h.keys.sort();
-        h.keys.dedup();
         // a linked list's items are not in the header bytes
         for f in ListField::ALL {
             if h.links.get(f).is_some() {
                 match f {
                     ListField::Aspects => h.aspects.clear(),
                     ListField::Purge => h.purge.clear(),
-                    ListField::Keys => h.keys.clear(),
                     ListField::Frontier => h.frontier = None,
                 }
             }
@@ -104,7 +95,7 @@ fn commit(classes: &[(u8, u8)], exp: bool) -> CommitBlob {
         a.purge_by = PurgeBy::from_id(u64::from(by)).unwrap();
         b.aspects.push(a);
     }
-    b.build(&key(), &TestSecrets { admin: true }, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
+    b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit
 }
 
 /// `b` with a few small edits, seeded: bytes, or a head widened to a longer form.
@@ -140,7 +131,7 @@ fn edited(b: &[u8], mut seed: u64) -> Vec<u8> {
 /// encode back to them.
 fn reader_agrees(h: &Header, f: ListField, bytes: &[u8]) -> Result<(), TestCaseError> {
     let mut x = h.clone();
-    if x.read_list(f, bytes, false).is_err() {
+    if x.read_list(f, bytes).is_err() {
         return Ok(());
     }
     let v = osis_base::decode(bytes, &osis_base::Limits::new(osis_base::format::MAX_OBJECT_DEPTH, bytes.len()));
@@ -201,7 +192,7 @@ proptest! {
         let mut all: Vec<usize> = env.ais();
         all.sort();
         prop_assert_eq!(all, (0..classes.len()).collect::<Vec<_>>());
-        let s = TestSecrets { admin: true };
+        let s = TestSecrets;
         let dedup = |t: &Tid| s.dedup(t);
         let mut sealed_total = 0;
         for r in 0..split {
@@ -216,16 +207,5 @@ proptest! {
             prop_assert_eq!(again.open(|_| (0..split).map(secret).collect()).unwrap().commit, c.clone());
         }
         prop_assert_eq!(sealed_total, env.sections.len() * (split - 1));
-        let groups = prefix_groups(&c.header, env.ais()).unwrap();
-        let mut sets: Vec<&Vec<usize>> = Vec::new();
-        for a in &c.header.aspects {
-            if !sets.contains(&&a.keys) {
-                sets.push(&a.keys);
-            }
-        }
-        prop_assert_eq!(groups.len(), sets.len());
-        for (g, set) in groups.iter().zip(sets) {
-            prop_assert_eq!(g, &set.iter().map(|i| c.header.keys[*i]).collect::<Vec<_>>());
-        }
     }
 }

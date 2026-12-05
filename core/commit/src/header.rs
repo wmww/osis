@@ -5,7 +5,7 @@ use crate::Error;
 use crate::cbor::item;
 use crate::path::{Paths, Split, ThingPath};
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
-use osis_base::format::{CHUNK_THRESHOLD, DELETE_ADMIN, DELETE_WRITER, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
+use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
 use osis_base::{Ak, CommitId, Limits, Link, Reader, SignKey, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
@@ -127,8 +127,6 @@ pub struct AspectEntry {
     pub lo: u64,
     pub hi: u64,
     pub purge_by: PurgeBy,
-    /// Ascending indices into the header's delete keys.
-    pub keys: Vec<usize>,
     /// The delta hash of the part's delta.
     pub hash: [u8; 32],
     /// The fire this delta claims to replace (a durable signal's, spec/commits.md §5 Signals).
@@ -136,23 +134,6 @@ pub struct AspectEntry {
     /// The floor of that fire as its writer read it (spec/commits.md §5 Signals): a node whose
     /// own floor on the thing is above it lists the delta nowhere. 0 without `replaces`.
     pub original_floor: u64,
-}
-
-/// A delete key with its level (spec/crypto.md §7); a valid Ed25519 key once decoded. Its order
-/// (level, then key) is that of its canonical bytes, the header's key order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeleteKey {
-    pub level: u8,
-    pub key: [u8; 32],
-}
-
-impl DeleteKey {
-    pub fn new(level: u8, key: &VerifyingKey) -> DeleteKey {
-        DeleteKey { level, key: key.to_bytes() }
-    }
-    pub fn verifying_key(&self) -> Result<VerifyingKey, Error> {
-        VerifyingKey::from_bytes(&self.key).map_err(|_| Error::Malformed("delete key"))
-    }
 }
 
 /// A purge request item (spec/wire.md §4).
@@ -277,12 +258,11 @@ impl PurgeItem {
 pub enum ListField {
     Aspects,
     Purge,
-    Keys,
     Frontier,
 }
 
 impl ListField {
-    pub const ALL: [ListField; 4] = [ListField::Aspects, ListField::Purge, ListField::Keys, ListField::Frontier];
+    pub const ALL: [ListField; 3] = [ListField::Aspects, ListField::Purge, ListField::Frontier];
 }
 
 /// Root links of the lists that go by link; `None` = inline.
@@ -290,7 +270,6 @@ impl ListField {
 pub struct Links {
     pub aspects: Option<Link>,
     pub purge: Option<Link>,
-    pub keys: Option<Link>,
     pub frontier: Option<Link>,
 }
 
@@ -299,7 +278,6 @@ impl Links {
         match f {
             ListField::Aspects => self.aspects.as_ref(),
             ListField::Purge => self.purge.as_ref(),
-            ListField::Keys => self.keys.as_ref(),
             ListField::Frontier => self.frontier.as_ref(),
         }
     }
@@ -307,7 +285,6 @@ impl Links {
         let slot = match f {
             ListField::Aspects => &mut self.aspects,
             ListField::Purge => &mut self.purge,
-            ListField::Keys => &mut self.keys,
             ListField::Frontier => &mut self.frontier,
         };
         *slot = l;
@@ -334,9 +311,9 @@ pub struct Header {
     pub aspects: Vec<AspectEntry>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// 16 random bytes blinding the commitments of every blob of the commit (spec/crypto.md §7).
+    /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/crypto.md §4
+    /// Names, §5 Path entry).
     pub blind: [u8; 16],
-    pub keys: Vec<DeleteKey>,
     /// The frontier's commit IDs, ascending and distinct (spec/data-model.md §9 `frontier`,
     /// exactly `{0: set<32-byte ID>}` on the wire, inline or linked): read straight from its
     /// bytes, shared with what judges it (osis-perm's `Frontier`).
@@ -345,10 +322,10 @@ pub struct Header {
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
     /// A content snapshot that is its writer's own cover at a removal (spec/permissions.md §5.1,
-    /// Own cover; spec/wire.md §4 field 14): only its writer drops a body under it.
+    /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
     /// A role commit its signer means to leave a thing with no standing admin (spec/wire.md §4
-    /// field 14, bit 1; spec/permissions.md §2 Adminless mark): read only by the writer's check.
+    /// field 13, bit 1; spec/permissions.md §2 Adminless mark): read only by the writer's check.
     pub adminless: bool,
 }
 
@@ -358,12 +335,7 @@ fn put_tid_bytes(out: &mut Vec<u8>, t: &Tid) {
     put_bytes(out, t.as_bytes());
 }
 
-fn put_idxs(out: &mut Vec<u8>, v: &[usize]) {
-    put_array(out, v.len());
-    v.iter().for_each(|i| put_uint(out, *i as u64));
-}
-
-/// An aspect's seven items on the wire, inside its thing's group: `pieces` its parts' entries
+/// An aspect's six items on the wire, inside its thing's group: `pieces` its parts' entries
 /// (one, or its pieces), the first's fields but its tid, with every hash (spec/wire.md §4 Pieces).
 fn put_aspect(out: &mut Vec<u8>, pieces: &[AspectEntry]) {
     let Some(a) = pieces.first() else { return };
@@ -371,7 +343,6 @@ fn put_aspect(out: &mut Vec<u8>, pieces: &[AspectEntry]) {
     put_uint(out, a.lo);
     put_uint(out, a.hi);
     put_uint(out, a.purge_by as u64);
-    put_idxs(out, &a.keys);
     if let [one] = pieces {
         put_bytes(out, &one.hash);
     } else {
@@ -389,12 +360,6 @@ fn put_aspect(out: &mut Vec<u8>, pieces: &[AspectEntry]) {
             }
         }
     }
-}
-
-fn put_key(out: &mut Vec<u8>, t: &DeleteKey) {
-    put_array(out, 2);
-    put_uint(out, u64::from(t.level));
-    put_bytes(out, &t.key);
 }
 
 fn put_purge(out: &mut Vec<u8>, p: &PurgeItem) {
@@ -445,7 +410,7 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, (seven items per aspect)+]`: one per thing, its aspects
+                // `[Group+]`, `Group := [tid, (six items per aspect)+]`: one per thing, its aspects
                 // as the wire lists them
                 let mut groups: Vec<(Tid, Vec<std::ops::Range<usize>>)> = Vec::new();
                 for (a, r) in self.wire_aspects() {
@@ -464,10 +429,6 @@ impl Header {
             ListField::Purge => {
                 put_array(out, self.purge.len());
                 self.purge.iter().for_each(|p| put_purge(out, p));
-            }
-            ListField::Keys => {
-                put_array(out, self.keys.len());
-                self.keys.iter().for_each(|k| put_key(out, k));
             }
             ListField::Frontier => match &self.frontier {
                 Some(ids) => put_frontier(out, ids),
@@ -533,7 +494,7 @@ impl Header {
     fn encode_with(&self, out: &mut Vec<u8>, position: &dyn Fn(&Header, &mut Vec<u8>, ListField)) {
         // the flags are trailing, absent when zero
         let flags = self.flags();
-        put_array(out, 14 + usize::from(flags != 0));
+        put_array(out, 13 + usize::from(flags != 0));
         put_uint(out, FORMAT_VERSION);
         match &self.key {
             None => put_tid_bytes(out, &self.signer),
@@ -552,7 +513,6 @@ impl Header {
         position(self, out, ListField::Purge);
         put_opt(out, self.undoes, |out, c| put_bytes(out, &c.0));
         put_bytes(out, &self.blind);
-        position(self, out, ListField::Keys);
         position(self, out, ListField::Frontier);
         put_opt(out, self.ephemeral, |out, c| put_uint(out, c as u64));
         if flags != 0 {
@@ -560,7 +520,7 @@ impl Header {
         }
     }
 
-    /// The header's `flags` (spec/wire.md §4 field 14): bit 0 own cover, bit 1 adminless.
+    /// The header's `flags` (spec/wire.md §4 field 13): bit 0 own cover, bit 1 adminless.
     fn flags(&self) -> u64 {
         u64::from(self.own_cover) | u64::from(self.adminless) << 1
     }
@@ -579,7 +539,6 @@ impl Header {
         match f {
             ListField::Aspects => self.aspects.is_empty(),
             ListField::Purge => self.purge.is_empty(),
-            ListField::Keys => self.keys.is_empty(),
             ListField::Frontier => self.frontier.is_none(),
         }
     }
@@ -631,14 +590,12 @@ impl Signed {
 
 // About the fewest bytes an item takes: what a list reserves for by its count, so a count the bytes
 // cannot pay for reserves nothing. A wrong value only costs a reallocation.
-const MIN_GROUP: usize = 58;
+const MIN_GROUP: usize = 57;
 const MIN_PURGE: usize = 20;
-const MIN_KEY: usize = 35;
 const MIN_ID: usize = 33;
 
 /// An array of items in strictly ascending bytes, a rule every list of a header keeps. So a repeated
-/// chunk of a list ends the read where it starts, and `Vec<usize>` indices cost at most what their
-/// bytes do, whatever the count.
+/// chunk of a list ends the read where it starts.
 fn read_items<'a, T>(r: &mut Reader<'a>, min_item: usize, mut item: impl FnMut(&mut Reader<'a>) -> Result<T, Error>) -> Result<Vec<T>, Error> {
     let n = r.array()?;
     let mut out = Vec::with_capacity(n.min(r.remaining() / min_item));
@@ -663,19 +620,15 @@ fn read_ak(r: &mut Reader<'_>) -> Result<Ak, Error> {
     Ak::new(r.text()?).map_err(|_| Error::Malformed("aspect key"))
 }
 
-fn read_idxs(r: &mut Reader<'_>) -> Result<Vec<usize>, Error> {
-    read_items(r, 1, |r| usize::try_from(r.uint()?).map_err(|_| Error::Malformed("index too large")))
-}
-
 fn read_purge_by(r: &mut Reader<'_>) -> Result<PurgeBy, Error> {
     let by = PurgeBy::from_id(r.uint()?).ok_or(Error::Malformed("purge-by class"))?;
     Ok(by)
 }
 
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
-const ASPECT_ITEMS: usize = 7;
+const ASPECT_ITEMS: usize = 6;
 
-/// A thing's group of wire aspects `[tid, (ak, lo, hi, by, keys, hash, replaces)+]`: their
+/// A thing's group of wire aspects `[tid, (ak, lo, hi, by, hash, replaces)+]`: their
 /// entries, the aspects strictly ascending by `ak` (`aspect_order`).
 fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Vec<AspectEntry>), Error> {
     let n = r.array()?;
@@ -714,11 +667,11 @@ fn read_groups(r: &mut Reader<'_>) -> Result<Vec<AspectEntry>, Error> {
     Ok(out)
 }
 
-/// A wire aspect of thing `tid`, its seven items: its entry, one per hash (spec/wire.md §4 Pieces:
+/// A wire aspect of thing `tid`, its six items: its entry, one per hash (spec/wire.md §4 Pieces:
 /// a list of two or more, ascending and distinct, on `secrets.0` alone).
 fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<Vec<AspectEntry>, Error> {
     let (ak, lo, hi) = (read_ak(r)?, r.uint()?, r.uint()?);
-    let (purge_by, keys) = (read_purge_by(r)?, read_idxs(r)?);
+    let purge_by = read_purge_by(r)?;
     let hashes = match r.peek_major() {
         Some(osis_base::cbor::MAJOR_ARRAY) => {
             let n = r.array()?;
@@ -749,23 +702,11 @@ fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<Vec<AspectEntry>, Error> 
         }
         _ => return Err(Error::Malformed("aspect replaces arity")),
     };
-    Ok(hashes.into_iter().map(|hash| AspectEntry { tid, ak: ak.clone(), lo, hi, purge_by, keys: keys.clone(), hash, replaces, original_floor }).collect())
+    Ok(hashes.into_iter().map(|hash| AspectEntry { tid, ak: ak.clone(), lo, hi, purge_by, hash, replaces, original_floor }).collect())
 }
 
 /// The one aspect a commit may write in pieces (spec/wire.md §4 Pieces).
 pub const PIECED: &str = "secrets.0";
-
-fn read_key(r: &mut Reader<'_>, check: bool) -> Result<DeleteKey, Error> {
-    if r.array()? != 2 {
-        return Err(Error::Malformed("delete key arity"));
-    }
-    let level = u8::try_from(r.uint()?).ok().filter(|l| (DELETE_ADMIN..=DELETE_WRITER).contains(l)).ok_or(Error::Malformed("delete level"))?;
-    let key = DeleteKey { level, key: r.fixed().map_err(|_| Error::Malformed("delete key"))? };
-    if check {
-        key.verifying_key()?;
-    }
-    Ok(key)
-}
 
 fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
     match r.array()? {
@@ -812,9 +753,8 @@ pub fn put_frontier(out: &mut Vec<u8>, ids: &[CommitId]) {
 }
 
 impl Header {
-    /// Fills list `f` from its canonical bytes; `check`: delete keys' points too (not a stored
-    /// header, checked when it arrived).
-    pub(crate) fn read_list(&mut self, f: ListField, bytes: &[u8], check: bool) -> Result<(), Error> {
+    /// Fills list `f` from its canonical bytes.
+    pub(crate) fn read_list(&mut self, f: ListField, bytes: &[u8]) -> Result<(), Error> {
         if f == ListField::Frontier {
             self.frontier = Some(frontier_ids(bytes)?);
             return Ok(());
@@ -823,7 +763,6 @@ impl Header {
         match f {
             ListField::Aspects => self.aspects = read_groups(r)?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
-            ListField::Keys => self.keys = read_items(r, MIN_KEY, |r| read_key(r, check))?,
             ListField::Frontier => {}
         }
         Ok(r.end()?)
@@ -846,12 +785,12 @@ impl Header {
         if !stored && bytes.len() > CHUNK_THRESHOLD {
             return Err(Error::Malformed("inline list above CHUNK_THRESHOLD"));
         }
-        self.read_list(f, bytes, !stored)
+        self.read_list(f, bytes)
     }
 
     /// Reads a header from its value. Linked lists stay unresolved. `stored`: one this node
     /// verified when it arrived (a stored commit record), read without the checks that cost
-    /// (delete keys' points, inline list sizes); the same header.
+    /// (inline list sizes); the same header.
     pub(crate) fn read(v: Item, stored: bool) -> Result<Header, Error> {
         let items = item::list(v)?;
         let version = item::uint(items.first().ok_or(Error::Malformed("empty header"))?)?;
@@ -863,7 +802,7 @@ impl Header {
         }
         let all: Vec<Item> = items.into_iter().collect();
         // trailing: the flags (a uint), only where not zero
-        let flags = match all.get(14..).unwrap_or_default() {
+        let flags = match all.get(13..).unwrap_or_default() {
             [] => 0,
             [m] => match item::uint(*m)? {
                 f @ 1..=3 => f,
@@ -871,7 +810,7 @@ impl Header {
             },
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, signer, path, kind, ts, form, expires, aspects, purge, undoes, blind, keys, frontier, ephemeral]) = all.get(..14).and_then(|x| <[Item; 14]>::try_from(x).ok()) else {
+        let Some([_, signer, path, kind, ts, form, expires, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..13).and_then(|x| <[Item; 13]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
         let (signer, key) = match signer.as_list() {
@@ -893,7 +832,6 @@ impl Header {
             purge: Vec::new(),
             undoes: item::opt(undoes)?.map(|c| item::bytes(c).map(CommitId)).transpose()?,
             blind: item::bytes(blind)?,
-            keys: Vec::new(),
             frontier: None,
             links: Links::default(),
             ephemeral: item::opt(ephemeral)?.map(|c| EphClass::from_id(item::uint(c)?).ok_or(Error::Malformed("ephemeral marker"))).transpose()?,
@@ -902,7 +840,6 @@ impl Header {
         };
         h.take_position(ListField::Aspects, aspects, stored)?;
         h.take_position(ListField::Purge, purge, stored)?;
-        h.take_position(ListField::Keys, keys, stored)?;
         h.take_position(ListField::Frontier, frontier, stored)?;
         Ok(h)
     }

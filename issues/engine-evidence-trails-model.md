@@ -4,7 +4,6 @@
 > Tags: engine, tests
 
 - **Carried-lowering seed** (notes/evidence-derivation.md Carried lowerings): the lowerings a required keyset carries are a seed of the unit's required set, each whole with its list: a certificate copy per (lowering commit, thing) where the unit's bodies do not carry it, logged by any node whose view requires it and kept while that keyset is required there; a held keyset lacking a carried lowering counts as not arrived (spec/crypto.md §4 Held keyset). Modelled (held-model `World::rotate`, `Rule::keysets`, P11: notes/reference-models.md, evidence 40). Owed: spec/crypto.md §4 Carried lowerings stated as this seed, the engine's derivation seeding it, and `tests/it/evidence/mod.rs` `derived()` (which compares with `Rule::keysets` off) dropped.
-- **Placings** (notes/delete-keys.md): the derivation's placing evidence (`Del`, `Places`) is checked by hand worlds only (`tests/it/evidence/places.rs`); held-model `evidence` with placings would make it a differential.
 - **Key hops**: the evidence differential skips story worlds with a grant write on a key hop or a commit signed by a key other than its author's own (`tests/it/evidence/mod.rs` `other_keys`, roles-model moves 54, 55). Check what the derivation does with them and drop the filter.
 
 ## The derivation's input

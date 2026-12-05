@@ -1,15 +1,14 @@
 //! Secrets the engine holds (spec/crypto.md §3–§4): epochs made by its own rotations (a thing
 //! minted with its key among them: the node thing, its secrets nobody's but this store's) or
 //! opened from `secrets.0`, kept in the store per thing; derived epochs, from the mint admin's;
-//! a held link key's, from its seed; dedup secrets from creation records,
-//! delete keys (spec/crypto.md §7), and the `Secrets` osis-commit asks for when building a
-//! commit.
+//! a held link key's, from its seed; dedup secrets from creation records, and the `Secrets`
+//! osis-commit asks for when building a commit.
 
 use super::Core;
 use osis_base::CommitId;
 use crate::error::{Error, Result};
-use osis_base::{ChainStep, CreationRecord, RecordLink, RecordChain, Role, Tid, Value};
-use osis_crypto::{DeleteSecret, Epoch, Secret32, VerifyingKey, dedup_secret};
+use osis_base::{CreationRecord, RecordLink, RecordChain, Role, Tid, Value};
+use osis_crypto::{Epoch, Secret32, dedup_secret};
 use osis_keys::{ActorEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
 use osis_schema::RawKey;
 use osis_schema::core_types::{HistoryKey, Secrets};
@@ -107,43 +106,6 @@ impl Core {
     /// What this node holds for judging the names of `actor`'s epochs (spec/crypto.md §4).
     pub(crate) fn names_held(&self, actor: &Tid) -> NamesHeld<'_> {
         NamesHeld { core: self, actor: *actor, logs: std::cell::OnceCell::new() }
-    }
-
-    /// The delete base of `tid` (spec/crypto.md §7), interim (notes/dependence-proposal.md Build
-    /// order 2a: steps go, and with them the base): the nearest thing up its record chain, itself
-    /// first, whose newest current admin and write keysets place the delete keys listed (a derived
-    /// epoch's keyset places none: its keys are additive, spec/crypto.md §4); one minted with a key
-    /// at the latest.
-    pub(crate) fn delete_base(&self, tid: &Tid) -> Option<DeleteBase> {
-        for step in self.record_chain(tid) {
-            let cur = step.thing()?;
-            if matches!(step, ChainStep::Key(_)) || self.listed_keys(&cur).iter().all(Option::is_some) {
-                return Some(DeleteBase(cur, self.link_key_epochs(&cur).map(Arc::new).or_else(|| self.epochs(&cur))));
-            }
-        }
-        None
-    }
-
-    /// The delete secrets this node may hold along the record chain of `tid`, itself first: a
-    /// delete key a header lists for `tid` is one of them (content written under derived
-    /// epochs stays under the base's keys it was written with).
-    pub(crate) fn delete_chain(&self, tid: &Tid) -> Vec<ActorEpochs> {
-        let mut out = Vec::new();
-        for step in self.record_chain(tid) {
-            let Some(cur) = step.thing() else { break };
-            if let Some(e) = self.link_key_epochs(&cur).or_else(|| self.ix.secrets.get(&cur).cloned()) {
-                out.push(e);
-            }
-        }
-        out
-    }
-
-    /// The delete secret of `level` matching a header's delete key `key` (spec/crypto.md §7),
-    /// tried over every held epoch along the chains: `thing` the chain of the delta's thing,
-    /// `author` that of the actor above its author node.
-    pub(crate) fn delete_secret(level: u8, key: &[u8; 32], thing: &[ActorEpochs], author: &[ActorEpochs]) -> Option<DeleteSecret> {
-        let chain = if level == osis_base::format::DELETE_AUTHOR { author } else { thing };
-        chain.iter().find_map(|e| osis_keys::delete_candidates(level, e, Some(e)).into_iter().map(|(_, s)| DeleteSecret::at_level(level, s)).find(|d| d.verifying_key().to_bytes() == *key))
     }
 
     /// Opens what `secrets.0` of `actor` holds for this node or for actors it holds secrets of
@@ -487,52 +449,11 @@ impl osis_keys::Held for NamesHeld<'_> {
     }
 }
 
-/// The delete base of a thing (spec/crypto.md §7, interim), with its epochs when held.
-pub(crate) struct DeleteBase(pub(crate) Tid, pub(crate) Option<Arc<ActorEpochs>>);
-
 /// What a commit build asks for (osis-commit `Secrets`).
 pub struct CommitSecrets<'c> {
     pub core: &'c Core,
-    /// The commit's purge author.
-    pub purge_author: Tid,
     /// Creation records of things the commit creates.
     pub created: &'c crate::engine::write::Creates,
-    /// The first epochs of things the commit mints with a key, its rotation from none
-    /// (`Mutation::minted`).
-    pub minted: &'c crate::engine::write::Minted,
-    /// The delete keys found for things outside the commit, by the thing and role: the things a
-    /// commit writes mostly share a delete base, and the node's state does not move while one
-    /// commit's framings are made.
-    pub keys: &'c KeyCache,
-}
-
-/// [`CommitSecrets::keys`].
-pub(crate) type KeyCache = std::cell::RefCell<BTreeMap<(Tid, Role), Option<VerifyingKey>>>;
-
-/// Where the delete base of `tid` is found ([`Core::delete_base`]): a thing `created` in this
-/// commit has no keysets yet, so it uses that of the next thing up its record chain: one minted with a
-/// key here, at the epochs its minting gives it (`Ok`), or the first thing outside the commit
-/// (`Err`).
-fn base_of(created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, tid: &Tid) -> Option<std::result::Result<DeleteBase, Tid>> {
-    match osis_base::record_chain(*tid, |t| created.get(t).map(CreationRecord::record_link)).end() {
-        ChainStep::Key(k) => Some(Ok(DeleteBase(k, minted.get(&k).cloned().map(Arc::new)))),
-        ChainStep::Unknown(t) => Some(Err(t)),
-        ChainStep::Up { .. } | ChainStep::TooDeep => None,
-    }
-}
-
-/// Whether a content write on `tid` can list its admin and write delete keys (`CommitSecrets`):
-/// what every write on it needs, whatever its purge-by.
-pub(crate) fn holds_listed_keys(core: &Core, created: &crate::engine::write::Creates, minted: &crate::engine::write::Minted, keys: &KeyCache, tid: &Tid) -> bool {
-    let s = CommitSecrets::own(core, created, minted, keys);
-    osis_commit::Secrets::admin_key(&s, tid).is_some() && osis_commit::Secrets::write_key(&s, tid).is_some()
-}
-
-/// The level-3 delete key a certificate blob of `t`'s unit commits to (spec/crypto.md §7):
-/// what a header lists at that level for `t` (`CommitSecrets::key`).
-pub(crate) fn writer_delete_key_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result<Option<VerifyingKey>> {
-    let (created, minted) = Default::default();
-    Ok(osis_commit::Secrets::write_key(&CommitSecrets::own(tx.core, &created, &minted, &KeyCache::default()), t))
 }
 
 /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
@@ -572,69 +493,26 @@ impl crate::Engine {
 }
 
 /// Secrets for a commit a test builds by hand (`Engine::hand_secrets`): each given thing's
-/// dedup secret, and the delete keys the engine asked lists for it, so a reader checking them
-/// (spec/crypto.md §7 Checked keys) judges the commit by what the test is about. Made-up keys
-/// where that engine can list none (it records no step of the thing's base) and at level 2,
-/// which no reader checks.
+/// dedup secret.
 #[doc(hidden)]
 #[derive(Clone, Default)]
 pub struct HandSecrets {
     dedup: BTreeMap<Tid, Secret32>,
-    keys: BTreeMap<(Tid, Role), VerifyingKey>,
     /// The dedup secret of a thing given no record (its part sent header only).
     pub unknown: Option<Secret32>,
-    /// The level-2 key listed: a node's own (`None`: made up).
-    pub purge_author: Option<VerifyingKey>,
-}
-
-impl HandSecrets {
-    /// With no listed key: every level made up (a forger's own keys).
-    pub fn all_made_up(mut self) -> Self {
-        self.keys.clear();
-        self
-    }
-
-    fn made_up(n: u8) -> VerifyingKey {
-        DeleteSecret::write(&Secret32::from_bytes([n; 32])).verifying_key()
-    }
 }
 
 impl osis_commit::Secrets for HandSecrets {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         self.dedup.get(tid).or(self.unknown.as_ref()).cloned()
     }
-    fn admin_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        Some(self.keys.get(&(*tid, Role::Admin)).copied().unwrap_or_else(|| Self::made_up(3)))
-    }
-    fn purge_author_key(&self) -> Option<VerifyingKey> {
-        Some(self.purge_author.unwrap_or_else(|| Self::made_up(1)))
-    }
-    fn write_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        Some(self.keys.get(&(*tid, Role::Write)).copied().unwrap_or_else(|| Self::made_up(2)))
-    }
 }
 
 impl crate::Engine {
-    /// [`HandSecrets`] for the things of `records`, their delete keys as this engine lists them
-    /// (ask the node that minted the thing: a forging peer often holds no keyset of its base). A record this
-    /// engine does not hold counts as created by the commit.
+    /// [`HandSecrets`] for the things of `records`.
     #[doc(hidden)]
     pub fn hand_secrets(&self, records: &[CreationRecord]) -> HandSecrets {
-        let created: crate::engine::write::Creates = records.iter().filter(|r| self.core.created(&r.tid()).is_none()).map(|r| (r.tid(), r.clone())).collect();
-        let cache = KeyCache::default();
-        let minted = Default::default();
-        let s = CommitSecrets::own(&self.core, &created, &minted, &cache);
-        let mut out = HandSecrets::default();
-        for r in records {
-            let t = r.tid();
-            out.dedup.insert(t, dedup_secret(r.nonce()));
-            for role in [Role::Admin, Role::Write] {
-                if let Some(k) = s.key(&t, role) {
-                    out.keys.insert((t, role), k);
-                }
-            }
-        }
-        out
+        HandSecrets { dedup: records.iter().map(|r| (r.tid(), dedup_secret(r.nonce()))).collect(), unknown: None }
     }
 }
 
@@ -642,50 +520,6 @@ impl osis_commit::Secrets for CommitSecrets<'_> {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         self.core.dedup(tid).or_else(|| self.created.get(tid).map(|r| dedup_secret(r.nonce())))
     }
-    fn admin_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        self.key(tid, Role::Admin)
-    }
-    fn purge_author_key(&self) -> Option<VerifyingKey> {
-        // from a secret this node holds, never a published key (a node cannot write as a purge
-        // author it does not hold write on)
-        let DeleteBase(_, e) = self.core.delete_base(&self.purge_author)?;
-        newest_delete_key(&*e?, Role::Write)
-    }
-    fn write_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        self.key(tid, Role::Write)
-    }
-}
-
-impl<'c> CommitSecrets<'c> {
-    /// A build as this node writes.
-    fn own(core: &'c Core, created: &'c crate::engine::write::Creates, minted: &'c crate::engine::write::Minted, keys: &'c KeyCache) -> Self {
-        CommitSecrets { core, purge_author: core.tid(), created, minted, keys }
-    }
-
-    /// The delete key of role `r` of `tid`'s delete base (spec/crypto.md §7 Header list): the key
-    /// of its newest current epoch of that role whose keyset bears one (`Core::listed_keys`); a
-    /// base this commit mints with a key, its first epochs' keys, which the commit places.
-    /// `None`: none known here, and nothing is written under it.
-    ///
-    /// Invariant: every key listed for a base outside the commit is one a held keyset bears, its
-    /// body held valid before the commit (spec/crypto.md §7 Checked keys). No held secret is read
-    /// for it: a key a held secret derives may be one no keyset here bears.
-    fn key(&self, tid: &Tid, r: Role) -> Option<VerifyingKey> {
-        match base_of(self.created, self.minted, tid)? {
-            Ok(DeleteBase(_, e)) => e.and_then(|e| newest_delete_key(&e, r)),
-            Err(t) => *self.keys.borrow_mut().entry((t, r)).or_insert_with(|| {
-                let DeleteBase(b, _) = self.core.delete_base(&t)?;
-                let [delete, write] = self.core.listed_keys(&b);
-                if r == Role::Admin { delete } else { write }
-            }),
-        }
-    }
-}
-
-/// The delete key of the newest held secret of role `r` (spec/crypto.md §7): its step key, an
-/// admin secret's delete key, a write secret's write key.
-fn newest_delete_key(e: &ActorEpochs, r: Role) -> Option<VerifyingKey> {
-    e.role(r).newest_held().map(|(_, s)| if r == Role::Admin { DeleteSecret::admin(s) } else { DeleteSecret::write(s) }.verifying_key())
 }
 
 // ---- local encoding of held epochs (local records `k/` + actor)

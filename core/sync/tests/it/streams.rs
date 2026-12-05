@@ -458,7 +458,7 @@ fn sid(b: u8) -> Unit {
 /// A blob of `class` with `n` bytes of payload.
 fn blob(n: usize, class: Class) -> (BlobId, Vec<u8>) {
     let mut rng = SeededRng::from_u64(n as u64 ^ 0x5eed);
-    let p = Prefix::for_keys([n as u8; 16], &[1; 16], None, &[]).unwrap().with_class(class);
+    let p = Prefix::new([n as u8; 16], None).unwrap().with_class(class);
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     (osis_blob::blob_id(&bytes), bytes)
 }
@@ -1761,7 +1761,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced_spec_sync_streams_4() {
         for restart in [false, true] {
             let (mut p, k) = Pair::kept();
             let exp = 50_000;
-            let pre = Prefix::for_keys([9; 16], &[1; 16], Some(Time(exp)), &[]).unwrap().with_class(class);
+            let pre = Prefix::new([9; 16], Some(Time(exp))).unwrap().with_class(class);
             let (_, bytes) = osis_blob::frame(&pre, &[9; 300], &mut SeededRng::from_u64(9)).unwrap();
             let b = osis_blob::blob_id(&bytes);
             let w = [3u8; WRAP_LEN];
@@ -3660,7 +3660,7 @@ fn relay_side(x: &Sid, h: Holding) -> (Side, ConnId) {
 /// unstamped), as a Stream with no cursor.
 fn relay_stream(x: &Sid, n: usize, expiry: u64, stamp: Option<&Secret32>) -> (BlobId, Msg) {
     let mut rng = SeededRng::from_u64(n as u64);
-    let p = Prefix::for_keys([n as u8; 16], &[1; 16], Some(Time(expiry)), &[]).unwrap().with_class(Class::Relay);
+    let p = Prefix::new([n as u8; 16], Some(Time(expiry))).unwrap().with_class(Class::Relay);
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     let b = osis_blob::blob_id(&bytes);
     let wrap = [0; WRAP_LEN];

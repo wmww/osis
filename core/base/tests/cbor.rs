@@ -67,10 +67,6 @@ fn floats() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// A Del holding a key at each level whose bit is set in `levels`.
-fn del_of(levels: u8, key: [u8; 32]) -> osis_base::Del {
-    osis_base::Del::from_keys((1..=3u8).filter(|l| levels & (1 << (l - 1)) != 0).map(|l| (l, key))).unwrap()
-}
 
 fn leaf() -> impl Strategy<Value = Value> {
     prop_oneof![
@@ -83,8 +79,8 @@ fn leaf() -> impl Strategy<Value = Value> {
         prop::collection::vec(any::<u8>(), 0..30).prop_map(Value::Bytes),
         any::<[u8; 15]>().prop_map(|b| Value::Strong(Tid::from_bytes(b))),
         any::<[u8; 15]>().prop_map(|b| Value::Weak(Tid::from_bytes(b))),
-        (any::<[u8; 32]>(), any::<[u8; 32]>(), any::<u8>(), any::<[u8; 32]>(), any::<[u8; 16]>(), 0u8..8)
-            .prop_map(|(hash, blob, suite, key, salt, levels)| Value::link(Link { hash, blob: BlobId(blob), suite, key, salt, del: del_of(levels, key) })),
+        (any::<[u8; 32]>(), any::<[u8; 32]>(), any::<u8>(), any::<[u8; 32]>(), any::<[u8; 16]>())
+            .prop_map(|(hash, blob, suite, key, salt)| Value::link(Link { hash, blob: BlobId(blob), suite, key, salt })),
         prop_oneof![Just(0u64), Just(23), Just(300), Just(i64::MAX as u64)].prop_map(|c| Value::Enum(c, None)),
     ]
 }
@@ -224,13 +220,11 @@ fn tag_head(t: u64) -> String {
     format!("d9{t:04x}")
 }
 
-// §5: what cbor/values.vec does not pin: a link's depth counts its delete-key array; the reserved
+// §5: what cbor/values.vec does not pin: a link's depth is its tag and array; the reserved
 // STRUCT tag decodes as any unknown tag.
 #[test]
 fn link_depth_and_reserved_struct_tag() {
-    let link = |del| Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [4; 16], del });
-    assert_eq!(link(osis_base::Del::from_keys([(1, [5; 32]), (2, [6; 32])]).unwrap()).depth(), 4);
-    assert_eq!(link(osis_base::Del::NONE).depth(), 3);
+    assert_eq!(Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [4; 16] }).depth(), 2);
     let s = hex(&format!("{} a0", tag_head(TAG_STRUCT_RESERVED)));
     assert!(matches!(d(&s), Ok(Value::Unknown(_))));
 }
@@ -240,9 +234,9 @@ fn link_depth_and_reserved_struct_tag() {
 #[test]
 fn links_equal_by_hash() {
     use std::hash::{BuildHasher, RandomState};
-    let a = Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16], del: osis_base::Del::NONE });
-    let b = Value::link(Link { hash: [1; 32], blob: BlobId([4; 32]), suite: 1, key: [5; 32], salt: [0; 16], del: osis_base::Del::NONE });
-    let c = Value::link(Link { hash: [6; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16], del: osis_base::Del::NONE });
+    let a = Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16] });
+    let b = Value::link(Link { hash: [1; 32], blob: BlobId([4; 32]), suite: 1, key: [5; 32], salt: [0; 16] });
+    let c = Value::link(Link { hash: [6; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16] });
     assert_eq!(a, b);
     assert_ne!(a, c);
     let rs = RandomState::new();
@@ -265,7 +259,7 @@ fn links_equal_by_hash() {
     // link-keyed maps nested deep: accepted, with decode's depth
     let mut deep = Value::Int(0);
     for _ in 0..200 {
-        deep = Value::Map([(a.clone(), deep), (Value::link(Link { hash: [7; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16], del: osis_base::Del::NONE }), Value::Int(1))].into_iter().collect());
+        deep = Value::Map([(a.clone(), deep), (Value::link(Link { hash: [7; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [0; 16] }), Value::Int(1))].into_iter().collect());
     }
     let lim = Limits::new(512, usize::MAX);
     let b = encode(&deep);
@@ -278,8 +272,8 @@ fn links_equal_by_hash() {
 // byte-sorted input re-encodes to itself.
 #[test]
 fn links_sort_by_bytes() {
-    let la = Value::link(Link { hash: [1; 32], blob: BlobId([9; 32]), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE });
-    let lb = Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE });
+    let la = Value::link(Link { hash: [1; 32], blob: BlobId([9; 32]), suite: 1, key: [0; 32], salt: [0; 16] });
+    let lb = Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [0; 32], salt: [0; 16] });
     let x = Value::List(vec![la, Value::Int(3)]);
     let y = Value::List(vec![lb, Value::Int(5)]);
     assert_eq!(x.cmp(&y), std::cmp::Ordering::Less);
@@ -369,14 +363,10 @@ fn rejections() {
         (format!("{en} 01"), TagContent(TAG_ENUM)),
         (format!("{ln} 82 5820{} 5820{}", "00".repeat(32), "00".repeat(32)), TagContent(TAG_LINK)),
         (format!("{ln} 83 5820{} 5820{} 5820{}", "00".repeat(32), "00".repeat(32), "00".repeat(32)), TagContent(TAG_LINK)),
-        // a link of three items, or with its Del out of rule
+        // a link of three items, of five, or with a short salt
         (format!("{ln} 83 5820{} 5820{} 5821{}", "00".repeat(32), "00".repeat(32), "00".repeat(33)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 81 82 04 5820{z}", "00".repeat(33), "00".repeat(16), z = "00".repeat(32)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 81 82 00 5820{z}", "00".repeat(33), "00".repeat(16), z = "00".repeat(32)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 82 82 02 5820{z} 82 01 5820{z}", "00".repeat(33), "00".repeat(16), z = "00".repeat(32)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 82 82 02 5820{z} 82 02 5820{z}", "00".repeat(33), "00".repeat(16), z = "00".repeat(32)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 4f{} 80", "00".repeat(33), "00".repeat(15), z = "00".repeat(32)), TagContent(TAG_LINK)),
-        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 81 82 01 581f{}", "00".repeat(33), "00".repeat(16), "00".repeat(31), z = "00".repeat(32)), TagContent(TAG_LINK)),
+        (format!("{ln} 85 5820{z} 5820{z} 5821{} 50{} 80", "00".repeat(33), "00".repeat(16), z = "00".repeat(32)), TagContent(TAG_LINK)),
+        (format!("{ln} 84 5820{z} 5820{z} 5821{} 4f{}", "00".repeat(33), "00".repeat(15), z = "00".repeat(32)), TagContent(TAG_LINK)),
         // Truncation and trailing bytes.
         ("".into(), Truncated),
         ("19 01".into(), Truncated),
@@ -632,7 +622,7 @@ proptest! {
     fn sorted_containers_match_btree(ops in proptest::collection::vec((0u8..4, 0u8..12, any::<u8>()), 0..200)) {
         use std::collections::{BTreeMap, BTreeSet};
         // a key: an int, or a link of hash `k % 3` with a blob telling equal ones apart
-        let key = |k: u8, v: u8| if k < 6 { Value::Int(k.into()) } else { Value::link(Link { hash: [k % 3; 32], blob: BlobId([v; 32]), suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE }) };
+        let key = |k: u8, v: u8| if k < 6 { Value::Int(k.into()) } else { Value::link(Link { hash: [k % 3; 32], blob: BlobId([v; 32]), suite: 1, key: [0; 32], salt: [0; 16] }) };
         let bytes = |v: &Value| encode(v);
         let (mut m, mut bm) = (osis_base::ValueMap::new(), BTreeMap::new());
         let (mut s, mut bs) = (osis_base::ValueSet::new(), BTreeSet::new());
@@ -727,9 +717,9 @@ proptest! {
         prop_assert_eq!(w(&|o| put_text(o, &s)), encode(&Value::Str(s.clone())));
         prop_assert_eq!(w(&|o| put_bool(o, n % 2 == 0)), encode(&Value::Bool(n % 2 == 0)));
         prop_assert_eq!(w(&|o| put_tid(o, &Tid::from_bytes(t))), encode(&Value::bytes(&t)));
-        let l = Link { hash, blob: BlobId(hash), suite, key: hash, salt: [suite; 16], del: del_of(suite, hash) };
+        let l = Link { hash, blob: BlobId(hash), suite, key: hash, salt: [suite; 16] };
         prop_assert_eq!(w(&|o| put_link(o, &l)), encode(&Value::link(l)));
-        prop_assert_eq!(link_len(&l), encode(&Value::link(l)).len());
+        prop_assert_eq!(LINK_LEN, encode(&Value::link(l)).len());
         prop_assert!(matches!(d(&link_bytes(&l)), Ok(Value::Link(x)) if *x == l));
         let len = (n % 70_000) as usize;
         prop_assert_eq!(w(&|o| put_array(o, len)), encode(&Value::List(vec![Value::Int(0); len]))[..head_len(len as u64)].to_vec());
@@ -769,7 +759,7 @@ fn array_of(n: usize, bytes: &[u8]) -> Vec<u8> {
 // refuses exactly where `decode` does.
 #[test]
 fn decode_allocates_within_its_bound_spec_wire_12() {
-    let link = encode(&Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [4; 16], del: osis_base::Del::NONE }));
+    let link = encode(&Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [4; 16] }));
     let mut map = Vec::new();
     osis_base::cbor::put_map(&mut map, 20);
     for k in 0..20u8 {

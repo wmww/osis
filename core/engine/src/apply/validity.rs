@@ -8,7 +8,7 @@ use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, Tx, View};
 use crate::error::{Error, Result};
 use osis_commit::{Decoded, Header, Kind};
-use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Ts, Value};
+use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind, Way};
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
@@ -455,9 +455,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
     }
     let mut ops = Vec::new();
     let mut known = true;
-    // nor do the grant writes of a commit listing a wrong delete key for the thing apply
-    // (spec/crypto.md §7 Checked keys; `Core::rekey` reads them again where that moves)
-    for (_, v, k) in grant_writes_of(core, h, id, parts).into_iter().filter(|(t, _, _)| !core.miskeyed(id, t)) {
+    for (_, v, k) in grant_writes_of(core, h, id, parts) {
         ops.extend(v);
         known &= k;
     }
@@ -909,14 +907,9 @@ pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
     core.kept_things_due.insert(*t);
 }
 
-/// Re-derives the grant writes of commits whose removed keys were unknown, and of those whose
-/// things with a wrong delete key moved (`Indexes::rekeyed`).
+/// Re-derives the grant writes of commits whose removed keys were unknown.
 pub(crate) fn resolve_unresolved(tx: &mut Tx<'_>) -> Result<()> {
-    let rekeyed: Vec<CommitId> = tx.core.ix.rekeyed.iter().copied().collect();
-    for id in &rekeyed {
-        tx.core.ix.rekeyed.remove(id);
-    }
-    let ids: BTreeSet<CommitId> = tx.core.ix.unresolved.iter().copied().chain(rekeyed).collect();
+    let ids: BTreeSet<CommitId> = tx.core.ix.unresolved.iter().copied().collect();
     resolve(tx, ids)
 }
 
@@ -1004,11 +997,6 @@ pub(crate) fn reading_of(core: &Core, id: &CommitId, h: &Header, view: &View) ->
     read(core, id, h, view, true)
 }
 
-/// The `ts` of the cut that ended part `ai` of held commit `id`, a delta not valid
-/// (`osis_perm::Timeline::stood_until`; `None`: it never stood, or no cut ended it).
-pub(crate) fn stood_until(core: &Core, id: &CommitId, h: &Header, view: &View, ai: usize) -> Option<Ts> {
-    core.timelines().stood_until(&read(core, id, h, view, false).deltas(), u32::try_from(ai).ok()?)
-}
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
 /// out: judging the commit's own deltas reads neither (`Judge::by_path`), and listing them
@@ -1113,13 +1101,6 @@ impl<'a> Judge<'a> {
         if core.ix.void.contains(id) {
             return false;
         }
-        // a commit's deltas on a thing for which it lists a level-1 or level-3 delete key no keyset
-        // places before it are unjudgeable, never invalid (`unjudgeable`; spec/crypto.md §7
-        // Checked keys, spec/commits.md §4); their validity flag reads false meanwhile.
-        // `Core::rekey` keeps the set, and names the commit stale wherever it moves
-        if core.miskeyed(id, &a.tid) {
-            return false;
-        }
         // a split commit's part whose thing's path is not known here (or opened bad) is judged
         // invalid until it opens (spec/wire.md §4 `Split`, `apply::paths`)
         if !view.path_known(&a.tid) {
@@ -1171,8 +1152,7 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
     let _s = osis_base::costs::span("rejudge");
     let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // each pass after the first follows a verdict the one before moved, and every verdict reads
-    // only what it rests on, never back through itself (`per_unit::placed`, why judging ends):
-    // the passes are bounded by the held commits (debug builds)
+    // only what it rests on, never back through itself: the passes are bounded by the held commits (debug builds)
     #[cfg(debug_assertions)]
     let (mut passes, bound) = (0usize, 2 * tx.core.ix.commits.len() + 4);
     loop {
@@ -1210,11 +1190,6 @@ fn misjudged_on<'a>(core: &Core, things: impl Iterator<Item = &'a Tid>) -> Optio
 
 fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     let h = &m.header;
-    // the stored key verdict is what judging the header now gives (`Core::rekey`)
-    let wrong = core.wrong_keys(h);
-    if let Some(a) = h.aspects.iter().find(|a| core.ix.miskeyed.contains(&(*id, a.tid)) != wrong.contains(&a.tid)) {
-        return Some(format!("delete keys of {id:?} ({:?} by {}) on {}: held as {}, {}", h.kind, h.signer, a.tid, if wrong.contains(&a.tid) { "right" } else { "wrong" }, core.explain_keys(h)));
-    }
     let now = parts_valid(core, h, &m.view, id);
     (now != m.valid()).then(|| {
         let parts: Vec<_> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(_, (a, b))| a != b).map(|(x, (a, _))| (x.tid, x.ak.as_str(), *a)).collect();
@@ -1224,17 +1199,6 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
 
 /// One pass of `rejudge_all`.
 fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
-    // the keys held as wrong are checked again where what the check reads may have moved besides
-    // the keysets (`Core::placed_moved`): a record on a chain (the things judged again); every key
-    // on a thing whose chain became known (`Indexes::keys_due`)
-    let due: Vec<Tid> = tx.core.ix.keys_due.iter().copied().collect();
-    for t in &due {
-        tx.core.ix.keys_due.remove(t);
-    }
-    let rekey: BTreeSet<CommitId> = tx.core.ix.miskeyed.iter().filter(|(_, t)| tx.core.stale_things.contains(t)).map(|(c, _)| *c).chain(due.iter().flat_map(|t| tx.core.on_thing(t))).collect();
-    for c in rekey {
-        tx.core.rekey(&c);
-    }
     resolve_unresolved(tx)?;
     let mut flipped: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // aspects where something became valid again: re-merging needs the held bodies

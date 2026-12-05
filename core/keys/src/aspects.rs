@@ -28,15 +28,10 @@ pub fn history_key(role: Role, epoch: &Epoch) -> HistoryKey {
 /// The keyset of an epoch: where `kem`, its KEM public key `kdf("kem", secret)` (spec/crypto.md
 /// §3; the rotator decides by Published KEM keys), listing `supersedes` and the digest of the
 /// rotation's `names` (§4), with no left-out keysets or carried lowerings yet (`produce::rotate`
-/// adds them). Of role `r`, a write epoch's write key or an admin epoch's delete key as `key`
+/// adds them). Of role `r`, a write epoch's write key as `key`
 /// (spec/crypto.md §3); a sync keyset's step key and claim epoch are `produce::rotate`'s.
 pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet<Epoch>, names: &Names, kem: bool) -> Keyset {
-    let key = match r {
-        Role::Write => Some(osis_crypto::RoleKey::Write),
-        Role::Admin => Some(osis_crypto::RoleKey::Delete),
-        _ => None,
-    };
-    let key = key.map(|k| ct::SigningKey::Ed25519(osis_crypto::role_key(k, secret.secret()).verifying_key().to_bytes().to_vec()));
+    let key = (r == Role::Write).then(|| ct::SigningKey::Ed25519(osis_crypto::role_key(osis_crypto::RoleKey::Write, secret.secret()).verifying_key().to_bytes().to_vec()));
     Keyset {
         epoch: to_schema(epoch),
         kem_key: kem.then(|| KemKey::X25519MlKem768(secret.kem().public().as_bytes().to_vec())),

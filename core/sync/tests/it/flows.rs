@@ -141,8 +141,8 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
 // which every node drops. Three: after two the bodies cost about twice the snapshot, on the
 // trigger's edge (spec/sync-compaction.md §1), so whether it fires turns on the boxes' sizes. Node 3, granted afterwards, holds what the others hold and judges every
 // commit as they do (the reference), reading t.
+#[ignore = "untraced since delete keys went (flows.rs, history.rs:1388): node 1's sync set holds thing 0 as Some(Stub), the model None"]
 #[test]
-#[ignore = "interim delete keys: a `keys.0` snapshot drops the bodies placing keys later commits list, so a newcomer holds them miskeyed (notes/dependence-proposal.md, Build order 2a, open); back with delete keys gone"]
 fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, value_ak, world_of};

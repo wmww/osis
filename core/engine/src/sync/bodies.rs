@@ -315,8 +315,7 @@ pub(crate) fn regenerate_in(tx: &mut Tx<'_>, b: &BlobId, row: &BlobOf) -> Result
     let Some(resolved) = resolved_header(tx, &row.commit, &cb) else { return Ok(None) };
     let Ok(env) = osis_commit::regenerate(&cb, &resolved, &seal.sections) else { return Ok(None) };
     let ais = env.ais();
-    let groups = osis_commit::prefix_groups(&resolved, ais.iter().copied())?;
-    let prefix = osis_blob::Prefix::for_delete_keys(row.salt, &cb.header.blind, osis_commit::prefix_expiry(&resolved, &ais).map(Time), &groups)?.with_class(osis_blob::Class::of_marker(resolved.ephemeral)).with_blocks(seal.blocks.clone())?;
+    let prefix = osis_blob::Prefix::new(row.salt, osis_commit::prefix_expiry(&resolved, &ais).map(Time))?.with_class(osis_blob::Class::of_marker(resolved.ephemeral)).with_blocks(seal.blocks.clone())?;
     let (_, blob) = osis_blob::frame_under(osis_crypto::BlobKey::of_blob(seal.key.clone()), &prefix, &env.encode())?;
     Ok((osis_blob::blob_id(&blob) == *b).then_some(blob))
 }
@@ -1274,11 +1273,11 @@ impl Engine {
                 // of the own store under `s` (`certblobs`): one any node logged counts as this
                 // node's own; its prefix a certificate blob's (`CertBlob::of`), else bad input
                 let Ok((_, pt)) = osis_blob::open(bytes, &key) else { return Ok(Opened::Bad) };
-                if super::certblobs::CertBlob::of(bytes, &key, BTreeSet::new()).is_none() {
+                if super::certblobs::CertBlob::of(bytes, BTreeSet::new()).is_none() {
                     return Ok(Opened::Bad);
                 }
                 if let Some(tids) = self.take_record_blob(blob, &pt)? {
-                    let Some(mut c) = super::certblobs::CertBlob::of(bytes, &key, tids.clone()) else { return Ok(Opened::Bad) };
+                    let Some(mut c) = super::certblobs::CertBlob::of(bytes, tids.clone()) else { return Ok(Opened::Bad) };
                     c.under = self.wrap_opened_under(&t, blob, wrap);
                     self.note_cert_blob(s, blob, c)?;
                     return Ok(Opened::Records(tids));

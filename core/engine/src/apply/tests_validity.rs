@@ -809,8 +809,10 @@ mod keys_tests {
         let keys_ak = osis_base::Ak::new("keys.0").unwrap();
         let before = lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap();
         assert!(matches!(lp.peers[1].engine.snapshot(&t, &keys_ak), Err(crate::Error::Permission { .. })), "refused writer-side");
-        // the writer's state with a forged admin keyset (its write keyset) under a dot nobody holds
-        let forged = before.write.clone().unwrap();
+        // the writer's state with a forged admin keyset (its write keyset, no write key) under a
+        // dot nobody holds
+        let mut forged = before.write.clone().unwrap();
+        forged.key = None;
         assert_ne!(Some(&forged), before.admin.as_ref());
         let st = lp.peers[1].engine.state(&t, &keys_ak).unwrap().unwrap();
         let ts = lp.peers[1].engine.core.hlc.next();

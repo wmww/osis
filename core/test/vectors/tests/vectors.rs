@@ -47,7 +47,6 @@ generated! {
     keys_seed => "keys/seed",
     box_boxes => "box/boxes",
     wrap_wrap => "wrap/wrap",
-    delete_keys => "delete/keys",
     sign_signatures => "sign/signatures",
     schema_core => "schema/core",
     proto_messages => "proto/messages",

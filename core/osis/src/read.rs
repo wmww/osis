@@ -371,7 +371,7 @@ impl Reader<'_> {
 
     /// This node's effective role on `tid` now (`None`: no access); the acting thing's when
     /// there is one. A write or admin role reads as read until this node holds the thing's delete
-    /// keys, which every write on it lists (spec/crypto.md §7): until then a write is `Permission`.
+    /// keys (spec/crypto.md §4): until then a write is `Permission`.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         let role = match self.acting {
             Some(a) => self.e.actor_role(&a, &tid).filter(|_| !self.hidden(tid)),

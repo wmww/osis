@@ -178,9 +178,7 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
 
 // spec/permissions.md §5.1, spec/commits.md §5 Invalid: a side chosen late, after content its
 // default dropped as invalid, reads as a node that always stood there once the dropped write
-// comes again. `a` writes, ordered between the two removals (after b's, its write would list the
-// keys of a's removal, void on b's side: unjudgeable there, not invalid, spec/commits.md §4 Delete
-// keys); peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
+// comes again. `a` writes, ordered between the two removals; peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
 // from the start.
 #[test]
 fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
@@ -251,7 +249,6 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
 // at a reopen. Fails where `gives` judges g alone.
-#[ignore = "interim delete keys: g and k's self-removal list the keys of b's rotations, void on a's side (a removed b first), so at peer 3 both pend Miskeyed(t) for good (disputes.rs:273 `k's self-removal applies`; spec/commits.md §4 Delete keys gives unjudgeable, not invalid); back with delete keys gone (notes/dependence-proposal.md, Store authority)"]
 #[test]
 fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
     let mut f = fight(5);
@@ -552,7 +549,6 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     f.lp.deliver(3, &pk).unwrap();
     send_carried(&mut f.lp, 1, 2, &w);
     f.lp.deliver(2, &pk).unwrap();
-    assert!(f.lp.peers[2].engine.pends(&id), "its keys placed by a's removal, not held");
     send_carried(&mut f.lp, 0, 2, &r);
     assert_eq!(f.lp.peers[2].engine.commit_parts_missing().get(&id), f.lp.peers[3].engine.commit_parts_missing().get(&id), "either order");
     let p = &mut f.lp.peers[3];

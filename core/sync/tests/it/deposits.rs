@@ -41,7 +41,7 @@ fn deposit_key(n: u8) -> SigningSecret {
 /// A blob of `n` payload bytes with prefix expiry `expiry` (`tag` makes it distinct).
 fn blob(tag: u64, n: usize, expiry: Option<u64>) -> (BlobId, Vec<u8>) {
     let mut rng = SeededRng::from_u64(tag ^ 0x5eed);
-    let p = Prefix::new(Prefix::random_salt(&mut rng), expiry.map(Time), vec![]).unwrap();
+    let p = Prefix::new(Prefix::random_salt(&mut rng), expiry.map(Time)).unwrap();
     let (_, bytes) = osis_blob::frame(&p, &vec![tag as u8; n], &mut rng).unwrap();
     (osis_blob::blob_id(&bytes), bytes)
 }
@@ -440,7 +440,6 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
 // unread) deposited. Node 0 comes back beside node 1 alone: it takes the deposit and promotes it
 // (stamped in its store under the new head), and node 1 takes the stamped entry in place of the
 // deposit (what readers pull).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     use crate::harness::history::{Gives, three, value_ak};
@@ -558,7 +557,6 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
 // (ended: judged in the step that applies the change, whether connected or not): a deposit owed to a
 // node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_1() {
     assert!(deposit_items_to_a_peer_back(false) >= 1, "owed: it goes as the peer is back");

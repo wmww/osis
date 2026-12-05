@@ -18,15 +18,6 @@ impl Secrets for VSecrets {
     fn dedup(&self, _: &Tid) -> Option<Secret32> {
         Some(s32(0x30))
     }
-    fn admin_key(&self, _: &Tid) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&s32(0x31)).verifying_key())
-    }
-    fn purge_author_key(&self) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&s32(0x32)).verifying_key())
-    }
-    fn write_key(&self, _: &Tid) -> Option<osis_crypto::VerifyingKey> {
-        Some(osis_crypto::DeleteSecret::write(&s32(0x33)).verifying_key())
-    }
 }
 
 const SIGNER: Tid = Tid::from_bytes([0x21; 15]);
@@ -80,7 +71,6 @@ fn record(name: &str, spec: &str, c: &CommitBlob) -> Record {
     let mut r = case(name, spec)
         .with("signing-seed", hex(s32(0x35).expose()))
         .with("dedup", hex(s32(0x30).expose()))
-        .with("delete-secrets", format!("1:{} 2:{} 3:{}", hex(s32(0x31).expose()), hex(s32(0x32).expose()), hex(s32(0x33).expose())))
         .with("blind", hex(&BLIND));
     for p in &c.parts {
         r = r.with(&format!("delta-{}", p.ai), hex(&p.delta));
@@ -114,7 +104,7 @@ fn role_builder() -> CommitBuilder {
     b
 }
 
-/// `role_commit` with header flags bit 1 set (spec/wire.md §4 field 17).
+/// `role_commit` with header flags bit 1 set (spec/wire.md §4 field 13).
 fn adminless_role_commit() -> CommitBlob {
     let mut b = role_builder();
     b.adminless = true;
@@ -180,7 +170,7 @@ pub fn headers() -> VecFile {
     let c = content();
     cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
     cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
-    cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 17; spec/permissions.md §2", &adminless_role_commit()));
+    cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 13; spec/permissions.md §2", &adminless_role_commit()));
     cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, §5", &snapshot()));
     let e = ephemeral(osis_commit::EphClass::Plain);
     cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
@@ -210,9 +200,6 @@ pub fn headers() -> VecFile {
     let mut x = h.clone();
     x.aspects[0].lo = 0;
     cases.push(reject("empty counter range on a content commit", "spec/wire.md §4", &x, "counter-range"));
-    let mut x = h.clone();
-    x.keys.reverse();
-    cases.push(reject("delete keys out of order", "spec/wire.md §4", &x, "order"));
     cases.extend(more_accepted());
     cases.extend(several_things());
     cases.extend(more_rejected(&c.header));
@@ -313,17 +300,11 @@ fn more_accepted() -> Vec<Record> {
     let mut r = case("linked aspect list", "spec/wire.md §4, §5, §6")
         .with("signing-seed", hex(s32(0x35).expose()))
         .with("dedup", hex(s32(0x30).expose()))
-        .with("delete-secrets", format!("1:{} 2:{} 3:{}", hex(s32(0x31).expose()), hex(s32(0x32).expose()), hex(s32(0x33).expose())))
         .with("randomness", hex(&randomness))
         .with("aspect-list-blake3", hex(&osis_base::hash::hash(&c.header.list_bytes(ListField::Aspects).unwrap())));
     for (i, id) in bl.list_blobs.iter().enumerate() {
         let (p, plain) = &sink.blobs[id];
-        // one empty group (spec/wire.md §5), under the link blind of the blob key the test sink
-        // returns (zero), bound to the header's signer
-        assert_eq!(p.thing, SIGNER);
-        let framed = osis_blob::Prefix::for_delete_keys(p.salt, &osis_crypto::thing_blind(&osis_crypto::link_blind(&[0; 32]), p.thing.as_bytes()), p.expiry.map(Time), std::slice::from_ref(&p.keys)).unwrap();
-        assert_eq!(framed.commitments().count(), 0);
-        r = r.with(&format!("list-blob-{i}"), format!("{} {} {} {}", hex(&id.0), hex(&p.salt), hex(&framed.commitments().copied().collect::<Vec<_>>().concat()), hex(plain)));
+        r = r.with(&format!("list-blob-{i}"), format!("{} {} {}", hex(&id.0), hex(&p.salt), hex(plain)));
     }
     out.push(r.with("header", hex(&c.header.encode())).with("commit-id", hex(&c.id().0)).with("signature", hex(&c.sigs.signature.0)).with("blob", hex(&c.encode())));
     out
@@ -438,32 +419,6 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     x.validate().unwrap();
     x.frontier = frontier;
     out.push(reject("frontier on a role compaction snapshot", "spec/wire.md §4", &x, "frontier"));
-    let mut x = content.clone();
-    x.keys.push(DeleteKey::new(3, &osis_crypto::DeleteSecret::write(&s32(0x37)).verifying_key()));
-    out.push(reject("delete key no aspect lists", "spec/wire.md §4", &x, "unused-key"));
-    // one purge author per commit: a second level-2 key, listed by a second aspect, is bad input
-    let mut x = content.clone();
-    let (k1, k2) = (x.keys[0], x.keys[1]);
-    let other = DeleteKey::new(2, &osis_crypto::DeleteSecret::write(&s32(0x38)).verifying_key());
-    x.keys.push(other);
-    x.keys.sort();
-    let ix = |k: &DeleteKey| x.keys.iter().position(|y| y == k).unwrap();
-    let (i1, i2, io) = (ix(&k1), ix(&k2), ix(&other));
-    x.aspects[0].keys = vec![i1, i2];
-    let mut a = x.aspects[0].clone();
-    a.ak = Ak::new("app:title2.0").unwrap();
-    a.keys = vec![i1, io];
-    x.aspects.push(a);
-    assert!(x.validate().is_err_and(|e| e.to_string().contains("level-2")), "the level-2 rule refuses it");
-    out.push(reject("two level-2 delete keys", "spec/wire.md §4 field 11", &x, "level-2"));
-    let mut x = content.clone();
-    x.keys.remove(1);
-    x.aspects[0].keys = vec![0];
-    out.push(reject("author_or_admin purge-by without its level-2 key", "spec/crypto.md §7", &x, "delete-levels"));
-    let mut x = content.clone();
-    x.keys.remove(0);
-    x.aspects[0].keys = vec![0];
-    out.push(reject("author_or_admin purge-by without its level-1 key", "spec/crypto.md §7", &x, "delete-levels"));
     let mut x = m.clone();
     x.form = SESSION;
     out.push(reject("session form on a role commit", "spec/commits.md §3", &x, "form"));
@@ -477,8 +432,6 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     let s = session_commit().header;
     let mut x = s.clone();
     x.aspects[0].purge_by = PurgeBy::Admin;
-    x.aspects[0].keys.truncate(1);
-    x.keys.truncate(1);
     out.push(reject("session-form ephemeral commit not purgeable by writer", "spec/commits.md §2", &x, "ephemeral"));
     let mut v = osis_base::decode(&s.encode(), &osis_base::Limits::DEFAULT).unwrap();
     if let Value::List(items) = &mut v {
@@ -502,7 +455,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     // header flags (field 17): 0 is absent, bits above 1 are reserved, bit 1 is a role commit's
     let mut x = content.clone();
     x.adminless = true;
-    out.push(reject("adminless mark on a content commit", "spec/wire.md §4 field 17", &x, "flags"));
+    out.push(reject("adminless mark on a content commit", "spec/wire.md §4 field 13", &x, "flags"));
     for (name, f) in [("header flags of 0", 0), ("reserved header flag", 4)] {
         let mut v = osis_base::decode(&m.encode(), &osis_base::Limits::DEFAULT).unwrap();
         if let Value::List(items) = &mut v {
@@ -510,13 +463,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
         }
         let bytes = osis_base::encode(&v);
         assert!(Header::decode(&bytes).is_err(), "{name}");
-        out.push(case(name, "spec/wire.md §4 field 17").with("header", hex(&bytes)).with("reject", "flags"));
+        out.push(case(name, "spec/wire.md §4 field 13").with("header", hex(&bytes)).with("reject", "flags"));
     }
-    // a delete key that is no valid Ed25519 point
-    let mut x = content.clone();
-    x.keys[0].key = [0; 32];
-    let bytes = x.encode();
-    assert!(Header::decode(&bytes).is_err());
-    out.push(case("delete key not a valid point", "spec/wire.md §4").with("header", hex(&bytes)).with("reject", "delete-key"));
     out
 }

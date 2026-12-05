@@ -1,13 +1,12 @@
 //! osis-keys: per-role epochs with forks, `keys.0` and `secrets.0` writes, box production and
 //! opening, history boxes, derived secrets, the covers rule, holders (sealing, staleness, key
 //! access), the things a removal reaches, wrap epoch
-//! choice, unit epochs and delete keys (spec/crypto.md §3–§5, §7; spec/permissions.md §3).
+//! choice, unit epochs (spec/crypto.md §3–§5; spec/permissions.md §3).
 //! Layer 3 (notes/architecture.md). Notes: notes/keys-impl.md.
 #![forbid(unsafe_code)]
 
 pub mod aspects;
 pub mod covers;
-pub mod delete;
 pub mod epoch;
 pub mod members;
 pub mod error;
@@ -24,6 +23,5 @@ pub use names::{AllHeld, Held, Key, Name, Names, NamesDigest, Own};
 pub use error::Error;
 pub use open::{HistoryAlts, has_box, Opened, Opener, ingest, ingest_held, ingest_with, open_boxes, open_histories};
 pub use osis_crypto::Epoch;
-pub use delete::delete_candidates;
 pub use wrap::{head_stale, registered_epoch, registered_key, registration_epochs, wrap_epoch};
 pub use produce::{Carried, Derive, HistoryBox, HistoryBoxes, HolderKeys, LeftOut, Recipient, Rotated, Rotation, box_dropped, box_holder, box_keysets, history_adds, history_boxes, reseal_holder, roles_up_to, rotate, rotate_leaving_out, symmetric_box};

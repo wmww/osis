@@ -13,7 +13,6 @@ Some steps only a node with a particular power can take: promoting (an admin), r
 - **A store on a step no running node holds** waits forever to register (issues/sync-unbuilt.md, Convergence).
 - **Readers of a junk-deposited section** wait for a writer that opens it (rule: spec/sync-hostile.md §2, "until a writer of S that opens the section is online").
 - **A filled deposit budget** waits for an admin (rule: spec/sync-hostile.md §2, "while no admin is online").
-- **Deletes by a lowered holder at stores** stay until a writer logs the entries again (issues/lowered-writer-deletes-at-stores.md; rule: spec/sync-hostile.md §2).
 - **An ended link** is followed for good while every source refuses its claim: a wait that never ends rather than one on a role (issues/sync-link-first-contact.md).
 
 ## Not a problem

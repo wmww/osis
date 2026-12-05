@@ -565,7 +565,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
     let view = Arc::new(crate::engine::View::of(&h, super::paths::decided(tx.core, &h, &blob.keys)));
     let read = super::PartsRead::of(&h, &parts.whole);
-    tx.core.note_keys_of(&id, &h);
     if h.kind.is_role() {
         validity::note_required(tx.core, &h, &id, &read);
         validity::add_role_commit(tx.core, &view, &h.path, &id, read.perm());

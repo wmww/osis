@@ -20,11 +20,6 @@ pub(crate) fn ts(wall: u64) -> Ts {
     Ts::make(Time(wall), 0).unwrap()
 }
 
-/// A valid delete key at `level` from secret `[b; 32]`.
-pub(crate) fn dkey(level: u8, b: u8) -> DeleteKey {
-    DeleteKey::new(level, &osis_crypto::DeleteSecret::write(&Secret32::from_bytes([b; 32])).verifying_key())
-}
-
 /// The test signer's session nonce (spec/crdt.md §2.1).
 pub(crate) const NONCE: [u8; 16] = [0x5e; 16];
 pub(crate) const SESSION: Form = Form::Session(NONCE);
@@ -44,7 +39,6 @@ pub(crate) fn sample_header() -> Header {
             lo: 1,
             hi: 2,
             purge_by: PurgeBy::AuthorOrAdmin,
-            keys: vec![0, 1],
             hash: [9; 32],
             replaces: Some(CommitId([8; 32])),
             original_floor: 3,
@@ -52,7 +46,6 @@ pub(crate) fn sample_header() -> Header {
         purge: vec![],
         undoes: Some(CommitId([4; 32])),
         blind: [5; 16],
-        keys: vec![dkey(1, 1), dkey(2, 2)],
         frontier: None,
         links: Links::default(),
         ephemeral: None,
@@ -102,9 +95,6 @@ pub(crate) fn header_value(h: &Header) -> Value {
 #[test]
 fn id_covers_fields() {
     let h = sample_header();
-    let mut h2 = h.clone();
-    h2.keys[0] = dkey(1, 3);
-    assert_ne!(h.id(), h2.id());
     let mut h2 = h.clone();
     h2.blind[0] ^= 1;
     assert_ne!(h.id(), h2.id());
@@ -159,10 +149,6 @@ fn header_rejects_malformed() {
     assert!(matches!(mutate(6, Value::List(vec![Value::Int(1), Value::Int(2)])), Error::Malformed(_)));
     assert!(matches!(mutate(9, Value::List(vec![Value::Int(1), Value::Int(2)])), Error::Malformed(_)));
     assert!(matches!(mutate(10, Value::Bytes(vec![0; 15])), Error::Malformed(_)));
-    assert!(matches!(mutate(11, Value::List(vec![Value::List(vec![Value::Int(4), Value::Bytes(dkey(1, 1).key.to_vec())])])), Error::Malformed(_)));
-    // a delete key of the wrong length, or not a valid point
-    assert!(matches!(mutate(11, Value::List(vec![Value::List(vec![Value::Int(1), Value::Bytes(vec![0; 16])])])), Error::Malformed(_)));
-    assert!(matches!(mutate(11, Value::List(vec![Value::List(vec![Value::Int(1), Value::Bytes(vec![0; 32])])])), Error::Malformed(_)));
     let mut short = items.clone();
     short.pop();
     assert!(Header::decode(&osis_base::encode(&Value::List(short))).is_err());
@@ -170,15 +156,15 @@ fn header_rejects_malformed() {
     let Value::List(groups) = &items[7] else { unreachable!() };
     let Value::List(group) = &groups[0] else { unreachable!() };
     let groups_of = |gs: Vec<Vec<Value>>| Value::List(gs.into_iter().map(Value::List).collect());
-    let hash = group[6].clone();
+    let hash = group[5].clone();
     for bad in [Value::Bytes(vec![0; 31]), Value::List(vec![hash])] {
         let mut g = group.clone();
-        g[6] = bad;
+        g[5] = bad;
         assert_eq!(osis_base::Classified::class(&mutate(7, groups_of(vec![g]))), osis_base::ErrorClass::BadInput);
     }
     // a group of no aspect or of a partial one, or two groups of one thing
     assert!(matches!(mutate(7, groups_of(vec![group[..1].to_vec()])), Error::Malformed(_)));
-    assert!(matches!(mutate(7, groups_of(vec![group[..7].to_vec()])), Error::Malformed(_)));
+    assert!(matches!(mutate(7, groups_of(vec![group[..6].to_vec()])), Error::Malformed(_)));
     let mut later = group.clone();
     later[1] = Value::Str("app:titles.0".into());
     assert!(matches!(mutate(7, groups_of(vec![group.clone(), later.clone()])), Error::Malformed(_)));

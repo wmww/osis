@@ -23,11 +23,11 @@ use std::sync::Arc;
 /// rotator's of the role) and the boxes opened here; the departures from held grant writes. No
 /// clock or step decides it: every holder judging the same role entries has the same head.
 pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
-    let empty = || Head::new(*t, Vec::new(), Vec::new(), Vec::new());
+    let empty = || Head::new(*t, Vec::new(), Vec::new());
     let Some(e) = tx.core.epochs(t) else { return Ok(empty()) };
     let deps = crate::rotation::departures(tx, t)?;
-    let (mut sync, mut write, mut delete) = (Vec::new(), Vec::new(), Vec::new());
-    for r in [Role::Sync, Role::Write, Role::Admin] {
+    let (mut sync, mut write) = (Vec::new(), Vec::new());
+    for r in [Role::Sync, Role::Write] {
         let re = e.role(r);
         for ep in re.current() {
             if crate::rotation::uncovered(tx, t, r, &ep, &deps)? {
@@ -41,12 +41,11 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
                     let vk = |k| s.as_ref().map(|s| role_key(k, s).verifying_key());
                     sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: tx.core.step_keys(t, &ep) });
                 }
-                Role::Write => write.extend(key),
-                _ => delete.extend(key),
+                _ => write.extend(key),
             }
         }
     }
-    Ok(Head::new(*t, sync, write, delete))
+    Ok(Head::new(*t, sync, write))
 }
 
 impl Core {

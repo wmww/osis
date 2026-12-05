@@ -8,7 +8,6 @@ pub mod cbor;
 pub mod chunker;
 pub mod commit;
 pub mod crdt;
-pub mod delete;
 pub mod judgment;
 pub mod kdf;
 pub mod lan;
@@ -38,7 +37,7 @@ pub struct Generated {
 }
 
 /// Every generator. A new one adds its line here.
-pub const GENERATED: [Generated; 19] = {
+pub const GENERATED: [Generated; 18] = {
     const fn g(name: &'static str, generate: fn() -> VecFile) -> Generated {
         Generated { name, generate, check: None }
     }
@@ -52,7 +51,6 @@ pub const GENERATED: [Generated; 19] = {
         g("keys/seed", keys::seed),
         g("box/boxes", boxes::boxes),
         g("wrap/wrap", wrap::wrap),
-        g("delete/keys", delete::keys),
         g("sign/signatures", sign::signatures),
         g("schema/core", schema::core),
         g("proto/messages", proto::messages),

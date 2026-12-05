@@ -52,12 +52,8 @@ The role-write pair (notes/removal.md, Nothing vouches for a role write) arises 
 - A witness contested by a removed key's backdated lowering: answered as for content addenda (notes/write-path.md §1, First received).
 So the purge property has no pair of its own: no weaker promise is needed beyond the content one.
 
-## Delete keys
-spec/crypto.md §7; argued, not modelled.
-- A store checks a delete signature per commitment group of the blob's prefix, one level per member of a delta's purge-by set (spec/sync-store.md §6 Delete). So a deleter must hold the purge right by class over everything in the blob, as of the epochs the header lists. One purge author per commit gives at most one level-2 key per commit.
-- Every party with write on the purge author holds its write secret by derivation (spec/permissions.md §3), including members that never wrote the thing: the key proves "could hold", which is what a store may check.
-- A removed party keeps every secret it held, so its delete keys match every blob written at epochs it held, for good; a rotation only keys new blobs. The model's `could hold` gate is the soundness half; the over-reach is the cost. osis-sync `delete_keys::` tests each check with it planted out.
-- A writer lowered to read keeps S's sync key, so its old level-2 key deletes its own writes at a store that cannot read, while every reader still reads the write: issues/lowered-writer-deletes-at-stores.md. Removed outright, the sync key rotates and its Delete answers 9.
+## Deletes at stores
+A bag's current writers delete at its stores (spec/sync-store.md §6 Delete, spec/permissions.md §6 At stores): one head write key signature per item. Why, and what it costs a purger who is not a writer of a carrying bag: notes/purge-options.md option (a), issues/purge-not-prompt-at-carrying-bags.md.
 
 ## The history setting
 `retention^.0` (spec/commits.md §5 The setting):

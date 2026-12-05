@@ -1,30 +1,10 @@
-//! Prefix inputs of a commit blob (the commitment groups and expiry, spec/wire.md §5), the
+//! Prefix inputs of a commit blob (its expiry, spec/wire.md §5), the
 //! purge rewrite and the whole-commit size check (spec/commits.md §5; spec/sync-judgement.md §1).
 
 use crate::blob::{CommitBlob, Section, part_len};
-use crate::header::{DeleteKey, Header};
-use crate::Error;
+use crate::header::Header;
 use osis_base::cbor::head_len;
-use osis_base::format::{COMMITMENT_LEN, MAX_DRIFT_MS, PREFIX_FIXED_LEN};
-
-/// The commitment groups of a blob of `h` whose sections list aspects `ais` (every section's,
-/// opened or not): one group per distinct delete-key set among them, each in header key order,
-/// groups in order of their first aspect (spec/wire.md §5). Zero aspects (a header-only blob): none. The order given does not matter.
-pub fn prefix_groups(h: &Header, ais: impl IntoIterator<Item = usize>) -> Result<Vec<Vec<DeleteKey>>, Error> {
-    let mut groups: Vec<Vec<DeleteKey>> = Vec::new();
-    let mut sets: Vec<&Vec<usize>> = Vec::new();
-    let ais: std::collections::BTreeSet<usize> = ais.into_iter().collect();
-    for ai in ais {
-        let a = h.aspects.get(ai).ok_or(Error::Malformed("part index out of range"))?;
-        if sets.contains(&&a.keys) {
-            continue;
-        }
-        let keys = a.keys.iter().map(|i| h.keys.get(*i).copied().ok_or(Error::Malformed("delete key index out of range"))).collect::<Result<Vec<_>, _>>()?;
-        sets.push(&a.keys);
-        groups.push(keys);
-    }
-    Ok(groups)
-}
+use osis_base::format::{MAX_DRIFT_MS, PREFIX_FIXED_LEN};
 
 /// The prefix expiry of a blob of `h`: the commit's `expires`; for a relay-only commit (which
 /// has none) `relay_end`.
@@ -57,11 +37,10 @@ pub const COMMIT_PAST_BLOB: &str = "the commit does not fit a blob";
 
 /// An upper bound on the framed size of `c` as one blob (spec/sync-judgement.md §1: no size split):
 /// a section per thing with the deepest derivation chain (its list and ciphertext heads at their
-/// widest, its thing's path), a commitment group per distinct key set, an index per aspect, every delta's bytes.
+/// widest, its thing's path), an index per aspect, every delta's bytes.
 pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     let h = &c.header;
     let things = h.aspects.iter().map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len().max(1);
-    let groups = prefix_groups(h, 0..h.aspects.len()).map_or(h.aspects.len(), |g| g.len());
     let fixed = 1usize.saturating_add(h.encode().len()).saturating_add(c.sigs.encoded_len()).saturating_add(head_len(things as u64));
     // in a split commit each section's `Contents` head and key list head, and each thing's path
     // key in its content and its role section (`[index, bytes]` at its widest)
@@ -74,7 +53,7 @@ pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
     // (spec/sync-store.md §3: counted where it is framed)
     let roles = h.aspects.iter().filter(|a| osis_schema::core_types::under_roles(a.ak.as_str())).map(|a| a.tid).collect::<std::collections::BTreeSet<_>>().len();
     let blocks = 1usize.saturating_add(roles.saturating_mul(MIN_CLAIM_BLOCK));
-    let prefix = PREFIX_FIXED_LEN.saturating_add(groups.saturating_mul(1 + 3 * COMMITMENT_LEN)).saturating_add(blocks);
+    let prefix = PREFIX_FIXED_LEN.saturating_add(blocks);
     osis_crypto::blob_len(prefix, fixed.saturating_add(parts).saturating_add(things.saturating_mul(section)).saturating_add(heads).saturating_add(keyed))
 }
 
@@ -82,7 +61,6 @@ pub(crate) fn blob_bound(c: &CommitBlob) -> usize {
 /// Purge rewrite: the same header and signature without the deltas `drop` names (header-only
 /// when none remain), with every path key it holds: a path is header data, kept with the header
 /// (an encryption carries only its own parts' things' keys: `seal_commit`, `seal_header_only`).
-/// Its prefix groups are those of its remaining aspects (`prefix_groups`).
 pub fn rewrite(c: &CommitBlob, drop: impl Fn(usize) -> bool) -> CommitBlob {
     let parts: Vec<_> = c.parts.iter().filter(|p| !drop(p.ai)).cloned().collect();
     CommitBlob { header: c.header.clone(), sigs: c.sigs.clone(), parts, keys: c.keys.clone() }

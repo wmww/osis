@@ -359,7 +359,6 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
 // writes on it, signed by its node thing along node, account, K. Node 1, a told grantee holding T
 // and connected only to node 0, learns node 2's account from the record blob node 0 logs beside
 // the write, and reads the write.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_link_joiners_write_reaches_another_reader_spec_commits_4() {
     let mut w = contacts();

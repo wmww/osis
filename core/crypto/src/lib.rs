@@ -1,4 +1,4 @@
-//! osis-crypto: suite 1 primitives and every derivation, box, wrap and delete key of spec/crypto.md
+//! osis-crypto: suite 1 primitives and every derivation, box and wrap of spec/crypto.md
 //! (layouts: spec/wire.md §3, §5, §7, §8). Pure functions; randomness is injected
 //! (`&mut dyn CryptoRngCore`), secrets are zeroized on drop and never printed.
 //! Layer 1 (notes/architecture.md). Notes: notes/crypto.md.
@@ -7,7 +7,6 @@
 pub mod aead;
 mod blob;
 mod boxes;
-mod delete;
 mod claim;
 mod error;
 pub mod kdf;
@@ -19,7 +18,6 @@ mod secret;
 mod sign;
 
 pub use blob::{BlobKey, SECTION_NONCE_LEN, Trial, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_section, pad, padme, reseal_section, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
-pub use delete::{DeleteSecret, blind, commitment, link_blind, thing_blind, verify_delete};
 pub use boxes::{BoxForm, BoxItem, BoxSlot, Epoch, HistoryEntry, open_box, open_form_box, read_open_box, open_history, open_joint_box, open_symmetric_box, roles_secret, seal_box, seal_history, seal_joint_box, wrap_symmetric_box};
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, X25519Secret, open_sealed, seal, seal_with};

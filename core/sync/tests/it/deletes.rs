@@ -1,4 +1,4 @@
-//! Deletes by level at a node keeping S unread (spec/sync-store.md §6 Delete, spec/crypto.md §7):
+//! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete):
 //! a writer that is no admin of S deletes there what it may purge, by the delete keys of the
 //! levels it holds, never what it holds no level key for. On `three`: node 0 (admin) makes thing
 //! 0, node 1's account keeps it unread, node 2 writes it; `four` adds a second writer, node 3.
@@ -72,13 +72,9 @@ fn gone_at_unread(w: &mut World, s: &Unit, held: &[BlobId]) -> bool {
     held.iter().all(|b| w.store(1).entry(s, b).unwrap().is_none())
 }
 
-// spec/sync-store.md §6 (Delete), spec/crypto.md §7: a writer's purge of its own write reaches a
-// node keeping S unread with no admin connected: the entry is deleted there by the writer's level
-// keys, and stays deleted across restarts. The commit's two deltas under different purge-by
-// frame two commitment groups (levels 1, 2 and levels 1, 2, 3); the groups the writer signs for
-// are those the blob's prefix bears, and its level-2 key alone covers both. (Level 3 by a writer
-// that is not the author: `a_writer_deletes_only_what_it_may_purge_spec_sync_judgement_3`.)
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
+// spec/sync-store.md §6 (Delete), spec/permissions.md §6 (At stores): a writer's purge of its own
+// write reaches a node keeping its thing's unit unread at once, with no admin connected: the
+// entry is deleted there by the writer's head write key, and stays deleted across restarts.
 #[test]
 fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_sync_store_6() {
     let (mut w, t, s) = three();
@@ -92,14 +88,6 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_s
     w.run();
     let held = at_unread(&mut w, 2, &s, &c);
     assert!(!held.is_empty(), "node 1 holds the write");
-    for b in &held {
-        let bytes = w.bytes(1, b).unwrap();
-        let real = osis_blob::clear_prefix(&bytes).unwrap().unwrap();
-        let basis = w.engine(2).blob_delete_basis(b).unwrap();
-        let set = |p: &osis_blob::Prefix| p.groups().iter().cloned().collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(real.groups().len(), 2, "two groups");
-        assert_eq!(set(&basis.prefix), set(&real), "the writer's groups are the prefix's");
-    }
     w.power_off(0);
     purge_of(&mut w, 2, t, c, &[value_ak(), other]);
     w.run();
@@ -119,7 +107,6 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread_spec_s
 // by its author or an admin only; with the admin and the author away, writer 2 deletes the
 // replaced one any writer may purge at the node keeping S unread (level 3), and the other stays
 // (it holds no level key there).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_writer_deletes_only_what_it_may_purge_spec_sync_judgement_3() {
     let (mut w, t, s) = four();
@@ -179,7 +166,6 @@ fn purged_while_away(purger: usize, restart: bool) -> bool {
 // unread is owed while its stream shows the entry, up or away: the admin's purge (by its delete
 // key) made while node 1 is away deletes the entry there once it is back. (By a writer's level
 // key: the next test, which also restarts the purger.)
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_purge_made_while_the_unread_store_is_away_deletes_there_on_return_spec_sync_judgement_3() {
     assert!(purged_while_away(0, false), "the purge deleted it at node 1 on return");
@@ -191,7 +177,6 @@ fn a_purge_made_while_the_unread_store_is_away_deletes_there_on_return_spec_sync
 // and its Delete to node 1 is lost as node 1 goes away again; node 1 comes back, and the Delete goes
 // again on the new connection, only once its digests agreed there. Fails with acts going on the
 // record's connection at its take (`Ground::connected` as `conn_of`).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn an_owed_delete_waits_for_the_digests_to_agree_spec_sync_opens_3() {
     let (mut w, t, s, c, held) = written();
@@ -230,7 +215,6 @@ fn an_owed_delete_waits_for_the_digests_to_agree_spec_sync_opens_3() {
 // spec/sync-judgement.md §3 (Deletes; Dropped bodies): the owed delete survives a restart of the
 // purging writer while node 1 is away; it signs from the prefix salt and aspects it kept of the
 // dropped blob (`BlobOf`), its bytes gone. (An admin's delete key needs no kept blob.)
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn an_owed_delete_survives_the_purgers_restart_spec_sync_judgement_3() {
     assert!(purged_while_away(2, true), "the purge deleted it at node 1 after the purger's restart");
@@ -239,7 +223,6 @@ fn an_owed_delete_survives_the_purgers_restart_spec_sync_judgement_3() {
 // spec/sync-judgement.md §3 (What a source holds), scaling: a store source coming back judges
 // again only what is owed there, never each entry its stream shows: its leaving and return
 // judge as many bodies toward it with 2 entries shown as with 6.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_source_coming_back_judges_only_what_is_owed_there() {
     let toward = |n: usize| {
@@ -291,7 +274,6 @@ fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
 // logs the rewrite without it (one entry each, the same one), and the writer's delete takes the
 // old blob from the node keeping S unread once the rewrite is there; the other part still reads,
 // and the purged one reads as if never written.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_purge_of_one_part_rewrites_the_blob_everywhere_spec_sync_judgement_2() {
     let (mut w, t, s) = three();
@@ -559,7 +541,6 @@ fn make_held(w: &mut World) -> Tid {
 // 0's commit writes A, B and C; node 1 reads A and C, node 2 C alone; node 1 purges A's part and
 // rewrites the blob. Each node makes again every held blob it keeps a seal of, and some at each.
 // Fails if a seal leaves out what its blob carries (a wrap, a key, a section, the prefix).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn every_held_blob_is_made_again_from_its_seal() {
     let mut w = world_of(0, 3, 3);
@@ -604,7 +585,6 @@ fn every_held_blob_is_made_again_from_its_seal() {
 // commits and keeps their entries, each with its bytes. Fails if a sealed blob's bytes stay beside
 // its seal, if a made blob differs from the one served, or if a lost commit's entries are left
 // without bytes.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
     let (mut w, t, s) = three_of(Gives::Writes, 1);
@@ -654,7 +634,6 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
 // first blob and node 2's rewrite alone: its fresh encryption leaves out both purged sections,
 // as a blob it opened lacks each, its bytes held or not. Fails if only the held blobs' lists
 // count (two strips of different parts never meet at a node opening neither).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither_spec_sync_judgement_1() {
     let mut w = world_of(0, 4, 4);

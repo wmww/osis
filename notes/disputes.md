@@ -58,7 +58,7 @@ Rule: spec/crypto.md §4 Foreign; model `core/test/tla/rotation/ForkRot.tla` (RE
 - Left-out records play no part: a record counts at a keyset held valid, and each side records only its own keysets or pre-fork ones.
 
 ## Storage under a fork (model-checked, not built)
-This section reads a party's writes as valid on both sides, against one side per party (a writer's commits list its side's step and apply nowhere on the other: notes/write-path.md §1, notes/delete-keys.md); its delete check, branches, members carrying clean bodies and the coherence rule's item 3 are to be restated from that before it is built. Designs must not preclude it.
+This section reads a party's writes as valid on both sides, against one side per party; its delete check, branches, members carrying clean bodies and the coherence rule's item 3 are to be restated from that before it is built. Designs must not preclude it.
 
 A dispute is a fork of a thing; two sides may live side by side for good. A concession (one party's write listing the other's removal) is one more way a fork can end; nothing waits for one. Model: core/test/tla/sides (results table there).
 

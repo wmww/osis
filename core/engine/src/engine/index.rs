@@ -37,7 +37,6 @@ const KEYSETS: &[u8] = b"node/keysets";
 const SEALED: &[u8] = b"node/sealed";
 const BOXED: &[u8] = b"node/boxed";
 const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
-const STOOD: &[u8] = b"node/stood keys";
 const RETENTION: &[u8] = b"node/retention";
 const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
@@ -716,15 +715,14 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
 }
 
 /// A commit's `METAS` row: what this node judged of it, never what its header says (an open
-/// decodes the header for that): the part count, a byte per part (bit 7: its thing is
-/// `Indexes::miskeyed` for the commit), and in a split commit what is decided here of each
+/// decodes the header for that): the part count, a byte per part, and in a split commit what is decided here of each
 /// thing's path (`View::paths`).
 pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + m.parts());
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());
     for (ai, v) in m.valid().iter().enumerate() {
         let role = core.ix.rotation_role.get(&(*id, ai)).map_or(0, |r| 1 + *r as u8);
-        out.push(u8::from(*v) | (role << 1) | (u8::from(core.ix.overreach.contains(&(*id, ai))) << 4) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6) | (u8::from(m.view.aspects.get(ai).is_some_and(|a| core.ix.miskeyed.contains(&(*id, a.tid)))) << 7));
+        out.push(u8::from(*v) | (role << 1) | (u8::from(core.ix.overreach.contains(&(*id, ai))) << 4) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6));
     }
     let mut w = records::Wr(out);
     if let Some(p) = &m.view.paths {
@@ -857,7 +855,6 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
         let mut s: BTreeSet<CommitId> = c.ix.commits.logged().into_iter().collect();
         s.extend(c.ix.rotation_role.logged().into_iter().map(|k| k.0));
         s.extend(c.ix.overreach.logged().into_iter().map(|k| k.0));
-        s.extend(c.ix.miskeyed.logged().into_iter().map(|k| k.0));
         s.into_iter().collect()
     };
     if !ids.is_empty() {
@@ -883,7 +880,6 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_map(txn, SEALED, &c.ix.sealed, all)?;
     put_map(txn, BOXED, &c.ix.boxed, all)?;
     put_map(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
-    put_map(txn, STOOD, &c.ix.stood, all)?;
     put_map(txn, RETENTION, &c.ix.retention, all)?;
     put_setmap(txn, ORIGINALS, &c.ix.originals, all)?;
     put_aspect_map(txn, SNAPSHOTS, &c.ix.snapshots, all)?;
@@ -1029,11 +1025,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             if p & 16 != 0 {
                 tx.core.ix.overreach.insert((id, ai));
             }
-            if p & 128 != 0
-                && let Some(a) = header.aspects.get(ai)
-            {
-                tx.core.ix.miskeyed.insert((id, a.tid));
-            }
         }
         let view = Arc::new(super::View::of(&header, paths));
         crate::apply::index_commit(tx.core, &id, &view);
@@ -1058,9 +1049,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS_INVALID)? {
         tx.core.ix.keysets_invalid.insert(k, dec(&v)?);
-    }
-    for (k, v) in scan::<(Tid, Role, [u8; 32])>(tx, STOOD)? {
-        tx.core.ix.stood.insert(k, dec(&v)?);
     }
     for ((k, x), _) in scan::<((Tid, osis_base::Ak), (Ts, CommitId))>(tx, ORIGINALS)? {
         tx.core.ix.originals.insert(k, x);

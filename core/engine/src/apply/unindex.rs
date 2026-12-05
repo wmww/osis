@@ -133,10 +133,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         tx.txn.remove_local(&records::own_secrets_key(t, id), Shred::No)?;
     }
     let void = core.ix.void.remove(id);
-    for a in &v.aspects {
-        core.ix.miskeyed.remove(&(*id, a.tid));
-    }
-    core.ix.rekeyed.remove(id);
     super::set_pending(core, id, None);
     core.ix.unresolved.remove(id);
     super::validity::forget_reads(core, id);

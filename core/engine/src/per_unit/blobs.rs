@@ -1,4 +1,4 @@
-//! Bodies, sealing, wraps, stamps, deposits and delete keys (spec/sync-store.md §1-§3, §5;
+//! Bodies, sealing, wraps, stamps, deposits and role keys (spec/sync-store.md §1-§3, §5;
 //! spec/crypto.md §5, §7): what a commit becomes under a unit, and the role keys a peer's head calls for.
 
 use crate::sync::Unit;
@@ -22,7 +22,7 @@ pub struct Body {
     /// unit's actor may read; from `body` every held part; from `part_body` the copied ones.
     pub parts: Vec<usize>,
     pub expires: Option<u64>,
-    /// The header's blind (spec/crypto.md §7).
+    /// The header's blind (spec/crypto.md §5 Path entry).
     pub blind: [u8; 16],
     /// The opened form `[Header, signature, [Part*]]` of what the blob carries (every held part
     /// of the commit, or a copy's parts); empty from `commit_bodies_under` (`body_plaintext`).
@@ -117,7 +117,6 @@ pub fn frame_envelope(env: &Envelope, resolved: &osis_commit::Header, class: osi
 #[allow(clippy::too_many_arguments)]
 fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_commit::SectionSeal>>, resolved: &osis_commit::Header, class: osis_blob::Class, rng: &mut dyn CryptoRngCore, from: &CommitBlob, blocks: impl FnOnce(&Secret32, &[u8; 16], &mut PageFrame<'_>, &mut dyn CryptoRngCore) -> Result<Vec<osis_blob::ClaimBlock>>) -> Result<Sealed> {
     let ais = env.ais();
-    let groups = osis_commit::prefix_groups(resolved, ais.iter().copied())?;
     let salt = osis_blob::Prefix::random_salt(rng);
     let expiry = osis_commit::prefix_expiry(resolved, &ais).map(Time);
     // a claim page: the blob's prefix under the page's own salt, carrying its one block
@@ -126,7 +125,7 @@ fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_comm
     let blocks = {
         let blob_key = key.secret().clone();
         let mut frame = |ps: &[u8; 16], b: &osis_blob::ClaimBlock| -> std::result::Result<BlobId, osis_blob::Error> {
-            let prefix = osis_blob::Prefix::for_delete_keys(*ps, &env.header.blind, expiry, &groups)?.with_class(class);
+            let prefix = osis_blob::Prefix::new(*ps, expiry)?.with_class(class);
             let page = osis_blob::frame_page(prefix, b, &blob_key)?;
             let id = osis_blob::blob_id(&page);
             pages.push(page);
@@ -134,7 +133,7 @@ fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_comm
         };
         blocks(key.secret(), &salt, &mut frame, rng)?
     };
-    let prefix = osis_blob::Prefix::for_delete_keys(salt, &env.header.blind, expiry, &groups)?.with_class(class).with_blocks(blocks.clone())?;
+    let prefix = osis_blob::Prefix::new(salt, expiry)?.with_class(class).with_blocks(blocks.clone())?;
     let (key, blob) = osis_blob::frame_under(key, &prefix, &env.encode())?;
     let parts: Vec<usize> = from.parts.iter().filter(|p| ais.contains(&p.ai)).map(|p| p.ai).collect();
     let unopened = env.sections.iter().filter(|s| !s.ais.iter().any(|ai| parts.contains(ai))).map(|s| s.digest()).collect();
@@ -171,22 +170,18 @@ impl BodyCtx {
 pub struct HeadKeys {
     /// Opens (any held secret, spec/crypto.md §4: opening is not encrypting under).
     pub sync: Option<SigningSecret>,
-    /// The sync key's epoch is established: it may sign level-1 and level-2 deletes.
-    pub sync_established: bool,
-    /// Stamps and level-3 deletes (an established epoch).
+    /// Stamps and deletes (an established epoch).
     pub write: Option<SigningSecret>,
-    /// Unit-wide deletes (an established epoch).
-    pub delete: Option<SigningSecret>,
     /// Deposits (any held secret of the sync key's epoch).
     pub deposit: Option<SigningSecret>,
-    /// The head's epoch per role where held: sync, write, admin.
-    pub epochs: [Option<Epoch>; 3],
+    /// The head's epoch per role where held: sync, write.
+    pub epochs: [Option<Epoch>; 2],
 }
 
 impl HeadKeys {
     /// What tells two apart: the public keys and the rest.
-    fn public(&self) -> ([Option<osis_crypto::VerifyingKey>; 4], bool, [Option<Epoch>; 3]) {
-        ([&self.sync, &self.write, &self.delete, &self.deposit].map(|k| k.as_ref().map(SigningSecret::verifying_key)), self.sync_established, self.epochs)
+    fn public(&self) -> ([Option<osis_crypto::VerifyingKey>; 3], [Option<Epoch>; 2]) {
+        ([&self.sync, &self.write, &self.deposit].map(|k| k.as_ref().map(SigningSecret::verifying_key)), self.epochs)
     }
 }
 
@@ -225,7 +220,6 @@ pub(crate) fn key_epochs(e: &ActorEpochs, l: RoleKey) -> BTreeMap<[u8; 32], Epoc
 pub(crate) struct RoleKeyEpochs {
     sync: BTreeMap<[u8; 32], Epoch>,
     write: BTreeMap<[u8; 32], Epoch>,
-    delete: BTreeMap<[u8; 32], Epoch>,
 }
 
 impl crate::engine::Core {
@@ -234,7 +228,7 @@ impl crate::engine::Core {
     pub(crate) fn role_key_epochs(&self, g: &Tid) -> Arc<RoleKeyEpochs> {
         self.role_key_epochs.get(g, || {
             let Some(e) = self.epochs(g) else { return Arc::default() };
-            Arc::new(RoleKeyEpochs { sync: key_epochs(&e, RoleKey::Sync), write: key_epochs(&e, RoleKey::Write), delete: key_epochs(&e, RoleKey::Delete) })
+            Arc::new(RoleKeyEpochs { sync: key_epochs(&e, RoleKey::Sync), write: key_epochs(&e, RoleKey::Write) })
         })
     }
 }
@@ -343,8 +337,7 @@ impl Engine {
     /// spec/crypto.md §3, so a thing made independent later opens its earlier sections by
     /// its history; `wrap_secret`: the newest current epoch, a rotation's under the epoch it
     /// supersedes); for the other parts the sections of `extra` (held sections of the commit,
-    /// opened or not) copied verbatim where none of their parts is held stripped or dropped; the
-    /// prefix commits to the delete-key groups of every section's aspects. A part neither covers
+    /// opened or not) copied verbatim where none of their parts is held stripped or dropped. A part neither covers
     /// is left out (one another wrote that this node read only under an epoch not established
     /// here; a thing's own record, whose current secret it lacks, which travels as a
     /// certificate copy), unless the body needs it (`b.parts`): then `None`, nothing is sealed
@@ -446,8 +439,10 @@ impl Engine {
             return Err(Error::BadInput("blob prefix expiry is not its commit's"));
         }
         if let Some(h) = &header {
-            let groups = osis_commit::prefix_groups(h, ais.iter().copied())?;
-            if !prefix.agrees(osis_commit::prefix_expiry(h, &ais).map(Time), &h.blind, &groups, osis_blob::Class::of_marker(h.ephemeral)) {
+            if ais.iter().any(|ai| *ai >= h.aspects.len()) {
+                return Err(Error::BadInput("part index out of range"));
+            }
+            if !prefix.agrees(osis_commit::prefix_expiry(h, &ais).map(Time), osis_blob::Class::of_marker(h.ephemeral)) {
                 return Err(Error::BadInput("blob prefix disagrees with its header"));
             }
         }
@@ -1049,18 +1044,11 @@ impl Engine {
             if let Some((ep, s, _)) = head.keys(RoleKey::Sync).into_iter().find_map(|pk| matching(&keys.sync, &e, RoleKey::Sync, pk)) {
                 k.sync = Some(s);
                 k.deposit = e.sync.reading_secret(&ep).map(|s| osis_crypto::role_key(RoleKey::Deposit, s));
-                k.sync_established = self.established(g, &e, Role::Sync, &ep);
                 k.epochs[0] = Some(ep);
             }
             if let Some((ep, w)) = self.head_write(g, &e, head) {
                 k.write = w;
                 k.epochs[1] = Some(ep);
-            }
-            if let Some((ep, s, checked)) = head.keys(RoleKey::Delete).into_iter().find_map(|pk| matching(&keys.delete, &e, RoleKey::Delete, pk)) {
-                if checked && self.established(g, &e, Role::Admin, &ep) {
-                    k.delete = Some(s);
-                }
-                k.epochs[2] = Some(ep);
             }
         }
         // kept unread: a held sync secret whose key the head bears
@@ -1069,7 +1057,6 @@ impl Engine {
         {
             k.sync = Some(osis_crypto::role_key(RoleKey::Sync, s));
             k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, s));
-            k.sync_established = true;
             k.epochs[0] = Some(*ep);
         }
         Ok(k)

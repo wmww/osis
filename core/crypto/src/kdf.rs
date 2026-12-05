@@ -11,13 +11,6 @@ pub fn kdf(purpose: &str, secret: &[u8], input: &[u8]) -> Secret32 {
     Secret32::from_bytes(blake3::keyed_hash(&kdf_key(purpose, secret), input).into())
 }
 
-/// The first 16 bytes of `kdf`: the public tags and blinds the spec cuts to 16 bytes.
-pub(crate) fn kdf16(purpose: &str, secret: &[u8], input: &[u8]) -> [u8; 16] {
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&kdf(purpose, secret, input).expose()[..16]);
-    out
-}
-
 /// The XOF form of `kdf`, filling `out` (spec/crypto.md §1: where more than 32 bytes are needed).
 pub fn kdf_xof(purpose: &str, secret: &[u8], input: &[u8], out: &mut [u8]) {
     let mut h = blake3::Hasher::new_keyed(&kdf_key(purpose, secret));
@@ -72,17 +65,9 @@ pub const SECTION: &str = "section";
 pub const DELTA: &str = "delta";
 pub const LINK: &str = "link";
 pub const LINK_TREE: &str = "link tree";
-/// A delete key's blinding factor and blinded signing nonce (spec/crypto.md §7).
-pub const DELETE_BLIND: &str = "delete blind";
-pub const DELETE_NONCE: &str = "delete nonce";
-/// A linked blob's blind, from its blob key (spec/crypto.md §7).
-pub const LINK_BLIND: &str = "link blind";
-/// A linked blob's commitments' blind, from its link blind and its thing (spec/crypto.md §7).
-pub const THING_BLIND: &str = "thing blind";
 /// Unit role keys (spec/sync-store.md §2).
 pub const SYNC_KEY: &str = "sync key";
 pub const SYNC_WRITE: &str = "sync write";
-pub const SYNC_DELETE: &str = "sync delete";
 pub const SYNC_DEPOSIT: &str = "sync deposit";
 /// A holder's claim key (spec/wire.md §8).
 pub const CLAIM_KEY: &str = "claim key";
@@ -115,9 +100,9 @@ pub const KEY_TWEAK: &str = "key tweak";
 pub const KEY_NONCE: &str = "key nonce";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 41] = [
+pub const PURPOSES: [&str; 36] = [
     THING_SYNC, THING_READ, THING_WRITE, THING_ADMIN, ROLE_SYNC, ROLE_READ, ROLE_WRITE, ROLE_ADMIN, SIGN, KEM, CREATION_NONCE, BOX, HISTORY, EPOCH, ROLES, WRAP, SECTION,
-    DELTA, LINK, LINK_TREE, DELETE_BLIND, DELETE_NONCE, LINK_BLIND, THING_BLIND, SYNC_KEY, SYNC_WRITE, SYNC_DELETE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
+    DELTA, LINK, LINK_TREE, SYNC_KEY, SYNC_WRITE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
     BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH, PATH_COMMIT, CLAIM_PAGE, THING_STEP, KEY_TWEAK, KEY_NONCE,
 ];
 

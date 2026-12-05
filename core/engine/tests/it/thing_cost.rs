@@ -100,7 +100,7 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
         assert_eq!(osis_commit::Path::default().encode().len(), 2);
         if show {
             let h = &blob.header;
-            eprintln!("  commit {:?} by {}: {} B (header {} B, {} delete keys, {} blobs)", h.kind, if h.purge_author() == h.signer { "self" } else { "other" }, size, h.encode().len(), h.keys.len(), pk.blobs.len());
+            eprintln!("  commit {:?} by {}: {} B (header {} B, {} blobs)", h.kind, if h.purge_author() == h.signer { "self" } else { "other" }, size, h.encode().len(), pk.blobs.len());
             for p in &blob.parts {
                 let a = &h.aspects[p.ai];
                 let whose = if a.tid == t { "t" } else if a.tid == admin { "admin" } else { "other" };

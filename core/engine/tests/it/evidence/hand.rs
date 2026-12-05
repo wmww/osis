@@ -18,7 +18,7 @@ fn at_end(w: &World, held: impl Fn(&State) -> Set) -> (Driver, State) {
 }
 
 /// D's reader at the end: its required copies with their reasons.
-fn reader_of(w: &World, s: Thing) -> BTreeMap<CopyId<Id, Thing>, Reason<Thing, Key>> {
+fn reader_of(w: &World, s: Thing) -> BTreeMap<CopyId<Id, Thing>, Reason<Thing>> {
     let (d, _) = at_end(w, |st| st.entries[&s].clone());
     d.ev.required(&s).cloned().unwrap_or_default()
 }
@@ -265,7 +265,7 @@ fn the_models_other_hand_worlds_agree_spec_permissions_4() {
     assert_agrees("risk3", &w);
 }
 
-type E = Evidence<u32, Thing, u32>;
+type E = Evidence<u32, Thing>;
 type Copies32 = BTreeSet<CopyId<u32, Thing>>;
 
 /// D's required copies, checked incremental against from scratch.

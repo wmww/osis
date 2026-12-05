@@ -125,7 +125,6 @@ fn single_writer_replace_grows_nothing_spec_commits_5() {
 // spec/commits.md §5 Covered and Forgetting, spec/sync-compaction.md §1 (trigger): two writers
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn several_writers_grow_nothing_spec_commits_5() {
     grows_nothing(Gives::Writes, &[0, 2]);
@@ -299,7 +298,6 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
 // them is held at nodes 0 and 2. Then a re-grant makes them valid again: the author logs them
 // again and every node reads its last write. Fails if a node keeps its entry of a body judged
 // invalid, the author included, or the engine keeps a commit known only for invalid parts.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5() {
     let (_, _, _, few) = lowered_writes(10);
@@ -332,7 +330,6 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_com
 // author never having heard of the lowering, and the re-grant reaches node 2 while the author is
 // away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6() {
     let mut w = world_of(0, 4, 4);
@@ -376,7 +373,6 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
 // writes on thing 0 and purges its own write on thing 1. Node 0 judges it invalid and its request
 // void, and forgets it; a re-grant of write on thing 1 alone gives the request force while the
 // commit's part on thing 0 stays invalid: every node reads the purge.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): a writer outside the mint admin is refused its write (Permission), guessed: derived delete keys (spec/crypto.md §7) not built, so it lists no key of the delete base"]
 #[test]
 fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
     let mut w = world_of(0, 2, 2);

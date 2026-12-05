@@ -39,4 +39,3 @@ A flat list at the root (every inner unit carries its own list, so the tree can 
 - The cost per enclosing unit per commit beyond its entry: issues/enclosing-unit-commit-cost.md.
 - A reference from a thing holding only sync on its target should bring it: issues/sync-only-reference.md.
 - What a node keeping data unread may know (its account; that units share a writer): spec/sync-store.md §2 What a sync holder learns; issues/sync-units-linked-at-rest.md.
-- One delete-key commitment per author within a unit: notes/thing-cost.md, Delete keys per commit.

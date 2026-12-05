@@ -220,7 +220,7 @@ fn acting_for_a_new_actor_redials_spec_sync_opens_1() {
 /// A blob of `class` expiring at `expiry`.
 fn blob(n: usize, class: Class, expiry: u64) -> (BlobId, Vec<u8>) {
     let mut rng = osis_crypto::SeededRng::from_u64(n as u64);
-    let p = Prefix::for_keys([n as u8; 16], &[1; 16], Some(Time(expiry)), &[]).unwrap().with_class(class);
+    let p = Prefix::new([n as u8; 16], Some(Time(expiry))).unwrap().with_class(class);
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     (osis_blob::blob_id(&bytes), bytes)
 }

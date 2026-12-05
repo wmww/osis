@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use osis_base::{Ak, BlobId, ChunkParams, CommitId, Link, Tid, Value};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::Secret32;
-use osis_blob::{BlobFetch, BlobReader, BlobWriter, Framing, HashSink, LargeParams, Reuse, Written};
+use osis_blob::{BlobFetch, BlobReader, BlobWriter, Framing, HashSink, LargeParams, Reuse};
 use osis_schema::{Large, Path, Schema, Step, Type, large_positions, type_at};
 use osis_schema::core_types::is_role_class;
 use std::collections::{BTreeSet, HashMap};
@@ -198,7 +198,7 @@ pub(crate) fn list_edits(ops: &[PathOp], schema: Option<&Schema>, ak: &str, dedu
 
 /// `v` with every link reduced to its content hash.
 fn hash_only(v: &Value) -> Value {
-    map_links(v, &|l| Value::link(Link { hash: l.hash, blob: BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE }))
+    map_links(v, &|l| Value::link(Link { hash: l.hash, blob: BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16] }))
 }
 
 /// `v` with every link replaced by `f`'s value for it.
@@ -359,7 +359,7 @@ pub(crate) fn lookup_form(v: &Value, dedup: &Secret32) -> Result<Value> {
 /// written afresh). Returns the blobs written (reused ones are not). `fresh`: blobs never
 /// reused.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp], edits: &[Option<ListEdit>], schema: Option<&Schema>, framing: &Framing, fresh: &BTreeSet<BlobId>) -> Result<Vec<Written>> {
+pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp], edits: &[Option<ListEdit>], schema: Option<&Schema>, framing: &Framing, fresh: &BTreeSet<BlobId>) -> Result<Vec<BlobId>> {
     // what the ops address is loaded (`commit_in`)
     tx.load_lazy(tid, ak)?;
     let state = tx.core.states.get(&(*tid, ak.clone())).and_then(Option::as_ref);

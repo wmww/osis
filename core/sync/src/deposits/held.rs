@@ -118,9 +118,9 @@ impl Held {
     }
 
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
-    /// node holds S's delete key.
+    /// node writes S.
     fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
-        if h.engine.signers(s)?.delete.is_none() {
+        if h.engine.signers(s)?.stamp.is_none() {
             return Ok(false);
         }
         let mut idle = Vec::new();

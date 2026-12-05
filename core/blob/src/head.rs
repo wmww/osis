@@ -19,14 +19,12 @@ pub struct HeadSync {
 }
 
 /// A node's head of unit `unit_tid` (spec/sync-store.md §3): per role, the keys of its head
-/// epochs (forks: every one), each list sorted and distinct. `delete`: the head admin epochs'
-/// delete keys (spec/crypto.md §7 interim).
+/// epochs (forks: every one), each list sorted and distinct.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Head {
     pub unit_tid: Tid,
     pub sync: Vec<HeadSync>,
     pub write: Vec<VerifyingKey>,
-    pub delete: Vec<VerifyingKey>,
 }
 
 /// What a Head answer and a head event carry (spec/wire.md §11.2): per head sync epoch whose
@@ -76,23 +74,21 @@ fn step_keys_from(v: &Value) -> Result<Vec<[u8; 32]>, Error> {
 
 impl Head {
     /// A head with each list sorted and distinct.
-    pub fn new(unit_tid: Tid, mut sync: Vec<HeadSync>, mut write: Vec<VerifyingKey>, mut delete: Vec<VerifyingKey>) -> Head {
+    pub fn new(unit_tid: Tid, mut sync: Vec<HeadSync>, mut write: Vec<VerifyingKey>) -> Head {
         for s in &mut sync {
             s.step_keys.sort();
             s.step_keys.dedup();
         }
         sync.sort();
         sync.dedup();
-        for ks in [&mut write, &mut delete] {
-            ks.sort_by_key(VerifyingKey::to_bytes);
-            ks.dedup();
-        }
-        Head { unit_tid, sync, write, delete }
+        write.sort_by_key(VerifyingKey::to_bytes);
+        write.dedup();
+        Head { unit_tid, sync, write }
     }
 
     /// Whether it names no key at all.
     pub fn is_empty(&self) -> bool {
-        self.sync.is_empty() && self.write.is_empty() && self.delete.is_empty()
+        self.sync.is_empty() && self.write.is_empty()
     }
 
     /// The head keys of role key `r`.
@@ -101,7 +97,6 @@ impl Head {
             RoleKey::Sync => self.sync.iter().filter_map(|s| s.sync.as_ref()).collect(),
             RoleKey::Deposit => self.sync.iter().filter_map(|s| s.deposit.as_ref()).collect(),
             RoleKey::Write => self.write.iter().collect(),
-            RoleKey::Delete => self.delete.iter().collect(),
         }
     }
 
@@ -122,12 +117,12 @@ impl Head {
 
     pub fn to_value(&self) -> Value {
         let sync = self.sync.iter().map(|s| Value::List(vec![Value::List(s.sync.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), Value::List(s.deposit.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), step_keys_value(&s.step_keys)]));
-        Value::List(vec![Value::bytes(self.unit_tid.as_bytes()), Value::List(sync.collect()), keys_value(&self.write), keys_value(&self.delete)])
+        Value::List(vec![Value::bytes(self.unit_tid.as_bytes()), Value::List(sync.collect()), keys_value(&self.write)])
     }
 
     pub fn from_value(v: &Value) -> Result<Head, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("head")) };
-        let [unit, sync, write, delete] = items.as_slice() else { return Err(Error::Malformed("head")) };
+        let [unit, sync, write] = items.as_slice() else { return Err(Error::Malformed("head")) };
         let Value::List(sync) = sync else { return Err(Error::Malformed("head sync")) };
         let sync = sync
             .iter()
@@ -137,7 +132,7 @@ impl Head {
                 Ok(HeadSync { sync: opt_key(sk, "head sync key")?, deposit: opt_key(dk, "head deposit key")?, step_keys: step_keys_from(steps)? })
             })
             .collect::<Result<_, Error>>()?;
-        Ok(Head::new(Tid::from_bytes(get_bytes(unit, "head unit")?), sync, keys_from(write, "head write key")?, keys_from(delete, "head delete key")?))
+        Ok(Head::new(Tid::from_bytes(get_bytes(unit, "head unit")?), sync, keys_from(write, "head write key")?))
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -182,7 +177,6 @@ pub(crate) mod tests {
     /// Role secrets of a test unit.
     pub(crate) struct Secrets {
         pub write: Secret32,
-        pub admin: Secret32,
         pub sync: Secret32,
     }
 
@@ -190,14 +184,14 @@ pub(crate) mod tests {
 
     impl Secrets {
         pub fn new(b: u8) -> Secrets {
-            Secrets { write: Secret32::from_bytes([b + 1; 32]), admin: Secret32::from_bytes([b + 2; 32]), sync: Secret32::from_bytes([b + 4; 32]) }
+            Secrets { write: Secret32::from_bytes([b + 1; 32]), sync: Secret32::from_bytes([b + 4; 32]) }
         }
 
         /// The head of one epoch per role.
         pub fn head(&self) -> Head {
             let vk = |r, s| role_key(r, s).verifying_key();
             let sync = HeadSync { sync: Some(vk(RoleKey::Sync, &self.sync)), deposit: Some(vk(RoleKey::Deposit, &self.sync)), step_keys: vec![[0; 32]] };
-            Head::new(ID, vec![sync], vec![vk(RoleKey::Write, &self.write)], vec![vk(RoleKey::Delete, &self.admin)])
+            Head::new(ID, vec![sync], vec![vk(RoleKey::Write, &self.write)])
         }
     }
 
@@ -208,7 +202,7 @@ pub(crate) mod tests {
     fn heads_round_trip() {
         let a = Secrets::new(10).head();
         let b = Secrets::new(20).head();
-        let mut two = Head::new(ID, [a.sync.clone(), b.sync.clone()].concat(), [a.write.clone(), b.write.clone()].concat(), a.delete.clone());
+        let mut two = Head::new(ID, [a.sync.clone(), b.sync.clone()].concat(), [a.write.clone(), b.write.clone()].concat());
         assert_eq!(Head::parse(&two.to_bytes()).unwrap(), two);
         assert_eq!(two.id().0, osis_base::hash::hash(&two.to_bytes()));
         assert!(two.bears(RoleKey::Write, &b.write[0]) && !two.bears(RoleKey::Sync, &b.write[0]));

@@ -151,8 +151,7 @@ type keyset = struct {
     /// A sync keyset's claim epoch: the read epoch whose roles secret its claim key takes
     /// (spec/sync-store.md §3); absent in every other keyset.
     claim 8: option<epoch>,
-    /// A write keyset's write key, an admin keyset's delete key (spec/sync-store.md §2); absent
-    /// in every other keyset.
+    /// A random write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
     key 12: option<signing_key>,
     /// A sync keyset's 32-byte public step key (spec/sync-store.md §3); absent in every other.
     step_key 13: option<blob>,

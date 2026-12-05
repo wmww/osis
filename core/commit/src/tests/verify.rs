@@ -1,15 +1,12 @@
-//! Delete keys, commit blobs, delta verification (spec/crypto.md §7, spec/wire.md §4, spec/commits.md §4).
+//! Commit blobs, delta verification (spec/wire.md §4, spec/commits.md §4).
 
 use crate::tests::{SESSION, sample_header, t, ts};
 use crate::*;
 use osis_base::{Classified, CommitId, ErrorClass, Tid, Ts, Value};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
-use osis_crypto::{DeleteSecret, Secret32, SigningSecret, VerifyingKey, delta_hash};
-use osis_schema::{PurgeBy};
+use osis_crypto::{Secret32, SigningSecret, delta_hash};
 
-pub(crate) struct TestSecrets {
-    pub admin: bool,
-}
+pub(crate) struct TestSecrets;
 
 pub(crate) fn sec(tag: u8, tid: &Tid) -> Secret32 {
     let mut b = [tag; 32];
@@ -21,15 +18,6 @@ impl Secrets for TestSecrets {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         Some(sec(0xd0, tid))
     }
-    fn admin_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        self.admin.then(|| DeleteSecret::admin(&sec(0xa1, tid)).verifying_key())
-    }
-    fn purge_author_key(&self) -> Option<VerifyingKey> {
-        Some(DeleteSecret::write(&Secret32::from_bytes([0xc2; 32])).verifying_key())
-    }
-    fn write_key(&self, tid: &Tid) -> Option<VerifyingKey> {
-        Some(DeleteSecret::write(&sec(0x33, tid)).verifying_key())
-    }
 }
 
 /// A one-register delta by `signer` at `ts`, counter `lo`.
@@ -38,18 +26,6 @@ pub(crate) fn register_delta(signer: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
     let fragment = create(&mut w, &AnyView, &Value::Str(v.into())).unwrap();
     let d = Delta { nonce: [lo as u8; 16], fragment };
     encode_delta(&d, &writer_ctx(SESSION, Kind::Content, at, signer, lo, lo + 1), None).unwrap()
-}
-
-// spec/crypto.md §7: delete keys by purge-by level; a missing
-// key is an error, level 1 included.
-#[test]
-fn delete_levels_by_purge_by() {
-    let s = TestSecrets { admin: true };
-    let lv = |by| delete_keys(&s, &t(3), &by).unwrap().iter().map(|x| x.level).collect::<Vec<_>>();
-    assert_eq!(lv(PurgeBy::Admin), vec![1]);
-    assert_eq!(lv(PurgeBy::AuthorOrAdmin), vec![1, 2]);
-    assert_eq!(lv(PurgeBy::Writer), vec![1, 2, 3]);
-    assert!(delete_keys(&TestSecrets { admin: false }, &t(3), &PurgeBy::default()).is_err());
 }
 
 /// A valid one-aspect content commit over a register delta, its blob and signer key.
@@ -147,7 +123,7 @@ fn commit_blob_rejects() {
 // spec/commits.md §4: signature, delta hash under the thing's dedup secret, range check.
 #[test]
 fn verify_deltas() {
-    let s = TestSecrets { admin: true };
+    let s = TestSecrets;
     let (b, key) = one_commit();
     let dedup = |t: &Tid| s.dedup(t);
     let out = verify_blob(&b, &key.verifying_key(), &dedup, None).unwrap();
@@ -192,7 +168,7 @@ fn verify_refuses_page_items_spec_crdt_8() {
     b.header.aspects[0].hash = delta_hash(&sec(0xd0, &b.header.aspects[0].tid), &delta);
     b.sigs = crate::Sigs::signed(&b.header.id(), &key);
     b.parts[0].delta = delta;
-    let s = TestSecrets { admin: true };
+    let s = TestSecrets;
     let e = verify_blob(&b, &key.verifying_key(), &|t: &Tid| s.dedup(t), None).unwrap_err();
     assert!(matches!(&e, Error::Delta(osis_crdt::Error::Malformed(m)) if m.contains("MAX_PAGE_ITEMS")), "{e}");
     assert_eq!(e.class(), ErrorClass::BadInput);

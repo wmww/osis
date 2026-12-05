@@ -51,7 +51,7 @@ pub fn seed() -> VecFile {
     );
     {
         let mut c = case("role keys", "spec/sync-store.md §2").with("secret", hex(seed.expose()));
-        for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("delete", RoleKey::Delete), ("deposit", RoleKey::Deposit)] {
+        for (n, r) in [("sync", RoleKey::Sync), ("write", RoleKey::Write), ("deposit", RoleKey::Deposit)] {
             c = c.with(&format!("{n}-public"), hex(&role_key(r, &seed).verifying_key().to_bytes()));
         }
         c = c.with("sync-proof", hex(&osis_crypto::kdf::sync_proof(&osis_crypto::role_key_seed(RoleKey::Sync, &seed))));

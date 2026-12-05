@@ -6,85 +6,38 @@
 
 pub use osis_commit::tree::{HashSink, Kid, LinkSource, TreeReader, TreeSink, TreeWriter, node_hash, node_plaintext, parse_node, read_tree, write_tree};
 
-use crate::blob::{Level, Prefix, frame_under, open};
+use crate::blob::{Prefix, frame_under, open};
 use crate::Error;
-use osis_base::format::DELETE_AUTHOR;
-use osis_base::{BlobId, ChunkParams, Del, Link, Tid, Time};
+use osis_base::{BlobId, ChunkParams, Link, Time};
 use osis_crdt::{PageError, PageParams, PageSink, PageSource};
-use osis_crypto::{BlobKey, CryptoRngCore, SUITE_1, Secret32, VerifyingKey, commitment, link_blind, link_hash, thing_blind};
-use std::collections::{BTreeSet, HashMap};
+use osis_crypto::{BlobKey, CryptoRngCore, SUITE_1, Secret32, link_hash};
+use std::collections::HashMap;
 
 /// How the chunk, tree-node and page blobs of one delta (or one header list) are framed: the
-/// thing's dedup secret keys the content hashes; expiry, delete keys and class go into each
-/// prefix, blinded by each blob's link blind bound to the thing (spec/wire.md §5, spec/crypto.md
-/// §7).
+/// thing's dedup secret keys the content hashes; expiry and class go into each prefix
+/// (spec/wire.md §5).
 #[derive(Clone)]
 pub struct Framing {
-    /// The thing whose dedup secret `dedup` is (a header list's: its header's signer).
-    pub thing: Tid,
     pub dedup: Secret32,
     pub expiry: Option<Time>,
-    /// `(level, delete key)`, blinded by each blob's salt and thing blind (`Framing::blind`).
-    pub keys: Vec<(Level, VerifyingKey)>,
     /// The class of the commit the blobs belong to (spec/wire.md §5): an ephemeral commit's
     /// pages are ephemeral.
     pub class: crate::blob::Class,
 }
 
 impl Framing {
-    /// The blind of a blob of this framing whose link blind is `link_blind`: bound to its thing.
-    pub fn blind(&self, link_blind: &[u8; 16]) -> [u8; 16] {
-        thing_blind(link_blind, self.thing.as_bytes())
-    }
-
-    /// The delete keys as a link's Del (spec/data-model.md §5).
-    pub fn del(&self) -> Result<Del, Error> {
-        Del::from_keys(self.keys.iter().map(|(l, k)| (*l, k.to_bytes()))).ok_or(Error::Malformed("two delete keys at one level"))
-    }
-
     /// Whether the blob `link` reaches, framed earlier, keeps its encryption when a delta framed
-    /// with `self` reuses it (spec/sync-store.md §1): its class is this one's (an ephemeral blob is
-    /// held in memory at stores), its expiry is not earlier than this one's, and its
-    /// commitments to the thing's delete keys (levels 1 and 3) are exactly this framing's under
-    /// its salt and the thing blind of the link's link blind (the link alone decides). A
-    /// purge author's (level-2) commitment need not match while this delta lists another level-2 key beside
-    /// an admin or writer one; else (no level-2 key, or author-only) only its own key's stays:
-    /// that author could delete a blob this delta's purge-by gives it no right over. The link
-    /// carries over verbatim, so its salt and Del must be what the prefix bears.
+    /// with `self` reuses it (spec/sync-store.md §1 Chunk reuse): its class is this one's (an
+    /// ephemeral blob is held in memory at stores), its expiry is not earlier than this one's,
+    /// and the link, carried over verbatim, bears its prefix's salt.
     pub fn keeps(&self, prefix: &Prefix, link: &Link) -> bool {
-        let blind = &self.blind(&link_blind(&link.key));
         let expiry_ok = match (prefix.expiry(), self.expiry) {
             (None, _) => true,
             (Some(_), None) => false,
             (Some(old), Some(new)) => old >= new,
         };
-        let salt = prefix.salt();
-        let mine: Result<BTreeSet<[u8; 33]>, _> = self.keys.iter().filter(|(l, _)| *l != DELETE_AUTHOR).map(|(l, k)| commitment(*l, k, salt, blind)).collect();
-        let theirs: BTreeSet<[u8; 33]> = prefix.commitments().filter(|c| c[0] != DELETE_AUTHOR).copied().collect();
-        let author: Result<BTreeSet<[u8; 33]>, _> = self.keys.iter().filter(|(l, _)| *l == DELETE_AUTHOR).map(|(l, k)| commitment(*l, k, salt, blind)).collect();
-        let shared = self.keys.iter().any(|(l, _)| *l == DELETE_AUTHOR) && self.keys.iter().any(|(l, _)| *l != DELETE_AUTHOR);
-        let author_ok = shared || author.is_ok_and(|a| prefix.commitments().filter(|c| c[0] == DELETE_AUTHOR).all(|c| a.contains(c)));
-        prefix.class() == self.class && expiry_ok && author_ok && mine.is_ok_and(|m| m == theirs) && link.salt == *salt && bears(prefix, &link.del, blind)
+        prefix.class() == self.class && expiry_ok && link.salt == *prefix.salt()
     }
-}
-
-/// Whether `prefix` commits to exactly the keys of `del` (its one group), under its salt and
-/// `blind`: a link's Del is its writer's claim, checked before use.
-/// One group, not the same commitments split: a Delete needs a signature per group (spec/wire.md
-/// §5), so split they would need every key's holder at once.
-pub fn bears(prefix: &Prefix, del: &Del, blind: &[u8; 16]) -> bool {
-    let [group] = prefix.groups() else { return false };
-    let claimed: Result<BTreeSet<[u8; 33]>, ()> = del.iter().map(|(l, k)| VerifyingKey::from_bytes(&k).map_err(|_| ()).and_then(|vk| commitment(l, &vk, prefix.salt(), blind).map_err(|_| ()))).collect();
-    let borne: BTreeSet<[u8; 33]> = group.iter().copied().collect();
-    claimed.is_ok_and(|c| c == borne)
-}
-
-/// One blob a `BlobWriter` wrote.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Written {
-    pub id: BlobId,
-    /// Its link blind (spec/crypto.md §7).
-    pub blind: [u8; 16],
 }
 
 /// Where blobs go.
@@ -127,7 +80,7 @@ pub struct BlobWriter<'a> {
     framing: &'a Framing,
     store: &'a mut dyn BlobStore,
     rng: &'a mut dyn CryptoRngCore,
-    written: Vec<Written>,
+    written: Vec<BlobId>,
     reuse: Option<&'a Reuse>,
     reused: usize,
 }
@@ -159,20 +112,19 @@ impl<'a> BlobWriter<'a> {
         })
     }
 
-    pub fn written(&self) -> &[Written] {
+    pub fn written(&self) -> &[BlobId] {
         &self.written
     }
 
-    /// Frames `plaintext` as a blob whose link carries `hash`, its commitments blinded by the
-    /// thing blind of the fresh key's link blind (spec/crypto.md §7).
+    /// Frames `plaintext` under a fresh salt and key as a blob whose link carries `hash`.
     pub fn put_blob(&mut self, hash: [u8; 32], plaintext: &[u8]) -> Result<Link, Error> {
-        let (salt, key, blind) = linked_prefix_inputs(self.rng);
-        let prefix = Prefix::for_keys(salt, &self.framing.blind(&blind), self.framing.expiry, &self.framing.keys)?.with_class(self.framing.class);
-        let (key, blob) = frame_under(key, &prefix, plaintext)?;
+        let salt = Prefix::random_salt(self.rng);
+        let prefix = Prefix::new(salt, self.framing.expiry)?.with_class(self.framing.class);
+        let (key, blob) = frame_under(BlobKey::fresh(self.rng), &prefix, plaintext)?;
         let id = crate::blob::blob_id(&blob);
         self.store.put(id, blob)?;
-        self.written.push(Written { id, blind });
-        Ok(Link { hash, blob: id, suite: SUITE_1, key: *key.expose(), salt, del: self.framing.del()? })
+        self.written.push(id);
+        Ok(Link { hash, blob: id, suite: SUITE_1, key: *key.expose(), salt })
     }
 }
 
@@ -206,15 +158,6 @@ impl PageSink for BlobWriter<'_> {
     fn params(&self) -> PageParams {
         PageParams::wire()
     }
-}
-
-/// A linked blob's fresh salt and key and the key's link blind (spec/crypto.md §7): the blind is
-/// known before the prefix it goes into, and the key encrypts that one blob.
-pub fn linked_prefix_inputs(rng: &mut dyn CryptoRngCore) -> ([u8; 16], BlobKey, [u8; 16]) {
-    let salt = Prefix::random_salt(rng);
-    let key = BlobKey::fresh(rng);
-    let blind = link_blind(key.secret().expose());
-    (salt, key, blind)
 }
 
 /// The blob of `link` if held, intact and opening under its key; only `Storage` fails.
@@ -254,8 +197,7 @@ pub struct Reuse {
 impl Reuse {
     /// Walks the tree under `root` through the held node blobs (each verified; a missing,
     /// corrupt or foreign node just indexes nothing below it), visiting at most
-    /// `max_len / CHUNK_MIN + 1` chunk links. Each blob's commitments are checked under its link
-    /// blind, whatever commit introduced it (spec/sync-store.md §1). Only `Storage` fails.
+    /// `max_len / CHUNK_MIN + 1` chunk links. Only `Storage` fails.
     pub fn index(root: &Link, framing: Framing, fetch: &mut dyn BlobFetch, params: ChunkParams, max_len: usize) -> Result<Reuse, Error> {
         let mut r = Reuse { framing, chunks: HashMap::new(), nodes: HashMap::new() };
         let mut budget = (max_len / params.min.max(1)).saturating_add(1);
@@ -301,9 +243,8 @@ impl Reuse {
     }
 }
 
-/// What a judged delta's pages are framed for: its thing, its commit's expiry and class.
+/// What a judged delta's pages are framed for: its commit's expiry and class.
 struct Judging {
-    thing: Tid,
     expiry: Option<Time>,
     class: crate::blob::Class,
 }
@@ -321,14 +262,13 @@ impl<'a> BlobReader<'a> {
         BlobReader { dedup, fetch, judging: None }
     }
 
-    /// A reader of the pages of a delta on `thing` of a commit headed `h` being judged
-    /// (spec/crypto.md §7 Page links, spec/wire.md §5): a page whose blob prefix does not bear its
-    /// link's salt and delete keys under the link's thing blind, or not the commit's expiry and
-    /// class, is `PageError::Framing`. Invariant: a page applies only where its blob's prefix is its
-    /// delta's framing, so what deletes or expires it at stores is what judged its delta. A part
-    /// already judged is read again without it.
-    pub fn judging(dedup: &'a Secret32, h: &osis_commit::Header, thing: Tid, fetch: &'a mut dyn BlobFetch) -> BlobReader<'a> {
-        let judging = Judging { thing, expiry: osis_commit::blob_expiry(h).map(Time), class: crate::blob::Class::of_marker(h.ephemeral) };
+    /// A reader of the pages of a delta of a commit headed `h` being judged (spec/commits.md §4,
+    /// spec/wire.md §5): a page whose blob prefix does not bear its link's salt, or not the
+    /// commit's expiry and class, is `PageError::Framing`. Invariant: a page applies only where its
+    /// blob's prefix is its delta's framing, so it expires at stores with its delta. A part already
+    /// judged is read again without it.
+    pub fn judging(dedup: &'a Secret32, h: &osis_commit::Header, fetch: &'a mut dyn BlobFetch) -> BlobReader<'a> {
+        let judging = Judging { expiry: osis_commit::blob_expiry(h).map(Time), class: crate::blob::Class::of_marker(h.ephemeral) };
         BlobReader { dedup, fetch, judging: Some(judging) }
     }
 
@@ -359,7 +299,7 @@ impl PageSource for BlobReader<'_> {
             return Err(PageError::Corrupt);
         }
         if let Some(j) = &self.judging
-            && (prefix.salt() != &link.salt || prefix.expiry() != j.expiry || prefix.class() != j.class || !bears(&prefix, &link.del, &thing_blind(&link_blind(&link.key), j.thing.as_bytes())))
+            && (prefix.salt() != &link.salt || prefix.expiry() != j.expiry || prefix.class() != j.class)
         {
             return Err(PageError::Framing);
         }
@@ -386,16 +326,11 @@ mod tests {
     }
 
     fn framing() -> Framing {
-        Framing { thing: Tid::from_bytes([5; 15]), dedup: Secret32::from_bytes([7; 32]), expiry: Some(Time(99)), keys: vec![(1, dk(1)), (3, dk(3))], class: crate::blob::Class::Durable }
+        Framing { dedup: Secret32::from_bytes([7; 32]), expiry: Some(Time(99)), class: crate::blob::Class::Durable }
     }
 
-    fn dk(b: u8) -> osis_crypto::VerifyingKey {
-        osis_crypto::DeleteSecret::write(&Secret32::from_bytes([b; 32])).verifying_key()
-    }
-
-    // spec/wire.md §6, spec/crypto.md §6, §7: chunk and node blobs round trip through framing; the
-    // reader verifies blob IDs and content hashes; prefixes carry expiry and the keys blinded by
-    // each blob's link blind bound to its thing, which its link and thing alone give.
+    // spec/wire.md §6, spec/crypto.md §6: chunk and node blobs round trip through framing; the
+    // reader verifies blob IDs and content hashes; prefixes carry the expiry and fresh salts.
     #[test]
     fn blob_round_trip() {
         let f = framing();
@@ -406,17 +341,13 @@ mod tests {
         let root = write_tree(&mut w, SMALL, &d).unwrap();
         let written = w.written().to_vec();
         assert_eq!(written.len(), store.0.len());
-        for wr in &written {
-            let p = Prefix::parse(&store.0[&wr.id]).unwrap();
+        let mut salts = std::collections::BTreeSet::new();
+        for id in &written {
+            let p = Prefix::parse(&store.0[id]).unwrap();
             assert_eq!(p.expiry(), Some(Time(99)));
-            assert_eq!(p.commitments().count(), 2);
-            assert_eq!(p.key_at(0, 3), Some(osis_crypto::blind(&f.keys[1].1, p.salt(), &f.blind(&wr.blind)).to_bytes()));
-            // another thing's blind names other commitments
-            let other = Framing { thing: Tid::from_bytes([6; 15]), ..f.clone() };
-            assert_ne!(p.key_at(0, 3), Some(osis_crypto::blind(&f.keys[1].1, p.salt(), &other.blind(&wr.blind)).to_bytes()));
+            salts.insert(*p.salt());
         }
-        assert_eq!(written.iter().find(|w| w.id == root.blob).map(|w| w.blind), Some(link_blind(&root.key)));
-        assert_eq!(written.iter().map(|w| w.blind).collect::<std::collections::BTreeSet<_>>().len(), written.len());
+        assert_eq!(salts.len(), written.len());
         let dedup = f.dedup.clone();
         let mut r = BlobReader::new(&dedup, &mut store);
         assert_eq!(read_tree(&root, &dedup, &mut r, SMALL, usize::MAX).unwrap(), d);
@@ -477,7 +408,7 @@ mod tests {
     }
 
     // spec/crdt.md §8, spec/sync-streams.md §5, spec/commits.md §1: a paged snapshot goes out through
-    // BlobWriter (pages framed with the delta's expiry and delete keys) and
+    // BlobWriter (pages framed with the delta's expiry and class) and
     // back through BlobReader; without a page the commit cannot apply (Missing, fetch and retry).
     #[test]
     fn paged_snapshot() {
@@ -496,13 +427,12 @@ mod tests {
         let bytes = encode_snapshot(&snap, &cx, Some(&mut w)).unwrap();
         let written = w.written().to_vec();
         assert!(written.len() > 3);
-        for wr in &written {
-            let p = Prefix::parse(&store.0[&wr.id]).unwrap();
-            assert_eq!((p.expiry(), p.commitments().count()), (f.expiry, 2));
+        for id in &written {
+            assert_eq!(Prefix::parse(&store.0[id]).unwrap().expiry(), f.expiry);
         }
         let mut r = BlobReader::new(&f.dedup, &mut store);
         assert_eq!(decode_snapshot(&bytes, &cx, &mut Interner::new(), Some(&mut r)).unwrap().fragment, snap.fragment);
-        store.0.remove(&written[1].id);
+        store.0.remove(&written[1]);
         let mut r = BlobReader::new(&f.dedup, &mut store);
         assert!(matches!(decode_snapshot(&bytes, &cx, &mut Interner::new(), Some(&mut r)), Err(osis_crdt::Error::Page(PageError::Missing))));
     }

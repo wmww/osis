@@ -43,6 +43,6 @@ pub fn registered_key(a: &ActorEpochs, l: RoleKey, key: &VerifyingKey) -> Option
 /// (`RoleKey::ALL`) where the node holds it. Concurrent epochs are all
 /// current, so a fork makes no step; a key of no held epoch (junk, or one this node never held)
 /// makes one.
-pub fn head_stale(a: &ActorEpochs, head: [Option<Epoch>; 4]) -> bool {
+pub fn head_stale(a: &ActorEpochs, head: [Option<Epoch>; 3]) -> bool {
     RoleKey::ALL.into_iter().zip(head).any(|(r, h)| !h.is_some_and(|e| a.role(r.role()).is_current(&e)))
 }

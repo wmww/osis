@@ -347,13 +347,9 @@ struct Joined<'a> {
     /// Commits void for every judgment (`Overlap::Held`, `Overlap::Given`); none under `Valid`,
     /// whose voids no judgment reads.
     void: BTreeSet<CommitId>,
-    /// The things each commit lists a key for that no held step places (`miskeyed`).
-    miskeyed: BTreeSet<(CommitId, ThingId)>,
 }
 
-/// `recording`: the `sync.0` parts whose steps may place keys (`judge` takes out those judged
-/// invalid).
-fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &Dots, recording: &BTreeSet<PartRef>) -> Joined<'a> {
+fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &Dots) -> Joined<'a> {
     let world = records(h, parked);
     let mut live: Vec<&Commit> = h.commits.iter().filter(|c| !parked.contains(&c.id)).collect();
     live.sort_by_key(|c| c.id);
@@ -363,7 +359,6 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
     let mut applied: BTreeSet<CommitId> = BTreeSet::new();
     let mut waiting: BTreeSet<PartRef> = BTreeSet::new();
     let mut thrown: BTreeSet<PartRef> = BTreeSet::new();
-    let mut keyed: BTreeSet<(CommitId, ThingId)> = BTreeSet::new();
     let held = |p: &Part| matches!(p.body, Body::Held(_) | Body::Parked | Body::Dropped(_));
     let view = loop {
         let out: BTreeSet<PartRef> = waiting.union(&thrown).copied().collect();
@@ -374,17 +369,9 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
         let listed: BTreeSet<ThingId> = live.iter().flat_map(|c| c.parts.iter()).filter(|p| p.aspect == Aspect::CREATED).map(|p| p.thing).collect();
         let exists: BTreeSet<ThingId> = view.iter().flat_map(|c| c.parts.iter()).filter(|p| creation(p).is_some()).map(|p| p.thing).chain(world.links.keys().copied().filter(|t| !listed.contains(t))).collect();
         let parts = || live.iter().flat_map(|c| c.parts.iter().enumerate().map(move |(i, p)| (c, i, p))).filter(|(_, _, p)| held(p));
-        // the steps the recording parts that join place, and the things each commit lists a key
-        // for that none places
-        let placed = StepKeys::of(&live, &applied, &out, recording);
-        let miskeyed: BTreeSet<(CommitId, ThingId)> = live.iter().flat_map(|c| miskeyed(&world, &placed, c).into_iter().map(|t| (c.id, t))).collect();
-        // a part the node cannot judge (spec/commits.md §4 Unjudgeable): not held. Among them a
-        // part whose commit lists a key no held step places, judged again as steps arrive (a
-        // creation hashes to its thing and needs no key)
+        // a part the node cannot judge (spec/commits.md §4 Unjudgeable): not held
         let t: BTreeSet<PartRef> = parts()
-            .filter(|(c, i, p)| {
-                unknown(&world, &exists, c, p) || (matches!(p.body, Body::Held(_)) && unreached(&grants, c, *i, &world)) || (p.aspect != Aspect::CREATED && miskeyed.contains(&(c.id, p.thing)))
-            })
+            .filter(|(c, i, p)| unknown(&world, &exists, c, p) || (matches!(p.body, Body::Held(_)) && unreached(&grants, c, *i, &world)))
             .map(|(c, i, _)| (c.id, i))
             .collect();
         // parked parts wait; nothing else does
@@ -393,13 +380,12 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
             .map(|(c, i, _)| (c.id, i))
             .collect();
         let a: BTreeSet<CommitId> = live.iter().filter(|c| applies(c, &t, &world)).map(|c| c.id).collect();
-        if a == applied && w == waiting && t == thrown && miskeyed == keyed {
+        if a == applied && w == waiting && t == thrown {
             break view;
         }
         applied = a;
         waiting = w;
         thrown = t;
-        keyed = miskeyed;
     };
     // thrown out whole: nothing of it held but parts the node does not hold
     let revisit = live
@@ -418,7 +404,7 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
     // nothing. A snapshot carries the commits its held body has writes of.
     let carries = |_: &Commit, p: &Part| body(p).map_or_else(BTreeSet::new, |f| dots.commits(p.thing, p.aspect, f));
     let tl = Timeline::judge(world, &roles::Joined { live: &live, view: &view, void: &void, carries: &carries, me: h.me });
-    Joined { live, applied, waiting, thrown, revisit, view, tl, void, miskeyed: keyed }
+    Joined { live, applied, waiting, thrown, revisit, view, tl, void }
 }
 
 /// spec/sync-deposits.md §2 Promotion: a writer promotes a part only valid as it judges it (its
@@ -437,72 +423,6 @@ fn unknown(world: &World, exists: &BTreeSet<ThingId>, c: &Commit, p: &Part) -> b
         return true;
     }
     creation(p).is_none() && !exists.contains(&p.thing)
-}
-
-/// The keys placed on each thing (spec/crypto.md §7 Checked keys): per (thing, level, key) the
-/// earliest stamp of a placing part on the thing joined.
-struct StepKeys {
-    keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64>,
-}
-
-impl StepKeys {
-    /// From the held bodies of parts in `recording` of `applied` commits, not `out` (waiting or
-    /// thrown).
-    fn of(live: &[&Commit], applied: &BTreeSet<CommitId>, out: &BTreeSet<PartRef>, recording: &BTreeSet<PartRef>) -> StepKeys {
-        let mut keys: BTreeMap<(ThingId, KeyLevel, KeyId), u64> = BTreeMap::new();
-        for c in live.iter().filter(|c| applied.contains(&c.id)) {
-            for (i, p) in c.parts.iter().enumerate() {
-                if !recording.contains(&(c.id, i)) || out.contains(&(c.id, i)) || !matches!(p.body, Body::Held(_)) {
-                    continue;
-                }
-                for &(level, key) in &p.keys.places {
-                    let e = keys.entry((p.thing, level, key)).or_insert(c.ts);
-                    *e = (*e).min(c.ts);
-                }
-            }
-        }
-        StepKeys { keys }
-    }
-
-    /// Whether a part on `t` places `key` at `level` before `ts`.
-    fn places(&self, t: ThingId, level: KeyLevel, key: KeyId, ts: u64) -> bool {
-        self.keys.get(&(t, level, key)).is_some_and(|at| *at < ts)
-    }
-
-    /// Whether a key on `t` is placed before `ts`.
-    fn any_before(&self, t: ThingId, ts: u64) -> bool {
-        self.keys.iter().any(|((x, _, _), at)| *x == t && *at < ts)
-    }
-}
-
-/// spec/crypto.md §7 Checked keys, spec/commits.md §4 Unjudgeable: the things for which `c` lists
-/// a level-1 or level-3 key that is not right: for no thing on the record chain of the part's
-/// thing (itself first) is it placed before `c`. A thing whose record chain is not
-/// known to a thing minted with a key is not judged (its parts are unjudgeable anyway); nor one
-/// whose first epochs `c` makes (First epochs).
-fn miskeyed(world: &World, placed: &StepKeys, c: &Commit) -> BTreeSet<ThingId> {
-    let mut out = BTreeSet::new();
-    for p in c.parts.iter().filter(|p| !p.keys.listed.is_empty()) {
-        let t = p.thing;
-        if out.contains(&t) {
-            continue;
-        }
-        let chain: Vec<ThingId> = std::iter::once(t).chain(world.chain_above(t)).collect();
-        if !chain.last().is_some_and(|x| world.minted_with_key(*x)) || first_steps(world, placed, c, t, &chain) {
-            continue;
-        }
-        if p.keys.listed.iter().any(|&(level, k)| !chain.iter().any(|&x| placed.places(x, level, k, c.ts))) {
-            out.insert(t);
-        }
-    }
-    out
-}
-
-/// spec/crypto.md §7 First epochs: `c` is `t`'s minting by its record's key (it carries `t`'s
-/// `created.0`, `t` is minted with a key and `c` is signed as `t`: no key grant is modelled), and
-/// no key on `t`'s record chain is placed before it.
-fn first_steps(world: &World, placed: &StepKeys, c: &Commit, t: ThingId, chain: &[ThingId]) -> bool {
-    c.signer == t && world.minted_with_key(t) && c.parts.iter().any(|p| p.thing == t && p.aspect == Aspect::CREATED) && !chain.iter().any(|&x| placed.any_before(x, c.ts))
 }
 
 /// spec/commits.md §4 Unjudgeable: a commit is unjudgeable while the record of the thing it is
@@ -708,25 +628,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     let mut o = Outcome::default();
     o.parked = parked(h);
     let dots = Dots::new(h);
-    // spec/crypto.md §7 Checked keys: keys are placed by valid `keys.0` writes alone. Every
-    // placing part may place at first; one that joins and is judged invalid is taken out and
-    // the held set joined again, until every placing part that joins is valid.
-    let mut recording: BTreeSet<PartRef> = h.commits.iter().flat_map(|c| c.parts.iter().enumerate().filter(|(_, p)| !p.keys.places.is_empty()).map(|(i, _)| (c.id, i))).collect();
-    let Joined { live, applied, waiting, thrown, revisit, view, tl, void, miskeyed } = loop {
-        let j = join_held(h, &o.parked, ov, &dots, &recording);
-        let fell: Vec<PartRef> = recording
-            .iter()
-            .filter(|r| j.applied.contains(&r.0) && !j.waiting.contains(r) && !j.thrown.contains(r))
-            .filter(|r| j.live.iter().find(|c| c.id == r.0).is_some_and(|c| !part_valid(&j.tl, c, r.1) || j.void.contains(&c.id)))
-            .copied()
-            .collect();
-        if fell.is_empty() {
-            break j;
-        }
-        for r in fell {
-            recording.remove(&r);
-        }
-    };
+    let Joined { live, applied, waiting, thrown, revisit, view, tl, void } = join_held(h, &o.parked, ov, &dots);
     o.revisit = revisit;
     o.applied = applied.clone();
     let is_applied = |c: &Commit| applied.contains(&c.id);
@@ -734,9 +636,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     // Validity of every part of an applied commit.
     for c in live.iter().filter(|c| is_applied(c)) {
         for (i, p) in c.parts.iter().enumerate() {
-            // a part whose commit lists a key no held step places is not judged meanwhile, held
-            // or not (spec/commits.md §4 Unjudgeable)
-            let v = part_valid(&tl, c, i) && (p.aspect == Aspect::CREATED || !miskeyed.contains(&(c.id, p.thing)));
+            let v = part_valid(&tl, c, i);
             o.otherwise.insert((c.id, i), v);
             o.valid.insert((c.id, i), v && (p.aspect == Aspect::CREATED || !void.contains(&c.id)));
         }
@@ -1191,7 +1091,7 @@ fn fate(
 /// ending then (`owed_covers`), or writes to compact. It carries `snapshot_state`.
 pub fn cover(h: &Held, o: &Outcome, thing: ThingId, aspect: Aspect, ends: Option<u64>, id: CommitId, ts: u64) -> Commit {
     let f = snapshot_state(h, o, thing, aspect, ends);
-    let part = Part { thing, aspect, purge_by: PurgeBy::Writer, body: Body::Held(Delta::Writes(f)), stripped: Default::default(), replaces: None, keys: Default::default() };
+    let part = Part { thing, aspect, purge_by: PurgeBy::Writer, body: Body::Held(Delta::Writes(f)), stripped: Default::default(), replaces: None };
     // along a path holding the right over what it owes there, else one giving `me` write
     let path = o.cover_along.get(&(thing, aspect)).or(o.my_paths.get(&thing)).cloned().unwrap_or_default();
     Commit { id, signer: h.me, author: h.me, paths: [(thing, path)].into(), ts, expires: ends, kind: CommitKind::Snapshot, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] }

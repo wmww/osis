@@ -270,7 +270,7 @@ fn a_head_blocked_whole_is_served_spec_sync_store_3() {
     let judged = w.engine(1).unit_tids(&t).unwrap().unwrap().head.clone();
     assert!(judged.is_empty(), "every epoch blocked at node 1: {judged:?}");
     let served = w.store(1).head(&s).unwrap().expect("a head");
-    assert!(served.write.is_empty() && served.delete.is_empty() && served.keys(osis_crypto::RoleKey::Sync).is_empty(), "served blocked, not the head before: {served:?}");
+    assert!(served.write.is_empty() && served.keys(osis_crypto::RoleKey::Sync).is_empty(), "served blocked, not the head before: {served:?}");
 }
 
 // spec/sync-opens.md §4 (One open rule), §6, spec/sync-judgement.md §6 (Stops): node 1 keeps t

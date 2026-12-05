@@ -1,9 +1,8 @@
 //! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, §5).
 
 use crate::tests::{sample_header, t, ts};
-use crate::tests::build::{content, key, rng};
 use crate::tests::validate::role_header;
-use crate::tests::verify::{TestSecrets, register_delta, sec};
+use crate::tests::verify::sec;
 use crate::*;
 use osis_base::{Ak, CommitId, Link};
 use std::mem::size_of;
@@ -17,17 +16,17 @@ use osis_schema::{AspectDefaults, PurgeBy};
 fn list_reader_bounds() {
     let d = sec(0xd0, &t(2));
     let mut m = MemoryBlobs::default();
-    let none = Prefix { salt: [0; 16], thing: osis_base::Tid::from_bytes([0; 15]), expiry: None, keys: vec![] };
+    let none = Prefix { salt: [0; 16], expiry: None };
     let chunk = vec![7u8; 1024];
     let (cid, _) = m.put(&none, &chunk).unwrap();
-    let cl = Link { hash: link_hash(&d, &chunk), blob: cid, suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE };
+    let cl = Link { hash: link_hash(&d, &chunk), blob: cid, suite: 1, key: [0; 32], salt: [0; 16] };
     let min = vec![0u8; osis_base::format::CHUNK_MIN];
-    let (mid, _) = m.put(&Prefix { salt: [3; 16], ..none.clone() }, &min).unwrap();
-    let ml = Link { hash: link_hash(&d, &min), blob: mid, suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE };
+    let (mid, _) = m.put(&Prefix { salt: [3; 16], ..none }, &min).unwrap();
+    let ml = Link { hash: link_hash(&d, &min), blob: mid, suite: 1, key: [0; 32], salt: [0; 16] };
     let mut root = |kids: &[(Link, u64)], salt: u8| {
-        let (nid, _) = m.put(&Prefix { salt: [salt; 16], ..none.clone() }, &crate::tree::node_plaintext(1, kids).unwrap()).unwrap();
+        let (nid, _) = m.put(&Prefix { salt: [salt; 16], ..none }, &crate::tree::node_plaintext(1, kids).unwrap()).unwrap();
         let hashes: Vec<_> = kids.iter().map(|(l, n)| (l.hash, *n)).collect();
-        Link { hash: link_tree_hash(&d, 1, &hashes), blob: nid, suite: 1, key: [0; 32], salt: [0; 16], del: osis_base::Del::NONE }
+        Link { hash: link_tree_hash(&d, 1, &hashes), blob: nid, suite: 1, key: [0; 32], salt: [0; 16] }
     };
     let repeated = root(&vec![(cl, 1024); 512], 1);
     let single = root(&[(cl, 1024)], 2);
@@ -46,8 +45,6 @@ fn created_may_expire_spec_commits_6() {
     let mut h = sample_header();
     h.aspects[0].ak = Ak::new("created.0").unwrap();
     h.aspects[0].purge_by = PurgeBy::Admin;
-    h.aspects[0].keys = vec![0];
-    h.keys.truncate(1);
     h.expires = Some(h.ts.wall_ms().0 + 1);
     h.validate().unwrap();
 }
@@ -67,48 +64,6 @@ fn snapshot_never_carries_record_spec_commits_2() {
     assert!(h.validate().unwrap_err().to_string().contains("without own writes"));
 }
 
-// spec/wire.md §5: one prefix group per distinct delete-key set among the blob's aspects, in
-// order of first aspect; an part index past the header is bad input.
-#[test]
-fn prefix_groups_by_key_set() {
-    use osis_base::{Classified, ErrorClass};
-    let mut b = content(2);
-    b.aspects[0].tid = t(3);
-    b.aspects[1].tid = t(3);
-    b.aspects[1].ak = Ak::new("app:body.0").unwrap();
-    b.aspects[0].purge_by = PurgeBy::Writer;
-    let c = b.build(&key(), &TestSecrets { admin: true }, &mut MemoryBlobs::default(), &mut rng()).unwrap().commit;
-    let g = prefix_groups(&c.header, [0, 1]).unwrap();
-    assert_eq!(g.len(), 2);
-    assert_ne!(g[0], g[1]);
-    assert_eq!(prefix_groups(&c.header, [1, 1, 0]).unwrap(), g);
-    assert_eq!(prefix_groups(&c.header, [2]).unwrap_err().class(), ErrorClass::BadInput);
-}
-
-// spec/crypto.md §7: delete levels are exactly those the purge-by calls for, level 1
-// included, on content and role commits alike.
-#[test]
-fn delete_levels_strict() {
-    let mut h = sample_header();
-    h.keys.remove(0);
-    h.aspects[0].keys = vec![0];
-    assert!(h.validate().unwrap_err().to_string().contains("delete levels"), "level 1 missing");
-    let mut x = sample_header();
-    x.keys.remove(1);
-    x.aspects[0].keys = vec![0];
-    assert!(x.validate().unwrap_err().to_string().contains("delete levels"), "level 2 missing on a content commit");
-    let mut m = role_header("roles.0");
-    m.keys.clear();
-    m.aspects[0].keys.clear();
-    assert!(m.validate().unwrap_err().to_string().contains("delete levels"), "role commit: level 1");
-    let mut b = CommitBuilder::new(Kind::Role, ts(1_000_000), t(1), crate::Path::default(), Form::Commit);
-    let mut a = AspectWrite::new(t(3), Ak::new("roles.0").unwrap(), 1, 2, register_delta(t(1), ts(1_000_000), 1, "a"));
-    a.purge_by = retention::ROLE_PURGE_BY;
-    b.aspects.push(a);
-    let c = b.build(&key(), &TestSecrets { admin: true }, &mut MemoryBlobs::default(), &mut rng()).unwrap();
-    assert_eq!(c.commit.header.keys.iter().map(|k| k.level).collect::<Vec<_>>(), vec![1]);
-}
-
 // spec/wire.md §1: integers in structures stay below 2^63; an oversized schema default expiry
 // is refused rather than clamped.
 #[test]
@@ -121,34 +76,16 @@ fn expiry_range() {
     assert!(h.validate().is_err());
 }
 
-// spec/wire.md §4 field 11 (at level 2 at most one): one purge author per commit, so a header
-// listing two level-2 delete keys is bad input, also where each aspect lists one.
-#[test]
-fn one_level_2_key() {
-    let mut h = sample_header();
-    h.keys.push(crate::tests::dkey(2, 9));
-    h.keys.sort();
-    let i = h.keys.iter().position(|k| *k == crate::tests::dkey(1, 1)).unwrap();
-    let j = h.keys.iter().position(|k| *k == crate::tests::dkey(2, 2)).unwrap();
-    let k = h.keys.iter().position(|k| *k == crate::tests::dkey(2, 9)).unwrap();
-    h.aspects[0].keys = vec![i, j];
-    let mut a2 = h.aspects[0].clone();
-    a2.ak = Ak::new("app:title2.0").unwrap();
-    a2.keys = vec![i, k];
-    h.aspects.push(a2);
-    assert!(h.validate().unwrap_err().to_string().contains("level-2"));
-}
-
 /// Links `bytes` as list `f` of a header holding nothing else.
 fn linked_as(f: ListField, bytes: &[u8], d: &osis_crypto::Secret32, m: &mut MemoryBlobs) -> Header {
     let mut h = sample_header();
-    (h.aspects, h.purge, h.keys, h.frontier) = (vec![], vec![], vec![], None);
+    (h.aspects, h.purge, h.frontier) = (vec![], vec![], None);
     let mut salt = 0u64;
     let link = write_list(bytes, &h.list_secret_for(d, &|g| g == f), m, &mut || {
         salt += 1;
         let mut s = [0; 16];
         s[..8].copy_from_slice(&salt.to_be_bytes());
-        Prefix { salt: s, thing: osis_base::Tid::from_bytes([0; 15]), expiry: None, keys: vec![] }
+        Prefix { salt: s, expiry: None }
     })
     .unwrap();
     h.links.set(f, Some(link));
@@ -193,7 +130,7 @@ fn hostile_list_refused_by_shape() {
     let mut in_set = vec![0xa1, 0];
     osis_base::cbor::head(&mut in_set, 6, osis_base::format::TAG_SET);
     in_set.extend(&maps);
-    let cases = [(ListField::Aspects, &maps), (ListField::Purge, &maps), (ListField::Keys, &maps), (ListField::Frontier, &maps), (ListField::Frontier, &in_frontier), (ListField::Frontier, &in_set)];
+    let cases = [(ListField::Aspects, &maps), (ListField::Purge, &maps), (ListField::Frontier, &maps), (ListField::Frontier, &in_frontier), (ListField::Frontier, &in_set)];
     let headers: Vec<_> = cases.map(|(f, bytes)| (f, linked_as(f, bytes, &d, &mut m))).into();
     let start = peak_mib();
     for (f, mut h) in headers {
@@ -206,9 +143,8 @@ fn hostile_list_refused_by_shape() {
 
 /// What a resolved header's lists hold on the heap.
 fn held(h: &Header) -> usize {
-    use std::mem::size_of_val as size;
     let ak = |a: &Ak| a.as_str().len();
-    h.aspects.capacity() * size_of::<AspectEntry>() + h.aspects.iter().map(|a| ak(&a.ak) + size(a.keys.as_slice())).sum::<usize>()
+    h.aspects.capacity() * size_of::<AspectEntry>() + h.aspects.iter().map(|a| ak(&a.ak)).sum::<usize>()
         + h.purge.capacity() * size_of::<PurgeItem>() + h.purge.iter().map(|p| ak(p.ak())).sum::<usize>()
 }
 
@@ -232,7 +168,7 @@ fn list_items_cost_at_most_their_bytes_times_six() {
         b
     };
     let lists = [
-        (ListField::Aspects, array(n / 57, |i| [&[0x88][..], &tid(i), &[0x63, b'a', b'.', b'0', 1, 2, 1, 0x80], &id(0), &[0x80]].concat())),
+        (ListField::Aspects, array(n / 56, |i| [&[0x87][..], &tid(i), &[0x63, b'a', b'.', b'0', 1, 2, 1], &id(0), &[0x80]].concat())),
         (ListField::Purge, array(n / 21, |i| [&[0x82][..], &tid(i), &[0x63, b'a', b'.', b'0']].concat())),
     ];
     for (f, bytes) in lists {
@@ -313,7 +249,7 @@ fn an_inline_frontier_is_exact_spec_wire_4() {
 #[test]
 fn node_by_shape() {
     let d = sec(0xd0, &t(2));
-    let ca = Link { hash: link_hash(&d, b"x"), blob: osis_base::BlobId([1; 32]), suite: 1, key: [2; 32], salt: [0; 16], del: osis_base::Del::NONE };
+    let ca = Link { hash: link_hash(&d, b"x"), blob: osis_base::BlobId([1; 32]), suite: 1, key: [2; 32], salt: [0; 16] };
     let good = crate::tree::node_plaintext(1, &[(ca, 1), (ca, 1)]).unwrap();
     assert_eq!(crate::tree::parse_node(&good).unwrap(), (1, vec![(ca, 1), (ca, 1)]));
     let mut long = good.clone();
@@ -328,20 +264,20 @@ fn node_by_shape() {
 #[test]
 fn list_forms_refused() {
     let aspect = |lo: &[u8], by: &[u8], ak: &[u8]| {
-        let mut b = vec![0x81, 0x88, 0x4f];
+        let mut b = vec![0x81, 0x87, 0x4f];
         b.extend([1; 15]);
         b.extend(ak);
         b.extend(lo);
         b.push(2);
         b.extend(by);
-        b.extend([0x80, 0x58, 32]);
+        b.extend([0x58, 32]);
         b.extend([3; 32]);
         b.push(0x80);
         b
     };
     let read = |f: ListField, b: &[u8]| {
         let mut h = sample_header();
-        h.read_list(f, b, false)
+        h.read_list(f, b)
     };
     let name: &[u8] = &[0x63, b'a', b'.', b'0'];
     for by in [&[1][..], &[2], &[3]] {

@@ -1,9 +1,8 @@
 //! Certificate blobs under a unit (spec/sync-judgement.md §1): record blobs (spec/wire.md
 //! §3), the raw creation records a unit's certificates name that no closure body there
-//! carries, each sealed as one blob of all the unit carries, committing to a writer delete key
-//! of the unit's thing (spec/crypto.md §7), and taken when one opens. Each one sealed here or
-//! opened from a peer is kept per unit with what it carries and what a Delete of it signs for
-//! (`CERT_BLOBS` rows: one per blob), so read knows what its own store and its sources carry across
+//! carries, each sealed as one blob of all the unit carries, and taken when one opens. Each one
+//! sealed here or opened from a peer is kept per unit with what it carries (`CERT_BLOBS` rows: one
+//! per blob), so read knows what its own store and its sources carry across
 //! a restart, whoever logged it (spec/permissions.md §4: a record blob logged by any node counts).
 
 use crate::sync::Unit;
@@ -12,7 +11,6 @@ use crate::per_unit::Cert;
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, Unrecorded};
-use osis_base::format::DELETE_WRITER;
 use osis_base::{BlobId, CreationRecord, Tid};
 use osis_crypto::NodeRng;
 use osis_store::Shred;
@@ -22,55 +20,43 @@ use std::sync::Arc;
 /// `cb/` + unit + blob ID: what the certificate blob carries (`encode`).
 pub(crate) const CERT_BLOBS: &[u8] = b"cb/";
 
-/// One certificate blob: what it carries, and its prefix and blind (its blob key's link blind,
-/// spec/crypto.md §7), what a Delete of it by levels signs for.
+/// One certificate blob: what it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertBlob {
     pub tids: BTreeSet<Tid>,
     /// The epoch its wrap is under (sealed here: its rank; opened: the one a held secret opened
     /// it by), whose rank's records it counts for (spec/permissions.md §4 Logging certificates).
     pub under: Option<osis_crypto::Epoch>,
-    pub(crate) prefix: osis_blob::Prefix,
-    pub(crate) blind: [u8; 16],
 }
 
 impl CertBlob {
-    /// What blob `bytes` opened under `key` carries: `tids`. `None`: its prefix is not a
-    /// certificate blob's (spec/wire.md §3: no expiry, durable, one group of one level-3
-    /// commitment), so it is bad input.
-    pub(crate) fn of(bytes: &[u8], key: &osis_crypto::Secret32, tids: BTreeSet<Tid>) -> Option<CertBlob> {
+    /// What blob `bytes` carries: `tids`. `None`: its prefix is not a certificate blob's
+    /// (spec/wire.md §3: no expiry, durable), so it is bad input.
+    pub(crate) fn of(bytes: &[u8], tids: BTreeSet<Tid>) -> Option<CertBlob> {
         let prefix = osis_blob::Prefix::parse(bytes).ok()?;
-        let shape = matches!(prefix.groups(), [g] if g.len() == 1 && prefix.key_at(0, DELETE_WRITER).is_some());
-        (shape && prefix.expiry().is_none() && prefix.class() == osis_blob::Class::Durable).then(|| CertBlob { tids, under: None, prefix, blind: osis_crypto::link_blind(key.expose()) })
+        (prefix.expiry().is_none() && prefix.class() == osis_blob::Class::Durable).then_some(CertBlob { tids, under: None })
     }
 }
 
-/// Row bytes: the blind; the prefix's length (a byte) and bytes; the wrap's epoch (a byte, 1 if
-/// known, then n as le64 and the nonce; zeros if not); tids (15 bytes each).
+/// Row bytes: the wrap's epoch (a byte, 1 if known, then n as le64 and the nonce; zeros if
+/// not); tids (15 bytes each).
 fn encode(c: &CertBlob) -> Vec<u8> {
-    let prefix = c.prefix.to_bytes();
-    // one group of one commitment: far below 256 bytes
-    let len = u8::try_from(prefix.len()).unwrap_or(u8::MAX);
     let under = match &c.under {
         Some(e) => [vec![1], e.n().to_le_bytes().to_vec(), e.nonce().to_vec()].concat(),
         None => vec![0; 41],
     };
-    [c.blind.to_vec(), vec![len], prefix, under, c.tids.iter().flat_map(|t| *t.as_bytes()).collect()].concat()
+    [under, c.tids.iter().flat_map(|t| *t.as_bytes()).collect()].concat()
 }
 
 fn decode(v: &[u8]) -> Option<CertBlob> {
-    let (blind, rest) = v.split_at_checked(16)?;
-    let (len, rest) = rest.split_first()?;
-    let (prefix, rest) = rest.split_at_checked(usize::from(*len))?;
-    let prefix = osis_blob::Prefix::parse(prefix).ok()?;
-    let (under, tids) = rest.split_at_checked(41)?;
+    let (under, tids) = v.split_at_checked(41)?;
     let under = match under.split_first()? {
         (0, _) => None,
         (1, e) => Some(osis_crypto::Epoch::new(u64::from_le_bytes(e.get(..8)?.try_into().ok()?), e.get(8..)?.try_into().ok()?).ok()?),
         _ => return None,
     };
     let tids = tids.len().is_multiple_of(15).then(|| tids.chunks(15).filter_map(|x| x.try_into().ok().map(Tid::from_bytes)).collect::<BTreeSet<Tid>>())?;
-    Some(CertBlob { tids, under, prefix, blind: blind.try_into().ok()? })
+    Some(CertBlob { tids, under })
 }
 
 /// The certificate blobs noted here under one unit.
@@ -114,21 +100,6 @@ impl Engine {
         let (s, b) = (*s, *b);
         self.run(|tx| note(tx, &s, &b, c))
     }
-
-    /// What a Delete by levels of certificate blob `b` noted under `s` signs for (`DeleteBasis`):
-    /// its one level-3 commitment, tried against every writer delete secret held along the
-    /// record chains of `s`'s things (spec/crypto.md §7). `None`: `b` is no certificate blob
-    /// noted under `s`.
-    pub fn cert_delete_basis(&mut self, s: &Unit, b: &BlobId) -> Result<Option<crate::sync::DeleteBasis>> {
-        let Some(c) = self.core.ix.cert_blobs.get(s).and_then(|m| m.get(b).cloned()) else { return Ok(None) };
-        let mut held = Vec::new();
-        for t in self.read_things_of(s)? {
-            for e in self.core.delete_chain(&t) {
-                held.extend(osis_keys::delete_candidates(DELETE_WRITER, &e, Some(&e)).into_iter().map(|(_, x)| (DELETE_WRITER, osis_crypto::DeleteSecret::write(x))));
-            }
-        }
-        Ok(Some(crate::sync::DeleteBasis { prefix: c.prefix, blind: c.blind, held }))
-    }
 }
 
 /// Whether a certificate blob sealed under `s` is kept.
@@ -164,16 +135,14 @@ pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Unit, b: &BlobId) -> Result<()> {
     Ok(())
 }
 
-/// A fresh durable blob of `plain` committing to writer delete key `dk`, and its wrap under read
-/// secret `w` (spec/wire.md §3: no expiry, order 0; a fresh encryption per unit; its blind
-/// its key's link blind, spec/crypto.md §7).
-pub(crate) fn seal_cert_blob(w: &osis_crypto::Secret32, dk: &osis_crypto::VerifyingKey, plain: &[u8], tids: BTreeSet<Tid>, rng: &mut dyn NodeRng) -> Result<(BlobId, Vec<u8>, Wrap, CertBlob)> {
-    let (salt, key, blind) = osis_blob::linked_prefix_inputs(rng);
-    let prefix = osis_blob::Prefix::for_keys(salt, &blind, None, &[(DELETE_WRITER, *dk)])?.with_class(osis_blob::Class::Durable);
-    let (key, blob) = osis_blob::frame_under(key, &prefix, plain)?;
+/// A fresh durable blob of `plain`, and its wrap under read secret `w` (spec/wire.md §3: no
+/// expiry, order 0; a fresh encryption per unit).
+pub(crate) fn seal_cert_blob(w: &osis_crypto::Secret32, plain: &[u8], tids: BTreeSet<Tid>, rng: &mut dyn NodeRng) -> Result<(BlobId, Vec<u8>, Wrap, CertBlob)> {
+    let prefix = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), None)?;
+    let (key, blob) = osis_blob::frame(&prefix, plain, rng)?;
     let id = osis_blob::blob_id(&blob);
     let wrap = osis_crypto::wrap(w, &id, &key, 0)?;
-    Ok((id, blob, wrap, CertBlob { tids, under: None, prefix, blind }))
+    Ok((id, blob, wrap, CertBlob { tids, under: None }))
 }
 
 /// The keys followed, taken out of `CertRecords` while they settle (their function reads the
@@ -431,9 +400,8 @@ impl Engine {
         }
         let plain = osis_commit::record_blob::encode_record_blob(&recs);
         let Some((under, w)) = self.cert_wrap_under(&t, None, Cert::Records(records))? else { return Ok(None) };
-        let Some(dk) = self.read(|tx| crate::engine::secrets::writer_delete_key_in(tx, &t))? else { return Ok(None) };
         let tids: BTreeSet<Tid> = recs.iter().map(CreationRecord::tid).collect();
-        let (id, blob, wrap, mut c) = seal_cert_blob(&w, &dk, &plain, tids, rng)?;
+        let (id, blob, wrap, mut c) = seal_cert_blob(&w, &plain, tids, rng)?;
         c.under = Some(under);
         let s = *s;
         self.run(|tx| note(tx, &s, &id, c))?;

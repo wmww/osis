@@ -46,11 +46,11 @@ fn big_frontier() -> std::sync::Arc<[CommitId]> {
 }
 
 fn dedup(t: &Tid) -> Option<Secret32> {
-    TestSecrets { admin: true }.dedup(t)
+    TestSecrets.dedup(t)
 }
 
 fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
-    b.build(&key(), &TestSecrets { admin: true }, sink, &mut rng())
+    b.build(&key(), &TestSecrets, sink, &mut rng())
 }
 
 // spec/commits.md §1, §5, spec/wire.md §4: a built content commit verifies; its delete keys follow the
@@ -62,8 +62,6 @@ fn build_content() {
     let c = &built.commit;
     assert!(sink.blobs.is_empty());
     assert_eq!(c.header.aspects.len(), 3);
-    assert!(c.header.keys.iter().all(|t| t.level == 1));
-    assert_eq!(c.header.keys.len(), 3);
     let back = CommitBlob::decode(&c.encode()).unwrap();
     assert_eq!(&back, c);
     assert_eq!(verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap().len(), 3);
@@ -86,7 +84,6 @@ fn build_role_commit_and_refusals() {
     b.aspects.push(a);
     let mut sink = MemoryBlobs::default();
     let built = build(b.clone(), &mut sink).unwrap();
-    assert_eq!(built.commit.header.keys.len(), 1);
     verify_blob(&built.commit, &key().verifying_key(), &dedup, None).unwrap();
     let mut bad = b.clone();
     bad.expires = Some(at.wall_ms().0 + 10);
@@ -132,17 +129,11 @@ fn list_overflow_links() {
     let built = build(b, &mut sink).unwrap();
     let h = &built.commit.header;
     assert!(h.links.aspects.is_some());
-    assert!(h.links.keys.is_none());
     assert!(!built.list_blobs.is_empty());
     assert_eq!(built.list_blobs.len(), sink.blobs.len());
     // one path in the clear for its 2000 things: past its lists by link the header is small
     assert!(matches!(h.path, crate::Paths::One(_)));
     assert!(h.encode().len() < CHUNK_THRESHOLD);
-    // header-list blobs commit to no delete key (spec/wire.md §5), under their own link
-    // blinds (the sink draws each key)
-    for (p, _) in sink.blobs.values() {
-        assert!(p.keys.is_empty());
-    }
     let bytes = built.commit.encode();
     let mut back = CommitBlob::decode(&bytes).unwrap();
     assert!(!back.header.is_resolved());
@@ -176,7 +167,7 @@ fn list_over_the_bound_refused_at_the_signer() {
     assert!(matches!(build(over, &mut sink), Err(Error::TooLarge("header list"))));
     // a hand-built commit past the bound is bad input at every receiver, not a local refusal
     let d = sec(0xd0, &t(1));
-    let mut prefix = || crate::keys::Prefix { salt: [7; 16], thing: osis_base::Tid::from_bytes([0; 15]), expiry: None, keys: Vec::new() };
+    let mut prefix = || crate::keys::Prefix { salt: [7; 16], expiry: None };
     let mut h = built.commit.header.clone();
     h.frontier = None;
     let mut bytes = Vec::new();
@@ -225,7 +216,7 @@ fn small_linked_list_rejected() {
     let mut salt = 0u8;
     let link = write_list(&bytes, &key, &mut sink, &mut || {
         salt += 1;
-        Prefix { salt: [salt; 16], thing: osis_base::Tid::from_bytes([0; 15]), expiry: None, keys: vec![] }
+        Prefix { salt: [salt; 16], expiry: None }
     })
     .unwrap();
     assert_eq!(read_list(&link, &key, &mut sink, MAX_LIST_BYTES).unwrap(), bytes);
@@ -298,13 +289,6 @@ fn sections_per_reader() {
     let mut lied = env.clone();
     lied.sections[0].ais = vec![0];
     assert!(lied.open(|_| vec![secret(&1)]).is_err());
-    // the prefix groups: the two key sets of `mixed` (alternating purge-by), by first aspect
-    let groups = prefix_groups(&c.header, env.ais()).unwrap();
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups, prefix_groups(&c.header, [0, 1]).unwrap());
-    assert_eq!(prefix_groups(&c.header, [1, 0]).unwrap(), groups);
-    assert!(prefix_groups(&c.header, []).unwrap().is_empty());
-    assert!(prefix_groups(&c.header, [6]).is_err());
 }
 
 // spec/wire.md §4: sections sorted by first aspect, no aspect twice, a nonce of its length.
@@ -452,16 +436,9 @@ fn relay_only_delta_never_pages_spec_commits_2() {
         build(b, &mut MemoryBlobs::default()).unwrap().commit
     };
     let mut pages = MemoryPages::with_params(small);
-    let listed = crate::delete_keys(&TestSecrets { admin: true }, &t(3), &crate::retention::EPHEMERAL_PURGE_BY).unwrap();
-    pages.del = osis_base::Del::from_keys(listed.iter().map(|k| (k.level, k.key))).unwrap();
     let plain = commit(false, &mut pages);
     assert!(!pages.is_empty(), "paged");
     verify_blob(&plain, &key().verifying_key(), &dedup, Some(&mut pages)).unwrap();
-    // spec/crypto.md §7 Page links: pages naming other delete keys than the delta lists
-    pages.del = osis_base::Del::NONE;
-    let unkeyed = commit(false, &mut pages);
-    assert!(matches!(verify_blob(&unkeyed, &key().verifying_key(), &dedup, Some(&mut pages)), Err(Error::Delta(osis_crdt::Error::Page(osis_crdt::PageError::Framing)))));
-    pages.del = osis_base::Del::from_keys(listed.iter().map(|k| (k.level, k.key))).unwrap();
     let relay = commit(true, &mut pages);
     let err = verify_blob(&relay, &key().verifying_key(), &dedup, Some(&mut pages)).unwrap_err();
     assert_eq!(osis_base::Classified::class(&err), osis_base::ErrorClass::BadInput, "{err}");
@@ -479,8 +456,6 @@ fn purge_rewrite() {
     assert!(all.parts.is_empty());
     let back = CommitBlob::decode(&all.encode()).unwrap();
     verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap();
-    assert!(prefix_groups(&c.header, r.parts.iter().map(|p| p.ai)).unwrap().len() == 2);
-    assert!(prefix_groups(&c.header, []).unwrap().is_empty());
 }
 
 // spec/commits.md §1 (commit fits a blob): the
@@ -499,8 +474,7 @@ fn many_writes_per_thing_fit_one_blob() {
     let mut rng = SeededRng::from_u64(0);
     let env = seal_commit(&c, &c.header, |ai| things[ai], |_, _| Some((Secret32::from_bytes([1; 32]), vec![(t(9), [0; 16]); osis_base::format::MAX_CHAIN_DEPTH])), &[], &mut rng).unwrap();
     assert_eq!(env.sections.len(), 2500);
-    let groups = prefix_groups(&c.header, env.ais()).unwrap();
-    let prefix = osis_base::format::PREFIX_FIXED_LEN + groups.iter().map(|g| 1 + g.len() * osis_base::format::COMMITMENT_LEN).sum::<usize>();
+    let prefix = osis_base::format::PREFIX_FIXED_LEN + 1;
     assert!(osis_crypto::blob_len(prefix, env.encode().len()) <= blob_bound(&c), "the bound bounds");
 }
 
@@ -525,40 +499,3 @@ fn section_key_filter_keeps_the_key() {
     assert!(wrong < 64, "{wrong} of {} wrong keys pass", 12 * 64);
 }
 
-// spec/wire.md §4-§5: a linked list's links name no delete key; a root naming one, or a link
-// inside the list's tree naming other keys than its root, is bad input.
-#[test]
-fn header_list_link_del_is_empty() {
-    let mut b = role();
-    b.frontier = Some(big_frontier());
-    let mut sink = MemoryBlobs::default();
-    let built = build(b, &mut sink).unwrap();
-    let d = sec(0xd0, &t(1));
-    let link = built.commit.header.links.frontier.expect("linked");
-    assert_eq!(link.del, osis_base::Del::NONE);
-    let resolved = |h: &Header, sink: &mut MemoryBlobs| {
-        let mut back = Header::decode(&h.encode())?;
-        back.resolve(sink, &d)?;
-        back.validate()
-    };
-    resolved(&built.commit.header, &mut sink).unwrap();
-    // a root naming another key
-    let mut h = built.commit.header.clone();
-    let mut wrong = link;
-    wrong.del = osis_base::Del::from_keys([(1, [9; 32])]).unwrap();
-    h.links.frontier = Some(wrong);
-    assert!(matches!(resolved(&h, &mut sink), Err(Error::Malformed(_))));
-    // a tree whose chunks name other keys than its root
-    let bytes = built.commit.header.list_bytes(ListField::Frontier).unwrap();
-    let mut n = 0u8;
-    let mixed = write_list(&bytes, &built.commit.header.list_secret(&d), &mut sink, &mut || {
-        n += 1;
-        let keys = if n == 1 { vec![crate::DeleteKey { level: 1, key: [9; 32] }] } else { Vec::new() };
-        Prefix { salt: [n; 16], thing: t(1), expiry: None, keys }
-    })
-    .unwrap();
-    assert_eq!(mixed.del, osis_base::Del::NONE, "the root is written last");
-    let mut h = built.commit.header.clone();
-    h.links.frontier = Some(mixed);
-    assert!(matches!(resolved(&h, &mut sink), Err(Error::Malformed(_))));
-}

@@ -211,7 +211,7 @@ impl Value {
             Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::Str(_) | Value::Bytes(_) => 0,
             Value::Strong(_) | Value::Weak(_) => 1,
             Value::Enum(_, None) => 2,
-            Value::Link(l) => 3 + usize::from(!l.del.is_empty()),
+            Value::Link(_) => 2,
             Value::Enum(_, Some(p)) => 2 + p.depth(),
             Value::List(l) => 1 + max(l.iter().map(Value::depth)),
             Value::Map(m) => 1 + max(m.iter().map(|(k, v)| k.depth().max(v.depth()))),

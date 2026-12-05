@@ -6,20 +6,19 @@
 //! copies. Hand worlds per model test naming a rule or finding; the derivation's own (a waiting path entry, delete-key steps); count tests.
 use held_model::evidence::{self as hm, Rule, Shape, World};
 use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
-use roles_model::paths::{self, Id, Key, Rules, Set, Thing, Things};
+use roles_model::paths::{self, Id, Rules, Set, Thing, Things};
 use roles_model::Role;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod counts;
 mod engine;
 mod hand;
-mod places;
 mod walk;
 
-type Ev = Evidence<Id, Thing, Key>;
+type Ev = Evidence<Id, Thing>;
 type Copies = BTreeSet<CopyId<Id, Thing>>;
 /// Held copies with their parts as the derivation takes them.
-type HeldCopies = BTreeMap<CopyId<Id, Thing>, Vec<Part<Thing, Key>>>;
+type HeldCopies = BTreeMap<CopyId<Id, Thing>, Vec<Part<Thing>>>;
 
 /// The model's rule as the derivation is built: no carried-lowering seed.
 // Interim (issues/engine-evidence-trails-model.md): `keysets` goes when the derivation builds the keyset seed
@@ -34,7 +33,7 @@ fn e1(w: &mut World) -> Rule {
 }
 
 /// Part `i` of the model's world as the derivation's input.
-fn part(w: &World, i: Id) -> Part<Thing, Key> {
+fn part(w: &World, i: Id) -> Part<Thing> {
     let pw = &w.w;
     let kind = match &pw.commits[i].kind {
         paths::Kind::Grant { holder, .. } => Kind::Write(Write { holder: *holder }),

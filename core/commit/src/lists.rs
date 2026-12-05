@@ -7,7 +7,7 @@ use crate::keys::Prefix;
 use crate::tree::{self, LinkSource, TreeSink, node_plaintext};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_LIST_BYTES};
-use osis_base::{BlobId, ChunkParams, Del, Link};
+use osis_base::{BlobId, ChunkParams, Link};
 use osis_crypto::{Secret32, link_hash};
 use std::collections::HashMap;
 
@@ -34,7 +34,7 @@ impl BlobSink for MemoryBlobs {
         h.update(&prefix.salt);
         h.update(plaintext);
         let id = BlobId(h.finalize());
-        self.blobs.insert(id, (prefix.clone(), plaintext.to_vec()));
+        self.blobs.insert(id, (*prefix, plaintext.to_vec()));
         Ok((id, [0; 32]))
     }
 }
@@ -56,7 +56,7 @@ impl ListSink<'_> {
     fn put(&mut self, hash: [u8; 32], plaintext: &[u8]) -> Result<Link, Error> {
         let prefix = (self.prefix)();
         let (blob, key) = self.sink.put(&prefix, plaintext)?;
-        Ok(Link { hash, blob, suite: 1, key, salt: prefix.salt, del: prefix.del()? })
+        Ok(Link { hash, blob, suite: 1, key, salt: prefix.salt })
     }
 }
 
@@ -69,15 +69,11 @@ impl TreeSink for ListSink<'_> {
     }
 }
 
-/// Every link of a list's tree names its root's delete keys (spec/wire.md §5: the list's blobs
-/// share one commitment group).
-struct ListSource<'a>(&'a mut dyn BlobSource, Del);
+/// A list's tree read through a `BlobSource`.
+struct ListSource<'a>(&'a mut dyn BlobSource);
 
 impl LinkSource for ListSource<'_> {
     fn plaintext(&mut self, link: &Link) -> Result<Vec<u8>, Error> {
-        if link.del != self.1 {
-            return Err(Error::Malformed("header list link Del other than its root's"));
-        }
         self.0.get(link)
     }
 }
@@ -93,7 +89,7 @@ pub(crate) fn write_list(bytes: &[u8], dedup: &Secret32, sink: &mut dyn BlobSink
 /// non-final chunk below `CHUNK_MIN` is bad input; output above `max` bytes is refused
 /// (`TooLarge`), which also bounds the chunks visited.
 pub fn read_list(root: &Link, dedup: &Secret32, src: &mut dyn BlobSource, max: usize) -> Result<Vec<u8>, Error> {
-    tree::read_tree(root, dedup, &mut ListSource(src, root.del), ChunkParams::FORMAT, max)
+    tree::read_tree(root, dedup, &mut ListSource(src), ChunkParams::FORMAT, max)
 }
 
 impl Header {
@@ -114,7 +110,7 @@ impl Header {
             if bytes.len() <= CHUNK_THRESHOLD {
                 return Err(Error::Malformed("linked list at or below CHUNK_THRESHOLD"));
             }
-            self.read_list(f, &bytes, true)?;
+            self.read_list(f, &bytes)?;
         }
         Ok(())
     }
@@ -126,11 +122,11 @@ impl Header {
     }
 
     /// Fills linked list `f` from the bytes `linked_lists` gave for it (a header this node
-    /// verified when it arrived: delete keys' points not checked again).
+    /// verified when it arrived).
     pub fn fill_stored_list(&mut self, f: ListField, bytes: &[u8]) -> Result<(), Error> {
         if self.links.get(f).is_none() {
             return Err(Error::Malformed("no linked list there"));
         }
-        self.read_list(f, bytes, false)
+        self.read_list(f, bytes)
     }
 }

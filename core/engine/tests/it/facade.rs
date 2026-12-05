@@ -29,12 +29,11 @@ fn read_credentials_spec_sync_opens_4() {
     let sync = e.epochs(&d).unwrap().sync.newest_held().map(|(_, x)| osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key()).unwrap();
     assert_eq!(head.keys(osis_crypto::RoleKey::Sync), vec![&sync], "its current sync epoch");
     assert_eq!(head.write.len(), 1);
-    assert_eq!(head.delete.len(), 1);
     let rc = e.read_credentials(&ds).unwrap().expect("a reader of D");
     assert_eq!(rc.head.as_deref(), Some(&*head));
     assert_eq!(rc.at_head().next().map(|h| h.sync_pk), Some(sync.to_bytes()), "the head's sync proof");
     assert_eq!(rc.held.first().map(|h| h.sync_pk), Some(sync.to_bytes()), "the newest sync secret's proof, of the head's sync key");
-    assert!(rc.keys.write.is_some() && rc.keys.delete.is_some(), "it writes and administers its head");
+    assert!(rc.keys.write.is_some(), "it writes its head");
 }
 
 // spec/data-model.md §9 (`caps^.0`: each node's entry, on the thing its node root's
@@ -272,8 +271,6 @@ fn a_crash_between_drop_and_clear_is_done_again_spec_perm_3() {
     all_done(&mut lp, 1);
 }
 
-
-
 /// The link keys `e` proves as besides its node thing (`proving`: what it acts for on the wire).
 fn link_keys_held(e: &mut osis_engine::Engine) -> BTreeSet<Tid> {
     let me = e.tid();
@@ -410,36 +407,33 @@ fn a_rotation_logs_with_it_the_commits_it_names_spec_crypto_4() {
 /// A record blob of `records` under `t`'s current read epoch at peer `i` (spec/wire.md §3), as
 /// any reader of the unit could frame one: its ID, bytes and wrap.
 pub(crate) fn record_blob_by_hand(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_base::CreationRecord]) -> (osis_base::BlobId, Vec<u8>, osis_engine::sync::Wrap) {
-    let dk = osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([9; 32])).verifying_key();
-    record_blob_framed(lp, i, t, records, &[vec![(osis_base::format::DELETE_WRITER, dk)]])
+    record_blob_framed(lp, i, t, records, None, osis_blob::Class::Durable)
 }
 
-/// `record_blob_by_hand` with commitment groups `groups`.
-fn record_blob_framed(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_base::CreationRecord], groups: &[Vec<(u8, osis_crypto::VerifyingKey)>]) -> (osis_base::BlobId, Vec<u8>, osis_engine::sync::Wrap) {
+/// `record_blob_by_hand` with prefix expiry `expiry` and class `class`.
+fn record_blob_framed(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_base::CreationRecord], expiry: Option<osis_base::Time>, class: osis_blob::Class) -> (osis_base::BlobId, Vec<u8>, osis_engine::sync::Wrap) {
     let mut rng = SeededRng::from_u64(17);
     let plain = osis_commit::record_blob::encode_record_blob(records);
-    let (salt, key, blind) = osis_blob::linked_prefix_inputs(&mut rng);
-    let prefix = osis_blob::Prefix::for_groups(salt, &blind, None, groups).unwrap().with_class(osis_blob::Class::Durable);
-    let (key, blob) = osis_blob::frame_under(key, &prefix, &plain).unwrap();
+    let prefix = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(&mut rng), expiry).unwrap().with_class(class);
+    let (key, blob) = osis_blob::frame(&prefix, &plain, &mut rng).unwrap();
     let id = osis_blob::blob_id(&blob);
     let w = lp.peers[i].engine.wrap_secret(t, None).unwrap().expect("a read epoch");
     let wrap = osis_crypto::wrap(&w, &id, &key, 0).unwrap();
     (id, blob, wrap)
 }
 
-// spec/wire.md §3 (Record blob), spec/crypto.md §7 (Certificate blobs): a record blob whose prefix
-// is not one group of one level-3 commitment is bad input, whatever it carries.
+// spec/wire.md §3 (Record blob): a record blob whose prefix has an expiry or is not durable is bad
+// input, whatever it carries.
 #[test]
-fn a_record_blob_of_another_prefix_is_bad_spec_crypto_7() {
+fn a_record_blob_of_another_prefix_is_bad_spec_wire_3() {
     let (mut lp, d) = crate::flows::account_two_nodes();
     let ds = Unit::thing(lp.peers[0].engine.unit_tid_of(&d).unwrap().unwrap());
     let a = lp.peers[0].engine.tid();
     let u = thing_of(&mut lp, 0, a);
     let real = lp.peers[0].engine.core.created(&u).cloned().unwrap();
-    let dk = osis_crypto::DeleteSecret::write(&osis_crypto::Secret32::from_bytes([9; 32])).verifying_key();
-    for groups in [vec![], vec![vec![(osis_base::format::DELETE_ADMIN, dk)]], vec![vec![(osis_base::format::DELETE_WRITER, dk)], vec![(osis_base::format::DELETE_WRITER, dk)]]] {
-        let (id, blob, wrap) = record_blob_framed(&mut lp, 0, &d, std::slice::from_ref(&real), &groups);
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Bad), "{groups:?}");
+    for (expiry, class) in [(Some(osis_base::Time(u64::MAX >> 2)), osis_blob::Class::Durable), (None, osis_blob::Class::Ephemeral)] {
+        let (id, blob, wrap) = record_blob_framed(&mut lp, 0, &d, std::slice::from_ref(&real), expiry, class);
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Bad), "{expiry:?} {class:?}");
     }
     let (id, blob, wrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&real));
     assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
@@ -680,36 +674,6 @@ fn entered_by_one_more_link(n: usize) -> u64 {
 fn a_link_followed_enters_alone_spec_sync_set_2() {
     let (small, large) = (entered_by_one_more_link(2), entered_by_one_more_link(20));
     assert!(large <= small, "entered: {small} after 2 links, {large} after 20");
-}
-
-// spec/permissions.md §4 (Evidence of a unit: the `keys.0` parts placing a listed delete key;
-// Copies: each entry on a thing outside the sync unit is a certificate copy), spec/crypto.md §7
-// (Checked keys): G rotates admin and write, then D is minted with admin G and granted, so D's
-// writes list that rotation's keys. D's unit carries the rotation commit as a certificate copy on
-// G, as it does every commit D's certificates name: a reader of D alone (a link's redeemer)
-// places the keys D's writes list.
-#[test]
-fn a_placing_rotation_on_the_delete_base_travels_as_a_certificate_copy_spec_permissions_4() {
-    let (mut lp, ps) = people(2);
-    let g = thing_of(&mut lp, 0, ps[0]);
-    lp.peers[0].engine.set_actor(&g, true).unwrap();
-    let gs = Unit::thing(lp.peers[0].engine.unit_tid_of(&g).unwrap().unwrap());
-    lp.advance(1000);
-    // a rotation of admin and write places the keys D's writes list
-    let step = lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Admin, Role::Write], &[]).unwrap().expect("rotated");
-    let d = thing_of(&mut lp, 0, g);
-    lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
-    let e = &mut lp.peers[0].engine;
-    let ds = Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
-    assert_ne!(ds, gs, "D has a unit of its own");
-    let certs = e.certificates(&Unit::thing(d)).unwrap();
-    assert!(certs.commits.contains_key(&step), "D's certificates name the rotation: {certs:?}");
-    for c in certs.commits.keys() {
-        let b = e.sync_bodies(c).unwrap();
-        assert!(b.keys().any(|(s, _)| *s == ds), "a commit D's certificates name is a body under D's unit: {c:?} {b:?}");
-    }
-    let b = e.sync_bodies(&step).unwrap();
-    assert!(b.iter().any(|((s, on), m)| *s == ds && on.is_some_and(|x| x.thing == g) && m.certificate && !m.parts.is_empty()), "the rotation as a certificate copy on G: {b:?}");
 }
 
 // spec/permissions.md §4 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`

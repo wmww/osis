@@ -104,7 +104,7 @@ osis-engine (`core/engine/src`); each file's doc comment says what it holds. Whe
 | `undo/` | revert from kept history; `held_commits` for the API's stacks |
 | `identity/`, `events/` | node seed, keys, creation records; `Event`, `Diagnostic`, subscribers |
 | `ephemeral/` | the local write path of ephemeral aspects and signals (notes/ephemeral.md) |
-| `per_unit/` | independents and units (`actors.rs`); bodies, sealing, wraps, deposits, head and delete keys (`blobs.rs`); delete keys placed by keysets and checked (`placed.rs`, notes/delete-keys.md); claim blocks (`claims.rs`); certificates (`certs.rs`); re-encrypting another's content (`opened.rs`); what a node keeping a thing unread holds of it (`unread.rs`) |
+| `per_unit/` | independents and units (`actors.rs`); bodies, sealing, wraps, deposits and head keys (`blobs.rs`); claim blocks (`claims.rs`); certificates (`certs.rs`); re-encrypting another's content (`opened.rs`); what a node keeping a thing unread holds of it (`unread.rs`) |
 | `sync/` | the facade and the tables kept for sync (notes/sync-facade.md) |
 | `flows/` | `Done`; addenda, grant flows, roots, units, share links, creation by a record (`create.rs`) |
 | `rotation/` | the cascade, `rotation_due`, re-seals; departures, holders, lost access (`lost.rs`) |

@@ -20,8 +20,8 @@ pub type Parts = BTreeSet<usize>;
 /// the parts S's readers read there (`Engine::cut_parts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cut {
-    /// S's evidence; `places`: the copy's `keys.0` part places a listed key.
-    Evidence { places: bool },
+    /// S's evidence.
+    Evidence,
     /// Keys: a public key record, a carried cause, holder keys.
     Keys,
 }
@@ -121,16 +121,6 @@ impl Certs {
 }
 
 impl Engine {
-    /// The parts of commit `c` on `(tid, ak)` for any of `aks`.
-    pub(crate) fn parts_of(&self, c: &CommitId, tids: &BTreeSet<Tid>, aks: &[&str]) -> Parts {
-        let Some(h) = self.header(c) else { return Parts::new() };
-        h.aspects
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| tids.contains(&a.tid) && aks.contains(&a.ak.as_str()))
-            .map(|(i, _)| i)
-            .collect()
-    }
 
     /// The holders each `roles.0` or `secrets.0` part of applied role commit `c` is about
     /// (spec/permissions.md §2), by part index: those whose grant a `roles.0` delta writes, those a
@@ -178,9 +168,8 @@ impl Engine {
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Tid) -> Certs {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
-        let placing = ev.placing(g).cloned().unwrap_or_default();
         for (c, x) in &req {
-            self.add_cut(c, x, Cut::Evidence { places: placing.contains(&(*c, *x)) }, &mut out);
+            self.add_cut(c, x, Cut::Evidence, &mut out);
         }
         // a key has no record: its grant's target's is the one read
         for (a, b) in ev.edges(g).into_iter().flatten() {
@@ -273,7 +262,7 @@ impl Engine {
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
             let take = match cut {
-                Cut::Evidence { places } => grant(ak) || (places && ak == "keys.0"),
+                Cut::Evidence => grant(ak),
                 Cut::Keys => KEY_AKS.contains(&ak),
             };
             if take {
@@ -297,18 +286,13 @@ impl Engine {
     }
 
     /// The evidence `ev` closes `seeds` over (`Evidence::closure_of`, seeds not included), each
-    /// copy cut to evidence, added to `out`; a seed placing a key another lists gets its `keys.0`
-    /// part too.
+    /// copy cut to evidence, added to `out`.
     pub(crate) fn add_closure(&mut self, ev: &Ev, seeds: &BTreeSet<(CommitId, Tid)>, out: &mut Certs) {
         if seeds.is_empty() {
             return;
         }
-        let (members, placing) = ev.closure_of(seeds);
-        for (c, x) in members.keys() {
-            self.add_cut(c, x, Cut::Evidence { places: placing.contains(&(*c, *x)) }, out);
-        }
-        for (c, x) in placing.iter().filter(|s| seeds.contains(*s)) {
-            out.add(*c, self.parts_of(c, &BTreeSet::from([*x]), &["keys.0"]));
+        for (c, x) in ev.closure_of(seeds).keys() {
+            self.add_cut(c, x, Cut::Evidence, out);
         }
     }
 
@@ -326,7 +310,7 @@ impl Engine {
             out.records.insert(e);
             let frozen: BTreeSet<(CommitId, Tid)> = ["roles.0", "signers.0"].into_iter().filter_map(|k| osis_base::Ak::new(k).ok()).flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
             for (c, x) in &frozen {
-                self.add_cut(c, x, Cut::Evidence { places: false }, out);
+                self.add_cut(c, x, Cut::Evidence, out);
             }
             self.add_closure(ev, &frozen, out);
         }
@@ -471,7 +455,7 @@ impl Engine {
             let aks: &[&str] = if causes.contains(d) { &["roles.0", "keys.0"] } else { &["roles.0"] };
             let things: BTreeSet<Tid> = h.aspects.iter().filter(|a| aks.contains(&a.ak.as_str())).map(|a| a.tid).collect();
             for x in &things {
-                let mut parts = self.cut_parts(d, x, Cut::Evidence { places: false });
+                let mut parts = self.cut_parts(d, x, Cut::Evidence);
                 if causes.contains(d) {
                     parts.extend(self.cut_parts(d, x, Cut::Keys));
                 }

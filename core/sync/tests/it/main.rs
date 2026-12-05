@@ -29,7 +29,7 @@ mod streams;
 mod stubs;
 mod world;
 mod deletes;
-mod delete_keys;
+mod writer_deletes;
 mod again;
 mod bare;
 mod destruction;
