@@ -51,14 +51,14 @@ spec/sync-set.md §2 Own things. Oracle: held-model `closure` (`hc::closure`: th
 - `rotation::role_here` (and `Engine::role_on`): the best the node's own things (spec/permissions.md §1: the node thing, a link key it redeems by) hold by the thing's grants as the node holds them, with key access, where those grants count (`rotation::lost::grants_count`: the node syncs the thing or holds its stub). What the node does as one of its actors reads that actor's role (`Core::role_now`), as a judgement of any other party does.
 - A role that grew opens the boxes kept out for want of it (`flows::retake`): after every re-judge and as an opener is taken up. The closure reads the role and the role reads the closure, so `units::settle` loops with `retake` until no box is due.
 - Lost access keeps what that same role reads (`retention::forget::read_path`). An ended grant's holder (`lost::was_ours`, read by `loss_seen`) is an own thing or one an own thing reads by the held grants, read without `grants_count`: once the grant naming a holder ended nothing finds it from below, its own secrets go, and a rule asking whether it still counts would never see the loss.
-- Load order: `apply::load` derives which things are independent (`keys::refresh_independent`) before any box opens, since the role reads the thing a dependent's secrets derive from; opened first, a rebuild counted a not-yet-independent thing through its mint admin and held secrets the live index did not (`Engine::checked_index` fails on it).
+- Load order: `apply::load` derives which things are independent (`keys::refresh_actors`) before any box opens, since the role reads the thing a dependent's secrets derive from; opened first, a rebuild counted a not-yet-independent thing through its mint admin and held secrets the live index did not (`Engine::checked_index` fails on it).
 - A role read moves with the grant writes on the things on its way (`Timelines`' `Held(thing)` stamp, `osis_perm::Changed::held`), never with its author's other commits (osis `minting::minting_an_independent_thing_costs_what_it_changed`, `tracking::tracked_role_reads_follow_their_thing_at_n_and_10n`).
 - Core tells a grantee nothing: a holder thing granted a role by another party's admin learns of it only by being told or by what it already syncs (the grant stands on its target either way).
 
 ## Learning a grant
 - **By syncing the target**: a grant is the target's own data.
 - **Before the target syncs, by being told**: a locator, by hand or written into a thing the grantee reads (notes/key-holding.md); optional, a grant nobody is told of is a valid state.
-- **Independent here**: `Core::counts_independent` (doc comment).
+- **Independent here**: `Core::own_unit` (doc comment).
 - **Openers**: a holder that can open more (`flows::take_up_opener`, `reopen_dependents`) opens the boxes keyed to it and, in turn, to what they give; boxes the node's roles kept out are taken where the roles now give them (`flows::retake`).
 - **S's things** (`Engine::sync_things_of`): the sync set's entry is all of them (`rows::fold`), never one by tid. Per-S rules run for each: `read_things_of`/`opening_things` (opening, credentials, bodies joined by `join_body`, lists, records), `body_thing` (sealing, logging, promotion). Path rules use `recorded_owner`/`read_unit`.
 

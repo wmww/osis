@@ -1,7 +1,7 @@
 //! What establishment (spec/crypto.md §4) is computed from: a held valid role commit's
 //! `secrets.0` write is recorded with its `keys.0` write (`SecretsWrite::rotated`); a held
 //! `secrets.0` compaction snapshot keys its epochs (`snapshot_keyed`); a commit later found
-//! invalid no longer counts, valid again is recorded again. `Core::own_epochs` establishes from
+//! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
 //! these and the held commits (the names).
 
 use crate::engine::{Core, KeysetRec, SealedRec, Tx};

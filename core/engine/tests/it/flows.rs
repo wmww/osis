@@ -1330,7 +1330,7 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
     assert!(lp.peers[1].engine.epochs(&c).is_none_or(|e| e.read.secret(&top).is_none()), "o0 does not");
 }
 
-// spec/crypto.md §4 Seal: a doc whose mint admin is a thing T minted under H goes random at its
+// spec/crypto.md §4 Seal: a doc whose mint admin is a thing T minted with admin H goes random at its
 // first grant; the rotation boxes T symmetrically at T's derived epochs (no keyset of T needed,
 // none written), so H's writer reads and writes the doc. Left out, the doc's write epoch was
 // orphaned at that writer, whose rotation was orphaned at the admin: they rotated it back and

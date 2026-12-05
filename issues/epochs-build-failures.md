@@ -7,7 +7,7 @@
 - **Hang with an unkeyed mint admin** (cause untraced): osis-sync `holding::a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync_spec_permissions_3` loops inside one engine step at a tick (the sync trace stops; no rotation or re-seal repeats; no `loop`/`while` in osis-engine passes 20M turns). It passes when a mint admin's record grants publish KEM keys again, or when `give_unit` keys the mint admin first; both are what spec/crypto.md §3 Published KEM keys no longer asks. Ignored.
 - **The mint admin re-sealed at derived epochs**: the re-seal trigger (`rotation::reseal_scan`, `osis_keys::reseal_missing`) finds D's mint admin M without a box at D's derived epochs and boxes it there, though M's holders derive them (spec/crypto.md §4 Derived epochs, Boxed): a role commit on D at every rotation of M once D is shared. Leaving derived epochs out for M (trigger and `reseal_holder`) makes osis-sync `holding::a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5` and three others hang (checked by toggling; why untraced). Test: osis-engine `rotation::tests_derived::the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4` (ignored).
 
-## Interim delete keys (awaiting Tess, notes/dependence-proposal.md Questions for Tess 1)
+## Interim delete keys (awaiting Tess, notes/dependence-proposal.md, Questions for Tess, in order)
 - osis-sync `delete_keys::a_purge_author_other_than_the_signer_keys_level_2_spec_crypto_7` (delete_keys.rs:369, `Permission { needs: Write }`): guessed, the purge author's keys are placed by no keyset of an unkeyed mint admin. Ignored.
 
 ## Ignored for step 3 (carriage rewrites osis-sync's units)

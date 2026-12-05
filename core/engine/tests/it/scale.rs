@@ -1938,7 +1938,7 @@ fn expired_map_keys_charge_near_nothing() {
 }
 
 /// A chain of `d` dependents minted from the node, the bottom one made independent (so each one
-/// above it first, top down): the work of `make_independent`.
+/// above it first, top down): the work of `Engine::set_actor`.
 fn deep_independence(d: usize) -> Work {
     let mut lp = net(1, 0);
     let mut up = lp.peers[0].engine.tid();

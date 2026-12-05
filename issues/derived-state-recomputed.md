@@ -17,7 +17,7 @@ A face of issues/work-grows-past-change.md.
 4. **Debug comparisons**: `apply::check_rebuilt` after every changing transaction, and the memos' own comparisons (a few % of test time). A memo whose containers move between most hits is compared nearly as often as it runs: over the osis-engine and osis-sim tests, `LocalPeer`'s `peer: package whole` ran 50k times and was compared 43k times, `peer: brings nothing` 29k and 51k, `peer: needed` 4.7k and 4.2k (the 1st, 4th, 16th... hit after a change of a container it read, and the store's record table changes at most transactions). Not tried: memos proven stamped by construction (each takes the whole `Tx`/`Engine`/`Core`; would need a narrower view type per function).
 
 ## Not memos, by audit
-- Clock-relative, per ask: `rotation::blocked_roles_of`, `Engine::pass_end`, `rotation_due`, `own_secrets_candidates`, `Core::may_read`, `finalizable`, `roster_of`, `links_due`.
+- Clock-relative, per ask: `rotation::blocked_roles_of`, `Engine::pass_end`, `rotation_due`, `reseal_candidates`, `Core::may_read`, `finalizable`, `roster_of`, `links_due`.
 - Not clock-relative, per ask: `per_unit::certs::destroyed_upstream`, `giving_wrap_epoch`, `part_body`, `Engine::epochs`' fallback.
 - Blocked by unstamped reads: `readable_by` (`sourced_elsewhere`), `next_timer`/`timers_due`, `freed_wants`.
 

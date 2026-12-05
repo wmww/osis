@@ -668,7 +668,7 @@ fn newest_delete_key(e: &ActorEpochs, r: Role) -> Option<VerifyingKey> {
 // ---- local encoding of held epochs (local records `k/` + actor)
 
 /// Persisted: what establishment is computed from (rotation commits, snapshot, names) and the
-/// directly set `Fixed` provenance; `Rotated` and `Derived` are never stored (`Core::own_epochs`).
+/// directly set `Fixed` provenance; `Rotated` and `Derived` are never stored (`Core::epochs`).
 pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
     let sources = |s: &std::collections::BTreeSet<Unchecked>| Value::List(s.iter().map(|u| Value::List(vec![Value::Bytes(u.author.as_bytes().to_vec()), Value::Bytes(u.commit.0.to_vec())])).collect());
     let roles = ROLES

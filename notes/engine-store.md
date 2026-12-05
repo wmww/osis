@@ -20,8 +20,8 @@ Layouts in `engine/records.rs` (and the module named); all are `*_local` store r
 | `dt/`+tid | things held destroyed |
 | `x/`+T+commit+ai, `xc/`+commit+ai+T | timers (expiry, keep bounds), and each again by its part |
 | `o/`+commit | commits voided by overlapping session ranges |
-| `g/`+tid+commit | `keys.0` parts whose held body wrote a keyset, any validity (`ix.keyset_parts`, kept while the commit is held); `independent` = things with such a part valid (`apply::keys::refresh_independent`, on noting, flips, load), so an uncover keeps it and an invalid rotation drops it |
-| `k/`+actor | opened epochs of a thing (`established`, `claims`, `snapshot`; never re-inferred; written from the index's journal at each transaction's end, `index::write_secrets`, never by hand). A dependent thing's leftover epochs here are reading-only overlays on its derived ones (`Core::own_epochs`/`epochs`) |
+| `g/`+tid+commit | `keys.0` parts whose held body wrote a keyset, any validity (`ix.keyset_parts`, kept while the commit is held); `own_units` = things with such a part valid (`apply::keys::refresh_actors`, on noting, flips, load), so an uncover keeps it and an invalid rotation drops it |
+| `k/`+actor | opened epochs of a thing (`established`, `claims`, `snapshot`; never re-inferred; written from the index's journal at each transaction's end, `index::write_secrets`, never by hand). A dependent thing's leftover epochs here are reading-only overlays on its derived ones (`Core::epochs`) |
 | `dw/`+tid+epoch, `ou/`+commit+ai+epoch, `cs/`+tid | derived read epochs sealed under while dependent here (`rotation::merge`); the epochs another's content parts were opened under (`per_unit::opened`); the read floor up to which a cut's state was owed (`rotation::floors::owe_state`) |
 | `b/`+commit+tid | pending boxes kept sealed by forgetting (`apply/keys.rs` `SEALED`; notes/engine-lost-access.md) |
 | `T/`, `K/` | timed losses, kept copies (`rotation/lost.rs`) |

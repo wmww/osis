@@ -1,7 +1,7 @@
 //! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
-//! Units come with secrets of their own (`rotation::own_secrets`).
+//! Units come with secrets of their own (`rotation::give_unit`, interim).
 
 use super::blobs::Body;
 use crate::evidence::held::Ev;

@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 /// (`Tx::publishing`): an actor (minted with a key, or marked), or its current keyset of `r`
 /// carrying one (sticky: a keyed role of a mint admin, or a holder granted beside this node's
 /// knowledge, stays sealable). A mint admin's record grants alone publish nothing: a thing
-/// minted under it costs it nothing.
+/// minted with it as admin costs it nothing.
 pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
     let cheap = tx.core.is_actor(t) || tx.publishing.contains(t);
     Ok(cheap || carries(tx, t, r)?)

@@ -395,7 +395,7 @@ fn orphaned(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Result
 /// for current epochs whose secret this node lacks (ordered before a departure, or orphaned) is
 /// made only then: else its epoch is one every other rotator lacks alike, which rotates again,
 /// for good (a rotator holding `r` only through a holder with no keyset to seal to, which
-/// every rotation leaves out: `orphaned_rotations_do_not_trade_spec_crypto_4`).
+/// every rotation leaves out).
 fn boxes_rotator(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role) -> Result<bool> {
     let boxing = recipients(tx, who, a, &[])?;
     Ok(boxing.holders.iter().any(|h| h.role >= r && may_rotate(tx.core, &h.holder, a).contains(&r)))
