@@ -27,7 +27,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with the brief's Co-Authored-By line.
 - Code, notes or both: `tools/land` (policy, then push HEAD to main); a bare `git push` from a claimed branch fails, its name not being main's.
-- Onto a moved main: `git rebase origin/main`, never `git reset --soft` onto a remote ref. Before a push, `git diff --stat origin/main...HEAD` lists only your files.
+- Onto a moved main: `git rebase origin/main`, never `git reset --soft` onto a remote ref (other agents move it under you; to squash, reset onto the rebase base by hash). Before a push, `git diff --stat origin/main...HEAD` lists only your files.
 - Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
 
 ## Report
