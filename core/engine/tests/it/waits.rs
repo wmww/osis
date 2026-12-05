@@ -1191,17 +1191,24 @@ fn creation_of(lp: &mut LocalPeer, i: usize, to: usize, t: Tid) -> osis_engine::
     packages_for(lp, i, to).into_iter().find(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().header.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0")).unwrap()
 }
 
+/// Peer `i`'s commit minting `t`, whole, as `t`'s thing unit carries it.
+fn minting_of(lp: &mut LocalPeer, i: usize, t: Tid) -> osis_engine::local_peer::Package {
+    let e = &mut lp.peers[i].engine;
+    let c = e.commit_ids().into_iter().find(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0"))).unwrap();
+    e.package(&c).unwrap().unwrap()
+}
+
 /// Peer 1, a node of peer 0's account, holds U; peer 0 makes X and commits C writing U and X:
-/// U, X, C, C's package and X's creation, none given to peer 1, which holds the commit giving X
-/// its secrets and steps (C lists X's step keys, spec/crypto.md §7), waiting for X's record.
-/// Built once (`LocalPeer::cached`).
+/// U, X, C, C's package (whole: U's and X's thing units carry it) and X's minting, none given
+/// to peer 1, which holds the commits giving X its keysets, waiting for X's record. Built once
+/// (`LocalPeer::cached`).
 fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::local_peer::Package, osis_engine::local_peer::Package)) {
     LocalPeer::cached("waits::record_away", || {
         let mut lp = net_one(2);
         let u = new_shared(&mut lp, 0);
         sync(&mut lp, 0, 1);
         let x = new_shared(&mut lp, 0);
-        let xc = creation_of(&mut lp, 0, 1, x);
+        let xc = minting_of(&mut lp, 0, x);
         for pk in packages_for(&mut lp, 0, 1) {
             if lp.peers[0].engine.writes_keyset(&x, &pk.id) {
                 assert!(matches!(lp.peers[1].engine.ingest(&pk.bytes, Vec::new()).unwrap(), Ingested::Pending(..)), "X's steps wait for its record");
@@ -1211,7 +1218,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
         m.set(u, &REG, &s("u")).unwrap();
         m.set(x, &REG, &s("x")).unwrap();
         let c = lp.peers[0].commit(m).unwrap().unwrap();
-        let cp = package_for(&mut lp, 0, 1, c);
+        let cp = lp.peers[0].engine.package(&c).unwrap().unwrap();
         (lp, (u, x, c, cp, xc))
     })
 }
@@ -1220,7 +1227,6 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
 // of an applied commit on a thing whose record is away waits in the commit's pending copy (its
 // carrier kept) and joins when the record comes, the commit not given again; the facade names it
 // then (`unpended_feed`), so sync takes its carriers off their peers' budgets.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
     let (mut lp, (u, x, c, cp, xc)) = record_away();
@@ -1240,7 +1246,6 @@ fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
 
 // spec/commits.md §4 (Unjudgeable; Examined again): an applied commit with parts on two things
 // whose records are away: each part joins when its own record comes, whichever comes first.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
     for first in [0, 1] {
@@ -1250,7 +1255,7 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
         let mut made = Vec::new();
         for _ in 0..2 {
             let t = new_thing(&mut lp, 0);
-            let pk = creation_of(&mut lp, 0, 1, t);
+            let pk = minting_of(&mut lp, 0, t);
             made.push((t, pk));
         }
         let mut m = Mutation::new();
@@ -1259,7 +1264,7 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
             m.set(*t, &REG, &s("c")).unwrap();
         }
         let c = lp.peers[0].commit(m).unwrap().unwrap();
-        let cp = package_for(&mut lp, 0, 1, c);
+        let cp = lp.peers[0].engine.package(&c).unwrap().unwrap();
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.ingest(&cp.bytes, Vec::new()).unwrap(), Ingested::Applied(c));
         let (t, pk) = &made[first];
@@ -1274,7 +1279,6 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
 // record coming joins its part without decoding the paged part again (its walk still lacks
 // pages: none of its held pages read), and the pages coming join theirs. Fails with the paged
 // part decoded at each examination.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
@@ -1282,12 +1286,12 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
     let u = new_thing(&mut lp, 0);
     sync(&mut lp, 0, 1);
     let t = new_thing(&mut lp, 0);
-    let tc = creation_of(&mut lp, 0, 1, t);
+    let tc = minting_of(&mut lp, 0, t);
     let mut m = Mutation::new();
     m.set(u, &BIG, &Value::Map(map.clone())).unwrap();
     m.set(t, &REG, &s("t")).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let cp = package_for(&mut lp, 0, 1, c);
+    let cp = lp.peers[0].engine.package(&c).unwrap().unwrap();
     assert!(!cp.blobs.is_empty(), "paged");
     let e = &mut lp.peers[1].engine;
     e.ingest(&cp.bytes, Vec::new()).unwrap();
@@ -1314,7 +1318,6 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
 
 // spec/commits.md §4 (Pending storage): the waiting part is kept only while a carrier is; with
 // its last carrier gone it counts as never received, and a copy brings it again.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn an_applied_commits_waiting_part_goes_with_its_carrier_spec_commits_4() {
     let (mut lp, (_, x, c, cp, xc)) = record_away();

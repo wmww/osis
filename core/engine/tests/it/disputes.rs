@@ -178,14 +178,14 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
 
 // spec/permissions.md §5.1, spec/commits.md §5 Invalid: a side chosen late, after content its
 // default dropped as invalid, reads as a node that always stood there once the dropped write
-// comes again. `a` writes after b's removal of it; peer 2, on b's side by default, drops the
-// write, then takes a's side; peer 3 stood there from the start.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
+// comes again. `a` writes, ordered between the two removals (after b's, its write would list the
+// keys of a's removal, void on b's side: unjudgeable there, not invalid, spec/commits.md §4 Delete
+// keys); peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
+// from the start.
 #[test]
 fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
-    f.lp.peers[0].clock.advance(10_000);
     let mut m = osis_engine::Mutation::new();
     m.set(f.t, &crate::common::REG, &crate::common::s("a's")).unwrap();
     let x = f.lp.peers[0].commit(m).unwrap().unwrap();
@@ -251,7 +251,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
 // at a reopen. Fails where `gives` judges g alone.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
+#[ignore = "interim delete keys: g and k's self-removal list the keys of b's rotations, void on a's side (a removed b first), so at peer 3 both pend Miskeyed(t) for good (disputes.rs:273 `k's self-removal applies`; spec/commits.md §4 Delete keys gives unjudgeable, not invalid); back with delete keys gone (notes/dependence-proposal.md, Store authority)"]
 #[test]
 fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
     let mut f = fight(5);
@@ -499,7 +499,6 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again_spec_syn
 // before the pass ends; peer 2 is given the same and stays on `b`'s side. Both then release Y
 // alike. Fails where the part stays missing: a missing part on a held thing keeps its commit's
 // other things needed, so peer 3 would keep Y's record and read its roster.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
 #[test]
 fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     let mut f = fight(4);
@@ -533,8 +532,8 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
 // node judges invalid is dropped as invalid with no body, not fetched; valid again (the other side
 // taken) it counts as never received, is fetched and applies. `a`, past its backdated removal of
 // `b`, writes two aspects of `t` in one commit; peer 3, on `b`'s side, receives one part only;
-// peer 2 receives that part before the removals, judging it valid first, and ends alike.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
+// peer 2 receives that part between the removals, pending (its keys are placed by a's removal),
+// and ends alike.
 #[test]
 fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     use crate::common::{ak, s, REG, TAGS};
@@ -551,9 +550,9 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     let reg = h.aspects.iter().position(|a| a.ak.as_str() == "t:reg.0").unwrap();
     let pk = f.lp.peers[0].engine.package_of_parts(&id, &BTreeSet::from([tags])).unwrap().unwrap();
     f.lp.deliver(3, &pk).unwrap();
-    f.lp.deliver(2, &pk).unwrap();
-    assert!(f.lp.peers[2].engine.commit_parts_missing().get(&id).is_some_and(|m| m.contains(&reg)), "valid: fetched");
     send_carried(&mut f.lp, 1, 2, &w);
+    f.lp.deliver(2, &pk).unwrap();
+    assert!(f.lp.peers[2].engine.pends(&id), "its keys placed by a's removal, not held");
     send_carried(&mut f.lp, 0, 2, &r);
     assert_eq!(f.lp.peers[2].engine.commit_parts_missing().get(&id), f.lp.peers[3].engine.commit_parts_missing().get(&id), "either order");
     let p = &mut f.lp.peers[3];

@@ -960,9 +960,9 @@ fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held_spec_sync_set_
 // spec/commits.md §5 What a held thing needs (held for itself: a retained copy), spec/sync-set.md
 // §3 Release: a retained copy stays once released. Peer 0 makes X, and Y with admin X (X's strong to
 // it), and grants peer 1 read on X, which peer 1 holds. Peer 0 removes peer 1 saying retain: peer
-// 1 drops X's secrets and keeps a copy, X leaves its node closure and is released; at the pass's
-// end X and Y still read as they did.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
+// 1 drops X's secrets and Y's (read through X) and keeps a copy of each (Y's retained through X,
+// which it retains), X leaves its node closure and is released; at the pass's end X and Y still
+// read as they did.
 #[test]
 fn a_retained_copy_stays_once_released_spec_commits_5() {
     let (mut lp, ps) = people(2);
@@ -981,7 +981,7 @@ fn a_retained_copy_stays_once_released_spec_commits_5() {
     crate::flows::spread(&mut lp);
     let e1 = &mut lp.peers[1].engine;
     e1.role_duties().unwrap();
-    assert_eq!(e1.kept_copies(), vec![x], "a copy of X kept");
+    assert_eq!(e1.kept_copies().into_iter().collect::<BTreeSet<_>>(), [x, y].into(), "copies of X and Y kept");
     let left: BTreeSet<Tid> = e1.left_closure();
     assert!(left.contains(&x), "X left the node closure");
     e1.released(&left).unwrap();
@@ -1092,6 +1092,28 @@ fn pull_again(lp: &mut LocalPeer, before: &BTreeSet<osis_engine::sync::Unit>) ->
         crate::flows::send_carried(lp, 0, 1, &all);
     }
     pulled
+}
+
+/// Peer 0's commits sent to peer 1 again, a pass ending after each round, while peer 1 pulls a
+/// unit anew or a unit joins its sync set (since `was`, then since the last round): what
+/// node-sync fetches. How many rounds pulled anew.
+fn fetch_until_settled(lp: &mut LocalPeer, mut was: BTreeSet<osis_engine::sync::Unit>, name: &str) -> usize {
+    let mut pulls = 0;
+    for _ in 0..8 {
+        lp.peers[1].reexamine().unwrap();
+        let now = synced(lp);
+        let joined = now.difference(&was).next().is_some();
+        was = now;
+        let pulled = !std::mem::take(&mut lp.peers[1].pulled_anew).is_empty();
+        if !joined && !pulled {
+            return pulls;
+        }
+        pulls += usize::from(pulled);
+        let all = lp.peers[0].engine.commit_ids();
+        crate::flows::send_carried(lp, 0, 1, &all);
+        pass_end(&mut lp.peers[1].engine);
+    }
+    panic!("{name}: still pulling");
 }
 
 fn synced(lp: &mut LocalPeer) -> BTreeSet<osis_engine::sync::Unit> {
@@ -1271,12 +1293,12 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_
 }
 
 // spec/sync-judgement.md §3 Dropped bodies (nothing of the thing forgotten since): a release ends
-// the exemption of the pass that brought a thing's minting. Peer 1 holds X; peer 0 makes Y in X's
-// sync unit with a value and Z with mint admin Y (Y stays needed outside the node closure), then
-// removes X's strong to Y and adds it back. In one pass peer 1 takes Y's making, the removal,
-// releases Y (its content goes) and takes the strong back: Y is pulled anew and its content comes
-// back. Fails where the exemption outlives a release within the pass.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
+// the exemption of the pass that brought a thing's minting. Peer 1 holds X; peer 0 makes Y, with
+// X's strong to it and a value, and Z with mint admin Y (Y stays needed outside the node closure),
+// then removes X's strong to Y and adds it back. In one pass peer 1 takes Y's making (Y's unit
+// joins, nothing pulled anew), the removal, releases Y (its content goes) and takes the strong
+// back: Y's unit is pulled anew and its content comes back. Fails where the exemption outlives a
+// release within the pass.
 #[test]
 fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgement_3() {
     let reg = crate::common::ak("t:reg.0");
@@ -1293,19 +1315,24 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgeme
     strong(&mut lp.peers[0].engine, x, y, true);
     let back = since(&lp, &seen);
     lp.peers[1].pulled_anew.clear();
-    let was = synced(&mut lp);
     crate::flows::send_carried(&mut lp, 0, 1, &made);
-    assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y in X's sync unit reads");
+    assert!(lp.peers[1].engine.closure_holds(&y), "Y entered by X's strong");
+    crate::flows::send_carried(&mut lp, 0, 1, &made);
+    assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's unit joined: Y reads");
+    lp.peers[1].reexamine().unwrap();
     assert!(lp.peers[1].pulled_anew.is_empty(), "Y's minting came with the strong");
     crate::flows::send_carried(&mut lp, 0, 1, &removal);
     let e1 = &mut lp.peers[1].engine;
-    assert!(!e1.closure_holds(&y), "Y left X's sync unit");
+    assert!(!e1.closure_holds(&y), "Y left the node closure");
     e1.released(&[y].into()).unwrap();
     assert!(!e1.mintings_of(&y).is_empty(), "Y's minting kept: {}", e1.why_kept(&y));
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
     crate::flows::send_carried(&mut lp, 0, 1, &back);
-    assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
-    assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
+    assert!(lp.peers[1].engine.closure_holds(&y), "Y back in the node closure");
+    lp.peers[1].reexamine().unwrap();
+    assert!(lp.peers[1].pulled_anew.contains(&osis_engine::sync::Unit::thing(y)), "Y's unit pulls anew: {:?}", lp.peers[1].pulled_anew);
+    let all = lp.peers[0].engine.commit_ids();
+    crate::flows::send_carried(&mut lp, 0, 1, &all);
     pass_end(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
@@ -1508,12 +1535,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
             }
         }
         pass_end(&mut lp.peers[1].engine);
-        let mut pulls = 0;
-        while pull_again(&mut lp, &was) {
-            pulls += 1;
-            assert!(pulls < 4, "{name}: still pulling");
-            pass_end(&mut lp.peers[1].engine);
-        }
+        let pulls = fetch_until_settled(&mut lp, was, &name);
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("w".into())), "{name}: W reads C");
         ends.push((name, pulls, crate::judgment::observe(e, &ids), parts_held(e, &ids)));
@@ -1536,7 +1558,6 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
 // closure, so D's part on W waits, and peer 1, not holding the commit minting W, cannot judge W in
 // no sync unit it syncs: D stays across the pass end, and C, bringing W's record again with the
 // strong in one transaction and pulling nothing, finds it (the last order).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
 #[test]
 fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike_spec_sync_judgement_3() {
     let ends = record_with_strong(&[
@@ -1568,12 +1589,11 @@ fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike_spec_sync_judg
 
 // spec/commits.md §4 Pending storage, §5 What a held thing needs (held for itself while awaited):
 // peer 0 mints n things W, each with X's strong to it (C), and writes each again (D); peer 1, which
-// holds X, is given only the Ds. Each pends for its W's record across pass ends; once the last
+// holds X, is given only the Ds, whole (entries a peer put under a unit peer 1 syncs). Each pends for its W's record across pass ends; once the last
 // entry carrying one goes (`release_entry`, as sync calls it), the pass end leaves nothing of it
 // or its W: what pends is bounded by what is carried (and that, from unvouched input, by the
 // sync store's budget per source, osis-sync `a_flood_of_pending_commits_is_bounded_per_peer`).
 // The one still carried applies once its C comes.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits_5() {
     let n = 20;
@@ -1589,7 +1609,10 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits
         made.push((w, c, d));
     }
     let ds: Vec<_> = made.iter().map(|m| m.2).collect();
-    crate::flows::send_carried(&mut lp, 0, 1, &ds);
+    for d in &ds {
+        let pk = lp.peers[0].engine.package(d).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+    }
     pass_end(&mut lp.peers[1].engine);
     lp.peers[1].restart(0).unwrap();
     pass_end(&mut lp.peers[1].engine);
@@ -1651,7 +1674,6 @@ fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction_spec_commit
 // order of D, W's record blob and C (whole, or its part on W before its part on X), a pass end
 // between steps and a restart after the first, ends as C then D: W shows C and D, the same parts held
 // (`record_with_strong`). Orders with no step between: `a_record_arriving_with_the_strong_*`.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): fetching again under thing units"]
 #[test]
 fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4() {
     let cs: [&[&str]; 2] = [&["C"], &["C on W", "C on X"]];

@@ -220,10 +220,9 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
 }
 
 // spec/sync-compaction.md §1 (Duplicates), spec/sync-judgement.md §1 (Per-unit copies): where
-// S's body of a commit is a per-unit copy (a grant: a role part on a thing other than S's
-// actor), a shared blob of the same parts beside the copy is its duplicate whatever its ID, and
-// leaves the own log as spare; the copy never loses to it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a grant on a thing as a per-unit copy under its mint admin's thing unit)"]
+// S's body of a commit is a per-unit copy (a grant: a role part on a thing of a kept unit's scope
+// other than its actor; peer 0 holds D's kept unit, D strongs T), a shared blob of the same parts beside the copy is its duplicate whatever
+// its ID, and leaves the own log as spare; the copy never loses to it.
 #[test]
 fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     use super::Loss::Spare;
@@ -231,9 +230,14 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
     let (t, _) = wide_commit(&mut lp, d, 1);
     let other = lp.peers[1].engine.tid();
     let e = &mut lp.peers[0].engine;
+    e.set_kept_at_readers(d, true);
+    let mut m = Mutation::new();
+    m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+    e.commit(m).unwrap();
     let done = e.grant(&t, &other, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
-    let s = crate::sync::Unit::thing(e.unit_tid_of(&d).unwrap().unwrap());
+    let s = crate::sync::Unit::kept(d);
+    assert!(e.scope(&s).unwrap().contains(&t), "T in D's kept unit's scope");
     let body = e.sync_body(&s, &crate::sync::BodyId::unit(c)).unwrap().expect("a body under S");
     assert!(body.copy, "a grant's body is a per-unit copy");
     let mut noted = |b: u8, copy: bool| {

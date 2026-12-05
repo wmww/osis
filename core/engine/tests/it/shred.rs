@@ -377,7 +377,6 @@ fn expired_late_part_unrecoverable_spec_crdt_4_7() {
 // expiring write on a thing whose creation record it lacks, past T: the part past T counts as
 // never received before the commit is judged, so the commit applies as its header at once, and
 // stays so once the record comes.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn partless_commit_applies_as_its_header_spec_commits_4() {
     let mut lp = net2_one();
@@ -387,7 +386,7 @@ fn partless_commit_applies_as_its_header_spec_commits_4() {
     m.set(t, &BRIEF, &s("brief")).unwrap();
     m.expires(t, &BRIEF, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let pk = lp.packages_for(0, 1).unwrap().into_iter().find(|p| p.id == c).unwrap();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.advance(120_000);
     let r = lp.deliver(1, &pk).unwrap();
     assert_eq!(r, osis_engine::Ingested::Applied(c), "its header alone");
@@ -1432,17 +1431,18 @@ fn purge_strips_carrying_snapshots_alike_in_every_order_spec_commits_5() {
     assert!(purged.len() >= 2, "{purged:?}");
 }
 
-/// Peer 0's packages to peer 1 carrying a part on `t` (its record, before anything else is
-/// written there).
+/// Peer 0's commits with a part on `t`, whole, as `t`'s thing unit carries them (its minting,
+/// before anything else is written there).
 fn record_of(lp: &mut LocalPeer, t: Tid) -> Vec<osis_engine::local_peer::Package> {
-    lp.packages_for(0, 1).unwrap().into_iter().filter(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().header.aspects.iter().any(|a| a.tid == t)).collect()
+    let e = &mut lp.peers[0].engine;
+    let on: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t))).collect();
+    on.iter().map(|c| e.package(c).unwrap().unwrap()).collect()
 }
 
 // spec/commits.md §4 (Unjudgeable; Pending storage), §5 (Purge): a commit pending for its `ts`,
 // one part on a thing whose record is away, and a purge request naming that part (pending too):
 // the part waits in the pending copy while the record is away. With the record it is judged:
 // purged, or read as written when no request names it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): carriage premise (a part under no unit the receiver syncs); rewrite"]
 #[test]
 fn pending_part_awaiting_its_record_is_judged_with_it_spec_commits_4() {
     for purge in [false, true] {
