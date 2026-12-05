@@ -1555,3 +1555,32 @@ fn an_independent_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgemen
     let pulled = |f: &Frames, by: u64| f.iter().filter(|(k, _)| k.1 == "PullReply").map(|(k, v)| (k.0, v.1 / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");
 }
+
+/// Node 0 mints `n` things with its account in one commit, shared with nobody; the entries of
+/// the whole filter node 1 holds of node 0 then.
+fn filter_after_minting(n: usize) -> u64 {
+    let mut w = world_of(0, 2, 2);
+    w.run();
+    let d = w.node(0).account.unwrap();
+    w.write(0, |e| -> osis_engine::Result<_> {
+        let mut m = Mutation::new();
+        for _ in 0..n {
+            let t = m.create(e.thing_record(d, None));
+            history::strong_in(&mut m, d, t, true)?;
+        }
+        e.commit(m)
+    }).unwrap();
+    w.run();
+    let (c, _) = w.links_of(1).into_iter().find(|(_, j)| *j == 0).expect("node 1 meets node 0");
+    w.node(1).node.opens().peer_filter_held(c).0
+}
+
+// spec/sync-opens.md §4 (Why sharing points suffice; Admissible): things minted with an account
+// and granted nothing else are no sharing points: they show no credential, so a node's filter is
+// as large at 10n such things as at n. Fails if each thing shows its own.
+#[test]
+fn unshared_things_show_no_credential_spec_sync_opens_4() {
+    let few = filter_after_minting(10);
+    assert!(few > 0, "node 0 shows its account's and node root's credentials");
+    assert_eq!(filter_after_minting(100), few);
+}

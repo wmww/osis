@@ -416,7 +416,7 @@ pub fn harvest(w: &mut World, i: usize) {
 }
 
 /// Adds (`on`) or removes a strong from `from`'s `holds.0` to `to` in `m`.
-fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_engine::Result<()> {
+pub(crate) fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_engine::Result<()> {
     let v = Value::Strong(to);
     m.op(from, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) } })?;
     Ok(())
