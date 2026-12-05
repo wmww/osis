@@ -807,20 +807,21 @@ impl Node {
             let mut acted = acts.by(Act::Admit, self.admit(out));
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
-            // the starts first: the links redeem has the engine follow are part of the sync set,
-            // so only then does the engine let go of what it keeps for units not read
-            acted |= acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
-            acted |= acts.by(Act::Start, osis_base::costs::scoped("deposits", || self.deposits.start(&mut cx))?);
-            acted |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
-            if acted {
-                cx.engine.forget_unread()?;
-            }
-            // the kept units this node's records found it holding as a reader (spec/sync-set.md
-            // §2 Kept units at readers), its kept records read first at a start
+            // the starts first: the links redeem has the engine follow and the kept units this
+            // node's records found it holding as a reader (spec/sync-set.md §2 Kept units at
+            // readers, its kept records read first at a start) are part of the sync set, so only
+            // then does the engine let go of what it keeps for units not read
+            let mut started = acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
+            started |= acts.by(Act::Start, osis_base::costs::scoped("deposits", || self.deposits.start(&mut cx))?);
+            started |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
+            acted |= started;
             self.opens.start(cx.store)?;
             for (t, on) in self.opens.founding() {
                 cx.engine.set_kept_at_readers(t, on);
                 acted |= acts.by(Act::Opens, true);
+            }
+            if started {
+                cx.engine.forget_unread()?;
             }
             // the round's one follow: every module below sees what earlier rounds wrote
             let followed = cx.engine.follow()?;
