@@ -53,7 +53,6 @@ fn gone(w: &mut World, i: usize, t: Tid) {
 // holding the right is destroyed; in the same transaction the node drops its states and every
 // part on it), spec/sync-judgement.md §2:
 // node 0's purge of t's creation reaches node 2, which reads t absent, also after a restart.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_purged_creation_destroys_the_thing_at_every_node_spec_commits_5() {
     let (mut w, t, _) = three();
@@ -71,7 +70,6 @@ fn a_purged_creation_destroys_the_thing_at_every_node_spec_commits_5() {
 // spec/commits.md §5 (Destruction: nobody writes a thing after its destruction: a part stamped
 // after it is a part on an unknown thing): node 2, cut off, writes t after node 0 destroyed it;
 // back, its write is applied nowhere and t stays destroyed everywhere.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_write_after_the_destruction_counts_nowhere_spec_commits_5() {
     let (mut w, t, _) = three();
@@ -98,7 +96,6 @@ fn a_write_after_the_destruction_counts_nowhere_spec_commits_5() {
 // floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S unread and still holds t,
 // keeps the request under S, and node 2, away for all of it, learns the destruction from S once
 // back.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_node_away_past_the_floor_learns_the_destruction_spec_commits_5() {
     let (mut w, t, s) = three();

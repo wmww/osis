@@ -426,7 +426,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches
 // node 1 only, and reads T.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
     use crate::harness::history::{Gives, world_of, value_ak};

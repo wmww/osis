@@ -332,7 +332,6 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_com
 // author never having heard of the lowering, and the re-grant reaches node 2 while the author is
 // away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6() {
     let mut w = world_of(0, 4, 4);
@@ -1210,7 +1209,6 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 // write thing 0, node 1 keeps its unit S unread; each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
     let (mut w, _, s) = crate::deletes::four();

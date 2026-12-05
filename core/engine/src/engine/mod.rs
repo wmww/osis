@@ -1294,6 +1294,9 @@ pub struct Core {
     /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
     /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
     pub(crate) sourced_elsewhere: BTreeSet<Tid>,
+    /// The things whose kept unit this node holds while it reads them, as sync's records found
+    /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
+    pub(crate) kept_at_readers: memo::StampedSet<Tid>,
 }
 
 impl Core {
@@ -1977,6 +1980,7 @@ impl Core {
             keep_bodies,
             list_bound,
             sourced_elsewhere,
+            kept_at_readers,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2017,7 +2021,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>()),
                 (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2307,6 +2311,7 @@ impl Core {
             node_root: None,
             wrote_on: Vec::new(),
             sourced_elsewhere: BTreeSet::new(),
+            kept_at_readers: memo::StampedSet::default(),
         };
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -3503,6 +3508,7 @@ impl Engine {
         fresh.wakes = self.core.wakes.take();
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
+        fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]

@@ -227,7 +227,7 @@ fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) {
 // the pass, still under way when a run's horizon, shorter than `PASS_WAIT_MS`, is reached (as at
 // a pass begun late in a run, after a failed step restarted the node); quiet waits it out, so
 // every must-hold body is logged (`World::run`'s quiet check).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
     let (mut w, t) = cut_off();
@@ -243,7 +243,7 @@ fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
 // account sync on node 2's thing (a new unit S, its log of node 2's bodies held back for the
 // pass) and restarts every quarter of `PASS_WAIT_MS`; the pass ends `PASS_WAIT_MS` after it first
 // began all the same, and the bodies are logged. Fails with a pass's wait counted from each start.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
     use osis_proto::limits::PASS_WAIT_MS;

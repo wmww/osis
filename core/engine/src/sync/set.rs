@@ -63,6 +63,22 @@ impl Engine {
         Ok(())
     }
 
+    /// Sets whether this node holds `t`'s kept unit while it reads `t` (spec/sync-set.md §2 Kept
+    /// units at readers: while some peer record holds it shared with a store source). Between
+    /// transactions.
+    pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) {
+        if on {
+            self.core.kept_at_readers.insert(t);
+        } else {
+            self.core.kept_at_readers.remove(&t);
+        }
+    }
+
+    /// The things `set_kept_at_readers` set.
+    pub fn kept_at_readers(&self) -> Vec<Tid> {
+        self.core.kept_at_readers.iter().copied().collect()
+    }
+
     /// Whether sync unit `g` syncs here (spec/sync-set.md §5): the sync set's walk reaches it and
     /// it is synced under a unit of its own. Reads only `g`'s rows.
     pub fn syncs_here(&mut self, g: &Tid) -> Result<bool> {
@@ -94,11 +110,13 @@ impl Engine {
     }
 
     /// How this node syncs thing `t` of `sync_things` (spec/sync-set.md §2 Sync set): its thing
-    /// unit while it is held read or followed as a stub, or followed by a link; its kept unit
-    /// while it is kept unread. Reads `t`'s place in the node closure.
+    /// unit while it is held read or followed as a stub, or followed by a link, with its kept
+    /// unit while read and sync's records found it (Kept units at readers); its kept unit while
+    /// it is kept unread. Reads `t`'s place in the node closure.
     pub(crate) fn thing_sync_now(&mut self, t: &Tid) -> Result<ThingSync> {
         use crate::sync::units::Class;
         Ok(match self.core.ix.closure.class(t) {
+            Some(Class::Read) if self.core.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),
             Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
             Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t)]),
             None if crate::per_unit::actors::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),

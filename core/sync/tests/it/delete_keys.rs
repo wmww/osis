@@ -110,7 +110,6 @@ fn world_of_three() -> (World, Tid, Unit) {
 // both groups: it signs none, and one by its level-2 key alone is refused, the blob kept. The
 // admin's level-1 key covers both and deletes it. Fails with the store taking a Delete that
 // covers some group.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_store_6() {
     let (mut w, t, s) = world_of_three();
@@ -143,7 +142,6 @@ fn a_delete_by_levels_needs_the_right_over_every_delta_of_the_blob_spec_sync_sto
 // a write of its own (`by_levels`), which node 1 takes: S was open by a store credential on the
 // connection, so the refusals are the levels'. Fails with the peer's path taking a Delete the
 // store's own check refuses.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_party_without_the_right_signs_no_delete_a_store_or_its_peer_path_takes_spec_sync_store_6() {
     let (mut w, t, s) = crate::deletes::four();
@@ -277,7 +275,6 @@ fn two_things() -> (World, [(Tid, Unit); 2]) {
 // under S1 signed with every delete key node 2 holds for its own write (thing 0's and its purge
 // author's) is refused. Every blob stays where it was. Fails with a store taking a Delete for an
 // entry of another unit, or checking levels without the blob's own commitments.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_delete_naming_another_units_or_things_blob_is_refused_spec_sync_store_6() {
     let (mut w, [(t0, s0), (t1, s1)]) = two_things();
@@ -309,7 +306,6 @@ fn a_delete_naming_another_units_or_things_blob_is_refused_spec_sync_store_6() {
 // there (they go with their header: by the delete key or at expiry), and a Delete of a chunk by
 // that level-2 key is refused. Fails with a chunk committing to the commit's delete keys or a
 // store taking a Delete of a blob with an empty group.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn nothing_deletes_a_header_lists_chunks_by_level_2_spec_crypto_7() {
     let (mut w, t, s) = world_of_three();

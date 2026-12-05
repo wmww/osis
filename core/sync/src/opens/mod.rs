@@ -403,6 +403,10 @@ struct Conn {
     /// Per P, the highest `until` an ended open's member reached on this connection: a Hit on an
     /// older epoch's proof opens P again here only for a later one (spec/sync-opens.md §6).
     served: BTreeMap<Tid, Position>,
+    /// Kept units of things this node reads that the peer named declaring the store class, not
+    /// shared yet: each founds this node's holding of it (spec/sync-set.md §2 Kept units at
+    /// readers) until it is shared, named gone, or the connection ends.
+    kept_asks: BTreeSet<Unit>,
     /// Per P, the `changed_at` position at which this side last asked the peer Head: asked once
     /// per change of P, and again after the peer's HeadMoved of P (spec/sync-opens.md §5 Testing).
     asked_head: BTreeMap<Tid, u64>,
@@ -553,6 +557,10 @@ pub struct Opens {
     changed: Changed,
     /// How this node holds each unit it syncs (`Holds::naming`).
     naming: BTreeMap<Unit, Naming>,
+    /// The things whose kept unit this node's records found it holding while it reads them
+    /// (`founding`), and the kept units whose founding may have moved since the last look.
+    founded: BTreeSet<Tid>,
+    founding_touched: BTreeSet<Unit>,
     /// Per sharing point, the units it covers here, stubs' thing units aside.
     covered: BTreeMap<Tid, BTreeSet<Unit>>,
     /// The thing units this node holds as stubs: named in every open.
@@ -595,6 +603,8 @@ pub struct Opens {
     unloaded: Vec<RecordId>,
     /// Every kept record with a member is in memory and judged (read at the first settle).
     following: bool,
+    /// The kept records read into memory at the start (`start`), not judged yet.
+    unjudged: Option<Vec<RecordId>>,
     work: Work,
 }
 
@@ -609,6 +619,8 @@ impl Default for Opens {
             conns: BTreeMap::new(),
             changed: Changed::default(),
             naming: BTreeMap::new(),
+            founded: BTreeSet::new(),
+            founding_touched: BTreeSet::new(),
             covered: BTreeMap::new(),
             stubs: BTreeSet::new(),
             held: BTreeMap::new(),
@@ -626,6 +638,7 @@ impl Default for Opens {
             on: BTreeMap::new(),
             unloaded: Vec::new(),
             following: false,
+            unjudged: None,
             work: Work::default(),
         }
     }
@@ -792,6 +805,9 @@ impl Opens {
     /// Record `rid` in memory holds S as a member at `src` (`Some`), or not (`held`): S's sources
     /// moved (`sources`).
     fn hold(&mut self, s: Unit, rid: RecordId, src: Option<Source>) {
+        if s.is_kept() {
+            self.founding_touched.insert(s);
+        }
         let was = self.held.get(&s).map_or(0, BTreeSet::len);
         match src {
             Some(src) => {
@@ -817,6 +833,35 @@ impl Opens {
         if (now == 0) != (was == 0) {
             self.sources.wrote(&("any", s), true);
         }
+    }
+
+    /// The things whose kept unit this node holds while reading them that moved since the last
+    /// call, each with whether it is held now (spec/sync-set.md §2 Kept units at readers): held
+    /// exactly while a record in memory holds it as a member a peer declared the store class
+    /// for, or a connection's peer named it so and it is not shared there yet (`kept_asks`).
+    /// Founded by keepers alone: a reader source founds nothing. O(the kept units touched).
+    pub fn founding(&mut self) -> Vec<(Tid, bool)> {
+        let mut out = Vec::new();
+        for s in std::mem::take(&mut self.founding_touched) {
+            let member = self.held.get(&s).into_iter().flatten().any(|id| self.records.get(id).and_then(|r| r.members.get(&s)).is_some_and(|m| m.class == SourceClass::Store));
+            let now = member || self.conns.values().any(|c| c.kept_asks.contains(&s));
+            if now != self.founded.contains(&s.tid) {
+                if now {
+                    self.founded.insert(s.tid);
+                } else {
+                    self.founded.remove(&s.tid);
+                }
+                out.push((s.tid, now));
+            }
+        }
+        out
+    }
+
+    /// A restart: the things the engine holds the kept unit of as a reader, judged again at the
+    /// next `founding`.
+    pub fn founded_before(&mut self, ts: Vec<Tid>) {
+        self.founding_touched.extend(ts.iter().map(|t| Unit::kept(*t)));
+        self.founded.extend(ts);
     }
 
     /// The sources of S: each record in memory holding S as a member, whether or not a
@@ -1170,7 +1215,9 @@ impl Opens {
     /// A connection ended: each of its members left (its record keeps them).
     pub fn closed(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         self.release(conn, moved);
-        self.conns.remove(&conn);
+        if let Some(c) = self.conns.remove(&conn) {
+            self.founding_touched.extend(c.kept_asks);
+        }
     }
 
     /// At the first settle: the store's `changed_at` end and the kept records' `acked_pos`.
@@ -1198,14 +1245,15 @@ impl Opens {
         Ok(())
     }
 
-    /// At the first settle, once S's credentials are known: every kept record with a member not
-    /// in memory is read from its rows (its peer filter left for a take) and its members judged,
-    /// so a member is re-judged at each change whether or not a connection held
-    /// its record since the start (spec/sync-opens.md §6). O(kept records and their members),
-    /// once per start.
-    fn follow_kept(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<()> {
+    /// At the start, before anything follows the sync set: every kept record with a member or an
+    /// open not in memory is read from its rows (its peer filter left for a take), so what its
+    /// members found (`founding`) is known before the sync set is first judged. Once per start.
+    pub fn start(&mut self, store: &Store) -> Result<()> {
+        if self.unjudged.is_some() {
+            return Ok(());
+        }
         let records = &self.records;
-        let read = ctx.store.with_read(|t| {
+        let read = store.with_read(|t| {
             let mut out = Vec::new();
             for rec in t.records_all()? {
                 if !records.contains_key(&rec.id)
@@ -1217,17 +1265,34 @@ impl Opens {
             }
             Ok(out)
         })?;
-        self.following = true;
+        let mut ids = Vec::new();
         for (id, r) in read {
             let members: Vec<Unit> = r.members.keys().copied().collect();
             let opens: Vec<Tid> = r.opens.keys().copied().collect();
             self.records.insert(id, r);
-            for s in &members {
-                self.hold(*s, id, Some(Source::Record(id)));
+            for s in members {
+                self.hold(s, id, Some(Source::Record(id)));
             }
-            for p in &opens {
-                self.hold_point(*p, id, true);
+            for p in opens {
+                self.hold_point(p, id, true);
             }
+            ids.push(id);
+        }
+        self.unjudged = Some(ids);
+        Ok(())
+    }
+
+    /// At the first settle, once S's credentials are known: the kept records `start` read have
+    /// their opens and members judged, so a member is re-judged at each change whether or not a
+    /// connection held its record since the start (spec/sync-opens.md §6). O(kept records and
+    /// their members), once per start.
+    fn follow_kept(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<()> {
+        self.start(ctx.store)?;
+        self.following = true;
+        for id in self.unjudged.take().unwrap_or_default() {
+            let Some(r) = self.records.get(&id) else { continue };
+            let members: Vec<Unit> = r.members.keys().copied().collect();
+            let opens: Vec<Tid> = r.opens.keys().copied().collect();
             for p in opens {
                 self.judge_open(ctx, id, p, moved);
             }
@@ -1235,6 +1300,7 @@ impl Opens {
                 self.judge(ctx, id, s, moved);
             }
         }
+        self.unjudged = Some(Vec::new());
         Ok(())
     }
 
@@ -1578,6 +1644,7 @@ impl Opens {
             ending: BTreeSet::new(),
             lost_to: None,
             served: BTreeMap::new(),
+            kept_asks: BTreeSet::new(),
             asked_head: BTreeMap::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
@@ -2019,9 +2086,16 @@ impl Opens {
             let n = self.naming.get(s)?;
             nameable(n, s, &p, level).then(|| (*s, crate::types::class_of(n.holding)))
         }).collect();
-        osis_base::costs::count("opens: units listed", own.len() as u64);
+        // kept units held in the store class are named whichever side lists: a reader of their
+        // thing holds them only once a store names them (spec/sync-set.md §2 Kept units at
+        // readers)
+        let (kept, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(_, c)| *c == SourceClass::Store);
+        osis_base::costs::count("opens: units listed", (own.len() + kept.len()) as u64);
         let n = own.len() as u64;
         ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, round, units: Vec::new(), more: false });
+        if !kept.is_empty() {
+            self.send_names(ctx, conn, p, kept.into_iter().map(|(s, c)| (s, Some(c))).collect());
+        }
         let stubs: Vec<(Unit, Option<SourceClass>)> = self.stubs.iter().map(|s| (*s, Some(SourceClass::Stub))).collect();
         if !stubs.is_empty() {
             self.send_names(ctx, conn, p, stubs);
@@ -2110,15 +2184,34 @@ impl Opens {
                 // each page answered by one page, in order: the units this side shares of it
                 let mut answer = Vec::new();
                 for (name, class) in units.into_iter().filter(|_| open) {
-                    let Some(s) = ctx.store.unit_named(&name) else { continue };
+                    let s = match ctx.store.unit_named(&name) {
+                        Some(s) => s,
+                        // a kept unit of a thing read here, named by a store source: it founds
+                        // this node's holding of it, then is named here (spec/sync-set.md §2
+                        // Kept units at readers)
+                        None => match self.kept_read_here(ctx.store, conn, &name) {
+                            Some(s) if class == Some(SourceClass::Store) => {
+                                self.ask_kept(conn, s, true);
+                                continue;
+                            }
+                            Some(s) if class.is_none() => {
+                                self.ask_kept(conn, s, false);
+                                continue;
+                            }
+                            _ => continue,
+                        },
+                    };
                     match class {
                         Some(peer) => {
                             if let Some(own) = self.shares(conn, &s, &p, peer) {
                                 self.join(ctx, conn, s, peer, own, p, moved);
                                 answer.push((name, Some(own)));
+                            } else if peer == SourceClass::Store && s.is_kept() && !self.naming.contains_key(&s) && self.reads_covered(conn, &s.tid) {
+                                self.ask_kept(conn, s, true);
                             }
                         }
                         None => {
+                            self.ask_kept(conn, s, false);
                             if self.member(conn, &s).is_some_and(|m| m.via.contains(&p)) {
                                 self.unfind(ctx, conn, s, p, moved);
                                 answer.push((name, None));
@@ -2143,6 +2236,33 @@ impl Opens {
                     }
                 }
             }
+        }
+    }
+
+    /// The kept unit `name` names, where this node reads its thing and an open on `conn` covers
+    /// it (`reads_covered`), not syncing that kept unit yet.
+    fn kept_read_here(&self, store: &Store, conn: ConnId, name: &osis_blob::UnitName) -> Option<Unit> {
+        let mut thing = *name;
+        if thing.0[0] != 1 {
+            return None;
+        }
+        thing.0[0] = 0;
+        store.unit_named(&thing).filter(|u| !u.is_kept()).map(|u| Unit::kept(u.tid)).filter(|k| self.reads_covered(conn, &k.tid))
+    }
+
+    /// Whether this node holds `t`'s thing unit read and a live open on `conn` covers `t`.
+    fn reads_covered(&self, conn: ConnId, t: &Tid) -> bool {
+        let Some(n) = self.naming.get(&Unit::thing(*t)).filter(|n| n.holding == Holding::Read) else { return false };
+        self.record_on(conn).is_some_and(|r| r.opens.iter().any(|(q, o)| o.until.is_none() && n.covering.get(q).is_some_and(|x| *x >= Role::Sync)))
+    }
+
+    /// The peer on `conn` names kept unit S declaring the store class (`on`), or names it gone,
+    /// or it is shared there (`kept_asks`).
+    fn ask_kept(&mut self, conn: ConnId, s: Unit, on: bool) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let moved = if on { c.kept_asks.insert(s) } else { c.kept_asks.remove(&s) };
+        if moved {
+            self.founding_touched.insert(s);
         }
     }
 
@@ -2171,6 +2291,7 @@ impl Opens {
     /// what it was found within), or one more open it was found within.
     #[allow(clippy::too_many_arguments)]
     fn join(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, peer: SourceClass, own: SourceClass, p: Tid, moved: &mut Vec<Moved>) {
+        self.ask_kept(conn, s, false);
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.records.get_mut(&rid) else { return };
         if !r.opens.contains_key(&p) {

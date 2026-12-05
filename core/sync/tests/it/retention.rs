@@ -58,7 +58,6 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S unread
 // half an hour on.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
     let (mut w, t, s, one) = covered_in_history();
@@ -74,7 +73,6 @@ fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
 // it unread before `MAX_DRIFT` past its leaving history, on their clock. Past the hour (out of
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin_spec_commits_5() {
     let (mut w, _, s, one) = covered_in_history();

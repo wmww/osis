@@ -622,14 +622,15 @@ fn each_listing_round_pairs_its_own_sizes_spec_sync_opens_4() {
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     let id = adv.id();
     adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
-    assert_eq!(sizes_and_lists(&k.sent()), (vec![(1, 1)], 0), "round 1 begins at the open");
+    // the store names its one kept unit itself, outside its size (spec/sync-opens.md §4 Listing)
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![(1, 0)], 0), "round 1 begins at the open");
     let size = |round, n| Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Size, n, round, units: Vec::new(), more: false };
     adv.send(&mut k, size(1, 5));
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 1), "the side naming fewer lists");
     adv.send(&mut k, size(1, 5));
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "a round paired already: ignored");
     adv.send(&mut k, size(2, 5));
-    assert_eq!(sizes_and_lists(&k.sent()), (vec![(2, 1)], 1), "a later round: answered and listed");
+    assert_eq!(sizes_and_lists(&k.sent()), (vec![(2, 0)], 1), "a later round: answered and listed");
     adv.send(&mut k, size(1, 0));
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "an earlier round: ignored");
 }
@@ -1617,7 +1618,6 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 // nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_sources_class_follows_what_the_peer_holds_spec_sync_opens_4() {
     use crate::harness::Step::*;

@@ -815,6 +815,13 @@ impl Node {
             if acted {
                 cx.engine.forget_unread()?;
             }
+            // the kept units this node's records found it holding as a reader (spec/sync-set.md
+            // §2 Kept units at readers), its kept records read first at a start
+            self.opens.start(cx.store)?;
+            for (t, on) in self.opens.founding() {
+                cx.engine.set_kept_at_readers(t, on);
+                acted |= acts.by(Act::Opens, true);
+            }
             // the round's one follow: every module below sees what earlier rounds wrote
             let followed = cx.engine.follow()?;
             osis_base::costs::count("settle follows moved", u64::from(followed));
@@ -920,6 +927,7 @@ impl Node {
     /// having read its store again).
     fn restart_modules(&mut self, out: &mut Vec<Out>) {
         self.opens = Opens::default();
+        self.opens.founded_before(self.engine.kept_at_readers());
         self.read = Read::default();
         self.unread = Unread::default();
         self.streams = Streams::new(self.store.clone());

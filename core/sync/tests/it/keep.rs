@@ -18,7 +18,6 @@ use osis_engine::sync::Holding;
 // ends S toward node 1 and closes it once node 1 reports reaching its end (a close opens makes on
 // a report, not on a message): at quiet neither node counts the other a source of S on a
 // connection where S is no member (`World::run` checks every node).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
     use crate::harness::Step::*;
@@ -43,7 +42,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
 // keys.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     use crate::harness::Step::*;
@@ -225,7 +224,6 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
 // (whether or not a connection holds its record): node 0, an admin, rotates t's write secret while
 // node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
 // they meet again node 1's head moves to node 0's, with nothing else moving.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
 #[test]
 fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};
@@ -251,7 +249,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
 // itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
 // (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
 // a head blocked whole left as it stood (the store kept taking node 2's stamps).
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): a keeper fed by keepers alone (kept units at readers, piece 3; guessed)"]
+#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_head_blocked_whole_is_served_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};
