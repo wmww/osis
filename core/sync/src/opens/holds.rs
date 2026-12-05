@@ -64,6 +64,8 @@ pub struct Creds {
     /// here): a member opened by a credential of another is ended (spec/sync-opens.md §4 One open
     /// rule).
     pub head: Option<[u8; 32]>,
+    /// The read proofs of its current read epochs: one of another read epoch opens ended.
+    pub read_head: Vec<[u8; 32]>,
 }
 
 impl Creds {
@@ -90,14 +92,15 @@ impl Creds {
         c
     }
 
-    /// What a reader of S holds (spec/sync-opens.md §4 Admissible): it shows the sync proof of
-    /// each head sync key whose sync secret it holds and its head claim keys (`claims`), and
-    /// tests the sync proofs of the sync secrets it holds, newest first, then its claim keys
-    /// whose sync key it knows (`ReadCredentials::claim_keys`).
+    /// What a reader of S holds (spec/sync-opens.md §4 Admissible): it shows the read proof of
+    /// each read secret it holds, the sync proof of each head sync key whose sync secret it holds
+    /// and its head claim keys (`claims`); it tests its read proofs, then its sync proofs, newest
+    /// first, then its claim keys whose sync key it knows (`ReadCredentials::claim_keys`).
     pub fn reader(rc: &ReadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds::default();
         // read proofs first: a reader opens at read where it can
-        c.shows.extend(rc.read.iter().filter(|(_, cur)| *cur).map(|(p, _)| Shown::Read(*p)));
+        c.shows.extend(rc.read.iter().map(|r| Shown::Read(r.proof)));
+        c.read_head = rc.read.iter().filter(|r| r.current).map(|r| r.proof).collect();
         for h in rc.at_head() {
             c.shows.push(Shown::Proof(h.proof, h.sync_pk));
         }
@@ -106,7 +109,7 @@ impl Creds {
             c.step = rc.keys.sync.clone();
             c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or_else(|| head.keys(osis_crypto::RoleKey::Sync).first().map(|k| k.to_bytes()));
         }
-        c.tests = rc.read.iter().map(|(p, _)| Tested::Read(*p)).collect();
+        c.tests = rc.read.iter().map(|r| Tested::Read(r.proof)).collect();
         c.tests.extend(rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)));
         c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? })));
         c
@@ -128,6 +131,9 @@ impl Creds {
         }
         if let Some(k) = &self.head {
             h.update(b"h").update(k);
+        }
+        for m in &self.read_head {
+            h.update(b"r").update(m);
         }
         h.finalize()
     }
@@ -152,6 +158,9 @@ pub trait Holds {
     /// entry there of a rotation superseding `by`'s sync epoch was first logged, else the node
     /// log's end.
     fn until(&mut self, p: &Tid, by: &Credential) -> Position;
+    /// Whether an event of S lies after `after` (from the start with none) and at or below
+    /// `until` (`Store::logged_within`): what an ended member is still to be served.
+    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
@@ -256,33 +265,26 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
 }
 
 /// An ended member's `until` (spec/sync-opens.md §6): kept unread, the position of S's head
-/// event; read and opened by an older sync epoch's sync proof, the highest position at which an
-/// entry in S of a rotation superseding that sync epoch, or of a certificate ranked at that epoch
-/// or one it supersedes (`Engine::certificate_blobs_ranked`), was first logged; else (or none
+/// event; read and opened by an older epoch's sync or read proof, the highest position at which
+/// an entry in S ending that epoch (`Engine::epoch_end_blobs`) was first logged; else (or none
 /// such) the log's end.
 pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential) -> crate::types::Result<Position> {
     let end = cx.store.log_bounds()?.0;
-    match (cx.store.synced(s), by) {
-        (Some((_, Holding::Unread)), _) => Ok(cx.store.head_at(s)?.unwrap_or(end)),
-        (Some((_, Holding::Read | Holding::Stub)), Credential::SyncProof(k)) => {
-            let rc = cx.engine.read_credentials(s)?;
-            let e = rc.as_ref().and_then(|rc| rc.at(k)).map(|h| h.epoch);
-            let (commits, certs) = match e {
-                Some(e) => (cx.engine.rotations_superseding(s, &e)?, cx.engine.certificate_blobs_ranked(s, &e)?),
-                None => (Vec::new(), Vec::new()),
-            };
-            let mut blobs = certs;
-            for c in commits {
-                blobs.extend(cx.engine.commit_blobs(&c)?.iter().copied());
-            }
-            let mut at = None;
-            for b in &blobs {
-                at = at.max(cx.store.first_logged(s, b)?);
-            }
-            Ok(at.unwrap_or(end))
-        }
-        _ => Ok(end),
+    if let Some((_, Holding::Unread)) = cx.store.synced(s) {
+        return Ok(cx.store.head_at(s)?.unwrap_or(end));
     }
+    let Some(rc) = cx.engine.read_credentials(s)? else { return Ok(end) };
+    let epoch = match by {
+        Credential::SyncProof(k) => rc.at(k).map(|h| (Role::Sync, h.epoch)),
+        Credential::ReadProof(m) => rc.read.iter().find(|r| r.proof == *m).map(|r| (Role::Read, r.epoch)),
+        Credential::ClaimKey(_) => None,
+    };
+    let Some((role, e)) = epoch else { return Ok(end) };
+    let mut at = None;
+    for b in cx.engine.epoch_end_blobs(s, role, &e)? {
+        at = at.max(cx.store.first_logged(s, &b)?);
+    }
+    Ok(at.unwrap_or(end))
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -364,6 +366,11 @@ impl Holds for NodeHolds<'_, '_> {
         let Some(s) = point_unit(self.cx, p) else { return self.cx.store.log_bounds().map_or(0, |b| b.0) };
         // a store failure ends the open at the log's end read before it (0: nothing served)
         member_until(self.cx, &s, by).unwrap_or(0)
+    }
+
+    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool {
+        // a store failure serves on: the next report looks again
+        self.cx.store.logged_within(s, after, until).unwrap_or(true)
     }
 
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {

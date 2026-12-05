@@ -782,7 +782,6 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() 
 // signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_store_6() {
     use crate::harness::history::world_of;
@@ -819,7 +818,6 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
 // removal, charges them to node 2 once node 2's stamps vouch under its head no more. Fails where
 // a store takes a role entry on its own signature whatever its validity, or keeps one that stopped
 // giving anything held on a stamp the head moved past.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_store_5() {
     use crate::harness::history::world_of;
@@ -977,7 +975,6 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
 // Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
 // entries of one that stopped giving anything.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader_spec_permissions_5_1() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Reads, Run, Write, Writes};

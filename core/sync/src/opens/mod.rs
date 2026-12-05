@@ -83,15 +83,16 @@ pub struct Open {
     pub found: Option<u64>,
 }
 
-/// The credential and `until` a member found within opens `via` stays by (spec/sync-opens.md §6):
-/// a live one's where any is, else the ended one's with the latest `until`. None: no open of
-/// `via` is held.
+/// The open a member found within opens `via` stays by (spec/sync-opens.md §6): a live one where
+/// any is, else the ended one with the latest `until`. None: no open of `via` is held.
+fn stays_by<'a>(opens: &'a BTreeMap<Tid, Open>, via: &BTreeSet<Tid>) -> Option<(Tid, &'a Open)> {
+    let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
+    held().find(|(_, o)| o.until.is_none()).or_else(|| held().max_by_key(|(_, o)| o.until))
+}
+
+/// The credential and `until` of the open a member found within `via` stays by (`stays_by`).
 pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>) -> Option<(Credential, Option<Position>)> {
-    let held = || via.iter().filter_map(|p| opens.get(p));
-    if let Some(o) = held().find(|o| o.until.is_none()) {
-        return Some((o.by, None));
-    }
-    held().max_by_key(|o| o.until).map(|o| (o.by, o.until))
+    stays_by(opens, via).map(|(_, o)| (o.by, o.until))
 }
 
 /// The role a unit's open must give for it to be named there, and the open's level: read for a
@@ -705,6 +706,9 @@ pub struct Opens {
     /// order.
     wanted: BTreeMap<Tid, u64>,
     wanted_by: BTreeMap<[u8; 32], Tid>,
+    /// Opens ended since the step's entries were last logged (`settle_ends`): their `until` is
+    /// judged again then, and none of their members closes before.
+    ending: BTreeSet<(RecordId, Tid)>,
     wanted_log: BTreeSet<(u64, Tid)>,
     /// The wanted things a peer found, each with the chain it was found with (none before the
     /// store's rows are read).
@@ -747,6 +751,7 @@ impl Default for Opens {
             unjudged: None,
             wanted: BTreeMap::new(),
             wanted_by: BTreeMap::new(),
+            ending: BTreeSet::new(),
             wanted_log: BTreeSet::new(),
             found: None,
             work: Work::default(),
@@ -774,6 +779,8 @@ struct Adm {
     step: Option<osis_crypto::SigningSecret>,
     /// The sync key of this node's head (none: no head here).
     head: Option<[u8; 32]>,
+    /// The read proofs of its current read epochs.
+    read_head: Vec<[u8; 32]>,
 }
 
 impl Adm {
@@ -781,13 +788,12 @@ impl Adm {
     /// proof of the head's sync key or of a sync secret held newer than the head's (a step past
     /// this node's path: the head has not moved past it), or a head claim (shown: bound to the
     /// head here; tested: at the source's step); with no head here, any proof; a read proof of a
-    /// current read epoch (shown).
+    /// current read epoch.
     fn of_head(&self, by: &Credential) -> bool {
         // tested proofs are newest first
         let at = |k: &[u8; 32]| self.tests.iter().position(|t| matches!(t, Tested::Proof(_, x) if x == k));
         match by {
-            Credential::ReadProof(m) => self.shows.contains(&Shown::Read(*m)),
-
+            Credential::ReadProof(m) => self.read_head.contains(m),
             Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
             Credential::ClaimKey(k) => self.shows.contains(&Shown::ClaimKey(*k)) || self.tests.iter().any(|t| matches!(t, Tested::ClaimKey { key, .. } if key.verifying_key().to_bytes() == *k)),
         }
@@ -1059,6 +1065,57 @@ impl Opens {
         Ok(acted)
     }
 
+    /// After the step logged its entries (spec/sync-opens.md §6: an ended member's `until` is
+    /// where an entry ending its epoch was first logged, judged in the step that applies the
+    /// change, before any PullReply or Stream of it): the opens ended since take their `until`
+    /// again, a later one moving their members' with it, and their members served everything
+    /// close. An own write is applied before the step logs it, so the first judgement may
+    /// precede its entries.
+    pub fn settle_ends(&mut self, cx: &mut Cx, sessions: &mut Sessions, unread: &Unread, moved: &mut Vec<Moved>) -> Result<bool> {
+        if self.ending.is_empty() {
+            return Ok(false);
+        }
+        self.live(cx, sessions, unread, |o, ctx| o.judge_ends(ctx, moved));
+        if let Some(e) = self.fault.take() {
+            return Err(e.into());
+        }
+        Ok(true)
+    }
+
+    /// `settle_ends` on `ctx` (tests drive it after `tick`).
+    pub fn judge_ends(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
+        for (rid, p) in std::mem::take(&mut self.ending) {
+            let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { continue };
+            let Some(was) = o.until else { continue };
+            let until = ctx.holds.until(&p, &o.by);
+            let Some(r) = self.records.get_mut(&rid) else { continue };
+            let members: Vec<Unit> = r.members.iter().filter(|(_, m)| m.via.contains(&p)).map(|(s, _)| *s).collect();
+            if until > was {
+                if let Some(x) = r.opens.get_mut(&p) {
+                    x.until = Some(until);
+                }
+                // a member ended by it takes the later `until`
+                let later: Vec<(Unit, Position)> = members.iter().filter_map(|s| {
+                    let m = r.members.get(s)?;
+                    let (_, du) = derive(&r.opens, &m.via)?;
+                    Some((*s, du?)).filter(|(_, du)| m.until.is_some_and(|mu| *du > mu))
+                }).collect();
+                if r.kept {
+                    self.dirty(rid).opens.insert(p);
+                }
+                for (s, du) in later {
+                    self.set_until(rid, &s, du, moved);
+                }
+            }
+            if let Some(c) = self.conn_on(rid) {
+                for s in members {
+                    self.close_if_reached(ctx, c, s, moved);
+                }
+            }
+            self.sweep_opens(ctx, rid);
+        }
+    }
+
     /// `conn`'s members (stamped whole: a judgement of one reads `member`).
     pub fn members(&self, conn: ConnId) -> &BTreeMap<Unit, Member> {
         self.member_stamps.read_all();
@@ -1266,12 +1323,20 @@ impl Opens {
         }
     }
 
-    /// An ended member whose reported position is at or past its `until` closes with a Lost
-    /// (spec/sync-opens.md §6).
+    /// An ended member served everything up to its `until` closes with a Lost (spec/sync-opens.md
+    /// §6): its reported position is at or past it, or no event of S lies between the two (none
+    /// reported: from the start), so a member with nothing logged after it never holds an ended
+    /// open.
     fn close_if_reached(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
         let Some(m) = self.member(conn, &s) else { return };
         let Some(until) = m.until else { return };
-        if self.reported_at(conn, &s).is_some_and(|(p, _)| *p >= until) {
+        let rid = self.conns.get(&conn).and_then(|c| c.rec);
+        if m.via.iter().any(|p| rid.is_some_and(|r| self.ending.contains(&(r, *p)))) {
+            return;
+        }
+        let reported = self.reported_at(conn, &s);
+        let reached = reported.is_some_and(|(p, _)| *p >= until) || !ctx.holds.to_serve(&s, reported.map(|(_, c)| c), until);
+        if reached {
             self.close_member(ctx, conn, s, Close::Until, moved);
         }
     }
@@ -3114,7 +3179,7 @@ impl Opens {
     fn admissible(&self, s: &Tid) -> Option<Adm> {
         let creds = self.changed.at.get(s).map(|(_, _, c)| c.clone())?;
         let own = crate::types::class_of(creds.holding?);
-        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head })
+        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head, read_head: creds.read_head.clone() })
     }
 
     /// Tests the pending sharing points against the peer's latest filter and sends one Offer
@@ -3410,12 +3475,17 @@ impl Opens {
     /// on a proof no later opens nothing there), else it would open again on each re-mark.
     fn sweep(&mut self, rid: RecordId) {
         let Some(r) = self.records.get(&rid) else { return };
-        let gone: Vec<(Tid, Position)> = r.opens.iter().filter(|(p, o)| o.found.is_some() && !r.members.values().any(|m| m.via.contains(*p))).filter_map(|(p, o)| Some((*p, o.until?))).collect();
+        let gone: Vec<(Tid, Position)> = r.opens.iter().filter(|(p, o)| o.found.is_some() && !r.members.values().any(|m| stays_by(&r.opens, &m.via).is_some_and(|(q, _)| q == **p))).filter_map(|(p, o)| Some((*p, o.until?))).collect();
         for (p, until) in gone {
             if let Some(r) = self.records.get_mut(&rid) {
                 r.opens.remove(&p);
+                // a member found within it stays by another open
+                let found: Vec<Unit> = r.members.iter_mut().filter_map(|(s, m)| m.via.remove(&p).then_some(*s)).collect();
                 if r.kept {
                     self.dirty(rid).opens.insert(p);
+                }
+                for s in found {
+                    self.member_changed(rid, &s);
                 }
             }
             self.hold_point(p, rid, false);
@@ -3453,6 +3523,7 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
         } else if !adm.of_head(&o.by) && o.until.is_none() {
             let until = ctx.holds.until(&p, &o.by);
+            self.ending.insert((rid, p));
             let Some(r) = self.records.get_mut(&rid) else { return };
             if let Some(x) = r.opens.get_mut(&p) {
                 x.until = Some(until);

@@ -137,7 +137,6 @@ fn a_body_expiring_within_max_drift_is_not_logged_again_spec_sync_judgement_3() 
 // spec/sync-judgement.md §4 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
 // and S's head moving there afterwards (a reader removed) allows exactly one more.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_head_move_after_a_restart_logs_again_once_more_spec_sync_judgement_4() {
     let (mut w, t, s, c) = setup();

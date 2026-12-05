@@ -6,7 +6,7 @@ use crate::sync::Unit;
 use super::{Caps, Holding, OwnedUnit, ReadCredentials, SyncSet, ThingCaps, ThingSync};
 use crate::engine::Engine;
 use crate::error::Result;
-use osis_base::{CommitId, Role, Tid};
+use osis_base::{Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -349,7 +349,7 @@ impl Engine {
             let read = e.role(Role::Read);
             let current = read.current();
             for (epoch, x) in read.held_newest_first() {
-                c.read.push((osis_crypto::kdf::read_proof(x.secret()), current.contains(&epoch)));
+                c.read.push(super::HeldRead { epoch, proof: osis_crypto::kdf::read_proof(x.secret()), current: current.contains(&epoch) });
             }
         }
         Ok(())
@@ -371,15 +371,30 @@ impl Engine {
         Ok(out)
     }
 
-    /// The held valid rotation commits of read unit `s`'s things whose established epoch
-    /// supersedes sync epoch `e` (spec/sync-opens.md §6: an ended member's `until`); empty when
-    /// `s` is not read here or none does.
-    pub fn rotations_superseding(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<CommitId>> {
-        let mut out = Vec::new();
+    /// The blobs whose first logging under read unit `s` ends epoch `e` of `role` (spec/sync-opens.md
+    /// §6: an ended member's `until`): those of the held valid rotation commits of `s`'s things
+    /// whose established epoch of `role` supersedes `e`, and the certificate blobs ranked at each
+    /// sync epoch those commits supersede (`e` itself, at sync). Empty when `s` is not read here
+    /// or none supersedes `e`.
+    pub fn epoch_end_blobs(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+        let mut commits = BTreeSet::new();
+        let mut ranked = BTreeSet::new();
+        if role == Role::Sync {
+            ranked.insert(*e);
+        }
         for t in self.opening_things(s)? {
             let Some(ep) = self.core.epochs(&t) else { continue };
-            let sync = ep.role(Role::Sync);
-            out.extend(sync.epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()));
+            commits.extend(ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()));
+            if role != Role::Sync {
+                ranked.extend(ep.role(Role::Sync).epochs().filter(|(_, i)| i.rotations.keys().any(|c| commits.contains(c))).flat_map(|(_, i)| i.superseded_epochs()));
+            }
+        }
+        let mut out = Vec::new();
+        for c in &commits {
+            out.extend(self.commit_blobs(c)?.iter().copied());
+        }
+        for r in &ranked {
+            out.extend(self.certificate_blobs_ranked(s, r)?);
         }
         Ok(out)
     }
@@ -389,7 +404,7 @@ impl Engine {
     /// member's `until`): the entries of the evidence that the rotations superseding `e` need, each
     /// opening under a roles secret a holder of `e` holds. Certificate copies and header-only
     /// copies by their commit's blobs, record blobs by those noted under `s` at such a rank.
-    pub fn certificate_blobs_ranked(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+    fn certificate_blobs_ranked(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
         let mut out = Vec::new();
         for t in self.opening_things(s)? {
             let Some(ep) = self.core.epochs(&t) else { continue };

@@ -706,6 +706,26 @@ fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
     assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
 }
 
+// spec/sync-opens.md §6: an ended member closes once no entry of S lies between its reported
+// position and its `until`, though its reported position is below `until`: a unit with nothing
+// logged after it holds no ended open.
+#[test]
+fn an_ended_member_with_nothing_left_to_serve_closes_spec_sync_opens_6() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    k.join_merged(adv.peer, K);
+    k.reported_stream(adv.peer, 10);
+    k.table.quiet.insert(K);
+    k.sent();
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.settle();
+    assert!(k.table.until > 10);
+    assert!(!k.open(adv.peer, &K), "closed below its until");
+    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(10u64.to_be_bytes().to_vec()).ok())));
+}
+
 // ON_endhead (spec/sync-opens.md §6): an open by a sync proof is re-judged at a rotation.
 #[test]
 fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
@@ -718,7 +738,7 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     assert!(k.opens.members(adv.peer)[&K].until.is_some(), "ended");
 }
 
-// spec/sync-opens.md §6 (judged in the step that applies the change; for every record holding
+// spec/sync-opens.md §6 (judged once the step that applies the change; for every record holding
 // the member whether connected or not): b's open by a's read secret ends with a's
 // rotation while b is away; its `until` is a's position at the rotation, not at the reconnect,
 // though a's log moved on meanwhile.
@@ -1810,7 +1830,6 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
 }
 
 // Its removal: at a reader by J, at a node keeping S unread by the step registered there.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 #[test]
 fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     use crate::harness::history::Gives;
@@ -1818,10 +1837,39 @@ fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     assert!(!served_after_a_change_while_away(Gives::Syncs, removed), "at a node keeping S unread");
 }
 
+// spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (a rotation
+// superseding that sync or read epoch: where a reader first logged it ends an older proof's
+// open): node 2 reads t from node 0 alone and never met node 1. Node
+// 0 removes node 2 and writes while node 2 is away; node 1 takes both. Meeting node 1 for the
+// first time, node 2 opens t by its older read proof (node 1 shows it): it takes its removal and
+// is served nothing written after, though node 1's log moved past the rotation before the open.
+#[test]
+fn a_removed_reader_meeting_a_reader_first_takes_its_removal_alone_spec_sync_opens_6() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, world_of};
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    w.partition(1, 2);
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = Unit::thing(w.engine(0).unit_tid_of(&t).unwrap().unwrap());
+    let before = write_value(&mut w, t, &s, 1);
+    w.advance(1000);
+    assert!(!before.is_empty() && before.is_subset(&held_of(&w, 2, &s)), "node 2 reads t");
+    w.partition(0, 2);
+    removed(&mut w, t);
+    let after = write_value(&mut w, t, &s, 2);
+    w.run();
+    assert!(after.is_subset(&held_of(&w, 1, &s)), "node 1 took the write");
+    let a2 = w.node(2).account.unwrap();
+    assert!(w.engine(2).roster(&t).contains_key(&a2), "node 2 has not heard of its removal");
+    assert!(!served_at_reconnect(&mut w, &s, &after), "nothing written after the removal");
+    assert!(!w.engine(2).roster(&t).contains_key(&a2), "node 2 took its removal");
+}
+
 // Node 1 restarts while node 2 is away and hears of the removal after: the record, read from its
 // rows at the take, is judged there.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
     let restarted = |w: &mut crate::harness::World, t: osis_base::Tid| {
         w.power_off(1);
@@ -1836,7 +1884,6 @@ fn a_removal_after_a_restart_serves_nothing_after_it_spec_sync_opens_6() {
 // rotation reaching node 1. Its read secret's sync proof stays of the head until the rotation's
 // step (§4 One open rule), so what it is served is what it held the secret for.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): an ended open held by a stub member that never reaches its until (setup: node 1 never opens t at the removal's epoch)"]
 fn an_until_passing_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     let expire = |w: &mut crate::harness::World, t: osis_base::Tid| {
         let a2 = w.node(2).account.unwrap();

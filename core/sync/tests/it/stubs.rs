@@ -96,7 +96,6 @@ fn redeemed(arrange: impl FnOnce(&mut World, Tid)) -> (World, Tid) {
 
 // spec/sync-set.md §2 (T's keys open: the public's grant read from X's role entries, which U's
 // unit carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
-#[ignore = "issues/claim-open-ended-asymmetric.md"]
 #[test]
 fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;

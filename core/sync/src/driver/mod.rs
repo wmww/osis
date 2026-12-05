@@ -837,6 +837,8 @@ impl Node {
             let sessions = &mut self.driver.sessions;
             let (mut fetches, mut gives) = (Vec::new(), Vec::new());
             acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &self.unread, &mut fetches, &mut gives)?);
+            acted |= acts.by(Act::Opens, self.opens.settle_ends(&mut cx, sessions, &self.unread, &mut moved)?);
+            self.moved(&mut moved, out);
             for (conn, s, b, head) in gives {
                 self.deposits.offer_on(conn, s, b, head);
             }

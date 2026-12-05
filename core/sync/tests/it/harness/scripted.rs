@@ -45,13 +45,15 @@ impl StepKeys {
     }
 }
 
-/// What a node reading S at head `step` holds, the secrets of `older` steps too: it shows the read
-/// proof of its head's read epoch and the sync proof of each, and tests the read proofs, then the
-/// sync proofs, newest first (spec/sync-opens.md §4 Admissible).
+/// What a node reading S at head `step` holds, the secrets of `older` steps too: it shows and
+/// tests the read proof and the sync proof of each, read proofs first, newest first (spec/
+/// sync-opens.md §4 Admissible).
 pub fn reader(step: &StepKeys, older: &[StepKeys]) -> Creds {
-    let mut c = Creds { holding: Some(Holding::Read), ..Creds::default() };
-    c.shows.push(Shown::Read(step.read));
-    c.tests.extend(std::iter::once(step).chain(older).map(|st| Tested::Read(st.read)));
+    let mut c = Creds { holding: Some(Holding::Read), read_head: vec![step.read], ..Creds::default() };
+    for st in std::iter::once(step).chain(older) {
+        c.shows.push(Shown::Read(st.read));
+        c.tests.push(Tested::Read(st.read));
+    }
     for st in std::iter::once(step).chain(older) {
         c.shows.push(Shown::Proof(st.proof, st.pk()));
         c.tests.push(Tested::Proof(st.proof, st.pk()));
@@ -90,6 +92,8 @@ pub struct Table {
     pub units: BTreeMap<Unit, Naming>,
     due_points: BTreeSet<Tid>,
     pub until: Position,
+    /// Units no event of which is logged (`to_serve`); every other has one at each position.
+    pub quiet: BTreeSet<Unit>,
     /// The heads Head answers gave (`Holds::hear_heads`).
     pub heard: BTreeMap<Unit, Vec<osis_blob::WireHead>>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
@@ -100,7 +104,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -175,6 +179,9 @@ impl Holds for Table {
     }
     fn until(&mut self, _p: &Tid, _by: &Credential) -> Position {
         self.until
+    }
+    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool {
+        !self.quiet.contains(s) && after.is_none_or(|c| u64::from_be_bytes(c.as_slice().try_into().unwrap_or([0; 8])) < until)
     }
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
         Some(pos.to_be_bytes().to_vec())
@@ -255,6 +262,7 @@ impl Side {
         }
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.tick(&mut ctx, &mut self.moved);
+        self.opens.judge_ends(&mut ctx, &mut self.moved);
         self.flush();
     }
 
@@ -281,6 +289,7 @@ impl Side {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
         self.opens.message(&mut ctx, conn, m, &mut self.moved);
         self.opens.tick(&mut ctx, &mut self.moved);
+        self.opens.judge_ends(&mut ctx, &mut self.moved);
         self.restart();
     }
 

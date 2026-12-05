@@ -498,7 +498,15 @@ pub struct ReadCredentials {
     pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
     /// The read proof of each read secret of S's thing held here, newest first, each with whether
     /// its epoch is current (spec/sync-opens.md §4 Admissible: a current one shown, all tested).
-    pub read: Vec<([u8; 32], bool)>,
+    pub read: Vec<HeldRead>,
+}
+
+/// A read secret of S's thing held here: its epoch, its read proof, and whether the epoch is current.
+#[derive(Clone, Debug)]
+pub struct HeldRead {
+    pub epoch: osis_crypto::Epoch,
+    pub proof: [u8; 32],
+    pub current: bool,
 }
 
 impl ReadCredentials {

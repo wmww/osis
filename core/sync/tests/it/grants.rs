@@ -161,7 +161,6 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
 // him to sync), then grants him read again and tells him; Bob, his strong kept, reads her next
 // write: the role commits he holds give read again.
 #[test]
-#[ignore = "issues/claim-open-ended-asymmetric.md (met first; the rest untraced)"]
 fn a_reader_granted_again_reads_again_spec_sync_set_2() {
     for lowered in [false, true] {
         let (mut w, t) = held(Role::Read);
@@ -571,7 +570,6 @@ fn newest_read(w: &mut World, i: usize, t: &Tid) -> osis_crypto::Epoch {
 // is Bob's new keyset, which node 1 logs under T; Alice, meeting only Carol's store, takes it
 // with the removal, rotates T before she writes and boxes Bob at the new keyset: Bob reads
 // what she writes, node 3 holds none of T's epochs since, and Bob is never stranded.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since units per thing"]
 #[test]
 fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissions_3() {
     let (mut w, (t, bob, n3)) = reader_account();
