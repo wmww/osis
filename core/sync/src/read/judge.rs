@@ -985,6 +985,17 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     if *verdict != Verdict::Must || (!seen.present.is_empty() && g.neither(s, c, &seen.present)?) {
         return Ok(());
     }
+    // invariant (§3 Giving a body: only a body the source lacks): an entry there holding S's
+    // body (a duplicate of an own entry, a certificate copy of S's cut included) leaves nothing
+    // owed, so a duplicate deleted there in its favour is never logged again
+    // (spec/sync-compaction.md §1 Duplicates)
+    if let Some(meta) = mine.meta(s, c) {
+        for b in &seen.present {
+            if g.holds_body(meta, b)? {
+                return Ok(());
+            }
+        }
+    }
     let own = g.own(s, c)?;
     if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
         // given as it is (pulled where stamped under the source's head, else deposited), but not
