@@ -419,6 +419,56 @@ fn applied_removal_triggers_forgetting_spec_perm_3() {
     assert_forgotten(&mut x);
 }
 
+// spec/permissions.md §3 (When it learns it: a node syncing a unit of the thing keeps syncing it,
+// and keeps the secrets, until a complete pass begun after it first judged the loss ends),
+// spec/sync-set.md §3 (Stopping: a unit that leaves waits by the release's timing): bob
+// holds d, which refers to f, and reads f only through d. Removed from d, bob loses both and
+// both leave his node closure, their units still synced. A pass begun before the loss and
+// ending after it drops nothing; one begun after does. Fails where the drop does not wait, or
+// counts a pass already in flight.
+#[test]
+fn a_lost_read_drops_after_a_pass_begun_after_the_loss_spec_perm_3() {
+    let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
+    let pa = lp.peers[0].engine.tid();
+    let pb = lp.peers[1].engine.tid();
+    spread(&mut lp);
+    let d = thing_of(&mut lp, 0, pa);
+    lp.peers[0].engine.set_actor(&d, true).unwrap();
+    lp.peers[0].engine.grant(&d, &pb, &grant_of(Role::Read)).unwrap();
+    let f = thing_of(&mut lp, 0, pa);
+    lp.peers[0].engine.grant(&f, &d, &grant_of(Role::Read)).unwrap();
+    lp.refer(0, d, f);
+    lp.hold_at(1, d);
+    spread(&mut lp);
+    assert!(lp.peers[1].engine.epochs(&f).is_some_and(|x| x.read.held().next().is_some()), "bob reads f through d");
+    let in_flight = lp.peers[1].engine.begin_pass();
+    lp.peers[0].engine.lower(&d, &Lowering { holder: pb, new: None, retain: None }).unwrap();
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    let pass = |e: &mut osis_engine::Engine, began: u64| {
+        for t in [d, f] {
+            assert!(!e.closure_holds(&t), "left the node closure");
+            let osis_engine::sync::ThingSync::Read(ids) = e.thing_sync(&t).unwrap() else { panic!("still synced read") };
+            for s in ids {
+                e.note_complete_pass(&s, began).unwrap();
+            }
+        }
+    };
+    for t in [d, f] {
+        assert!(e.lost_due(&t).unwrap(), "lost");
+        assert!(!e.lost_passed(&t).unwrap(), "no pass since the loss: kept");
+    }
+    pass(e, in_flight);
+    for t in [d, f] {
+        assert!(!e.lost_passed(&t).unwrap(), "a pass begun before the loss: kept");
+    }
+    let began = e.begin_pass();
+    pass(e, began);
+    for t in [d, f] {
+        assert!(e.lost_passed(&t).unwrap(), "a pass begun after the loss ended");
+    }
+}
+
 // spec/permissions.md §3 (drop lost secrets): the drop is derived from what is held, so a
 // restart between the removal's apply and the drop still forgets.
 #[test]
