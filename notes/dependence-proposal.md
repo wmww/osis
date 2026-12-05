@@ -58,6 +58,7 @@ The epoch model's `S_all` (every action together) does not fit: stopped at 118M 
 - A writer's sync rotation under derived epochs with an outside grantee below write (write-authority question 3).
 - Sync-level claim keys: a holder boxed at read gets a claim at its sync keyset too (spec/sync-store.md §3 Claims), so a node holding only its sync secrets finds it; not modelled.
 - Interim delete keys (spec/crypto.md §7): a derived admin epoch's delete key needs the mint admin's admin keyset, which a store of an outside sync holder lacks, so a Delete by the head delete key is unavailable there until admin rotates random.
+- A junk derived step key: a hostile reader that may grant writes a wrong step key with its grant; stores cannot check a derived step key, so first contact at that epoch can fail for the grantee until a rotation. To design or state as a bound on malicious readers.
 - The branch's ~5 failures where a removed reader is still served: its own code, untraced; the restart must test it.
 
 ## Build order
