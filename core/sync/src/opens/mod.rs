@@ -355,6 +355,10 @@ struct Listing {
     /// The peer listed and its list is answered: found at `start` once this side's pages
     /// naming up to it are answered.
     found_at: Option<u64>,
+    /// The units joined within the open while this side's latest round is under way: once it
+    /// is found, a member found within the open that is not among them leaves it (spec/
+    /// sync-opens.md §4 Listing: the units answered are the open's shared units).
+    seen: BTreeSet<Unit>,
 }
 
 impl Listing {
@@ -2478,6 +2482,7 @@ impl Opens {
         l.own = Some(own);
         l.start = start;
         l.found_at = None;
+        l.seen.clear();
         self.maybe_list(ctx, conn, p);
     }
 
@@ -2529,29 +2534,32 @@ impl Opens {
     /// The peer's list of P's round `round` on `conn` ended and is answered: where it is the
     /// round under way, this side is found at the round's start once its pages naming up to it
     /// are answered.
-    fn peer_listed(&mut self, conn: ConnId, p: Tid, round: u64) {
+    fn peer_listed(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, round: u64, moved: &mut Vec<Moved>) {
         let Some(l) = self.conns.get_mut(&conn).and_then(|c| c.listing.get_mut(&p)) else { return };
         if l.round != round || l.own.is_some() || l.peer.is_some() {
             return;
         }
         l.found_at = Some(l.start);
-        self.page_answered(conn, p, &Out { units: Vec::new(), upto: None, ends_list: None });
+        self.page_answered(ctx, conn, p, &Out { units: Vec::new(), upto: None, ends_list: None }, moved);
     }
 
     /// The answer to page `out` of P on `conn` is read: the open is found at its round's start
     /// where it ended this side's list of the round under way, up to its `upto` where found
     /// already, and at the start of a round the peer listed once the pages naming up to it are
     /// answered.
-    fn page_answered(&mut self, conn: ConnId, p: Tid, out: &Out) {
+    fn page_answered(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, out: &Out, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let l = c.listing.get(&p).cloned().unwrap_or_default();
         let rest_past = |x: u64| c.pages.get(&p).is_none_or(|q| q.iter().all(|o| o.upto.is_some_and(|u| u > x)));
         let mut to = None;
+        let mut round_found = false;
         if out.ends_list == Some(l.round) && l.own.is_none() && l.peer.is_none() {
             to = Some(l.start);
+            round_found = true;
         }
         if let Some(x) = l.found_at.filter(|x| rest_past(*x)) {
             to = to.max(Some(x));
+            round_found = true;
             if let Some(l) = c.listing.get_mut(&p) {
                 l.found_at = None;
             }
@@ -2560,8 +2568,22 @@ impl Opens {
         if let Some(u) = out.upto.filter(|_| found.is_some()) {
             to = to.max(Some(u));
         }
+        if round_found {
+            self.unfind_unseen(ctx, conn, p, moved);
+        }
         if let Some(x) = to {
             self.set_found(conn, p, x);
+        }
+    }
+
+    /// The round of P on `conn` is found: each member found within P that it did not find leaves
+    /// P (the peer, finding the same round, leaves it alike).
+    fn unfind_unseen(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, moved: &mut Vec<Moved>) {
+        let Some(seen) = self.conns.get_mut(&conn).and_then(|c| c.listing.get_mut(&p)).map(|l| std::mem::take(&mut l.seen)) else { return };
+        let Some(r) = self.record_on(conn) else { return };
+        let gone: Vec<Unit> = r.members.iter().filter(|(s, m)| m.via.contains(&p) && !seen.contains(*s)).map(|(s, _)| *s).collect();
+        for s in gone {
+            self.unfind(ctx, conn, s, p, moved);
         }
     }
 
@@ -2637,7 +2659,7 @@ impl Opens {
                 // the peer's whole list of this round answered: found at this round's start once
                 // this side's pages naming up to it are answered
                 if open && kind == UnitsKind::List && !more {
-                    self.peer_listed(conn, p, round);
+                    self.peer_listed(ctx, conn, p, round, moved);
                 }
             }
             UnitsKind::Answer => {
@@ -2654,7 +2676,7 @@ impl Opens {
                         _ => {}
                     }
                 }
-                self.page_answered(conn, p, &page);
+                self.page_answered(ctx, conn, p, &page, moved);
             }
         }
     }
@@ -2723,6 +2745,12 @@ impl Opens {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         if !self.finds_in(conn, &p) {
             return;
+        }
+        // a round under way (the open not found): what it finds
+        if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.found.is_none())
+            && let Some(l) = self.conns.get_mut(&conn).and_then(|c| c.listing.get_mut(&p))
+        {
+            l.seen.insert(s);
         }
         let Some(r) = self.records.get_mut(&rid) else { return };
         if let Some(m) = r.members.get_mut(&s) {

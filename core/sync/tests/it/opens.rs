@@ -2179,6 +2179,29 @@ fn a_reconnect_names_only_the_changes_since_spec_sync_opens_4() {
     assert_eq!((named, listed), (10, 0), "each side names its 5 changes");
 }
 
+// spec/sync-opens.md §3 (Agreement: on a units' digest difference the units are listed again),
+// §4 (Listing: the units answered are the open's shared units): `b` stops syncing one of the
+// units it shared with `a` while they are apart, so its record drops that member and P's units'
+// digest differs; the listing at the reconnect leaves `a` the other units alone, and the next
+// reconnect agrees. Fails with a listing that keeps members it did not find (`a` keeps the unit,
+// serves it to no one, and the two records list again at every meeting).
+#[test]
+fn a_listing_leaves_what_it_does_not_find_spec_sync_opens_3() {
+    let (_, mut p) = first_contact(3, 3);
+    p.close();
+    p.b.table.set_unit(nth(0), None);
+    p.b.settle();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(!p.a.open(p.ca, &nth(0)), "a no longer shares the unit b dropped");
+    assert!((1..3).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the rest stay shared");
+    p.close();
+    p.log.clear();
+    p.connect(3, account(1), account(2));
+    p.run();
+    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Members { .. })), "the records agree: {:?}", p.log);
+}
+
 // spec/sync-opens.md §4 (Held-set log), §3 (Record: what a record keeps): the log and the found
 // positions outlast a restart: a reconnect after one names nothing and lists nothing.
 #[test]
