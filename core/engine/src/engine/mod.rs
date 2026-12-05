@@ -3343,10 +3343,6 @@ impl Engine {
         let _after;
         let now = self.core.hlc.wall().0;
         self.core.time.set(now);
-        #[cfg(debug_assertions)]
-        {
-            self.last_tx_wall = Some(now);
-        }
         // changes made outside a transaction are not this one's to undo
         self.core.commit_journal();
         #[cfg(test)]
@@ -3447,6 +3443,12 @@ impl Engine {
             Ok(v) => {
                 undoable.end(false);
                 self.core.commit_journal();
+                // the node closure is settled as of a committed transaction (a rolled-back one
+                // undid its settle)
+                #[cfg(debug_assertions)]
+                {
+                    self.last_tx_wall = Some(now);
+                }
                 #[cfg(debug_assertions)]
                 assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a transaction changed what is set outside transactions (`Core::rollback_classes`)");
                 // the blob waits wanting what it held are due (`apply::walks::Walks`)

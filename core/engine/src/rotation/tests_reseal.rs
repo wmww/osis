@@ -815,7 +815,6 @@ fn roles_at_now_move_at_an_until_spec_permissions_2() {
 // on g owed through a chain of holders (m1 holds g, m2 holds m1, the reader holds m2 until
 // a time) falls due when the clock passes that `until`, nothing else moving: a follower of g's
 // duty alone is due then.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): holder stubs miss a change the walk reads (closure differs from one walked afresh)"]
 #[test]
 fn a_duty_down_a_holder_chain_is_due_at_its_until_spec_permissions_2() {
     let (mut lp, g, tids) = granted(2, &[]);
