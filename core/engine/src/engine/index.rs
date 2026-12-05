@@ -1033,7 +1033,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     drop(_ms);
     for ((m, x), _) in scan::<(Tid, (Tid, Value))>(tx, BOXES_TO)? {
-        tx.core.ix.boxes_to.insert(m, x);
+        if tx.core.ix.boxes_to.insert(m, x) {
+            tx.core.note_boxes(m);
+        }
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, EPOCH_INTRO)? {
         tx.core.ix.epoch_intro.insert(k, dec(&v)?);

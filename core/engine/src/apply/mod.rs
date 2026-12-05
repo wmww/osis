@@ -2243,7 +2243,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         osis_base::decode(&v, &lim).ok().and_then(|v| CreationRecord::from_value(&v)).ok_or(Error::Corrupt("creation record"))
     })?;
     for r in created {
+        let t = r.tid();
         tx.core.ix.held.create(r);
+        tx.core.note_record(t);
     }
     let void = tx.scan_keys(records::VOID, "void", CommitId)?;
     tx.core.ix.void.extend(void);

@@ -379,23 +379,62 @@ pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
     Ok(())
 }
 
-/// The things down `m`'s record chains (minted with admin `m`, or with admin one so minted) that some
-/// box is keyed to or that hold a `secrets.0`. O(the things minted below `m`).
+/// The things down `m`'s record chains (minted with admin `m`, or with admin one so minted) that
+/// hold boxes (`holds_boxes`): `Indexes::boxes_below`, O(those), whatever else was minted below.
 fn derived_below(core: &crate::engine::Core, m: &Tid) -> Vec<Tid> {
-    let secrets = osis_base::Ak::new("secrets.0").ok().and_then(|k| core.ix.aspect_things.get(&k));
-    let (mut out, mut next) = (Vec::new(), vec![*m]);
-    let mut seen = BTreeSet::from([*m]);
-    while let Some(x) = next.pop() {
-        for y in core.ix.held.mint_admin_of(&x) {
-            if seen.insert(*y) {
-                if core.ix.boxes_to.get(y).is_some_and(|b| !b.is_empty()) || secrets.is_some_and(|s| s.contains(y)) {
-                    out.push(*y);
+    let out: Vec<Tid> = core.ix.boxes_below.get(m).into_iter().flatten().copied().collect();
+    osis_base::costs::count("secrets: things below judged", out.len() as u64);
+    out
+}
+
+/// Whether `t` holds boxes: a `secrets.0` of its own, or boxes keyed to it. A thing holding none
+/// opens nothing with its secrets beyond what derives from them.
+pub(crate) fn holds_boxes(core: &crate::engine::Core, t: &Tid) -> bool {
+    let secrets = osis_base::Ak::new("secrets.0").ok().is_some_and(|k| core.ix.aspect_things.contains(&k, t));
+    secrets || core.ix.boxes_to.get(t).is_some_and(|b| !b.is_empty())
+}
+
+impl crate::engine::Core {
+    /// Lists `t` in `Indexes::boxes_below` under each thing up its record chain (as far as
+    /// records are held) while it holds boxes, and nowhere otherwise: called on each change of
+    /// what `holds_boxes` reads of `t`, and of a record on its chain (`note_record`).
+    pub(crate) fn note_boxes(&mut self, t: Tid) {
+        let mut up = Vec::new();
+        if holds_boxes(self, &t) {
+            let mut at = self.ix.held.created(&t).and_then(osis_base::CreationRecord::mint_admin);
+            while let Some(m) = at {
+                if m == t || up.contains(&m) || up.len() >= osis_base::format::MAX_CHAIN_DEPTH {
+                    break;
                 }
-                next.push(*y);
+                up.push(m);
+                at = self.ix.held.created(&m).and_then(osis_base::CreationRecord::mint_admin);
             }
         }
+        let was = self.ix.boxes_up.get(&t).cloned().unwrap_or_default();
+        if was == up {
+            return;
+        }
+        for m in was.iter().filter(|m| !up.contains(m)) {
+            self.ix.boxes_below.remove(m, &t);
+        }
+        for m in &up {
+            self.ix.boxes_below.insert(*m, t);
+        }
+        if up.is_empty() {
+            self.ix.boxes_up.remove(&t);
+        } else {
+            self.ix.boxes_up.insert(t, up);
+        }
     }
-    out
+
+    /// `t`'s record came or went: the chains through it changed, its own and those of the things
+    /// listed under it (`note_boxes`).
+    pub(crate) fn note_record(&mut self, t: Tid) {
+        let below: Vec<Tid> = self.ix.boxes_below.get(&t).into_iter().flatten().copied().collect();
+        for x in std::iter::once(t).chain(below) {
+            self.note_boxes(x);
+        }
+    }
 }
 
 /// What `actor`'s held `secrets.0` gives under the secrets held now, its whole state aside: the

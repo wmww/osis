@@ -28,6 +28,9 @@ pub struct Held {
     created: BTreeMap<Tid, CreationRecord>,
     /// Holder -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
     holders: BTreeMap<Tid, BTreeMap<Tid, usize>>,
+    /// Holder -> things a grant write names it on, with counts (`holders` less the record
+    /// namings): `granted_on`.
+    granted: BTreeMap<Tid, BTreeMap<Tid, usize>>,
     /// Thing -> holders named on it (the same pairs as `holders`).
     named: BTreeMap<Tid, BTreeSet<Tid>>,
     /// Thing -> holder (a thing or a key) -> the points of the commits writing that grant (grants and removals), with
@@ -66,6 +69,7 @@ enum Row<'a> {
     Holders,
     Commits(&'a Tid),
     Holder(&'a Tid),
+    Granted(&'a Tid),
     Named(&'a Tid),
     Writes(&'a Tid),
     MintAdminOf(&'a Tid),
@@ -110,6 +114,13 @@ impl Held {
     pub fn named_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
         self.rest.read(&Row::Holder(holder));
         self.holders.get(holder).into_iter().flat_map(|m| m.keys())
+    }
+
+    /// Things a grant write names `holder` on (`named_on` less its mint admin namings): O(those),
+    /// however many things name it as mint admin.
+    pub fn granted_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
+        self.rest.read(&Row::Granted(holder));
+        self.granted.get(holder).into_iter().flat_map(|m| m.keys())
     }
 
     /// Whether `holder` is named on `thing` (`named_on`): a read of that pair alone.
@@ -250,16 +261,33 @@ impl Held {
         let minted_by = |r: Option<&CreationRecord>| r.and_then(CreationRecord::mint_admin).map(|a| (a, t)).into_iter().collect::<Vec<_>>();
         let (was, now) = (minted_by(old.as_ref()), minted_by(self.created.get(&t)));
         if was != now {
-            self.count(was, false);
-            self.count(now, true);
+            self.count(was, false, false);
+            self.count(now, true, false);
         }
         self.touched.insert(t);
         self.moved.insert(t);
         old
     }
 
-    fn count(&mut self, pairs: Vec<(Tid, Tid)>, add: bool) {
+    /// Adds or takes one naming of each pair, by a grant write where `grant` (else a record).
+    fn count(&mut self, pairs: Vec<(Tid, Tid)>, add: bool, grant: bool) {
         for (m, t) in pairs {
+            if grant {
+                let g = self.granted.entry(m).or_default();
+                let n = g.entry(t).or_default();
+                if add {
+                    *n += 1;
+                } else {
+                    *n = n.saturating_sub(1);
+                    if *n == 0 {
+                        g.remove(&t);
+                    }
+                }
+                if g.is_empty() {
+                    self.granted.remove(&m);
+                }
+                self.rest.wrote(&Row::Granted(&m), self.granted.contains_key(&m));
+            }
             if !self.holders.contains_key(&m) {
                 self.rest.wrote(&Row::Holders, true);
             }
@@ -329,7 +357,7 @@ impl Held {
         self.touched.extend(targets);
         self.touched.insert(c.signer);
         self.moved.insert(c.signer);
-        self.count(named(&c), true);
+        self.count(named(&c), true, true);
         self.count_writes(&c, true);
         self.rest.wrote(&Row::Id(&c.id), true);
         self.touched_commits.insert(c.id);
@@ -352,7 +380,7 @@ impl Held {
             self.touched.insert(o.target);
             self.moved.insert(o.target);
         }
-        self.count(named(&c), false);
+        self.count(named(&c), false, true);
         self.count_writes(&c, false);
         Some(c)
     }
@@ -452,7 +480,7 @@ impl Held {
 impl Journaled for Held {
     #[cfg(test)]
     fn contents(&self) -> String {
-        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.named, self.writes, self.mint_admin_of, self.ids)
+        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.ids)
     }
     type Mark = usize;
     fn commit(&mut self) {

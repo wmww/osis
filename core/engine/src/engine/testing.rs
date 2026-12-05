@@ -718,6 +718,8 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("addenda", &*ix.addenda),
         ("addenda_keyed", &*ix.addenda_keyed),
         ("boxes_to", &*ix.boxes_to),
+        ("boxes_below", &*ix.boxes_below),
+        ("boxes_up", &*ix.boxes_up),
         ("epoch_intro", &*ix.epoch_intro),
         ("keysets", &*ix.keysets),
         ("keysets_invalid", &*ix.keysets_invalid),

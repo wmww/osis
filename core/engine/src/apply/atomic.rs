@@ -93,7 +93,9 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::Vi
     crate::retention::names::held_again(core, id, &h.aspects);
     for a in &h.aspects {
         core.ix.by_aspect.insert((a.tid, a.ak.clone()), (h.ts, *id));
-        core.ix.aspect_things.insert(a.ak.clone(), a.tid);
+        if core.ix.aspect_things.insert(a.ak.clone(), a.tid) && a.ak.as_str() == "secrets.0" {
+            core.note_boxes(a.tid);
+        }
         core.ix.by_thing.insert((a.tid, h.signer), *id);
         if h.purges {
             core.ix.purges_on.insert(a.tid, *id);
@@ -542,6 +544,7 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     let key = [records::CREATED, t.as_bytes()].concat();
     tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
     tx.core.ix.held.create(rec);
+    tx.core.note_record(t);
     tx.core.update_timelines();
     // judged once the pass that brought it ends (`Engine::settle_needs`)
     tx.core.note_pass_due(t);

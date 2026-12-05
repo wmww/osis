@@ -2337,7 +2337,9 @@ fn removal_with_things(k: usize) -> [Work; 2] {
 
 // spec/sync-set.md §2 Cost, notes/dependence-proposal.md (derived epochs): a removal from A
 // changes A's epochs alone; the derived epochs of things minted with A, shared with nobody,
-// follow without per-thing work, at the remover and at a sibling taking it.
+// follow without per-thing work, at the remover and at a sibling taking it: A's rotation judges
+// none of them for re-reading or for a re-seal trigger naming A (spec/permissions.md §3
+// Complete pass).
 #[test]
 fn removing_a_node_is_flat_in_unshared_things_spec_sync_set_2() {
     let [small, big] = [10, 100].map(removal_with_things);

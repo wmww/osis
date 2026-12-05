@@ -685,6 +685,12 @@ indexes! {
     pub overreach: JSet<(CommitId, usize)>,
     /// Keyed boxes per holder: holder -> (actor, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
+    /// Per thing, the things down its record chains that hold boxes (`flows::holds_boxes`): what
+    /// its secrets moving moves of its own (`flows::derived_below`), however many things below
+    /// it hold none. Derived (`Core::note_boxes`).
+    pub boxes_below: JSetMap<Tid, Tid>,
+    /// Per thing holding boxes, the things it is listed under in `boxes_below` (derived).
+    pub boxes_up: JMap<Tid, Vec<Tid>>,
     /// Every held `addenda.0` delta (spec/permissions.md §5.2, Addenda), by (thing, commit):
     /// its author's write whether its body is held or not, with the entries its body says while
     /// held (`validity::note_addenda`, `validity::forget_addendum_body`).

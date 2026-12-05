@@ -36,7 +36,9 @@ pub(crate) fn map(f: Option<&Fragment>) -> Option<&osis_crdt::Map> {
 /// `flows::reopen_from`; a load notes every held part alike).
 pub(crate) fn note_boxes_to(core: &mut Core, actor: &Tid, delta: &Fragment) {
     for (bk, k) in written_boxes(delta) {
-        core.ix.boxes_to.insert(bk.holder.0, (*actor, k.clone()));
+        if core.ix.boxes_to.insert(bk.holder.0, (*actor, k.clone())) {
+            core.note_boxes(bk.holder.0);
+        }
     }
 }
 
@@ -196,7 +198,9 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
         }
     }
     for (m, k) in gone {
-        tx.core.ix.boxes_to.remove(&m, &(a.tid, k));
+        if tx.core.ix.boxes_to.remove(&m, &(a.tid, k)) {
+            tx.core.note_boxes(m);
+        }
     }
     // the boxes Stale reads go with the body (`Indexes::boxed`)
     rebuild_keysets(tx, &std::collections::BTreeSet::from([a.tid]))

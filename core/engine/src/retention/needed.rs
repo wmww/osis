@@ -422,6 +422,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         if tx.core.created(t).is_some() {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);
+            tx.core.note_record(*t);
             tx.core.tree_reach.remove(t);
         }
     }

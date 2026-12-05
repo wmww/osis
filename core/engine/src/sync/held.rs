@@ -95,9 +95,22 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
     let mut actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| a.tid).collect();
     let keyed: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     for m in keyed {
-        // a thing with no grants but its record grant and no random epochs here boxes its mint
-        // admin nothing (its epochs derive from the mint admin's): its trigger names no holder
-        let on: Vec<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none()).collect();
+        // the things `m` holds a role on that may box it: those a grant write names it on, and
+        // those minted with it that hold boxes (`flows::holds_boxes`); one holding none boxes its
+        // mint admin nothing (its epochs derive from the mint admin's, which are never boxed to
+        // it): its trigger never names `m`. So things minted with `m` and shared with nobody
+        // cost nothing here.
+        let below = tx.core.ix.boxes_below.get(&m).into_iter().flatten().filter(|x| tx.core.mint_admin(x) == Some(m));
+        let mut on: BTreeSet<Tid> = tx.core.ix.held.granted_on(&m).chain(below).copied().collect();
+        osis_base::costs::count("held: things judged for a holder's keys", on.len() as u64);
+        on.retain(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none());
+        #[cfg(debug_assertions)]
+        {
+            let all: BTreeSet<Tid> = tx.core.ix.held.named_on(&m).copied().filter(|x| held(tx, x) && crate::sync::units::plain_admin(tx.core, x).is_none() && !on.contains(x)).collect();
+            for x in all {
+                debug_assert!(!crate::rotation::reseal_candidates(tx, &x)?.iter().any(|(h, _)| *h == m), "{x}'s trigger names {m}, which is named on it by its record alone and holds no boxes");
+            }
+        }
         for a in on {
             if crate::rotation::reseal_candidates(tx, &a)?.iter().any(|(h, _)| *h == m) {
                 actors.insert(a);

@@ -88,8 +88,8 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     for (ai, a) in v.aspects.iter().enumerate() {
         let k = (a.tid, a.ak.clone());
         core.ix.by_aspect.remove(&k, &(v.ts, *id));
-        if !core.ix.by_aspect.contains_key(&k) {
-            core.ix.aspect_things.remove(&a.ak, &a.tid);
+        if !core.ix.by_aspect.contains_key(&k) && core.ix.aspect_things.remove(&a.ak, &a.tid) && a.ak.as_str() == "secrets.0" {
+            core.note_boxes(a.tid);
         }
         core.ix.invalid.remove(&k, id);
         core.ix.by_thing.remove(&(a.tid, v.signer), id);
