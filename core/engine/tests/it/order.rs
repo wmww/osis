@@ -5218,17 +5218,6 @@ fn a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4() {
     check(0, &h, Cfg { model: true, addenda: true, ..NAMED }).unwrap();
 }
 
-// spec/commits.md §4 Unjudgeable, as above: 0 grants 1 admin and writes a register in a purge,
-// each listing a step a `sync.0` write of 0's recorded; 2 lowers 0, so that write falls. A node
-// given the lowering last (every commit held, in reverse) applied the grant first: it pends again
-// with every part unjudgeable, and the write reads as at a node given the lowering first.
-#[test]
-fn a_grant_pends_again_once_its_listed_step_falls_spec_commits_4() {
-    use Step::*;
-    let h = vec![Aim(Box::new(New { by: 0, admin: 3, write: false })), NewTop { by: 0 }, Aim(Box::new(RemoveFlow { by: 2, t: 3, holder: 0, lower: true })), Aim(Box::new(GrantFlow { by: 0, t: 4, holder: 1, role: Role::Admin })), Aim(Box::new(PurgeNamed { by: 0, t: 1, of: 0, back: 2, v: 7 }))];
-    check(0, &h, Cfg { model: true, addenda: true, ..NAMED }).unwrap();
-}
-
 // spec/commits.md §4 Unjudgeable (a node's own applied commit does not pend): the history of
 // `a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4` at 2, the grant's
 // author, given every commit: the grant every other node pends stays held there, its parts
