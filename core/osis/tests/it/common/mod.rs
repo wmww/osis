@@ -263,7 +263,7 @@ pub fn know(db: &Osis, who: Tid) {
 /// keeping `from`'s account (`know`).
 pub fn deliver(from: &Osis, to: &Osis) {
     know(to, from.author());
-    for r in osis::internals::deliver(from, to) {
+    for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
 }

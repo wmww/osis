@@ -77,7 +77,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
         w.hold(root, who).unwrap();
         w.commit().unwrap();
     }
-    for r in osis::internals::deliver(from, to) {
+    for r in osis::internals::deliver(from, to).unwrap() {
         r.unwrap();
     }
 }

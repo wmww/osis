@@ -29,12 +29,16 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
 /// waits for its own end (`Engine::settle_needs`), when what nothing at `to` needs goes. The
 /// engine-level path of hand-delivering harnesses: `to`'s sync status, seeing no pass in flight,
 /// judges only lost needs meanwhile (`Engine::settle_lost`).
-pub fn deliver(from: &Osis, to: &Osis) -> Vec<osis_engine::Result<osis_engine::Ingested>> {
-    to.engine(|e| e.settle_needs()).expect("a pass end");
-    let pks = from.engine(|e| e.commit_ids().iter().filter_map(|id| e.package(id).expect("a held commit")).collect::<Vec<_>>());
+pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::Result<osis_engine::Ingested>>> {
+    to.engine(|e| e.settle_needs())?;
+    let ids = from.engine(|e| e.commit_ids());
+    let mut pks = Vec::new();
+    for id in &ids {
+        pks.extend(from.engine(|e| e.package(id))?);
+    }
     let out = pks.into_iter().map(|pk| to.engine(|e| e.ingest(&pk.bytes, pk.blobs))).collect();
-    to.engine(|e| e.settle_needs()).expect("a pass end");
-    out
+    to.engine(|e| e.settle_needs())?;
+    Ok(out)
 }
 
 /// What a `ReadSet` listens to (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)

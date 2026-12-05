@@ -1,6 +1,5 @@
 //! What the two-node and two-account tests share: a node on a manual clock, and commits
 //! delivered by hand (the engine-level path of core's tests).
-use osis::internals::Internals as _;
 use osis::internals::ManualClock;
 use osis::{GrantOpts, MemStore, Osis, Role, Store};
 use std::sync::Arc;
@@ -73,7 +72,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
             w.commit().unwrap();
         }
     }
-    for r in osis::internals::deliver(from, to) {
+    for r in osis::internals::deliver(from, to).unwrap() {
         assert!(r.is_ok() || other, "{r:?}");
     }
 }
