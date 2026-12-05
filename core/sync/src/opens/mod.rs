@@ -2292,11 +2292,13 @@ impl Opens {
 
     /// Answers the peer's asks on `conn` (those of `only`, else every one) whose thing this node
     /// syncs under its thing unit, read or as a stub: Found with a live open there covering it,
-    /// else, where the public holds a role on the thing's first sharing point, that sharing
-    /// point; with the thing's record chain up to it, by this node's view (spec/sync-opens.md §4
-    /// Wanted). An ask with neither waits. O(the asks looked at).
+    /// else, where the public holds a role on the thing itself, its first sharing point; with the
+    /// thing's record chain up to it, by this node's view (spec/sync-opens.md §4 Wanted). An ask
+    /// with neither waits. O(the asks looked at).
     /// Invariant (security): what a peer proved counts for nothing here, so a grant nobody told
-    /// its holder of is found by no Wants (spec/permissions.md §2 Granting to a thing).
+    /// its holder of is found by no Wants (spec/permissions.md §2 Granting to a thing); and the
+    /// public's role is judged on the thing, never on the sharing point, so where a record grant
+    /// on the chain is lowered an asker with no role learns nothing of the thing.
     fn answer_asks(&mut self, ctx: &mut Ctx, conn: ConnId, only: Option<&[[u8; 32]]>) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.records.get(&rid) else { return };
@@ -2314,7 +2316,7 @@ impl Opens {
             let covered = r.opens.iter().find(|(p, o)| o.until.is_none() && n.stub_covering.contains(*p)).map(|(p, _)| *p);
             let chain = ctx.holds.chain(&s.tid);
             let first = chain.last().copied().unwrap_or(s.tid);
-            let Some(p) = covered.or_else(|| ctx.holds.answers_head(&first, &Proven::default()).then_some(first)) else { continue };
+            let Some(p) = covered.or_else(|| ctx.holds.answers_head(&s.tid, &Proven::default()).then_some(first)) else { continue };
             items.push((a, p, chain));
         }
         if items.is_empty() {

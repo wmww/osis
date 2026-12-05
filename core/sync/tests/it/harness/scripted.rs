@@ -106,11 +106,14 @@ pub struct Table {
     told_wanted: Option<BTreeSet<Tid>>,
     /// What peers found of wanted things, as opens set it (`Holds::set_found`).
     pub found: BTreeMap<Tid, Vec<Tid>>,
+    /// Each thing's record chain up to its first sharing point (`Holds::chain`; none: the thing
+    /// is one).
+    pub chains: BTreeMap<Tid, Vec<Tid>>,
 }
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -224,6 +227,9 @@ impl Holds for Table {
         out.extend(told.difference(&self.wanted).map(|t| (*t, false)));
         self.told_wanted = Some(self.wanted.clone());
         out
+    }
+    fn chain(&mut self, t: &Tid) -> Vec<Tid> {
+        self.chains.get(t).cloned().unwrap_or_default()
     }
     fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
         match chain {

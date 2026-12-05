@@ -2440,6 +2440,38 @@ fn a_wanted_holder_is_found_within_an_open_covering_what_it_holds_spec_sync_open
     assert_eq!(p.a.table.found.get(&t), Some(&vec![P]), "found within P");
 }
 
+/// `a` wants unit 5's thing T, which `b` reads under Q alone (no open of `a`'s covers it), its
+/// record chain [X] up to its first sharing point X; `b` answers Head of each of `heads` (the
+/// public's role there by `b`'s role entries). What `a` is found of T.
+fn found_by_the_public(heads: &[Tid]) -> Option<Vec<Tid>> {
+    const Q: Tid = Tid::from_bytes([0xdd; 15]);
+    const X: Tid = Tid::from_bytes([0xee; 15]);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..1);
+    b.table.set_unit(nth(5), Some((osis_sync::types::Holding::Read, &[(Q, osis_base::Role::Read)])));
+    let t = nth(5).tid;
+    b.table.chains.insert(t, vec![X]);
+    b.table.heads_answered.extend(heads.iter().map(|h| Unit::thing(*h)));
+    a.table.wanted.insert(t);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    p.a.table.found.get(&t).cloned()
+}
+
+// spec/sync-opens.md §4 (Wanted: where the public holds a role on the thing by the role entries
+// it holds, that first sharing point): the public's role on the thing finds it, named with its
+// first sharing point X; the public's role on X alone (a record grant on the chain lowered) finds
+// nothing, so an asker with no role learns nothing of T (fails with the public judged on X).
+#[test]
+fn the_public_finds_a_wanted_thing_by_its_role_on_the_thing_spec_sync_opens_4() {
+    let x = Tid::from_bytes([0xee; 15]);
+    assert_eq!(found_by_the_public(&[nth(5).tid]), Some(vec![x]), "found within X");
+    assert_eq!(found_by_the_public(&[x]), None, "the public on X alone finds nothing");
+}
+
 /// `a` follows H (`nth(9)`) as a stub and names H's thing unit within P, which `b` does not
 /// sync: met, H not shared.
 fn stub_asked() -> Pair {

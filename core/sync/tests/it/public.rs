@@ -340,12 +340,12 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_s
 // locator of D, minted with public X and held by node 0's account alone, naming no sharing point.
 // Node 1 opens D by the public's claims at no head (D is no sharing point), wants D, and is found
 // it with X, so it reads D (fails with the locator's target not wanted).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: node 1 wants D but never reads it (public.rs:351 `read by the locator` None)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): issues/locator-target-dropped-before-reached.md (public.rs:364 `read by the locator` None)"]
 #[test]
 fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_set_4() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x1");
+    let x = make_actor(&mut w, 0, a, "x1");
     let d = w.write(0, |e| {
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(x, None));
