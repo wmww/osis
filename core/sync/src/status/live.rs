@@ -109,10 +109,13 @@ impl Ground for Live<'_, '_> {
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.streams.knows(at, Some(conn), s, b)
     }
-    fn knows_now(&self, at: Source, s: &Unit, b: &BlobId) -> bool {
+    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         // the connection is read only for an entry the record's rows do not show
         let known = self.streams.known();
-        known.knows(at, s, b) || self.opens.conn_of(at).is_some_and(|c| Source::Conn(c) != at && known.knows(Source::Conn(c), s, b))
+        if known.knows(at, s, b) || self.cx.store.seen_deleted(at, s, b)? {
+            return Ok(false);
+        }
+        Ok(!self.opens.conn_of(at).is_some_and(|c| Source::Conn(c) != at && known.knows(Source::Conn(c), s, b)))
     }
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.opens.reported_at(conn, s).map(|(p, _)| *p)

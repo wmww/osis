@@ -71,7 +71,8 @@ impl Engine {
     /// - `missing`: a part of the body counts as never received (dropped as covered, its cover
     ///   gone, or found valid again), other than one sealed below this node's floor
     ///   (`rotation::floors::ReadFloor::below`): it never opens here, so it is fetched for
-    ///   nothing, and the body is judged with it as every reader judges it.
+    ///   nothing, and the body is judged with it as every reader judges it. Under a unit held as
+    ///   a stub, only a role entry, a role part or a creation record.
     ///
     /// Its carriers are a call of their own (`carriers`): they move with every snapshot
     /// extending a chain of covers, which no other fact of a covered body does.
@@ -80,12 +81,17 @@ impl Engine {
         let body: BodyFacts = self.body_facts(s, id)?;
         let mut f = ReadFacts { body, must_not: None, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false };
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(f) };
-        let parts: Vec<usize> = b.parts.iter().copied().collect();
-        let (missing, leftovers) = self.body_missing(c, &parts);
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(f) };
         f.own = m.origin == crate::events::Origin::Local;
         f.repair_fresh = m.repair().cloned().unwrap_or_default();
         f.role = h.kind.is_role() || m.view.purges;
+        // under a unit held as a stub only role entries, role parts and creation records count:
+        // a stub holds none of its thing's content (spec/sync-set.md §2 Stubs), which no source
+        // serves it
+        let stub = !f.role && self.sync_held(s)?.is_some_and(|(_, held)| held == crate::sync::Holding::Stub);
+        let counts = |ak: &str| osis_schema::core_types::under_roles(ak) || ak == osis_schema::core_types::CREATED.as_str();
+        let parts: Vec<usize> = b.parts.iter().copied().filter(|ai| !stub || h.aspects.get(*ai).is_some_and(|a| counts(a.ak.as_str()))).collect();
+        let (missing, leftovers) = self.body_missing(c, &parts);
         // a snapshot held as its leftover lacking a write no longer gone counts so too, its
         // leftover read meanwhile
         f.missing = missing || leftovers.into_iter().any(|ai| self.part_short(c, ai));

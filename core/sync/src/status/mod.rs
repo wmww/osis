@@ -16,7 +16,8 @@
 //!   its members whose record a connection holds, read where asked, so a reconnect moves only
 //!   what reads that record's connection;
 //! - lacking counts per (S, source keeping S unread): the stamped entries here its stream did
-//!   not show (spec/sync-status.md §1: a source lacks only what it would pull);
+//!   not show and this node did not see deleted there (spec/sync-status.md §1: a source lacks
+//!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
 //! - per self-removal the engine waits on: done once, under each read S it has a body under, it
@@ -190,9 +191,10 @@ pub trait Ground: Net {
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>>;
     /// Whether that source holds `b` present under S (streams' `knows`).
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool;
-    /// `knows` of the record at `at`: by its rows, else on the connection holding it now (that
-    /// connection read only where its rows show nothing).
-    fn knows_now(&self, at: Source, s: &Unit, b: &BlobId) -> bool;
+    /// Whether the source at `at` would pull `b` under S: neither held there by `knows` of the
+    /// record (its rows, else the connection holding it now, read only where its rows show
+    /// nothing), nor seen deleted there (its tombstone refuses it).
+    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool>;
     /// The position of this node's log the peer on `conn` reported for S (opens' Positions); none
     /// for a member ended for its departure (shown nothing, spec/sync-status.md §2).
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
@@ -705,7 +707,13 @@ impl Status {
         for k in self.lacking_fx.due() {
             let (s, at) = k;
             self.work.lacking += 1;
-            let Some((_, n)) = self.lacking_fx.try_settle(&k, || Ok::<_, crate::types::Error>(g.stamped(&s)?.iter().filter(|b| !g.knows_now(at, &s, b)).count() as u64))? else { continue };
+            let Some((_, n)) = self.lacking_fx.try_settle(&k, || {
+                let mut n = 0;
+                for b in g.stamped(&s)? {
+                    n += g.lacks(at, &s, &b)? as u64;
+                }
+                Ok::<_, crate::types::Error>(n)
+            })? else { continue };
             self.lacking.insert(k, n);
         }
         Ok(())

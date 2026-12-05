@@ -368,7 +368,11 @@ impl Read {
             for (at, head, blob) in before.difference(&now.deletes) {
                 self.owed.remove(&(s, None, Act::Delete { at: *at, head: head.clone(), blob: *blob, full: false }));
             }
+            // a node not writing S sends nothing (spec/sync-judgement.md §3 Deletes), so owes nothing
             for (at, head, blob) in now.deletes.difference(&before).cloned().collect::<Vec<_>>() {
+                if g.delete_item(&s, &head, &blob)?.is_none() {
+                    continue;
+                }
                 self.act(g, &s, None, Act::Delete { at, head, blob, full: false })?;
                 acted = true;
             }

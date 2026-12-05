@@ -1983,6 +1983,27 @@ fn missing_records_are_logged_once_a_reader_can_pull() {
     assert_eq!(w.g.records_forgotten, vec![(S, BlobId([9; 32]))]);
 }
 
+// spec/sync-judgement.md §3 (Deletes: a node not writing S sends nothing), spec/sync-store.md §6
+// (Certificate blobs: a writer of S deletes one losing at a store): a reader judging a record blob
+// losing at K owes no Delete there, so none waits on K's reconnects. Fails with the delete owed
+// whatever this node writes.
+#[test]
+fn a_reader_owes_no_certificate_blob_delete_spec_sync_judgement_3() {
+    let owed = |writer: bool, losing: bool| {
+        let mut w = W::new();
+        w.pulls = false;
+        w.g.creds.insert(S, creds(0, writer));
+        let deletes = if losing { [(K, src(0), BlobId([77; 32]))].into() } else { BTreeSet::new() };
+        w.g.records.insert(S, CertBlobsMissing { deletes, ..Default::default() });
+        w.g.conns.remove(&K);
+        w.hold(cid(1), &[S], uncovered());
+        w.settle();
+        w.read.owed_pending()
+    };
+    assert_eq!(owed(false, true), owed(false, false), "a Delete this node cannot sign owed at K");
+    assert_eq!(owed(true, true), owed(true, false) + 1, "the control: a writer owes it");
+}
+
 // spec/sync-judgement.md §3 (own store: logged only while a reader can pull it, stamped in place
 // on a head move): a certificate blob not stamped under S's head is stamped in place only once a
 // reader can pull S.

@@ -151,8 +151,8 @@ impl Ground for Fake {
     fn knows(&self, at: Source, _conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.knows.contains(&(at, *s, *b))
     }
-    fn knows_now(&self, at: Source, s: &Unit, b: &BlobId) -> bool {
-        self.knows.contains(&(at, *s, *b))
+    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
+        Ok(!self.knows.contains(&(at, *s, *b)))
     }
     fn until(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.until.get(&(conn, *s)).copied()
