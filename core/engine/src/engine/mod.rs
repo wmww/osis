@@ -1107,10 +1107,10 @@ pub struct Core {
     /// open their boxes by their seed's secrets. Derived: each is held exactly while
     /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
     pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
-    /// Per unit, the head a Head answer gave (spec/sync-store.md §6 Head: the answerer's word on
-    /// its own head): step keys claims are computed at and found by beside this node's own. In
-    /// memory only.
-    pub(crate) heard: memo::Stamped<Tid, Arc<osis_blob::WireHead>>,
+    /// Per unit, the heads Head answers gave, one per source that answered on a connection up
+    /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
+    /// are computed at and found by beside this node's own. In memory only.
+    pub(crate) heard: memo::Stamped<Tid, Arc<Vec<osis_blob::WireHead>>>,
     /// Entries per claim page this node writes (spec/wire.md §5 Claim pages): `CLAIM_PAGE`, a
     /// smaller power of two in tests (`Engine::set_claim_page`).
     pub(crate) claim_page: usize,

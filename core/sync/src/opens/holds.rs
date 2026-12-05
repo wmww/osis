@@ -157,8 +157,9 @@ pub trait Holds {
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
-    /// The head of P a Head answer gave (`Engine::hear_head`).
-    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead);
+    /// The heads of P Head answers gave, one per source on a connection up now
+    /// (`Engine::hear_heads`).
+    fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>);
     /// Whether a peer proving `proven` is answered Head of P not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
@@ -414,11 +415,11 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.set_found(t, chain);
     }
 
-    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead) {
+    fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {
         let s = point_unit(self.cx, p).unwrap_or(Unit::thing(*p));
         let s = &s;
-        let keys: Vec<[u8; 32]> = head.sync.iter().map(|(k, _)| k.to_bytes()).collect();
-        self.cx.engine.hear_head(s, head);
+        let keys: Vec<[u8; 32]> = heads.iter().flat_map(|h| h.sync.iter()).map(|(k, _)| k.to_bytes()).collect();
+        self.cx.engine.hear_heads(s, heads);
         // held as a stub: its entries bound to the heard head, come before its step keys were
         // known, are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
         if self.cx.store.synced(s).is_some_and(|(_, h)| h == Holding::Stub) {

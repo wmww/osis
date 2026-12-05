@@ -164,13 +164,18 @@ type StepKeys = BTreeSet<[u8; 32]>;
 pub(crate) type Took = Option<(Tid, Secret32, Secret32)>;
 
 impl Engine {
-    /// Takes the head a Head answer gave for `s` (`Core::heard`): the step keys this node
-    /// computes claim keys at beside its own. The same again moves nothing.
-    pub fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead) {
-        if self.core.heard.get(&s.tid).is_some_and(|h| **h == head) {
+    /// Takes the heads Head answers gave for `s` (`Core::heard`), one per source answering on a
+    /// connection up now: the step keys this node computes claim keys at beside its own. The same
+    /// again moves nothing; none forgets them.
+    pub fn hear_heads(&mut self, s: &Unit, heads: Vec<osis_blob::WireHead>) {
+        if heads.is_empty() {
+            self.core.heard.remove(&s.tid);
             return;
         }
-        self.core.heard.insert(s.tid, std::sync::Arc::new(head));
+        if self.core.heard.get(&s.tid).is_some_and(|h| **h == heads) {
+            return;
+        }
+        self.core.heard.insert(s.tid, std::sync::Arc::new(heads));
     }
 
     /// The step keys of `s` this node finds claims at: those of every sync keyset of `s`'s
@@ -178,7 +183,7 @@ impl Engine {
     /// head sync epoch (its own heads', the heard one's, `more`).
     fn step_keys(&mut self, s: &Unit, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
-        head.extend(self.core.heard.get(&s.tid).iter().flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
+        head.extend(self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
         let mut all = head.clone();
         for t in things {
             if let Some(o) = self.owned_units(t)? {

@@ -443,6 +443,10 @@ struct Conn {
     /// Per P, the `changed_at` position at which this side last asked the peer Head: asked once
     /// per change of P, and again after the peer's HeadMoved of P (spec/sync-opens.md §5 Testing).
     asked_head: BTreeMap<Tid, u64>,
+    /// Per P, the head the peer's last Head answer gave: claim keys are computed at each
+    /// source's head (spec/sync-opens.md §4 Admissible, tests), so two sources at two heads
+    /// each keep theirs, and a connection going takes its source's head away.
+    heard: BTreeMap<Tid, osis_blob::WireHead>,
     /// The beacons of this side's tested credentials of each P, by beacon, as last tested here:
     /// what a filter arrival's new entries are looked up in (spec/sync-opens.md §5 Testing).
     /// Built at the first arrival that needs it, then kept by each test of P.
@@ -646,6 +650,9 @@ pub struct Opens {
     /// (`founding`), and the kept units whose founding may have moved since the last look.
     founded: BTreeSet<Tid>,
     founding_touched: BTreeSet<Unit>,
+    /// Sharing points whose heads heard (`Conn::heard`) moved by a connection going: handed to
+    /// the engine at the next tick.
+    heard_touched: BTreeSet<Tid>,
     /// Per sharing point, the units it covers here, stubs' thing units aside.
     covered: BTreeMap<Tid, BTreeSet<Unit>>,
     /// The thing units this node holds as stubs: named in every open.
@@ -718,6 +725,7 @@ impl Default for Opens {
             naming: BTreeMap::new(),
             founded: BTreeSet::new(),
             founding_touched: BTreeSet::new(),
+            heard_touched: BTreeSet::new(),
             covered: BTreeMap::new(),
             stubs: BTreeSet::new(),
             log: HeldLog::default(),
@@ -1319,6 +1327,7 @@ impl Opens {
         self.release(conn, moved);
         if let Some(c) = self.conns.remove(&conn) {
             self.founding_touched.extend(c.kept_asks);
+            self.heard_touched.extend(c.heard.into_keys());
         }
     }
 
@@ -1539,6 +1548,9 @@ impl Opens {
             self.moved_naming(ctx, s, now, shreds.contains(&s), moved);
         }
         self.follow_wanted(ctx);
+        for p in std::mem::take(&mut self.heard_touched) {
+            self.hear_heads(ctx, p);
+        }
         for p in due.points {
             self.work.creds += 1;
             let now = ctx.holds.creds(&p);
@@ -1771,6 +1783,7 @@ impl Opens {
             served: BTreeMap::new(),
             kept_asks: BTreeSet::new(),
             asked_head: BTreeMap::new(),
+            heard: BTreeMap::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
             lost_due: BTreeSet::new(),
@@ -2020,9 +2033,25 @@ impl Opens {
             (Req::Offer, Msg::Shared { items, .. }) => self.answered(ctx, conn, items, moved),
             (Req::Offer, _) => self.answered(ctx, conn, Vec::new(), moved),
             // the answerer's word on its own head
-            (Req::Head { p }, Msg::HeadReply { head, .. }) => ctx.holds.hear_head(&p, head),
+            (Req::Head { p }, Msg::HeadReply { head, .. }) => {
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.heard.insert(p, head);
+                }
+                self.hear_heads(ctx, p);
+            }
             (Req::Head { .. }, _) => {}
         }
+    }
+
+    /// Hands the engine the heads of P each connection's source last answered (`Conn::heard`).
+    fn hear_heads(&mut self, ctx: &mut Ctx, p: Tid) {
+        let mut heads: Vec<osis_blob::WireHead> = Vec::new();
+        for h in self.conns.values().filter_map(|c| c.heard.get(&p)) {
+            if !heads.contains(h) {
+                heads.push(h.clone());
+            }
+        }
+        ctx.holds.hear_heads(&p, heads);
     }
 
     /// The level P is open at on `conn`, a live open's.

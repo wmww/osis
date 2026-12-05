@@ -491,7 +491,7 @@ pub struct ReadCredentials {
     /// Admissible), and what it acts with at a peer whose head bears its sync key.
     pub held: Vec<HeldSync>,
     /// The claim keys tested (spec/sync-opens.md §4 Admissible, tests): at the step keys of its
-    /// head and of the head a Head answer gave (`Engine::hear_head`), of each head sync epoch no
+    /// head and of the heads Head answers gave (`Engine::hear_heads`), of each head sync epoch no
     /// held sync secret derives, of each holder this node reaches S's thing through
     /// (`Engine::claimants`), each with the sync key of its epoch where known (which signs the
     /// answer).

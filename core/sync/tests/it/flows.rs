@@ -14,7 +14,7 @@ use osis_engine::flows::Lowering;
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
 // of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
 // ask, either alone enough), so node 2 reads a write under it.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): storm gone (heads per source); node 2 reads thing 0 unlike the reference, untraced"]
 #[test]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     use crate::harness::Step::*;
@@ -30,11 +30,33 @@ fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     check(&mut w);
 }
 
+// spec/sync-opens.md §4 (Admissible: tests the claim keys at the source's head), §5 (Testing: a
+// claim key's Hit refused asks that peer Head): node 0 removes node 2 from t and writes. Node 2 asks
+// both its sources Head; node 1, keeping t unread, answers its own older head, node 0 the new
+// one. Each source's head counts for its own connection, so node 2's claim keys settle and it goes
+// quiet (fails, a storm, with one heard head per unit that each answer replaces: its claim keys
+// move at every answer, re-marking t on both connections).
+#[test]
+fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet_spec_sync_opens_4() {
+    use crate::harness::history::{Gives, three};
+    let (mut w, t, _) = three(Gives::Reads, 1);
+    let a2 = w.node(2).account.unwrap();
+    w.write(0, |e| {
+        e.lower(&t, &Lowering { holder: a2, new: None, retain: None })?;
+        let mut m = Mutation::new();
+        m.set(t, &osis_base::Ak::new("u:w.0").unwrap(), &Value::Str("after".into())).unwrap();
+        e.commit(m)
+    })
+    .unwrap();
+    w.run();
+    assert_eq!(w.engine(2).get(&t, &osis_base::Ak::new("u:w.0").unwrap()).ok().flatten(), None, "node 2 reads nothing written after its removal");
+}
+
 // spec/sync-judgement.md §3 (own store: what is logged together goes in `ts` order): node 0 writes
 // an aspect of t, removes node 2's account from t, and writes other aspects of t (none covering
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
+#[ignore = "step 3 (notes/dependence-proposal.md Build order): storm gone (heads per source); store node 1 never takes the removal: node 0's head lists no step key at its new sync epoch, so node 1 finds no claim there, and node 0 holds the kept unit no more"]
 #[test]
 fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() {
     use crate::harness::history::{Gives, three};

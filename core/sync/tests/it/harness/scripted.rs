@@ -90,8 +90,8 @@ pub struct Table {
     pub units: BTreeMap<Unit, Naming>,
     due_points: BTreeSet<Tid>,
     pub until: Position,
-    /// The heads Head answers gave (`Holds::hear_head`).
-    pub heard: BTreeMap<Unit, osis_blob::WireHead>,
+    /// The heads Head answers gave (`Holds::hear_heads`).
+    pub heard: BTreeMap<Unit, Vec<osis_blob::WireHead>>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
     pub heads_answered: BTreeSet<Unit>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
@@ -182,8 +182,8 @@ impl Holds for Table {
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited
     }
-    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead) {
-        self.heard.insert(Unit::thing(*p), head);
+    fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {
+        self.heard.insert(Unit::thing(*p), heads);
     }
     fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.iter().any(|s| s.tid == *p)
