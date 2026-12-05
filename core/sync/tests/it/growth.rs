@@ -1407,7 +1407,9 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
-// certificates (spec/permissions.md §4 Logging certificates), which nothing makes again.
+// certificates (spec/permissions.md §4 Logging certificates), which nothing makes again. A stub's
+// role entries (the other node's node thing), which the node cannot open, are kept as bytes and
+// left out.
 #[test]
 fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5() {
     let mut w = World::new(0);
@@ -1419,7 +1421,7 @@ fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_st
     makes(&mut w, 10, a_thing);
     for (i, b) in before.iter().enumerate() {
         let store = w.store(i).clone();
-        for (s, _) in store.syncs() {
+        for (s, _) in store.syncs().into_iter().filter(|(_, (_, h))| *h != osis_engine::sync::Holding::Stub) {
             for e in store.entries(&s).unwrap() {
                 if w.store_holds_bytes(i, &e.blob) {
                     assert!(w.engine(i).cert_blob_noted(&s, &e.blob), "node {i} keeps the bytes of {:?} under {s:?}, no record blob", e.blob);

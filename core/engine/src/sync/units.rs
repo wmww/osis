@@ -816,6 +816,21 @@ impl Core {
         out
     }
 
+    /// `Engine::stub_covering` of thing `x`: the sharing points covering `x` at sync or above
+    /// (`covering_now`), and each sharing point on which `x`'s effective role now is sync or above
+    /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin
+    /// (`Held::reach`). Who writes it: the admins of `x` and of each thing on the way.
+    pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
+        let ts = crate::flows::now_ts(self);
+        let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p).collect();
+        for p in self.ix.held.reach(&std::collections::BTreeSet::from([*x])) {
+            if p != *x && self.sharing_point(&p) && self.timelines().roles_now(&p, ts).0.get(x).is_some_and(|r| *r >= Role::Sync) {
+                out.insert(p);
+            }
+        }
+        out
+    }
+
     /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or ever given a grant
     /// other than its record grant, by the role entries held here (an applied grant write naming
     /// a thing other than its mint admin, whatever followed). Once one, always one: a removal

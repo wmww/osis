@@ -180,6 +180,31 @@ fn a_roster_holder_is_followed_as_a_stub_alone_spec_sync_set_2() {
     assert_eq!(reads(&mut w, 1, &h), None, "none of H's content");
 }
 
+// spec/sync-opens.md §4 (Covers: for a thing unit in the stub class, an open covering a thing
+// covers each holder at sync or above there): U strongs X, which grants U read and H sync; H grants
+// G read, H's role entry alone. No open node 1 holds covers H (U holds nothing on H), yet node 1,
+// following H as a stub, holds the blob of H's grant to G and its wait on all ends (fails with H's
+// stub covered only as H's content is).
+#[test]
+fn a_holder_stub_is_served_within_the_open_of_what_it_holds_spec_sync_opens_4() {
+    let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
+    let mut gc = osis_engine::flows::Done::default();
+    let (mut w, _) = redeemed(|w, u| {
+        x = make(w, "x");
+        h = make(w, "h");
+        set_role(w, x, u, Some(Role::Read));
+        set_role(w, x, h, Some(Role::Sync));
+        refer(w, u, Value::Strong(x));
+        let g = make(w, "g");
+        w.write(0, |e| e.set_actor(&g, true)).unwrap();
+        gc = w.write(0, |e| e.grant(&h, &g, &grant(Role::Read))).unwrap();
+    });
+    assert_eq!(holding(&mut w, 1, &h), Some(Holding::Stub), "H a stub");
+    let blobs = w.engine(0).commit_blobs(&gc.commits[0]).unwrap();
+    assert!(!blobs.is_empty() && blobs.iter().all(|b| w.node(1).store.blob_len(b).unwrap().is_some()), "node 1 holds H's grant to G");
+    assert_eq!(w.wait(1, osis_sync::types::Scope::All), osis_sync::types::Waiting::Done, "node 1's wait on all ends");
+}
+
 // spec/sync-set.md §2 (Stubs: a weak brings no stub and nothing else): U weaks X, which grants U
 // read. Node 1, reading U, holds nothing of X (fails with a weak bringing X's stub).
 #[test]

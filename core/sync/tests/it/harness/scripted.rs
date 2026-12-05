@@ -131,13 +131,21 @@ impl Table {
         self.due_points.insert(p);
     }
 
-    /// S is now held as `holding`, covered by each of `covering` at its role (none: S left the
-    /// sync set).
+    /// S is now held as `holding`, covered by each of `covering` at its role, for a stub peer by
+    /// those at sync or above (none: S left the sync set).
     pub fn set_unit(&mut self, s: Unit, now: Option<(Holding, &[(Tid, osis_base::Role)])>) {
         match now {
-            Some((holding, covering)) => self.units.insert(s, Naming { holding, covering: Arc::new(covering.iter().copied().collect()) }),
+            Some((holding, covering)) => self.units.insert(s, naming(holding, covering.iter().copied().collect())),
             None => self.units.remove(&s),
         };
+        self.due.insert(s);
+    }
+
+    /// Held S is covered for a stub peer by `p` too (its thing holds sync or above on a thing `p`
+    /// covers).
+    pub fn cover_stub(&mut self, s: Unit, p: Tid) {
+        let n = self.units.get_mut(&s).expect("S held");
+        Arc::make_mut(&mut n.stub_covering).insert(p);
         self.due.insert(s);
     }
 
@@ -157,6 +165,12 @@ impl Table {
         out.extend(self.units.iter().map(|(s, n)| (*s, n.holding)));
         out
     }
+}
+
+/// A unit's naming as `covering` gives it: covered for a stub peer by those at sync or above.
+fn naming(holding: Holding, covering: BTreeMap<Tid, osis_base::Role>) -> Naming {
+    let stub_covering = Arc::new(covering.iter().filter(|(_, r)| **r >= osis_base::Role::Sync).map(|(p, _)| *p).collect());
+    Naming { holding, covering: Arc::new(covering), stub_covering }
 }
 
 impl Holds for Table {
@@ -181,7 +195,7 @@ impl Holds for Table {
             return Some(n.clone());
         }
         let c = self.creds.get(s)?;
-        Some(Naming { holding: c.holding?, covering: Arc::new(BTreeMap::from([(s.tid, osis_base::Role::Admin)])) })
+        Some(naming(c.holding?, BTreeMap::from([(s.tid, osis_base::Role::Admin)])))
     }
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()

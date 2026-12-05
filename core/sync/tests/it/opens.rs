@@ -2392,6 +2392,27 @@ fn what_was_found_outlasts_a_restart_spec_sync_opens_4() {
     assert_eq!(p.a.table.found.get(&t), None, "its row went with it");
 }
 
+// spec/sync-opens.md §4 (Wanted: Found with an open covering the thing; Covers: for a thing unit
+// in the stub class, by its thing's role on what the open covers): `a` wants unit 5's thing, which
+// `b` reads under Q alone, P covering it for a stub peer only (it holds sync on a thing P covers):
+// `a` is told it found within P (fails with Found judged by what covers the thing's content).
+#[test]
+fn a_wanted_holder_is_found_within_an_open_covering_what_it_holds_spec_sync_opens_4() {
+    const Q: Tid = Tid::from_bytes([0xdd; 15]);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..1);
+    b.table.set_unit(nth(5), Some((osis_sync::types::Holding::Read, &[(Q, osis_base::Role::Read)])));
+    b.table.cover_stub(nth(5), P);
+    let t = nth(5).tid;
+    a.table.wanted.insert(t);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.table.found.get(&t), Some(&vec![P]), "found within P");
+}
+
 /// `a` follows H (`nth(9)`) as a stub and names H's thing unit within P, which `b` does not
 /// sync: met, H not shared.
 fn stub_asked() -> Pair {

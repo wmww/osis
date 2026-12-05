@@ -801,6 +801,11 @@ impl World {
         }
     }
 
+    /// Where node `i`'s wait on `scope` stands (`Node::wait`).
+    pub fn wait(&mut self, i: usize, scope: osis_sync::types::Scope) -> osis_sync::types::Waiting {
+        self.node_mut(i).node.wait(scope)
+    }
+
     /// Node `i` redeems `link` (`Node::redeem`), then it is stepped.
     pub fn redeem(&mut self, i: usize, link: &osis_blob::ShareLink) -> osis_sync::types::Waiting {
         self.redeem_any(i, &osis_blob::Link::Share(link.clone()))

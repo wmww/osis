@@ -859,6 +859,14 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.covering, s, |e| Ok(Arc::new(e.core.covering_now(&s.tid))))
     }
 
+    /// The sharing points whose open covers `s`'s thing for a peer following it as a stub
+    /// (spec/sync-opens.md §4 Covers), by the role entries held: those covering it at sync or
+    /// above, and those on which it holds sync or above, through holders and record grants. A
+    /// memo per unit.
+    pub fn stub_covering(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
+    }
+
     /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role entries held: one
     /// whose record is not held yet counts, since nothing here says it is not (a link's K before
     /// its record arrives, spec/permissions.md §7 Redeem).

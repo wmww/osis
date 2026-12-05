@@ -2311,7 +2311,7 @@ impl Opens {
             let Some(s) = ctx.store.unit_named(&osis_blob::UnitName(name)) else { continue };
             let Some(n) = self.naming.get(&s).filter(|n| n.holding != Holding::Unread) else { continue };
             let Some(r) = self.records.get(&rid) else { return };
-            let covered = r.opens.iter().find(|(p, o)| o.until.is_none() && n.covering.get(*p).is_some_and(|x| *x >= Role::Sync)).map(|(p, _)| *p);
+            let covered = r.opens.iter().find(|(p, o)| o.until.is_none() && n.stub_covering.contains(*p)).map(|(p, _)| *p);
             let chain = ctx.holds.chain(&s.tid);
             let first = chain.last().copied().unwrap_or(s.tid);
             let Some(p) = covered.or_else(|| ctx.holds.answers_head(&first, &Proven::default()).then_some(first)) else { continue };
@@ -2843,7 +2843,7 @@ impl Opens {
             return None;
         }
         let r = self.record_on(conn)?;
-        let any = || r.opens.keys().any(|q| self.finds_in(conn, q) && n.covering.get(q).is_some_and(|x| *x >= Role::Sync));
+        let any = || r.opens.keys().any(|q| self.finds_in(conn, q) && n.stub_covering.contains(q));
         let ok = match (own == SourceClass::Stub, peer == SourceClass::Stub) {
             (true, false) => self.finds_in(conn, p),
             (_, true) => any(),

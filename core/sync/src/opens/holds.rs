@@ -20,20 +20,26 @@ pub fn named(proven: &Proven) -> Named {
     proven.named.clone()
 }
 
-/// How this node holds unit S (spec/sync-opens.md §4 Finding units): its class there, and the
-/// sharing points whose open covers S's thing, each with its effective role there.
+/// How this node holds unit S (spec/sync-opens.md §4 Finding units): its class there, the
+/// sharing points whose open covers S's thing, each with its effective role there, and those
+/// whose open covers S's thing for a peer following it as a stub (spec/sync-opens.md §4 Covers).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Naming {
     pub holding: Holding,
     pub covering: Arc<BTreeMap<Tid, Role>>,
+    pub stub_covering: Arc<BTreeSet<Tid>>,
 }
 
 impl Naming {
     pub fn digest(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
         h.update(&[self.holding as u8]);
+        h.update(&(self.covering.len() as u64).to_le_bytes());
         for (p, r) in self.covering.iter() {
             h.update(p.as_bytes()).update(&[*r as u8]);
+        }
+        for p in self.stub_covering.iter() {
+            h.update(p.as_bytes());
         }
         h.finalize()
     }
@@ -240,7 +246,8 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let (_, holding) = cx.store.synced(s)?;
     // a failed read covers nothing
     let covering = cx.engine.covering(s).unwrap_or_default();
-    Some(Naming { holding, covering })
+    let stub_covering = if s.is_kept() { Arc::default() } else { cx.engine.stub_covering(s).unwrap_or_default() };
+    Some(Naming { holding, covering, stub_covering })
 }
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
