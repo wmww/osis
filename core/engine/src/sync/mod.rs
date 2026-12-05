@@ -368,6 +368,53 @@ pub(crate) struct Entered {
     held: osis_base::memo::Feed<Tid>,
     /// The links followed (`FollowedLinks::followed_feed`).
     links: [osis_base::memo::Feed<Tid>; 2],
+    /// The things followed for wanted things a peer found (`Found::by`).
+    found: osis_base::memo::Feed<Tid>,
+}
+
+/// Wanted things a peer found (spec/sync-opens.md §4 Wanted): per wanted thing the record chain
+/// the peer named, and per thing followed for them (each such wanted thing, in the stub class,
+/// and its chain's things, as stubs) the wanted things it is followed for. In memory: sync holds
+/// what peers found durably and sets it again at a start (`Engine::set_found`). Who writes it: a
+/// peer's word, which costs stubs followed until the record arrives.
+#[derive(Clone)]
+pub(crate) struct Found {
+    chains: BTreeMap<Tid, Vec<Tid>>,
+    pub(crate) by: osis_base::memo::Stamped<Tid, BTreeSet<Tid>>,
+}
+
+impl Default for Found {
+    fn default() -> Found {
+        Found { chains: BTreeMap::new(), by: osis_base::memo::Stamped::named("sync: found") }
+    }
+}
+
+impl Found {
+    /// The wanted things found, each with its chain.
+    pub(crate) fn chains(&self) -> &BTreeMap<Tid, Vec<Tid>> {
+        &self.chains
+    }
+
+    /// Sets wanted thing `t`'s chain (none: found no more).
+    pub(crate) fn set(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+        let was = self.chains.remove(&t).map(|c| (t, c));
+        for x in was.iter().flat_map(|(t, c)| std::iter::once(*t).chain(c.iter().copied())) {
+            self.by.update(x, |v| {
+                let mut v = v.unwrap_or_default();
+                v.remove(&t);
+                (!v.is_empty()).then_some(v)
+            });
+        }
+        let Some(chain) = chain else { return };
+        for x in std::iter::once(t).chain(chain.iter().copied()) {
+            self.by.update_fed(x, |v| {
+                let mut v = v.unwrap_or_default();
+                v.insert(t);
+                Some(v)
+            });
+        }
+        self.chains.insert(t, chain);
+    }
 }
 
 /// How this node syncs one thing of N's closure (spec/sync-set.md §2).

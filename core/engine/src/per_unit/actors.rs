@@ -282,12 +282,13 @@ impl FollowedLinks {
     }
 }
 
-/// Whether followed thing `k` may be followed here: a share link's target or a locator's thing,
+/// Whether `k` is followed outside the node closure: a wanted thing a peer found or a thing of
+/// its chain (`Found`); a share link's target or a locator's thing,
 /// any thing; a link's K, a thing this node holds only as a link's K (its creation record has the
 /// `link` field), or one it knows nothing of yet (no record). A link text naming any other thing
 /// as K changes nothing of it.
 pub(crate) fn followable(core: &Core, k: &Tid) -> bool {
-    if core.followed_links.target_of(k).is_some() {
+    if core.followed_links.target_of(k).is_some() || core.found.by.contains_key(k) {
         return true;
     }
     match core.followed_links.get(k) {

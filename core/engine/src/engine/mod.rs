@@ -1303,6 +1303,9 @@ pub struct Core {
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
+    /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
+    /// `Engine::set_found` sets it.
+    pub(crate) found: crate::sync::Found,
 }
 
 impl Core {
@@ -1993,6 +1996,7 @@ impl Core {
             sourced_elsewhere,
             kept_at_readers,
             kept_scopes: _,
+            found,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2033,7 +2037,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>()),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains()),
                 (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2326,6 +2330,7 @@ impl Core {
             sourced_elsewhere: BTreeSet::new(),
             kept_at_readers: memo::StampedSet::default(),
             kept_scopes: Default::default(),
+            found: Default::default(),
         };
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -3526,6 +3531,7 @@ impl Engine {
         for t in fresh.kept_at_readers.iter() {
             fresh.kept_scopes.fx.want(*t);
         }
+        fresh.found = std::mem::take(&mut self.core.found);
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]

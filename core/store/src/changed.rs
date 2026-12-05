@@ -8,7 +8,8 @@
 //!
 //! Rows, catalog rows under `kind::CHANGED`: `n` the sequence's end; `c tid` a sharing point's
 //! `changed_at` and the fingerprint it was computed from; `h` the held-set log's end; `u unit`
-//! a unit's log position and fingerprint, by its wire name. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
+//! a unit's log position and fingerprint, by its wire name; `f tid` a wanted thing a peer found
+//! (spec/sync-opens.md §4 Wanted), what the peer named. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
 //! credentials, so overwrites shred nothing.
 
 use crate::codec::{R, W};
@@ -20,6 +21,7 @@ const END: &[u8] = &[kind::CHANGED, b'n'];
 const SLOT: &[u8] = &[kind::CHANGED, b'c'];
 const HELD_END: &[u8] = &[kind::CHANGED, b'h'];
 const HELD: &[u8] = &[kind::CHANGED, b'u'];
+const FOUND: &[u8] = &[kind::CHANGED, b'f'];
 
 fn slot_pos(v: &[u8]) -> Result<u64, Error> {
     R::new(v.get(..8).ok_or(Error::Corrupt("changed_at slot"))?).u64()
@@ -79,5 +81,26 @@ impl Transaction<'_> {
     /// it left).
     pub fn held_forget(&mut self, unit: &[u8]) -> Result<(), Error> {
         self.cat_remove(&[HELD, unit].concat(), Shred::Yes).map(drop)
+    }
+
+    /// Wanted thing `t` a peer found, with what it named (`v`): shredded when it goes.
+    pub fn found_note(&mut self, t: &Tid, v: Vec<u8>) -> Result<(), Error> {
+        self.cat_put_to(&[FOUND, t.as_bytes()].concat(), v, Shred::Yes, false)
+    }
+
+    /// `t` is found no more.
+    pub fn found_forget(&mut self, t: &Tid) -> Result<(), Error> {
+        self.cat_remove(&[FOUND, t.as_bytes()].concat(), Shred::Yes).map(drop)
+    }
+
+    /// Every wanted thing found, with what its peer named.
+    pub fn found_rows(&mut self) -> Result<Vec<(Tid, Vec<u8>)>, Error> {
+        let mut out = Vec::new();
+        self.cat_each(FOUND, |_, k, v| {
+            let t: [u8; 15] = k.get(FOUND.len()..).and_then(|x| x.try_into().ok()).ok_or(Error::Corrupt("found row"))?;
+            out.push((Tid::from_bytes(t), v));
+            Ok(())
+        })?;
+        Ok(out)
     }
 }

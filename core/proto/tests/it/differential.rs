@@ -252,7 +252,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 43..=46 | 51 | 52);
+    let push = matches!(kind, 29 | 43..=46 | 51..=54);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
@@ -397,6 +397,19 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         49 => n(1).and_then(|_| b(&a[0], SID)),
         50 => n(1).and_then(|_| head(&a[0])),
         51 => n(1).and_then(|_| b(&a[0], SID)),
+        // Wants: addresses with a bool, 4096 a message; Found: an address, a sharing point and a
+        // chain of tids
+        53 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
+            let x = tuple(x, 2)?;
+            b(&x[0], 32)?;
+            boolean(&x[1])
+        })),
+        54 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
+            let x = tuple(x, 3)?;
+            b(&x[0], 32)?;
+            b(&x[1], SID)?;
+            list(&x[2], 0, usize::MAX, |t| b(t, SID))
+        })),
         _ => return Err("unknown kind"),
     };
     ok(id_ok, "id")?;

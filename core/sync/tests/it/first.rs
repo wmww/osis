@@ -156,7 +156,6 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // signal as the root's stub first, and what the stub's sources showed goes with that member, so
 // a record blob it fetched and dropped as a stub it may fetch again as a reader.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: units carried by mint admins (interim own units)"]
 fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4() {
     let large = cost(LARGE);
     for ((a, b), blobs) in &large.fetched {
@@ -193,7 +192,6 @@ fn what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4() {
 // held back for one (streams::ephemeral_entries_wait_for_a_log_position builds that case on a
 // bare store): the minting node, the node keeping the closure unread and the new reader alike.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: a unit's head moving with derived epochs"]
 fn a_node_holding_an_entry_of_s_has_its_head_logged_spec_sync_streams_4() {
     let c = cost(N);
     for (i, (held, missing)) in c.heads.iter().enumerate() {

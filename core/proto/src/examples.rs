@@ -171,6 +171,8 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false }),
         ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, round: 1, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false }),
         ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, round: 0, units: vec![(u, Some(SourceClass::Stub)), (other, None)], more: false }),
+        ("wants", Msg::Wants { items: vec![([3; 32], true), ([4; 32], false)] }),
+        ("found", Msg::Found { items: vec![([3; 32], l, vec![l])] }),
         ("head moved", Msg::HeadMoved { unit_tid: l }),
     ]
 }
@@ -266,6 +268,8 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("digest of 31 bytes", "size", with(&m("digest"), 2, Some(bytes(31, 0)))),
         ("members with a digest of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![list(vec![bytes(15, 0), int(0), bytes(16, 0)])])))),
         ("units size with units", "layout", with(&m("units list"), 3, Some(int(0)))),
+        ("wants with an address of 31 bytes", "size", with(&m("wants"), 2, Some(list(vec![list(vec![bytes(31, 0), Value::Bool(true)])])))),
+        ("found with a chain tid of 16 bytes", "size", with(&m("found"), 2, Some(list(vec![list(vec![bytes(32, 0), bytes(15, 0), list(vec![bytes(16, 0)])])])))),
         ("head moved with a unit of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
     ]
 }

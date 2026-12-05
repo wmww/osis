@@ -131,7 +131,6 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
 // still sealed for thing 0's secrets, and the other's entry is parked under that too, as an entry
 // waits for what it awaits now (failed: parked only when its own entries moved, it still waited
 // for its unit's secrets, which open nothing).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
     use crate::harness::history::{Gives, Holder};
@@ -147,7 +146,6 @@ fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spe
 // account's unit before its box arrives, it is synced read under its own unit, which brings the
 // box (failed: synced under no unit until a read secret was held, node 0 never got the box,
 // reading nothing at quiet).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2() {
     use crate::harness::script::*;
@@ -218,7 +216,7 @@ fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
 // spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
 // paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
 // refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_refused_removal_removes_no_one() {
     use crate::harness::script::*;

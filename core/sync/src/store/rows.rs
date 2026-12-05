@@ -100,6 +100,8 @@ pub(crate) mod tag {
     pub(crate) const FILTER: u8 = b'F';
     pub(crate) const MEMBER: u8 = b'M';
     pub(crate) const OPEN: u8 = b'O';
+    // opens: an address the peer wants, not answered (record-wide, by address)
+    pub(crate) const ASK: u8 = b'w';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry

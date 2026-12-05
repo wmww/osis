@@ -1028,7 +1028,6 @@ fn declined_grants_count_alike_beside_neighbours() {
 // as the rounds' units add up (`flat_work`, judgements; the rows it reads:
 // issues/many-units-cost.md).
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): hangs; guess: interim own unit given by a grant (give_unit)"]
 fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
     let work = grants_as_fresh(false, false, 4);
     flat_work(&work, "declined", &[0, 2]);

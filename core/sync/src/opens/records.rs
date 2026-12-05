@@ -9,7 +9,7 @@
 
 use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape};
 use crate::types::Unit;
-use crate::store::rows::tag::{FILTER, MEMBER, OPEN, OPENS};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS};
 use osis_base::Tid;
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass};
@@ -29,6 +29,8 @@ pub(super) struct Dirty {
     pub opens: BTreeSet<Tid>,
     /// Generations of the peer's filter arrived, each encoded.
     pub filter: Option<Arrived>,
+    /// The peer's asks to write as memory holds them, by address.
+    pub asks: BTreeSet<[u8; 32]>,
 }
 
 /// Generations of the peer's filter arrived (`true`: the first was whole, replacing every row
@@ -89,6 +91,7 @@ fn encode_core(r: &Record) -> Vec<u8> {
         }
         None => w.push(0),
     }
+    w.extend_from_slice(&r.wants_at.to_be_bytes());
     w
 }
 
@@ -186,7 +189,7 @@ fn decode_open(v: &[u8]) -> Res<Open> {
 /// read at a take).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false };
+    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false, wants_at: 0, asks: BTreeSet::new() };
     if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
         let mut d = Rd(&v);
         r.acked_pos = d.u64()?;
@@ -199,6 +202,7 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
             let f = d.u8()?;
             r.peer = Some(PeerFilter { generation, f, whole: d.u64()?, added: d.u64()?, arrived: d.u64()?, values: Default::default(), held: filter });
         }
+        r.wants_at = d.u64()?;
         d.end()?;
     }
     if let Some(p) = r.peer.as_mut().filter(|_| filter) {
@@ -207,6 +211,9 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     for (k, v) in t.record_wide_rows(id, OPEN)? {
         let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
         r.opens.insert(p, decode_open(&v)?);
+    }
+    for (k, _) in t.record_wide_rows(id, ASK)? {
+        r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?);
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
@@ -260,6 +267,12 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         match r.opens.get(&p) {
             Some(o) => t.record_put_wide_row(id, OPEN, p.as_bytes(), encode_open(o))?,
             None => drop(t.record_remove_wide_row(id, OPEN, p.as_bytes())?),
+        }
+    }
+    for a in d.asks {
+        match r.asks.contains(&a) {
+            true => t.record_put_wide_row(id, ASK, &a, Vec::new())?,
+            false => drop(t.record_remove_wide_row(id, ASK, &a)?),
         }
     }
     for s in d.members {

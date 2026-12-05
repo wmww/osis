@@ -23,6 +23,7 @@ impl Engine {
             osis_base::costs::count("sync: things walked", out.len() as u64);
             let fl = &e.core.followed_links;
             out.extend(fl.all().keys().chain(fl.targets().keys()).filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
+            out.extend(e.core.found.by.keys().copied());
             Ok(Arc::new(out))
         })
     }
@@ -41,13 +42,14 @@ impl Engine {
     pub(crate) fn things_entered(&mut self, f: &mut super::ThingsFeed) -> Result<Vec<Tid>> {
         let Some(at) = f.0.as_mut() else {
             let ix = &self.core.ix;
-            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), links: self.core.followed_links.followed_feed() });
+            f.0 = Some(super::Entered { held: ix.closure.synced_feed(), links: self.core.followed_links.followed_feed(), found: self.core.found.by.feed() });
             return Ok(self.sync_things()?.iter().copied().collect());
         };
         let mut out = at.held.added();
         for l in &mut at.links {
             out.extend(l.added());
         }
+        out.extend(at.found.added());
         osis_base::costs::count("sync: things entered", out.len() as u64);
         Ok(out)
     }
@@ -61,6 +63,51 @@ impl Engine {
         self.core.ix.closure.set_cut(self.core.node_root, cut)?;
         self.core.sourced_elsewhere = elsewhere;
         Ok(())
+    }
+
+    /// The things that may have come to be wanted since `f`'s last read (spec/sync-set.md §2: a
+    /// strong's target whose record is not held); `wants` tells which still are.
+    pub fn wanted_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.core.ix.closure.unknown_feed()
+    }
+
+    /// Every thing a held vertex's strong awaits the record of (`wants` tells which still are).
+    pub fn wanted_all(&self) -> Vec<Tid> {
+        self.core.ix.closure.unknown_keys()
+    }
+
+    /// Whether this node wants `t` (spec/sync-opens.md §4 Wanted): a strong in the node closure
+    /// reaches it and its record is not held. Reads `t`'s rows.
+    pub fn wants(&mut self, t: &Tid) -> bool {
+        self.core.ix.closure.awaits_record(t) && self.core.created(t).is_none()
+    }
+
+    /// Sets wanted thing `t` found by a peer naming `chain` (spec/sync-opens.md §4 Wanted; none:
+    /// found no more): `t` is synced in the stub class and the chain's things followed as stubs
+    /// until its record arrives and the walk holds it by its role. Between transactions.
+    pub fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+        self.core.found.set(t, chain);
+    }
+
+    /// `t`'s record chain up to its first sharing point, its mint admin first (none where `t` is
+    /// one, or its record is not held): what a Found names (spec/wire.md §11.2).
+    pub fn chain_to_point(&mut self, t: &Tid) -> Vec<Tid> {
+        let mut out = Vec::new();
+        if self.core.sharing_point(t) {
+            return out;
+        }
+        let mut at = self.core.mint_admin(t);
+        while let Some(m) = at {
+            if out.contains(&m) || m == *t {
+                break;
+            }
+            out.push(m);
+            if self.core.sharing_point(&m) {
+                break;
+            }
+            at = self.core.mint_admin(&m);
+        }
+        out
     }
 
     /// Sets whether this node holds `t`'s kept unit while it reads `t` (spec/sync-set.md §2 Kept
@@ -250,7 +297,7 @@ impl Engine {
         let mut public = false;
         let mut public_at_head = false;
         for t in things {
-            public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t);
+            public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
             let reader = self.core.reader_of(t);
             for (m, _) in self.core.key_holders(&reader) {
                 match m.is_public() {

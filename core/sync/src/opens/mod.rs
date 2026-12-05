@@ -16,8 +16,11 @@
 //! on each connection; a unit whose holding or covering moved judges its members and is named
 //! within each open on a connection that now covers it.
 //!
-//! Interim (notes/dependence-proposal.md Build order 3): wanted things are not named (Wants,
-//! Found).
+//! Wanted things (spec/sync-opens.md §4 Wanted): each is a held-set log entry, named by address
+//! once per record outside any open (Wants, `wants_at` the position told); a peer keeps what it
+//! was asked in the record (`asks`) and answers each once an open on the connection covers the
+//! thing (Found), and the asker follows the thing and the chain named until its record arrives
+//! (`found`, durable in the store's found rows).
 //!
 //! Durable (spec/sync-opens.md §3): records live in the store's record rows (`records`), held in
 //! memory while a connection holds them and written at the end of each step (`flush`), which
@@ -238,6 +241,11 @@ struct Record {
     /// Its members were told to the modules (an open, a take's `Moved::Taken`); a record the
     /// start read to follow its members is told at its first take.
     told: bool,
+    /// The held-set log position up to which this side's wanted things were named to the peer.
+    wants_at: u64,
+    /// The addresses the peer wants that this side has not answered (spec/sync-opens.md §4
+    /// Asks).
+    asks: BTreeSet<[u8; 32]>,
 }
 
 /// This side's filter as sent through the record.
@@ -682,6 +690,14 @@ pub struct Opens {
     following: bool,
     /// The kept records read into memory at the start (`start`), not judged yet.
     unjudged: Option<Vec<RecordId>>,
+    /// The things this node wants, each at its held-set log position, by address, and in log
+    /// order.
+    wanted: BTreeMap<Tid, u64>,
+    wanted_by: BTreeMap<[u8; 32], Tid>,
+    wanted_log: BTreeSet<(u64, Tid)>,
+    /// The wanted things a peer found, each with the chain it was found with (none before the
+    /// store's rows are read).
+    found: Option<BTreeMap<Tid, Vec<Tid>>>,
     work: Work,
 }
 
@@ -717,6 +733,10 @@ impl Default for Opens {
             unloaded: Vec::new(),
             following: false,
             unjudged: None,
+            wanted: BTreeMap::new(),
+            wanted_by: BTreeMap::new(),
+            wanted_log: BTreeSet::new(),
+            found: None,
             work: Work::default(),
         }
     }
@@ -1514,6 +1534,7 @@ impl Opens {
             }
             self.moved_naming(ctx, s, now, shreds.contains(&s), moved);
         }
+        self.follow_wanted(ctx);
         for p in due.points {
             self.work.creds += 1;
             let now = ctx.holds.creds(&p);
@@ -1597,6 +1618,13 @@ impl Opens {
         }
         self.set_naming(ctx, s, now.clone());
         self.peers.wrote(&s, true);
+        if s.kind == osis_blob::UnitKind::Thing && now.is_some() {
+            let addr = address_of(&s.tid);
+            let asked: Vec<ConnId> = self.conns.iter().filter(|(_, k)| k.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.asks.contains(&addr))).map(|(c, _)| *c).collect();
+            for c in asked {
+                self.answer_asks(ctx, c, Some(&[addr]));
+            }
+        }
         let Some(n) = now else { return };
         for rid in self.held.get(&s).cloned().unwrap_or_default() {
             self.judge(ctx, rid, s, moved);
@@ -1789,7 +1817,7 @@ impl Opens {
     fn new_record(&mut self, ctx: &mut Ctx, r: [u8; 32], named: Named, kept: bool) -> RecordId {
         let made = if kept { ctx.store.with_tx(|t| t.record_create(r, &named)).map(Some) } else { Ok(None) };
         let id = self.ok(made).flatten().unwrap_or_else(|| random(ctx.holds.rng()));
-        self.records.insert(id, Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true });
+        self.records.insert(id, Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new() });
         self.acks_moved(id, None);
         id
     }
@@ -2087,7 +2115,178 @@ impl Opens {
             Msg::Members { opens, more } => self.members_page(ctx, conn, opens, more, moved),
             Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
             Msg::Units { tid, kind, n, round, units, more } => self.units(ctx, conn, tid, kind, n, round, units, more, moved),
+            Msg::Wants { items } => self.wants(ctx, conn, items),
+            Msg::Found { items } => self.found(ctx, items),
             _ => {}
+        }
+    }
+
+    /// Follows what this node wants (spec/sync-opens.md §4 Wanted): a thing coming to be wanted
+    /// takes a held-set log entry and is named on each connection up; one wanted no more leaves
+    /// the log, is named so, and what a peer found of it goes. The store's found rows are read
+    /// at the first look, and those of things not wanted go.
+    fn follow_wanted(&mut self, ctx: &mut Ctx) {
+        let first = self.found.is_none();
+        if first {
+            let rows = ctx.store.with_read(|t| t.found_rows());
+            let mut found = BTreeMap::new();
+            for (t, v) in self.ok(rows).unwrap_or_default() {
+                let chain: Vec<Tid> = v.as_chunks::<15>().0.iter().copied().map(Tid::from_bytes).collect();
+                ctx.holds.set_found(t, Some(chain.clone()));
+                found.insert(t, chain);
+            }
+            self.found = Some(found);
+        }
+        for (t, on) in ctx.holds.wanted_moved() {
+            let addr = address_of(&t);
+            let key = wanted_key(&addr);
+            if on {
+                if self.wanted.contains_key(&t) {
+                    continue;
+                }
+                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32]))) else { continue };
+                self.wanted.insert(t, pos);
+                self.wanted_by.insert(addr, t);
+                self.wanted_log.insert((pos, t));
+                self.log.end = self.log.end.max(pos);
+            } else {
+                let Some(pos) = self.wanted.remove(&t) else { continue };
+                self.wanted_by.remove(&addr);
+                self.wanted_log.remove(&(pos, t));
+                let r = ctx.store.with_tx(|x| x.held_forget(&key));
+                self.ok(r);
+                self.unfind_wanted(ctx, t);
+            }
+            let conns: Vec<ConnId> = self.conns.keys().copied().filter(|c| self.agreed(*c)).collect();
+            for c in conns {
+                ctx.wire.push(c, Msg::Wants { items: vec![(addr, on)] });
+                if on {
+                    self.told_wants(c);
+                }
+            }
+        }
+        if first {
+            let gone: Vec<Tid> = self.found.iter().flatten().map(|(t, _)| *t).filter(|t| !self.wanted.contains_key(t)).collect();
+            for t in gone {
+                self.unfind_wanted(ctx, t);
+            }
+        }
+    }
+
+    /// What a peer found of wanted thing `t` goes.
+    fn unfind_wanted(&mut self, ctx: &mut Ctx, t: Tid) {
+        if self.found.as_mut().and_then(|f| f.remove(&t)).is_some() {
+            let r = ctx.store.with_tx(|x| x.found_forget(&t));
+            self.ok(r);
+            ctx.holds.set_found(t, None);
+        }
+    }
+
+    /// The record on `conn` was told every wanted thing up to the log's end.
+    fn told_wants(&mut self, conn: ConnId) {
+        let end = self.log.end;
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        if r.wants_at >= end {
+            return;
+        }
+        r.wants_at = end;
+        if r.kept {
+            self.dirty(rid).core = true;
+        }
+    }
+
+    /// Names on `conn` the things this node wants that its record was not told of (spec/sync-opens.md
+    /// §4 Wanted: once per record): those logged past its `wants_at`. O(those).
+    fn tell_wants(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(from) = self.record_on(conn).map(|r| r.wants_at) else { return };
+        let items: Vec<([u8; 32], bool)> = self.wanted_log.range((from + 1, Tid::from_bytes([0; 15]))..).map(|(_, t)| (address_of(t), true)).collect();
+        for page in items.chunks(MAX_MEMBERS) {
+            ctx.wire.push(conn, Msg::Wants { items: page.to_vec() });
+        }
+        self.told_wants(conn);
+    }
+
+    /// The peer's Wants: each address wanted is an ask kept in the record and answered once an
+    /// open covers its thing (spec/sync-opens.md §4 Asks); one wanted no more ends its ask.
+    fn wants(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<([u8; 32], bool)>) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        let mut asked = Vec::new();
+        for (a, on) in items {
+            let moved = if on { r.asks.insert(a) } else { r.asks.remove(&a) };
+            if on {
+                asked.push(a);
+            }
+            if moved && r.kept {
+                self.dirty.entry(rid).or_default().asks.insert(a);
+            }
+        }
+        self.answer_asks(ctx, conn, Some(&asked));
+    }
+
+    /// Answers the peer's asks on `conn` (those of `only`, else every one) whose thing this node
+    /// syncs under its thing unit, read or as a stub: Found with a live open there covering it,
+    /// else, where the public holds a role on the thing's first sharing point, that sharing
+    /// point; with the thing's record chain up to it, by this node's view (spec/sync-opens.md §4
+    /// Wanted). An ask with neither waits. O(the asks looked at).
+    /// Invariant (security): what a peer proved counts for nothing here, so a grant nobody told
+    /// its holder of is found by no Wants (spec/permissions.md §2 Granting to a thing).
+    fn answer_asks(&mut self, ctx: &mut Ctx, conn: ConnId, only: Option<&[[u8; 32]]>) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get(&rid) else { return };
+        let asks: Vec<[u8; 32]> = match only {
+            Some(a) => a.iter().filter(|x| r.asks.contains(*x)).copied().collect(),
+            None => r.asks.iter().copied().collect(),
+        };
+        let mut items = Vec::new();
+        for a in asks {
+            let mut name = [0; osis_blob::UNIT_NAME_LEN];
+            name[1..].copy_from_slice(&a);
+            let Some(s) = ctx.store.unit_named(&osis_blob::UnitName(name)) else { continue };
+            let Some(n) = self.naming.get(&s).filter(|n| n.holding != Holding::Unread) else { continue };
+            let Some(r) = self.records.get(&rid) else { return };
+            let covered = r.opens.iter().find(|(p, o)| o.until.is_none() && n.covering.get(*p).is_some_and(|x| *x >= Role::Sync)).map(|(p, _)| *p);
+            let chain = ctx.holds.chain(&s.tid);
+            let first = chain.last().copied().unwrap_or(s.tid);
+            let Some(p) = covered.or_else(|| ctx.holds.answers_head(&first, &Proven::default()).then_some(first)) else { continue };
+            items.push((a, p, chain));
+        }
+        if items.is_empty() {
+            return;
+        }
+        if let Some(r) = self.records.get_mut(&rid) {
+            for (a, ..) in &items {
+                r.asks.remove(a);
+            }
+            if r.kept {
+                self.dirty.entry(rid).or_default().asks.extend(items.iter().map(|(a, ..)| *a));
+            }
+        }
+        osis_base::costs::count("opens: wanted found", items.len() as u64);
+        for page in items.chunks(MAX_MEMBERS) {
+            ctx.wire.push(conn, Msg::Found { items: page.to_vec() });
+        }
+    }
+
+    /// The peer's Found: each wanted thing it names is followed, with the chain it names and the
+    /// sharing point covering it, as stubs until its record arrives (spec/sync-opens.md §4
+    /// Wanted). The peer's word: a false chain costs stubs followed until then.
+    fn found(&mut self, ctx: &mut Ctx, items: Vec<([u8; 32], Tid, Vec<Tid>)>) {
+        for (a, p, mut chain) in items {
+            let Some(t) = self.wanted_by.get(&a).copied() else { continue };
+            if p != t && !chain.contains(&p) {
+                chain.push(p);
+            }
+            chain.retain(|x| *x != t);
+            if self.found.as_ref().and_then(|f| f.get(&t)) == Some(&chain) {
+                continue;
+            }
+            let bytes: Vec<u8> = chain.iter().flat_map(|x| x.as_bytes().to_vec()).collect();
+            let r = ctx.store.with_tx(|x| x.found_note(&t, bytes));
+            self.ok(r);
+            ctx.holds.set_found(t, Some(chain.clone()));
+            self.found.get_or_insert_with(BTreeMap::new).insert(t, chain);
         }
     }
 
@@ -2173,6 +2372,7 @@ impl Opens {
     /// names the held-set log's entries past its found position (spec/sync-opens.md §4
     /// Changes), any other lists. Cost: O(opens), and the entries named or the units listed.
     fn find_all(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        self.tell_wants(ctx, conn);
         let opens: Vec<(Tid, Option<u64>)> = self.record_on(conn).map(|r| r.opens.iter().map(|(p, o)| (*p, o.found)).collect()).unwrap_or_default();
         for (p, found) in opens {
             match found {
@@ -3108,6 +3308,7 @@ impl Opens {
         }
         self.hold_point(p, rid, true);
         self.judge_open(ctx, rid, p, moved);
+        self.answer_asks(ctx, conn, None);
         true
     }
 
@@ -3592,6 +3793,18 @@ fn open_item(p: &Tid, l: Level, u: &[u8; 32]) -> Vec<u8> {
 fn break_format(ctx: &mut Ctx, conn: ConnId, id: Id, why: &'static str) {
     ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
     ctx.wire.close(conn, why);
+}
+
+/// A thing's address (spec/wire.md §8 Unit).
+fn address_of(t: &Tid) -> [u8; 32] {
+    osis_crypto::kdf::address(t.as_bytes())
+}
+
+/// The held-set log row of a wanted thing: its address under a kind byte no unit name has.
+fn wanted_key(addr: &[u8; 32]) -> [u8; 33] {
+    let mut k = [2; 33];
+    k[1..].copy_from_slice(addr);
+    k
 }
 
 fn random<const N: usize>(rng: &mut dyn NodeRng) -> [u8; N] {

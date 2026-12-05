@@ -509,6 +509,16 @@ impl Closure {
         self.unknown.get(t).is_some_and(|v| !v.is_empty())
     }
 
+    /// The things a held vertex's strong awaits (`awaits_record`), read whole.
+    pub(crate) fn unknown_keys(&self) -> Vec<Tid> {
+        self.unknown.keys_held().copied().collect()
+    }
+
+    /// A cursor over the things a held vertex's strong comes to await (`awaits_record`).
+    pub(crate) fn unknown_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.unknown.feed()
+    }
+
     /// Sets whether `v`'s strong to `t` counts for `awaits_record`.
     fn set_unknown(&mut self, t: Tid, v: Vx, on: bool) {
         if on {

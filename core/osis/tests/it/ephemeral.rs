@@ -36,7 +36,6 @@ fn field(id: u64) -> osis::Path {
 
 // notes/ephemeral.md Model, Local engine: ephemeral aspects (typed, with path ops) are written,
 // read and watched with no durable commit and no store write. spec/data-model.md §2
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (a secrets.0 part where none was)"]
 #[test]
 fn write_and_watch_without_commit_spec_data_model_2() {
     let (db, _c) = setup(0);

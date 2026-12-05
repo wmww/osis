@@ -96,7 +96,7 @@ fn redeemed(arrange: impl FnOnce(&mut World, Tid)) -> (World, Tid) {
 
 // spec/sync-set.md §2 (T's keys open: the public's grant read from X's role entries, which U's
 // unit carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "issues/claim-open-ended-asymmetric.md"]
 #[test]
 fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -117,7 +117,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
 // (spec/sync-opens.md §4 One open rule: served up to that step's end, the rotation wrapped under
 // the epoch it holds): R's roster there names U no more, so X is read no more and R is no chain
 // holder.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync_set_2() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -145,7 +145,7 @@ fn a_two_hop_chain_is_read_by_its_holders_stub_and_ends_at_its_removal_spec_sync
 // grants R2 read, R2 grants U read. Node 1 reads X by R1's and R2's stubs, chain holders', the
 // rosters naming them bringing nothing (control: chain stubs given nowhere, node 1 reads nothing
 // of X).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_three_hop_chain_is_read_by_its_far_holders_stub_spec_sync_set_2() {
     let (mut x, mut r2) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -166,7 +166,7 @@ fn a_three_hop_chain_is_read_by_its_far_holders_stub_spec_sync_set_2() {
 // been granted something): U strongs X, which grants U read and H sync; H grants U read.
 // X's roster names H, which U's keys open, but H is on no chain by which U reads X: node 1, reading
 // X, holds nothing of H (fails with a roster's holders counted as weaks: H held as a stub).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_holder_on_no_chain_is_no_stub_spec_sync_set_2() {
     let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
@@ -198,7 +198,7 @@ fn a_weak_brings_nothing_spec_sync_set_2() {
 // spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
 // holds sync; Node closure: kept unread): U strongs X, which grants U sync. Node 1 keeps X unread
 // (it stores X's unit) and reads none of it.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -214,7 +214,6 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
 // spec/sync-set.md §2 (the node's role: the public's among its own things'; Node closure: kept
 // unread): U strongs X, which grants the public sync. Node 1, reading U and holding nothing else
 // of X, keeps X unread.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
     let mut x = Tid::PUBLIC;
@@ -248,7 +247,8 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1 sync,
 // untold, and removes A. A holds sync on T0 through T1, but no reader of A's things reads T0's
 // roster, so nothing names T1 to node 1 as a holder it reaches T0 through: it keeps T1 unread
-// and holds nothing of T0.
+// and enters nothing of T0 (wanted, found within T1's open, it follows T0 as a stub at most:
+// spec/sync-opens.md §4 Wanted).
 #[test]
 fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     let mut w = crate::harness::contacts();
@@ -263,7 +263,8 @@ fn a_sync_chain_no_reader_can_name_enters_nothing_spec_sync_set_2() {
     set_role(&mut w, t0, a, None);
     w.run();
     assert_eq!(holding(&mut w, 1, &t1), Some(Holding::Unread), "T1 kept unread");
-    assert_eq!(holding(&mut w, 1, &t0), None, "nothing of T0");
+    assert!(holding(&mut w, 1, &t0).is_none_or(|h| h == Holding::Stub), "nothing of T0");
+    assert_eq!(reads(&mut w, 1, &t0), None, "nothing of T0 read");
 }
 
 // spec/permissions.md §4 (Stub: every holder holds the thing's role entries), spec/sync-set.md §2

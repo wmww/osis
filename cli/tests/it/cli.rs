@@ -404,7 +404,6 @@ fn id_of(line: &str) -> &str {
 }
 
 // CLI Commits and undo: a listing's filters, undo, redo, revert.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (a commit more than the plan lists)"]
 #[test]
 fn commits_undo_redo_plan_cli_4() {
     // an undo writes back a replaced value only from kept history (spec/commits.md §7): the
@@ -514,7 +513,6 @@ fn sharing_commands_local_plan_cli_4() {
 
 // CLI Watching: initial value first, printed but not counted by
 // --count (no other node writes here, so --count 1 meets the timeout); `grants --watch` alike.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (a commit more than the plan lists)"]
 #[test]
 fn watch_initial_not_counted_plan_cli_4() {
     let s = S::mem();

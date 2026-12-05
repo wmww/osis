@@ -162,6 +162,17 @@ pub trait Holds {
     /// Whether a peer proving `proven` is answered Head of P not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
+    /// The things that came to be wanted (true) or are wanted no more since the last call
+    /// (spec/sync-opens.md §4 Wanted); the first call gives every one wanted.
+    fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
+        Vec::new()
+    }
+    /// `t`'s record chain up to its first sharing point, its mint admin first (`Engine::chain_to_point`).
+    fn chain(&mut self, _t: &Tid) -> Vec<Tid> {
+        Vec::new()
+    }
+    /// Wanted thing `t` found by a peer naming `chain` (none: found no more; `Engine::set_found`).
+    fn set_found(&mut self, _t: Tid, _chain: Option<Vec<Tid>>) {}
 }
 
 /// The memo effects opens follows (notes/sync-facade.md, Effects): the units this node syncs,
@@ -174,11 +185,15 @@ pub struct Fx {
     creds: Effects<Tid, Option<[u8; 32]>>,
     /// Per sharing point followed, its units synced here.
     points: BTreeMap<Tid, BTreeSet<Unit>>,
+    /// The things that may have come to be wanted (none before the first look), and per thing
+    /// wanted whether it still is.
+    wanted_feed: Option<osis_base::memo::Feed<Tid>>,
+    wanted: Effects<Tid, bool>,
 }
 
 impl Default for Fx {
     fn default() -> Fx {
-        Fx { set: crate::set::SyncsFollow::default(), naming: Effects::new("opens naming"), creds: Effects::new("opens credentials"), points: BTreeMap::new() }
+        Fx { set: crate::set::SyncsFollow::default(), naming: Effects::new("opens naming"), creds: Effects::new("opens credentials"), points: BTreeMap::new(), wanted_feed: None, wanted: Effects::new("opens wanted") }
     }
 }
 
@@ -364,6 +379,39 @@ impl Holds for NodeHolds<'_, '_> {
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
         self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
+    }
+
+    fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
+        let came = match self.fx.wanted_feed.as_mut() {
+            Some(f) => f.added(),
+            None => {
+                self.fx.wanted_feed = Some(self.cx.engine.wanted_feed());
+                self.cx.engine.wanted_all()
+            }
+        };
+        for t in came {
+            self.fx.wanted.want(t);
+        }
+        let mut out = Vec::new();
+        for t in self.fx.wanted.due() {
+            let engine = &mut *self.cx.engine;
+            let Some((was, now)) = self.fx.wanted.settle(&t, || engine.wants(&t)) else { continue };
+            if !now {
+                self.fx.wanted.unwant(&t);
+            }
+            if was.unwrap_or(false) != now {
+                out.push((t, now));
+            }
+        }
+        out
+    }
+
+    fn chain(&mut self, t: &Tid) -> Vec<Tid> {
+        self.cx.engine.chain_to_point(t)
+    }
+
+    fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+        self.cx.engine.set_found(t, chain);
     }
 
     fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead) {

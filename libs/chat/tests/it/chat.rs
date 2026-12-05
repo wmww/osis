@@ -39,7 +39,6 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 // `retention^.0` (messages kept for good, the disappearing expiry, replacements refused when
 // editing is off, the retain default) and its holder's strong; dependent, minted with its holder, until its
 // first grant gives it its keys; this account its admin.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced (a second commit at a chat's creation)"]
 #[test]
 fn create_is_one_whole_commit_spec_commits_2() {
     let db = node(1, &clock());

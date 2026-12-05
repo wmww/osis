@@ -282,7 +282,7 @@ fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
 // T1 granted read on T0 (T0's first grant) and T1 -> T0: Bob, a reader of T1, reads T0 and what
 // was written on it before it was independent. T0's role commits reach him under T1's unit as
 // per-unit copies, logged though a certificate copy of fewer parts was logged there first.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_of_a_thing_reads_what_it_is_granted_spec_sync_set_2() {
     let (mut w, t0, t1) = shared_through_a_thing(false);
@@ -297,7 +297,6 @@ fn a_reader_of_a_thing_reads_what_it_is_granted_spec_sync_set_2() {
 // on T1 to sync, her only path to a role on T1. She loses read access to T1: she reads none of
 // it and keeps it unread by the sync secret T0's sync role gives; Bob still reads it.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a dependent read through its mint admin's unit"]
 fn lowering_the_only_path_to_sync_keeps_the_thing_unread_spec_permissions_3() {
     let mut w = contacts();
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
@@ -318,7 +317,6 @@ fn lowering_the_only_path_to_sync_keeps_the_thing_unread_spec_permissions_3() {
 // T1 unread by the sync secret held from her own reading, its store kept: Bob, holding it only
 // then, reads T1 from it.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a store kept for an interim own unit"]
 fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader_spec_sync_judgement_6() {
     let mut w = contacts();
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
@@ -436,7 +434,6 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
 // Alice holds both. Node 1 removes Alice from T0 while node 2, not yet knowing, grants her sync
 // on T1 (T1 made independent). Alice holds only sync on T1 and nothing on T0: she reads neither.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): storms or hangs; guess: a dependent's unit carried by its mint admin's"]
 fn a_reader_removed_as_a_sibling_grants_on_a_dependent_reads_it_no_more_spec_permissions_3() {
     let mut w = siblings();
     let alice = w.node(0).account.unwrap();
@@ -668,7 +665,6 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 // no reader of T0 reads T2, its mint admin account's nodes included, and every entry under T0's unit filed
 // again after the loss by a writer of T0 (who holds them all) gives none of T2's content back.
 #[test]
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): a thing's writes carried in its mint admin's unit, refiled"]
 fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sync_set_2() {
     // in either order the entries are filed again in
     for back in [false, true] {
@@ -695,7 +691,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // independent), and removes T0's record grant or lowers it to sync. Only once that settled does
 // Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
 // T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
     for to in [None, Some(Role::Sync)] {
@@ -873,7 +869,6 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly_spec_sync_set_2() {
 // T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 made
 // independent) and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent_spec_sync_judgement_1() {
     let (mut w, (alice, _, t0)) = alice_reads_t0();
@@ -889,7 +884,6 @@ fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent_spec_sync_j
 // derives from T0's) and Alice read on T1; she holds both. Bob removes her from T0: T1's keyless
 // grant reads nothing of T0, so it keeps her no copy, and she reads T0 no more.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyless_way();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
@@ -903,7 +897,7 @@ fn a_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // spec/permissions.md §3 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
 // his own, the grant with key access) and Alice read on T1 only; she holds both. Bob removes her from T1
 // saying retain: she keeps a copy of T1, and of T0 by T1's live grant.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
     let (mut w, (alice, t0, t1)) = keyed_way();
@@ -928,7 +922,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy_spec_permissions_3() {
 // reaches it. Bob removes T1's grant saying retain: Alice keeps a
 // copy of T0. The sibling's grant arrives, ordered first: T1's grant was keyless before its removal,
 // so the copy goes, as at a node that held every write together.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn an_ended_way_found_keyless_drops_its_copy_spec_permissions_3() {
     let mut w = siblings();
@@ -998,7 +992,6 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
 }
 
 // The promotions alone: a re-seal of the sibling's epoch boxes Alice.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(false);
@@ -1006,7 +999,6 @@ fn a_reader_takes_a_concurrent_promotions_grant_spec_sync_store_2() {
 
 // Bob's grant of T1 on T0 closes a cycle with the sibling's (ordered first, it makes Bob's keyless):
 // a rotation of T1, which boxes Alice at the epoch it is wrapped under, replaces the re-seal.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_store_2() {
     a_reader_takes_a_concurrent_promotions_grant(true);
@@ -1015,7 +1007,7 @@ fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation_spec_sync_sto
 // spec/permissions.md §3 (Retain: an ended way by a grant with key access just before its removal
 // keeps): Bob grants T1 read on T0 (both his own, the grant with key access) and Alice read on T1 only; she
 // holds both. Bob removes T1's grant saying retain: she keeps a copy of T0 and still reads T1.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn an_ended_keyed_grant_keeps_a_copy_spec_permissions_3() {
     let (mut w, (_, t0, t1)) = keyed_way();
@@ -1165,7 +1157,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
 // rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs ranked at her epoch).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
@@ -1185,7 +1177,6 @@ fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
 // weak: she reads T1 through T0, holding T0 as a stub only. Away while Bob's node 2 removes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's unit up to her removal and judges it.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
     let mut w = siblings();
@@ -1225,7 +1216,7 @@ fn a_stub_holder_away_judges_its_removal_once_back_spec_crypto_5() {
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): fails with Wants/Found built (reading through holders, removals, deletes; untraced)"]
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation_spec_crypto_5() {
     let mut w = siblings();
@@ -1322,7 +1313,6 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
 // then removes K; node 1 sealing node 2's chain under T0's unit afresh after both wraps it
 // under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
 // newest is wrapped under, or under the newest).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, _, held, chain) = removed_past_a_later_rotation();
@@ -1344,7 +1334,6 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed_spec_cry
 // held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
 // held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
 // under the newest).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_crypto_5() {
     let (mut w, t0, t3, held, chain) = removed_past_a_later_rotation();
