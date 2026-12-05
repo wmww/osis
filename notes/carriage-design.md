@@ -1,7 +1,7 @@
 # Carriage under the epoch direction
 > Summary: Design assessment (not built): "an address per thing among readers, bags toward keepers" under Tess's decisions (no promotion, epochs derived or random, explicit actors, bags, near-zero cost for unshared things). Verdict: viable, nothing found that makes it unworkable, with four changes to branch `cleat-addresses`: opens per sharing point, a per-peer change log for finding, holders on a roster followed as stubs, and past derived epochs for a new holder. What the branch's 139 osis-sync failures say, what lands now (models only), and the recommendation: restart from main after the epoch design, reusing the branch's walk.
 
-Inputs: notes/dependence-roots.md (cause 1, Tess's answers), notes/thing-sync-study.md (costs), branch `cleat-addresses` (its note thing-addresses and spec), issues/dependent-carriage.md. Models: held-model `addresses` (`Rule::CRED`) and `reconcile` (core/test/held-model/README.md).
+Inputs: notes/dependence-proposal.md (cause 1, Tess's answers), notes/thing-sync-study.md (costs), branch `cleat-addresses` (its note thing-addresses and spec), issues/dependent-carriage.md. Models: held-model `addresses` (`Rule::CRED`) and `reconcile` (core/test/held-model/README.md).
 
 ## Verdict
 Viable. Every thing syncs among its readers under its address; nodes keeping data unread keep one bag per kept thing. Nothing in the carriage half conflicts with the decisions in force. The branch's design needs four changes, the first three checked in a model:
@@ -45,7 +45,7 @@ A reader of U whose role on X comes through holder R (R holds read on X, U holds
 - Carrying the grant under U's thing unit too does not work: the granter need not read U, so it cannot put it there; only a node reading both could. That is a bridge again.
 - What works (model `holder_stubs`): each holder with sync or above on a thing the node holds or reaches is followed as a stub (wanted if its record is unknown), opened by the claim keys of each thing the node holds a role on, and the public's. The holder chain is found from the reached thing's roster down.
 - Cost: O(distinct holders on the rosters of held things). Usually small (accounts, groups, shared across many things). A thing granted to 10^4 accounts one by one makes each reader follow 10^4 stubs. Candidate bound: follow a roster's holders only while some holder there gives a higher role than the node holds already. Not modelled.
-- Gap: a chain whose first hop the node holds at sync only. A claim key derives from the holder's KEM secret, which only its readers hold, so a sync holder of R cannot open what R holds a role on. The model assumes a claim key a sync secret derives. Without one, such chains need a node reading R. With actors (dependence-roots, Questions 1) holders are actors with KEM keys, which does not remove this: the secret is still readers' only.
+- Gap: a chain whose first hop the node holds at sync only. A claim key derives from the holder's KEM secret, which only its readers hold, so a sync holder of R cannot open what R holds a role on. The model assumes a claim key a sync secret derives. Without one, such chains need a node reading R. With actors (dependence-proposal, Questions 1) holders are actors with KEM keys, which does not remove this: the secret is still readers' only.
 
 ## Kept units at readers
 Bags (Tess's answer). A reader holds T's kept unit only while a keeper it meets names it; between readers it carries nothing a thing unit lacks. Sound, with three points:

@@ -1,7 +1,7 @@
 # Write authority checked by keys
 > Summary: Design study (not built): every key-checked authority over a thing's writes (stamps, deletes at stores, the head) follows the current roles of the thing whose bag a store keeps, never a record chain: per-blob delete keys go (a bag's current writers delete, as they stamp), admin-issued steps go (a rotation commit moves the head, a writer's included), and a derived write epoch's public key comes from its parent's by additive derivation, read only by keepers that read the parent. Verdict, costs, the one fundamental limit, needs from the epoch model, questions for Tess. Model: core/test/tla/heads.
 
-Assumes the epoch model of notes/dependence-roots.md (cause 2): each role's epoch is derived from the mint admin's epoch or random, chosen by its rotator; no dependent/independent state; derivation only while the record grant stands. **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not).
+Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's epoch is derived from the mint admin's epoch or random, chosen by its rotator; no dependent/independent state; derivation only while the record grant stands. **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not).
 
 ## Verdict
 - **Works** for every authority a store can check against T's own roles: stamps, deletes and the head of T's bag follow T's current roles, the mint admin special nowhere, and a thing in the cheap case (every holder at sync or above through its record grant) stores nothing for it. It takes two removals (per-blob delete keys, admin steps), each a simplification.
