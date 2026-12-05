@@ -3626,7 +3626,6 @@ fn restart_reconnect_streams(n: u8) -> (usize, usize, u64) {
 // (but for the widths of the integers they name). The session's Hello and proofs cost the same
 // whatever is shared.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4() {
     let at = |n| {
         let (streams, pulls, commits) = restart_reconnect_streams(n);

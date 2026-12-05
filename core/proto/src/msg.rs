@@ -318,7 +318,7 @@ pub enum Msg {
     /// The sender's head of S moved (spec/sync-opens.md §5 HeadMoved).
     HeadMoved { unit_tid: Tid },
     /// Units within the sender's open of `tid` (spec/sync-opens.md §4 Finding units); a unit's
-    /// class none: gone (255). `n` and `round` only in a size.
+    /// class none: gone (255). `n` only in a size, `round` only in a size or a list.
     Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool },
 }
 
@@ -695,7 +695,7 @@ fn member_open(v: Value) -> Result<(Tid, Level, [u8; 32]), Error> {
 }
 
 /// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more]` (spec/wire.md §11.2 Units): `n`
-/// and `round` (from 1) only in a size, no units in one; class 255 (gone) only in a name or an answer; `more` only in a list or
+/// only in a size, no units in one; `round` (from 1) only in a size or a list; class 255 (gone) only in a name or an answer; `more` only in a list or
 /// a name.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let tid = unit_tid(f)?;
@@ -725,7 +725,7 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let more = f.bool()?;
     let ok = match kind {
         UnitsKind::Size => round > 0 && units.is_empty() && !more,
-        UnitsKind::List => n == 0 && round == 0 && units.iter().all(|(_, c)| c.is_some()),
+        UnitsKind::List => n == 0 && round > 0 && units.iter().all(|(_, c)| c.is_some()),
         UnitsKind::Name => n == 0 && round == 0,
         UnitsKind::Answer => n == 0 && round == 0 && !more,
     };

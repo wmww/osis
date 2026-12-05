@@ -1127,7 +1127,6 @@ fn an_ended_keyless_grant_keeps_no_copy_spec_permissions_3() {
 // promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
 // fetches nothing: it reads the grant only because it opened the deposit it took.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_reader_opens_a_deposit_it_takes_spec_sync_deposits_1() {
     let mut w = siblings();
     w.lie(2, Some(crate::harness::lies::Lie::Declare(osis_proto::SourceClass::Store)));

@@ -3,8 +3,12 @@
 //! Only the per-peer records' `acked_pos` (record.rs, the same store) compares
 //! with it; it shares no positions with the node log, which may live in another store.
 //!
+//! The held-set log (spec/sync-opens.md §4 Held-set log) lives here too, a sequence of its own:
+//! per unit the position of its latest change and the fingerprint of how it was held then.
+//!
 //! Rows, catalog rows under `kind::CHANGED`: `n` the sequence's end; `c tid` a sharing point's
-//! `changed_at` and the fingerprint it was computed from. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
+//! `changed_at` and the fingerprint it was computed from; `h` the held-set log's end; `u unit`
+//! a unit's log position and fingerprint, by its wire name. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
 //! credentials, so overwrites shred nothing.
 
 use crate::codec::{R, W};
@@ -14,6 +18,8 @@ use osis_base::Tid;
 
 const END: &[u8] = &[kind::CHANGED, b'n'];
 const SLOT: &[u8] = &[kind::CHANGED, b'c'];
+const HELD_END: &[u8] = &[kind::CHANGED, b'h'];
+const HELD: &[u8] = &[kind::CHANGED, b'u'];
 
 fn slot_pos(v: &[u8]) -> Result<u64, Error> {
     R::new(v.get(..8).ok_or(Error::Corrupt("changed_at slot"))?).u64()
@@ -48,5 +54,30 @@ impl Transaction<'_> {
     /// `p` is followed no more: its `changed_at` goes.
     pub fn changed_forget(&mut self, p: &Tid) -> Result<(), Error> {
         self.cat_remove(&[SLOT, p.as_bytes()].concat(), Shred::No).map(drop)
+    }
+
+    /// How unit `unit` (its bytes) is held now, as a fingerprint: its held-set log position, a new
+    /// one where the fingerprint is new or differs. One row per unit.
+    pub fn held_note(&mut self, unit: &[u8], fingerprint: &[u8; 32]) -> Result<u64, Error> {
+        let slot = [HELD, unit].concat();
+        let old = self.cat_get(&slot)?;
+        if let Some(v) = old.as_ref().filter(|v| v.get(8..) == Some(fingerprint.as_slice())) {
+            return slot_pos(v);
+        }
+        let pos = self.held_end()? + 1;
+        self.cat_put_to(HELD_END, W::new().u64(pos).take(), Shred::No, false)?;
+        self.cat_put_to(&slot, W::new().u64(pos).raw(fingerprint).take(), Shred::No, false)?;
+        Ok(pos)
+    }
+
+    /// The held-set log's end: the position `held_note` last gave, 0 before any.
+    pub fn held_end(&mut self) -> Result<u64, Error> {
+        self.cat_get(HELD_END)?.map_or(Ok(0), |v| R::new(&v).u64())
+    }
+
+    /// `unit` left the sync set: its log entry goes, shredded (a unit's name stays nowhere once
+    /// it left).
+    pub fn held_forget(&mut self, unit: &[u8]) -> Result<(), Error> {
+        self.cat_remove(&[HELD, unit].concat(), Shred::Yes).map(drop)
     }
 }

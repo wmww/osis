@@ -161,6 +161,7 @@ fn encode_open(o: &Open) -> Vec<u8> {
     w.extend_from_slice(&k);
     put_until(&mut w, o.until);
     w.extend_from_slice(&o.beacon);
+    put_until(&mut w, o.found);
     w
 }
 
@@ -175,8 +176,9 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     };
     let until = get_until(&mut r)?;
     let beacon = r.a32()?;
+    let found = get_until(&mut r)?;
     r.end()?;
-    Ok(Open { level, by, until, beacon })
+    Ok(Open { level, by, until, beacon, found })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its

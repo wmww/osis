@@ -98,7 +98,6 @@ pub struct Table {
     pub deposited: Code,
 }
 
-#[allow(dead_code)]
 impl Table {
     pub fn new(seed: u64) -> Table {
         Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED }

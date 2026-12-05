@@ -1307,7 +1307,6 @@ pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
 // contact and costs the same at n and 10n shared units (but for the widths of the integers
 // it names).
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): scripted opens per unit; rewrite for opens per sharing point and Units"]
 fn a_restart_keeps_records_and_changed_at_spec_sync_opens_3() {
     let (small, large) = (restart_reconnect_bytes(10), restart_reconnect_bytes(100));
     assert!(large <= small + 16, "{small} bytes at n, {large} at 10n");
@@ -2096,4 +2095,121 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
     w.run();
     assert_eq!(w.engine(1).get(&t, &crate::harness::history::value_ak()).unwrap(), Some(osis_base::Value::Int(7)), "Bob reads T");
+}
+
+// ---- finding units within one open (spec/sync-opens.md §4 Finding units) ----
+
+/// The sharing point every unit of the finding tests is covered by.
+const P: Tid = Tid::from_bytes([0xee; 15]);
+
+/// Thing unit `i` of the finding tests.
+fn nth(i: u32) -> Unit {
+    let mut b = [0; 15];
+    b[..4].copy_from_slice(&i.to_be_bytes());
+    Unit::thing(Tid::from_bytes(b))
+}
+
+/// `side` reads P (one credential) and holds units `range` read, P covering each.
+fn holds_under_p(side: &mut Side, range: std::ops::Range<u32>) {
+    side.table.set_point(P, Some(reader(&StepKeys::new(7, 0), &[])));
+    for i in range {
+        side.table.set_unit(nth(i), Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
+    }
+}
+
+/// Units named within opens in `log` (lists and names, both ways).
+fn units_named(log: &[(bool, Msg)]) -> usize {
+    log.iter().map(|(_, m)| match m {
+        Msg::Units { kind: osis_proto::UnitsKind::List | osis_proto::UnitsKind::Name, units, .. } => units.len(),
+        _ => 0,
+    }).sum()
+}
+
+/// `a` holds `n` units under P, `b` the first `m` of them; they meet. The units named, and
+/// the pair.
+fn first_contact(n: u32, m: u32) -> (usize, Pair) {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..n);
+    holds_under_p(&mut b, 0..m);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert!((0..m).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the shared units are found");
+    assert_eq!(p.a.opens.members(p.ca).len(), m as usize, "and no other");
+    (units_named(&p.log), p)
+}
+
+// spec/sync-opens.md §4 (Listing; Cost): at first contact the side naming fewer lists: the units
+// named are the smaller side's, the same at n and 10n units on the other.
+#[test]
+fn first_contact_names_the_smaller_set_spec_sync_opens_4() {
+    let (small, _) = first_contact(100, 10);
+    let (large, _) = first_contact(1000, 10);
+    assert_eq!((small, large), (10, 10));
+}
+
+/// Two sides holding `n` units under P met and parted; then `a` comes to hold `k` more units,
+/// `b` too, and `b` drops none. The units named and the units listed at the reconnect.
+fn reconnect_after(n: u32, k: u32) -> (usize, u64) {
+    let (_, mut p) = first_contact(n, n);
+    p.close();
+    holds_under_p(&mut p.a, n..n + k);
+    holds_under_p(&mut p.b, n..n + k);
+    p.a.settle();
+    p.b.settle();
+    p.log.clear();
+    osis_base::costs::take();
+    p.connect(2, account(1), account(2));
+    p.run();
+    let listed = osis_base::costs::take().iter().filter(|(c, ..)| *c == "opens: units listed").map(|(.., x)| *x).sum();
+    assert!((0..n + k).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "every unit shared");
+    (units_named(&p.log), listed)
+}
+
+// spec/sync-opens.md §4 (Held-set log; Changes; Cost): a reconnect names the changes since the
+// pair last met, from the held-set log past each side's found position, and lists nothing: the
+// same at n and 10n units held. Fails if a reconnect lists the open again.
+#[test]
+fn a_reconnect_names_only_the_changes_since_spec_sync_opens_4() {
+    let (named, listed) = reconnect_after(100, 5);
+    assert_eq!(reconnect_after(1000, 5), (named, listed));
+    assert_eq!((named, listed), (10, 0), "each side names its 5 changes");
+}
+
+// spec/sync-opens.md §4 (Held-set log), §3 (Record: what a record keeps): the log and the found
+// positions outlast a restart: a reconnect after one names nothing and lists nothing.
+#[test]
+fn the_held_set_log_outlasts_a_restart_spec_sync_opens_4() {
+    let (_, mut p) = first_contact(50, 50);
+    p.close();
+    p.a.restart();
+    p.b.restart();
+    p.log.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert_eq!(units_named(&p.log), 0);
+    assert!((0..50).all(|i| p.a.open(p.ca, &nth(i))));
+}
+
+// spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is
+// read): changes named on a connection that ends before any arrives are named again at the next
+// reconnect, and found then.
+#[test]
+fn changes_named_on_a_lost_connection_are_named_again_spec_sync_opens_4() {
+    let (_, mut p) = first_contact(20, 20);
+    p.close();
+    holds_under_p(&mut p.a, 20..23);
+    holds_under_p(&mut p.b, 20..23);
+    p.a.settle();
+    p.b.settle();
+    p.connect(2, account(1), account(2));
+    route_with(&mut p, |_, _, m| (!matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Name, .. })).then_some(m));
+    assert!(!p.a.open(p.ca, &nth(20)), "the names were lost");
+    p.close();
+    p.log.clear();
+    p.connect(3, account(1), account(2));
+    p.run();
+    assert!((20..23).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))));
+    assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
 }
