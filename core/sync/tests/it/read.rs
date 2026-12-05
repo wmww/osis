@@ -2843,7 +2843,7 @@ fn starts(n: usize) -> Vec<Start> {
     w.cap = crate::harness::WIDE_CAP;
     let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(Unit, BlobId)> {
         let mut out = BTreeSet::new();
-        for (s, _) in w.store(i).syncs().into_iter().filter(|(_, (_, h))| *h == osis_engine::sync::Holding::Read) {
+        for (s, _) in w.store(i).syncs().into_iter().filter(|(_, h)| *h == osis_engine::sync::Holding::Read) {
             for e in w.store(i).entries(&s).unwrap() {
                 if e.own || w.engine(i).blob_commit(&e.blob).is_some() {
                     out.insert((s, e.blob));

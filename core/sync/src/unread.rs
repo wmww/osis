@@ -142,7 +142,7 @@ impl Unread {
         let mut acted = false;
         for (s, _, now) in self.syncs.settle(cx.store) {
             match now {
-                Some((_, Holding::Unread)) => {
+                Some(Holding::Unread) => {
                     if self.followed.insert(s) {
                         self.judged.want(s);
                     }
@@ -150,7 +150,7 @@ impl Unread {
                 // raised to read: no longer this module's (its store stays, a copy it dropped is
                 // fetched anew, also when dropped before a restart); stopped: shredded
                 _ => {
-                    if now.as_ref().is_some_and(|(_, h)| h.opens()) {
+                    if now.is_some_and(|h| h.opens()) {
                         cx.store.set_unheld(&s, false)?;
                     }
                     if self.followed.remove(&s) {

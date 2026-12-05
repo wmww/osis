@@ -22,10 +22,10 @@ use osis_engine::sync::Holding;
 fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
+    let (mut w, _, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::kept(s);
     w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
@@ -53,7 +53,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
@@ -282,7 +282,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
     use crate::harness::history::{Gives, Holder, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::kept(s);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).iter().map(|(e, _)| *e).collect();
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
     let c = w.write(0, |e| {

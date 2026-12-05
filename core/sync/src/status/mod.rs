@@ -612,7 +612,7 @@ impl Status {
                 g.set_pass_begun(&s, None)?;
             }
         }
-        for (s, (_, h)) in &set.ids {
+        for (s, h) in &set.ids {
             if self.holding.insert(*s, *h) != Some(*h) {
                 if h.opens() {
                     self.own_new.insert(*s);

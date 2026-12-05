@@ -250,8 +250,8 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
 // a restart S stays in its sync set.
 #[test]
 fn a_unit_kept_unread_by_a_grant_stays_synced_across_a_restart_spec_sync_set_2() {
-    let (mut w, t, s) = three();
-    let unread = Some((std::collections::BTreeSet::from([t]), osis_engine::sync::Holding::Unread));
+    let (mut w, _, s) = three();
+    let unread = Some(osis_engine::sync::Holding::Unread);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread before");
     w.power_off(1);
     w.power_on(1);

@@ -14,7 +14,7 @@ use osis_sync::types::{ConnId, Credential, Entry};
 use osis_sync::Store;
 use std::collections::BTreeMap;
 use crate::harness::caps;
-use crate::harness::sid::{Serve, Sid, Step, THING};
+use crate::harness::sid::{Serve, Sid, Step};
 
 /// One simulated device: the store reopens over it after a crash.
 struct Dev {
@@ -34,7 +34,7 @@ impl Dev {
 }
 
 fn holding(sids: &[(&Sid, Holding)]) -> SyncSet {
-    SyncSet { ids: sids.iter().map(|(s, h)| (s.id, ([THING].into(), *h))).collect(), ..SyncSet::default() }
+    SyncSet { ids: sids.iter().map(|(s, h)| (s.id, *h)).collect(), ..SyncSet::default() }
 }
 
 /// A peer record in `st`, as a source.

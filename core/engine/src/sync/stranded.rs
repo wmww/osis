@@ -209,8 +209,7 @@ impl Engine {
         if self.read_head(s)?.is_none() {
             return Ok(false);
         }
-        let actor = s.tid;
-        self.take_stranded_from(s, holder, keys, Carrier::Report { actor, unit_tid: s.tid, holder: *holder })
+        self.take_stranded_from(s, holder, keys, Carrier::Report { thing: s.tid, holder: *holder })
     }
 
     /// `take_stranded` of a report carried by `from`: a Stranded message's report itself (the

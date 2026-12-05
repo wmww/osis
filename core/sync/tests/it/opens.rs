@@ -2241,7 +2241,7 @@ fn a_stopped_store_granted_again_reads_spec_sync_judgement_6() {
     holds(&mut w, 1, t);
     w.run();
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), osis_engine::sync::Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(osis_engine::sync::Holding::Unread));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "Bob keeps S");
     remove(&mut w, 0, t, bob);
     w.run();

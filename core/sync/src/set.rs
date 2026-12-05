@@ -9,7 +9,7 @@
 use crate::store::Store;
 use crate::types::Unit;
 use osis_base::memo::Feed;
-pub use osis_engine::sync::Held;
+use osis_engine::sync::Holding;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One module's cursor over the units this node syncs (the store's `syncs_feed`): what moved
@@ -17,13 +17,13 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Default)]
 pub struct SyncsFollow {
     feed: Option<Feed<Unit>>,
-    seen: BTreeMap<Unit, Held>,
+    seen: BTreeMap<Unit, Holding>,
 }
 
 impl SyncsFollow {
     /// The units whose entry moved since the last call, each with its entry then and now
     /// (`None`: not synced).
-    pub fn settle(&mut self, store: &Store) -> Vec<(Unit, Option<Held>, Option<Held>)> {
+    pub fn settle(&mut self, store: &Store) -> Vec<(Unit, Option<Holding>, Option<Holding>)> {
         let ids: BTreeSet<Unit> = match self.feed.as_mut() {
             Some(f) => f.added().into_iter().collect(),
             None => {
@@ -35,7 +35,7 @@ impl SyncsFollow {
         for s in ids {
             let now = store.synced(&s);
             let was = match &now {
-                Some(h) => self.seen.insert(s, h.clone()),
+                Some(h) => self.seen.insert(s, *h),
                 None => self.seen.remove(&s),
             };
             if was != now {

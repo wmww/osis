@@ -243,7 +243,7 @@ fn point_creds(cx: &mut Cx, unread: &Unread, p: &Tid) -> Option<Arc<Creds>> {
 
 /// How this node holds S: its holding, and the sharing points covering S's thing.
 fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
-    let (_, holding) = cx.store.synced(s)?;
+    let holding = cx.store.synced(s)?;
     // a failed read covers nothing
     let covering = cx.engine.covering(s).unwrap_or_default();
     let stub_covering = if s.is_kept() { Arc::default() } else { cx.engine.stub_covering(s).unwrap_or_default() };
@@ -252,7 +252,7 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
 fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
-    let (_, holding) = cx.store.synced(s)?;
+    let holding = cx.store.synced(s)?;
     let c = match holding {
         // held as a stub it opens as a reader does
         Holding::Read | Holding::Stub => {
@@ -277,7 +277,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
 /// such) the log's end.
 pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential) -> crate::types::Result<Position> {
     let end = cx.store.log_bounds()?.0;
-    if let Some((_, Holding::Unread)) = cx.store.synced(s) {
+    if let Some(Holding::Unread) = cx.store.synced(s) {
         return Ok(cx.store.head_at(s)?.unwrap_or(end));
     }
     let Some(rc) = cx.engine.read_credentials(s)? else { return Ok(end) };
@@ -436,7 +436,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.hear_heads(s, heads);
         // held as a stub: its entries bound to the heard head, come before its step keys were
         // known, are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
-        if self.cx.store.synced(s).is_some_and(|(_, h)| h == Holding::Stub) {
+        if self.cx.store.synced(s) == Some(Holding::Stub) {
             for k in &keys {
                 for b in self.cx.store.entries_bound_to(s, k).unwrap_or_default() {
                     let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };

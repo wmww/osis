@@ -57,7 +57,7 @@ fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
     assert!(w.engine(1).closure_holds(&t));
     let s = Unit::thing(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Read)), "T's own unit");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Read), "T's own unit");
 }
 
 // spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `unit_tids_of`
@@ -113,7 +113,7 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
             w.run();
         }
         assert!(w.engine(2).closure_holds(&p), "the paired node holds the profile (restart {restart})");
-        assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(([p].into(), Holding::Read)), "and syncs its unit (restart {restart})");
+        assert_eq!(w.engine(2).sync_holder(&s).unwrap(), Some(Holding::Read), "and syncs its unit (restart {restart})");
     }
 }
 
@@ -232,7 +232,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     let claims = w.store(1).head_claim_keys(&s).unwrap().len();
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
@@ -265,7 +265,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
         root_strong(&mut w, i, t, true);
     }
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
     // from here every entry of Bob and Dave is in a page: a grant's 2 pad to 4
     w.write(0, |e| e.set_claim_page(2));
     for h in [bob, dave] {
@@ -416,7 +416,7 @@ fn tell_bob(w: &mut World, t: Tid) {
 /// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     let s = t;
-    [Unit::thing(s), Unit::kept(s)].iter().find_map(|u| w.engine(1).sync_holder(u).unwrap()).map(|x| x.1)
+    [Unit::thing(s), Unit::kept(s)].iter().find_map(|u| w.engine(1).sync_holder(u).unwrap())
 }
 
 // spec/sync-store.md §2 (Unit), spec/permissions.md §3 (Lost access): Alice grants Bob read on

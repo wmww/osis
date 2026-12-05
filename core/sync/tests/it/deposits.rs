@@ -20,7 +20,6 @@ use osis_sync::Store;
 use std::collections::{BTreeMap, BTreeSet};
 
 const T0: u64 = 1_000_000;
-const THING: Tid = Tid::from_bytes([0x51; 15]);
 
 /// A kept unit: deposits go to the sources keeping its thing unread.
 fn unit_tid(i: u32) -> Unit {
@@ -143,7 +142,7 @@ impl T {
     }
 
     fn hold(&mut self, ids: &[(Unit, Holding)]) {
-        self.store.set_sync_set(&SyncSet { ids: ids.iter().map(|(s, h)| (*s, ([THING].into(), *h))).collect(), ..SyncSet::default() }).unwrap();
+        self.store.set_sync_set(&SyncSet { ids: ids.iter().copied().collect(), ..SyncSet::default() }).unwrap();
     }
 
     /// `c` proved, its digests agreed at once.
@@ -448,7 +447,7 @@ fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     let (mut w, t, s) = three(Gives::Writes, 1);
     // node 1 keeps the thing unread: the nodes share its kept unit
     let s = Unit::kept(s);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(([t].into(), Holding::Unread)));
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     w.power_off(2);
     let a2 = w.node(2).account.unwrap();
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Write], &[a2])).unwrap().expect("a rotation");
@@ -698,7 +697,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
         let s = Unit::kept(t);
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         assert!(!w.store(1).entries(&s).unwrap().is_empty(), "and holds its entries");
         w.partition(0, 2);
         w.partition(1, 2);
@@ -744,7 +743,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         w.run();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         w.partition(0, 2);
         w.partition(1, 2);
         w.flush();
@@ -787,7 +786,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S unread");
     }
     let before = w.store(0).head(&s).unwrap().map(|h| h.id());
     assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), before);
@@ -842,7 +841,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
     }
     w.run();
     for i in [1, 3] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node {i} keeps S unread");
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S unread");
     }
     for (a, b) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
         w.partition(a, b);
@@ -920,7 +919,7 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
             e.commit(m).unwrap();
         });
         w.run();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
         w.partition(0, 1);
         w.partition(0, 2);
         w.flush();
@@ -994,7 +993,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap().map(|x| x.1), Some(Holding::Read), "node 1 reads T");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Read), "node 1 reads T");
     for (x, y) in [(0, 1), (0, 2)] {
         w.partition(x, y);
     }

@@ -229,7 +229,7 @@ impl Engine {
     /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete
     /// pass of it is noted, of role entries alone where it is held as a stub (spec/sync-set.md §2).
     fn reads_now(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.sync_held(s)?.is_some_and(|(_, h)| h.opens()))
+        Ok(self.sync_held(s)?.is_some_and(|h| h.opens()))
     }
 
     /// `s` is read here no more: its passes go with it, so a unit read again wants a pass of
@@ -272,7 +272,7 @@ impl Engine {
     /// for tests and listing; status follows each unit it reads.
     pub fn passes_wanted(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
         self.follow_rows()?;
-        let read: Vec<Unit> = self.core.sync_rows.held.iter().filter(|(_, (_, h))| h.opens()).map(|(s, _)| *s).collect();
+        let read: Vec<Unit> = self.core.sync_rows.held.iter().filter(|(_, h)| h.opens()).map(|(s, _)| *s).collect();
         let mut out = BTreeMap::new();
         for s in read {
             if let Some(since) = self.pass_wanted(&s)? {
@@ -301,17 +301,17 @@ impl Engine {
     }
 
     pub(crate) fn pass_wanted_fresh(&mut self, s: &Unit) -> Result<Option<u64>> {
-        let Some((things, _)) = self.core.sync_rows.held.get(s).filter(|(_, h)| h.opens()).cloned() else { return Ok(None) };
-        // per thing of S: after the newest role commit on its actor from elsewhere: what the
+        if !self.core.sync_rows.held.get(s).is_some_and(|h| h.opens()) {
+            return Ok(None);
+        }
+        // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
         // (spec/permissions.md §3, §4): met at a pass's end; an open setting wait on a thing S
         // carries (spec/commits.md §5)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
-        for t in &things {
-            let a = *t;
-            since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Kem(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
-        }
+        let a = s.tid;
+        since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Kem(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
     }
 

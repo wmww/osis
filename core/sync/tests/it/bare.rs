@@ -44,7 +44,7 @@ fn held() -> (World, Tid) {
     });
     w.run();
     let s = t;
-    assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap().map(|x| x.1), Some(Holding::Unread), "node 1 keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap(), Some(Holding::Unread), "node 1 keeps T unread");
     (w, s)
 }
 

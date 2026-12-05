@@ -26,7 +26,7 @@
 //! with an entry (as synced, else as its keys hold it); rows of a unit it only deposits to (no
 //! key of it held) never leave. Nothing here is durable.
 
-use crate::set::Held;
+use osis_engine::sync::Holding;
 use crate::types::Unit;
 use crate::types::Result;
 use osis_base::memo::{Effects, Feed, Stamped};
@@ -39,15 +39,15 @@ pub trait Ground {
     /// one; `Engine::sync_held_added`; a superset is fine).
     fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>>;
     /// S's entry of the engine's sync set (`Engine::sync_held`), read per unit.
-    fn sync_held(&mut self, s: &Unit) -> Result<Option<Held>>;
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>>;
     /// S's entry in the units this node syncs (`Store::synced`).
-    fn synced(&mut self, s: &Unit) -> Option<Held>;
+    fn synced(&mut self, s: &Unit) -> Option<Holding>;
     /// Sets it (`Store::set_holdings`; `None`: not synced).
-    fn set_synced(&mut self, s: &Unit, now: Option<Held>) -> Result<()>;
+    fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()>;
     /// The units whose store holds rows (`Store::held_ids`) or that are listed synced.
     fn stored(&mut self) -> Result<BTreeSet<Unit>>;
     /// S's thing and how this node's keys let it hold S, whatever lists it (`Engine::sync_holder`).
-    fn holder(&mut self, s: &Unit) -> Result<Option<Held>>;
+    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>>;
     /// Whether an own self-removal sync waits on has a body under S
     /// (`Engine::removal_waits_under`): S stops only once none does.
     fn removal_waits(&mut self, s: &Unit) -> Result<bool>;
@@ -73,7 +73,7 @@ pub trait Ground {
 /// A leaving S: its entry when it left, and the pass it waits for.
 #[derive(Clone, Debug, PartialEq)]
 struct Left {
-    held: Held,
+    held: Holding,
     /// The pass place the pass of S must begin after.
     since: u64,
 }
@@ -97,7 +97,7 @@ enum Wait {
 #[derive(Clone)]
 pub struct Leave {
     /// Per unit of the engine's sync set, its entry; one that leaves is followed no more.
-    set: Effects<Unit, Option<Held>>,
+    set: Effects<Unit, Option<Holding>>,
     set_feed: Option<Feed<Unit>>,
     /// The first settle is done: it wants every unit the store holds rows of or syncs, as a
     /// feed's first read lists everything; later ones, each unit that leaves the sync set.
@@ -176,19 +176,19 @@ impl Leave {
             self.judged += 1;
             let leaving = &mut self.leaving;
             let Some((_, now)) = self.out.try_settle(&s, || judge(g, &s, leaving))? else { continue };
-            let Some(Left { held: (things, h), .. }) = self.leaving.get(&s).cloned() else { continue };
+            let Some(Left { held: h, .. }) = self.leaving.get(&s).cloned() else { continue };
             match now {
                 Wait::Not => {}
                 Wait::Waiting => {
                     // held before the start, not synced yet: synced while it waits
                     if g.synced(&s).is_none() {
-                        g.set_synced(&s, Some((things, h)))?;
+                        g.set_synced(&s, Some(h))?;
                         acted = true;
                     }
                 }
                 Wait::Done | Wait::Lost => {
                     if now == Wait::Done && h.opens() {
-                        forget.extend(things);
+                        forget.insert(s.tid);
                     }
                     stopped.push(s);
                 }
@@ -267,7 +267,7 @@ fn judge(g: &mut impl Ground, s: &Unit, leaving: &mut Stamped<Unit, Left>) -> Re
     let left = match leaving.get(s) {
         Some(x) => x.clone(),
         None => {
-            let Some(held) = g.synced(s).or_else(|| holder.clone()) else { return Ok(Wait::Not) };
+            let Some(held) = g.synced(s).or(holder) else { return Ok(Wait::Not) };
             let x = Left { held, since: g.pass_seq() };
             leaving.insert(*s, x.clone());
             x
@@ -291,13 +291,13 @@ impl Ground for Live<'_, '_> {
     fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
         Ok(self.cx.engine.sync_held_added(f)?)
     }
-    fn sync_held(&mut self, s: &Unit) -> Result<Option<Held>> {
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
         Ok(self.cx.engine.sync_held(s)?)
     }
-    fn synced(&mut self, s: &Unit) -> Option<Held> {
+    fn synced(&mut self, s: &Unit) -> Option<Holding> {
         self.cx.store.synced(s)
     }
-    fn set_synced(&mut self, s: &Unit, now: Option<Held>) -> Result<()> {
+    fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
         self.cx.store.set_holdings(&[(*s, now)])
     }
     fn stored(&mut self) -> Result<BTreeSet<Unit>> {
@@ -305,7 +305,7 @@ impl Ground for Live<'_, '_> {
         ids.extend(self.cx.store.syncs().into_keys());
         Ok(ids)
     }
-    fn holder(&mut self, s: &Unit) -> Result<Option<Held>> {
+    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
         Ok(self.cx.engine.sync_holder(s)?)
     }
     fn removal_waits(&mut self, s: &Unit) -> Result<bool> {

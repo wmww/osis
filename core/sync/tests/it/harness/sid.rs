@@ -46,8 +46,6 @@ pub struct Sid {
     pub steps: Vec<Step>,
 }
 
-pub const THING: Tid = Tid::from_bytes([0x51; 15]);
-
 /// A step key standing for head `n`'s.
 fn step_key(n: u64) -> [u8; 32] {
     X25519Secret::from_secret(&Secret32::from_bytes([n as u8 ^ 0x3c; 32])).public()

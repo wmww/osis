@@ -808,7 +808,7 @@ impl Sim {
                 // §4: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
                 let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.holds_by_strong(&l.followed())).map(|l| l.followed()).collect();
-                let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Held)| h.1 == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);
+                let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Holding)| *h == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);
                 let stubs: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
                 let whole: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
                 for p in self.missing(a, b)? {

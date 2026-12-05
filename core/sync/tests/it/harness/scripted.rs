@@ -297,8 +297,8 @@ impl Side {
     /// Settles (the driver's settle round for opens): the store syncs what the table holds.
     pub fn settle(&mut self) {
         let want = self.table.holdings();
-        let have: BTreeMap<Unit, Holding> = self.store.syncs().into_iter().map(|(s, (_, h))| (s, h)).collect();
-        let moved: Vec<(Unit, Option<osis_engine::sync::Held>)> = have.keys().chain(want.keys()).filter(|s| have.get(s) != want.get(s)).map(|s| (*s, want.get(s).map(|h| (BTreeSet::from([s.tid]), *h)))).collect();
+        let have: BTreeMap<Unit, Holding> = self.store.syncs();
+        let moved: Vec<(Unit, Option<Holding>)> = have.keys().chain(want.keys()).filter(|s| have.get(s) != want.get(s)).map(|s| (*s, want.get(s).copied())).collect();
         if !moved.is_empty() {
             self.store.set_holdings(&moved).unwrap();
         }

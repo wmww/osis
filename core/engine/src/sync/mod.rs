@@ -15,7 +15,6 @@ pub(crate) mod held;
 pub(crate) mod own;
 pub use own::OwnFeed;
 pub(crate) mod rows;
-pub use rows::Held;
 pub(crate) mod pieces;
 pub(crate) mod proofs;
 pub use proofs::{Claim, ProvenThing, Prover, Proving};
@@ -333,7 +332,8 @@ pub enum Promote {
 /// The node's sync set (spec/sync-set.md §2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncSet {
-    pub ids: BTreeMap<Unit, Held>,
+    /// Each unit and how it is held.
+    pub ids: BTreeMap<Unit, Holding>,
     /// Things in N's closure with no unit this node may hold.
     pub unsyncable: BTreeSet<Tid>,
 }

@@ -88,7 +88,7 @@ impl Engine {
         // under a unit held as a stub only role entries, role parts and creation records count:
         // a stub holds none of its thing's content (spec/sync-set.md §2 Stubs), which no source
         // serves it
-        let stub = !f.role && self.sync_held(s)?.is_some_and(|(_, held)| held == crate::sync::Holding::Stub);
+        let stub = !f.role && self.sync_held(s)? == Some(crate::sync::Holding::Stub);
         let counts = |ak: &str| osis_schema::core_types::under_roles(ak) || ak == osis_schema::core_types::CREATED.as_str();
         let parts: Vec<usize> = b.parts.iter().copied().filter(|ai| !stub || h.aspects.get(*ai).is_some_and(|a| counts(a.ak.as_str()))).collect();
         let (missing, leftovers) = self.body_missing(c, &parts);

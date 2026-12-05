@@ -55,7 +55,7 @@ use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
 use osis_base::{BlobId, Time};
-use osis_engine::sync::{Caps, Held, Holding, SyncSet};
+use osis_engine::sync::{Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
 use osis_store::{Ciphertext, LogRead, LoggedEvent, NodeEvent, Shred, Suspended, Transaction};
@@ -160,7 +160,7 @@ impl Stand {
 /// What the operations of one transaction see and change beside its rows.
 pub(crate) struct Env<'a> {
     pub now: Time,
-    pub holdings: &'a BTreeMap<Unit, Held>,
+    pub holdings: &'a BTreeMap<Unit, Holding>,
     pub caps: &'a Caps,
     pub policy: &'a Policy,
     pub mem: &'a mut Memory,
@@ -189,8 +189,8 @@ impl Total {
 /// move): it takes entries its sources showed it before and it did not take, so they are pulled
 /// from the start: from kept unread to opened (read or as a stub), or from held as a stub (role
 /// entries alone) to read or kept unread.
-fn raised(was: Option<&Held>, now: Option<&Held>) -> bool {
-    match (was.map(|(_, h)| *h), now.map(|(_, h)| *h)) {
+fn raised(was: Option<&Holding>, now: Option<&Holding>) -> bool {
+    match (was.copied(), now.copied()) {
         (Some(Holding::Unread), Some(h)) => h.opens(),
         (Some(Holding::Stub), Some(Holding::Read | Holding::Unread)) => true,
         _ => false,
@@ -199,15 +199,16 @@ fn raised(was: Option<&Held>, now: Option<&Held>) -> bool {
 
 impl Env<'_> {
     pub(crate) fn holding(&self, s: &Unit) -> Option<Holding> {
-        self.holdings.get(s).map(|(_, h)| *h)
+        self.holdings.get(s).copied()
     }
 
-    /// The caps of S: per thing of S its own, else the policy's; S kept for several things keeps
-    /// what the largest allows (it serves each).
+    /// The caps of S: its thing's own, else the policy's.
     fn caps_of(&self, s: &Unit) -> (u64, u64) {
         let policy = (self.policy.entries, self.policy.bytes);
-        let Some((things, _)) = self.holdings.get(s) else { return policy };
-        things.iter().map(|t| self.caps.things.get(t).map_or(policy, |c| (c.entries, c.bytes))).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))).unwrap_or(policy)
+        if !self.holdings.contains_key(s) {
+            return policy;
+        }
+        self.caps.things.get(&s.tid).map_or(policy, |c| (c.entries, c.bytes))
     }
 
     fn total(&mut self, t: &mut Transaction<'_>) -> Result<u64> {
@@ -219,7 +220,7 @@ impl Env<'_> {
             return Ok(n);
         }
         let mut n = Total::default();
-        for (s, (_, h)) in self.holdings {
+        for (s, h) in self.holdings {
             if *h == Holding::Unread {
                 n.add(&entries::usage(t, s)?, true);
             }
@@ -242,7 +243,7 @@ pub(crate) struct Inner {
     /// The engine's transaction, open between its blob calls.
     open: Option<Suspended>,
     now: Time,
-    holdings: BTreeMap<Unit, Held>,
+    holdings: BTreeMap<Unit, Holding>,
     /// The units of `holdings` by their names on the wire (spec/wire.md §8): a peer naming one
     /// this node does not sync is answered as for a unit not held.
     names: BTreeMap<crate::types::UnitName, Unit>,
@@ -266,7 +267,7 @@ pub(crate) struct Inner {
     room_gone: BTreeSet<Unit>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
-    /// Held entries of read units refused for room since the last `take_refused`, their
+    /// Holding entries of read units refused for room since the last `take_refused`, their
     /// room marks owed (`refused_held`).
     refused: Vec<RoomRefusal>,
 }
@@ -424,7 +425,7 @@ impl Inner {
 
     fn holding(&self, s: &Unit) -> Option<Holding> {
         self.mem.syncs.read(s);
-        self.holdings.get(s).map(|(_, h)| *h)
+        self.holdings.get(s).copied()
     }
 }
 
@@ -561,7 +562,7 @@ impl Store {
 
     /// Tests: the units this node syncs, whole (`set_holdings` of what differs).
     pub fn set_sync_set(&mut self, set: &SyncSet) -> Result<()> {
-        let moved: Vec<(Unit, Option<Held>)> = {
+        let moved: Vec<(Unit, Option<Holding>)> = {
             let g = self.lock();
             g.holdings.keys().chain(set.ids.keys()).filter(|s| g.holdings.get(s) != set.ids.get(s)).map(|s| (*s, set.ids.get(s).cloned())).collect()
         };
@@ -570,15 +571,15 @@ impl Store {
 
     /// The units this node syncs (spec/sync-set.md §3: the sync set, and each unit that
     /// left it while it waits to stop; `leave` writes them): those whose entry moved, each with its
-    /// entry now (`None`: no longer synced), of which thing, read or kept unread. A unit moving
+    /// holding now (`None`: no longer synced): read, a stub or kept unread. A unit moving
     /// between read and kept unread is counted again in the unread total (spec/sync-store.md §5
     /// Caps); only the units whose entry moved stamp. One raised (`raised`) is
     /// fetched anew (spec/sync-judgement.md §6 Read and unread move), marked durably (`N/`) until
     /// streams moved every source's place of S back to the start (`reset_anew`), so a restart
     /// between still fetches it (`anew_feed`).
-    pub fn set_holdings(&mut self, moved: &[(Unit, Option<Held>)]) -> Result<()> {
+    pub fn set_holdings(&mut self, moved: &[(Unit, Option<Holding>)]) -> Result<()> {
         let mut g = self.lock();
-        let unread = |h: Option<&Held>| h.is_some_and(|(_, h)| *h == Holding::Unread);
+        let unread = |h: Option<&Holding>| h == Some(&Holding::Unread);
         let anew: Vec<Unit> = moved.iter().filter(|(s, now)| raised(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
         if !anew.is_empty() {
             // a dropped copy's mark stands as it is: it is fetched anew once judged (`set_unheld`);
@@ -593,7 +594,7 @@ impl Store {
         }
         let mut recount = Vec::new();
         for (s, now) in moved {
-            let was = g.holdings.get(s).cloned();
+            let was = g.holdings.get(s).copied();
             if was == *now {
                 continue;
             }
@@ -610,7 +611,7 @@ impl Store {
             match now {
                 Some(h) => {
                     g.names.insert(s.name(), *s);
-                    g.holdings.insert(*s, h.clone())
+                    g.holdings.insert(*s, *h)
                 }
                 None => {
                     g.names.remove(&s.name());
@@ -655,15 +656,15 @@ impl Store {
         self.lock().names.get(n).copied()
     }
 
-    /// S's entry in the units this node syncs: its things and how it is held (stamped read).
-    pub fn synced(&self, s: &Unit) -> Option<Held> {
+    /// How this node syncs S, if it does (stamped read).
+    pub fn synced(&self, s: &Unit) -> Option<Holding> {
         let g = self.lock();
         g.mem.syncs.read(s);
-        g.holdings.get(s).cloned()
+        g.holdings.get(s).copied()
     }
 
     /// The units this node syncs, whole (a stamped read of all of them).
-    pub fn syncs(&self) -> BTreeMap<Unit, Held> {
+    pub fn syncs(&self) -> BTreeMap<Unit, Holding> {
         let g = self.lock();
         g.mem.syncs.read_all();
         g.holdings.clone()
@@ -1249,7 +1250,7 @@ impl Store {
         g.wait_room(s, Cap::Memory, need, expires, from)
     }
 
-    /// Held entry `b` of read S, whose commit waited and was then refused for room: holding it
+    /// Holding entry `b` of read S, whose commit waited and was then refused for room: holding it
     /// may cost `need`, more than S's memory cap leaves (spec/sync-compaction.md §2 Caps: checked
     /// each time it is applied). It is not held: dropped with no tombstone, and its refusal
     /// queued for the sources passing it (`take_refused`, `mark_refused`), as one refused when

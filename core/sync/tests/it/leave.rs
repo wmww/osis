@@ -9,7 +9,6 @@ use osis_base::memo::Feed;
 use osis_engine::sync::{Holding, Unit};
 use osis_sync::Result;
 use osis_sync::leave::{Ground, Leave};
-use osis_sync::set::Held;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ fn tid(i: u8) -> Tid {
 
 /// Thing `tid(i)`'s unit: kept for 3 and 8 (the tests keep them unread), else its thing unit.
 fn sid(i: u8) -> Unit {
-    let t = Tid::from_bytes([i; 15]);
+    let t = tid(i);
     if matches!(i, 3 | 8) { Unit::kept(t) } else { Unit::thing(t) }
 }
 
@@ -45,7 +44,7 @@ struct Fake {
     /// Units whose complete passes are not run here: each passes at once unless listed.
     passing: StampedSet<Unit>,
     /// This node has joined no account yet (pairing).
-    synced: BTreeMap<Unit, Held>,
+    synced: BTreeMap<Unit, Holding>,
     shredded: Vec<Unit>,
     forgot: Vec<Tid>,
     /// Calls of `release`.
@@ -61,14 +60,14 @@ impl Ground for Fake {
         ids.extend(self.holders.keys().copied());
         Ok(ids.into_iter().collect())
     }
-    fn sync_held(&mut self, s: &Unit) -> Result<Option<Held>> {
-        let t = tid(s.tid.as_bytes()[0]);
-        Ok(self.holders.get(s).filter(|_| self.closure.get(&()).is_some_and(|c| c.contains(&t))).map(|h| ([t].into(), *h)))
+    fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
+        let t = s.tid;
+        Ok(self.holders.get(s).filter(|_| self.closure.get(&()).is_some_and(|c| c.contains(&t))).copied())
     }
-    fn synced(&mut self, s: &Unit) -> Option<Held> {
+    fn synced(&mut self, s: &Unit) -> Option<Holding> {
         self.synced.get(s).cloned()
     }
-    fn set_synced(&mut self, s: &Unit, now: Option<Held>) -> Result<()> {
+    fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
         match now {
             Some(h) => self.synced.insert(*s, h),
             None => self.synced.remove(s),
@@ -78,8 +77,8 @@ impl Ground for Fake {
     fn stored(&mut self) -> Result<BTreeSet<Unit>> {
         Ok(self.stored.get(&()).cloned().unwrap_or_default())
     }
-    fn holder(&mut self, s: &Unit) -> Result<Option<Held>> {
-        Ok(self.holders.get(s).map(|h| ([tid(s.tid.as_bytes()[0])].into(), *h)))
+    fn holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
+        Ok(self.holders.get(s).copied())
     }
     fn removal_waits(&mut self, s: &Unit) -> Result<bool> {
         Ok(self.removals.contains(s))
@@ -116,7 +115,7 @@ impl Fake {
     }
 
     fn syncs(&self, s: u8) -> Option<Holding> {
-        self.synced.get(&sid(s)).map(|(_, h)| *h)
+        self.synced.get(&sid(s)).copied()
     }
 }
 

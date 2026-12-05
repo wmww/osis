@@ -44,8 +44,7 @@ fn a_link_text_never_moves_another_things_unit_spec_sync_set_2() {
     let mut w = two_nodes();
     let real = w.make_link(0, w.node(0).profile.unwrap(), Role::Read);
     let set = w.engine(1).sync_set().unwrap();
-    let (_, (ts, _)) = set.ids.iter().next().expect("node 1 syncs something");
-    let t = *ts.first().unwrap();
+    let t = set.ids.keys().next().expect("node 1 syncs something").tid;
     let thing_before = w.engine(1).thing_sync(&t).unwrap();
     // K = that thing, under the real link's unit
     let as_k = ShareLink { k: t, ..real.clone() };
@@ -280,7 +279,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
     let s = osis_engine::sync::Unit::thing(link.unit_tid());
-    assert!(matches!(w.engine(1).sync_holder(&s).unwrap(), Some((t, osis_engine::sync::Holding::Read)) if t == [link.k].into()), "K synced read");
+    assert_eq!((s.tid, w.engine(1).sync_holder(&s).unwrap()), (link.k, Some(osis_engine::sync::Holding::Read)), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.k).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
     w.run();

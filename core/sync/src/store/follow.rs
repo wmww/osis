@@ -40,7 +40,8 @@ pub struct Follow {
     /// what is held and parked opens again here (spec/sync-judgement.md §3 Dropped bodies: it
     /// opens again each entry its store still holds).
     anew: Option<Feed<Unit>>,
-    read: BTreeMap<Unit, BTreeSet<Tid>>,
+    /// The units read here.
+    read: BTreeSet<Unit>,
     carriers: Carriers,
 }
 
@@ -75,8 +76,8 @@ impl Awaited {
 
 /// What an awaited value opens with: its read secrets, and whether they open whole (a thing's
 /// sections open whole only while this node holds it, `Engine::section_keys`; S's entries
-/// while one of S's things is held whole, `Engine::held_whole`).
-/// What opens a parked entry: whether its things are held whole, the read secrets, and the claim
+/// while S's thing is held whole, `Engine::held_whole`).
+/// What opens a parked entry: whether S's thing is held whole, the read secrets, and the claim
 /// keys (public halves) its blocks may hold a claim to (spec/sync-store.md §3 Taking a claim).
 type Keys = (bool, Vec<osis_crypto::Secret32>, Vec<[u8; 32]>);
 
@@ -373,7 +374,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeMap::new(), carriers: Carriers::default() }
+        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeSet::new(), carriers: Carriers::default() }
     }
 }
 
@@ -427,23 +428,23 @@ impl Follow {
         let mut acted = !moved.is_empty();
         for (s, was, now) in &moved {
             // every holder serves its head, a node keeping S unread too (spec/sync-store.md §3)
-            for t in was.iter().flat_map(|(ts, _)| ts.iter()) {
-                self.heads.unwant(&(*s, *t));
+            if was.is_some() {
+                self.heads.unwant(&(*s, s.tid));
             }
-            for t in now.iter().flat_map(|(ts, _)| ts.iter()) {
-                self.heads.want((*s, *t));
+            if now.is_some() {
+                self.heads.want((*s, s.tid));
             }
-            if self.read.remove(s).is_some() {
+            if self.read.remove(s) {
                 self.creds.unwant(&Awaits::Sync(*s));
                 self.parked.forget(&mut self.creds, *s);
                 // read no more: its complete passes and record blobs go with it (a pass of it
                 // again when read again)
-                if !now.as_ref().is_some_and(|(_, h)| h.opens()) {
+                if !now.is_some_and(|h| h.opens()) {
                     engine.forget_read(s)?;
                 }
             }
-            if let Some((ts, _)) = now.as_ref().filter(|(_, h)| h.opens()) {
-                self.read.insert(*s, ts.clone());
+            if now.is_some_and(|h| h.opens()) {
+                self.read.insert(*s);
                 self.creds.want(Awaits::Sync(*s));
             }
         }
@@ -451,7 +452,7 @@ impl Follow {
         // open are parked once, and its read secrets' first settle opens them (spec/sync-judgement.md
         // §6 Read and unread move: raised to read opens what is held)
         for (s, _, now) in &moved {
-            if now.as_ref().is_some_and(|(_, h)| h.opens()) {
+            if now.is_some_and(|h| h.opens()) {
                 for e in store.entries(s)? {
                     park(engine, &mut self.parked, &mut self.creds, *s, e.blob, Some(&e));
                 }
@@ -477,7 +478,7 @@ impl Follow {
         match self.anew.as_mut() {
             Some(f) => {
                 for s in f.added() {
-                    if self.read.contains_key(&s) {
+                    if self.read.contains(&s) {
                         acted |= open_parked_of(engine, store, &mut self.parked, &mut self.creds, s)?;
                     }
                 }
@@ -490,14 +491,14 @@ impl Follow {
         }
         // a parked entry is opened as read secrets arrive (spec/sync-streams.md §4 Fill order;
         // S's first settle tries each once; a thing's, once it names a secret)
-        // an entry of S whose commit is neither held nor pending, thrown out while S's things
-        // were not held whole (spec/commits.md §4 Outside the node closure: before their
+        // an entry of S whose commit is neither held nor pending, thrown out while S's thing was
+        // not held whole (spec/commits.md §4 Outside the node closure: before its
         // keysets arrive), opens again as one comes to be: no pull brings a blob held
         let read = &self.read;
         for a in self.creds.due() {
             let r = self.creds.try_settle(&a, || match a {
                 Awaits::Sync(s) => {
-                    let whole = read.get(&s).is_some_and(|ts| ts.iter().any(|t| engine.held_whole(t)));
+                    let whole = read.contains(&s) && engine.held_whole(&s.tid);
                     let claims = engine.read_credentials(&s)?.map(|c| c.claim_keys.iter().map(|(_, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
                     engine.opening_secrets(&s).map(|v| (whole, v, claims))
                 }
@@ -560,7 +561,7 @@ impl Follow {
             }
         }
         let mut lost = Vec::new();
-        for s in self.read.keys() {
+        for s in self.read.iter() {
             for e in store.entries(s)? {
                 if engine.blob_commit(&e.blob).is_none() {
                     continue;
@@ -646,8 +647,8 @@ fn park(engine: &mut Engine, parked: &mut Parked, creds: &mut Effects<Awaits, Ke
 }
 
 /// `park` of entry `b` of S as the store holds it, where S is read.
-fn park_read(engine: &mut Engine, store: &Store, read: &BTreeMap<Unit, BTreeSet<Tid>>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId) -> Result<()> {
-    if read.contains_key(&s) {
+fn park_read(engine: &mut Engine, store: &Store, read: &BTreeSet<Unit>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId) -> Result<()> {
+    if read.contains(&s) {
         park(engine, parked, creds, s, b, store.entry(&s, &b)?.as_ref());
     }
     Ok(())

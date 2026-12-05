@@ -158,11 +158,6 @@ impl Live<'_, '_> {
         Ok(())
     }
 
-    /// S's things, as this node syncs S.
-    fn things(&mut self, s: &Unit) -> std::collections::BTreeSet<Tid> {
-        self.cx.store.synced(s).map(|(t, _)| t).unwrap_or_default()
-    }
-
     /// Entry `e` of S is stamped as this node logs it now: under its served head's write key
     /// where it holds it (`stamp_key`, the key `own_entry` and `restamp` sign with, so a
     /// restamped entry stands at once), any entry anywhere else.
@@ -356,7 +351,7 @@ impl Ground for Live<'_, '_> {
         self.feeds.syncs.as_mut().map(|f| f.added()).unwrap_or_default()
     }
     fn unit_settled(&mut self, s: &Unit) -> Result<bool> {
-        Ok(!self.things(s).is_empty() && self.cx.engine.unit_settled(s)?)
+        Ok(self.cx.store.synced(s).is_some() && self.cx.engine.unit_settled(s)?)
     }
     fn pullable(&mut self, s: &Unit) -> Result<bool> {
         // a source of S (stamped: moves only as S comes to have one or has none)
@@ -370,8 +365,7 @@ impl Ground for Live<'_, '_> {
             return Ok(true);
         }
         // S's thing minted here: nothing to sync first
-        let things = self.things(s);
-        Ok(things.iter().any(|t| self.cx.engine.minted_here(t)))
+        Ok(self.cx.store.synced(s).is_some() && self.cx.engine.minted_here(&s.tid))
     }
     fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         // S's own entries first, read by key: what may be logged only grows with the blobs

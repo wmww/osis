@@ -267,7 +267,7 @@ impl Engine {
     /// roles, S's admins, by the role commits this node holds.
     pub fn answers_head(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
-        if self.synced_things(s)?.is_none() {
+        if self.synced_holding(s)?.is_none() {
             return Ok(false);
         }
         let a = s.tid;
@@ -276,31 +276,25 @@ impl Engine {
 
     /// Whether a peer whose proofs prove `proven` may hold `s` (spec/sync-set.md §3 To be waited
     /// for, who it may be): S kept unread, any peer; else a proven thing other than this node's
-    /// own with a proven role on one of S's things.
+    /// own with a proven role on S's thing.
     pub fn may_hold(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
-        let Some((things, holding)) = self.synced_things(s)? else { return Ok(false) };
+        let Some(holding) = self.synced_holding(s)? else { return Ok(false) };
         if holding == super::Holding::Unread {
             return Ok(true);
         }
-        Ok(things.iter().any(|t| {
-            let a = *t;
-            proven.iter().any(|p| !self.core.is_own(&p.thing) && self.core.proven_role(p, &a).is_some())
-        }))
+        Ok(proven.iter().any(|p| !self.core.is_own(&p.thing) && self.core.proven_role(p, &s.tid).is_some()))
     }
 
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
-    /// §3): S kept unread, yes; read, unless no thing holds a role on its things but this node's
+    /// §3): S kept unread, yes; read, unless no thing holds a role on its thing but this node's
     /// own things and things only they hold roles on.
     pub fn others_may_hold(&mut self, s: &Unit) -> Result<bool> {
         self.follow_read_things()?;
-        let Some((things, holding)) = self.synced_things(s)? else { return Ok(false) };
+        let Some(holding) = self.synced_holding(s)? else { return Ok(false) };
         if holding == super::Holding::Unread {
             return Ok(true);
         }
-        Ok(things.iter().any(|t| {
-            let a = *t;
-            !self.core.held_here_only(&a, &mut BTreeSet::new())
-        }))
+        Ok(!self.core.held_here_only(&s.tid, &mut BTreeSet::new()))
     }
 }

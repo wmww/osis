@@ -32,23 +32,22 @@ pub enum Carrier {
     /// An entry in the sync store whose blob opened as the commit: the store says when the last
     /// goes (`Engine::release_entry`).
     Entry,
-    /// The newest stranded report taken on `unit_tid` (a Stranded message), naming `holder`, a
-    /// holder of `actor`, the unit's thing's independent: ordered by actor first, so an
-    /// actor's reports are one range.
-    Report { actor: Tid, unit_tid: Tid, holder: Tid },
+    /// The newest stranded report taken on a unit of `thing` (a Stranded message), naming
+    /// `holder`, a holder of `thing`: ordered by thing first, so a thing's reports are one range.
+    Report { thing: Tid, holder: Tid },
 }
 
 impl Carrier {
     fn encode(&self) -> Vec<u8> {
         match self {
             Carrier::Entry => vec![0],
-            Carrier::Report { actor, unit_tid, holder } => [&[1u8][..], actor.as_bytes(), unit_tid.as_bytes(), holder.as_bytes()].concat(),
+            Carrier::Report { thing, holder } => [&[1u8][..], thing.as_bytes(), holder.as_bytes()].concat(),
         }
     }
     fn decode(v: &[u8]) -> Option<Carrier> {
         match v.split_first()? {
             (0, []) => Some(Carrier::Entry),
-            (1, r) if r.len() == 45 => Some(Carrier::Report { actor: Tid::from_bytes(r.get(..15)?.try_into().ok()?), unit_tid: Tid::from_bytes(r.get(15..30)?.try_into().ok()?), holder: Tid::from_bytes(r.get(30..)?.try_into().ok()?) }),
+            (1, r) if r.len() == 30 => Some(Carrier::Report { thing: Tid::from_bytes(r.get(..15)?.try_into().ok()?), holder: Tid::from_bytes(r.get(15..)?.try_into().ok()?) }),
             _ => None,
         }
     }
@@ -108,32 +107,31 @@ fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) -> Result<()> {
     Ok(())
 }
 
-/// `actor`'s reports and what each carries, in order.
-fn reports_of(tx: &Tx<'_>, actor: &Tid) -> Vec<(Carrier, CommitId)> {
-    let lo = Carrier::Report { actor: *actor, unit_tid: Tid::from_bytes([0; 15]), holder: Tid::from_bytes([0; 15]) };
-    let hi = Carrier::Report { actor: *actor, unit_tid: Tid::from_bytes([0xff; 15]), holder: Tid::from_bytes([0xff; 15]) };
+/// `thing`'s reports and what each carries, in order.
+fn reports_of(tx: &Tx<'_>, thing: &Tid) -> Vec<(Carrier, CommitId)> {
+    let lo = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0; 15]) };
+    let hi = Carrier::Report { thing: *thing, holder: Tid::from_bytes([0xff; 15]) };
     tx.core.ix.carrying.range(lo..=hi).flat_map(|(k, cs)| cs.iter().map(|c| (*k, *c))).collect()
 }
 
-/// Report `k` was taken, carrying `ids`: it replaces every earlier report on its unit (spec/commits.md
-/// §4 Pending storage: the newest per unit), and what `k` itself carried before that it does
-/// not carry now.
+/// Report `k` was taken, carrying `ids`: it replaces every earlier report on its thing's units
+/// (spec/commits.md §4 Pending storage: the newest per unit), and what `k` itself carried before
+/// that it does not carry now.
 pub(crate) fn report_taken(tx: &mut Tx<'_>, k: &Carrier, ids: &std::collections::BTreeSet<CommitId>) -> Result<()> {
-    let Carrier::Report { actor, unit_tid, .. } = k else { return Ok(()) };
-    for (x, c) in reports_of(tx, actor) {
-        let Carrier::Report { unit_tid: s, .. } = x else { continue };
-        if s == *unit_tid && (x != *k || !ids.contains(&c)) {
+    let Carrier::Report { thing, .. } = k else { return Ok(()) };
+    for (x, c) in reports_of(tx, thing) {
+        if x != *k || !ids.contains(&c) {
             remove(tx, &c, &x)?;
         }
     }
     Ok(())
 }
 
-/// `actor`'s reports naming a holder `keep` refuses go (beside its re-seal asks,
+/// `thing`'s reports naming a holder `keep` refuses go (beside its re-seal asks,
 /// `sync::stranded::drop_asks`: a holder no longer current, every one once this node loses the
-/// actor).
-pub(crate) fn reports_gone(tx: &mut Tx<'_>, actor: &Tid, keep: &impl Fn(&Tid) -> bool) -> Result<()> {
-    for (x, c) in reports_of(tx, actor) {
+/// thing).
+pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) -> bool) -> Result<()> {
+    for (x, c) in reports_of(tx, thing) {
         if let Carrier::Report { holder, .. } = x
             && !keep(&holder)
         {

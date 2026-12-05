@@ -9,7 +9,7 @@ use crate::error::Result;
 use osis_base::{Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 impl Engine {
@@ -185,7 +185,7 @@ impl Engine {
         }
         for s in ids {
             // history is the content's: a unit held as a stub carries none of it here
-            if self.sync_holder(&s)?.is_some_and(|(_, h)| h == Holding::Read) && !self.core.ix.passes.contains_key(&s) {
+            if self.sync_holder(&s)? == Some(Holding::Read) && !self.core.ix.passes.contains_key(&s) {
                 return Ok(false);
             }
         }
@@ -228,10 +228,8 @@ impl Engine {
         })
     }
 
-    /// The sync set, whole (`sync_things` and `thing_holdings` of each), each unit's entry
-    /// folded as `rows` folds it.
+    /// The sync set, whole (`sync_things` and `thing_holdings` of each).
     pub(crate) fn sync_set_now(&mut self) -> Result<Arc<SyncSet>> {
-        let mut by_sync: BTreeMap<Unit, BTreeMap<Tid, Holding>> = BTreeMap::new();
         let mut set = SyncSet::default();
         let things = self.sync_things()?;
         osis_base::costs::count("sync: set folded", things.len() as u64);
@@ -239,11 +237,8 @@ impl Engine {
             if self.thing_sync(t)? == ThingSync::Unsyncable {
                 set.unsyncable.insert(*t);
             }
-            for (s, h) in self.thing_holdings(t)? {
-                by_sync.entry(s).or_default().insert(*t, h);
-            }
+            set.ids.extend(self.thing_holdings(t)?);
         }
-        set.ids = by_sync.iter().filter_map(|(s, m)| Some((*s, super::rows::fold(m)?))).collect();
         Ok(Arc::new(set))
     }
 
@@ -454,14 +449,9 @@ impl Engine {
 
     /// How this node holds `s`, where `s`'s thing (`unit_thing`) lists it (`thing_sync`): the
     /// sync set's entry for `s`.
-    pub fn sync_holder(&mut self, s: &Unit) -> Result<Option<super::Held>> {
-        let mut m = BTreeMap::new();
-        if let Some(t) = self.unit_thing(s)?
-            && let Some((_, h)) = self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s)
-        {
-            m.insert(t, h);
-        }
-        Ok(super::rows::fold(&m))
+    pub fn sync_holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
+        let Some(t) = self.unit_thing(s)? else { return Ok(None) };
+        Ok(self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s).map(|(_, h)| h))
     }
 
     /// The held sync secrets of kept-unread `s`'s thing, by epoch: those its boxes give and

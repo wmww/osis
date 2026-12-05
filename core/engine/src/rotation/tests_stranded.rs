@@ -211,7 +211,7 @@ fn a_report_letting_go_forgets_what_only_it_carries_spec_commits_4() {
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     let m = tids[1];
     let s = crate::sync::Unit::thing(g);
-    let k = Carrier::Report { actor: g, unit_tid: s.tid, holder: m };
+    let k = Carrier::Report { thing: g, holder: m };
     let (w1, d1, b1) = on_unknown(&mut lp, "1");
     let (w2, d2, b2) = on_unknown(&mut lp, "2");
     let (w3, d3, b3) = on_unknown(&mut lp, "3");

@@ -132,7 +132,7 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 /// How node `i`'s sync set holds `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     let set = w.engine(i).sync_set().unwrap();
-    let h: Vec<Holding> = set.ids.values().filter(|(ts, _)| ts.contains(t)).map(|(_, h)| *h).collect();
+    let h: Vec<Holding> = set.ids.iter().filter(|(s, _)| s.tid == *t).map(|(_, h)| *h).collect();
     h.iter().copied().max_by_key(|h| matches!(h, Holding::Read))
 }
 

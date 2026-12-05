@@ -925,7 +925,7 @@ impl World {
     /// Node `i`'s line of `unit_tids_of`.
     fn sync_line(&mut self, i: usize, t: &Tid) -> String {
         let s = trace::short;
-        let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, (_, h))| format!("{} {h:?}", s(&x))).collect();
+        let synced: Vec<String> = self.store(i).syncs().into_iter().filter(|(x, _)| x.tid == *t).map(|(x, h)| format!("{} {h:?}", s(&x))).collect();
         let e = self.engine(i);
         osis_base::costs::paused(|| {
             let owned: Vec<String> = e.unit_head(t).map(|v| v.iter().map(|o| format!("{}{}", s(&Unit::thing(*t)), if !o.established { " hint" } else { "" })).collect()).unwrap_or_else(|x| vec![format!("{x:?}")]);
@@ -959,7 +959,7 @@ impl World {
         out.push(format!("  held commits writing it ({}):", commits.len()));
         out.extend(commits.into_iter().map(|d| name(format!("    {d}"))));
         out.push(format!("  {}", self.sync_line(i, t)));
-        let ss: BTreeSet<Unit> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+        let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid == *t).collect();
         let members = self.open_members(i, &ss);
         out.push(format!("  open members ({}):", members.len()));
         out.extend(members.into_iter().map(|l| format!("    {l}")));
@@ -975,7 +975,7 @@ impl World {
     pub fn members_of(&self, t: &Tid) -> String {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {
-            let ss: BTreeSet<Unit> = self.store(i).syncs().into_iter().filter(|(_, (ts, _))| ts.contains(t)).map(|(x, _)| x).collect();
+            let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid == *t).collect();
             let lines = self.open_members(i, &ss);
             if lines.is_empty() {
                 out.push(format!("n{i}: no open member"));
@@ -1423,16 +1423,17 @@ impl World {
         let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
         for &j in &on {
             let peers: BTreeMap<ConnId, usize> = self.net.links.iter().filter(|((m, _), _)| *m == j).map(|((_, c), (t, _))| (*c, *t)).collect();
-            for (s, (t, h)) in self.store(j).syncs() {
+            for (s, h) in self.store(j).syncs() {
                 if h != osis_engine::sync::Holding::Read {
                     continue;
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
                 let holders: Vec<usize> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
+                let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
                 for i in holders {
-                    let held_at_i = self.store(i).syncs().into_iter().find(|(x, _)| *x == s).map(|(_, (ti, _))| ti).unwrap_or_default();
+                    let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {
                         if certified_at_i.contains(&c.commit) && !certified_at_j.contains(&c.commit) {
@@ -1509,7 +1510,7 @@ impl World {
         let mut out = format!("\n  body {id:?}");
         if let Some(h) = self.engine(i).header(c) {
             let parts: Vec<String> = h.aspects.iter().enumerate().map(|(ai, a)| format!("{ai} {:?} {}", a.tid, a.ak.as_str())).collect();
-            out += &format!("\n  {:?} by {:?}: {}; S's things at the reader {:?}", h.kind, h.signer, parts.join(", "), self.store(j).syncs().into_iter().find(|(x, _)| x == s).map(|(_, (t, _))| t));
+            out += &format!("\n  {:?} by {:?}: {}; synced at the reader {:?}", h.kind, h.signer, parts.join(", "), self.store(j).syncs().get(s));
         }
         for (who, n) in [("holder", i), ("reader", j)] {
             let held = self.engine(n).holds_commit(c);

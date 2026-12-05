@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 use crate::harness::caps;
-use crate::harness::sid::{Serve, Sid, THING};
+use crate::harness::sid::{Serve, Sid};
 
 /// The one connection, as each side names it.
 const C: ConnId = ConnId(1);
@@ -225,7 +225,7 @@ impl Side {
     }
 
     fn hold(&mut self, s: Unit, h: Holding) {
-        self.set.ids.insert(s, ([THING].into(), h));
+        self.set.ids.insert(s, h);
         self.store.set_sync_set(&self.set).unwrap();
     }
 

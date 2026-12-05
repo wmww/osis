@@ -1372,7 +1372,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                 };
                 // under its own units
                 let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
-                let held: Vec<Holding> = set.ids.iter().filter(|(s, (ts, _))| own.contains(s) && ts.contains(t)).map(|(_, (_, h))| *h).collect();
+                let held: Vec<Holding> = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).collect();
                 let held = held.iter().copied().max_by_key(|h| match h {
                     Holding::Read => 2,
                     Holding::Stub => 1,
@@ -1423,7 +1423,7 @@ fn readers_heads(w: &mut World, t: &Tid, s: &osis_base::Tid) -> Option<BTreeSet<
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     let mut out = BTreeSet::new();
     for i in on {
-        let reads = w.engine(i).sync_set().expect("sync set").ids.get(&Unit::thing(*s)).is_some_and(|(_, h)| *h == Holding::Read);
+        let reads = w.engine(i).sync_set().expect("sync set").ids.get(&Unit::thing(*s)) == Some(&Holding::Read);
         if reads && let Some(o) = w.engine(i).unit_head(t).expect("units").iter().find(|o| o.established) {
             out.insert(o.head.id());
         }

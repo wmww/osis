@@ -87,16 +87,14 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     let e = l.engine();
     let mut seen = std::collections::BTreeSet::new();
     for (s, st) in per_id {
-        let Some((things, _)) = syncs.get(&s) else { continue };
-        // how S stands is how each of its things stands under it
-        for t in things {
-            if acting.is_some_and(|a| !e.readable_by(&a, t)) {
-                continue;
-            }
-            seen.extend(st.sources.keys().copied());
-            let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count() };
-            merge(&mut units, *t, g);
+        // how S stands is how its thing stands under it
+        let t = s.tid;
+        if !syncs.contains_key(&s) || acting.is_some_and(|a| !e.readable_by(&a, &t)) {
+            continue;
         }
+        seen.extend(st.sources.keys().copied());
+        let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count() };
+        merge(&mut units, t, g);
     }
     if acting.is_some() {
         connected = seen.len();

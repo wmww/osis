@@ -1,5 +1,5 @@
 //! Whom a node dials and where (spec/sync-opens.md §1 Where to dial, Whom to dial): `dial_peers`
-//! per unit, from the `dial.0` lists of S's things held here (spec/sync-set.md §1), and this
+//! per unit, from the `dial.0` list of S's thing held here (spec/sync-set.md §1), and this
 //! node's own entries (`publish_dial`). For dialing only, never proof.
 
 use crate::sync::Unit;
@@ -21,29 +21,24 @@ fn address(key: &[u8], urls: &[String]) -> Option<Address> {
 impl Engine {
     /// See `Engine::dial_peers`.
     pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<Address>>> {
-        let Some((things, holding)) = self.synced_things(s)? else { return Ok(Arc::default()) };
+        let Some(holding) = self.synced_holding(s)? else { return Ok(Arc::default()) };
         let mut out: BTreeMap<[u8; 32], Address> = BTreeMap::new();
         if holding != Holding::Unread {
-            for t in &things {
-                for d in self.get_typed(t, &ct::DIAL)?.unwrap_or_default().into_values() {
-                    if let Some(x) = address(&d.key, &d.urls) {
-                        out.entry(x.key).or_insert(x);
-                    }
+            for d in self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default().into_values() {
+                if let Some(x) = address(&d.key, &d.urls) {
+                    out.entry(x.key).or_insert(x);
                 }
             }
         }
         Ok(Arc::new(out.into_values().collect()))
     }
 
-    /// S's things and how this node holds S; a unit left that sync still syncs: as read while
-    /// its things' read secrets are held.
-    pub(crate) fn synced_things(&mut self, s: &Unit) -> Result<Option<super::Held>> {
+    /// How this node holds S; a unit left that sync still syncs: as read while its thing's read
+    /// secrets are held.
+    pub(crate) fn synced_holding(&mut self, s: &Unit) -> Result<Option<Holding>> {
         Ok(match self.sync_holder(s)? {
-            Some(x) => Some(x),
-            None => {
-                let things: BTreeSet<_> = self.opening_thing(s)?.into_iter().collect();
-                (!things.is_empty()).then_some((things, Holding::Read))
-            }
+            Some(h) => Some(h),
+            None => self.opening_thing(s)?.map(|_| Holding::Read),
         })
     }
 

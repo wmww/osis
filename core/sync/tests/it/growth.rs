@@ -1418,7 +1418,7 @@ fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_st
     makes(&mut w, 10, a_thing);
     for (i, b) in before.iter().enumerate() {
         let store = w.store(i).clone();
-        for (s, _) in store.syncs().into_iter().filter(|(_, (_, h))| *h != osis_engine::sync::Holding::Stub) {
+        for (s, _) in store.syncs().into_iter().filter(|(_, h)| *h != osis_engine::sync::Holding::Stub) {
             for e in store.entries(&s).unwrap() {
                 if w.store_holds_bytes(i, &e.blob) {
                     assert!(w.engine(i).cert_blob_noted(&s, &e.blob), "node {i} keeps the bytes of {:?} under {s:?}, no record blob", e.blob);
