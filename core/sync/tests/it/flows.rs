@@ -14,7 +14,7 @@ use osis_engine::flows::Lowering;
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
 // of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
 // ask, either alone enough), so node 2 reads a write under it.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): storm gone (heads per source); node 2 reads thing 0 unlike the reference, untraced"]
+#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): node 2 is never re-sealed at node 1's rotation (nodes 0 and 1 hold read epochs 1-4, current 4; node 2 holds 1-3), so it reads the write before"]
 #[test]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
     use crate::harness::Step::*;
