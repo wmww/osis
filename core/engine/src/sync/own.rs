@@ -108,7 +108,7 @@ impl Engine {
     fn own_under(&mut self, s: &Unit, c: &CommitId) -> Result<bool> {
         let waits = self.core.ix.held_wait.contains(c);
         for t in self.read_things_of(s)? {
-            let ctx = self.body_ctx(&Unit::thing(t))?;
+            let ctx = self.reading_ctx(s, &t)?;
             // an author asked per key: one link followed or let go moves only its key's commits
             let own = waits || {
                 let core = &self.core;

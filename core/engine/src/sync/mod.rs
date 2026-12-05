@@ -454,6 +454,37 @@ impl ReadCredentials {
     }
 }
 
+/// Per kept unit this node holds while it reads its thing (`Core::kept_at_readers`), its scope as
+/// last followed (`fx`), and per thing the kept units whose scope holds it (`over`):
+/// `Engine::follow_kept_scopes`. Derived: an open follows every one afresh.
+#[derive(Clone)]
+pub(crate) struct KeptScopes {
+    pub(crate) fx: osis_base::memo::Effects<Tid, Arc<BTreeSet<Tid>>>,
+    pub(crate) over: osis_base::memo::Stamped<Tid, BTreeSet<Tid>>,
+}
+
+impl Default for KeptScopes {
+    fn default() -> KeptScopes {
+        KeptScopes { fx: osis_base::memo::Effects::new("sync: kept scopes"), over: osis_base::memo::Stamped::named("sync: kept over") }
+    }
+}
+
+impl KeptScopes {
+    /// Notes whether kept unit `k`'s scope holds `x`.
+    pub(crate) fn set(&mut self, x: Tid, k: Tid, on: bool) {
+        let mut ks = self.over.get(&x).cloned().unwrap_or_default();
+        let moved = if on { ks.insert(k) } else { ks.remove(&k) };
+        if !moved {
+            return;
+        }
+        if ks.is_empty() {
+            self.over.remove(&x);
+        } else {
+            self.over.insert(x, ks);
+        }
+    }
+}
+
 /// The holders a node reaches S's thing through (spec/sync-opens.md §4 Admissible, tests): the
 /// KEM key pair of each read, then sync, keyset of each such holder it holds (newest first, each
 /// once),
@@ -554,6 +585,7 @@ impl Engine {
         self.follow_own()?;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.wrap_blocks, |e, (a, walk, role)| e.wrap_blocked_read(a, *walk, *role))? | moved;
         let moved = self.follow_cert_records()? | moved;
+        self.follow_kept_scopes()?;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.sync_bodies, |e, c| e.sync_bodies_read(c))? | moved;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.sync_body_rows, |e, k| e.sync_body_read(k))? | moved;
         // a body's facts read every value above

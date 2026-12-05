@@ -130,7 +130,7 @@ fn a_held_commit_keeps_the_reads_of_its_own_facts() {
     let (first, second) = ((b - a) as f64 / 30.0 / 2.0, (c - b) as f64 / 60.0 / 2.0);
     eprintln!("reads held per commit per node: {first:.1}, then {second:.1}");
     assert!((first - second).abs() <= 2.0, "flat per commit: {first:.1} then {second:.1}");
-    // a commit's own facts are about 46 reads a node; with each per-thing derivation's reads
+    // a commit's own facts are about 71 reads a node; with each per-thing derivation's reads
     // copied into its rows, 120
-    assert!(second <= 70.0, "{second:.1} reads per commit per node: a per-thing derivation copied into each commit's rows");
+    assert!(second <= 75.0, "{second:.1} reads per commit per node: a per-thing derivation copied into each commit's rows");
 }

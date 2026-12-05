@@ -69,9 +69,40 @@ impl Engine {
     pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) {
         if on {
             self.core.kept_at_readers.insert(t);
-        } else {
-            self.core.kept_at_readers.remove(&t);
+            self.core.kept_scopes.fx.want(t);
+        } else if self.core.kept_at_readers.remove(&t) {
+            let was = self.core.kept_scopes.fx.current(&t);
+            self.core.kept_scopes.fx.unwant(&t);
+            for x in was.iter().flat_map(|w| w.iter()) {
+                self.core.kept_scopes.set(*x, t, false);
+            }
         }
+    }
+
+    /// Brings `KeptScopes::over` up to date: each kept unit at readers whose scope moved
+    /// (`sync_unit`) adds and drops the things it gained and lost, so a scope growing by `k`
+    /// things costs the bodies of those `k` things' commits, not every commit held.
+    pub(crate) fn follow_kept_scopes(&mut self) -> Result<()> {
+        for k in self.core.kept_scopes.fx.due() {
+            let mut fx = std::mem::replace(&mut self.core.kept_scopes.fx, osis_base::memo::Effects::new("sync: kept scopes"));
+            let r = fx.try_settle(&k, || self.sync_unit(&k));
+            self.core.kept_scopes.fx = fx;
+            let Some((was, now)) = r? else { continue };
+            let was = was.unwrap_or_default();
+            for x in was.difference(&now) {
+                self.core.kept_scopes.set(*x, k, false);
+            }
+            for x in now.difference(&was) {
+                self.core.kept_scopes.set(*x, k, true);
+            }
+        }
+        Ok(())
+    }
+
+    /// The kept units at readers whose scope holds `g` (spec/sync-set.md §2 Units: a commit on `g`
+    /// goes under each): a read of `g`'s row alone.
+    pub(crate) fn kept_over(&mut self, g: &Tid) -> Vec<Unit> {
+        self.core.kept_scopes.over.get(g).into_iter().flatten().map(|k| Unit::kept(*k)).collect()
     }
 
     /// The things `set_kept_at_readers` set.

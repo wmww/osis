@@ -280,7 +280,7 @@ fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
 // spec/permissions.md §3 (Lost access), §1: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): a strong's target whose record is not held is wanted; needs Wants/Found"]
 #[test]
 fn the_public_granted_again_is_read_again_spec_permissions_3() {
     let mut w = crate::harness::contacts();

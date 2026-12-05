@@ -327,3 +327,49 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_open
     }
 }
 
+
+/// Each unit node `i` syncs, with the blobs it holds there.
+fn held_blobs(w: &mut World, i: usize) -> std::collections::BTreeSet<(osis_blob::Unit, osis_base::BlobId)> {
+    let units: Vec<osis_blob::Unit> = w.engine(i).sync_set().unwrap().ids.keys().copied().collect();
+    units.into_iter().flat_map(|s| w.store(i).entries(&s).unwrap().into_iter().map(move |e| (s, e.blob))).collect()
+}
+
+/// The commits of `blobs` as node `i` holds them (a keeper opens none but role entries).
+fn commits_of(w: &mut World, i: usize, blobs: impl IntoIterator<Item = osis_base::BlobId>) -> std::collections::BTreeSet<osis_base::CommitId> {
+    blobs.into_iter().filter_map(|b| w.engine(i).blob_commit(&b)).collect()
+}
+
+// spec/sync-set.md §2 (Units: a commit goes under every unit whose scope holds a thing it touches;
+// T's kept unit's scope is T's readable closure): node 0 makes T and X, X written `k` times;
+// node 1 keeps T unread, node 2 (never meeting node 1, so holding no kept unit) reads T and X, and
+// T reads X. Node 0 attaches X to T (T's strong to X): node 2, a reader of both, takes the
+// strong's commit alone, and node 1 takes every commit of X under T's kept unit, whatever `k`
+// (fails with a kept unit carrying only its own thing's commits: node 1 takes the strong alone).
+#[test]
+fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_set_2() {
+    use crate::harness::script::*;
+    for k in [1, 4] {
+        let mut w = crate::harness::history::world_of(0, 3, 3);
+        let mut steps = vec![Partition(1, 2), New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads)];
+        steps.extend(std::iter::repeat_n(Write(0, 1), k));
+        steps.push(Run);
+        let _ = crate::harness::play(&mut w, &steps, String::new());
+        let (t, x) = (w.history.things[0].0, w.history.things[1].0);
+        let kept = osis_blob::Unit::kept(t);
+        let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
+        let x_commits = commits_of(&mut w, 0, x_blobs);
+        let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
+        let _ = crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run], String::new());
+        let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
+        assert!(!after2.iter().any(|(s, _)| *s == kept), "k {k}: node 2 holds no kept unit");
+        let new2 = commits_of(&mut w, 0, after2.difference(&before2).map(|(_, b)| *b));
+        assert_eq!(new2.len(), 1, "k {k}: node 2 takes one commit, the strong");
+        assert!(!x_commits.contains(new2.first().unwrap()), "k {k}: the strong is no commit of X's");
+        let had1 = commits_of(&mut w, 0, before1.iter().filter(|(s, _)| *s == kept).map(|(_, b)| *b));
+        let new1 = commits_of(&mut w, 0, after1.difference(&before1).filter(|(s, _)| *s == kept).map(|(_, b)| *b));
+        assert!(after1.difference(&before1).all(|(s, _)| *s == kept), "k {k}: node 1 takes nothing outside T's kept unit");
+        let missing: Vec<_> = x_commits.iter().filter(|c| !had1.contains(c) && !new1.contains(c)).collect();
+        assert!(missing.is_empty(), "k {k}: node 1 takes X's {} commits under T's kept unit: {} missing", x_commits.len(), missing.len());
+        assert!(new1.difference(&x_commits).count() == 1 && new1.contains(new2.first().unwrap()), "k {k}: node 1 takes X and the strong alone");
+    }
+}

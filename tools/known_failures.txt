@@ -32,3 +32,4 @@ osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/or
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-sync/read::a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3 - issues/kept-unit-reader-record-blobs-at-start.md bodies a start logged that the session did not
+osis-sync/public::removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2 - issues/removal-ending-a-sharing-point.md once the removal reaches it

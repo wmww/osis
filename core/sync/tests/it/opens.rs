@@ -1783,7 +1783,7 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
 }
 
 // Its removal: at a reader by J, at a node keeping S unread by the step registered there.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): reading through a holder or a strong's target not held (wanted things, holder stubs; untraced)"]
+#[ignore = "issues/older-proof-open-finds-nothing.md: storms"]
 #[test]
 fn a_removal_while_away_serves_nothing_after_it_spec_sync_opens_6() {
     use crate::harness::history::Gives;

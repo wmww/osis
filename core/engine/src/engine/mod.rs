@@ -1301,6 +1301,8 @@ pub struct Core {
     /// The things whose kept unit this node holds while it reads them, as sync's records found
     /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
+    /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
+    pub(crate) kept_scopes: crate::sync::KeptScopes,
 }
 
 impl Core {
@@ -1990,6 +1992,7 @@ impl Core {
             list_bound,
             sourced_elsewhere,
             kept_at_readers,
+            kept_scopes: _,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2322,6 +2325,7 @@ impl Core {
             wrote_on: Vec::new(),
             sourced_elsewhere: BTreeSet::new(),
             kept_at_readers: memo::StampedSet::default(),
+            kept_scopes: Default::default(),
         };
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -3519,6 +3523,9 @@ impl Engine {
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
+        for t in fresh.kept_at_readers.iter() {
+            fresh.kept_scopes.fx.want(*t);
+        }
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]
