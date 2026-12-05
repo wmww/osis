@@ -105,9 +105,9 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         return Err(Error::NotActor(holder));
     }
     // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): the mint admin's
-    // roles up to the granted one keyed, and each granted role at or above write whose current
-    // epochs are derived rotated random first, so no derived write or admin epoch reaches the
-    // holder (its node could recover the mint admin's scalar from it)
+    // roles up to the granted one keyed, and write rotated random first where its current epochs
+    // are derived, so no derived write epoch reaches the holder (its node could recover the mint
+    // admin's scalar from its additive write key)
     if grant.role >= Role::Write && tx.core.mint_admin(&target).is_some_and(|m| m != holder) {
         outside_write(tx, who, target, grant.role, &mut done)?;
     }
@@ -411,17 +411,14 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
 /// (spec/crypto.md §4 Derived epochs: Keyed mint admin, Boxed): M's roles at or below `role`
 /// whose current keysets carry no KEM key rotated, random, publishing KEM keys (`who`, the
 /// granter, always may: through M it holds that role on M, otherwise its own role came by such a
-/// grant, which keyed M); then each role of `target` at or above write up to `role` whose current
-/// epochs include a derived one rotated random.
+/// grant, which keyed M); then `target`'s write rotated random where its current epochs include
+/// a derived one.
 fn outside_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done) -> Result<()> {
     rotation::key_mint_admin(tx, who, target, &roles_up_to(role), done)?;
-    let derived: BTreeSet<Role> = match tx.core.epochs(&target) {
-        Some(e) => [Role::Write, Role::Admin].into_iter().filter(|r| *r <= role && e.role(*r).current().iter().any(|x| e.role(*r).provenance(x) == Some(osis_keys::Provenance::Derived))).collect(),
-        None => BTreeSet::new(),
-    };
+    let derived = tx.core.epochs(&target).is_some_and(|e| e.write.current().iter().any(|x| e.write.provenance(x) == Some(osis_keys::Provenance::Derived)));
     tx.random.push(target);
-    if !derived.is_empty() {
-        rotation::rotate_roles(tx, who, target, &derived, done)?;
+    if derived {
+        rotation::rotate_roles(tx, who, target, &BTreeSet::from([Role::Write]), done)?;
     }
     Ok(())
 }

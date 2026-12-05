@@ -215,11 +215,11 @@ pub fn reseal_missing(actor: &Tid, secrets: &Secrets, epochs: &ActorEpochs, hold
 }
 
 /// Whether a holder is boxed epoch `e` of `r` (spec/crypto.md §4 Derived epochs, Boxed): a
-/// derived epoch is boxed to no holder at write or admin (its key gives the mint admin's to a
-/// holder outside it, and the mint admin's holders derive it), nor at any role to the holder
-/// that derives it (`derives`: the mint admin).
+/// derived epoch is boxed to no holder at write (its additive write key gives the mint admin's
+/// to a holder outside it, and the mint admin's holders derive it), nor at any role to the
+/// holder that derives it (`derives`: the mint admin).
 pub fn boxed_to(epochs: &ActorEpochs, r: Role, e: &Epoch, derives: bool) -> bool {
-    !epochs.role(r).get(e).is_some_and(crate::EpochInfo::is_derived) || (!derives && r < Role::Write)
+    !epochs.role(r).get(e).is_some_and(crate::EpochInfo::is_derived) || (!derives && r != Role::Write)
 }
 
 #[cfg(test)]

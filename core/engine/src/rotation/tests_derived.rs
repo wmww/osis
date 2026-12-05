@@ -1,7 +1,7 @@
 //! Derived epochs in the engine (spec/crypto.md §4 Derived epochs; model core/test/tla/depjoint):
 //! a rotation with nothing outside the mint admin derives; a write grant outside it rotates the
 //! derived write epoch random and keys the mint admin, so no derived write epoch reaches the
-//! grantee (`E_recon`, `E_unkeyed`); a random rotation seals an unkeyed mint admin symmetrically;
+//! grantee (`E_recon`, `E_unkeyed`), while a derived admin epoch is boxed to it; a random rotation seals an unkeyed mint admin symmetrically;
 //! a salt rotation is wrapped under no epoch of its own salt; only actors are granted roles.
 
 #![allow(clippy::unwrap_used)]
@@ -158,11 +158,11 @@ fn the_mint_admin_is_re_sealed_no_derived_epoch_spec_crypto_4() {
     assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
 }
 
-// spec/crypto.md §4 Derived epochs (Boxed; model depjoint `NoMLeak`): peer 0 derives D's admin
-// while peer 1, concurrently, grants H outside M admin (rotating it random). Both current once
-// joined, the derived one is boxed to H by no re-seal: its key gives M's admin scalar.
+// spec/crypto.md §4 Derived epochs (Boxed; model depjoint `NoMLeak`): peer 0 derives D's write
+// while peer 1, concurrently, grants H outside M write (rotating it random). Both current once
+// joined, the derived one is boxed to H by no re-seal: its additive write key gives M's scalar.
 #[test]
-fn a_derived_admin_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody_spec_crypto_4() {
+fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody_spec_crypto_4() {
     let mut lp = synced(2);
     let me = lp.peers[0].engine.tid();
     let p1 = lp.peers[1].engine.tid();
@@ -175,10 +175,10 @@ fn a_derived_admin_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
         lp.hold(t);
     }
     lp.sync_all().unwrap();
-    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Admin]), &[]).unwrap();
-    lp.peers[1].engine.grant(&d, &h, &grant(Role::Admin)).unwrap();
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Write]), &[]).unwrap();
+    lp.peers[1].engine.grant(&d, &h, &grant(Role::Write)).unwrap();
     lp.sync_all().unwrap();
-    assert!(derived_current(&lp, 0, d, Role::Admin), "the derived admin epoch stays current beside the random one");
+    assert!(derived_current(&lp, 0, d, Role::Write), "the derived write epoch stays current beside the random one");
     for i in 0..2 {
         lp.peers[i].engine.reseal_after_pass(&d).unwrap();
     }
@@ -186,11 +186,42 @@ fn a_derived_admin_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
     for i in 0..2 {
         let e = lp.peers[i].engine.epochs(&d).unwrap();
         let s: ct::Secrets = lp.peers[i].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
-        for k in s.boxes.keys().filter(|k| k.holder == osis_base::Weak(h) && k.role >= Role::Write) {
+        for k in s.boxes.keys().filter(|k| k.holder == osis_base::Weak(h) && k.role == Role::Write) {
             let ep = osis_keys::aspects::from_schema(&k.epoch).unwrap();
-            assert!(!e.role(k.role).get(&ep).is_some_and(osis_keys::EpochInfo::is_derived), "H boxed at a derived {:?} epoch", k.role);
+            assert!(!e.role(k.role).get(&ep).is_some_and(osis_keys::EpochInfo::is_derived), "H boxed at a derived write epoch");
         }
     }
+}
+
+// spec/crypto.md §4 Derived epochs (May derive, Boxed): a derived admin epoch has no additive key,
+// so it is boxed outside M as read and sync are: granting H outside M admin rotates D's derived
+// write random but keeps D's derived admin epoch, boxing H at it; a later admin rotation derives
+// again and boxes H.
+#[test]
+fn an_admin_grant_outside_the_mint_admin_boxes_the_derived_admin_epoch_spec_crypto_4() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = thing(&mut lp, 0, me);
+    let d = thing(&mut lp, 0, m);
+    let h = thing(&mut lp, 0, me);
+    lp.peers[0].engine.set_actor(&h, true).unwrap();
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Write, Role::Admin]), &[]).unwrap();
+    assert!(derived_current(&lp, 0, d, Role::Write) && derived_current(&lp, 0, d, Role::Admin), "derived with nothing outside M");
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Admin)).unwrap();
+    assert!(!derived_current(&lp, 0, d, Role::Write), "write rotated random before the grant");
+    let boxed_derived = |lp: &mut LocalPeer, why: &str| {
+        let e = lp.peers[0].engine.epochs(&d).unwrap();
+        let s: ct::Secrets = lp.peers[0].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
+        let admin = e.role(Role::Admin).current();
+        assert!(admin.iter().all(|x| e.role(Role::Admin).provenance(x) == Some(Provenance::Derived)), "admin derived ({why})");
+        for x in admin {
+            assert!(s.boxes.keys().any(|k| k.holder == osis_base::Weak(h) && k.role == Role::Admin && osis_keys::aspects::from_schema(&k.epoch).ok() == Some(x)), "H boxed at D's derived admin epoch ({why})");
+        }
+    };
+    boxed_derived(&mut lp, "kept by the grant");
+    // with H an admin outside M, a rotation of admin still derives and boxes H
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Admin]), &[]).unwrap();
+    boxed_derived(&mut lp, "rotated");
 }
 
 /// D (minted with M, M with peer 0's node) whose sync peer 1's node holds outside M, synced: the

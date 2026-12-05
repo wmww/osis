@@ -540,9 +540,9 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 /// derives from (spec/crypto.md §4 Derived epochs, May derive): `a` is no actor and is not
 /// keyed at the role (its current keyset of it carries no KEM key), its record grant stands at
 /// the role, this node holds an established current epoch of the mint admin's role not blocked
-/// at it, and, at write, `a` has no holder for keys outside the mint admin, at admin no admin
-/// outside it (so a derived write or admin epoch never reaches a holder whose node could recover
-/// the mint admin's scalar from it). Never in a transaction marking `a` random (`Tx::random`).
+/// at it, and, at write, `a` has no holder for keys outside the mint admin (so a derived write
+/// epoch, whose write key is additive, never reaches a holder whose node could recover the mint
+/// admin's scalar from it). Never in a transaction marking `a` random (`Tx::random`).
 pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> Result<osis_keys::Derive> {
     let mut out = osis_keys::Derive::default();
     let Some(m) = tx.core.mint_admin(a) else { return Ok(out) };
@@ -551,17 +551,13 @@ pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> R
     }
     let Some(base) = tx.core.epochs(&m) else { return Ok(out) };
     let keys = Core::keys_in(tx, a)?;
-    let outside: Vec<Role> = tx.core.key_holders(a).into_iter().filter(|(h, _)| *h != m).map(|(_, r)| r).collect();
+    let outside: Vec<Tid> = tx.core.key_holders(a).into_iter().map(|(h, _)| h).filter(|h| *h != m).collect();
     let me = tx.core.tid();
     let blocked = blocked_roles(tx, &me, &m)?;
     out.mint_admin = Some(m);
     for r in roles.iter().copied() {
         let keyed = keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some());
-        let reaches_outside = match r {
-            Role::Write => !outside.is_empty(),
-            Role::Admin => outside.contains(&Role::Admin),
-            _ => false,
-        };
+        let reaches_outside = r == Role::Write && !outside.is_empty();
         if keyed || reaches_outside || blocked.contains(&r) || !tx.core.record_grant_gives(a, r) {
             continue;
         }

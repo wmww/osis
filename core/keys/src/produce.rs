@@ -384,7 +384,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         // the boxing rule (spec/crypto.md §4): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
         // a derived new epoch as `boxed_to` says
-        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role >= Role::Write || m.derives || derive.mint_admin == Some(m.holder));
+        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role == Role::Write || m.derives || derive.mint_admin == Some(m.holder));
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
             box_items(actor, m, &items, rng, &mut secrets)?;
