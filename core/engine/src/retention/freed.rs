@@ -11,9 +11,10 @@
 //! drop's transaction (spec/sync-compaction.md §1 freed links), where every freed set that took links is
 //! judged (`settle_due`). A link waiting for a node blob keeps its key until it is walked.
 //!
-//! A held blob is checked against its link first: one that does not open under the link's key is
-//! no piece of this thing by this link, so its bytes stay and it is not walked or deleted
-//! (`opens_under`).
+//! A held blob is checked against its link first: one that does not open under the link's key, or
+//! whose prefix salt is not the piece salt of this thing's dedup secret and that key, is no piece
+//! of this thing by this link (a link to another thing's piece), so its bytes stay and it is not
+//! walked or deleted (`piece_of`).
 //!
 //! Rows: `fl/` + blob ID + tid, in the class of the body that freed them (a memory commit's are
 //! memory rows, gone at a restart as the pieces are).
@@ -26,10 +27,17 @@ use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Whether blob `bytes` opens under `link`'s key: else it is no piece of the link's thing by
-/// that link (spec/sync-compaction.md §1 Freed links).
-fn opens_under(bytes: &[u8], link: &Link) -> bool {
-    osis_blob::open(bytes, &osis_crypto::Secret32::from_bytes(link.key)).is_ok()
+/// Whether blob `bytes` is a piece of the thing whose dedup secret is `dedup` by `link`: it opens
+/// under the link's key and its prefix salt is the piece salt of that secret and key
+/// (spec/crypto.md §6). Else (a link to another thing's piece, or no secret known) it is no piece
+/// of the thing by that link (spec/sync-compaction.md §1 Freed links).
+// Invariant: a node drops a blob through a thing's freed link only when the blob is that
+// thing's piece. The salt is fixed by the blob's writer, under the dedup secret of the thing it
+// framed the blob for, and the blob ID covers it: a writer of t1 linking t2's blob, however it
+// forges the link (content hash, salt), cannot make the blob's salt t1's.
+fn piece_of(dedup: Option<&osis_crypto::Secret32>, bytes: &[u8], link: &Link) -> bool {
+    let Some(d) = dedup else { return false };
+    osis_blob::open(bytes, &osis_crypto::Secret32::from_bytes(link.key)).is_ok_and(|(p, _)| *p.salt() == osis_crypto::piece_salt(d, &link.key))
 }
 
 /// One freed link of a thing.
@@ -224,7 +232,7 @@ fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
                 if !f.judged {
                     match tx.blobs.get(&f.link.blob)? {
                         Some(bytes) => {
-                            if !opens_under(&bytes, &f.link) {
+                            if !piece_of(dedup.as_ref(), &bytes, &f.link) {
                                 remove(tx, &f)?;
                                 continue;
                             }
@@ -299,8 +307,8 @@ fn judge_blobs(tx: &mut Tx<'_>, blobs: &BTreeSet<BlobId>) -> Result<(Judgment, V
 
 /// The forgotten parts of things this node lost read access to (`retention::forget`): their
 /// freed sets go (a party removed cannot delete), and of the pieces `roots` reach through held
-/// node blobs, those no remaining source of their thing reaches and whose prefix bears their
-/// link are this node's to drop. The blobs to release.
+/// node blobs, those no remaining source of their thing reaches and that are pieces of it by their
+/// link (`piece_of`) are this node's to drop. The blobs to release.
 /// `aspects`, `parts`: those forgotten, sources no more though still indexed meanwhile.
 pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid, Vec<Link>>, aspects: &BTreeSet<(Tid, Ak)>, parts: &BTreeMap<CommitId, BTreeSet<usize>>) -> Result<BTreeSet<BlobId>> {
     // the rows of `things` alone, found by thing
@@ -329,7 +337,7 @@ pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid,
                     continue;
                 }
                 let Some(bytes) = tx.blobs.get(&l.blob)? else { continue };
-                if !opens_under(&bytes, &l) {
+                if !piece_of(dedup.as_ref(), &bytes, &l) {
                     continue;
                 }
                 if let Some((_, kids)) = crate::engine::large::kids_of(dedup.as_ref(), &crate::engine::large::opens(&l), &bytes) {
@@ -588,13 +596,10 @@ mod tests {
         assert_eq!(j.fresh, freed, "handed on so their units judge them again");
     }
 
-    // spec/crypto.md §7, spec/sync-compaction.md §1 freed links (a link is judged under its own thing; a
-    // held blob whose prefix does not bear the link under that thing is no piece of it): a
-    // writer of t1 who reads t2 sets a t1 value to t2's value link verbatim. Its body dropped,
-    // nothing of t2 is freed, released or deleted, and t1's link kept nothing of t2 alive.
-    #[ignore = "issues/freed-link-of-another-thing.md: a copied link opens under its key, so it frees here"]
-    #[test]
-    fn a_link_copied_from_another_thing_frees_nothing_spec_crypto_7() {
+    /// A writer of t1 who reads t2 sets a t1 value to `forge(t2's value link, t1's dedup secret,
+    /// t2's root plaintext)`, then replaces it twice and drops that body: asserts nothing of t2
+    /// is freed, released or deleted, and t1's link kept nothing of t2 alive.
+    fn copy_into_t1(forge: impl Fn(&Link, &osis_crypto::Secret32, &[u8]) -> Link) {
         let (mut lp, t2, a, _) = three_replaces();
         let e = &mut lp.peers[0].engine;
         let me = e.tid();
@@ -603,21 +608,43 @@ mod tests {
         lp.peers[0].commit(m).unwrap();
         let e = &mut lp.peers[0].engine;
         let Some(Value::Link(l)) = e.get(&t2, &a).unwrap() else { panic!("t2 holds a large value") };
+        let d1 = e.run(|tx| Ok(tx.core.dedup(&t1).unwrap())).unwrap();
+        let (_, pt) = osis_blob::open(&e.blob(&l.blob).unwrap().unwrap(), &osis_crypto::Secret32::from_bytes(l.key)).unwrap();
+        let l = forge(&l, &d1, &pt);
         let live = e.live_trees(&t2).unwrap().blobs;
         let mut cs = Vec::new();
-        for v in [Value::Link(l.clone()), Value::Int(1), Value::Int(2)] {
+        for v in [Value::Link(Box::new(l)), Value::Int(1), Value::Int(2)] {
             lp.advance(1000);
             let mut m = Mutation::new();
             m.set(t1, &a, &v).unwrap();
             cs.push(lp.peers[0].commit(m).unwrap().unwrap());
         }
         let e = &mut lp.peers[0].engine;
-        assert_eq!(e.run(|tx| part_links(tx, &cs[0], 0)).unwrap(), vec![*l], "t1's body links t2's root");
+        assert_eq!(e.run(|tx| part_links(tx, &cs[0], 0)).unwrap(), vec![l], "t1's body links t2's root");
         e.drop_body(&cs[0], &t1, &a).unwrap();
         let j = judge_all(e);
         assert!(j.freed.is_empty(), "nothing of t2 freed under t1");
         assert!(e.freed_links().unwrap().is_empty(), "the link leaves the set");
         assert!(live.iter().all(|b| e.has_blob(b)), "t2's tree held");
+    }
+
+    // spec/sync-compaction.md §1 freed links, spec/crypto.md §6 piece salt (a link is judged
+    // under its own thing; a held blob not salted as that thing's is no piece of it): t2's link
+    // copied verbatim
+    #[test]
+    fn a_link_copied_from_another_thing_frees_nothing_spec_sync_7() {
+        copy_into_t1(|l, _, _| *l);
+    }
+
+    // spec/crypto.md §6 piece salt: t2's root linked with its content hash and salt forged under
+    // t1's dedup secret, so the link checks as t1's by everything it carries; the blob's own salt
+    // still marks it t2's
+    #[test]
+    fn a_link_forged_as_this_things_frees_nothing_of_another_spec_sync_7() {
+        copy_into_t1(|l, d1, pt| {
+            let (level, kids) = osis_blob::tree::parse_node(pt).unwrap();
+            Link { hash: osis_blob::tree::node_hash(d1, level, &kids), salt: osis_crypto::piece_salt(d1, &l.key), ..*l }
+        });
     }
 
     // spec/sync-compaction.md §1 freed links (a piece goes once no held source of its thing links it): a
@@ -719,12 +746,11 @@ mod tests {
         assert!(t2, "t2's tree kept");
     }
 
-    // spec/sync-compaction.md §1 freed links (a piece goes only by a link its prefix bears), spec/crypto.md
-    // §7, with no node-sync: t1's value is t2's link copied verbatim; a reader removed from t1
+    // spec/sync-compaction.md §1 freed links (a piece goes only by a link of its thing),
+    // spec/crypto.md §6 piece salt, with no node-sync: t1's value is t2's link copied verbatim; a reader removed from t1
     // drops nothing of t2, though no source of t1 links it any more
-    #[ignore = "issues/freed-link-of-another-thing.md: a copied link opens under its key, so it frees here"]
     #[test]
-    fn lost_access_keeps_another_things_piece_it_linked_spec_crypto_7() {
+    fn lost_access_keeps_another_things_piece_it_linked_spec_sync_7() {
         let (_, t2) = lose_t1(|l| Value::Link(Box::new(*l)));
         assert!(t2, "t2's tree kept whole");
     }

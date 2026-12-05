@@ -1,27 +1,22 @@
-# Links carry what deleting their blob needs
-> Summary: Why no header or snapshot lists the blobs a commit links: every LINK carries its blob's prefix salt and delete keys (Del), so whoever holds a link deletes the piece. Principle, reuse, the freed judgment's shape, what replaced each list use, security per attack class, rejected alternatives. Code detail: notes/engine-paged.md (Freed sets).
+# Links name their pieces; no list does
+> Summary: Why no header or snapshot lists the blobs a commit links: the LINKs a body holds are what its drop frees, judged per thing against what the node still holds; a piece's salt marks its thing. Principle, reuse, the freed judgment's shape, what replaced each list use, security per attack class, rejected alternatives. Code detail: notes/engine-paged.md (Freed sets).
 
 Tess's goals: no size cap from lists, small snapshots, one mechanism; a node that cannot read learns no tree shape (which pieces belong to which commit, which pieces edits share).
 
 ## Principle
-A link is the whole authority to read and to delete its blob: whoever holds the link and knows its thing computes the blob's commitments (link blind, thing blind) and, with the delete key of a level, signs its delete. A piece goes once no held body or live state of its thing links it (`Core::tree_reach`). The storing node checks each delete against the prefix.
+A link is what reads its blob. A piece goes once no held body or live state of its thing links it (`Core::tree_reach`); a writer of a unit carrying the thing deletes it at stores by the head write key (spec/sync-store.md §6), the store checking nothing about the piece.
 
 ## The link
-- `LINK := [content hash, blob ID, suite || key, salt, [DeleteKey*]]` (spec/data-model.md §5, §6) everywhere a LINK stands: value roots, tree-node children, page links, link pages, header lists, a linked frontier.
-- Del is the keys of the blob's one commitment group, by level ascending. It is the writer's claim, never authority: a holder of the blob checks it against the prefix before using it (reuse, deleting by the unit's delete key, dropping its copy); a node not holding the blob deletes by level only and the node keeping it unread checks.
-- Derived, not carried: link blind (`kdf("link blind", blob key)`), thing blind (link blind and the tid of the source being walked). Not carried: expiry and class (a deleter needs neither).
-- The salt is carried so a holder of a tree's interior nodes deletes every leaf without fetching any chunk (deleting a dropped 1 GB value needs its node blobs, about 0.3% of its bytes). Deriving it from the key instead: issues/link-salt-from-key.md.
-- Cost: a link encodes in 124 B (`cbor::LINK_LEN`); a `[Link+]` reaches `PAGE_TARGET` at about 520 links. Link depth: 2 levels (tag and array), counted by tree-node and value depth limits.
+- `LINK := [content hash, blob ID, suite || key, salt]` (spec/data-model.md §5, §6) everywhere a LINK stands: value roots, tree-node children, page links, link pages, header lists, a linked frontier.
+- A piece's prefix salt is its **piece salt**, `kdf("piece salt", d, blob key)` (spec/crypto.md §6), d its thing's dedup secret: fixed by its framer and covered by its blob ID, so a holder of the blob and the link tells whether the blob is a piece of the thing being walked, whatever the link claims. The link's salt field is now derivable (issues/link-salt-from-key.md).
 
 ## Reuse
-- A reused piece keeps its blob, prefix and commitments: the new parent copies the old link verbatim, Del and salt included. Nothing is listed anywhere else.
-- When to re-encrypt stays spec/sync-store.md §1, judged on the held prefix; the reuser also re-encrypts a link whose Del the prefix does not bear. A piece not held is written afresh.
-- Across authors the copied Del may name the first author's level-2 key beside the thing's level-1/3 keys; a deleter signs per group with whichever level it holds.
+- A reused piece keeps its blob and prefix: the new parent copies the old link verbatim. When to re-encrypt: spec/sync-store.md §1 (class, expiry), judged on the held prefix. A piece not held is written afresh.
 
 ## The freed judgment
 - A drop (cover, own replace, purge, expiry; not invalid: a holder judging it valid, or its author once valid again, still logs it) puts the body's links in a durable per-thing freed set, then drops the body.
-- Each freed link is judged when its delete is sent, against the sources of its thing held then, never once at the drop (a body fetched again or a new reuse in between keeps the piece with no extra rule; held-model step 0 found this). Linked: kept. Else a node's links join the set (nodes are immutable, so the walk stops at shared nodes) and the piece leaves this node's store under the thing's units and is deleted at each source keeping one unread whose stream shows it (notes/sync-read.md Freed links).
-- A judgment needs every node blob on the way; one no copy of which is left blocks that thing's judgments at that node (`Trees::missing`). Deletes go in shuffled batches, no level order.
+- Each freed link is judged when its delete is sent, against the sources of its thing held then, never once at the drop (a body fetched again or a new reuse in between keeps the piece with no extra rule; held-model step 0 found this). Linked: kept. A held blob that is not the thing's piece by its salt: left alone. Else a node's links join the set (nodes are immutable, so the walk stops at shared nodes), its bytes go here and it is deleted at each source keeping a unit of the thing unread whose stream shows it (notes/sync-read.md Freed links).
+- A judgment needs every node blob on the way; one no copy of which is left blocks that thing's judgments at that node (`Trees::missing`). A chunk is judged without its bytes: deleting a dropped 1 GB value needs its node blobs, about 0.3% of its bytes.
 - A judged link keeps no key, so a dropped body's pieces are unopenable at once (spec/sync-compaction.md §1 freed links).
 
 ## What replaced each list use
@@ -33,20 +28,15 @@ A link is the whole authority to read and to delete its blob: whoever holds the 
 - **Commit size**: no list bounds it; one commit blob (`MAX_BLOB`) does, which Tess judged ample (notes/whole-commits.md).
 
 ## Security, per attack class
-- **Forged listing** (a writer of t1 copies t2's link into t1): under t1's tid the blob bears no commitment, so a node keeping it unread refuses a delete by level and a holder checks before using the unit's delete key. The judgment is per thing, so t1's link keeps nothing of t2 alive.
-- **False Del**: deletes nothing (the node keeping it unread checks the prefix); a true one deletes only what no held source of the thing links at that node. The co-writer race is answered by repair.
-- **Deleter lacking the tree**: deletes nothing until it holds the nodes. If every copy of a node is gone, its subtree stays until expiry or a clear by the unit's delete key.
-- **Removed reader**: deleting needs the unit's current delete key besides the delete key; lost access discards its freed set.
-- **What a storing node learns**: per-piece deletes under their own salt and thing blind; no list whose length tracks how many blobs a commit introduced or a value links.
-- **Across units**: a piece under G1 and G2 is one blob with one entry per unit; a delete removes one entry and needs that unit's key.
+- **Link to another thing's piece** (a writer of t1 links t2's blob, verbatim or with hash and salt forged under t1): a holder of the blob sees t2's piece salt and drops or deletes nothing through it. The judgment is per thing, so t1's link keeps nothing of t2 alive. Gap: a chunk the deleter does not hold is deleted unchecked (issues/freed-chunk-unheld-other-thing.md).
+- **Deleter lacking the tree**: deletes nothing until it holds the nodes. If every copy of a node is gone, its subtree stays until expiry.
+- **Removed reader**: deleting needs a head write key of the unit; lost access discards its freed set.
+- **What a storing node learns**: per-piece deletes; no list whose length tracks how many blobs a commit introduced or a value links.
+- **Across units**: a piece under G1 and G2 is one blob with one entry per unit; a delete removes one entry.
 
 ## Rejected
 - **Parent/child refcount at the storing node**: a node keeping it unread would learn tree shape.
-- **Delete keys in a per-node table**: a value's root link and a fragment's page links need the same data, so a second format or re-encrypting each root per snapshot.
-- **Keys found by trial against the prefix**: a fetch per chunk and O(epochs) scalar multiplications per key set.
 - **Bottom-up delete rounds**: round timing shows a node keeping it unread which blobs are interior. A durable freed set covers crashes.
 - **Snapshots stop listing, deltas keep their list**: keeps a per-commit cap and two mechanisms.
 - **Re-encrypting every reused piece**: O(value) per edit, ends reuse.
 
-## Open
-- With keys in every link, reuse could ask a level match rather than exact keys, so a thing's rotation stops re-encrypting every value at its next edit (not filed).

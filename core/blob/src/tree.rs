@@ -116,11 +116,13 @@ impl<'a> BlobWriter<'a> {
         &self.written
     }
 
-    /// Frames `plaintext` under a fresh salt and key as a blob whose link carries `hash`.
+    /// Frames `plaintext` under a fresh key, salted as a piece of the framing's thing, as a blob
+    /// whose link carries `hash`.
     pub fn put_blob(&mut self, hash: [u8; 32], plaintext: &[u8]) -> Result<Link, Error> {
-        let salt = Prefix::random_salt(self.rng);
+        let fresh = BlobKey::fresh(self.rng);
+        let salt = osis_crypto::piece_salt(&self.framing.dedup, fresh.secret().expose());
         let prefix = Prefix::new(salt, self.framing.expiry)?.with_class(self.framing.class);
-        let (key, blob) = frame_under(BlobKey::fresh(self.rng), &prefix, plaintext)?;
+        let (key, blob) = frame_under(fresh, &prefix, plaintext)?;
         let id = crate::blob::blob_id(&blob);
         self.store.put(id, blob)?;
         self.written.push(id);

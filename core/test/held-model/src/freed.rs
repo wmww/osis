@@ -1,12 +1,12 @@
-//! Deleting a large value's pieces by link (notes/chunk-links.md): a link carries its
-//! blob's salt and delete keys (Del, the writer's claim); a node dropping a body records the
-//! body's links in a durable per-thing **freed set** and, link by link, judges each against the
-//! sources of its thing it still holds (bodies and live states): a piece one of them reaches stays;
-//! an unreached interior node is walked (its plaintext held or fetched) and its links join the set;
-//! an unreached piece is deleted at every peer's entry of the thing's units the node holds the
-//! role key of, signed by a key Del names that the node holds. A peer accepts a delete only when
-//! the blob's commitments, under the thing it was signed for, bear that key (the thing blind binds
-//! commitments to one thing). A judgment needing a node blob nobody serves waits.
+//! Deleting a large value's pieces by link (spec/sync-compaction.md §1 Freed links): a node
+//! dropping a body records the body's links in a durable per-thing **freed set** and, link by
+//! link, judges each against the sources of its thing it still holds (bodies and live states): a
+//! piece one of them reaches stays; a held piece not salted as the thing's (spec/crypto.md §6
+//! piece salt: fixed by its framer, so no link forges it) is no piece of the thing by that link
+//! and leaves the set untouched; an unreached interior node is walked (its bytes held or fetched)
+//! and its links join the set; an unreached piece is dropped here and deleted at every peer's
+//! entry of the thing's units the node writes. A chunk not held is judged without its bytes. A
+//! judgment needing a node blob nobody serves waits.
 //!
 //! Brute force and small: every judgment recomputes reach from the truth of the trees, which the
 //! node may use only once it holds every node blob on the way (else it fetches or waits).
@@ -18,23 +18,19 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Thing = u8;
 pub type Unit = u8;
 pub type Pid = usize;
-/// A delete key at its level (1 admin, 2 author, 3 writer) and its identity.
-pub type DelKey = (u8, u16);
 
-/// A blob: its commitments are bound to `thing` (the thing blind of its link blind) and bear
-/// `group`; an interior node links `kids` (a chunk links nothing).
+/// A blob: framed (salted) as a piece of `thing`; an interior node links `kids` (a chunk links
+/// nothing).
 #[derive(Clone, Debug)]
 pub struct Piece {
     pub thing: Thing,
-    pub group: BTreeSet<DelKey>,
     pub kids: Vec<Link>,
 }
 
-/// A link: the piece and the delete keys its writer claims (salt implied by the piece).
+/// A link: the piece it names (whatever its writer claims besides, the piece's salt decides).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Link {
     pub piece: Pid,
-    pub del: Vec<DelKey>,
 }
 
 /// A body or a live state of a thing: the links it holds (value roots, pages).
@@ -48,25 +44,23 @@ pub struct Source {
 pub struct NodeState {
     /// Sources held (indices into `World::sources`).
     pub held: BTreeSet<usize>,
-    /// Interior node blobs whose plaintext the node holds.
+    /// Blobs whose bytes the node holds.
     pub blobs: BTreeSet<Pid>,
-    /// Delete keys the node holds, per thing (a key signs for any thing; listed per thing for
-    /// generation only).
-    pub keys: BTreeSet<DelKey>,
-    /// Units whose key the node holds.
+    /// Units the node writes.
     pub unit_tids: BTreeSet<Unit>,
     /// The freed set: (thing, link) still to judge or delete.
     pub freed: BTreeSet<(Thing, Link)>,
 }
 
-/// A delete the peer accepted: by `node`, of `piece`'s entry under `unit_tid`, signed for `thing`.
+/// A piece dropped here or deleted at a peer through a freed link of `thing` by `node`:
+/// `unit_tid` none for its bytes dropped here; `checked` whether the node held its bytes.
 #[derive(Clone, Debug)]
 pub struct Deleted {
     pub node: usize,
-    pub unit_tid: Unit,
+    pub unit_tid: Option<Unit>,
     pub piece: Pid,
     pub thing: Thing,
-    pub key: DelKey,
+    pub checked: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -84,9 +78,10 @@ pub struct World {
 /// What one step of a node's freed set did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// A piece a held source of its thing reaches: leaves the set, kept.
+    /// A piece a held source of its thing reaches, or a held blob no piece of the thing: leaves
+    /// the set, kept.
     Kept,
-    /// Walked (interior links joined the set) and deleted where the node could.
+    /// Walked (interior links joined the set), dropped and deleted where the node could.
     Done,
     /// Waits for a node blob nobody serves.
     Waits,
@@ -149,26 +144,25 @@ impl World {
             return Step::Kept;
         }
         let kids = self.pieces[l.piece].kids.clone();
-        if !kids.is_empty() {
-            if !self.fetch(n, l.piece) {
-                return Step::Waits;
-            }
-            for k in kids {
-                self.nodes[n].freed.insert((thing, k));
-            }
-            self.nodes[n].blobs.remove(&l.piece);
+        if !kids.is_empty() && !self.fetch(n, l.piece) {
+            return Step::Waits;
+        }
+        let checked = self.nodes[n].blobs.contains(&l.piece);
+        // a held blob is used only as a piece of the thing by its salt
+        if checked && self.pieces[l.piece].thing != thing {
+            self.nodes[n].freed.remove(&(thing, l.clone()));
+            return Step::Kept;
+        }
+        for k in kids {
+            self.nodes[n].freed.insert((thing, k));
+        }
+        if self.nodes[n].blobs.remove(&l.piece) {
+            self.deleted.push(Deleted { node: n, unit_tid: None, piece: l.piece, thing, checked });
         }
         let unit_tids = self.unit_tids.get(&thing).cloned().unwrap_or_default();
         for g in unit_tids {
-            if !self.nodes[n].unit_tids.contains(&g) || !self.entries.contains(&(g, l.piece)) {
-                continue;
-            }
-            // sign with a key Del names that the node holds; the peer checks the prefix
-            let Some(key) = l.del.iter().copied().find(|k| self.nodes[n].keys.contains(k)) else { continue };
-            let piece = &self.pieces[l.piece];
-            if piece.thing == thing && piece.group.contains(&key) {
-                self.entries.remove(&(g, l.piece));
-                self.deleted.push(Deleted { node: n, unit_tid: g, piece: l.piece, thing, key });
+            if self.nodes[n].unit_tids.contains(&g) && self.entries.remove(&(g, l.piece)) {
+                self.deleted.push(Deleted { node: n, unit_tid: Some(g), piece: l.piece, thing, checked });
             }
         }
         self.nodes[n].freed.remove(&(thing, l.clone()));
@@ -193,58 +187,26 @@ impl World {
     }
 }
 
-/// A writer making values on things: honest reuse follows the re-encryption rule (a piece is
-/// reused iff its level-1 and level-3 commitments are exactly the delta's keys and its level-2
-/// key is the delta's, or the delta lists another level-2 key beside a level-1 or 3 one); a
-/// hostile one copies any link it read, of any thing, Del and all, or claims a false Del.
-pub struct Writer {
-    pub keys: BTreeSet<DelKey>,
-    pub hostile: bool,
-}
-
-impl Writer {
-    pub fn keeps(&self, group: &BTreeSet<DelKey>) -> bool {
-        let non2 = |s: &BTreeSet<DelKey>| s.iter().filter(|k| k.0 != 2).copied().collect::<BTreeSet<_>>();
-        let author = |s: &BTreeSet<DelKey>| s.iter().filter(|k| k.0 == 2).copied().collect::<BTreeSet<_>>();
-        let shared = !author(&self.keys).is_empty() && !non2(&self.keys).is_empty();
-        non2(group) == non2(&self.keys) && (shared || author(group).is_subset(&author(&self.keys)))
-    }
-}
-
-/// Generates a world: two things (units 1 and 2 for thing 1, unit 1 for thing 2), writers with
-/// per-thing level-1 and level-3 keys and author keys, values as trees of depth up to two
-/// reusing earlier pieces of their thing, the odd forged link or false Del, and nodes holding a
-/// subset of the sources, of the node blobs, of the keys and of the units.
+/// Generates a world: two things (units 1 and 2 for thing 1, unit 1 for thing 2), values as
+/// trees of depth up to two reusing earlier pieces of their thing, hostile writers linking the
+/// other thing's pieces, and nodes holding a subset of the sources, of the blobs and of the units.
 pub fn world(seed: u64) -> (World, Rng) {
     let mut rng = Rng::new(seed);
     let mut w = World::default();
     w.unit_tids.insert(1, vec![1, 2]);
     w.unit_tids.insert(2, vec![1]);
-    // thing t: admin key (1, t*10+e), writer key (3, t*10+e) per epoch e; authors (2, 100+a)
-    let epoch = |rng: &mut Rng| rng.below(2) as u16;
     let mut known: BTreeMap<Thing, Vec<Link>> = BTreeMap::new();
     let n_values = 2 + rng.below(4) as usize;
     for _ in 0..n_values {
         let thing: Thing = 1 + rng.below(2) as Thing;
-        let e = epoch(&mut rng);
-        let mut keys = BTreeSet::new();
-        if rng.chance(70) {
-            keys.insert((1, thing as u16 * 10 + e));
-        }
-        if rng.chance(50) {
-            keys.insert((2, 100 + rng.below(2) as u16));
-        }
-        if rng.chance(40) {
-            keys.insert((3, thing as u16 * 10 + e));
-        }
-        let wr = Writer { keys, hostile: rng.chance(15) };
+        let hostile = rng.chance(15);
         let mut roots = Vec::new();
         for _ in 0..1 + rng.below(2) {
-            let root = value(&mut w, &mut rng, &wr, thing, &known, 2);
+            let root = value(&mut w, &mut rng, hostile, thing, &known, 2);
             roots.push(root);
         }
-        // a hostile writer copies a link of the other thing it reads
-        if wr.hostile {
+        // a hostile writer links a piece of the other thing it reads
+        if hostile {
             let other = if thing == 1 { 2 } else { 1 };
             if let Some(l) = known.get(&other).and_then(|ls| (!ls.is_empty()).then(|| ls[rng.below(ls.len() as u64) as usize].clone())) {
                 for g in w.unit_tids[&thing].clone() {
@@ -254,7 +216,6 @@ pub fn world(seed: u64) -> (World, Rng) {
             }
         }
         for r in &roots {
-            known.entry(thing).or_default().push(r.clone());
             let mut todo = vec![r.clone()];
             while let Some(l) = todo.pop() {
                 known.entry(thing).or_default().push(l.clone());
@@ -263,7 +224,6 @@ pub fn world(seed: u64) -> (World, Rng) {
         }
         w.sources.push(Source { thing, links: roots });
     }
-    let all_keys: BTreeSet<DelKey> = w.pieces.iter().flat_map(|p| p.group.iter().copied()).collect();
     for _ in 0..2 + rng.below(2) {
         let mut s = NodeState::default();
         for i in 0..w.sources.len() {
@@ -272,13 +232,8 @@ pub fn world(seed: u64) -> (World, Rng) {
             }
         }
         for p in w.reach(s.held.iter().flat_map(|i| w.sources[*i].links.iter().map(|l| l.piece)).collect::<Vec<_>>()) {
-            if !w.pieces[p].kids.is_empty() && rng.chance(80) {
+            if rng.chance(80) {
                 s.blobs.insert(p);
-            }
-        }
-        for k in &all_keys {
-            if rng.chance(60) {
-                s.keys.insert(*k);
             }
         }
         for g in [1, 2] {
@@ -291,24 +246,20 @@ pub fn world(seed: u64) -> (World, Rng) {
     (w, rng)
 }
 
-/// A value tree of up to `depth` levels on `thing` by `wr`: each child reuses a known piece of the
-/// thing when the rule keeps it (half the time), else is new.
-fn value(w: &mut World, rng: &mut Rng, wr: &Writer, thing: Thing, known: &BTreeMap<Thing, Vec<Link>>, depth: u32) -> Link {
+/// A value tree of up to `depth` levels on `thing`: each child reuses a known piece of the thing
+/// (a hostile writer: any piece it knows, the other thing's among them) half the time, else is new.
+fn value(w: &mut World, rng: &mut Rng, hostile: bool, thing: Thing, known: &BTreeMap<Thing, Vec<Link>>, depth: u32) -> Link {
     if let Some(ls) = known.get(&thing) {
-        let fits: Vec<&Link> = ls.iter().filter(|l| wr.hostile || (w.pieces[l.piece].thing == thing && wr.keeps(&w.pieces[l.piece].group) && l.del.iter().copied().collect::<BTreeSet<_>>() == w.pieces[l.piece].group)).collect();
+        let fits: Vec<&Link> = ls.iter().filter(|l| hostile || w.pieces[l.piece].thing == thing).collect();
         if !fits.is_empty() && rng.chance(40) {
             return fits[rng.below(fits.len() as u64) as usize].clone();
         }
     }
-    let kids = if depth > 0 && rng.chance(60) { (0..1 + rng.below(3)).map(|_| value(w, rng, wr, thing, known, depth - 1)).collect() } else { Vec::new() };
+    let kids = if depth > 0 && rng.chance(60) { (0..1 + rng.below(3)).map(|_| value(w, rng, hostile, thing, known, depth - 1)).collect() } else { Vec::new() };
     let id = w.pieces.len();
-    w.pieces.push(Piece { thing, group: wr.keys.clone(), kids });
+    w.pieces.push(Piece { thing, kids });
     for g in w.unit_tids[&thing].clone() {
         w.entries.insert((g, id));
     }
-    let mut del: Vec<DelKey> = wr.keys.iter().copied().collect();
-    if wr.hostile && rng.chance(50) {
-        del = vec![(1, 999)];
-    }
-    Link { piece: id, del }
+    Link { piece: id }
 }

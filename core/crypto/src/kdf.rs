@@ -65,6 +65,8 @@ pub const SECTION: &str = "section";
 pub const DELTA: &str = "delta";
 pub const LINK: &str = "link";
 pub const LINK_TREE: &str = "link tree";
+/// A piece's prefix salt, from the key keying its content hashes and its blob key (spec/crypto.md §6).
+pub const PIECE_SALT: &str = "piece salt";
 /// Unit role keys (spec/sync-store.md §2).
 pub const SYNC_KEY: &str = "sync key";
 pub const SYNC_WRITE: &str = "sync write";
@@ -100,9 +102,9 @@ pub const KEY_TWEAK: &str = "key tweak";
 pub const KEY_NONCE: &str = "key nonce";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 36] = [
+pub const PURPOSES: [&str; 37] = [
     THING_SYNC, THING_READ, THING_WRITE, THING_ADMIN, ROLE_SYNC, ROLE_READ, ROLE_WRITE, ROLE_ADMIN, SIGN, KEM, CREATION_NONCE, BOX, HISTORY, EPOCH, ROLES, WRAP, SECTION,
-    DELTA, LINK, LINK_TREE, SYNC_KEY, SYNC_WRITE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
+    DELTA, LINK, LINK_TREE, PIECE_SALT, SYNC_KEY, SYNC_WRITE, SYNC_DEPOSIT, CLAIM_KEY, STEP_KEY, PUBLIC_CLAIM_KEY,
     BEACON, BEACON_HIT, BEACON_REPLY, SYNC_PROOF, PATH, PATH_COMMIT, CLAIM_PAGE, THING_STEP, KEY_TWEAK, KEY_NONCE,
 ];
 

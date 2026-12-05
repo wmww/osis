@@ -96,6 +96,14 @@ pub fn delta_hash(dedup: &Secret32, delta: &[u8]) -> [u8; 32] {
     *kdf(kdf::DELTA, dedup.expose(), delta).expose()
 }
 
+/// Prefix salt of a piece (chunk, tree node, page, link page): the first 16 bytes of
+/// `kdf("piece salt", d, blob key)`, `d` the key keying its content hashes (spec/crypto.md §6).
+pub fn piece_salt(dedup: &Secret32, blob_key: &[u8; 32]) -> [u8; 16] {
+    let mut s = [0; 16];
+    s.copy_from_slice(&kdf(kdf::PIECE_SALT, dedup.expose(), blob_key).expose()[..16]);
+    s
+}
+
 /// Link content hash of a chunk, page or link page: `kdf("link", d, bytes)` (spec/wire.md §6).
 pub fn link_hash(dedup: &Secret32, bytes: &[u8]) -> [u8; 32] {
     *kdf(kdf::LINK, dedup.expose(), bytes).expose()

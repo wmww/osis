@@ -395,8 +395,8 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
             tx.txn.remove_local(&records::named_permanent_key(c, t), Shred::Yes)?;
         }
     }
-    // the pieces the forgotten parts reach that no kept source of their thing links (a link
-    // its blob does not bear releases nothing, `freed::lost`; their freed sets go), then the
+    // the pieces the forgotten parts reach that no kept source of their thing links (a link to
+    // another thing's piece releases nothing, `freed::lost`; their freed sets go), then the
     // blob ciphertexts nothing kept names (the store per unit drops its entries as their
     // bodies leave `sync_bodies`)
     let pieces = super::freed::lost(tx, &things, links, &aspects, &parts)?;

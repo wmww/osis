@@ -757,8 +757,7 @@ pub(crate) struct CommitPlan {
     pub signer: Tid,
     /// The key it is signed by where that is not `signer`'s record's (the header names it).
     pub key: Option<osis_base::SignKey>,
-    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry: the commit blob's; chunks and pages carry their
-    /// own link blinds).
+    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry).
     pub blind: [u8; 16],
     /// The commit's expiry (spec/commits.md §6): every delta's.
     pub expires: Option<u64>,

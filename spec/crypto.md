@@ -267,6 +267,7 @@ In this section a **holder** of A is a holder for keys of A (its mint admin incl
 - Keyed content hashes, under the dedup secret:
   - delta hash `kdf("delta", dedup secret, delta bytes)`;
   - link content hash of a chunk, page or tree node: spec/wire.md §6 (a header list's under its list key, spec/wire.md §4).
+- **Piece salt**: the prefix salt of a chunk, tree node, page or link page blob is the first 16 bytes of `kdf("piece salt", d, blob key)`, d the key keying its content hashes (its thing's dedup secret; a header list's: its list key). It marks the blob as a piece of that thing (spec/sync-compaction.md §1 Freed links).
 - **Link**: (link content hash 32, blob ID 32, suite byte || blob key 33, prefix salt 16): what reads the blob; the salt is its writer's claim (spec/sync-store.md §1 Chunk reuse).
 
 ## 7. Agility
