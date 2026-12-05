@@ -27,4 +27,4 @@ osis-sync/first::a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec
 osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/record-blob-refetched.md again under one holding
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/cert-blob-churn-at-stores.md judgements per round grow
 osis-sync/growth::a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6 - issues/stub-serving-costs.md node 3 holds the write
-osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md (status: lacking|with a reader: )\d+( bytes)? at n
+osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/cert-blob-churn-at-stores.md (status: lacking |with a reader: )\d+( bytes)? at n
