@@ -12,7 +12,7 @@ use osis_crypto::{RoleKey, NodeRng, Secret32, SeededRng, SigningSecret, role_key
 use osis_blob::HeadId;
 use osis_proto::{Code, DepositItem, Flow, Id, Msg, SharedItem};
 use osis_sync::opens::cred::{Bind, Shown, Tested};
-use osis_sync::opens::holds::{Creds, Holds};
+use osis_sync::opens::holds::{Creds, Due, Holds, Naming};
 use osis_sync::opens::{Ctx, Moved, Opens, Reported, Wire};
 use osis_sync::session::{Incoming, Proven};
 use osis_store::{MemoryBackend, MemoryRoot};
@@ -111,16 +111,22 @@ impl Holds for Table {
     fn rng(&mut self) -> &mut dyn NodeRng {
         &mut self.rng
     }
-    fn due(&mut self) -> Vec<Unit> {
-        std::mem::take(&mut self.due).into_iter().collect()
+    fn due(&mut self) -> Due {
+        let units: Vec<Unit> = std::mem::take(&mut self.due).into_iter().collect();
+        Due { points: units.iter().map(|s| s.tid).collect(), units }
     }
-    fn creds(&mut self, s: &Unit) -> Option<Arc<Creds>> {
-        self.creds.get(s).cloned()
+    // each unit's thing is a sharing point covering itself alone
+    fn creds(&mut self, p: &Tid) -> Option<Arc<Creds>> {
+        self.creds.iter().find(|(s, _)| s.tid == *p).map(|(_, c)| c.clone())
+    }
+    fn naming(&mut self, s: &Unit) -> Option<Naming> {
+        let c = self.creds.get(s)?;
+        Some(Naming { holding: c.holding?, covering: Arc::new(BTreeMap::from([(s.tid, osis_base::Role::Admin)])) })
     }
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn until(&mut self, _s: &Unit, _by: &Credential) -> Position {
+    fn until(&mut self, _p: &Tid, _by: &Credential) -> Position {
         self.until
     }
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
@@ -129,11 +135,11 @@ impl Holds for Table {
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited
     }
-    fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead) {
-        self.heard.insert(*s, head);
+    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead) {
+        self.heard.insert(Unit::thing(*p), head);
     }
-    fn answers_head(&mut self, s: &Unit, _proven: &Proven) -> bool {
-        self.heads_answered.contains(s)
+    fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
+        self.heads_answered.iter().any(|s| s.tid == *p)
     }
 }
 
@@ -423,7 +429,7 @@ impl Adv {
     /// Adv's Hit on match value `m` of S, as it would compute it (with the honest side's pair key
     /// unknown to it unless it holds the record: `r`).
     pub fn hit(&self, m: &[u8; 32], s: &Unit, r: &[u8; 32]) -> [u8; 32] {
-        self.bind.hit(m, s, &beacon(m, &s.to_bytes(), r))
+        self.bind.hit(m, &s.tid, &beacon(m, s.tid.as_bytes(), r))
     }
 }
 
@@ -465,7 +471,7 @@ impl Adv {
     /// Sends a whole filter showing match values `ms` of S.
     pub fn filter(&mut self, h: &mut Side, ms: &[[u8; 32]], s: &Unit) {
         let r = self.r();
-        let bs: Vec<[u8; 32]> = ms.iter().map(|m| beacon(m, &s.to_bytes(), &r)).collect();
+        let bs: Vec<[u8; 32]> = ms.iter().map(|m| beacon(m, s.tid.as_bytes(), &r)).collect();
         let f = osis_proto::filter::filter_width(bs.len());
         let mut v: Vec<u64> = bs.iter().map(|b| osis_proto::filter::beacon_value(b, f)).collect();
         v.sort_unstable();
@@ -489,7 +495,7 @@ impl Adv {
 
     /// The tag Adv answers a Hit on `m` with (computable by anyone holding `m`).
     pub fn tag_on(&self, m: &[u8; 32], s: &Unit) -> [u8; 32] {
-        self.bind.tag(m, s, &beacon(m, &s.to_bytes(), &self.r()))
+        self.bind.tag(m, &s.tid, &beacon(m, s.tid.as_bytes(), &self.r()))
     }
 }
 

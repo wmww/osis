@@ -1,5 +1,5 @@
-//! What opens reads of its own node (spec/sync-opens.md §4): per unit the credentials it
-//! holds now. `Holds` is the one seam: the product reads it from the engine's facade and `unread`
+//! What opens reads of its own node (spec/sync-opens.md §4): per sharing point the credentials
+//! it holds now, per unit how it holds it and the sharing points covering its thing. `Holds` is the one seam: the product reads it from the engine's facade and `unread`
 //! (`NodeHolds`); a test from a table.
 
 use super::cred::{Shown, Tested};
@@ -10,6 +10,8 @@ use crate::unread::{Unread, UnreadCredentials};
 use osis_engine::sync::ReadCredentials;
 use osis_proto::{Code, DepositItem};
 use osis_base::memo::Effects;
+use osis_base::{Role, Tid};
+use std::collections::{BTreeMap, BTreeSet};
 use osis_store::Named;
 use std::sync::Arc;
 
@@ -18,10 +20,38 @@ pub fn named(proven: &Proven) -> Named {
     proven.named.clone()
 }
 
-/// One unit's credentials at this node (spec/sync-opens.md §4 Admissible).
+/// How this node holds unit S (spec/sync-opens.md §4 Finding units): its class there, and the
+/// sharing points whose open covers S's thing, each with its effective role there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Naming {
+    pub holding: Holding,
+    pub covering: Arc<BTreeMap<Tid, Role>>,
+}
+
+impl Naming {
+    pub fn digest(&self) -> [u8; 32] {
+        let mut h = osis_base::hash::Hasher::new();
+        h.update(&[self.holding as u8]);
+        for (p, r) in self.covering.iter() {
+            h.update(p.as_bytes()).update(&[*r as u8]);
+        }
+        h.finalize()
+    }
+}
+
+/// What moved since `Holds::due` was last read.
+#[derive(Clone, Debug, Default)]
+pub struct Due {
+    /// Sharing points whose `Creds` may have moved (or that came or went).
+    pub points: Vec<Tid>,
+    /// Units whose `Naming` may have moved (or that came or went).
+    pub units: Vec<Unit>,
+}
+
+/// One sharing point's credentials at this node (spec/sync-opens.md §4 Admissible).
 #[derive(Clone, Debug, Default)]
 pub struct Creds {
-    /// How the node holds S: read, as a stub, or kept unread.
+    /// How the node holds P's unit: read, as a stub, or kept unread.
     pub holding: Option<Holding>,
     /// Credentials it shows.
     pub shows: Vec<Shown>,
@@ -66,6 +96,8 @@ impl Creds {
     /// whose sync key it knows (`ReadCredentials::claim_keys`).
     pub fn reader(rc: &ReadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds::default();
+        // read proofs first: a reader opens at read where it can
+        c.shows.extend(rc.read.iter().filter(|(_, cur)| *cur).map(|(p, _)| Shown::Read(*p)));
         for h in rc.at_head() {
             c.shows.push(Shown::Proof(h.proof, h.sync_pk));
         }
@@ -74,7 +106,8 @@ impl Creds {
             c.step = rc.keys.sync.clone();
             c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or_else(|| head.keys(osis_crypto::RoleKey::Sync).first().map(|k| k.to_bytes()));
         }
-        c.tests = rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)).collect();
+        c.tests = rc.read.iter().map(|(p, _)| Tested::Read(*p)).collect();
+        c.tests.extend(rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)));
         c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? })));
         c
     }
@@ -104,42 +137,48 @@ impl Creds {
 pub trait Holds {
     /// The node's generator (nonces, record ids).
     fn rng(&mut self) -> &mut dyn osis_crypto::NodeRng;
-    /// The units whose `Creds` may have moved since the last call (each settled again; the
-    /// product's is the memo effects' `due`).
-    fn due(&mut self) -> Vec<Unit>;
-    /// S's credentials, `None` when this node does not sync S.
-    fn creds(&mut self, s: &Unit) -> Option<Arc<Creds>>;
+    /// The sharing points and units that may have moved since the last call (each settled again;
+    /// the product's is the memo effects' `due`).
+    fn due(&mut self) -> Due;
+    /// P's credentials, `None` when this node does not follow P as a sharing point.
+    fn creds(&mut self, p: &Tid) -> Option<Arc<Creds>>;
+    /// How this node holds S, `None` when it does not sync S.
+    fn naming(&mut self, s: &Unit) -> Option<Naming>;
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
-    /// An ended member's `until` (spec/sync-opens.md §6): at a node keeping S unread the position
-    /// of its head's event; at a reader the highest position at which an entry in S of a rotation
-    /// superseding `by`'s sync epoch was first logged, else the node log's end.
-    fn until(&mut self, s: &Unit, by: &Credential) -> Position;
+    /// An ended open's `until` (spec/sync-opens.md §6), judged in P's unit: at a node keeping it
+    /// unread the position of its head's event; at a reader the highest position at which an
+    /// entry there of a rotation superseding `by`'s sync epoch was first logged, else the node
+    /// log's end.
+    fn until(&mut self, p: &Tid, by: &Credential) -> Position;
     /// The cursor naming `pos` of this node's log, for a Lost.
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
-    /// The head of S a Head answer gave (`Engine::hear_head`).
-    fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead);
-    /// Whether a peer proving `proven` is answered Head of S not open on its connection, by the
+    /// The head of P a Head answer gave (`Engine::hear_head`).
+    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead);
+    /// Whether a peer proving `proven` is answered Head of P not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
-    fn answers_head(&mut self, s: &Unit, proven: &Proven) -> bool;
+    fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
 }
 
 /// The memo effects opens follows (notes/sync-facade.md, Effects): the units this node syncs,
-/// and per unit of it the digest of its credentials. A step settles only the keys whose reads
-/// moved.
+/// per unit the digest of its naming, and per sharing point followed (a unit of it synced, it a
+/// sharing point) the digest of its credentials. A step settles only the keys whose reads moved.
 #[derive(Clone)]
 pub struct Fx {
     set: crate::set::SyncsFollow,
-    creds: Effects<Unit, Option<[u8; 32]>>,
+    naming: Effects<Unit, Option<[u8; 32]>>,
+    creds: Effects<Tid, Option<[u8; 32]>>,
+    /// Per sharing point followed, its units synced here.
+    points: BTreeMap<Tid, BTreeSet<Unit>>,
 }
 
 impl Default for Fx {
     fn default() -> Fx {
-        Fx { set: crate::set::SyncsFollow::default(), creds: Effects::new("opens credentials") }
+        Fx { set: crate::set::SyncsFollow::default(), naming: Effects::new("opens naming"), creds: Effects::new("opens credentials"), points: BTreeMap::new() }
     }
 }
 
@@ -155,6 +194,28 @@ pub struct NodeHolds<'a, 'c> {
     pub cx: &'a mut Cx<'c>,
     pub unread: &'a Unread,
     pub fx: &'a mut Fx,
+}
+
+/// The unit of P this node syncs (its thing unit, else its kept unit).
+fn point_unit(cx: &mut Cx, p: &Tid) -> Option<Unit> {
+    [Unit::thing(*p), Unit::kept(*p)].into_iter().find(|s| cx.store.synced(s).is_some())
+}
+
+/// P's credentials: those of its unit synced here, P a sharing point.
+fn point_creds(cx: &mut Cx, unread: &Unread, p: &Tid) -> Option<Arc<Creds>> {
+    let s = point_unit(cx, p)?;
+    if !cx.engine.is_sharing_point(p) {
+        return None;
+    }
+    node_creds(cx, unread, &s)
+}
+
+/// How this node holds S: its holding, and the sharing points covering S's thing.
+fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
+    let (_, holding) = cx.store.synced(s)?;
+    // a failed read covers nothing
+    let covering = cx.engine.covering(s).unwrap_or_default();
+    Some(Naming { holding, covering })
 }
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
@@ -213,38 +274,80 @@ impl Holds for NodeHolds<'_, '_> {
         &mut *self.cx.rng
     }
 
-    fn due(&mut self) -> Vec<Unit> {
-        let mut out = Vec::new();
+    fn due(&mut self) -> Due {
+        let mut out = Due::default();
+        let mut touched = BTreeSet::new();
         // the units this node syncs: what moved of them alone
         for (s, _, now) in self.fx.set.settle(self.cx.store) {
             match now {
-                Some(_) => self.fx.creds.want(s),
+                Some(_) => self.fx.naming.want(s),
                 None => {
-                    self.fx.creds.unwant(&s);
-                    out.push(s);
+                    self.fx.naming.unwant(&s);
+                    out.units.push(s);
+                    touched.insert(s);
                 }
             }
         }
-        for s in self.fx.creds.due() {
-            let (cx, unread) = (&mut *self.cx, self.unread);
-            if self.fx.creds.settle(&s, || node_creds(cx, unread, &s).map(|c| c.digest())).is_some() {
-                out.push(s);
+        for s in self.fx.naming.due() {
+            let cx = &mut *self.cx;
+            if self.fx.naming.settle(&s, || node_naming(cx, &s).map(|n| n.digest())).is_some() {
+                out.units.push(s);
+                touched.insert(s);
             }
         }
+        // a unit whose thing is a sharing point (it covers itself) makes the point followed
+        for s in touched {
+            let is_point = self.fx.naming.current(&s).flatten().is_some() && node_naming(self.cx, &s).is_some_and(|n| n.covering.contains_key(&s.tid));
+            let set = self.fx.points.entry(s.tid).or_default();
+            let was = !set.is_empty();
+            if is_point {
+                set.insert(s);
+            } else {
+                set.remove(&s);
+            }
+            let now = !set.is_empty();
+            if !now {
+                self.fx.points.remove(&s.tid);
+            }
+            if was != now {
+                if now {
+                    self.fx.creds.want(s.tid);
+                } else {
+                    self.fx.creds.unwant(&s.tid);
+                }
+            }
+            out.points.push(s.tid);
+        }
+        for p in self.fx.creds.due() {
+            let (cx, unread) = (&mut *self.cx, self.unread);
+            if self.fx.creds.settle(&p, || point_creds(cx, unread, &p).map(|c| c.digest())).is_some() {
+                out.points.push(p);
+            }
+        }
+        out.points.sort();
+        out.points.dedup();
         out
     }
 
-    fn creds(&mut self, s: &Unit) -> Option<Arc<Creds>> {
-        node_creds(self.cx, self.unread, s)
+    fn creds(&mut self, p: &Tid) -> Option<Arc<Creds>> {
+        if !self.fx.points.contains_key(p) {
+            return None;
+        }
+        point_creds(self.cx, self.unread, p)
+    }
+
+    fn naming(&mut self, s: &Unit) -> Option<Naming> {
+        node_naming(self.cx, s)
     }
 
     fn named(&mut self, proven: &Proven) -> Named {
         named(proven)
     }
 
-    fn until(&mut self, s: &Unit, by: &Credential) -> Position {
-        // a store failure ends the member at the log's end read before it (0: nothing served)
-        member_until(self.cx, s, by).unwrap_or(0)
+    fn until(&mut self, p: &Tid, by: &Credential) -> Position {
+        let Some(s) = point_unit(self.cx, p) else { return self.cx.store.log_bounds().map_or(0, |b| b.0) };
+        // a store failure ends the open at the log's end read before it (0: nothing served)
+        member_until(self.cx, &s, by).unwrap_or(0)
     }
 
     fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
@@ -256,13 +359,16 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.store.take_deposit(item, Some(src)).unwrap_or(Code::RATE_LIMITED)
     }
 
-    fn answers_head(&mut self, s: &Unit, proven: &Proven) -> bool {
+    fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool {
+        let Some(s) = point_unit(self.cx, p) else { return false };
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
-        self.cx.engine.proven(&proven.named.claims, &none).and_then(|p| self.cx.engine.answers_head(s, &p)).unwrap_or(false)
+        self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
     }
 
-    fn hear_head(&mut self, s: &Unit, head: osis_blob::WireHead) {
+    fn hear_head(&mut self, p: &Tid, head: osis_blob::WireHead) {
+        let s = point_unit(self.cx, p).unwrap_or(Unit::thing(*p));
+        let s = &s;
         let keys: Vec<[u8; 32]> = head.sync.iter().map(|(k, _)| k.to_bytes()).collect();
         self.cx.engine.hear_head(s, head);
         // held as a stub: its entries bound to the heard head, come before its step keys were

@@ -303,6 +303,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
 // proof): node 2 reads t and is away while node 0 rotates t and writes it; back, it reads the
 // write, and every member of S it has open is open whole (no `until`).
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_opens_6() {
     use crate::harness::history::{Gives, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);

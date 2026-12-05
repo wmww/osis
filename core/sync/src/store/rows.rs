@@ -95,10 +95,11 @@ pub(crate) mod tag {
     pub(crate) const SEEN: u8 = b'd';
     pub(crate) const ROOM_AT: u8 = b'f';
     // opens: the record's own state (record-wide), the peer's filter by generation (record-wide),
-    // a member of the shared set
+    // a member of the shared set, an open (record-wide, by sharing point)
     pub(crate) const OPENS: u8 = b'R';
     pub(crate) const FILTER: u8 = b'F';
     pub(crate) const MEMBER: u8 = b'M';
+    pub(crate) const OPEN: u8 = b'O';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry

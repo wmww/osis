@@ -436,6 +436,9 @@ pub struct ReadCredentials {
     /// (`Engine::claimants`), each with the sync key of its epoch where known (which signs the
     /// answer).
     pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
+    /// The read proof of each read secret of S's thing held here, newest first, each with whether
+    /// its epoch is current (spec/sync-opens.md §4 Admissible: a current one shown, all tested).
+    pub read: Vec<([u8; 32], bool)>,
 }
 
 impl ReadCredentials {
@@ -800,6 +803,21 @@ impl Engine {
     pub fn read_credentials(&mut self, s: &Unit) -> Result<Option<Arc<ReadCredentials>>> {
         self.follow_read_things()?;
         osis_base::memo::Memo::get_in(self, |e| &e.core.read_credentials, s, |e| e.read_credentials_now(s))
+    }
+
+    /// The sharing points whose open covers `s`'s thing (spec/sync-opens.md §4 Covers), each with
+    /// its effective role there, by the role entries held: the thing itself where it is a sharing
+    /// point (admin), and every sharing point holding a role on it, through holders and record
+    /// grants. A memo per unit.
+    pub fn covering(&mut self, s: &Unit) -> Result<Arc<BTreeMap<Tid, osis_base::Role>>> {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.covering, s, |e| Ok(Arc::new(e.core.covering_now(&s.tid))))
+    }
+
+    /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role entries held: one
+    /// whose record is not held yet counts, since nothing here says it is not (a link's K before
+    /// its record arrives, spec/permissions.md §7 Redeem).
+    pub fn is_sharing_point(&mut self, t: &Tid) -> bool {
+        self.core.created(t).is_none() || self.core.sharing_point(t)
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,

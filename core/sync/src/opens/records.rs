@@ -1,14 +1,17 @@
 //! Opens' rows in a peer's record (spec/sync-opens.md §3): the record's own state (`acked_pos`,
 //! this side's filter generations, the peer's filter's shape), the peer's filter by generation,
-//! each member of the shared set with the beacon it was opened by. Where a closed member stopped lasts its connection and is
+//! each open with its level, credential, beacon and `until`, each member of the shared set with
+//! the opens it was found within. Where a closed member stopped lasts its connection and is
 //! never written. A record in use is held in memory while a connection holds it; its changes are
 //! written at the end of the node's step (`Opens::flush`), after streams wrote the positions
 //! they move, so a crash between the two leaves opens' older word, which streams' rows cover
 //! (a member left is where streams stopped it).
 
-use super::{Member, OwnFilter, PeerFilter, Record, Shape};
+use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape};
 use crate::types::Unit;
-use crate::store::rows::tag::{FILTER, MEMBER, OPENS};
+use crate::store::rows::tag::{FILTER, MEMBER, OPEN, OPENS};
+use osis_base::Tid;
+use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass};
 use osis_store::{Error, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +25,8 @@ pub(super) struct Dirty {
     pub used: bool,
     /// Members (and their rejoins) to write as memory holds them.
     pub members: BTreeSet<Unit>,
+    /// Opens to write as memory holds them.
+    pub opens: BTreeSet<Tid>,
     /// Generations of the peer's filter arrived, each encoded.
     pub filter: Option<Arrived>,
 }
@@ -104,42 +109,74 @@ fn class_of(b: u8) -> Res<SourceClass> {
     }
 }
 
-fn encode_member(m: &Member, basis: &[u8; 32]) -> Vec<u8> {
-    let mut w = vec![class_byte(m.class), class_byte(m.own)];
-    let (tag, k) = match m.by {
-        Credential::SyncProof(k) => (0, k),
-        Credential::ClaimKey(k) => (1, k),
-    };
-    w.push(tag);
-    w.extend_from_slice(&k);
-    match m.until {
+fn put_until(w: &mut Vec<u8>, until: Option<u64>) {
+    match until {
         Some(p) => {
             w.push(1);
             w.extend_from_slice(&p.to_be_bytes());
         }
         None => w.push(0),
     }
-    w.extend_from_slice(basis);
+}
+
+fn get_until(r: &mut Rd<'_>) -> Res<Option<u64>> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(r.u64()?)),
+        _ => Err(corrupt()),
+    }
+}
+
+/// A member: its classes, its `until` and the opens it was found within (its credential is
+/// theirs, read back from them).
+fn encode_member(m: &Member) -> Vec<u8> {
+    let mut w = vec![class_byte(m.class), class_byte(m.own)];
+    put_until(&mut w, m.until);
+    for p in &m.via {
+        w.extend_from_slice(p.as_bytes());
+    }
     w
 }
 
-fn decode_member(v: &[u8]) -> Res<(Member, [u8; 32])> {
+fn decode_member(v: &[u8]) -> Res<Member> {
     let mut r = Rd(v);
     let class = class_of(r.u8()?)?;
     let own = class_of(r.u8()?)?;
+    let until = get_until(&mut r)?;
+    let mut via = BTreeSet::new();
+    while !r.0.is_empty() {
+        via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
+    }
+    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), until, via })
+}
+
+fn encode_open(o: &Open) -> Vec<u8> {
+    let mut w = vec![u8::from(o.level == Level::Read)];
+    let (tag, k) = match o.by {
+        Credential::SyncProof(k) => (0, k),
+        Credential::ClaimKey(k) => (1, k),
+        Credential::ReadProof(k) => (2, k),
+    };
+    w.push(tag);
+    w.extend_from_slice(&k);
+    put_until(&mut w, o.until);
+    w.extend_from_slice(&o.beacon);
+    w
+}
+
+fn decode_open(v: &[u8]) -> Res<Open> {
+    let mut r = Rd(v);
+    let level = if r.u8()? == 1 { Level::Read } else { Level::Sync };
     let by = match r.u8()? {
         0 => Credential::SyncProof(r.a32()?),
         1 => Credential::ClaimKey(r.a32()?),
+        2 => Credential::ReadProof(r.a32()?),
         _ => return Err(corrupt()),
     };
-    let until = match r.u8()? {
-        0 => None,
-        1 => Some(r.u64()?),
-        _ => return Err(corrupt()),
-    };
-    let basis = r.a32()?;
+    let until = get_until(&mut r)?;
+    let beacon = r.a32()?;
     r.end()?;
-    Ok((Member { class, own, by, until }, basis))
+    Ok(Open { level, by, until, beacon })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -147,7 +184,7 @@ fn decode_member(v: &[u8]) -> Res<(Member, [u8; 32])> {
 /// read at a take).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, named: rec.named, kept: true, members: BTreeMap::new(), basis: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false };
+    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false };
     if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
         let mut d = Rd(&v);
         r.acked_pos = d.u64()?;
@@ -165,10 +202,16 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     if let Some(p) = r.peer.as_mut().filter(|_| filter) {
         p.values = std::sync::Arc::new(filter_values(t, id, p.f)?);
     }
+    for (k, v) in t.record_wide_rows(id, OPEN)? {
+        let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
+        r.opens.insert(p, decode_open(&v)?);
+    }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
-        let (m, basis) = decode_member(&v)?;
+        let mut m = decode_member(&v)?;
+        if let Some((by, _)) = super::derive(&r.opens, &m.via) {
+            m.by = by;
+        }
         r.members.insert(s, m);
-        r.basis.insert(s, basis);
     }
     Ok(Some(r))
 }
@@ -211,12 +254,15 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     if d.core {
         t.record_put_wide_row(id, OPENS, b"", encode_core(r))?;
     }
+    for p in d.opens {
+        match r.opens.get(&p) {
+            Some(o) => t.record_put_wide_row(id, OPEN, p.as_bytes(), encode_open(o))?,
+            None => drop(t.record_remove_wide_row(id, OPEN, p.as_bytes())?),
+        }
+    }
     for s in d.members {
         match r.members.get(&s) {
-            Some(m) => match r.basis.get(&s) {
-                Some(b) => t.record_put_row(id, MEMBER, &s, b"", encode_member(m, b))?,
-                None => drop(t.record_remove_row(id, MEMBER, &s, b"")?),
-            },
+            Some(m) => t.record_put_row(id, MEMBER, &s, b"", encode_member(m))?,
             None => drop(t.record_remove_row(id, MEMBER, &s, b"")?),
         }
     }

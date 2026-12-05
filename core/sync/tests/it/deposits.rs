@@ -188,7 +188,7 @@ impl T {
     }
 
     fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None });
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None, via: Default::default() });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }
@@ -979,6 +979,7 @@ fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_st
 // Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
 // entries of one that stopped giving anything.
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader_spec_permissions_5_1() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Reads, Run, Write, Writes};

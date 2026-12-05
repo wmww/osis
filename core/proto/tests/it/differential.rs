@@ -160,21 +160,21 @@ fn events(v: &Value, cursorless: bool) -> R {
     })
 }
 
-/// A class (spec/wire.md §11.2 Offer): 0 reads, 1 keeps unread, 2 holds for keys.
-fn class(v: &Value) -> R {
-    ok(uint(v).is_some_and(|c| c <= 2), "class")
-}
-
 fn item(v: &Value) -> R {
     let a = arr(v)?;
     match (a.first().and_then(uint), a.len()) {
-        (Some(0), 4) => b(&a[1], 32).and(opt_of(&a[2], |s| b(s, 64))).and(class(&a[3])),
+        (Some(0), 4) => b(&a[1], 32).and(opt_of(&a[2], |s| b(s, 64))).and(level(&a[3])),
         (Some(2), 5) => unit(&a[1]).and(bmax(&a[2], MAX_BLOB)).and(b(&a[3], 57)).and(b(&a[4], 64)),
         _ => Err("item"),
     }
 }
 
-/// A Shared answer: only code 0 carries anything (a class other than 0 included), and a `sig` only
+/// A level (spec/wire.md §11.2 Offer): 0 sync, 1 read.
+fn level(v: &Value) -> R {
+    ok(uint(v).is_some_and(|c| c <= 1), "level")
+}
+
+/// A Shared answer: only code 0 carries anything (a level other than 0 included), and a `sig` only
 /// beside a tag.
 fn shared(v: &Value) -> R {
     let a = tuple(v, 4)?;
@@ -183,7 +183,7 @@ fn shared(v: &Value) -> R {
     tag.map_or(Ok(()), |t| b(t, 32))?;
     let sig = opt(&a[2])?;
     sig.map_or(Ok(()), |s| b(s, 64))?;
-    class(&a[3])?;
+    level(&a[3])?;
     ok(code == 0 || (tag.is_none() && sig.is_none() && uint(&a[3]) == Some(0)), "refusal carrying")?;
     ok(sig.is_none() || tag.is_some(), "sig without tag")
 }
@@ -252,7 +252,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 43..=46 | 51);
+    let push = matches!(kind, 29 | 43..=46 | 51 | 52);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
@@ -350,7 +350,32 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         45 => n(1).and_then(|_| b(&a[0], 32)),
-        46 => n(2).and_then(|_| list(&a[0], 0, 4096, unit)).and_then(|_| boolean(&a[1])),
+        46 => n(2).and_then(|_| list(&a[0], 0, 4096, |o| {
+            let o = tuple(o, 3)?;
+            b(&o[0], SID)?;
+            level(&o[1])?;
+            b(&o[2], 32)
+        })).and_then(|_| boolean(&a[1])),
+        // Units: a size carries `n` and no units; a list no gone class; an answer and a size no `more`
+        52 => n(5).and_then(|_| b(&a[0], SID)).and_then(|_| {
+            let kind = uint(&a[1]).filter(|k| *k <= 3).ok_or("units kind")?;
+            let n = uint(&a[2]).ok_or("n")?;
+            list(&a[3], 0, 4096, |x| {
+                let x = tuple(x, 2)?;
+                unit(&x[0])?;
+                ok(uint(&x[1]).is_some_and(|c| c <= 2 || (c == 255 && kind >= 2)), "units class")
+            })?;
+            let more = match &a[4] {
+                Value::Bool(m) => *m,
+                _ => return Err("more"),
+            };
+            let empty = arr(&a[3])?.is_empty();
+            ok(match kind {
+                0 => empty && !more,
+                3 => n == 0 && !more,
+                _ => n == 0,
+            }, "units")
+        }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
             // groups of a unit and its commit IDs, each once per group, 1024 IDs in all
             let total = std::cell::Cell::new(0usize);

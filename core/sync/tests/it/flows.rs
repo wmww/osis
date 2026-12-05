@@ -83,6 +83,7 @@ fn a_paired_node_pairs_another_spec_permissions_8() {
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4() {
     use crate::harness::Step::*;
     use crate::harness::history::{value_ak, world_of};

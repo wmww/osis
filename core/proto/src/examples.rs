@@ -151,11 +151,11 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]) }),
         ("beacons", Msg::Beacons { id: top(36), generation: 1, base: None, f: 9, lo: 0, hi: 512, gcs, more: false }),
         ("beacons additions", Msg::Beacons { id: top(37), generation: 2, base: Some(1), f: 9, lo: 0, hi: 512, gcs: vec![], more: false }),
-        ("offer", Msg::Offer { id: top(37), items: vec![OfferItem::Hit { hit: [9; 32], sig: None, class: SourceClass::Reader }, OfferItem::Hit { hit: [10; 32], sig: Some(open(&f.sync)), class: SourceClass::Stub }] }),
+        ("offer", Msg::Offer { id: top(37), items: vec![OfferItem::Hit { hit: [9; 32], sig: None, level: Level::Read }, OfferItem::Hit { hit: [10; 32], sig: Some(open(&f.sync)), level: Level::Sync }] }),
         ("offer with a deposit", Msg::Offer { id: top(38), items: vec![OfferItem::Deposit(DepositItem { unit: u, blob: deposited, wrap: dep_wrap, sig: dep_sig })] }),
         ("lost", Msg::Lost { id: top(38), items: vec![(u, None), (other, Some(cursor(0x38)))] }),
-        ("shared", Msg::Shared { id: top(37), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: None, class: SourceClass::Store }, SharedItem::code(Code::DECLINED)] }),
-        ("shared on a claim", Msg::Shared { id: top(39), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: Some(open(&f.sync)), class: SourceClass::Stub }, SharedItem::code(Code::UNKNOWN_UNIT)] }),
+        ("shared", Msg::Shared { id: top(37), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: None, level: Level::Read }, SharedItem::code(Code::DECLINED)] }),
+        ("shared on a claim", Msg::Shared { id: top(39), items: vec![SharedItem { code: Code::OK, tag: Some([7; 32]), sig: Some(open(&f.sync)), level: Level::Sync }, SharedItem::code(Code::UNKNOWN_UNIT)] }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
         ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
         (
@@ -167,7 +167,10 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Full(true)), (u, Event::Refused(id(0xb1), Code::NOT_HEAD_KEY)), (u, added)], cursor: None, report: false, seq: 0 }))),
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("digest", Msg::Digest { digest: [0x31; 32] }),
-        ("members", Msg::Members { units: vec![u, other], more: false }),
+        ("members", Msg::Members { opens: vec![(l, Level::Read, [0x33; 32])], more: false }),
+        ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, units: vec![], more: false }),
+        ("units list", Msg::Units { tid: l, kind: UnitsKind::List, n: 0, units: vec![(u, Some(SourceClass::Reader)), (other, Some(SourceClass::Store))], more: false }),
+        ("units answer", Msg::Units { tid: l, kind: UnitsKind::Answer, n: 0, units: vec![(u, Some(SourceClass::Stub)), (other, None)], more: false }),
         ("head moved", Msg::HeadMoved { unit_tid: l }),
     ]
 }
@@ -261,7 +264,8 @@ pub fn rejections() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         ("stream refusing for room", "shape", event_in("stream with no cursor", 2, list(vec![int(4), bytes(32, 1), int(12)]))),
         ("applied with a cursor of 257 bytes", "size", with(&m("applied"), 2, Some(bytes(257, 0)))),
         ("digest of 31 bytes", "size", with(&m("digest"), 2, Some(bytes(31, 0)))),
-        ("members with a unit of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![bytes(16, 0)])))),
+        ("members with a digest of 16 bytes", "size", with(&m("members"), 2, Some(list(vec![list(vec![bytes(15, 0), int(0), bytes(16, 0)])])))),
+        ("units size with units", "layout", with(&m("units list"), 3, Some(int(0)))),
         ("head moved with a unit of 16 bytes", "size", with(&m("head moved"), 2, Some(bytes(16, 0)))),
     ]
 }

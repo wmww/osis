@@ -11,6 +11,10 @@ fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
+fn tid(n: u8) -> Tid {
+    Tid::from_bytes([n; 15])
+}
+
 fn b(n: u32) -> BlobId {
     let mut id = [0; 32];
     id[..4].copy_from_slice(&n.to_be_bytes());
@@ -361,16 +365,16 @@ fn changed_at_has_its_own_sequence() {
     let (d, mut rng, mut s) = fresh(cfg());
     add(&mut s, &mut rng, 1);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.changed_note(l(1), &[1; 32]).unwrap(), Some(1));
-    assert_eq!(t.changed_note(l(1), &[1; 32]).unwrap(), None, "an unchanged fingerprint moves nothing");
-    assert_eq!(t.changed_note(l(1), &[2; 32]).unwrap(), Some(2));
+    assert_eq!(t.changed_note(&tid(1), &[1; 32]).unwrap(), Some(1));
+    assert_eq!(t.changed_note(&tid(1), &[1; 32]).unwrap(), None, "an unchanged fingerprint moves nothing");
+    assert_eq!(t.changed_note(&tid(1), &[2; 32]).unwrap(), Some(2));
     assert_eq!(t.log_end().unwrap(), 1, "the log does not move");
     t.commit().unwrap();
     drop(s);
     let mut s = reopen(&d);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.changed_note(l(2), &[1; 32]).unwrap(), Some(3), "a position is never given twice");
-    assert_eq!(t.changed_at(&l(1)).unwrap(), Some(2));
+    assert_eq!(t.changed_note(&tid(2), &[1; 32]).unwrap(), Some(3), "a position is never given twice");
+    assert_eq!(t.changed_at(&tid(1)).unwrap(), Some(2));
 }
 
 fn filled(n: u32) -> (MemDevice, Vec<u8>) {

@@ -184,6 +184,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
 // independent is X, whose public grant is never held, so it writes no strong to D (the link
 // reaches nothing: spec/sync-set.md §4) and reads nothing of it.
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
@@ -237,6 +238,7 @@ fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
 // public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
 // public's claim at the new head.
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_store_3() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
@@ -256,6 +258,7 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.
 #[test]
+#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();

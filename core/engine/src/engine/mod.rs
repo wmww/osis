@@ -844,6 +844,7 @@ pub struct Core {
     pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
     /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
     pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<osis_base::Address>>>,
+    pub(crate) covering: memo::Memo<crate::sync::Unit, Arc<BTreeMap<Tid, osis_base::Role>>>,
     /// `Engine::proven` per (claims, copies) digest (`memo`): opens reads a connection's per sync
     /// ID at each step.
     pub(crate) proven: memo::Memo<[u8; 32], Arc<Vec<crate::sync::ProvenThing>>>,
@@ -1857,6 +1858,7 @@ impl Core {
             sync_things: _,
             sync_set: _,
             dial_peers: _,
+            covering: _,
             proven: _,
             addenda_owed: _,
             // built again from the journaled `ix.paths_unknown` (`apply::paths::Wait`)
@@ -2122,6 +2124,7 @@ impl Core {
             sync_things: memo::Memo::new("sync: things"),
             sync_set: memo::Memo::new("sync: sync set"),
             dial_peers: memo::Memo::new("sync: dial peers"),
+            covering: memo::Memo::new("sync: covering"),
             proven: memo::Memo::new("sync: proven"),
             addenda_owed: crate::flows::addenda::Decides::default(),
             own_roles: memo::Cutoff::new("own roles"),

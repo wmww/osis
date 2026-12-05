@@ -81,6 +81,8 @@ pub fn class_of(h: Holding) -> SourceClass {
 pub enum Credential {
     /// The sync proof of this sync key.
     SyncProof([u8; 32]),
+    /// A read proof (its value).
+    ReadProof([u8; 32]),
     /// A claim key (its public key).
     ClaimKey([u8; 32]),
 }

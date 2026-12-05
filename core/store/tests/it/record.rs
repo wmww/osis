@@ -218,7 +218,7 @@ fn a_lookup_reads_only_the_records_of_the_proven_things() {
 
 
 // a module's rows in a record (notes/sync-store.md, Rows other modules keep): counted in the record's bytes, gone
-// with the record (eviction) and with their unit (`changed_forget`), never written into a
+// with the record (eviction) and with their unit (`records_forget_unit`), never written into a
 // record that is gone
 #[test]
 fn owned_rows_go_with_the_record_and_the_unit() {

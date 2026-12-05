@@ -422,7 +422,7 @@ fn reused_request_id_closes_spec_wire_11_1() {
 fn pushes_wait_for_room_spec_sync_streams_2() {
     let mut p = quiet_pair();
     let digest = Msg::Digest { digest: [1; 32] };
-    let big = Msg::Members { units: vec![osis_blob::UnitName([2; 33]); 4096], more: true };
+    let big = Msg::Members { opens: vec![(osis_base::Tid::from_bytes([2; 15]), osis_proto::Level::Sync, [2; 32]); 4096], more: true };
     let n = big.encode().len() as u64 + 4;
     let fit = (REPLY_BUDGET as u64 / n) as usize;
     for _ in 0..fit {

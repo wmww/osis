@@ -110,7 +110,10 @@ impl Engine {
     /// (spec/sync.md §3): its thing unit read, or as a stub where it is held as a stub alone (its
     /// role entries alone); its kept unit kept unread.
     pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Unit, Holding)>> {
-        let read = if self.core.ix.closure.stub_only(t) { Holding::Stub } else { Holding::Read };
+        // a thing followed outside the node closure (a link's K, a locator's target) is held
+        // read only once a read secret of it is held, else as a stub (spec/sync-set.md §2)
+        let outside = self.core.ix.closure.class(t).is_none() && !self.core.epochs(t).is_some_and(|e| e.role(Role::Read).holds_any());
+        let read = if self.core.ix.closure.stub_only(t) || outside { Holding::Stub } else { Holding::Read };
         Ok(match self.thing_sync(t)? {
             ThingSync::Read(ids) => ids.into_iter().map(|s| (s, read)).collect(),
             ThingSync::Unread(ids) => ids.into_iter().map(|s| (s, Holding::Unread)).collect(),
@@ -247,6 +250,11 @@ impl Engine {
                 let seed = osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x);
                 let sync = SigningSecret::from_seed(&seed);
                 c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof: osis_crypto::kdf::sync_proof(&seed), deposit: osis_crypto::role_key(osis_crypto::RoleKey::Deposit, x), sync });
+            }
+            let read = e.role(Role::Read);
+            let current = read.current();
+            for (epoch, x) in read.held_newest_first() {
+                c.read.push((osis_crypto::kdf::read_proof(x.secret()), current.contains(&epoch)));
             }
         }
         Ok(())

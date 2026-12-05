@@ -9,7 +9,7 @@
 use osis_base::BlobId;
 use osis_blob::UnitName;
 use osis_proto::msg::flow;
-use osis_proto::{Code, Event, Flow, FrameDecoder, Msg, OfferItem, Stream, encode_frame};
+use osis_proto::{Code, Event, Flow, FrameDecoder, Msg, Stream, encode_frame};
 use osis_sync::{ConnId, Out};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,8 +28,8 @@ pub enum Lie {
     /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1), while it
     /// takes them.
     RefuseRoles,
-    /// Declares this class for every unit it opens (`class` in its Offer items and its
-    /// accepting answers, spec/wire.md §11.2), whatever it holds.
+    /// Declares this class for every unit it names or answers (`class` in its Units pages,
+    /// spec/wire.md §11.2), whatever it holds.
     Declare(osis_proto::SourceClass),
 }
 
@@ -116,19 +116,11 @@ impl Liar {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
             }
-            (Lie::Declare(class), Msg::Offer { id, mut items }) => {
-                for i in &mut items {
-                    if let OfferItem::Hit { class: u, .. } = i {
-                        *u = class;
-                    }
+            (Lie::Declare(class), Msg::Units { tid, kind, n, mut units, more }) => {
+                for (_, c) in units.iter_mut().filter(|(_, c)| c.is_some()) {
+                    *c = Some(class);
                 }
-                vec![Msg::Offer { id, items }]
-            }
-            (Lie::Declare(class), Msg::Shared { id, mut items }) => {
-                for i in items.iter_mut().filter(|i| i.code == Code::OK) {
-                    i.class = class;
-                }
-                vec![Msg::Shared { id, items }]
+                vec![Msg::Units { tid, kind, n, units, more }]
             }
             (_, m) => vec![m],
         }

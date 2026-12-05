@@ -99,6 +99,7 @@ pub const BEACON_HIT: &str = "beacon hit";
 pub const BEACON_REPLY: &str = "beacon reply";
 /// The proof credential of a sync key, from its seed (`sync_proof`).
 pub const SYNC_PROOF: &str = "sync proof";
+pub const READ_PROOF: &str = "read proof";
 /// A thing's path key in a split commit, from its independent's read roles secret (spec/crypto.md §5).
 pub const PATH: &str = "path";
 /// A split entry's commitment to its path key (spec/crypto.md §5 Path entry).
@@ -176,6 +177,12 @@ pub fn beacon(match_value: &[u8; 32], unit: &[u8], r: &[u8; 32]) -> [u8; 32] {
 /// `ON_proofpub`).
 pub fn sync_proof(seed: &Secret32) -> [u8; 32] {
     *kdf(SYNC_PROOF, seed.expose(), b"").expose()
+}
+
+/// The match value of a read epoch's proof (spec/wire.md §8 Read proof): `kdf("read proof",
+/// read secret)`. Only a holder of that read secret computes it.
+pub fn read_proof(secret: &Secret32) -> [u8; 32] {
+    *kdf(READ_PROOF, secret.expose(), b"").expose()
 }
 
 /// Which side a Hit or a tag is sent by and the connection it binds: `(by_listener, listener key,

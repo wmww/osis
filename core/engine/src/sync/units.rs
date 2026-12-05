@@ -771,6 +771,20 @@ impl Core {
         self.roster_of(a).get(&Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
     }
 
+    /// `Engine::covering` of thing `x`: `x` where it is a sharing point, and each sharing point
+    /// with an effective role on `x` now (`Timelines::roles_now`: through holders and record
+    /// grants), the public aside. Who writes it: the admins of `x` and of each thing on the way.
+    pub(crate) fn covering_now(&self, x: &Tid) -> std::collections::BTreeMap<Tid, Role> {
+        let ts = crate::flows::now_ts(self);
+        let (roles, _) = self.timelines().roles_now(x, ts);
+        let mut out: std::collections::BTreeMap<Tid, Role> = roles.iter().filter(|(p, _)| **p != Tid::PUBLIC && self.sharing_point(p)).map(|(p, r)| (*p, *r)).collect();
+        // one whose record is not held is opened as a sharing point (`Engine::is_sharing_point`)
+        if self.created(x).is_none() || self.sharing_point(x) {
+            out.insert(*x, Role::Admin);
+        }
+        out
+    }
+
     /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or holding a grant
     /// other than its record grant, by the role entries held here. Who writes it: `t`'s minting
     /// (its record) and `t`'s admins (its grants).

@@ -118,7 +118,7 @@ impl Incoming {
             Incoming::Proved => Some(To::Opens),
             Incoming::Reply(to, ..) => Some(*to),
             Incoming::Request(_, m) | Incoming::Push(m) => match m.kind() {
-                34 | 36 | 37 | 38 | 40 | 45 | 46 | 49 | 51 => Some(To::Opens),
+                34 | 36 | 37 | 38 | 40 | 45 | 46 | 49 | 51 | 52 => Some(To::Opens),
                 19 | 41 | 43 | 44 | 47 => Some(To::Streams),
                 14 => Some(To::Deposits),
                 30 => Some(To::Stranded),
