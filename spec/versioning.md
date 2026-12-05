@@ -8,7 +8,7 @@ Four independent extension points, each parked separately so a node with one unk
 - **Format version**: one integer covering commit header fields, blob framing and the format constants (spec/wire.md §2). Readers MUST accept every older version forever. Writers MUST emit the oldest version that can express the commit.
 - **Merge encodings**: IDs named per fragment inside a delta (spec/crdt.md §3.1). A change to an encoding's grammar is a new encoding ID with an embedding from the old one (spec/crdt.md §7), never an in-place change.
 - **Value types**: new CBOR tags (spec/data-model.md §5).
-- **Algorithms**: enum cases on keys, signatures and sealed boxes; suite bytes and suite IDs (spec/crypto.md §8).
+- **Algorithms**: enum cases on keys, signatures and sealed boxes; suite bytes and suite IDs (spec/crypto.md §7).
 Local storage, indexes, the node-to-node protocol (spec/sync-streams.md §1, which negotiates its own version) and the API are not part of the format and change freely.
 
 ## 2. Parking rule

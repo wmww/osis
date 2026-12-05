@@ -34,14 +34,14 @@ pub use rand_core::OsRng;
 pub use rand_core::{CryptoRng, CryptoRngCore, Error as RngError, RngCore};
 pub use zeroize::Zeroizing;
 
-/// The only suite (spec/crypto.md §8): suite byte of wraps and links, suite ID of epochs.
+/// The only suite (spec/crypto.md §7): suite byte of wraps and links, suite ID of epochs.
 pub const SUITE_1: u8 = 1;
 
 /// Agility enum case of every suite 1 key, signature and sealed box (spec/wire.md §3).
 const CASE_1: u64 = 1;
 
 /// Bytes of a case 1 agility enum value `1617([1, h'..'])`, of length `len`; another case parks
-/// (spec/crypto.md §8).
+/// (spec/crypto.md §7).
 fn agility_bytes(v: &osis_base::Value, len: usize) -> Result<&[u8], Error> {
     use osis_base::Value;
     let Value::Enum(case, payload) = v else { return Err(Error::Malformed("not an enum")) };

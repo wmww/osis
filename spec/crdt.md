@@ -64,7 +64,7 @@ A reader checks that:
 - Snapshot marker (§8): a snapshot commit carries only foreign writes and consumes no counters (empty ranges).
 - `expires: T` (wall ms), optional, one per commit (§4.7).
 - `undoes: commit id` for undo commits (§4.6).
-Every other header field (signer, path, purge-by, purge request, delete keys, signature) is outside merge.
+Every other header field (signer, path, purge-by, purge request, signature) is outside merge.
 
 ## 3. Wire grammar
 

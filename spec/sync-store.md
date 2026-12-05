@@ -9,28 +9,20 @@
   - an encrypted chunk, tree node or page (spec/data-model.md §6, spec/crdt.md §8, a header list spec/commits.md §1);
   - a claim page of a commit blob (spec/wire.md §5 Claim pages).
 - A node keeping S unread cannot tell them apart except as §5 states.
-- **Layout**: **clear prefix** || ciphertext. The prefix holds a salt, an optional expiry `T`, the blob's **class** and the delete-key commitments, one per level (spec/crypto.md §7). Ciphertext: spec/crypto.md §5. Bytes, padding, **Blob ID** and the `MAX_BLOB` bound: spec/wire.md §5.
+- **Layout**: **clear prefix** || ciphertext. The prefix holds a salt, an optional expiry `T` and the blob's **class**. Ciphertext: spec/crypto.md §5. Bytes, padding, **Blob ID** and the `MAX_BLOB` bound: spec/wire.md §5.
 - An add event or fetch answer whose bytes do not hash to its blob ID is ignored, whoever sends it.
 - **Class**: durable, ephemeral or relay-only, set as spec/wire.md §5 states; how each is held: §5, §6 Relay-only.
 - **Several blobs of one commit**: one commit may travel as several blobs (purge rewrites, certificate copies, concurrent re-encryptions): same header and commit ID, each with its own key, salt and ID.
-- **Prefix of a commit encryption**: every encryption of a commit computes its prefix from the header and the aspects its sections list (spec/wire.md §4):
-  - expiry = the commit's `expires`;
-  - one commitment group per distinct delete-key set among those aspects, blinded by the new salt (spec/crypto.md §7; spec/wire.md §5);
-  - a header-only blob (spec/commits.md §5) has neither.
-  - A node opening a blob of a commit refuses it unless its prefix expiry is the one this rule gives (from the header's `expires`, class and timestamp, and whether the blob carries sections), whatever else it can check of the prefix.
+- **Prefix of a commit encryption**: its expiry is the commit's `expires`, but a header-only blob's (spec/commits.md §5), which has none (spec/wire.md §5). A node opening a blob of a commit refuses it unless its prefix expiry is the one this rule gives (from the header's `expires`, class and timestamp, and whether the blob carries sections).
 - **Chunk reuse**: a chunk reused by a later delta keeps its blob and prefix, unless it must be re-encrypted.
   - It is re-encrypted when one of these holds:
     - its class is not the new delta's commit's;
     - its expiry is earlier than the new delta's;
-    - its commitments to the thing's delete keys (levels 1 and 3) are not exactly those of the keys the reusing delta lists;
-    - it commits to a level-2 key other than the reusing delta's, and that delta lists no level-2 key or only a level-2 key;
-    - its link's salt or delete keys are not what its prefix bears (spec/data-model.md §6): a reused link is copied verbatim.
-  - Beside a level-1 or level-3 key a level-2 commitment (the purge author's) need not match.
-  - The link alone decides it: its link blind and the thing give the commitments (spec/crypto.md §7), whichever commit introduced the chunk and whether the node ever held that commit.
+    - its link's salt is not what its prefix bears (spec/data-model.md §6): a reused link is copied verbatim.
 - **Repair** of a chunk or tree node blob:
   - A node repairs the blob when all of these hold:
     - a held, unexpired delta of the node's own commit or compaction snapshot links the blob through its large values' trees, the blob not one that commit, a repair, encrypted afresh (a blob a repair reused counts as any own commit's);
-    - some source of S it reached has deleted the blob (a purger that had not seen the reuse) and none shows it present;
+    - some source of S it reached has deleted the blob (a writer that had not seen the reuse) and none shows it present;
     - the node may write the aspect and holds the blob.
   - It judges these by its view once it has applied every entry of S it can open (those it learned of with the deletion included) and holds no commit pending (not parked) on the aspect.
   - To repair, it writes each large position of the aspect's current value whose tree holds the blob again, whole and without a reset (`put_new`, spec/crdt.md §5.6), reusing every other chunk and re-encrypting the blobs it repairs (one commit for those of one own commit), with that delta's purge-by and expiry (a snapshot's: the aspect's default purge-by, no expiry).
@@ -45,7 +37,6 @@
 - **Role keys**: Ed25519 keys of the thing's epochs (spec/crypto.md §3, §4):
   - **sync** `kdf("sync key", sync secret, "")`: every holder of sync or above derives it (spec/permissions.md §1);
   - **write**: of a random write epoch, from `kdf("sync write", write secret, "")`, its public key in the epoch's keyset; of a derived one, additively derived (spec/crypto.md §4 Derived epochs);
-  - **delete**: of an admin epoch, alike from `kdf("sync delete", admin secret, "")` (spec/crypto.md §7);
   - **deposit** `kdf("sync deposit", sync secret, "")`: every holder of sync or above derives it, and nobody else (spec/sync-deposits.md §1).
 - **Sync proof** of a sync key: `kdf("sync proof", s, "")`, `s` the 32-byte seed of that sync key. Only a holder of the sync secret computes it; holding the public sync key gives nothing.
 - **What sync gives**: the sync key, so its holder opens S at peers by the sync proof (spec/sync-opens.md §4), pulls it, holds it and serves it; what its store takes and removes, reading nothing: spec/sync-judgement.md §6.
@@ -120,9 +111,9 @@ Each operation names a unit S. Writes are signed with the role keys of the recei
     - its own opened to a key the blob refused;
     - neither opens and the new one is stamped and its own is not.
   - At a node holding no key, an entry stamped at a source under a wrap that does not open while the node's own does counts as lacking there; when a new wrap that opens replaces another, entries at the sources that gave the other count as lacking there too.
-- **Delete**: taken at a node keeping S unread only on a connection where S is open by a credential of its head other than the public's claim key (spec/sync-opens.md §4), else refused whole (every item 8; 13 where S is not open, spec/wire.md §11.2 Delete); by a head delete key, or of one entry by delete keys of levels: one delete signature per commitment group of the blob's prefix, each verifying under that group's commitment at its level (spec/crypto.md §7; one signature may cover several groups committing to the same key), plus a signature under a head write key when any level is 3 (thing write secret), else a head sync key; any other is refused. An empty group (a header list's) is never covered: such a blob goes by a head delete key or at its expiry. No Delete is sent between readers (spec/sync-judgement.md §3).
+- **Delete**: taken at a node keeping S unread only on a connection where S is open by a credential of its head other than the public's claim key (spec/sync-opens.md §4), else refused whole (every item 8; 13 where S is not open, spec/wire.md §11.2 Delete); each item one signature under a head write key, over the unit and the blob ID; any other is refused. Who deletes what is the writer's judgement (spec/sync-judgement.md §3); nothing else removes an entry there but expiry and caps. No Delete is sent between readers (spec/sync-judgement.md §3).
   - Removal leaves a tombstone (§5).
-  - **Certificate blobs** (record blobs, spec/permissions.md §4) commit to a writer delete key of S's thing (spec/crypto.md §7 Certificate blobs). A writer of S deletes one at a source keeping S unread holding it and another of its kind that wins over it (by `known`, spec/sync-judgement.md §3; spec/permissions.md §4 Logging certificates), judged by its own view of S's certificates once S's sources are heard out (spec/sync-status.md §1); nothing else is a ground. A Delete of one with no winner there (a hostile writer's) leaves that store without it until S's certificates of that kind next change.
+  - **Certificate blobs** (record blobs, spec/permissions.md §4): a writer of S deletes one at a source keeping S unread holding it and another of its kind that wins over it (by `known`, spec/sync-judgement.md §3; spec/permissions.md §4 Logging certificates), judged by its own view of S's certificates once S's sources are heard out (spec/sync-status.md §1); nothing else is a ground. A Delete of one with no winner there (a hostile writer's) leaves that store without it until S's certificates of that kind next change.
 - **Expiry**: at the prefix's `T` every node deletes the entry outright: no tombstone.
 - **Caps at a node keeping S unread**: it caps storage per unit and the memory of ephemeral entries per unit (and in total), counting each entry's, log record's and tombstone's overhead besides its blob.
   - An ephemeral entry past its cap is refused (code 12).

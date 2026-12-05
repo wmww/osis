@@ -9,7 +9,7 @@ use osis_crypto::{Epoch, RoleSecret, Secret32, ZERO_SALT, link_key_role_secret, 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Suite 1, the only suite (spec/crypto.md §8).
+/// Suite 1, the only suite (spec/crypto.md §7).
 pub const SUITE: u64 = 1;
 
 pub const ROLES: [Role; 4] = Role::ALL;
