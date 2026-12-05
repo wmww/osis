@@ -73,14 +73,14 @@ fn state_of(s: &SyncStatus) -> SyncState {
     }
 }
 
-/// How sync stands, as `actor` may see it (notes/client-port.md §3 Status): the things it may
+/// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
 /// read, and the connections with one of them open; everything without one.
-pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
+pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
     let per_id = l.node.status();
     let mut connected = l.node.connections();
     let mut units: BTreeMap<Tid, UnitSync> = BTreeMap::new();
     if per_id.is_empty() {
-        return Ok(Status { connected: if actor.is_some() { 0 } else { connected }, units });
+        return Ok(Status { connected: if acting.is_some() { 0 } else { connected }, units });
     }
     // what this node syncs: the sync set, and each unit that left it while it waits to stop
     let syncs = l.node.store().syncs();
@@ -90,7 +90,7 @@ pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
         let Some((things, _)) = syncs.get(&s) else { continue };
         // how S stands is how each of its things stands under it
         for t in things {
-            if actor.is_some_and(|a| !e.readable_by(&a, t)) {
+            if acting.is_some_and(|a| !e.readable_by(&a, t)) {
                 continue;
             }
             seen.extend(st.sources.keys().copied());
@@ -98,7 +98,7 @@ pub(crate) fn status_in(l: &mut Locked, actor: Option<Tid>) -> Result<Status> {
             merge(&mut units, *t, g);
         }
     }
-    if actor.is_some() {
+    if acting.is_some() {
         connected = seen.len();
     }
     Ok(Status { connected, units })
@@ -116,7 +116,7 @@ pub(crate) fn merge(units: &mut BTreeMap<Tid, UnitSync>, t: Tid, g: UnitSync) {
 }
 
 impl ReadOnly {
-    /// How sync stands now. On a thin client, at its nodes: the things its actor may read
+    /// How sync stands now. On a thin client, at its nodes: the things its acting thing may read
     /// there, and their connections with one of them open.
     pub fn status(&self) -> Result<Status> {
         if !self.has_store() {

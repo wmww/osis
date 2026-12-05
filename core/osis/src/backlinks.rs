@@ -1,5 +1,5 @@
 //! Backlinks (notes/api.md Backlinks): the things whose current values reference a thing, read
-//! from the engine's reference index (notes/engine-refs.md) a page at a time, as the acting actor
+//! from the engine's reference index (notes/engine-refs.md) a page at a time, as the acting thing
 //! may read them, and live through the dispatcher as any value listener is. spec: none (a local
 //! read; the port's rows: notes/client-port.md).
 
@@ -49,7 +49,7 @@ pub struct BacklinkPage {
 
 impl Reader<'_> {
     /// The page `q` of `target`'s backlinks: the index's rows from `q.after` on, skipping sources
-    /// the acting actor may not read. O(page + skipped) rows read.
+    /// the acting thing may not read. O(page + skipped) rows read.
     pub(crate) fn backlinks(&mut self, target: Tid, q: &BacklinkQuery) -> Result<BacklinkPage> {
         let limit = q.limit.unwrap_or(BACKLINK_PAGE).min(BACKLINK_PAGE);
         let mut after = q.after.as_ref().map(|b| (b.tid, b.ak.clone(), b.kind));
@@ -78,7 +78,7 @@ impl Reader<'_> {
 }
 
 /// What may change `tid`'s backlinks on `on` as the handle reads them: a row naming it there,
-/// and with an acting actor what it may read.
+/// and with an acting thing what it may read.
 fn watch(db: &ReadOnly, tid: Tid, on: Option<&Ak>) -> Filter {
     filter(tid, on, db.acting.is_some())
 }
@@ -122,7 +122,7 @@ impl ReadOnly {
 }
 
 impl Reader<'_> {
-    /// Whether `holder`'s `holds.0` holds a strong to `t`, as the acting actor reads it.
+    /// Whether `holder`'s `holds.0` holds a strong to `t`, as the acting thing reads it.
     fn holds_strong(&mut self, holder: Tid, t: Tid, on: &Ak) -> Result<bool> {
         if self.hidden(holder) {
             return Ok(false);

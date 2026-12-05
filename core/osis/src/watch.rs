@@ -122,7 +122,7 @@ pub(crate) enum Watch {
     /// role change elsewhere reads nothing again.
     RoleGraph,
     /// The thing's backlinks (a reference index row naming it), on one aspect where given; with
-    /// an acting actor (`true`), what it may read is followed too, as `RoleGraph`.
+    /// an acting thing (`true`), what it may read is followed too, as `RoleGraph`.
     Backlinks(Tid, Option<Ak>, bool),
 }
 
@@ -281,7 +281,7 @@ pub(crate) struct Sub {
     /// The first sequence number it hears: a tracked read moves it past what it read.
     since: AtomicU64,
     filter: Filter,
-    /// The subscribing handle's acting actor: its callback gets a handle reading as it.
+    /// The subscribing handle's acting thing: its callback gets a handle reading as it.
     acting: Option<Tid>,
     removed: AtomicBool,
     cb: Mutex<Callback>,
@@ -377,7 +377,7 @@ struct Follows {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Followed {
-    /// A thing's grants, as its acting actor reads them (`None`: the node).
+    /// A thing's grants, as its acting thing reads them (`None`: the node).
     Grants(Tid, Option<Tid>),
     Answer(u64),
 }
@@ -488,7 +488,7 @@ impl Dispatch {
     }
 
     /// Registers a callback for messages from sequence `since` on.
-    /// `acting` is the subscribing handle's actor: the callback reads as it (`call`).
+    /// `acting` is the subscribing handle's acting thing: the callback reads as it (`call`).
     pub fn register(&self, since: u64, filter: Filter, acting: Option<Tid>, cb: Callback) -> Subscription {
         let mut follows = lock(&self.shared.follows);
         let mut r = lock(&self.shared.registry);
@@ -519,7 +519,7 @@ impl Dispatch {
         let (mut things, mut ids) = (Vec::new(), Vec::new());
         for k in f.fx.due() {
             let moved = match &k {
-                Followed::Grants(t, actor) => f.fx.settle(&k, || crate::track::answer_digest(&crate::read::ReadAs { limit: 0, actor: *actor }.on(e).grants(*t))),
+                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&crate::read::ReadAs { limit: 0, acting: *acting }.on(e).grants(*t))),
                 Followed::Answer(id) => match f.answers.get(id) {
                     Some(read) => f.fx.settle(&k, || read(&mut *e)),
                     None => None,

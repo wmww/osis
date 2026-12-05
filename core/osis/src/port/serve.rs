@@ -259,7 +259,7 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
 /// The node's own read, whatever `db` acts as (a session's callback checks it).
 fn clients(db: &ReadOnly) -> BTreeMap<Tid, [u8; 32]> {
     let now = db.inner.clock.now_wall_ms();
-    let entries = ReadAs { limit: db.inner.limit, actor: None }.read(db, |r| r.get(db.inner.node_root, &osis_schema::core_types::CLIENTS)).ok().flatten().unwrap_or_default();
+    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node_root, &osis_schema::core_types::CLIENTS)).ok().flatten().unwrap_or_default();
     entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a.0, c.secret_hash)).collect()
 }
 
@@ -671,7 +671,7 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             (first, Filter::Grants(t), tell)
         }
         Watched::Status => {
-            let first = crate::syncing::status_in(l, ra.actor)?.to_wire();
+            let first = crate::syncing::status_in(l, ra.acting)?.to_wire();
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.locked(|l| crate::syncing::status_in(l, db.acting)).ok().map(|s| s.to_wire()));
             (first, Filter::Status, tell)
         }
@@ -690,7 +690,7 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
         Watched::Backlinks(t, q) => {
             r.e.watch_references();
             let first = r.backlinks(t, &q)?.to_wire();
-            let filter = crate::backlinks::filter(t, q.aspect.as_ref(), ra.actor.is_some());
+            let filter = crate::backlinks::filter(t, q.aspect.as_ref(), ra.acting.is_some());
             // a page that fails to read (storage) tells nothing: the next change reads it again
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).ok().map(|p| p.to_wire()));
             (first, filter, tell)

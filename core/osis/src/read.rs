@@ -165,25 +165,25 @@ pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>
 pub(crate) struct Reader<'a> {
     pub(crate) e: &'a mut Engine,
     pub(crate) limit: usize,
-    /// Reads as this actor (`Osis::act_as`): a thing it may not read answers exactly as a thing
+    /// Reads as the acting thing (`Osis::act_as`): a thing it may not read answers exactly as a thing
     /// this node does not know, through every method below.
-    pub(crate) actor: Option<Tid>,
+    pub(crate) acting: Option<Tid>,
 }
 
-/// How a handle reads (its bound and acting actor), carried into callbacks that outlive it.
+/// How a handle reads (its bound and acting thing), carried into callbacks that outlive it.
 #[derive(Clone, Copy)]
 pub(crate) struct ReadAs {
     pub(crate) limit: usize,
-    pub(crate) actor: Option<Tid>,
+    pub(crate) acting: Option<Tid>,
 }
 
 impl ReadAs {
     /// The node's own read that materializes nothing (a check, a digest of grants).
-    pub(crate) const NODE: ReadAs = ReadAs { limit: 0, actor: None };
+    pub(crate) const NODE: ReadAs = ReadAs { limit: 0, acting: None };
 
     /// A reader on `e`, an engine already locked.
     pub(crate) fn on(self, e: &mut Engine) -> Reader<'_> {
-        Reader { e, limit: self.limit, actor: self.actor }
+        Reader { e, limit: self.limit, acting: self.acting }
     }
 
     /// Reads with `f` on `db`'s engine, under its lock.
@@ -198,9 +198,9 @@ pub(crate) fn knows_in(e: &mut Engine, tid: Tid) -> Result<bool> {
 }
 
 impl Reader<'_> {
-    /// Whether the acting actor may not read `t` (never without one).
+    /// Whether the acting thing may not read `t` (never without one).
     pub(crate) fn hidden(&self, t: Tid) -> bool {
-        self.actor.is_some_and(|a| !self.e.readable_by(&a, &t))
+        self.acting.is_some_and(|a| !self.e.readable_by(&a, &t))
     }
 
     /// The stored value of `tid` (its tid returned too), large values still links.
@@ -362,18 +362,18 @@ impl Reader<'_> {
         if self.hidden(thing) {
             return false;
         }
-        if self.actor.is_some() {
+        if self.acting.is_some() {
             return true;
         }
         let reads = |t: &Tid| self.e.role_on(t) >= Some(osis_base::Role::Read);
         reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
     }
 
-    /// This node's effective role on `tid` now (`None`: no access); the acting actor's when
+    /// This node's effective role on `tid` now (`None`: no access); the acting thing's when
     /// there is one. A write or admin role reads as read until this node holds the thing's delete
     /// keys, which every write on it lists (spec/crypto.md §7): until then a write is `Permission`.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
-        let role = match self.actor {
+        let role = match self.acting {
             Some(a) => self.e.actor_role(&a, &tid).filter(|_| !self.hidden(tid)),
             None => self.e.role_on(&tid),
         };
@@ -419,7 +419,7 @@ impl Reader<'_> {
 impl ReadOnly {
     /// How this handle reads.
     pub(crate) fn read_as(&self) -> ReadAs {
-        ReadAs { limit: self.inner.limit, actor: self.acting }
+        ReadAs { limit: self.inner.limit, acting: self.acting }
     }
 
     /// Runs `f` on this process's engine (callers pick the source first).

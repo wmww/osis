@@ -98,7 +98,7 @@ pub struct Write<'d> {
     keys: Vec<DynamicAspectKey>,
     /// `keys` by AK and the address of the writer's schema (0: untyped).
     key_ix: BTreeMap<(Ak, usize), u32>,
-    actor: Tid,
+    acts_as: Tid,
     created: Vec<Tid>,
     /// `Write::expires`.
     expires: Option<Expiry>,
@@ -113,7 +113,7 @@ pub struct Write<'d> {
 impl Osis {
     /// A new write acting as `author()`.
     pub fn write(&self) -> Write<'_> {
-        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), actor: self.author(), created: Vec::new(), expires: None, alive: None, refused: None }
+        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), expires: None, alive: None, refused: None }
     }
 }
 
@@ -155,9 +155,9 @@ impl<'d> Write<'d> {
         self.db
     }
 
-    /// Writes as `actor` instead of `author()`; this node needs that actor's roles.
-    pub fn act_as(&mut self, actor: Tid) -> &mut Self {
-        self.actor = actor;
+    /// Writes as `thing` instead of `author()`; this node needs that thing's roles.
+    pub fn act_as(&mut self, thing: Tid) -> &mut Self {
+        self.acts_as = thing;
         self
     }
 
@@ -221,26 +221,26 @@ impl<'d> Write<'d> {
         out
     }
 
-    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[actor,
+    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[thing,
     /// [ak*], [op*], Opt(expiry)]`, the nonce put before it as it is sent; an expiry `[0, at]`
     /// or `[1, ms from now]`.
     fn wire(self) -> Result<Vec<Value>> {
         use crate::port::codec::{Form, write_op_to};
         let aks: Vec<Ak> = self.keys.iter().map(|k| k.ak.clone()).collect();
         let ops = self.ops.iter().map(write_op_to).collect::<Result<Vec<_>>>()?;
-        Ok(vec![self.actor.to_wire(), aks.to_wire(), Value::List(ops), self.expires.to_wire()])
+        Ok(vec![self.acts_as.to_wire(), aks.to_wire(), Value::List(ops), self.expires.to_wire()])
     }
 
     /// The write a client port's `WRITE` carries (`wire`), on `db`, its keys typed as `db` types
     /// them; refused past `MAX_WRITE_OPS` ops.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
         use crate::port::codec::{Form, write_op_from};
-        let (actor, aks, ops, expires): (Tid, Vec<Ak>, Vec<Value>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
+        let (acts_as, aks, ops, expires): (Tid, Vec<Ak>, Vec<Value>, Option<Expiry>) = Form::from_wire(Value::List(args))?;
         if ops.len() > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through another node has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
         let mut w = db.write();
-        w.actor = actor;
+        w.acts_as = acts_as;
         w.expires = expires;
         for a in aks {
             let k = db.aspect_key(a.as_str())?;
@@ -274,7 +274,7 @@ impl<'d> Write<'d> {
     }
 
     /// A new thing with admin `admin` (its mint admin), stored with this commit: a thing
-    /// this actor may write (`Permission` at commit otherwise). The mint admin is an ordinary
+    /// the acting thing may write (`Permission` at commit otherwise). The mint admin is an ordinary
     /// admin, removable like any other (spec/permissions.md §1).
     ///
     /// With `expires` the thing ends then, whole, at every node, and nothing can keep it longer:
@@ -404,19 +404,19 @@ impl<'d> Write<'d> {
             {
                 return Err(Error::UnknownThing { tid: t });
             }
-            // what the acting actor may not read is a thing this node does not know, writes
+            // what the acting thing may not read is a thing this node does not know, writes
             // included (spec/wire.md §11.2): no Permission tells it apart
-            if ra.actor.is_some() {
+            if ra.acting.is_some() {
                 let r = ra.on(e);
                 if let Some(t) = self.things().into_iter().find(|t| r.hidden(*t)) {
                     return Err(Error::UnknownThing { tid: t });
                 }
             }
-            let who = self.actor;
+            let who = self.acts_as;
             let strongs = self.strongs_written();
             let mut m = self.build(&mut ra.on(e), expires)?;
-            // whatever actor the write names, an acting handle's write is that actor's alone
-            if let Some(a) = ra.actor {
+            // whatever thing the write names, an acting handle's write is the acting thing's alone
+            if let Some(a) = ra.acting {
                 m.confine(a);
             }
             let r = match e.write(m)? {
@@ -439,14 +439,14 @@ impl<'d> Write<'d> {
     /// The engine mutation of the recorded ops, against the state `r` holds.
     fn build(self, r: &mut Reader<'_>, expires: Option<Time>) -> Result<Mutation> {
         let acting = self.db.acting;
-        let Write { ops, keys, actor, .. } = self;
+        let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
                 WriteOp::Create(rec) | WriteOp::CreateActor(rec) if acting.is_some() && rec.mint_admin() == acting => {
-                    // the client's actor goes away with the client (notes/client-port.md §3)
-                    return Err(Error::Invalid("a thin client's actor goes with it, so it creates nothing under it: name a thing that stays".into()));
+                    // the client's thing goes away with the client (notes/client-port.md §3)
+                    return Err(Error::Invalid("a thin client's thing goes with it, so it creates nothing under it: name a thing that stays".into()));
                 }
                 WriteOp::Create(rec) => {
                     m.create(rec);
@@ -480,8 +480,8 @@ impl<'d> Write<'d> {
                         if k.ak.ephemeral() {
                             return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.ak)));
                         }
-                        if !r.e.replaceable(&tid, &k.ak, &o, &acting.unwrap_or(actor))? {
-                            return Err(Error::Invalid(format!("{} on {tid} is not a fire of this actor listed here, valid, that replaces none itself", CommitId(o))));
+                        if !r.e.replaceable(&tid, &k.ak, &o, &acting.unwrap_or(acts_as))? {
+                            return Err(Error::Invalid(format!("{} on {tid} is not a fire of the acting thing listed here, valid, that replaces none itself", CommitId(o))));
                         }
                         m.replaces(tid, k, o)?;
                     }
@@ -522,7 +522,7 @@ impl<'d> Write<'d> {
                 }
             }
         }
-        m.act_as(actor);
+        m.act_as(acts_as);
         if let Some(at) = expires {
             m.expires_all(at);
         }
@@ -598,14 +598,14 @@ impl<K: SignalKey> AspectWrite<'_, '_, K> {
         Ok(())
     }
 
-    /// Replaces this actor's fire `original` with `v`, whole: listings and `commit` show the fire
+    /// Replaces the acting thing's fire `original` with `v`, whole: listings and `commit` show the fire
     /// in its place, under its id, reading `v` (`Part::edited`), and `on_fire` hears it as a
     /// change of `original`; earlier versions stay listed by `versions` until their own keep
     /// bound, expiry or purge. To drop the earlier text, purge `original` in the same write
     /// (`Purge::Commit` takes every version but this one). It is a fire of the write, as `fire`,
     /// and ends with `original` unless it says otherwise; the commit `commit` returns has no part
     /// here, as it lists under `original`. `Invalid` at `commit` unless `original`
-    /// is this actor's fire of this durable signal, listed here and valid, and replaces none
+    /// is the acting thing's fire of this durable signal, listed here and valid, and replaces none
     /// itself (`replace` the fire, never a replacement), or when the thing's setting refuses
     /// replacements (`RetentionEntry::refuse_replace`).
     pub fn replace(&mut self, original: CommitId, v: &K::T) -> Result<()> {

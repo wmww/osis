@@ -740,8 +740,8 @@ impl Osis {
 
     /// Makes `t` an actor, or no longer one (`actor`): only an actor is granted a role (a grant to
     /// anything else is refused with `NotActor`), and one made no actor holds nothing by the
-    /// roles granted it from then on. Needs admin on `t`. A thing minted with a key (a node) is an
-    /// actor for good; `Write::create_actor` mints a thing as one.
+    /// roles granted it from then on. Needs admin on `t`. A node's own thing is minted one;
+    /// `Write::create_actor` mints a thing as one.
     pub fn set_actor(&self, t: Tid, actor: bool) -> Result<()> {
         if let Some(at) = self.process_at("set_actor")? {
             return self.forward(&at, crate::port::method::SET_ACTOR, (t, actor));

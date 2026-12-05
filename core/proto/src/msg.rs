@@ -289,7 +289,7 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    /// A unit the sender is stranded on, the holder it reads the unit's actor through and
+    /// A unit the sender is stranded on, the holder it reads the unit's thing through and
     /// that holder's holder keys (spec/wire.md §9).
     Stranded { id: Id, unit_tid: Tid, holder: Tid, keys: Certificates },
     /// Proofs, and certificate copies of grant writes on their key hops and claimed paths with

@@ -424,7 +424,7 @@ pub struct FireArgs {
     pub ak: String,
     #[arg(allow_hyphen_values = true)]
     pub value: String,
-    /// Replace this actor's fire C with VALUE (C as `fired` prints it)
+    /// Replace the acting thing's fire C with VALUE (C as `fired` prints it)
     #[arg(long, value_name = "C")]
     pub replaces: Option<String>,
     #[command(flatten)]

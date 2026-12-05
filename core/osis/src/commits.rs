@@ -506,7 +506,7 @@ impl Osis {
         let c = self.locked(|l| {
             let e = l.engine();
             let c = target.0;
-            // a commit the actor reads none of is unknown, before anything else is said of it
+            // a commit the acting thing reads none of is unknown, before anything else is said of it
             let h = e.header(&c).filter(|h| self.acting.is_none_or(|a| h.aspects.iter().any(|x| e.readable_by(&a, &x.tid)))).ok_or_else(|| Error::Invalid("unknown commit".into()))?;
             // what it touched at another node is that node's to revert
             if h.aspects.iter().any(|x| crate::sources::sourced_in(l, x.tid).is_some()) {
@@ -532,8 +532,8 @@ impl Osis {
 
 /// Commit `id` read in `r`, every listed part the reader may read; `None` when not held.
 fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
-    let actor = r.actor;
-    let shown = move |e: &mut osis_engine::Engine, t: &Tid| actor.is_none_or(|a| e.readable_by(&a, t));
+    let acting = r.acting;
+    let shown = move |e: &mut osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
     let limit = r.limit;
     match r.e.commit_row(&id.0, &shown, limit)? {
         Some(row) => commit_of(r, &mut Relations::default(), row, limit).map(Some),
@@ -684,7 +684,7 @@ impl crate::handle::ReadOnly {
         self.locked(|l| {
             let complete = true;
             let mut r = ra.on(l.engine());
-            let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.actor.is_none_or(|a| e.readable_by(&a, t));
+            let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.acting.is_none_or(|a| e.readable_by(&a, t));
             let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
             let mut rel = Relations::default();
             // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
@@ -795,9 +795,9 @@ impl crate::handle::ReadOnly {
         Ok(found)
     }
 
-    /// The commit undo (redo) of the scope of `found` reverts: this actor's newest commit in
+    /// The commit undo (redo) of the scope of `found` reverts: the acting thing's newest commit in
     /// effect (a redo counts as a commit); for redo its newest undo in effect, unless a new commit
-    /// of this actor came after it.
+    /// of the acting thing came after it.
     fn pick(&self, found: Vec<Found>, redo: bool) -> Option<Found> {
         let me = self.author();
         let mut mine = found.into_iter().filter(|f| f.author == me && matches!(f.kind, CommitKind::Content | CommitKind::Revert));
@@ -818,7 +818,7 @@ impl crate::handle::ReadOnly {
 
     /// The value aspects of `s` the caller may read.
     fn scope_aspects(&self, s: &Scope) -> Result<Vec<(Tid, Ak)>> {
-        // acting as an actor: of what it may read only
+        // acting as a thing: of what it may read only
         let acting = self.acting;
         let shown = |e: &osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
         let things = |keep: &dyn Fn(&osis_engine::Engine, &Tid) -> bool| -> Result<Vec<(Tid, Ak)>> {

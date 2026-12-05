@@ -431,7 +431,7 @@ fn redial_later(db: &ReadOnly, at: Address) {
 /// A Notify on client connection `conn`.
 pub(crate) fn notify(db: &ReadOnly, conn: ConnId, m: Msg) {
     let Msg::Notify { sub_id, payload } = m else { return };
-    // tests count what a node tells (no Notify where nothing the actor reads changed)
+    // tests count what a node tells (no Notify where nothing the acting thing reads changed)
     osis_base::costs::count("port: notify", 1);
     on_conn(db, conn, |cx, r| {
         if let Some(local) = r.waits.iter().find(|(_, w)| w.sub == sub_id).map(|(k, _)| *k) {

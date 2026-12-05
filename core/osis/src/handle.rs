@@ -382,8 +382,8 @@ pub struct ReadOnly {
     pub(crate) inner: Arc<Inner>,
     /// Counted in `Life` (an app's handle; internal short-lived ones are not).
     user: bool,
-    /// The actor this handle acts as (`act_as`): `author()`, and every read and write held to that
-    /// actor's roles. `None`: this node's own.
+    /// The thing this handle acts as (`act_as`): `author()`, and every read and write held to that
+    /// thing's roles. `None`: this node's own.
     pub(crate) acting: Option<Tid>,
     /// The set this handle's reads are tracked in (`tracking`).
     pub(crate) tracking: Option<Arc<crate::track::SetInner>>,
@@ -642,13 +642,13 @@ impl Osis {
         Osis(ReadOnly { inner, user: false, acting, tracking: None })
     }
 
-    /// A handle acting as `actor`, an actor this node administers (notes/client-port.md §3): `author()`
-    /// is that actor, a read shows what it may read and nothing else (what it may not reads as a
+    /// A handle acting as `thing`, a thing this node administers (notes/client-port.md §3): `author()`
+    /// is that thing, a read shows what it may read and nothing else (what it may not reads as a
     /// thing this node does not know), a write or revert needs its roles, not this node's. Calls
     /// on the tid-addressed read and write paths only: the sharing, sync and process-wide calls do
     /// not honour it yet (issues/act-as-several.md), so it stays inside the crate.
-    pub(crate) fn act_as(&self, actor: Tid) -> Osis {
-        Osis::internal(self.inner.clone(), Some(actor))
+    pub(crate) fn act_as(&self, thing: Tid) -> Osis {
+        Osis::internal(self.inner.clone(), Some(thing))
     }
 
     /// A handle that does not keep the node open (for the rare callback that must capture

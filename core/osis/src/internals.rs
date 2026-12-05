@@ -141,8 +141,8 @@ pub trait Internals {
     fn engine<R>(&self, f: impl FnOnce(&mut Engine) -> R) -> R;
     /// Live dispatcher registrations: this process's watches.
     fn watches(&self) -> usize;
-    /// A handle acting as `actor`, as the client port serves a thin client's session.
-    fn acting_as(&self, actor: osis_base::Tid) -> Osis;
+    /// A handle acting as `thing`, as the client port serves a thin client's session.
+    fn acting_as(&self, thing: osis_base::Tid) -> Osis;
     /// Every address the driver listens at now, direct sync's dialable listener included
     /// (empty without a runtime).
     fn listening(&self) -> Vec<crate::Address>;
@@ -155,8 +155,8 @@ impl Internals for Osis {
     fn watches(&self) -> usize {
         self.inner.dispatch.registrations()
     }
-    fn acting_as(&self, actor: osis_base::Tid) -> Osis {
-        self.act_as(actor)
+    fn acting_as(&self, thing: osis_base::Tid) -> Osis {
+        self.act_as(thing)
     }
     fn listening(&self) -> Vec<crate::Address> {
         self.inner.net.listening().into_iter().map(crate::Address).collect()

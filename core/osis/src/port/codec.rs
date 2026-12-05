@@ -803,7 +803,7 @@ impl Form for CommitFrom {
     }
 }
 
-/// `[from, Opt(limit), [actor*], [kind*], Opt(reverts), Opt(reverted_by), Opt(in_effect)]`.
+/// `[from, Opt(limit), [author*], [kind*], Opt(reverts), Opt(reverted_by), Opt(in_effect)]`.
 impl Form for CommitQuery {
     fn to_wire(&self) -> Value {
         Value::List(vec![
