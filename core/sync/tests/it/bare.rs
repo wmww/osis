@@ -120,12 +120,19 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 // nothing that knows T's tid asks a reader of T and a node keeping T unread for T's head, a
 // Delete, a Deposit, a Fetch, a Want, a Pull joining T and a Lost: every answer is the one a
 // random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
     let (mut w, s) = held();
     let random = Tid::from_bytes([0x9d; 15]);
-    let mask = |v: &[Msg]| format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
+    // a unit is named on the wire by its kind and its thing's address
+    let names = |t: Tid| [osis_blob::Unit::thing(t), osis_blob::Unit::kept(t)].map(|u| format!("{:?}", u.name()));
+    let mask = |v: &[Msg]| {
+        let mut out = format!("{v:?}").replace(&format!("{:?}", s), "S").replace(&format!("{:?}", random), "S");
+        for n in names(s).into_iter().chain(names(random)) {
+            out = out.replace(&n, "S");
+        }
+        out
+    };
     let mut n = 0;
     let mut ask = |w: &mut World, i: usize, s: Tid| {
         n += 1;

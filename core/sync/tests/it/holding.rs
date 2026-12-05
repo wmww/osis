@@ -1061,7 +1061,7 @@ fn an_until_passing_saying_retain_keeps_a_copy_that_reads_spec_permissions_3() {
 // it drops), spec/permissions.md §3 (Lost access: a node syncing a unit of the thing waits for
 // a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
 // strong before syncing. Her write reaches Bob before she lets T go.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
+#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): guessed: T leaves the node closure in the step that writes, so the write is never must-hold under T's unit, and Release (spec/sync-set.md §3) lets own writes held nowhere else go; the spec allows the loss this forbids"]
 #[test]
 fn an_own_write_before_a_dropped_strong_reaches_its_peer_spec_sync_set_3() {
     let mut w = contacts();
