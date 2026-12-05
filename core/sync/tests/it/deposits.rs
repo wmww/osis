@@ -658,47 +658,42 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
     }
 }
 
-// spec/sync-store.md §6 (A store moves), notes/dependence-proposal.md; interim (a step counts): two admin nodes of one account (0
-// and 2), apart, each rotate S's sync secret and step S, so the store of a sync grantee of another
-// account (node 1, keeping S unread, boxed by both) stands on a sibling (A) the recorded path
-// does not take; node 2's later step (C, removing node 1) lists past the other sibling (B) only.
-// Healed, node 1 judges the removal from the role entries it holds and holds nothing of S.
-#[ignore = "step 3 (notes/dependence-proposal.md Build order): untraced since the claim-open rule (once met first: a claim open ended at its hitter)"]
+// spec/sync-store.md §3 (Head: forks, every head epoch counts), §6 (A store moves): two admin
+// nodes of one account (0 and 2), apart, each rotate T's sync secret, so node 1 (another
+// account's sync grantee keeping S unread) stands on node 0's fork, which node 2's head lacks;
+// node 2 then removes node 1 on its own fork. Healed, the readers judge one head, and node 1,
+// served the removal, holds nothing of S.
+#[ignore = "issues/store-apart-never-reopened.md"]
 #[test]
-fn a_store_on_a_losing_sibling_step_is_moved_on_spec_sync_store_6() {
+fn a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6() {
     use osis_base::Role;
 
     let (mut w, (t, s)) = sibling_world();
-    // node 0 rotates sync and steps (A): node 1 is moved to A
+    let head = |w: &mut crate::harness::World, i: usize| w.engine(i).unit_tids(&t).unwrap().unwrap().head.id();
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
     w.run();
-    let a = w.store(1).head(&s).unwrap().map(|h| h.id());
-    assert_eq!(a, w.store(0).head(&s).unwrap().map(|h| h.id()), "node 1 is moved to node 0's step");
-    // node 2, apart, rotates sync too: it steps a sibling (B)
+    let a = head(&mut w, 0);
+    assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), Some(a), "node 1 is moved to node 0's head");
     w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
     w.run();
-    let b = w.store(2).head(&s).unwrap().map(|h| h.id());
-    assert!(b.is_some() && b != a, "node 2 stepped a sibling");
-    // node 2 removes node 1 (C, a child of B)
+    assert_ne!(head(&mut w, 2), a, "node 2 rotated on a fork of its own");
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
     w.write(2, |e| e.lower(&t, &removal).unwrap());
     w.run();
     w.heal();
     w.run();
-    let head = w.store(0).head(&s).unwrap().map(|h| h.id());
-    assert_eq!(head, w.store(2).head(&s).unwrap().map(|h| h.id()), "the readers record one head");
-    assert_ne!(head, b, "past B");
+    assert_eq!(head(&mut w, 0), head(&mut w, 2), "the readers judge one head");
     let _ = crate::harness::play(&mut w, &[crate::harness::script::Write(2, 0), crate::harness::script::Run], String::new());
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
-/// The losing-sibling setup: node 2 has made thing t (unit S) and node 1's account holds sync
+/// The fork setup: node 2 has made thing t (unit S) and node 1's account holds sync
 /// on it, told, node 1 keeping S unread; then nodes 0 and 1 are apart from node 2. Built once per
 /// process (`fixture_with`).
 fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
-    crate::harness::fixture_with("deposits losing sibling", || {
+    crate::harness::fixture_with("deposits fork", || {
         let mut w = world_of(0, 2, 3);
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
@@ -729,14 +724,15 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
-// notes/dependence-proposal.md; interim (a step counts by a valid `sync.0` write recording it), spec/sync-store.md §6: node 0
-// makes T and gives node 2's account admin and node 1's sync (node 1 keeps S unread). Apart from
-// node 0, node 2 steps S twice (rotating sync), the second time after node 0 removed it. Joined
-// to node 1 alone, which holds the removal, node 2's steps count there for nothing: node 1 stays
-// on node 0's head. Without the removal (the control), node 1 is moved to node 2's deeper step.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+// spec/sync-store.md §3 (Head: a rotation commit moves the head at each node that applies it,
+// a rotation whose keyset part loses validity stops counting), §6: node 0 makes T and gives node
+// 2's account admin and node 1's sync (node 1 keeps S unread). Apart from node 0, node 2 rotates
+// sync twice, the second time after node 0 removed it. Joined to node 1 alone, which holds the
+// removal, node 2's second rotation counts there for nothing: node 1 stays on node 0's head.
+// Without the removal (the control), node 1 is moved to node 2's head.
+#[ignore = "issues/store-apart-never-reopened.md: the control, node 1 and node 2 hold no open after the rejoin"]
 #[test]
-fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() {
+fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_6() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
     use osis_base::Role;
@@ -752,27 +748,27 @@ fn a_removed_admins_step_moves_no_store_holding_the_removal_spec_sync_store_6() 
         w.partition(0, 2);
         w.partition(1, 2);
         w.flush();
-        // node 2 steps once while still admin
+        // node 2 rotates once while still admin
         w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
         w.run();
         if removed {
             w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
         }
         w.run();
-        let ours = w.store(0).head(&s).unwrap().map(|h| h.id());
+        let ours = Some(w.engine(0).unit_tids(&t).unwrap().unwrap().head.id());
         assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), ours, "node 1 on node 0's head");
-        // node 2, unaware, steps again: two deeper than the head node 1 shares with node 0
+        // node 2, unaware, rotates again
         w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
         w.run();
-        let theirs = w.store(2).head(&s).unwrap().map(|h| h.id());
+        let theirs = Some(w.engine(2).unit_tids(&t).unwrap().unwrap().head.id());
         assert_ne!(theirs, ours);
         w.rejoin(1, 2);
         w.run();
         let head = w.store(1).head(&s).unwrap().map(|h| h.id());
         if removed {
-            assert_eq!(head, ours, "a removed admin's steps move no store holding the removal");
+            assert_eq!(head, ours, "a removed admin's rotation moves no store holding the removal");
         } else {
-            assert_eq!(head, theirs, "control: an admin's deeper step moves the store");
+            assert_eq!(head, theirs, "control: an admin's rotations move the store");
         }
     }
 }
@@ -897,7 +893,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
 // removes node 2; with node 2 off, node 1 meets node 0 and takes the removal: node 2's step stops
 // counting there, so its stamps are charged to node 2, kept within its budget. Without the
 // removal (the control) node 2's step stays node 1's head and every entry stays.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "premise gone: a removal leaves a rotation its admin made before it valid (spec/sync-store.md §3 Head), so node 2's stamps keep counting; rewrite around a rotation that loses validity (§6 Taking a stamped entry)"]
 #[test]
 fn stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_store_6() {
     use crate::harness::history::world_of;
