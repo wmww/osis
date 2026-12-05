@@ -5,9 +5,9 @@
 //! One structure holds it (`Closure`): a spanning tree over vertices rooted at the node root, a
 //! vertex a thing reached by a strong (`Kind::Reach`) or a thing followed as a stub alone
 //! (`Kind::Stub`). A vertex's out-list (`given_by`) is what the walk takes from it: from a thing
-//! held read (the node root among them), each target of its strongs whose record the node holds,
-//! with that target's record chain up to the first independent thing above it as stubs; from a
-//! thing held read or kept unread, the holders the node reads it through, as stubs. A reached
+//! held read (the node root among them), each target of its strongs whose record the node holds;
+//! from every vertex whose record is held, a stub included, its record chain up to its first
+//! sharing point and the holders at sync or above on its roster, as stubs. A reached
 //! thing's class (`Class`, `class_of`) is the node's role there with the secret it gives: read,
 //! kept unread, else a stub; a thing kept unread or a stub gives no strong. So the node closure is
 //! every reached thing held read or kept unread, and every other held thing is a stub.
@@ -1188,12 +1188,15 @@ impl Grow for GrowClosure<'_, '_> {
     }
     fn out(&mut self, x: Vx) -> Result<Vec<Vx>> {
         let mut out = Vec::new();
-        if x.0 == Kind::Stub {
-            return Ok(out);
-        }
-        self.1.cls.want(x.1);
-        judge_class(self.0, self.1, x.1);
-        let ys: Vec<Tid> = std::iter::once(x.1).chain(refs_from(self.0, &x.1)?.into_keys()).collect();
+        // a stub gives its own record chain's and roster's stubs alone (`given_by`)
+        let ys: Vec<Tid> = match x.0 {
+            Kind::Stub => vec![x.1],
+            Kind::Reach => {
+                self.1.cls.want(x.1);
+                judge_class(self.0, self.1, x.1);
+                std::iter::once(x.1).chain(refs_from(self.0, &x.1)?.into_keys()).collect()
+            }
+        };
         for y in ys {
             let now = judge(self.0, self.1, x, y)?;
             out.extend(self.0.core.ix.closure.set_given(x, y, now).0);
