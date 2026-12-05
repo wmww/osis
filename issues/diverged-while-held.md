@@ -18,7 +18,6 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
 - **Differential classes**: a thing kept unread behind its readers' head; a caught-up reader lacking a must-hold body; a stub the model does not follow (issues/differential-classes.md, undiagnosed).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, a source dropping S and keeping it again, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
-- **Dependent things**: writes on D stop crossing between holders (issues/dependent-things.md).
 
 ## Faces: gone everywhere alike (fine)
 - **Writes gone under a cover that turned invalid**: no valid body is left at any node; only the differential's missing excuse remains, a test gap (issues/covered-drop-final.md, Writes gone alike under a cover that turned invalid).

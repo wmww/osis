@@ -1,9 +1,9 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`) finds a node diverging from held-model or the reference: a stub the model does not follow (full-size seed 18), a thing kept unread behind its readers' head, a caught-up reader lacking a must-hold body, a dependent no reader of its unit can bridge (a spec or model choice), writes gone alike under a cover that turned invalid (no oracle excuse), an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`) finds a node diverging from held-model or the reference: a stub the model does not follow (full-size seed 18), a thing kept unread behind its readers' head, a caught-up reader lacking a must-hold body, writes gone alike under a cover that turned invalid (no oracle excuse), an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
-Its classes are faces of issues/diverged-while-held.md; the dependent one also of issues/dependent-things.md.
+Its classes are faces of issues/diverged-while-held.md.
 
 Each class is either a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; the 100 full-size seeds run in two `tools/heavy` holds of 50, about 120 s wall each). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`).
 
@@ -12,7 +12,6 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 | A stub the model does not follow | full size 18 |
 | A thing kept unread behind its readers' head | small `881276323559`, 3 (tools/known_failures.txt) |
 | A caught-up reader lacks a must-hold body at quiet | small `684376802703` (tools/known_failures.txt) |
-| A dependent no reader of its unit can bridge | small `229264942808` (tools/known_failures.txt) |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | An engine Corrupt at the end of a history | none now |
 | A node reads a thing the model does not | small seed 1 (cause unchecked; seen once the harness mints only with actors: `NewIn` waits for an admin's `Rotate`) |
@@ -25,14 +24,6 @@ Each class is either a sync bug or an oracle/spec gap; each wants a hand-written
 
 ## A caught-up reader lacks a must-hold body at quiet
 "must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(0, 2, ..)]". Not shrunk, not diagnosed.
-
-## A dependent no reader of its unit can bridge (229264942808)
-"node 1 reads thing 0 unlike the reference": node 1 none, the reference "v2". Accounts A0 (nodes 0, 2) and A1 (node 1). Node 0 mints thing 0 and gives A1 read. Node 1 mints thing 1 in it (a dependent of thing 0), then removes A1's strong to thing 0 and releases both. Node 2 writes a strong from thing 2 (independent, A1 writes it) to thing 1; A1 holds thing 2 by a strong.
-
-A1's unit holds thing 2 and thing 1 (interim (notes/dependence-proposal.md Build order): was Sync unit), and Dependent entry would enter thing 0 read. But a node reading A1 holds a dependent of its unit only once a bridge logged it under A1's unit (Carriers), and a strong to a thing whose record the node does not hold makes nothing held. The only node reading A1 is node 1, which released thing 1; nodes 0 and 2 hold thing 1 but do not read A1. So node 1 never gets thing 1's record. held-model and the reference take thing 1's kind from the whole history and have node 1 reading things 0 and 1. The node follows the spec; the model is the wrong side. Options:
-1. **Model**: held-model follows a strong in T's unit to a dependent only where a node reading T holds it; needs per-unit history-dependent state the model has avoided.
-2. **Spec**: where a unit references a dependent D of X, the stub of X it carries also carries D's record, so a reader learns D's independent and enters X by Dependent entry. Keeps the property a user sees ("a strong to something I can read brings it"); costs a record per referenced dependent. One face of issues/dependent-carriage.md.
-3. **Requirements**: a strong to another thing's dependent reaches its readers only through a node holding it; model that.
 
 ## Writes gone alike under a cover that turned invalid
 Its cause and shape: issues/covered-drop-final.md.

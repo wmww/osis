@@ -36,7 +36,7 @@ Whole loads:
 - issues/node-sequences-not-paged.md, issues/snapshot-tables-partial-read.md, issues/durable-decode-bound.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks), issues/eph-parity.md (relisted each connection).
 
 ## Not a problem (here)
-- Constant factors, Later: issues/enclosing-unit-commit-cost.md, per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/new-unit-judgements-vary.md and issues/copied-world-memo-runs.md (work that varies, not grows), issues/index-check-rebuild-cost.md (a debug check), issues/eph-node-cost-bounds.md.
+- Constant factors, Later: per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/new-unit-judgements-vary.md and issues/copied-world-memo-runs.md (work that varies, not grows), issues/index-check-rebuild-cost.md (a debug check), issues/eph-node-cost-bounds.md.
 - Work in proportion to a change's own size, however large.
 - Reads waiting on applies (issues/ui-thread-waits-on-node.md) and bounded input (issues/resource-limits.md): other promises.
 

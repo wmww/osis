@@ -3,9 +3,8 @@
 > Priority: normal
 > Tags: security, spec, perm, keys, crypto, engine, sync
 
-A face of issues/dependent-things.md.
-
 ## From now through holders (transitively, where practical)
+A thing whose epochs derive from G's already gives N its state alone (its earlier derived epochs derive from G's epochs before the cut, spec/crypto.md §4 Derived epochs); a thing whose epochs are random and box G does not, so what N reads depends on how the thing's epochs are kept, against "Same thing, other cost" (spec/permissions.md, Properties).
 A newcomer N granted on G without history must read every thing G holds a role on (a realm's channels), transitively, as it reads G: the current state, no past. It reads their whole history instead: G's cut is a rotation of G, each thing T holding a box to G finds it stale (spec/crypto.md §4 Holders) and rotates, sealing G at the cut's keyset k, and that rotation's history box carries T's earlier secrets to N. Design (new rules across holders, so model first):
 1. **A cut keyset**: G's keyset at a cut records that it is one (spec/wire.md §7, one flag), judged only on a keyset whose rotation commit (carried to T's units) is a grant without history by an admin of G, its `roles.0` delta carried with it (else a history-less writer of G clears the flag).
 2. **A holder's floor on T**: a keyset of G that is or descends from a cut keyset is boxed at an epoch of T only where that epoch's rotation boxes it itself and writes a floor of at least its own n (a cut on T); never by a grant, re-seal or tip add at an older epoch.

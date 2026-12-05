@@ -3,7 +3,7 @@
 
 ## In flight
 Tess's order: get the dependent-things refactor and its direct consequences landed and basically working (notes/dependence-proposal.md, Build order); then run one or two safe workflow/cleanup jobs at a time; on a significant design call, finish other tasks and pause for her. Running: `purge-build` (per-blob delete keys out, bag writers delete), `pairing-cover` (pairing's sync wait never ends: holder stub coverage), `mint-actor` (mint admins must be actors; keyed mint admin rule out). Owed: one reviewer over step 3 and these; re-measure costs (notes/thing-cost.md); issues/actor-word-in-code.md (rename cleanup). Waiting on Tess: the vision edit (issues/vision-inconsistencies.md). Earlier findings:
-- **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/dependent-things.md, issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
+- **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
 - **Branch `cleat-addresses`** (worktree .worktrees/wt1, claimed, clean): superseded by the proposal; reference only (notes/carriage-design.md, Branch `cleat-addresses`). Delete it from GitHub and release wt1 once Tess adopts the proposal.
 - **Forks**: issues/forks.md, Trial build (model core/test/tla/rotation/ForkCarry.tla).
 

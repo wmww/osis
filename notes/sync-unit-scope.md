@@ -4,7 +4,7 @@
 **This note records a design that is not built** (Tess: kept on purpose, a deliberate exception to notes holding no past states). The built sync unit is the part of an independent thing's closure that thing can itself read, and that whole unit is under its tid, so a thing is carried under every unit that references it and can read it (spec/sync-set.md §2, spec/sync-judgement.md §1-§2). A thing behaves alike dependent or independent: promoting it changes nothing a user or app observes, since every unit that carried it keeps carrying it. Tess: no behavioural cost to promoting a thing.
 
 ## What the built unit costs
-- An entry and stamp per enclosing unit on every commit: measured at about 1230 B on the wire, a sign and two stamp checks per commit per enclosing unit per reader pair, against a bare entry of about 153 B (issues/enclosing-unit-commit-cost.md).
+- An entry and stamp per enclosing unit on every commit: measured at about 1230 B on the wire, a sign and two stamp checks per commit per enclosing unit per reader pair, against a bare entry of about 153 B.
 - Work in the size of a thing when a reference to it changes (retag: its live blobs added under, or deleted from, the enclosing unit); attaching an existing thing measured at 83 to 146 KB (issues/attach-pulls-unit-anew.md).
 - Deposits into enclosing units by a nested thing's writers that cannot stamp there, and their promotion; per-unit copies where a unit's readers cannot open every section of a shared blob. These paths are among the least settled code (issues/differential-classes.md and the sync leftovers, notes/priorities.md).
 - What it buys is real only in part: a node keeping one root unread sees one bag of blobs and nothing of its inside, but only while it keeps none of the inner independent things under their own units (nor two overlapping roots); where it does, the same blobs under both show exactly which thing sits inside which. Bursts of entries when a thing is attached or detached show its extent to a node that watches.
@@ -36,6 +36,5 @@ A flat list at the root (every inner unit carries its own list, so the tree can 
 ## What the work found that stands whatever the unit is
 - The cost defects of many units: issues/many-units-cost.md.
 - Attaching a thing costs in the size of what it is attached to: issues/attach-pulls-unit-anew.md.
-- The cost per enclosing unit per commit beyond its entry: issues/enclosing-unit-commit-cost.md.
 - A reference from a thing holding only sync on its target should bring it: issues/sync-only-reference.md.
 - What a node keeping data unread may know (its account; that units share a writer): spec/sync-store.md §2 What a sync holder learns; issues/sync-units-linked-at-rest.md.

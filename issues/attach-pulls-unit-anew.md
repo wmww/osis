@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: sync, engine, tests
 
-A face of issues/work-grows-past-change.md. Before thing units an attach re-listed the whole enclosing unit (83 KB at 4 members, 141 KB at 40); now every part on a thing is a body under its thing unit, so the referrer's units are not pulled (guessed flat, unmeasured).
+A face of issues/work-grows-past-change.md. Every part on a thing is a body under its thing unit, so the referrer's units are not pulled (guessed flat, unmeasured); toward keepers of the enclosing kept unit an attach costs the attached thing's size (`keep::an_attach_costs_its_size_*`).
 
 Tests to add: an attach at n and 10n members of the enclosing unit and of the attached thing, in default tests (as sync `growth::a_thing_another_node_makes_pulls_nothing_anew_*` for makes).

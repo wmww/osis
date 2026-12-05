@@ -22,8 +22,8 @@
 - Internal containers (buckets, app indexes) have no `tag.0`; generic tools list only tags.
 
 ## Sharing a tag
-- Sharing a tag shares its sync unit, never what it only references: to share a tag of notes minted with home as admin, the app grants the tag a role on each note (when the tag is shared, and for each note added later); `NotCarried` names each one missed (interim (notes/dependence-proposal.md Build order): was Not carried). A call doing that sweep is the API's to consider (notes/api-design.md).
-- The tag becomes independent (secrets of its own, a unit, a roster). Roles chain through role grants (spec/permissions.md §1): a holder on T reaches a thing of sub-tag U by the path T → U → thing, role = the minimum along it.
+- Sharing a tag shares the tag, never what it only references: to share a tag of notes minted with home as admin, the app grants the tag a role on each note (when the tag is shared, and for each note added later); `NotHeld` names each one a grantee's node holds no role on (spec/sync-set.md §2). A call doing that sweep is the API's to consider (notes/api-design.md).
+- The tag is an actor (it holds roles), so its epochs are random. Roles chain through role grants (spec/permissions.md §1): a holder on T reaches a thing of sub-tag U by the path T → U → thing, role = the minimum along it.
 - Rosters nest: U's roster lists T as one holder. Removing Bob from T rotates T, then lazily each sub-tag and thing below it once (the cascade of spec/permissions.md §3), whatever the graph shape.
 - **Only what you may share**: granting T a role on a sub-tag or thing needs admin on it (or `may_grant`). A tag or thing someone shared with me read-only, added to my tag T, is not shared on when I share T; the client shows the tag's reach and what is excluded. This is the honest property the grant model gives over inherited folder ACLs; keep it.
 - Cost: a few KB of secrets per thing and sub-tag once, one lazy rotation per thing below the tag per roster change (Tess accepted for tags of thousands of things). A removal of one of my nodes also rotates every shared thing my account reaches (notes/keys.md, Who rotates).
@@ -35,6 +35,6 @@ Adding a thing or a tag to a shared tag has significant privacy implications and
 A thing made of parts (a presentation of slides) is mint admin of its parts and references them strongly; sharing it is one grant on the whole. Users never see this as a container. Apps must not depend on sharing parts individually.
 
 ## Other conventions
-- Shared roots (a shared tag, a chat) are held by a strong from a thing in the node closure of the node minting them (spec/sync-set.md §2, Minting a thing), and become independent at their first grant.
+- Shared roots (a shared tag, a chat) are held by a strong from a thing in the node closure of the node minting them (spec/sync-set.md §2, Minting a thing).
 - Timestamps come from commits (`Osis::created`, commit `ts`), never from aspects.
 - Files: `blob` plus a mime string on a file thing.
