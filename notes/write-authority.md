@@ -5,7 +5,7 @@ Assumes the epoch model of notes/dependence-proposal.md (cause 2): each role's e
 
 ## Verdict
 - **Works** for every authority a store can check against T's own roles: stamps, deletes and the head of T's bag follow T's current roles, the mint admin special nowhere, and a thing in the cheap case (every holder at sync or above through its record grant) stores nothing for it. It takes two removals (per-blob delete keys, admin steps), each a simplification.
-- **Cannot work, fundamentally**: purge authority at a store following the current roles of the *written* thing D when D is not T. A store follows only T's roles (it holds T's sync secret, not D's) and must not learn which thing a blob serves (bags hide structure: Tess). A commitment fixed in a blob at write time can prove only a right as of the write. So either a former right holder keeps deleting at stores of other bags (today, and today's mint admin hole), or those deletes go through T's current writers. This design takes the second: a bag's writers vouch what it holds, in (stamps) and out (deletes).
+- **Cannot work without a window or structure**: purge authority at a store following the current roles of the *written* thing D when D is not T. A store follows only T's roles (it holds T's sync secret, not D's) and must not learn which thing a blob serves (bags hide structure: Tess). A key fixed in a blob at write time proves only a right as of the write; making it follow D's rotations needs either the store to follow D (structure), per-blob rekeys (O(blobs) per departure), or lineage successions posted by T's writers with a proof at delete time, which leave a removed party a window until a writer of T acts (notes/purge-options.md). This design takes none: a bag's writers vouch what it holds, in (stamps) and out (deletes).
 - The mint admin hole closes by itself: with no delete keys nothing reads the record chain for authority; derivation reads it for key material only.
 
 ## 1. One key per bag: its thing's current write epochs
@@ -51,6 +51,6 @@ T's bag is stamped by T's current writers under T's current unblocked write epoc
 - Whether a cheap thing has a bag of its own at keepers.
 
 ## Questions for Tess
-1. **Drop per-blob delete keys**: deletes at a bag's stores by its thing's current writers only. A purge of a thing reaches another bag's stores through that bag's writers, and a malicious writer can delete any entry of its bag at stores (availability, recovered by holders). Adopt?
+1. **Drop per-blob delete keys**: deletes at a bag's stores by its thing's current writers only (compared with the alternatives in notes/purge-options.md). A purge of a thing reaches another bag's stores through that bag's writers, and a malicious writer can delete any entry of its bag at stores (availability, recovered by holders). Adopt?
 2. **Rotations move the head; no admin steps**: a writer's rotation takes effect at stores at once, closing today's gap; a malicious writer can publish a junk write key until an honest writer rotates. Adopt?
 3. **May-grant across derivation**: a may-grant holder below write granting an outside party on a thing whose sync epoch is derived: the grantee waits for a writer, or such grants need write. Which?
