@@ -353,6 +353,41 @@ mod tests {
         }
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
+    // spec/permissions.md §3 (A `keys.0` delta writing `steps` entries alone): a
+    // reader's delta putting and removing `steps` entries is valid; one resetting the field, or
+    // writing `steps` beside the actor mark, needs admin. Failed when every field but a
+    // writer's needed admin.
+    #[test]
+    fn steps_entries_need_read_spec_perm_3() {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        let t = thing(&mut lp, a);
+        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &b, &read).unwrap();
+        lp.sync_all().unwrap();
+        let key = |n: u8| osis_schema::Codec::to_value(&ct::Epoch { n: 1, nonce: [n; 32] });
+        let steps = |path: Vec<osis_crdt::PathSeg>, op: osis_crdt::Op| osis_crdt::PathOp { path: [vec![osis_crdt::PathSeg::Field(crate::flows::STEPS)], path].concat(), op };
+        let write = |lp: &mut LocalPeer, ops: Vec<osis_crdt::PathOp>| {
+            let mut m = Mutation::new();
+            for o in ops {
+                m.op(t, &ct::KEYS, o).unwrap();
+            }
+            m.unchecked = true;
+            lp.peers[1].engine.core.skip_writer_rules = true;
+            lp.peers[1].commit(m).unwrap().unwrap()
+        };
+        let put = |n: u8| steps(vec![osis_crdt::PathSeg::Key(key(n))], osis_crdt::Op::Set(Value::Bytes(vec![n; 32])));
+        let ok = write(&mut lp, vec![put(1), steps(vec![], osis_crdt::Op::Remove(key(2)))]);
+        let reset = write(&mut lp, vec![steps(vec![], osis_crdt::Op::Replace(Value::Map(Default::default())))]);
+        let marked = write(&mut lp, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(11)], op: osis_crdt::Op::Set(Value::Bool(true)) }]);
+        lp.sync_all().unwrap();
+        for (id, valid) in [(ok, true), (reset, false), (marked, false)] {
+            let h = lp.peers[2].engine.header(&id).unwrap();
+            let ki = h.aspect_index(&t, "keys.0").unwrap();
+            assert_eq!(lp.peers[2].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{id:?}");
+        }
+    }
     // spec/permissions.md §2 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a received `roles.0` delta
     // writing inside an entry it did not create is bad input, whoever signed it.
     #[test]

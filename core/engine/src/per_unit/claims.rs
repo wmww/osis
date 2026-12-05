@@ -56,6 +56,26 @@ impl Core {
         let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
         Some(osis_crypto::step_secret(sync.secret(), &roles))
     }
+
+    /// The step keys of sync epoch `e` of `x` known here (spec/sync-store.md §3 Step key): a
+    /// random epoch's from its keyset; a derived one's (no keyset gives it one) from its step
+    /// secret where held (a reader of its epoch of the mint admin), and the current `keys.0`
+    /// `steps` entry where one is (`Indexes::steps`; written by a reader and unchecked: a junk
+    /// one only denies claims at `e`).
+    pub(crate) fn step_keys(&self, x: &Tid, e: &Epoch) -> Vec<[u8; 32]> {
+        if let Some(k) = self.keyset(x, Role::Sync, e).and_then(|k| k.step_key) {
+            return vec![k];
+        }
+        let mut out: Vec<[u8; 32]> = self.step_secret(x, e).map(|s| s.public()).into_iter().collect();
+        out.extend(self.ix.steps.get(x).and_then(|s| s.get(e)).filter(|k| !out.contains(k)));
+        out
+    }
+
+    /// The step keys of `x`'s current sync epochs known here (`step_keys`).
+    pub(crate) fn current_step_keys(&self, x: &Tid) -> Vec<[u8; 32]> {
+        let Some(es) = self.epochs(x) else { return Vec::new() };
+        es.sync.current().iter().flat_map(|e| self.step_keys(x, e)).collect()
+    }
 }
 
 impl Engine {
@@ -179,8 +199,9 @@ impl Engine {
     }
 
     /// The step keys of `s` this node finds claims at: those of every sync keyset of `s`'s
-    /// things `things` held, the heard head's, and `more` (a store's head's); with those of a
-    /// head sync epoch (its own heads', the heard one's, `more`).
+    /// things `things` held and of their current sync epochs (`Core::current_step_keys`), the
+    /// heard head's, and `more` (a store's head's); with those of a head sync epoch (its own
+    /// heads', the heard one's, `more`).
     fn step_keys(&mut self, s: &Unit, things: &[Tid], more: &[[u8; 32]]) -> Result<(StepKeys, StepKeys)> {
         let mut head: BTreeSet<[u8; 32]> = more.iter().copied().collect();
         head.extend(self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()).flat_map(|(_, ss)| ss.iter().copied()));
@@ -190,6 +211,7 @@ impl Engine {
                 head.extend(o.head.step_keys().copied());
             }
             all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
+            all.extend(self.core.current_step_keys(t));
         }
         all.extend(head.iter().copied());
         Ok((all, head))

@@ -517,6 +517,10 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
+    // a derived new sync epoch: its step key for the holders outside the mint admin it boxes
+    let salt = rot.keys.keysets.get(&Role::Sync).and_then(|ks| ks.salt);
+    let new = rot.role(Role::Sync).zip(derive.roles.get(&Role::Sync)).zip(salt).map(|((x, (base, _)), salt)| (x.epoch, osis_keys::Derivation { base: *base, salt }));
+    flows::put_steps(tx, m, a, &rot.secrets, new)?;
     Ok(rot)
 }
 
@@ -1061,6 +1065,7 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
     };
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
+    flows::put_steps(tx, &mut m, a, &w, None)?;
     done.add(Engine::commit_tx(tx, m)?);
     Ok(())
 }

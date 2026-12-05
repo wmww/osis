@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 /// `t`'s head here (spec/sync-store.md §3 Head): of sync, write and admin, each current epoch of
 /// `t` that covers every departure from its role this node knows (`rotation::uncovered`), with its
-/// role keys: a sync epoch's sync and deposit keys where its secret is held, and its step key
-/// from its keyset; a write epoch's write key and an admin epoch's delete key from theirs. A
+/// role keys: a sync epoch's sync and deposit keys where its secret is held, and the step keys
+/// known of it (`Core::step_keys`); a write epoch's write key and an admin epoch's delete key from theirs. A
 /// current epoch not covering a departure is blocked at the head and names no key.
 ///
 /// Who writes each input: the epochs and keysets come from held valid rotation commits (a
@@ -39,7 +39,7 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
                 Role::Sync => {
                     let s = re.reading_secret(&ep).map(|s| s.secret().clone());
                     let vk = |k| s.as_ref().map(|s| role_key(k, s).verifying_key());
-                    sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: ks.and_then(|k| k.step_key).into_iter().collect() });
+                    sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: tx.core.step_keys(t, &ep) });
                 }
                 Role::Write => write.extend(key),
                 _ => delete.extend(key),

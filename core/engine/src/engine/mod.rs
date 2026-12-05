@@ -652,8 +652,12 @@ indexes! {
     /// `Engine::destroyed_upstream` walks.
     pub destroyed: JSet<Tid>,
     /// Things whose current `keys.0` marks them actors (spec/crypto.md §3 Actors;
-    /// `apply::keys::refresh_actors`).
+    /// `apply::keys::refresh_keys_state`).
     pub actors: JSet<Tid>,
+    /// Per thing, the step keys its current `keys.0` `steps` gives its derived sync epochs
+    /// (spec/crypto.md §3; `apply::keys::refresh_keys_state`): what a node holding no step
+    /// secret of such an epoch finds claims and answers Head by.
+    pub steps: JMap<Tid, BTreeMap<osis_crypto::Epoch, [u8; 32]>>,
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,

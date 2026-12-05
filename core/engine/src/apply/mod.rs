@@ -2465,10 +2465,11 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // grants anew)
     tx.core.update_timelines();
     // which things are actors, before any box opens: a holder shown to be no actor holds
-    // nothing for keys (`keys::refresh_actors`; with every commit's validity, a rebuild's
-    // re-judging below re-derives what flips)
-    let things: BTreeSet<Tid> = tx.core.ix.keyset_parts.keys().copied().collect();
-    keys::refresh_actors(tx, &things)?;
+    // nothing for keys (`keys::refresh_keys_state`; with every commit's validity, a rebuild's
+    // re-judging below re-derives what flips); the step keys of every `keys.0` held
+    let mut things: BTreeSet<Tid> = tx.core.ix.keyset_parts.keys().copied().collect();
+    things.extend(tx.core.ix.aspect_things.get(&crate::flows::ak("keys.0")?).into_iter().flatten().copied());
+    keys::refresh_keys_state(tx, &things)?;
     // a commit read before the record it needs (a nested grant write `ts`-ordered before its
     // grant: another node's clock) is derived now, as it was when that record arrived
     validity::resolve_unresolved(tx)?;

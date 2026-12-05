@@ -114,6 +114,46 @@ pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result
     Ok(())
 }
 
+/// `keys.0`'s field of derived step keys (spec/crypto.md §3 `steps`; spec/wire.md §7).
+pub(crate) const STEPS: u64 = 12;
+
+/// Puts into `m` the step key of each derived sync epoch of `a` that `w` boxes a holder outside
+/// the mint admin at, where this node derives it (a reader of its epoch of the mint admin), and
+/// removes the entries at epochs no longer current (spec/crypto.md §3 `steps`, spec/sync-store.md
+/// §3 Step key): such a holder, and a store keeping `a` unread, holds no step secret to compute
+/// it from. `new`: a rotation's new sync epoch, derived, not yet in this node's view; every held
+/// entry is then superseded. Nothing where every such key is already there.
+pub(crate) fn put_steps(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWrite, new: Option<(osis_crypto::Epoch, osis_keys::Derivation)>) -> Result<()> {
+    let Some(mint) = tx.core.mint_admin(&a) else { return Ok(()) };
+    let epochs = tx.core.epochs(&a);
+    let derived = |e: &osis_crypto::Epoch| epochs.as_ref().and_then(|x| x.sync.get(e)).is_some_and(|i| i.derived.is_some());
+    let at: BTreeSet<osis_crypto::Epoch> = w.boxes.keys().filter(|k| k.role == Role::Sync && k.holder.0 != mint).filter_map(|k| osis_keys::aspects::from_schema(&k.epoch).ok()).collect();
+    let mut put = std::collections::BTreeMap::new();
+    for e in at {
+        let key = match new {
+            Some((n, d)) if n == e => tx.core.step_secret(&mint, &d.base).map(|s| osis_crypto::derived_step_secret(&s, &a, &d.salt)),
+            _ if derived(&e) => tx.core.step_secret(&a, &e),
+            _ => None,
+        };
+        put.extend(key.map(|k| (e, k.public())));
+    }
+    let held = tx.core.ix.steps.get(&a).cloned().unwrap_or_default();
+    if put.iter().all(|(e, k)| held.get(e) == Some(k)) {
+        return Ok(());
+    }
+    let current: BTreeSet<osis_crypto::Epoch> = match (new, &epochs) {
+        (None, Some(x)) => x.sync.current().into_iter().collect(),
+        _ => BTreeSet::new(),
+    };
+    for e in held.keys().filter(|e| !current.contains(e) || put.contains_key(*e)) {
+        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS)], op: Op::Remove(osis_keys::aspects::to_schema(e).to_value()) })?;
+    }
+    for (e, k) in put {
+        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(osis_keys::aspects::to_schema(&e).to_value())], op: Op::Set(k.to_value()) })?;
+    }
+    Ok(())
+}
+
 /// A new entry holding `holder`'s whole grant on `target` (spec/crdt.md §5.6 `put_new`): never
 /// written into a held entry. The reset of the holder's current entry is the caller's
 /// (`grants::reset_current`, spec/permissions.md §2).

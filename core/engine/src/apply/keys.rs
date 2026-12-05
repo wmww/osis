@@ -426,14 +426,15 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
         }
         things.insert(a.tid);
     }
-    refresh_actors(tx, &things)
+    refresh_keys_state(tx, &things)
 }
 
-/// Re-reads whether each of `things` is an actor (spec/crypto.md §3 Actors): its current `keys.0`
-/// marks it so (`Indexes::actors`). Called once a keyset part is noted, after
-/// validity flips and at load: the mark is written only with keysets (an admin's rotation of all
-/// four roles). A held keyset part whose commit is forgotten goes from `keyset_parts`.
-pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
+/// Re-reads what each of `things`' current `keys.0` says beside its keysets: whether it is an
+/// actor (spec/crypto.md §3 Actors: the mark, `Indexes::actors`) and the step keys of its derived
+/// sync epochs (`steps`, `Indexes::steps`). Called on every `keys.0` state change, once a
+/// keyset part is noted, after validity flips and at load. A held keyset part whose commit is
+/// forgotten goes from `keyset_parts`.
+pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in ids {
@@ -447,7 +448,7 @@ pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSe
             }
         }
         let keys = crate::engine::Core::keys_in(tx, t)?;
-        let actor = keys.is_some_and(|k| k.actor);
+        let actor = keys.as_ref().is_some_and(|k| k.actor);
         if actor != tx.core.ix.actors.contains(t) {
             tx.core.touch();
             match actor {
@@ -455,6 +456,15 @@ pub(crate) fn refresh_actors(tx: &mut Tx<'_>, things: &std::collections::BTreeSe
                 false => tx.core.ix.actors.remove(t),
             };
         }
+        let steps: std::collections::BTreeMap<osis_crypto::Epoch, [u8; 32]> = keys.iter().flat_map(|k| &k.steps).filter_map(|(e, k)| Some((osis_keys::aspects::from_schema(e).ok()?, *k))).collect();
+        if tx.core.ix.steps.get(t).map_or(steps.is_empty(), |x| *x == steps) {
+            continue;
+        }
+        tx.core.touch();
+        match steps.is_empty() {
+            true => tx.core.ix.steps.remove(t),
+            false => tx.core.ix.steps.insert(*t, steps),
+        };
     }
     Ok(())
 }

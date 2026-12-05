@@ -193,6 +193,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     if let Some(w) = &boxes {
         put_secrets(&mut m, target, w, !admin)?;
+        super::put_steps(tx, &mut m, target, w, None)?;
     }
     #[cfg(test)]
     if let Some(w) = tx.core.junk_boxes.take() {

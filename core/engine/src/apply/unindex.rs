@@ -171,7 +171,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     let keys: BTreeSet<Tid> = v.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     let boxed: BTreeSet<Tid> = v.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid).collect();
     super::keys::rebuild_keysets(tx, &boxed)?;
-    super::keys::refresh_actors(tx, &keys)?;
+    super::keys::refresh_keys_state(tx, &keys)?;
     // the reading-only secrets its invalid boxes gave go with it (`keys::read_invalid`)
     if tx.core.waits.read_any(id) {
         super::keys::forget_unchecked(tx, id)?;
