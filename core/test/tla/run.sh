@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, steps, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, steps, netstream, netshared, netopen, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -190,6 +190,17 @@ instances=(
   "entry rotation Entry EN_rem.cfg pass"                  # boxes in steps: a removed holder (signalled, requesting) holds no later epoch
   "entry rotation Entry EN_rem_nojudge.cfg fail:NoGain"   # negative control: entries listed for a removed holder's seed
   "entry rotation Entry EN_copies.cfg fail:NothingKept"   # negative control: the deleted design, copies kept under the holder
+  "derive derive EpochDerive S_dep.cfg pass"        # epoch-level derivation (notes/epoch-derivation.md): departures from D, concurrent salt rotations, self-removal
+  "derive derive EpochDerive S_lower.cfg pass"      # ... lowering the record grant ends derivation
+  "derive derive EpochDerive P_derived.cfg fail:ProbeKnowingDerived" # probe: a knowing write under a salt rotation's epoch is reachable
+  "derive derive EpochDerive P_random.cfg fail:ProbeKnowingRandom"   # probe: ... under a random epoch
+  "derive derive EpochDerive P_moved.cfg fail:ProbeMovedWithM"       # probe: a direct writer writes under an epoch moved with M, knowing y's removal
+  "derive derive EpochDerive E_int.cfg fail:NoLeak"        # negative control: counters, not salts: concurrent bumps collide
+  "derive derive EpochDerive E_nobump.cfg fail:NoLeak"     # negative control: no salt rotation at a departure from D
+  "derive derive EpochDerive E_lower.cfg fail:NoLeak"      # negative control: derived epochs still count after the record grant is lowered
+  "derive derive EpochDerive E_nomcover.cfg fail:NoLeak"   # negative control: a derived epoch ignores its epoch of M's coverage
+  "derive derive EpochDerive E_unkeyed.cfg fail:ReachM"    # negative control: M without a KEM key: a direct writer's random rotation leaves M out
+  "derive derive EpochDerive E_deriveonly.cfg fail:NoStuck" # negative control: no random rotations: a direct writer cannot rotate
   "steps steps Steps promo.cfg pass"          # steps under the tid (spec/sync-store.md §2): concurrent promotions, a stale promoter, the clock-free head
   "steps steps Steps junk.cfg pass"           # ... a junk step healed by one due step
   "steps steps Steps hostile.cfg pass"        # ... a fellow holder's forged steps move no head
@@ -328,7 +339,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
