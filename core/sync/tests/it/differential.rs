@@ -332,3 +332,19 @@ fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread_spec_sync_set_
     let t = w.history.things[0].0;
     assert_eq!(w.engine(4).sync_holder(&osis_engine::sync::Unit::kept(t)).unwrap(), Some(osis_engine::sync::Holding::Unread), "node 4 keeps the thing unread");
 }
+
+// spec/sync-set.md §2 (Stubs: a node keeping X unread follows X's thing unit as a stub),
+// spec/sync-store.md §3 (Head): node 1 keeps thing 0 unread (the public syncs it) and node 2
+// rotates it: node 1 takes the new sync epoch from the rotation's role entries, which reach it by thing
+// 0's thing unit, and keeps the thing at its readers' head (failed: node 1 synced the kept unit
+// alone, took the new epoch's secret and never established it, its head left one epoch behind).
+#[test]
+fn a_keeper_follows_a_rotation_to_its_readers_head_spec_sync_set_2() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Public, Reads), Strong(1, None, 0), Lower(2, 0, Holder::Public, Syncs), Rotate(2, 0)], String::new(), false);
+    let t = w.history.things[0].0;
+    let mut head = |i: usize| w.engine(i).unit_head(&t).unwrap().map(|h| h.head.id());
+    let (h1, h2) = (head(1), head(2));
+    assert!(h2.is_some(), "node 2 reads thing 0");
+    assert_eq!(h1, h2, "node 1 keeps thing 0 unread at its readers' head");
+}
