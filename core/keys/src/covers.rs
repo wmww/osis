@@ -242,4 +242,37 @@ mod tests {
         assert_eq!(concerns(Departure::holder(m, Role::Write)), [Role::Write, Role::Admin]);
         assert_eq!(concerns(Departure::holder(m, Role::Read).upto(Role::Write)), [Role::Read, Role::Write]);
     }
+
+    // spec/crypto.md §4 (Covers): a departs mark names its rotation commit's own write taking the
+    // holder below r only while that commit's signer holds r, so a leaver rotating in its own
+    // self-removal pins nothing by its mark. (In the engine the rotator rule, `departures`, also
+    // leaves the leaver's epoch uncovered while current; this is the covers rule alone.)
+    #[test]
+    fn a_departs_mark_pins_only_while_its_signer_holds_the_role() {
+        struct Signer(bool);
+        impl Held for Signer {
+            fn met(&self, _: &Name) -> bool {
+                true
+            }
+            fn holds(&self, _: &Tid, _: Role) -> bool {
+                self.0
+            }
+            fn departed(&self, _: &crate::names::Own) -> bool {
+                true
+            }
+            fn marks(&self, o: &crate::names::Own, k: &Key) -> bool {
+                o.ts == k.ts && o.author == k.node
+            }
+            fn publishes(&self, _: Role, _: &Epoch, _: &crate::names::NamesDigest) -> bool {
+                true
+            }
+        }
+        let w = Tid::from_bytes([1; 15]);
+        let key = Key { ts: 5, node: w, commit: osis_base::CommitId([7; 32]) };
+        let removal = GrantWrite { key, role: None, applied: true, takes: true, stands: true, counts: false };
+        let d = Departure::holder(w, Role::Sync).upto(Role::Write).grant(GrantLog { start: Some(Role::Write), writes: vec![removal] });
+        let n = Names { departs: Some(crate::names::Own { ts: 5, author: w, blind: [0; 16] }), ..Names::default() };
+        assert!(pins(&n, Role::Read, &d, &Signer(true)), "its signer holding read: pinned");
+        assert!(!pins(&n, Role::Read, &d, &Signer(false)), "its signer gone: nothing");
+    }
 }
