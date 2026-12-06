@@ -754,12 +754,6 @@ impl Store {
         Ok(d.or(m))
     }
 
-    /// Whether the engine makes blob `b` on demand here (`rows::BlobRow`): no bytes of it are kept.
-    pub fn made(&self, b: &BlobId) -> Result<bool> {
-        let [d, m] = self.lock().each(|t, _| entries::made_len(t, b))?;
-        Ok(d.or(m).is_some())
-    }
-
     /// A reader's cursor over the entries added, removed (reading absent) or whose wrap, stamp
     /// or deposited flag changed from now on (`(S, blob)`, in order).
     pub fn entry_feed(&self) -> osis_base::memo::Feed<(Unit, BlobId)> {

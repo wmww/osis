@@ -486,11 +486,6 @@ pub(crate) fn stored_len(t: &mut Transaction<'_>, b: &BlobId) -> Result<Option<u
     if let Some(n) = t.blob_len(b)? {
         return Ok(Some(n));
     }
-    made_len(t, b)
-}
-
-/// Blob `b`'s length where the engine makes it on demand (`rows::BlobRow`).
-pub(crate) fn made_len(t: &mut Transaction<'_>, b: &BlobId) -> Result<Option<u64>> {
     Ok(blob_row(t, b)?.made)
 }
 

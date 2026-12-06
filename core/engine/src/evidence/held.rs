@@ -23,11 +23,7 @@ pub type Copies = super::HeldCopies<CommitId, Tid, Holder>;
 /// One commit's copies, by thing.
 pub(crate) type CopyParts = BTreeMap<Tid, Vec<Part<Tid, Holder>>>;
 
-impl super::Holds<Tid> for Holder {
-    fn thing(&self) -> Option<Tid> {
-        Holder::thing(self)
-    }
-}
+impl super::Holds<Tid> for Holder {}
 
 /// Things to their records' holders (mint admin or key), of every held creation record: the walk's
 /// records.

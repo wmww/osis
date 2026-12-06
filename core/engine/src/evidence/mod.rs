@@ -25,16 +25,9 @@ pub type Edge<T, H = T> = (H, T);
 
 /// A grant's holder as the derivation takes it (spec/permissions.md §1): a thing, or a key, which
 /// holds no read.
-pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {
-    /// The thing it is, where it is one.
-    fn thing(&self) -> Option<T>;
-}
+pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {}
 
-impl<T: Ord + Copy + Debug + Hash> Holds<T> for T {
-    fn thing(&self) -> Option<T> {
-        Some(*self)
-    }
-}
+impl<T: Ord + Copy + Debug + Hash> Holds<T> for T {}
 /// A copy: a commit's parts on one thing, (commit ID, thing).
 pub type CopyId<C, T> = (C, T);
 /// Held copies with their parts.
