@@ -54,7 +54,7 @@ A grant-class part applies iff its path gives admin on the target (an explicit w
 A holder's close (its destruction or un-making, spec/permissions.md §1 Close) ends every role it holds, for validity, the roster and keys, from its point, and for good.
 - **Why in the walk**: the closing part (an `actor.0` false part, a request on `created.0`) is grant-class, so it is judged at its key and falls with its author's removal as a self-removal does; judged as content its right would read the walk it changes. So a destruction's right is the walk's, with no re-grant giving it back.
 - **Why no list**: the closing part is written by the holder's admin (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-removal can. It is judged as an `until` passing: writes stamped before the close stand by their stamps, and the grant as restored is untouched, so the target's admin cuts backdated writes by a lowering of the closed holder's grant with its list, and the holder's admin removes a hostile member with its list before closing.
-- **Why final**: a close that a later grant undid would bring back every old grant of the holder without the targets' admins acting (notes/adversarial-review-1.md, 5).
+- **Why final**: a close that a later grant undid would bring back every old grant of the holder without the targets' admins acting.
 - Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-removals of every grant its holder holds, by its author along its path, made final.
 
 ### Each lowering is judged once (W1-W10)

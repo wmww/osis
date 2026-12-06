@@ -33,7 +33,7 @@ The properties sync gives: spec/sync.md §2, spec/sync-store.md §2 What a sync 
   - Rejected: several wraps per entry (writers share a key, so any bound fills with the attacker's garbage); key-check values or commitments in the blob (a blob is shared across units and epochs, and the node keeping it unread still cannot check); holders logging the same blob again (with replacement it never settles and leaves a window, without it it is a no-op); asking co-readers (needs reach the reader may not have); an answer saying "another wrap is held" (a subscribed sender hears the add before its answer, and a bare code cannot tell a useless wrap from another epoch's).
 
 ## Deletes at stores
-- **By the bag's current writers** (spec/sync-store.md §6 Delete): a store follows only its own thing's roles, so a write key of its head is the only authority it can check that ends when the right does (notes/purge-options.md). Per-blob delete keys (levels, blinded commitments) are gone: they let removed parties keep deleting and cost bytes per write.
+- **By the bag's current writers** (spec/sync-store.md §6 Delete): a store follows only its own thing's roles, so a write key of its head is the only authority it can check that ends when the right does (notes/write-authority.md §4). Per-blob delete keys (levels, blinded commitments) are gone: they let removed parties keep deleting and cost bytes per write.
 
 ## Rejected
 - Record chains as the sync unit (above).

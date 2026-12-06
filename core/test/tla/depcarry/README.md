@@ -54,7 +54,7 @@ Links (but `C_xh`): m–y, m–x, x–g, g–h, y–h: h and g reach m only thro
 | `E_listing` | a dropped record resumes at the log's end | fails `Conv` | |
 | `E_credlog` | an open judged once per record | fails `NoServe`: y, removed from M, stays open whole | |
 
-Findings 1 and 2 of notes/adversarial-review-1.md (the `f1` instances: links m–y, m–x, x–y, and `PubKey`):
+The failures of issues/outside-epochs-build.md (the `f1` instances: links m–y, m–x, x–y, and `PubKey`):
 
 | cfg | instance | result | distinct states |
 |---|---|---|---|

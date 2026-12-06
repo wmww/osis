@@ -45,7 +45,7 @@ Rules: spec/permissions.md §1 (the public), §2 (Granting to the public); boxes
 - Rejected: **delivering the public's grant to each sync holder**: a fan-out per holder at every change, where the commits every store holds already carry the public's claim.
 
 ## KEM keys
-Rules: spec/crypto.md §3 Actors, Published KEM keys. A keyset carries its KEM public key iff its thing is an actor; a thing nobody seals to (a shared note, a chat) is no actor and carries none: 4 × 1216 B in its keysets saved (notes/thing-cost.md). Why only actors: notes/actors-study.md.
+Rules: spec/crypto.md §3 Actors, Published KEM keys. A keyset carries its KEM public key iff its thing is an actor; a thing nobody seals to (a shared note, a chat) is no actor and carries none: 4 × 1216 B in its keysets saved (notes/thing-cost.md). Why only actors: notes/dependence-proposal.md (Holders).
 - **Seal never falls back** below a KEM-less newest keyset to an older one with a KEM key: that seals at a keyset a removed party (or the public) holds (control `KK_fallback` fails `NoLeak`).
 - Built: engine `rotation::kem`; tests `rotation::tests_kem`.
 
