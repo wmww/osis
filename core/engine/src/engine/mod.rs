@@ -3037,17 +3037,25 @@ impl Engine {
         Ok(out)
     }
 
+    /// Brings the blobs and the memo clock to now (the wall clock), as each read, transaction
+    /// and outside memo or follow does first: what it judges is judged at one time, which no
+    /// read inside moves. The time.
+    pub(crate) fn bring_to_now(&mut self) -> Result<u64> {
+        if self.blobs_unsettled {
+            memo::unrecorded(|| self.settle_blobs())?;
+        }
+        let now = self.core.hlc.wall().0;
+        self.core.time.set(now);
+        Ok(now)
+    }
+
     /// `f`'s answer for `k`, kept in `memo` while everything it read stands (`osis_base::memo`):
     /// how a caller outside the engine keeps what it read of it. Outside a memo's computation the
     /// memo clock and the blobs are brought to now first, as a read does, so a kept answer never
     /// outlives an expiry or `until` it read.
     pub fn memo<K: std::hash::Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug>(&mut self, kept: &Kept<K, V>, k: &K, f: impl Fn(&mut Engine) -> Result<V>) -> Result<V> {
         if !memo::computing() {
-            if self.blobs_unsettled {
-                memo::unrecorded(|| self.settle_blobs())?;
-            }
-            let now = self.core.hlc.wall().0;
-            self.core.time.set(now);
+            self.bring_to_now()?;
         }
         let k = (self.instance, k.clone());
         let mut at = (self, kept);
@@ -3270,11 +3278,7 @@ impl Engine {
     /// so a debug build panics at one that changed anything it undoes, the store or blobs.
     pub(crate) fn read<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
-        if self.blobs_unsettled {
-            memo::unrecorded(|| self.settle_blobs())?;
-        }
-        let now = self.core.hlc.wall().0;
-        self.core.time.set(now);
+        self.bring_to_now()?;
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
         let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
@@ -3327,12 +3331,8 @@ impl Engine {
             self.core.events.queue(crate::events::Event::Reloaded);
             self.core.events.flush();
         }
-        if self.blobs_unsettled {
-            memo::unrecorded(|| self.settle_blobs())?;
-        }
+        let now = self.bring_to_now()?;
         let _after;
-        let now = self.core.hlc.wall().0;
-        self.core.time.set(now);
         // changes made outside a transaction are not this one's to undo
         self.core.commit_journal();
         #[cfg(test)]

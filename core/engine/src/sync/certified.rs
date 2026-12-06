@@ -166,6 +166,10 @@ impl Engine {
     /// Brings `Certified` up to date. Read by no caller: what a caller reads is the rows
     /// (`certified`, `certified_records`). Whether a row moved.
     pub(crate) fn follow_certificates(&mut self) -> Result<bool> {
+        // judged at now: a derivation's read moving the clock would leave those before it stale
+        if !osis_base::memo::computing() {
+            self.bring_to_now()?;
+        }
         if self.certificates_quiet()? {
             return Ok(false);
         }
@@ -352,5 +356,29 @@ mod tests {
             check(&mut p.engine, "written");
         }
         assert_eq!(lp.peers[2].engine.get(&t, &ak).unwrap(), Some(Value::Int(2)), "the reader holds the writer's write");
+    }
+
+    // spec: none (internal): the wall clock goes back with nothing read since. A follow
+    // judges at now, so no read inside it moves the memo clock and leaves the certificates
+    // derived before it stale (failed: judged at the clock as last set, the first read of a
+    // derivation set it back and the certificates followed differed from those derived anew).
+    #[test]
+    fn a_follow_judges_at_the_wall_clock_moved_back() {
+        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let me = lp.peers[0].engine.tid();
+        let b = lp.peers[1].engine.tid();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+        lp.hold(t);
+        lp.peers[0].engine.grant(&t, &b, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        lp.sync_all().unwrap();
+        for p in &mut lp.peers {
+            assert_eq!(p.engine.check_certified().unwrap(), None);
+            p.clock.set(Time(1_700_000_000_000 - 21));
+            assert_eq!(p.engine.check_certified().unwrap(), None, "followed at the clock moved back");
+        }
     }
 }
