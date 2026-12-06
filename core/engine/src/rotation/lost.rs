@@ -222,14 +222,21 @@ pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
 /// before a departure applied (a grant and its removal applied in one release, or apart) never
 /// decides it.
 fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
-    let core = &*tx.core;
-    // what the node's own claim gave, before it holds a grant there (`claimed`), stays: once a
-    // claimed box gave its secret (its commit applied), never while none did (a commit that never
-    // applies, which any writer under a unit the node opens can make, pins nothing)
-    let taken = |(r, e): &(Role, osis_crypto::Epoch)| core.ix.secrets.get(a).is_some_and(|x| x.role(*r).get(e).is_some_and(|i| i.checked().is_some()));
-    if super::claimed::gives(core, a).is_some_and(|c| c.iter().any(taken)) {
-        return Ok(false);
+    // what the node's own claim gave, before it holds a grant there (`claimed`), stays: a claimed
+    // box whose box to the node's holder applied (in `a`'s `secrets.0` state), its secret held;
+    // never one of a commit that never applies (any writer under a unit the node opens can make
+    // one, naming any epoch, one the node took by another path among them), which pins nothing
+    let claimed: Vec<(Role, osis_crypto::Epoch)> = super::claimed::gives(tx.core, a).into_iter().flatten().copied().collect();
+    if !claimed.is_empty() {
+        let s = crate::flows::secrets_in(tx, a)?;
+        let core = &*tx.core;
+        let held = |r: Role, e: &osis_crypto::Epoch| core.ix.secrets.get(a).is_some_and(|x| x.role(r).get(e).is_some_and(|i| i.checked().is_some()));
+        let applied = |r: Role, e: &osis_crypto::Epoch| s.boxes.keys().any(|k| k.role == r && ours(core, &k.holder.0) && osis_keys::aspects::from_schema(&k.epoch).ok().as_ref() == Some(e));
+        if claimed.iter().any(|(r, e)| held(*r, e) && applied(*r, e)) {
+            return Ok(false);
+        }
     }
+    let core = &*tx.core;
     if content_unread(core, a) {
         return Ok(true);
     }

@@ -764,3 +764,117 @@ fn a_claimed_box_never_applied_keeps_nothing_spec_permissions_3() {
     assert_eq!(reads(&mut lp, 1, d), None, "peer 1 reads D no more");
     assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
 }
+
+// spec/permissions.md §3 (No secret taken back, Lost access): a claimed box of a commit that never
+// applies keeps nothing also where it names an epoch the node took by another path: peer 1,
+// holding D's read epoch through H, notes a claimed box at that very epoch (any syncer reads the
+// epoch's name), then leaves H, and drops D. Failed while a claimed box kept D wherever the node
+// held its epoch's secret, whoever gave it.
+#[test]
+fn a_claimed_box_never_applied_at_an_epoch_held_keeps_nothing_spec_permissions_3() {
+    let mut lp = synced(2);
+    let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
+    let h = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    let d = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    for t in [h, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&h, &tids[1], &grant(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
+    write(&mut lp, 0, d, 1);
+    lp.sync_all().unwrap();
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "peer 1 reads D through H");
+    let held: Vec<osis_crypto::Epoch> = lp.peers[1].engine.core.ix.secrets.get(&d).unwrap().role(Role::Read).epochs().filter(|(_, i)| i.checked().is_some()).map(|(e, _)| *e).collect();
+    assert!(!held.is_empty(), "peer 1 holds D's read epochs");
+    for e in held {
+        lp.peers[1].engine.core.ix.claimed.insert(d, (Role::Read, e));
+    }
+    lp.peers[0].engine.lower(&h, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    assert!(super::claimed::gives(&lp.peers[1].engine.core, &d).is_some(), "the claimed box stands: peer 1 holds no grant on D");
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    assert_eq!(reads(&mut lp, 1, d), None, "peer 1 reads D no more");
+    assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
+}
+
+// spec/permissions.md §3 (No secret taken back, Lost access), a differential: random grant graphs
+// over actors H0, H1 and D (peer 1 granted read on some H, D on some H, H1 on H0), edges removed
+// and given again, and before each sync claimed boxes of commits that never apply planted at
+// peer 1 on D (at epochs it holds by another path, or at none). After each sync and lost-access
+// drop, peer 1 reads D and holds its content exactly when the grants give it a path to D (failed
+// with a claimed box keeping D whatever its commit, and with one kept wherever its epoch's secret
+// was held). Seeds: OSIS_CLAIMED_START, OSIS_CLAIMED_SEEDS (default 0..16).
+#[test]
+#[ignore = "property"]
+fn claimed_boxes_never_applied_keep_nothing_plain_spec_permissions_3() {
+    use osis_crypto::{RngCore, SeededRng};
+    let replay = |s: u64| format!("OSIS_CLAIMED_START={s} OSIS_CLAIMED_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_derived::claimed_boxes_never_applied_keep_nothing_plain_spec_permissions_3");
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_CLAIMED_START", "OSIS_CLAIMED_SEEDS", 0..16);
+    seeds.run("rotation::tests_derived::claimed_boxes_never_applied_keep_nothing_plain_spec_permissions_3", replay, |seed| {
+        let mut rng = SeededRng::from_u64(seed ^ 0x636c_6d64);
+        let mut pick = |m: u64| rng.next_u64() % m;
+        let mut lp = synced(2);
+        let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
+        let hs: Vec<Tid> = (0..2).map(|_| lp.peers[0].engine.new_actor(tids[0]).unwrap()).collect();
+        let d = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+        for t in hs.iter().chain([&d]) {
+            lp.hold(*t);
+        }
+        // the possible edges (on, holder)
+        let edges: Vec<(Tid, Tid)> = vec![(hs[0], tids[1]), (hs[1], tids[1]), (d, hs[0]), (d, hs[1]), (hs[0], hs[1])];
+        let mut on: Vec<bool> = edges.iter().map(|_| pick(3) != 0).collect();
+        // peer 1 reads D at first
+        on[0] = true;
+        on[2] = true;
+        for (t, h) in edges.iter().zip(&on).filter(|x| *x.1).map(|x| x.0) {
+            lp.peers[0].engine.grant(t, h, &grant(Role::Read)).unwrap();
+        }
+        write(&mut lp, 0, d, 1);
+        lp.sync_all().unwrap();
+        let reach = |on: &[bool]| {
+            let mut r: BTreeSet<Tid> = BTreeSet::from([tids[1]]);
+            for _ in 0..edges.len() {
+                for (i, (t, h)) in edges.iter().enumerate() {
+                    if on[i] && r.contains(h) {
+                        r.insert(*t);
+                    }
+                }
+            }
+            r.contains(&d)
+        };
+        let mut script = Vec::new();
+        for step in 0..5 {
+            // mostly a removal, mostly of an edge to peer 1 or H1 (a cut of D's own grant to a
+            // holder peer 1 still reads leaves that grant held, so the claims drop: `claimed::settle`)
+            let below: Vec<usize> = (0..edges.len()).filter(|i| on[*i] && edges[*i].0 != d).collect();
+            let present: Vec<usize> = if !below.is_empty() && pick(3) != 0 { below } else { (0..edges.len()).filter(|i| on[*i]).collect() };
+            let i = if !present.is_empty() && pick(3) != 0 { present[pick(present.len() as u64) as usize] } else { pick(edges.len() as u64) as usize };
+            let (t, h) = edges[i];
+            if on[i] {
+                lp.peers[0].engine.lower(&t, &crate::flows::Lowering { holder: h, new: None, retain: None }).unwrap();
+            } else {
+                lp.peers[0].engine.grant(&t, &h, &grant(Role::Read)).unwrap();
+            }
+            on[i] = !on[i];
+            let mut planted = 0;
+            if pick(4) != 0 {
+                let core = &mut lp.peers[1].engine.core;
+                let held: Vec<(Role, osis_crypto::Epoch)> = core.ix.secrets.get(&d).map(|x| osis_keys::ROLES.into_iter().flat_map(|r| x.role(r).epochs().filter(|(_, i)| i.checked().is_some()).map(move |(e, _)| (r, *e)).collect::<Vec<_>>()).collect()).unwrap_or_default();
+                let fake = (Role::Read, osis_crypto::Epoch::new(99 + step, [7; 32]).unwrap());
+                for b in held.into_iter().chain([fake]).filter(|_| pick(2) == 0) {
+                    core.ix.claimed.insert(d, b);
+                    planted += 1;
+                }
+            }
+            script.push((edges[i], on[i], planted));
+            lp.sync_all().unwrap();
+            let path = reach(&on);
+            lp.peers[1].engine.drop_lost_secrets().unwrap();
+            let r = reads(&mut lp, 1, d);
+            assert_eq!(r.is_some(), path, "seed {seed}: peer 1 reads D {r:?}, path {path} after {script:?}");
+            if !path {
+                assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "seed {seed}: peer 1 holds D's content, no path, after {script:?}");
+            }
+        }
+    });
+}
