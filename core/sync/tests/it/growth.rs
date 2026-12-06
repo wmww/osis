@@ -422,7 +422,10 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
 // Node 0 makes thing 0, node 1's account syncs it (kept unread), nodes 2 and 3 read it; two
 // copies of that world get n and 10n entries, then node 3's account is removed (a rotation of
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
-// each way.
+// each way. Bound: relisting sends at least each entry's ID, so 10n sends less than the IDs of
+// the entries it adds more than n does; what the head move's own traffic sends varies by a few
+// events and frames with the order things arrive in (a Delete both streamed and in a reply, a
+// Stream split in two with its Applied), whatever n.
 #[test]
 fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
@@ -438,18 +441,20 @@ fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
             });
         }
         w.run();
-        assert!(w.store(1).entries(&s).unwrap().len() >= n, "the store holds every entry");
+        let entries = w.store(1).entries(&s).unwrap().len() as u64;
+        assert!(entries >= n as u64, "the store holds every entry");
         let head = |w: &World| w.store(1).head_id(&s).unwrap();
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let (before, was) = (sent(w), head(w));
         let _ = play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run], String::new());
         assert_ne!(head(w), was, "the store's head moved");
         let after = sent(w);
-        (after.0 - before.0, after.1 - before.1)
+        (after.0 - before.0, after.1 - before.1, entries)
     };
     let mut large = w.copy();
     let (a, b) = (head_move(&mut w, 3), head_move(&mut large, 30));
-    assert!(b.0 <= a.0 + 64 && b.1 <= a.1 + 64, "bytes (store to reader, reader to store) across a head move: {a:?} at n, {b:?} at 10n\n{}", large.net.census());
+    let relist = 32 * (b.2 - a.2);
+    assert!(b.0 < a.0 + relist && b.1 < a.1 + relist, "bytes (store to reader, reader to store) across a head move: {a:?} at n, {b:?} at 10n (entries last), relisting at least {relist} more\n{}", large.net.census());
     // at quiet every byte sent is in a whole frame the census counts
     for (&(x, y), &bytes) in &large.net.between {
         let framed: u64 = large.net.frames.iter().filter(|((a, b, _), _)| (*a, *b) == (x, y)).map(|(_, t)| t.1).sum();
