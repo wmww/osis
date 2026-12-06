@@ -247,8 +247,8 @@ pub(super) struct Pulling {
     /// The latest cursor received (applied or in hand): what the next Pull names.
     recv: Option<Cursor>,
     joins: BTreeMap<Unit, Join>,
-    /// Members the source told to stand at their ceiling on this connection (spec/sync-streams.md
-    /// §4 Ceilings): stopped there, joined again at its event naming none.
+    /// Members the source told ended on this connection (spec/sync-streams.md §4 Ended members):
+    /// stopped where they stood, joined again once told whole.
     stood: BTreeSet<Unit>,
     generation: u64,
     /// Streams with a cursor taken since the last PullReply.
@@ -1688,6 +1688,7 @@ impl Streams {
             Some(_) => p.waiting.take(),
             None => None,
         };
+        let already: BTreeSet<Unit> = p.stood.clone();
         let mut ops = Vec::new();
         // the members a deletion here shows a refused entry of may be gone at this source
         // (`Store::refused_may_be_gone`)
@@ -1776,6 +1777,27 @@ impl Streams {
         }
         let cursor = (batch.cursor.is_some() || batch.reply.as_ref().is_some_and(|r| r.whole)) && !mid_listing;
         let was_cursor = place.cursor.clone();
+        // an event 5 `ended` (spec/sync-streams.md §4 Ended members): the member stands where it
+        // stood before this message, whatever the message carries of it (one standing already
+        // stays where it stands); a whole reply's from the start
+        let whole_reply = batch.reply.as_ref().is_some_and(|r| r.whole);
+        let stands: Vec<(Unit, Option<Cursor>)> = batch
+            .events
+            .iter()
+            .filter(|(s, e)| matches!(e, Event::Ended(true)) && members.contains(s) && !already.contains(s))
+            .map(|(s, _)| {
+                let at = if whole_reply && covered.contains(s) {
+                    None
+                } else if let Some(c) = place.joining.get(s) {
+                    c.clone()
+                } else if place.at_stream.contains(s) {
+                    was_cursor.clone()
+                } else {
+                    place.stopped.get(s).cloned().flatten()
+                };
+                (*s, at)
+            })
+            .collect();
         let was: BTreeMap<Unit, (bool, Option<Option<Cursor>>)> = batch.reply.iter().flat_map(|r| if r.whole { covered.iter().copied().collect::<Vec<_>>() } else { r.asked.iter().map(|(s, _)| *s).collect() }).map(|s| (s, (place.at_stream.contains(&s), place.join_from(&s).cloned()))).collect();
         if cursor {
             place.cursor = batch.cursor.clone();
@@ -1785,7 +1807,7 @@ impl Streams {
         if let Some(r) = &batch.reply {
             if r.whole {
                 // every member it covers from the start: each at the stream now
-                for s in covered.iter().filter(|s| !matches!(r.joins.get(s), Some(None))) {
+                for s in covered.iter().filter(|s| !matches!(r.joins.get(s), Some(None)) && !already.contains(*s)) {
                     place.at_stream.insert(*s);
                     place.joining.remove(s);
                     place.stopped.remove(s);
@@ -1830,27 +1852,16 @@ impl Streams {
                 }
             }
         }
-        // a ceiling (spec/sync-streams.md §4 Ceilings): a member told to stand stops at the cursor
-        // named, whatever the message carried of it; one told to go on joins again from there
         let mut stood = Vec::new();
-        let mut go = Vec::new();
-        for (s, e) in &batch.events {
-            let Event::Ceiling(c) = e else { continue };
-            if !members.contains(s) {
-                continue;
-            }
-            match c {
-                Some(c) => {
-                    place.at_stream.remove(s);
-                    place.joining.remove(s);
-                    place.stopped.insert(*s, Some(c.as_bytes().to_vec()));
-                    join_listing.remove(s);
-                    touched.push(*s);
-                    stood.push(*s);
-                }
-                None => go.push(*s),
-            }
+        for (s, at) in stands {
+            place.at_stream.remove(&s);
+            place.joining.remove(&s);
+            place.stopped.insert(s, at);
+            join_listing.remove(&s);
+            touched.push(s);
+            stood.push(s);
         }
+        let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(false)) && members.contains(s)).map(|(s, _)| *s).collect();
         // what a listing from the start did not list, the source no longer holds
         for (s, l) in &listed {
             match self.known.list(src, s) {

@@ -1,6 +1,6 @@
 //! Opens' rows in a peer's record (spec/sync-opens.md §3): the record's own state (`acked_pos`,
 //! this side's filter generations, the peer's filter's shape), the peer's filter by generation,
-//! each open with its level, credential, beacon, ceiling and found position, this side's open
+//! each open with its level, credential, beacon, ended epoch and found position, this side's open
 //! statements the peer acknowledged, the peer's statements (its opens, and the units it names
 //! per open, keyed by unit name so no row keeps a tid), and each member of the shared set (as
 //! computed, the index of which records hold a unit). A record in use is held in memory while a
@@ -10,7 +10,7 @@
 use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape};
 use crate::types::Unit;
 use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, SAID, STATED};
-use osis_base::Tid;
+use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
 use osis_store::{Error, Transaction};
@@ -135,8 +135,34 @@ fn get_until(r: &mut Rd<'_>) -> Res<Option<u64>> {
     }
 }
 
-/// A member: its classes and the opens it is shared within (its credential and ceiling are
-/// theirs, read back from them).
+/// An open's ended epoch: 0 whole, 1 ended at no epoch known, 2 / 3 ended at a sync / read epoch
+/// (its n and nonce).
+fn put_ended(w: &mut Vec<u8>, e: Option<super::Ended>) {
+    match e {
+        None => w.push(0),
+        Some(super::Ended(None)) => w.push(1),
+        Some(super::Ended(Some((role, epoch)))) => {
+            w.push(if role == Role::Read { 3 } else { 2 });
+            w.extend_from_slice(&epoch.n().to_be_bytes());
+            w.extend_from_slice(epoch.nonce());
+        }
+    }
+}
+
+fn get_ended(r: &mut Rd<'_>) -> Res<Option<super::Ended>> {
+    let role = match r.u8()? {
+        0 => return Ok(None),
+        1 => return Ok(Some(super::Ended(None))),
+        2 => Role::Sync,
+        3 => Role::Read,
+        _ => return Err(corrupt()),
+    };
+    let epoch = osis_crypto::Epoch::new(r.u64()?, r.a32()?).map_err(|_| corrupt())?;
+    Ok(Some(super::Ended(Some((role, epoch)))))
+}
+
+/// A member: its classes and the opens it is shared within (its credential and whether it is
+/// ended are theirs, read back from them).
 fn encode_member(m: &Member) -> Vec<u8> {
     let mut w = vec![class_byte(m.class), class_byte(m.own)];
     for p in &m.via {
@@ -153,7 +179,7 @@ fn decode_member(v: &[u8]) -> Res<Member> {
     while !r.0.is_empty() {
         via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
     }
-    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), ceiling: None, via })
+    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), ended: None, via })
 }
 
 fn level_byte(l: Level) -> u8 {
@@ -181,7 +207,8 @@ fn encode_open(o: &Open) -> Vec<u8> {
     };
     w.push(tag);
     w.extend_from_slice(&k);
-    put_until(&mut w, o.ceiling);
+    put_ended(&mut w, o.ended);
+    put_ended(&mut w, o.above);
     w.extend_from_slice(&o.beacon);
     put_until(&mut w, o.found);
     match o.bound {
@@ -204,7 +231,8 @@ fn decode_open(v: &[u8]) -> Res<Open> {
         2 => Credential::ReadProof(r.a32()?),
         _ => return Err(corrupt()),
     };
-    let ceiling = get_until(&mut r)?;
+    let ended = get_ended(&mut r)?;
+    let above = get_ended(&mut r)?;
     let beacon = r.a32()?;
     let found = get_until(&mut r)?;
     let bound = match r.u8()? {
@@ -214,7 +242,7 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     };
     let relist = r.u8()? == 1;
     r.end()?;
-    Ok(Open { level, by, beacon, bound, ceiling, found, relist })
+    Ok(Open { level, by, beacon, bound, ended, above, found, relist })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -266,8 +294,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
-        if let Some((by, ceiling)) = super::derive(&r.opens, &m.via) {
-            (m.by, m.ceiling) = (by, ceiling);
+        if let Some((by, ended)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
+            (m.by, m.ended) = (by, ended);
         }
         r.members.insert(s, m);
     }

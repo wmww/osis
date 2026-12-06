@@ -318,7 +318,7 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_open
     assert!(!sources.is_empty(), "node 2 shares S");
     for c in sources {
         let m = w.node(2).node.opens().members(c).get(&s).cloned().expect("a member");
-        assert_eq!(m.ceiling, None, "S open whole");
+        assert_eq!(m.ended, None, "S open whole");
     }
 }
 
@@ -419,13 +419,12 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_spec_
     assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
 }
 
-// spec/sync-opens.md §6 (ceiling: at a node keeping S unread, the head event that moved its head
-// past that epoch, whenever the open is first judged): nodes 1 and 2 keep t unread. Node 2, cut off, is removed; node
-// 0 writes t, then rotates it again, so node 1's head moves twice. Node 2 comes back with its
-// older sync proof: node 1 serves it nothing logged past its first head move, the write among it
-// (fails with the ceiling at S's latest head event).
+// spec/sync-opens.md §6 (ended: served the ending entries of its epoch alone, at a node keeping S
+// unread too): nodes 1 and 2 keep t unread. Node 2, cut off, is removed; node 0 writes t, then
+// rotates it again, so node 1's head moves twice. Node 2 comes back with its older sync proof:
+// node 1 serves it its epoch's ending entries and never the write.
 #[test]
-fn a_keeper_caps_a_removed_holder_at_the_head_move_past_its_epoch_spec_sync_opens_6() {
+fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone_spec_sync_opens_6() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, value_ak, world_of};
     let mut w = world_of(0, 3, 3);
@@ -446,33 +445,41 @@ fn a_keeper_caps_a_removed_holder_at_the_head_move_past_its_epoch_spec_sync_open
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().filter_map(|b| w.store(1).first_logged(&s, b).unwrap()).collect();
+    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
     let _ = crate::harness::play(&mut w, &[Rotate(0, 0), Run], String::new());
     assert_ne!(w.store(1).head(&s).unwrap(), moved, "node 1's head moved again");
     w.rejoin(1, 2);
-    // node 2 stops at its removal and leaves S: the ceilings node 1 serves it under, as they come
-    let mut capped = 0;
-    let until = w.now().0 + 60_000;
-    while w.now().0 < until && w.step_or_wake() {
-        for (conn, peer) in w.links_of(1) {
-            if let Some(m) = w.node(1).node.opens().members(conn).get(&s).filter(|_| peer == 2) {
-                let at = m.ceiling.expect("node 2 is capped");
-                assert!(after.iter().all(|p| *p > at), "node 2 served the write: ceiling {at}, write at {after:?}");
-                capped += 1;
-            }
-        }
-    }
-    assert!(capped > 0, "node 2 shares S with node 1");
+    // node 2 stops at its removal and leaves S: node 1 serves it ended throughout
+    assert!(served_ended(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }
 
-// spec/sync-opens.md §6 (ceiling: at a reader, each body ending the epoch counts at its first
-// logging, a later entry carrying it ends nothing): node 1 reads t; node 2, cut off, is removed
-// and node 0 writes t. Node 1 then logs a fresh copy of each certificate body ending node 2's
-// epochs (as a stale writer, or node 2 wrapping under its old roles secret, may bring): node 2,
-// back, is served nothing logged past its removal, the write among it.
+/// Steps `w` up to a minute: whenever node `to` shares S with node `at`, its member there is
+/// ended, and `to` holds none of the blobs `after`. How many steps found it shared.
+fn served_ended(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: &[osis_base::BlobId]) -> usize {
+    let mut ended = 0;
+    let until = w.now().0 + 60_000;
+    while w.now().0 < until && w.step_or_wake() {
+        for (conn, peer) in w.links_of(at) {
+            if let Some(m) = w.node(at).node.opens().members(conn).get(&s).filter(|_| peer == to) {
+                assert!(matches!(m.ended, Some(osis_sync::opens::Ended(Some(_)))), "node {to} is ended at its epoch: {:?}", m.ended);
+                ended += 1;
+            }
+        }
+        let held: Vec<_> = w.store(to).entries(&s).unwrap_or_default().into_iter().map(|e| e.blob).filter(|b| after.contains(b)).collect();
+        assert!(held.is_empty(), "node {to} was served what was written after its removal: {held:?}");
+    }
+    ended
+}
+
+// spec/sync-opens.md §6 (ended: served by what each entry is, never where it sits in the log),
+// node 1 reads t; node 2, cut off, is removed and node 0 writes t.
+// Node 1 then logs a fresh copy of each certificate body ending node 2's epochs, after the write
+// (as a stale writer, or a reader filling newest first, logs an end late): node 2, back, is served
+// those copies and never the write (failed under the position ceiling: an end logged after the
+// write let it through).
 #[test]
-fn a_late_certificate_copy_raises_no_ceiling_spec_sync_opens_6() {
+fn an_end_logged_late_lets_nothing_else_through_spec_sync_opens_6() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, value_ak, world_of};
     let mut w = world_of(0, 3, 3);
@@ -490,20 +497,23 @@ fn a_late_certificate_copy_raises_no_ceiling_spec_sync_opens_6() {
         e.commit(m).unwrap().unwrap()
     });
     w.run();
-    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().filter_map(|b| w.store(1).first_logged(&s, b).unwrap()).collect();
+    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
     // a fresh blob of each certificate ending node 2's epochs, logged after the write
     let mut copied = 0;
+    let held: Vec<_> = w.store(1).entries(&s).unwrap().into_iter().map(|e| e.blob).collect();
     for e in &old {
-        let ends = w.engine(1).epoch_ends(&s, Role::Sync, e).unwrap().concat();
-        for b in &ends {
+        for b in &held {
+            if !w.engine(1).ends_epoch(&s, Role::Sync, e, b).unwrap() {
+                continue;
+            }
             let Some(id) = w.engine(1).blob_body(&s, b).unwrap() else { continue };
             if !w.engine(1).sync_body(&s, &id).unwrap().is_some_and(|m| m.certificate) {
                 continue;
             }
             let mut rng = osis_crypto::SeededRng::from_u64(7 + copied);
             let Some((sealed, wrap)) = w.engine(1).seal_body(&s, &id, &[], &mut rng).unwrap() else { continue };
-            if !w.engine(1).epoch_ends(&s, Role::Sync, e).unwrap().concat().contains(&sealed.id) {
+            if !w.engine(1).ends_epoch(&s, Role::Sync, e, &sealed.id).unwrap() {
                 continue;
             }
             let e = osis_sync::types::Entry { blob: sealed.id, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
@@ -513,16 +523,5 @@ fn a_late_certificate_copy_raises_no_ceiling_spec_sync_opens_6() {
     }
     assert!(copied > 0, "a copy at an old certificate epoch");
     w.rejoin(1, 2);
-    let mut capped = 0;
-    let until = w.now().0 + 60_000;
-    while w.now().0 < until && w.step_or_wake() {
-        for (conn, peer) in w.links_of(1) {
-            if let Some(m) = w.node(1).node.opens().members(conn).get(&s).filter(|_| peer == 2) {
-                let at = m.ceiling.expect("node 2 is capped");
-                assert!(after.iter().all(|p| *p > at), "node 2 served the write: ceiling {at}, write at {after:?}");
-                capped += 1;
-            }
-        }
-    }
-    assert!(capped > 0, "node 2 shares S with node 1");
+    assert!(served_ended(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }

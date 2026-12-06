@@ -12,7 +12,6 @@ Three kinds, mostly separate causes:
 ## Faces
 With history:
 - issues/perm-eval-cost.md: the path walk replays role history from the earliest key touched.
-- issues/member-until-walks-history.md: per ended member, every certificate copy, each change.
 - issues/cert-epoch-walks-per-change.md: every giver's evidence again each change, O(givers²) over a life.
 - issues/removal-cost-grows-with-rotations.md: unconfirmed.
 - issues/rotation-names-grow.md: every rotation names every lowering ever (rule).

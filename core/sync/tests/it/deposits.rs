@@ -187,7 +187,7 @@ impl T {
     }
 
     fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ceiling: None, via: Default::default() });
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }

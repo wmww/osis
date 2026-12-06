@@ -346,7 +346,7 @@ instances=(
   "netmember net NetMember MN_caprejoin.cfg fail:Complete" # negative control: no join again once whole
   "netmember net NetMember MN_capfirst.cfg fail:Complete"  # negative control: an end told after stream messages passing it
   "netmember net NetMember MN_cap.cfg fail:Safe"           # negative control: no ended service, a removed holder served what was written after
-  "netmember net NetMember MN_poscap.cfg fail:Safe"        # negative control: today's position rule (adversarial-review-2 finding 1)
+  "netmember net NetMember MN_poscap.cfg fail:Safe"        # negative control: the position rule (a ceiling in receipt order)
   "netmember net NetMember MN_tellfirst.cfg fail:NoRefusal" # negative control: acting before stating a change
   "netmember net NetMember MN_resend.cfg fail:Agree"       # negative control: a statement lost with its connection not sent again
   "netmember net NetMember MN_instant.cfg fail:Complete"   # negative control: a change stated only later

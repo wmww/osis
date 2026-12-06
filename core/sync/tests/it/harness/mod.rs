@@ -1435,7 +1435,7 @@ impl World {
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
                 let opens = self.node(j).node.opens();
-                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.ceiling.is_some())))).filter(|(i, _)| on.contains(i)).collect();
+                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.ended.is_some())))).filter(|(i, _)| on.contains(i)).collect();
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);

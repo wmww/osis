@@ -197,8 +197,8 @@ pub trait Ground: Net {
     /// The position of this node's log the peer on `conn` reported for S (opens' Positions); none
     /// for a member ended for its departure (shown nothing, spec/sync-status.md §2).
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
-    /// The `until` of member S on `conn` (opens: a member being ended).
-    fn until(&self, conn: ConnId, s: &Unit) -> Option<Position>;
+    /// Whether member S on `conn` is ended (opens, spec/sync-opens.md §6).
+    fn ended(&self, conn: ConnId, s: &Unit) -> bool;
     /// The records holding S as a member (opens).
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>>;
     /// This node's commits and self-removals with a body under S (engine), whole: what a sync
@@ -474,7 +474,7 @@ impl Status {
                 }
             }
             Moved::Released(_, rid) => self.released(Source::Record(rid)),
-            Moved::Ceiling(..) => {}
+            Moved::Ended(..) => {}
         }
     }
 
@@ -1084,11 +1084,10 @@ impl Status {
 
 /// Whether own commit `c`'s body under S is held at a source (§2): an entry recorded held, or one
 /// a source holds present (`known`), or a reader
-/// reported a position at or past where this node's log first held it (for a member being ended,
-/// only an entry first logged at or below its `until`); else nothing S must hold (by read's
-/// verdict). A source holding it is recorded whatever the verdict: one that is may-hold only as
-/// this node may not log it (it lost access) still counts as held only there, for what reads the
-/// recorded mark (a leave, a loss by an `until`). A store's position says nothing of an entry: it applies past what it refused for
+/// reported a position at or past where this node's log first held it (never an ended member,
+/// served part of S alone); else nothing S must hold (by read's verdict). A source holding it is
+/// recorded whatever the verdict: one that is may-hold only as this node may not log it (it lost
+/// access) still counts as held only there, for what reads the recorded mark (a leave). A store's position says nothing of an entry: it applies past what it refused for
 /// room or does not pull (unstamped), so a store counts by its stream alone. `sources` gives S's
 /// sources, asked only past the recorded check (a commit held elsewhere moves at no source joining
 /// or leaving), each with where it stood as it left, for one that left since the last settle (its
@@ -1125,15 +1124,15 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
 
 /// Whether source `src` on `conn` (with where it stood as it left, for one that left since the
 /// last settle) holds entry `b` of S, first logged here at `first`: shown present there
-/// (`known`), or reported by a reader at or past `first` (for a member being ended, an entry first
-/// logged at or below its `until`).
+/// (`known`), or reported by a reader at or past `first` that is not ended (an ended member is
+/// served part of S alone, so its position says nothing of the rest: spec/sync-status.md §2).
 fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
     let shown = g.knows(src.at, conn, s, b);
-    let (at, until) = match left {
-        Some(l) => (l.reported, l.ceiling),
-        None => (g.reported(conn, s), g.until(conn, s)),
+    let (at, ended) = match left {
+        Some(l) => (l.reported, l.ended),
+        None => (g.reported(conn, s), g.ended(conn, s)),
     };
-    shown || src.class == SourceClass::Reader && first.is_some_and(|f| at.is_some_and(|p| p >= f) && until.is_none_or(|u| f <= u))
+    shown || src.class == SourceClass::Reader && !ended && first.is_some_and(|f| at.is_some_and(|p| p >= f))
 }
 
 /// Whether self-removal `c` is out (spec/permissions.md §3 Own self-removal): under

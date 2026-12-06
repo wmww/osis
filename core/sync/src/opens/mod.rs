@@ -8,7 +8,7 @@
 //! computes the shared set from the two (model core/test/tla/net/NetMember.tla).
 //!
 //! State: records (spec/sync-opens.md §3: pair key, proven claims, the opens with the credential,
-//! level, beacon, ceiling and found position each has, this side's open statements the peer
+//! level, beacon, ended epoch and found position each has, this side's open statements the peer
 //! acknowledged, the peer's statements, the shared set as computed from them, `acked_pos`, this
 //! side's filter generations and the peer's latest filter); per connection its binding, phase,
 //! filter generations in flight, the Hits its filter makes possible, the Offer in flight, the
@@ -48,11 +48,11 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Credential, Cursor, Cx, Holding, Position, RecordId, Result, SourceClass, UnitName};
 use crate::unread::Unread;
 use cred::{Bind, Shown, Tested, beacon_of};
-use holds::{Creds, Holds, Naming, NodeHolds, Until};
+use holds::{Creds, Holds, Naming, NodeHolds};
 pub use holds::named;
 use osis_store::Named;
 use osis_base::{Mono, Role, Tid};
-use osis_crypto::NodeRng;
+use osis_crypto::{Epoch, NodeRng};
 use osis_crypto::kdf::{pair_key, resume_tag, resumed_tag};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
 use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_UNITS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
@@ -70,8 +70,8 @@ pub struct Member {
     pub own: SourceClass,
     /// The credential of the open it is served by (`derive`).
     pub by: Credential,
-    /// Its ceiling (spec/sync-opens.md §6): served up to this position; none: whole.
-    pub ceiling: Option<Position>,
+    /// Ended (spec/sync-opens.md §6): served only the ending entries of this epoch; none: whole.
+    pub ended: Option<Ended>,
     /// The opens it is shared within, by sharing point.
     pub via: BTreeSet<Tid>,
 }
@@ -86,8 +86,11 @@ pub struct Open {
     /// A claim key's: the head sync key its claim was bound to. It is of the head while that is
     /// the head here (spec/sync-opens.md §4 One open rule), whatever this side tests since.
     pub bound: Option<[u8; 32]>,
-    /// Ended: its ceiling, computed from what this node holds now (spec/sync-opens.md §6).
-    pub ceiling: Option<Position>,
+    /// Ended (spec/sync-opens.md §6): its credential's epoch, as held here; none: whole.
+    pub ended: Option<Ended>,
+    /// Its credential below its level (replacing one at its level that had ended, §5 Opening):
+    /// what the units it names that need its level are served, ended at that one's epoch.
+    pub above: Option<Ended>,
     /// This side's found position there (spec/sync-opens.md §4 Listing): every held-set log
     /// entry up to it that touches the open was named and answered. None: its units are being (or
     /// are to be) listed, and nothing is shared within it meanwhile: this side's naming there is
@@ -98,16 +101,32 @@ pub struct Open {
     pub relist: bool,
 }
 
-/// The open a member shared within opens `via` is served by (spec/sync-opens.md §6): a whole one
-/// where any is, else the ended one with the highest ceiling. None: no open of `via` is held.
-fn stays_by<'a>(opens: &'a BTreeMap<Tid, Open>, via: &BTreeSet<Tid>) -> Option<(Tid, &'a Open)> {
-    let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
-    held().find(|(_, o)| o.ceiling.is_none()).or_else(|| held().max_by_key(|(_, o)| o.ceiling))
-}
+/// What an ended open or member serves (spec/sync-opens.md §6): the ending entries of this
+/// epoch of the unit's thing, its credential's as held here (none known: nothing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended(pub Option<(Role, Epoch)>);
 
-/// The credential and ceiling of the open a member shared within `via` is served by.
-pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>) -> Option<(Credential, Option<Position>)> {
-    stays_by(opens, via).map(|(_, o)| (o.by, o.ceiling))
+/// The credential and service of member `s` (`classes`: the peer's and this side's) shared within opens `via`
+/// (spec/sync-opens.md §6): a whole open's where any is; else ended, served the ending entries of
+/// the open of its own thing (ending entries are of P's units alone), or nothing where it is
+/// shared within no such open. A unit needing read (a thing unit both sides read) within an open whose
+/// credential is below read is served what that open serves above it (`Open::above`): a
+/// credential serves no unit above its own level. None: no open of `via` is held.
+pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit, classes: (SourceClass, SourceClass)) -> Option<(Credential, Option<Ended>)> {
+    let needs_read = s.kind == osis_blob::UnitKind::Thing && classes == (SourceClass::Reader, SourceClass::Reader);
+    let service = |o: &Open| match o.by {
+        Credential::ReadProof(_) => o.ended,
+        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Ended(None))),
+        _ => o.ended,
+    };
+    let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
+    if let Some((_, o)) = held().find(|(_, o)| service(o).is_none()) {
+        return Some((o.by, None));
+    }
+    match held().find(|(p, _)| *p == s.tid) {
+        Some((_, o)) => Some((o.by, service(o))),
+        None => held().next().map(|(_, o)| (o.by, Some(Ended(None)))),
+    }
 }
 
 /// The role a unit's open must give for it to be named there, and the open's level: read for a
@@ -171,8 +190,8 @@ pub enum Moved {
     /// S stopped being a member on `conn` (no longer shared, or the connection of a record kept
     /// nowhere ended), with where the peer stood then.
     Left(ConnId, Unit, LeftAt),
-    /// Member S's ceiling moved (spec/sync-opens.md §6).
-    Ceiling(ConnId, Unit),
+    /// Member S was ended or became whole again (spec/sync-opens.md §6).
+    Ended(ConnId, Unit),
     /// Member S of kept record R, which no connection holds, is no longer shared: what is kept
     /// of S for that source goes.
     Gone(RecordId, Unit),
@@ -193,8 +212,8 @@ pub struct LeftAt {
     pub src: Source,
     /// Its reported position, as it tells what the peer holds (spec/sync-status.md §2).
     pub reported: Option<Position>,
-    /// Its ceiling.
-    pub ceiling: Option<Position>,
+    /// Whether it was ended.
+    pub ended: bool,
     /// How it left (spec/sync-opens.md §6 Positions).
     pub how: Leaving,
 }
@@ -213,7 +232,7 @@ impl Moved {
     /// The connection it moved on (none for a record no connection holds).
     pub fn conn(&self) -> Option<ConnId> {
         match self {
-            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Ceiling(c, _) | Moved::Taken(c, ..) | Moved::Released(c, _) => Some(*c),
+            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Ended(c, _) | Moved::Taken(c, ..) | Moved::Released(c, _) => Some(*c),
             Moved::Gone(..) => None,
         }
     }
@@ -770,10 +789,6 @@ pub struct Opens {
     /// The records in memory whose peer names each unit within an open: what a change of S's
     /// naming computes again.
     said_by: BTreeMap<UnitName, BTreeSet<RecordId>>,
-    /// The ended opens in memory, by record and sharing point, and the log's end their ceilings
-    /// were last computed at (spec/sync-opens.md §6: a ceiling rises as entries are logged).
-    ended: BTreeSet<(RecordId, Tid)>,
-    ceilings_at: Position,
     /// Opens whose found state moved this step: what they share is computed again at the step's
     /// end of opens' part (`settle_pending`).
     pending: BTreeSet<(RecordId, Tid)>,
@@ -847,8 +862,6 @@ impl Default for Opens {
             held: BTreeMap::new(),
             held_points: BTreeMap::new(),
             said_by: BTreeMap::new(),
-            ended: BTreeSet::new(),
-            ceilings_at: 0,
             pending: BTreeSet::new(),
             older: BTreeSet::new(),
 
@@ -877,8 +890,8 @@ impl Default for Opens {
 static NO_MEMBERS: BTreeMap<Unit, Member> = BTreeMap::new();
 
 impl crate::store::Members for BTreeMap<Unit, Member> {
-    fn until(&self, s: &Unit) -> Option<Option<Position>> {
-        self.get(s).map(|m| m.ceiling)
+    fn has(&self, s: &Unit) -> bool {
+        self.contains_key(s)
     }
     fn is_empty(&self) -> bool {
         BTreeMap::is_empty(self)
@@ -919,16 +932,6 @@ impl Adm {
 /// while the head sync key its claim was bound to is the head (with no head here, as any
 /// credential), so gaining P's secrets raises it by testing and never ends it; any other by its
 /// credential (`Adm::of_head`).
-/// Open `o` of P's ceiling now, `was` the one it had (spec/sync-opens.md §6): where the entries
-/// ending its epoch stand, rising as one is logged later; with none read here, the ceiling it
-/// ended at, never raised by a later head event or a log that moved on.
-fn ceiling_now(ctx: &mut Ctx, p: &Tid, o: &Open, was: Option<Position>) -> Position {
-    match ctx.holds.until(p, &o.by, o.bound) {
-        Until::Ending(at) => at,
-        Until::Now(at) => was.unwrap_or(at),
-    }
-}
-
 fn open_of_head(adm: &Adm, o: &Open) -> bool {
     match o.by {
         Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
@@ -1037,7 +1040,6 @@ impl Opens {
         }
         for p in r.opens.keys() {
             self.hold_point(*p, id, false);
-            self.ended.remove(&(id, *p));
         }
         for name in r.said_in.keys() {
             self.said_index(*name, id, false);
@@ -1561,17 +1563,14 @@ impl Opens {
     /// opens and the peer's statements indexed.
     fn insert_record(&mut self, id: RecordId, r: Record) {
         let members: Vec<Unit> = r.members.keys().copied().collect();
-        let opens: Vec<(Tid, bool)> = r.opens.iter().map(|(p, o)| (*p, o.ceiling.is_some())).collect();
+        let opens: Vec<Tid> = r.opens.keys().copied().collect();
         let said: Vec<UnitName> = r.said_in.keys().copied().collect();
         self.records.insert(id, r);
         for s in members {
             self.hold(s, id, Some(Source::Record(id)));
         }
-        for (p, ended) in opens {
+        for p in opens {
             self.hold_point(p, id, true);
-            if ended {
-                self.ended.insert((id, p));
-            }
         }
         for name in said {
             self.said_index(name, id, true);
@@ -1633,7 +1632,7 @@ impl Opens {
             self.member_stamps.wrote(&(conn, *s), false);
             self.peers.wrote(s, true);
             if let Source::Conn(_) = src {
-                moved.push(Moved::Left(conn, *s, LeftAt { src, reported: c.reported.get(s).map(|(p, _)| *p), ceiling: m.ceiling, how: Leaving::Kept }));
+                moved.push(Moved::Left(conn, *s, LeftAt { src, reported: c.reported.get(s).map(|(p, _)| *p), ended: m.ended.is_some(), how: Leaving::Kept }));
             }
         }
         if let Source::Record(rid) = src {
@@ -1761,7 +1760,6 @@ impl Opens {
         for conn in std::mem::take(&mut self.older) {
             self.list_again(ctx, conn);
         }
-        self.ceilings(ctx, moved);
         let conns: Vec<ConnId> = self.conns.keys().copied().collect();
         for c in conns {
             if let Some(k) = self.conns.get_mut(&c)
@@ -1776,36 +1774,16 @@ impl Opens {
         moved.len() > before
     }
 
-    /// The ceilings of the ended opens in memory, computed again where the log moved since
-    /// (spec/sync-opens.md §6: a ceiling is computed from what this node holds now, and rises as
-    /// an entry ending its epoch is logged later). O(ended opens) per log move.
-    fn ceilings(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
-        let Some(end) = self.ok(ctx.store.log_bounds()).map(|b| b.0) else { return };
-        if end == self.ceilings_at {
-            return;
-        }
-        self.ceilings_at = end;
-        for (rid, p) in self.ended.clone() {
-            let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { continue };
-            let at = ceiling_now(ctx, &p, &o, o.ceiling);
-            self.set_ceiling(ctx, rid, p, Some(at), moved);
-        }
-    }
-
-    /// The open of P in record `rid` has ceiling `at` (none: whole): its members are computed
+    /// The open of P in record `rid` is ended at `at` (none: whole): its members are computed
     /// again where it moved.
-    fn set_ceiling(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, at: Option<Position>, moved: &mut Vec<Moved>) {
+    fn set_ended(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, at: Option<Ended>, moved: &mut Vec<Moved>) {
         let Some(r) = self.records.get_mut(&rid) else { return };
         let Some(o) = r.opens.get_mut(&p) else { return };
-        if o.ceiling == at {
+        if o.ended == at {
             return;
         }
-        o.ceiling = at;
+        o.ended = at;
         let kept = r.kept;
-        match at {
-            Some(_) => drop(self.ended.insert((rid, p))),
-            None => drop(self.ended.remove(&(rid, p))),
-        }
         if kept {
             self.dirty(rid).opens.insert(p);
         }
@@ -3076,8 +3054,9 @@ impl Opens {
                 class = Some(c);
             }
         }
-        let (by, ceiling) = derive(&r.opens, &via)?;
-        Some(Member { class: class?, own, by, ceiling, via })
+        let class = class?;
+        let (by, ended) = derive(&r.opens, &via, s, (class, own))?;
+        Some(Member { class, own, by, ended, via })
     }
 
     /// Computes member S of record `rid` again.
@@ -3101,7 +3080,7 @@ impl Opens {
     /// Member S of record `rid` becomes `now` (none: not shared): the modules hear the change
     /// (spec/sync-opens.md §6): on the connection holding the record a member joining, leaving
     /// (`gone`: this node holds S no more, so nothing of where it stood is kept) or changing its
-    /// classes (it leaves and joins again) or its ceiling; with no connection, a member that goes, or whose position says
+    /// classes (it leaves and joins again) or whether it is ended; with no connection, a member that goes, or whose position says
     /// nothing any more, is `Gone`.
     fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<Member>, gone: bool, moved: &mut Vec<Moved>) {
         let conn = self.conn_on(rid);
@@ -3112,7 +3091,7 @@ impl Opens {
         }
         let kept = r.kept;
         let Some(src) = (if kept { Some(Source::Record(rid)) } else { conn.map(Source::Conn) }) else { return };
-        osis_base::trace::note(|| format!("opens: member {s:?} on {conn:?}: {:?} -> {:?}", old.as_ref().map(|m| (m.class, m.own, m.ceiling, &m.via)), now.as_ref().map(|m| (m.class, m.own, m.ceiling, &m.via))));
+        osis_base::trace::note(|| format!("opens: member {s:?} on {conn:?}: {:?} -> {:?}", old.as_ref().map(|m| (m.class, m.own, m.ended, &m.via)), now.as_ref().map(|m| (m.class, m.own, m.ended, &m.via))));
         match &now {
             Some(m) => drop(r.members.insert(s, m.clone())),
             None => drop(r.members.remove(&s)),
@@ -3153,8 +3132,8 @@ impl Opens {
             },
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
-                if let Some(c) = conn.filter(|_| a.ceiling != b.ceiling) {
-                    moved.push(Moved::Ceiling(c, s));
+                if let Some(c) = conn.filter(|_| a.ended != b.ended) {
+                    moved.push(Moved::Ended(c, s));
                 }
             }
             (None, None) => {}
@@ -3182,7 +3161,7 @@ impl Opens {
     fn left_conn(&mut self, conn: ConnId, s: Unit, m: &Member, how: Leaving, moved: &mut Vec<Moved>) {
         let Some(src) = self.source_of(conn) else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let at = LeftAt { src, reported: c.reported.get(&s).map(|(p, _)| *p), ceiling: m.ceiling, how };
+        let at = LeftAt { src, reported: c.reported.get(&s).map(|(p, _)| *p), ended: m.ended.is_some(), how };
         c.reported.forget(&s);
         self.reports.wrote(&conn, true);
         self.member_stamps.wrote(&(conn, s), false);
@@ -3504,13 +3483,18 @@ impl Opens {
             // open already: Hit again only to raise it to read, or by a credential newer than the
             // one it was opened by (the peer may judge that one ended, spec/sync-opens.md §5
             // Testing): a tested credential before it, newest first, or one of the head here where
-            // it is tested no more
+            // it is tested no more, or one of the head below the open's level
             let open = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| (o.level, o.by));
             let newer = |t: &Tested| match open {
                 None => true,
                 Some((l, by)) => {
                     let at = adm.tests.iter().position(|x| x.credential() == by);
-                    t.level() > l || (t.level() >= l && t.credential() != by && at.map_or(adm.of_head(&t.credential()), |i| adm.tests.iter().position(|x| x.credential() == t.credential()).is_some_and(|j| j < i)))
+                    // below the open's level only once its credential left the head here: what
+                    // the peer serves the open's units at that level stays ended (§5 Opening),
+                    // the rest whole by the lower one
+                    t.level() > l
+                        || (t.level() >= l && t.credential() != by && at.map_or(adm.of_head(&t.credential()), |i| adm.tests.iter().position(|x| x.credential() == t.credential()).is_some_and(|j| j < i)))
+                        || (t.level() < l && !adm.of_head(&by) && adm.of_head(&t.credential()))
                 }
             };
             if open.is_some() && !adm.tests.iter().any(newer) {
@@ -3598,7 +3582,7 @@ impl Opens {
                 continue;
             }
             accepted.insert(p);
-            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.ceiling.is_none() && o.level >= cred.level()) {
+            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.ended.is_none() && o.level >= cred.level()) {
                 continue;
             }
             let Some(adm) = self.admissible(&p) else { continue };
@@ -3614,7 +3598,7 @@ impl Opens {
                 Tested::ClaimKey { sync, .. } => Some(*sync),
                 Tested::Proof(..) | Tested::Read(_) => None,
             };
-            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, bound, ceiling: None, found: None, relist: false }, moved) && self.agreed(conn) {
+            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, bound, ended: None, above: None, found: None, relist: false }, moved) && self.agreed(conn) {
                 self.start_find(ctx, conn, p);
             }
         }
@@ -3695,42 +3679,61 @@ impl Opens {
             }
         };
         let bound = answer_sig.is_some().then_some(adm.head).flatten();
-        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, ceiling: None, found: None, relist: false }, moved);
+        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, ended: None, above: None, found: None, relist: false }, moved);
         (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, opened.then_some(p))
     }
 
     // ---- opens and ending (§5, §6) ----
 
     /// Opens P on `conn`'s record, raises an open of P at sync to read (spec/sync-opens.md §4: a
-    /// rise to read lists its units again), or replaces an ended open's credential by `o`'s where
-    /// that one is whole here or its epoch's end is read here and later (§5 Opening). Whether it opened or rose.
+    /// rise to read lists its units again), or replaces an ended open's credential by `o`'s (§5
+    /// Opening; below the open's level the units needing that level stay ended at the replaced
+    /// credential's epoch, `Open::above`: a lower credential never serves units at a higher level).
+    /// Whether it opened or rose.
     fn open_point(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, mut o: Open, moved: &mut Vec<Moved>) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
         let Some(r) = self.records.get(&rid) else { return false };
         if let Some(x) = r.opens.get(&p).filter(|x| x.level >= o.level) {
-            let Some(was) = x.ceiling else { return false };
-            let Some(adm) = self.admissible(&p) else { return false };
-            // not of the head: replaced only by one whose epoch's end is read here and later; one
-            // ending "now" would raise the ceiling by the log moving on (§6)
-            let ceiling = match open_of_head(&adm, &o) {
-                true => None,
-                false => match ctx.holds.until(&p, &o.by, o.bound) {
-                    Until::Ending(at) if at > was => Some(at),
-                    _ => return false,
-                },
-            };
-            if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
-                (x.by, x.beacon, x.bound) = (o.by, o.beacon, o.bound);
+            if x.ended.is_none() && (x.above.is_none() || x.level > o.level) {
+                return false;
             }
-            self.set_ceiling(ctx, rid, p, ceiling, moved);
-            return false;
+            let Some(adm) = self.admissible(&p) else { return false };
+            let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.ended(&p, &o.by, o.bound));
+            // replaced only by one of the head here or, at its level, of a newer epoch: an Offer
+            // carries every credential strongest first, and an older one never takes the place
+            // of a newer (it would serve the peer less than it holds)
+            let newer = match (ended, x.ended) {
+                (None, _) => true,
+                (Some(Ended(Some((r, e)))), Some(Ended(Some((q, f))))) => x.level == o.level && r == q && e > f,
+                (Some(Ended(Some(_))), Some(Ended(None))) => x.level == o.level,
+                _ => false,
+            };
+            if !newer {
+                return false;
+            }
+            // below the open's level, the units needing its level keep what the credential at
+            // its level served them, ended (`derive`); at its level, the new one serves them
+            let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { x.ended } else { x.above } } else { None };
+            {
+                if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
+                    (x.by, x.beacon, x.bound, x.above) = (o.by, o.beacon, o.bound, above);
+                }
+                if let Some(r) = self.records.get(&rid)
+                    && r.kept
+                {
+                    self.dirty(rid).opens.insert(p);
+                }
+                self.set_ended(ctx, rid, p, ended, moved);
+                self.compute_in(ctx, rid, p, moved);
+                return false;
+            }
         }
         let Some(r) = self.records.get_mut(&rid) else { return false };
         // new, or a rise: its units are listed
         o.found = None;
-        o.ceiling = None;
+        o.ended = None;
+        o.above = None;
         r.opens.insert(p, o);
-        self.ended.remove(&(rid, p));
         let Some(r) = self.records.get_mut(&rid) else { return false };
         r.restate(p);
         if r.kept {
@@ -3758,7 +3761,6 @@ impl Opens {
             self.dirty(rid).opens.insert(p);
         }
         self.hold_point(p, rid, false);
-        self.ended.remove(&(rid, p));
         let conn = self.conn_on(rid).filter(|c| self.agreed(*c));
         if let Some(c) = conn {
             if let Some(k) = self.conns.get_mut(&c) {
@@ -3784,7 +3786,7 @@ impl Opens {
 
     /// Judges the open of P in record `rid` again (spec/sync-opens.md §6), whether or not a
     /// connection holds the record: one whose credential is admissible and of the head is whole;
-    /// one admissible but not of the head is ended, its ceiling computed now; any other closes.
+    /// one admissible but not of the head is ended at its credential's epoch; any other closes.
     fn judge_open(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, moved: &mut Vec<Moved>) {
         let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { return };
         self.work.rejudged += 1;
@@ -3801,8 +3803,12 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
             return;
         }
-        let ceiling = (!open_of_head(&adm, &o)).then(|| ceiling_now(ctx, &p, &o, o.ceiling));
-        self.set_ceiling(ctx, rid, p, ceiling, moved);
+        // a credential's epoch never moves: judged again only where no held secret gave it
+        let ended = (!open_of_head(&adm, &o)).then(|| match o.ended {
+            Some(e @ Ended(Some(_))) => e,
+            _ => ctx.holds.ended(&p, &o.by, o.bound),
+        });
+        self.set_ended(ctx, rid, p, ended, moved);
     }
 
     /// Record `rid`'s `acked_pos` drops below `changed_at(P)` (§5 Testing): the next connection

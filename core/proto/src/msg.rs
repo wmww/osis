@@ -86,9 +86,9 @@ pub enum Event {
     /// The sender refused a pulled entry for anything but room, with the refusal's code. Only
     /// in a Stream with no cursor.
     Refused(BlobId, Code),
-    /// The member's ceiling (spec/sync-streams.md §4 Ceilings): where the requester's position
-    /// for it stands, none where it goes on. Only in a message with a cursor.
-    Ceiling(Option<Cursor>),
+    /// Whether the member is ended (spec/sync-streams.md §4 Ended members): true, its position
+    /// stands; false, whole again. Only in a message with a cursor.
+    Ended(bool),
 }
 
 /// A FetchReply item: the entry of the blob ID, or none.
@@ -669,7 +669,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
             let st = Stream { events: events(f.list(0, usize::MAX, "events")?)?, cursor: opt_cursor_of(&mut f)?, report: f.bool()?, seq: f.uint()? };
             let ok = match st.cursor {
                 Some(_) => !st.events.iter().any(|(_, e)| cursorless_only(e)),
-                None => st.seq == 0 && !st.report && !st.events.iter().any(|(_, e)| matches!(e, Event::Ceiling(_))),
+                None => st.seq == 0 && !st.report && !st.events.iter().any(|(_, e)| matches!(e, Event::Ended(_))),
             };
             if !ok {
                 return Err(Error::Malformed("stream"));
@@ -915,7 +915,7 @@ fn event(v: Value) -> Result<Event, Error> {
         (1, 1) => Event::Deleted(BlobId(f.fixed()?)),
         (2, 1) => Event::Full(f.bool()?),
         (3, 1) => Event::Head(head(f.next()?)?),
-        (5, 1) => Event::Ceiling(opt_cursor_of(&mut f)?),
+        (5, 1) => Event::Ended(f.bool()?),
         (4, 2) => match (BlobId(f.fixed()?), Code(f.uint()?)) {
             (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
             (b, c) => Event::Refused(b, c),
@@ -933,7 +933,7 @@ fn event_value(e: &Event) -> Value {
         Event::Full(full) => vec![Value::uint(2), Value::Bool(*full)],
         Event::Head(h) => vec![Value::uint(3), osis_blob::wire_head_value(h)],
         Event::Refused(id, code) => vec![Value::uint(4), Value::bytes(&id.0), Value::uint(code.0)],
-        Event::Ceiling(c) => vec![Value::uint(5), opt_cursor(c)],
+        Event::Ended(e) => vec![Value::uint(5), Value::Bool(*e)],
     })
 }
 
@@ -949,7 +949,7 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Full(_) => 1 + 1 + 1,
         Event::Head(h) => 1 + 1 + 1 + cbor::head_len(h.sync.len() as u64) + h.sync.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>() + cbor::head_len(h.write.len() as u64) + h.write.len() * bstr(32),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
-        Event::Ceiling(c) => 1 + 1 + opt(c.as_ref().map(|c| bstr(c.as_bytes().len()))),
+        Event::Ended(_) => 1 + 1 + 1,
     };
     1 + bstr(osis_blob::UNIT_NAME_LEN) + event
 }

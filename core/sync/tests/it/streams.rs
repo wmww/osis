@@ -62,6 +62,8 @@ struct Table {
     asked: usize,
     /// Role entries by this node's judgement (`Ground::role_entry`).
     role: std::collections::BTreeSet<BlobId>,
+    /// Ending entries of every epoch (`Ground::ends_epoch`).
+    ending: std::collections::BTreeSet<BlobId>,
 }
 
 impl Ground for Table {
@@ -94,6 +96,9 @@ impl Ground for Table {
     }
     fn role_entry(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.role.contains(b)
+    }
+    fn ends_epoch(&mut self, _s: &Unit, _role: osis_base::Role, _e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+        self.ending.contains(b)
     }
     fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
         Ok(self.relay.unwrap_or(osis_engine::sync::RelayOpened::NotOpen))
@@ -188,7 +193,7 @@ impl Shared for Open {
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ceiling: None, via: Default::default() }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() }
 }
 
 struct Side {
@@ -284,7 +289,7 @@ impl Side {
         if let Some(p) = self.open.positions.get_mut(&C) {
             p.forget(&s);
         }
-        self.with(now, |st, ctx| st.member_moved(ctx, Moved::Left(C, s, LeftAt { src: osis_sync::store::Source::Conn(C), reported: None, ceiling: None, how })));
+        self.with(now, |st, ctx| st.member_moved(ctx, Moved::Left(C, s, LeftAt { src: osis_sync::store::Source::Conn(C), reported: None, ended: false, how })));
     }
 
     /// Member S's reported position on C.
@@ -683,7 +688,7 @@ fn a_cursor_of_another_history_lists_whole_spec_sync_streams_3() {
     other.hold(s, Holding::Read);
     let x = a.log(s, 100);
     other.log(s, 101);
-    let foreign = other.store.read_log(&BTreeMap::from([(s, None)]), None, 10).unwrap().cursor;
+    let foreign = other.store.read_log(&std::collections::BTreeSet::from([s]), None, 10).unwrap().cursor;
     a.open.members.entry(C).or_default().insert(s, member());
     let r = pull_at(&mut a, 1, plain_pull(foreign, vec![], REPLY_BUDGET));
     assert!(r.whole && !r.trimmed);
@@ -993,7 +998,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed_spec_sync_opens_3() {
     let mut p = Pair::sharing(&[s]);
     let src = p.b.src();
     let join = |side: &mut Side, now: u64, class: SourceClass| {
-        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ceiling: None, via: Default::default() });
+        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() });
         side.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(C, s)));
     };
     assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
@@ -1938,82 +1943,89 @@ fn ephemeral_listed_and_gone_with_the_connection_spec_sync_streams_4() {
     assert!(!p.b.streams.knows(Source::Conn(C), None, &s, &e));
 }
 
-// spec/sync-streams.md §4 (Ceilings: served up to the ceiling, told in the message whose cursor
-// reaches it, by a Stream of its own where nothing else goes, asking a report).
+/// Member S of side `a` ended (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
+fn set_ended(p: &mut Pair, s: Unit, ended: bool) {
+    let at = ended.then(|| osis_sync::opens::Ended(Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap()))));
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ended = at;
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ended(C, s)));
+}
+
+// spec/sync-opens.md §6, spec/sync-streams.md §4 (Ended members) (a reader filling newest first):
+// an ended member is served its epoch's ending entries alone, judged per entry: content a logged
+// before the rotation (as a reader filling newest first does) is not served, though it sits below
+// the rotation in a's log; and the change is told by an event 5 in a Stream asking a report
+// (failed under the position ceiling: everything up to the rotation's position went).
 #[test]
-fn a_ceiling_reached_is_told_spec_sync_streams_4() {
+fn an_ended_member_is_served_its_ending_entries_alone_spec_sync_opens_6() {
     let mut p = Pair::new();
-    let (s, u) = (sid(1), sid(3));
+    let s = sid(1);
     p.a.log(s, 100);
     p.shared_read(s);
     p.run();
-    // until past what b reported, reached through events b is not served (u is not shared)
-    p.a.hold(u, Holding::Read);
-    p.a.log(u, 102);
-    let (end, _) = p.a.store.log_bounds().unwrap();
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = Some(end);
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
-    let late = p.a.log(s, 101);
+    // logged after b's removal but before its rotation, and before a judged b ended
+    let after = p.a.log(s, 101);
+    let rotation = p.a.log(s, 102);
+    p.a.table.ending.insert(rotation);
+    set_ended(&mut p, s, true);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing past the ceiling");
-    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Ceiling(Some(_)))) && st.report && st.cursor.is_some())));
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation ending b's epoch is served");
+    assert!(!knows(&p.b, p.b.src(), s, after), "content below the rotation in a's log is not");
+    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Ended(true))) && st.report && st.cursor.is_some())));
+    let late = p.a.log(s, 103);
+    p.run();
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing logged later but what ends its epoch");
 }
 
-// spec/sync-streams.md §4 (Ceilings: a requester's position stands at the cursor a ceiling event
-// names, whatever later messages carry, and it joins again from there once told to go on),
-// NetMember MN_caphold and MN_caprejoin (issues/differential-classes.md seed 13): b stands at
-// S's ceiling while a logs past it; the ceiling goes, b joins S again from where it stood and
-// takes what was logged past it, though its stream moved on meanwhile (failed while b's place
-// followed the stream past the ceiling: the entries past it were skipped for good).
+// spec/sync-streams.md §4 (Ended members: a requester's position stands where it stood, whatever
+// later messages carry, and it joins again from there once whole), NetMember MN_caphold and
+// MN_caprejoin: b stands at S while a logs past it; whole again, b joins S again from where it
+// stood and takes what was logged meanwhile, though its stream moved on (failed while b's place
+// followed the stream: the entries passed over were skipped for good).
 #[test]
-fn a_member_stands_at_its_ceiling_and_goes_on_from_there_spec_sync_streams_4() {
+fn an_ended_member_stands_and_goes_on_from_there_spec_sync_streams_4() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
     p.run();
-    let (end, _) = p.a.store.log_bounds().unwrap();
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = Some(end);
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    set_ended(&mut p, s, true);
     let late = p.a.log(s, 101);
-    // T's traffic moves b's stream past S's ceiling and past S's late entry
+    let rotation = p.a.log(s, 103);
+    p.a.table.ending.insert(rotation);
+    // T's traffic moves b's stream past S's late entry
     p.a.log(t, 102);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing past the ceiling");
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but what ends its epoch");
+    assert!(knows(&p.b, p.b.src(), s, rotation), "what ends its epoch, whatever its position");
     assert!(p.b.streams.caught_up(C, &t));
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = None;
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    set_ended(&mut p, s, false);
     p.run();
     assert!(p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == s.name()))), "joined again from where it stood");
-    assert!(knows(&p.b, p.b.src(), s, late), "what was logged past the ceiling, taken once it went");
+    assert!(knows(&p.b, p.b.src(), s, late), "what was logged while ended, taken once whole");
 }
 
-// spec/sync-streams.md §4 (Ceilings: told in the message whose cursor reaches it), NetMember
-// MN_caphold: S joins with a ceiling below its late entry while b's stream is past both; the
-// reply merging b's join (read to the ceiling) tells the ceiling, so b stands there and, the
-// ceiling gone, joins again and takes the late entry (failed while a merged join counted as at
-// its own position: untold, b followed the stream past the ceiling and skipped the entry).
+// spec/sync-streams.md §4 (Ended members: told in a reply), NetMember MN_capfirst: S joins ended
+// while b's stream is past its late entry; the reply merging b's join tells it, so b stands at
+// its join's start and, whole again, joins again and takes the late entry (failed while a merged
+// join untold followed the stream past the entry).
 #[test]
-fn a_join_merged_past_its_ceiling_is_told_it_spec_sync_streams_4() {
+fn a_join_merged_while_ended_is_told_it_spec_sync_streams_4() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[t]);
     p.a.hold(s, Holding::Read);
     p.b.hold(s, Holding::Read);
     p.a.log(s, 100);
-    let (end, _) = p.a.store.log_bounds().unwrap();
     let late = p.a.log(s, 101);
     p.a.log(t, 102);
     p.run();
     p.a.join(p.now, s);
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = Some(end);
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    set_ended(&mut p, s, true);
     p.b.join(p.now, s);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing past the ceiling");
-    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.joins.is_empty() && r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ceiling(Some(_)))))), "the merging reply tells the ceiling");
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = None;
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but what ends its epoch");
+    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ended(true))))), "the reply tells it");
+    set_ended(&mut p, s, false);
     p.run();
-    assert!(knows(&p.b, p.b.src(), s, late), "what was logged past the ceiling, taken once it went");
+    assert!(knows(&p.b, p.b.src(), s, late), "what it was not served, taken once whole");
 }
 
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
@@ -2604,26 +2616,25 @@ fn a_later_report_covers_what_was_served_spec_sync_status_1() {
 }
 
 // spec/sync-status.md §1 (every event of S this node logged after the follow cursor is pushed): a
-// member's ceiling gone makes its events past it the peer's to be pushed, so S is busy before
-// they are, though the log was read past them while it had one.
+// member made whole again makes the events it was not served the peer's to be pushed, so S is
+// busy before they are, though the log was read past them while it was ended.
 #[test]
-fn a_ceiling_gone_makes_s_busy_spec_sync_status_1() {
+fn whole_again_makes_s_busy_spec_sync_status_1() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
     p.run();
-    let (end, _) = p.a.store.log_bounds().unwrap();
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = Some(end);
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
-    // past S's ceiling, and a push of T finding no room: the follow cursor stays before both
+    set_ended(&mut p, s, true);
+    p.run();
+    // an entry S is not served, and a push of T finding no room: the follow cursor stays before both
     p.a.log(s, 101);
     p.a.log(t, 102);
     p.a.pipe.full = true;
     p.a.with(p.now, |st, c| st.tick(c).unwrap());
     assert!(p.a.streams.caught_up(C, &s), "nothing of S is b's to be pushed");
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = None;
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
-    assert!(!p.a.streams.caught_up(C, &s), "S's event past its old ceiling is not pushed");
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ended = None;
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ended(C, s)));
+    assert!(!p.a.streams.caught_up(C, &s), "S's entry it was not served is not pushed");
 }
 
 // spec/sync-status.md §1 (caught up: a member that joined after the source's first Pull waits for

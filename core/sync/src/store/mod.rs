@@ -24,7 +24,6 @@ mod claims;
 mod entries;
 mod memory;
 mod head;
-pub use head::Passed;
 pub(crate) mod rows;
 pub(crate) mod source;
 mod follow;
@@ -34,18 +33,18 @@ pub use follow::{blob_bytes, page_bytes};
 pub(crate) use follow::{open_entry, pends, release};
 pub use rows::{Source, Tombstone, Usage};
 
-/// The members a log read serves: each with its `until` (none: not served).
+/// The members a log read serves.
 pub trait Members {
-    fn until(&self, s: &Unit) -> Option<Option<Position>>;
+    fn has(&self, s: &Unit) -> bool;
     fn is_empty(&self) -> bool;
 }
 
-impl Members for BTreeMap<Unit, Option<Position>> {
-    fn until(&self, s: &Unit) -> Option<Option<Position>> {
-        self.get(s).copied()
+impl Members for BTreeSet<Unit> {
+    fn has(&self, s: &Unit) -> bool {
+        self.contains(s)
     }
     fn is_empty(&self) -> bool {
-        BTreeMap::is_empty(self)
+        BTreeSet::is_empty(self)
     }
 }
 
@@ -59,7 +58,7 @@ use osis_base::{BlobId, Time};
 use osis_engine::sync::{Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
-use osis_store::{Ciphertext, LogRead, LoggedEvent, NodeEvent, Shred, Suspended, Transaction};
+use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
 use rows::{EntryRow, R, Vouch, W};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -1393,9 +1392,8 @@ impl Store {
     // The node log
 
     /// Up to `max` events of `members` after `from` (from the start with none, or one that names
-    /// no position: `whole`), in log order (spec/sync-streams.md §4 Reading). A member with an
-    /// `until` is served only its events up to it and the later events of entries first logged
-    /// at or below it. The cursor covers what was scanned. Costs the events after `from`.
+    /// no position: `whole`), in log order (spec/sync-streams.md §4 Reading). The cursor covers
+    /// what was scanned. Costs the events after `from`.
     pub fn read_log(&self, members: &impl Members, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
         self.lock().read(|t, _| {
             let mut out = LogRead { events: Vec::new(), cursor: from.cloned(), whole: false, more: true };
@@ -1406,14 +1404,7 @@ impl Store {
                     out.whole = r.whole;
                     first = false;
                 }
-                for e in r.events {
-                    let s = e.event.unit();
-                    if let Some(until) = members.until(&s)
-                        && served(t, &e, until)?
-                    {
-                        out.events.push(e);
-                    }
-                }
+                out.events.extend(r.events.into_iter().filter(|e| members.has(&e.event.unit())));
                 out.cursor = r.cursor;
                 out.more = r.more;
             }
@@ -1421,20 +1412,10 @@ impl Store {
         })
     }
 
-    /// Up to `max` events of S alone after `from` (a join: from the start with none), `until` as
-    /// in `read_log`. Costs S's events after `from`, however many other units hold.
-    pub fn read_sync(&self, s: &Unit, until: Option<Position>, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
-        self.lock().read(|t, _| {
-            let mut r = t.log_read_sync(s, from.map(Vec::as_slice), max)?;
-            let mut keep = Vec::with_capacity(r.events.len());
-            for e in std::mem::take(&mut r.events) {
-                if served(t, &e, until)? {
-                    keep.push(e);
-                }
-            }
-            r.events = keep;
-            Ok(r)
-        })
+    /// Up to `max` events of S alone after `from` (a join: from the start with none). Costs S's
+    /// events after `from`, however many other units hold.
+    pub fn read_sync(&self, s: &Unit, from: Option<&Cursor>, max: usize) -> Result<LogRead> {
+        self.lock().read(|t, _| Ok(t.log_read_sync(s, from.map(Vec::as_slice), max)?))
     }
 
     /// The memory part of the log of S after counter `after`: each ephemeral entry's latest event
@@ -1464,15 +1445,10 @@ impl Store {
         self.lock().read(|t, _| Ok(t.log_cursor(pos)?))
     }
 
-    /// The position entry `b` of S was first logged at, while the log holds it: what a member
-    /// with a ceiling may still fetch (spec/sync-streams.md §4).
+    /// The position entry `b` of S was first logged at, while the log holds it: what a reader's
+    /// reported position says it holds (spec/sync-status.md §2).
     pub fn first_logged(&self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         self.lock().read(|t, _| Ok(t.log_entry_first(s, b)?))
-    }
-
-    /// Where S's head moved past sync key `key` (`head::passed`, spec/sync-opens.md §6).
-    pub fn head_passed(&self, s: &Unit, key: Option<&[u8; 32]>) -> Result<Option<Passed>> {
-        self.lock().read(|t, env| head::passed(t, env, s, key))
     }
 
     /// The log's last position and its deletion horizon (spec/sync-streams.md §3).
@@ -1896,19 +1872,6 @@ fn due(t: &mut Transaction<'_>, prefix: &[u8], through: Option<u64>) -> Result<V
 fn time_of(k: &[u8]) -> Result<u64> {
     let mut r = R::new(k.get(2..).unwrap_or_default());
     r.u64()
-}
-
-/// Whether event `e` is served to a member ended at `until` (spec/sync-streams.md §4: its events
-/// up to `until` and later events of entries the log first held at or below it).
-fn served(t: &mut Transaction<'_>, e: &LoggedEvent, until: Option<Position>) -> Result<bool> {
-    let Some(until) = until else { return Ok(true) };
-    if e.pos <= until {
-        return Ok(true);
-    }
-    Ok(match e.event {
-        NodeEvent::Added(s, b) | NodeEvent::Deleted { unit: s, blob: b, .. } => t.log_entry_first(&s, &b)?.is_some_and(|f| f <= until),
-        NodeEvent::Head(_) => false,
-    })
 }
 
 /// The verdict on `stamp` of entry `b` of S under `wrap` by a head write key of S, in either

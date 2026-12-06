@@ -76,7 +76,7 @@ impl Streams {
     fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, b: BlobId, bytes: Vec<u8>, wrap: crate::types::Wrap, stamp: Option<osis_proto::Stamp>) {
         let to: Vec<ConnId> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| Some(*c) != from).collect();
         for c in to {
-            if ctx.shared.members(c).get(&s).is_none_or(|m| m.ceiling.is_some()) || super::serve::as_stub(ctx, c, &s) {
+            if ctx.shared.members(c).get(&s).is_none_or(|m| m.ended.is_some()) || super::serve::as_stub(ctx, c, &s) {
                 continue;
             }
             let ev = Event::Added { blob_id: b, blob: Some(bytes.clone()), wrap, stamp };

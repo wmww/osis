@@ -322,12 +322,6 @@ impl Transaction<'_> {
         Ok(true)
     }
 
-    /// The position of `l`'s last logged head event: none with none in the log.
-    pub fn log_head_at(&mut self, l: &Unit) -> Result<Option<u64>, Error> {
-        let Some(v) = self.cat_get(&head_slot(l))? else { return Ok(None) };
-        Ok(Some(slot_pos(&v)?))
-    }
-
     /// Every unit's last logged head.
     pub fn log_heads(&mut self) -> Result<Vec<(Unit, [u8; 32])>, Error> {
         let mut out = Vec::new();

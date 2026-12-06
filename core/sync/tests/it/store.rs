@@ -12,7 +12,7 @@ use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot, NodeEvent, RecordId};
 use osis_sync::store::{Source, Stand};
 use osis_sync::types::{ConnId, Credential, Entry};
 use osis_sync::Store;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use crate::harness::caps;
 use crate::harness::sid::{Serve, Sid, Step};
 
@@ -88,7 +88,7 @@ fn deposit(s: &Sid, bytes: &[u8], role: bool) -> DepositItem {
 }
 
 fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
-    st.read_sync(s, None, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
+    st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
 // spec/sync-store.md §6 (stamp refusals): a node keeping S unread refuses a bad stamp (1), a stamp
@@ -194,14 +194,14 @@ fn a_stamp_replaces_a_deposit_once_spec_sync_store_6() {
     assert_eq!(st.take_stamped(&s.id, &e, bytes.clone(), &[]).unwrap(), Code::OK);
     assert_eq!(st.entry(&s.id, &b).unwrap().unwrap(), e);
     assert_eq!(st.usage(&s.id).unwrap().0.deposits, 0, "it left the deposit budget");
-    let before = st.read_sync(&s.id, None, None, 100).unwrap().events;
+    let before = st.read_sync(&s.id, None, 100).unwrap().events;
     let mut other = e.clone();
     other.wrap = wrap(5);
     other.stamp = Some(osis_blob::sign_stamp(&s.write_key(), &s.id.name(), &b, &other.wrap, false));
     assert_eq!(st.take_stamped(&s.id, &other, bytes.clone(), &[]).unwrap(), Code::OK);
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK, "a deposit of a held blob");
     assert_eq!(st.entry(&s.id, &b).unwrap().unwrap(), e, "wrap and stamp kept");
-    assert_eq!(st.read_sync(&s.id, None, None, 100).unwrap().events, before, "no event");
+    assert_eq!(st.read_sync(&s.id, None, 100).unwrap().events, before, "no event");
 }
 
 // spec/sync-store.md §6 (role entries; caps at a node keeping S unread): a role entry is taken outside S's caps, stamped with
@@ -897,7 +897,7 @@ fn ephemeral_entries_live_in_memory_spec_sync_store_5() {
     assert_eq!(dev.faults.forbidden(), 0, "no durable write");
     dev.faults.forbid_writes(false);
     assert_eq!(st.read_memory(&s.id, 0, 10).0.iter().filter(|e| e.2).count(), 1);
-    assert!(st.read_sync(&s.id, None, None, 10).unwrap().events.iter().all(|e| !matches!(e.event, NodeEvent::Added(_, x) if x != d)), "no position names an ephemeral entry");
+    assert!(st.read_sync(&s.id, None, 10).unwrap().events.iter().all(|e| !matches!(e.event, NodeEvent::Added(_, x) if x != d)), "no position names an ephemeral entry");
     drop(door);
     drop(st);
     let st = dev.open();
@@ -1011,10 +1011,9 @@ fn a_held_ephemeral_body_counts_its_charge_under_each_unit_spec_sync_compaction_
 }
 
 // spec/sync-streams.md §3 (Node log): one log over every unit; a read of members skips the
-// others; a member ended at `until` is served its events up to it and the later events of
-// entries first logged at or below it (spec/sync-streams.md §4); a join reads one unit alone.
+// others; a join reads one unit alone.
 #[test]
-fn log_reads_by_member_and_until_spec_sync_streams_3() {
+fn log_reads_by_member_spec_sync_streams_3() {
     let dev = Dev::new();
     let (s1, s2) = (Sid::kept(10), Sid::kept(40));
     let mut st = dev.open();
@@ -1028,20 +1027,14 @@ fn log_reads_by_member_and_until_spec_sync_streams_3() {
         st.take_stamped(&s2.id, &stamped(&s2, b, false), x, &[]).unwrap();
         bs.push(b);
     }
-    let only1 = st.read_log(&BTreeMap::from([(s1.id, None)]), None, 100).unwrap();
+    let only1 = st.read_log(&BTreeSet::from([s1.id]), None, 100).unwrap();
     assert!(only1.whole && !only1.more);
     assert_eq!(only1.events.len(), 4, "s1's head and three entries");
     assert!(only1.events.iter().all(|e| e.event.unit() == s1.id));
-    let until = only1.events[2].pos;
-    // b0 is first logged before `until`; its delete after is served; b2 (after) is not
     st.take_delete(&s1.id, &[DeleteItem::sign(&s1.write_key(), &s1.id.name(), bs[0])], OPEN).unwrap();
-    let ended = st.read_log(&BTreeMap::from([(s1.id, Some(until))]), None, 100).unwrap();
-    let got: Vec<_> = ended.events.iter().map(|e| e.event).collect();
-    assert!(got.iter().any(|e| matches!(e, NodeEvent::Deleted { blob, .. } if *blob == bs[0])), "{got:?}");
-    assert!(!got.contains(&NodeEvent::Added(s1.id, bs[2])));
-    let join = st.read_sync(&s2.id, None, None, 100).unwrap();
+    let join = st.read_sync(&s2.id, None, 100).unwrap();
     assert_eq!(join.events.len(), 4);
-    let next = st.read_log(&BTreeMap::from([(s1.id, None), (s2.id, None)]), only1.cursor.as_ref(), 100).unwrap();
+    let next = st.read_log(&BTreeSet::from([s1.id, s2.id]), only1.cursor.as_ref(), 100).unwrap();
     assert!(!next.whole && next.events.len() == 1, "after the cursor: the delete only");
 }
 
@@ -1258,7 +1251,7 @@ fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
             st.take_stamped(&o.id, &stamped(o, b, false), x, &[]).unwrap();
         }
     }
-    let cursor = st.read_log(&BTreeMap::from([(s.id, None)]), None, usize::MAX - 1).unwrap().cursor;
+    let cursor = st.read_log(&BTreeSet::from([s.id]), None, usize::MAX - 1).unwrap().cursor;
     for i in 0..k {
         let (b, x) = blob(500_000 + i, Class::Durable, Some(1_000));
         st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -1273,13 +1266,13 @@ fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
 fn log_reads_cost_what_they_return_spec_sync_streams_3() {
     let (small, s, c) = filled(20, 5);
     let (large, _, c10) = filled(200, 5);
-    let m = BTreeMap::from([(s.id, None)]);
+    let m = BTreeSet::from([s.id]);
     let a = rows_read(|| assert_eq!(small.read_log(&m, c.as_ref(), 100).unwrap().events.len(), 5));
     let b = rows_read(|| assert_eq!(large.read_log(&m, c10.as_ref(), 100).unwrap().events.len(), 5));
     assert!(a > 0);
     assert_eq!(a, b, "a listing from a cursor: {a} rows at n, {b} at 10n");
-    let a = rows_read(|| assert_eq!(small.read_sync(&s.id, None, None, 100).unwrap().events.len(), 6));
-    let b = rows_read(|| assert_eq!(large.read_sync(&s.id, None, None, 100).unwrap().events.len(), 6));
+    let a = rows_read(|| assert_eq!(small.read_sync(&s.id, None, 100).unwrap().events.len(), 6));
+    let b = rows_read(|| assert_eq!(large.read_sync(&s.id, None, 100).unwrap().events.len(), 6));
     assert_eq!(a, b, "a join from the start: {a} rows at n, {b} at 10n");
 }
 

@@ -20,22 +20,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// one join (a unit and a cursor): what paging keeps aside.
 const OVERHEAD: usize = 512;
 const JOIN_LEN: usize = 300;
-/// The shared set as a push reads it: a member told to stand at its ceiling is served nothing
-/// more from the stream.
-struct Stream_<'a> {
-    members: &'a BTreeMap<Unit, crate::opens::Member>,
-    stood: &'a BTreeMap<Unit, Position>,
-}
-
-impl Members for Stream_<'_> {
-    fn until(&self, s: &Unit) -> Option<Option<Position>> {
-        if self.stood.contains_key(s) { None } else { self.members.until(s) }
-    }
-    fn is_empty(&self) -> bool {
-        self.members.is_empty()
-    }
-}
-
 /// A Fetch item's entry: the blob, its wrap and stamp.
 type Body = (Vec<u8>, osis_proto::Wrap, Option<osis_proto::Stamp>);
 
@@ -59,11 +43,13 @@ pub(super) struct Serve {
     /// The ephemeral listing per member: the memory counter read to.
     eph: BTreeMap<Unit, u64>,
     mem_mark: u64,
-    /// Members with a ceiling (spec/sync-streams.md §4 Ceilings); those told to stand at it, by
-    /// the ceiling told (served nothing more from the stream); those to be told to go on.
-    ceilinged: BTreeSet<Unit>,
-    stood: BTreeMap<Unit, Position>,
-    go: BTreeSet<Unit>,
+    /// Whether each member is ended, to tell (spec/sync-streams.md §4 Ended members), with the
+    /// number of the last message it went in (none: not sent yet): sent again in each reply until
+    /// an Applied reports that message.
+    tell: BTreeMap<Unit, (bool, Option<u64>)>,
+    /// Members told ended on this connection: the requester may stand them, so being whole
+    /// again is told.
+    told_ended: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
     /// Messages asking a report sent so far: each one's number, in send order.
@@ -166,6 +152,7 @@ impl Serve {
         let r = self.reported;
         self.unapplied.retain(|_, x| *x > r);
         self.inlined.retain(|_, x| *x > r);
+        self.tell.retain(|_, (_, x)| x.is_none_or(|x| x > r));
         sent.into_iter().collect()
     }
 
@@ -293,12 +280,26 @@ pub(super) fn as_stub(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
     ctx.shared.members(conn).get(s).is_some_and(|m| m.class == SourceClass::Stub)
 }
 
-/// Whether entry `e` of S is shown the peer on `conn`: to one held as a stub, a role entry alone
-/// (`role_entry`).
+/// Whether member S on `conn` is ended (spec/sync-opens.md §6).
+fn ended(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
+    ctx.shared.members(conn).get(s).is_some_and(|m| m.ended.is_some())
+}
+
+/// Whether entry `e` of S is shown the peer on `conn`: to an ended member, an ending entry of its
+/// epoch alone (spec/sync-opens.md §6), judged by what the entry is, never where it sits in the
+/// log; to one held as a stub, a role entry alone (`role_entry`).
 fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
     match ctx.shared.members(conn).get(s) {
-        Some(m) if m.class == SourceClass::Stub => role_entry(ctx, s, e),
-        _ => true,
+        // Invariant: an ended member is served nothing but the entries ending its epoch, each
+        // wrapped under an epoch it holds: what it is served depends on no position, so neither
+        // this node's arrival order nor when it judged the open lets later writes through
+        Some(m) => match m.ended {
+            Some(crate::opens::Ended(Some((role, epoch)))) => ctx.ground.ends_epoch(s, role, &epoch, &e.blob),
+            Some(crate::opens::Ended(None)) => false,
+            None if m.class == SourceClass::Stub => role_entry(ctx, s, e),
+            None => true,
+        },
+        None => true,
     }
 }
 
@@ -342,8 +343,7 @@ impl Streams {
     }
 
     fn reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, p: Pull) -> Result<PullReply> {
-        let stood = self.serve.get(&conn).map(|x| x.stood.clone()).unwrap_or_default();
-        let members: BTreeMap<Unit, Option<Position>> = ctx.shared.members(conn).iter().map(|(s, m)| (*s, m.ceiling)).collect();
+        let members: BTreeSet<Unit> = ctx.shared.members(conn).keys().copied().collect();
         self.work.members += members.len() as u64;
         let (_, horizon) = ctx.store.log_bounds()?;
         let own = match &p.cursor {
@@ -409,17 +409,17 @@ impl Streams {
         // each join's position in the first Pull naming it (a whole one reads it from the start:
         // none, and it follows the stream once the reply is covered)
         for (s, c, pos) in &joins {
-            if members.contains_key(s) && serve.named.insert(*s) {
+            if members.contains(s) && serve.named.insert(*s) {
                 serve.own.insert(*s);
                 let at = if whole { None } else { pos.flatten().zip(c.clone()) };
                 ctx.reported.push(Reported::Member(conn, *s, at));
             }
         }
         if p.ephemeral {
-            serve.eph = members.keys().map(|s| (*s, 0)).collect();
+            serve.eph = members.iter().map(|s| (*s, 0)).collect();
         }
         for (s, ..) in &joins {
-            if members.contains_key(s) {
+            if members.contains(s) {
                 serve.eph.insert(*s, 0);
             }
         }
@@ -427,15 +427,14 @@ impl Streams {
         // the stream part: every member not joining, after the stream's cursor (SN_gate: the
         // shared set now)
         let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
-        // a member told to stand at its ceiling is served nothing more from the stream
-        let stream: BTreeMap<Unit, Option<Position>> = members.iter().filter(|(s, _)| !joining.contains(*s) && !stood.contains_key(*s)).map(|(s, u)| (*s, *u)).collect();
+        let stream: BTreeSet<Unit> = members.iter().filter(|s| !joining.contains(*s)).copied().collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
         // a listing from the start is served whole until its end: its members' and each join's
         // from the start (SN_echocount: the requester's listing replaces presence by what it lists)
         let serve = self.serve.entry(conn).or_default();
         if whole {
-            serve.listing = members.keys().copied().collect();
+            serve.listing = members.iter().copied().collect();
         }
         for (s, c, _) in &joins {
             if c.is_none() && !whole {
@@ -454,10 +453,10 @@ impl Streams {
         let joins_from_start: Vec<Unit> = joins.iter().filter(|(_, c, _)| c.is_none()).map(|(s, ..)| *s).collect();
         if !whole {
             for (s, c, pos) in joins.clone() {
-                let Some(until) = members.get(&s) else {
+                if !members.contains(&s) {
                     reply_joins.push((s.name(), None));
                     continue;
-                };
+                }
                 if page.full {
                     joins_left.insert(s);
                     let c = match c {
@@ -467,7 +466,7 @@ impl Streams {
                     reply_joins.push((s.name(), c.and_then(|c| osis_proto::Cursor::new(c).ok())));
                     continue;
                 }
-                let one = BTreeMap::from([(s, *until)]);
+                let one = BTreeSet::from([s]);
                 let r = self.read_into(ctx, conn, &mut page, &one, Some(s), c, pos.flatten().unwrap_or(0))?;
                 if r.more {
                     joins_left.insert(s);
@@ -486,7 +485,7 @@ impl Streams {
             merged.extend(serve.own.iter().copied());
             serve.unjoined.clear();
             for (s, ..) in &joins {
-                if !members.contains_key(s) {
+                if !members.contains(s) {
                     reply_joins.push((s.name(), None));
                 }
             }
@@ -495,12 +494,8 @@ impl Streams {
         // ephemeral entries go only in a message with a cursor, so an Applied can report them: a
         // log naming no position yet lists them once it does
         if read.cursor.is_some() {
-            self.ephemeral(ctx, conn, &mut page, &members, None)?;
-        }
-        if read.cursor.is_some() {
-            let pos = read.pos;
-            let ceilings = self.ceilings(ctx, conn, pos, &merged)?;
-            page.events.extend(ceilings);
+            self.ephemeral(ctx, conn, &mut page, None)?;
+            page.events.extend(self.tells(ctx, conn, true));
         }
         let serve = self.serve.entry(conn).or_default();
         serve.eph.extend(page.eph.iter().map(|(s, n)| (*s, *n)));
@@ -518,6 +513,7 @@ impl Streams {
             Some(c) if report => {
                 let c = fresh(ctx, c)?;
                 self.serve.entry(conn).or_default().served(&page.events, c.clone());
+                self.sent_tells(conn, &page.events);
                 Some(c)
             }
             c => c,
@@ -527,7 +523,7 @@ impl Streams {
         let n = if report { serve.sent } else { serve.sent + 1 };
         serve.merging.extend(merged.into_iter().map(|s| (s, n)));
         let cursor = wire_cursor(&cursor);
-        let from_start: Vec<Unit> = if whole { members.keys().copied().collect() } else { joins_from_start.into_iter().filter(|s| members.contains_key(s)).collect() };
+        let from_start: Vec<Unit> = if whole { members.iter().copied().collect() } else { joins_from_start.into_iter().filter(|s| members.contains(s)).collect() };
         self.offered(ctx, conn, &page.events, &from_start);
         Ok(PullReply { id, events: crate::streams::named_events(page.events), cursor, whole, trimmed, more: read.more, report, joins: reply_joins })
     }
@@ -546,7 +542,7 @@ impl Streams {
         let inline = self.serve.get(&conn).map_or(0, |s| s.inline);
         loop {
             let r = match one {
-                Some(s) => ctx.store.read_sync(&s, members.until(&s).flatten(), cursor.as_ref(), CHUNK)?,
+                Some(s) => ctx.store.read_sync(&s, cursor.as_ref(), CHUNK)?,
                 None => ctx.store.read_log(members, cursor.as_ref(), CHUNK)?,
             };
             self.work.served += r.events.len() as u64;
@@ -586,6 +582,9 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
+            // an ended member is served no deletion or head event (spec/sync-streams.md §4 Ended
+            // members): the head names the keys after its epoch
+            NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) if ended(ctx, conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             NodeEvent::Head(s) => ctx.store.head(&s)?.map(|h| (s, Event::Head(h.wire()), false)),
         })
@@ -632,14 +631,15 @@ impl Streams {
     /// The ephemeral listing (spec/wire.md §11.2 Pull `ephemeral`): each listed member's memory
     /// events after where its listing stands, with their bytes, while the page has room. `moved`:
     /// only those members (the ones with memory events since the mark, at a push), else all.
-    fn ephemeral(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, members: &impl Members, moved: Option<&BTreeSet<Unit>>) -> Result<()> {
+    fn ephemeral(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, moved: Option<&BTreeSet<Unit>>) -> Result<()> {
         let listing: Vec<(Unit, u64)> = match (self.serve.get(&conn), moved) {
             (None, _) => Vec::new(),
             (Some(x), None) => x.eph.iter().map(|(s, n)| (*s, *n)).collect(),
             (Some(x), Some(m)) => m.iter().filter_map(|s| Some((*s, *x.eph.get(s)?))).collect(),
         };
-        // no ephemeral entry is a role entry: a peer holding S's thing as a stub is listed none
-        let listing: Vec<(Unit, u64)> = listing.into_iter().filter(|(s, _)| members.until(s) == Some(None) && !as_stub(ctx, conn, s)).collect();
+        // no ephemeral entry is a role entry or ends an epoch: a peer holding S's thing as a stub,
+        // or an ended member, is listed none
+        let listing: Vec<(Unit, u64)> = listing.into_iter().filter(|(s, _)| ctx.shared.members(conn).contains_key(s) && !ended(ctx, conn, s) && !as_stub(ctx, conn, s)).collect();
         self.work.members += listing.len() as u64;
         for (s, mut at) in listing {
             loop {
@@ -678,7 +678,7 @@ impl Streams {
 
     /// Pushes under `follow` (spec/sync-streams.md §4 Pushes, §2): the later events of the shared
     /// set from the follow cursor, each Stream numbered by `seq`; nothing moves while one does
-    /// not fit. A ceiling due with nothing else to push goes by a Stream of its own.
+    /// not fit. An event 5 due with nothing else to push goes by a Stream of its own.
     pub(super) fn push(&mut self, ctx: &mut Ctx, conn: ConnId) -> Result<bool> {
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(false) };
         // every Stream with a cursor asks a report: none past the window, until an Applied
@@ -691,21 +691,18 @@ impl Streams {
         // a cursor): they are read again once the log moves, not at every call
         let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.cursor.is_some() || end > f.pos);
         // the shared set now, read per event: a push costs its events, not the members
-        let shared = ctx.shared;
-        let stood = self.serve.get(&conn).map(|x| x.stood.clone()).unwrap_or_default();
-        let members = Stream_ { members: shared.members(conn), stood: &stood };
+        let members = ctx.shared.members(conn);
         let mut acted = false;
         if end > f.pos || mem_moved {
             let mut page = Page::new(REPLY_BUDGET as u64, 0);
-            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, &members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
+            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
             if mem_moved {
                 let since = self.serve.get(&conn).map_or(0, |s| s.mem_mark);
                 let moved: BTreeSet<Unit> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
-                self.ephemeral(ctx, conn, &mut page, members.members, Some(&moved))?;
+                self.ephemeral(ctx, conn, &mut page, Some(&moved))?;
             }
             if read.cursor.is_some() {
-                let ceilings = self.ceilings(ctx, conn, read.pos, &[])?;
-                page.events.extend(ceilings);
+                page.events.extend(self.tells(ctx, conn, false));
             }
             if page.events.is_empty() {
                 let s = self.serve.entry(conn).or_default();
@@ -731,6 +728,8 @@ impl Streams {
                 s.followed_to(read.pos);
                 s.served(&events, at);
                 s.streamed();
+                self.sent_tells(conn, &events);
+                let s = self.serve.entry(conn).or_default();
                 s.eph.extend(page.eph);
                 if !page.full && !read.more {
                     s.mem_mark = mark;
@@ -738,10 +737,10 @@ impl Streams {
                 acted = true;
             }
         }
-        // a ceiling to tell at once: the stream stands past it, or one told rises or goes
+        // a change of whether a member is ended, told at once
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(acted) };
         let Some(at) = f.cursor.clone() else { return Ok(acted) };
-        let events = self.ceilings(ctx, conn, f.pos, &[])?;
+        let events = self.tells(ctx, conn, false);
         if events.is_empty() {
             return Ok(acted);
         }
@@ -749,12 +748,13 @@ impl Streams {
         let st = Stream { events: crate::streams::named_events(events.clone()), cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
         if !ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
             // told by the next message instead
-            self.unceil(conn, &events);
             return Ok(acted);
         }
         let serve = self.serve.entry(conn).or_default();
         serve.served(&events, at);
         serve.streamed();
+        self.sent_tells(conn, &events);
+        let serve = self.serve.entry(conn).or_default();
         if let Some(x) = serve.follow.as_mut() {
             x.seq += 1;
         }
@@ -770,7 +770,7 @@ impl Streams {
 
     /// Reads the log past the follow cursor on `conn` for the members it holds events of
     /// (`unpushed`), from where the last read stopped: O(events logged since).
-    pub(super) fn scan_unpushed(&mut self, ctx: &Ctx, conn: ConnId) -> Result<()> {
+    pub(super) fn scan_unpushed(&mut self, ctx: &mut Ctx, conn: ConnId) -> Result<()> {
         let Some(x) = self.serve.get(&conn) else { return Ok(()) };
         let Some(f) = &x.follow else { return Ok(()) };
         let (end, _) = ctx.store.log_bounds()?;
@@ -781,14 +781,24 @@ impl Streams {
         if end <= pos {
             return Ok(());
         }
-        let members = ctx.shared.members(conn);
+        let shared = ctx.shared;
         let mut found = Vec::new();
         loop {
-            let r = ctx.store.read_log(members, cursor.as_ref(), CHUNK)?;
+            let r = ctx.store.read_log(shared.members(conn), cursor.as_ref(), CHUNK)?;
             self.work.served += r.events.len() as u64;
             for e in &r.events {
-                found.push((e.event.unit(), e.pos));
                 pos = pos.max(e.pos);
+                // an ended member's own: only what it is served (`shown`)
+                if let NodeEvent::Added(s, b) = e.event
+                    && ended(ctx, conn, &s)
+                    && !ctx.store.entry(&s, &b)?.is_some_and(|x| shown(ctx, conn, &s, &x))
+                {
+                    continue;
+                }
+                if matches!(e.event, NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) if ended(ctx, conn, &unit)) {
+                    continue;
+                }
+                found.push((e.event.unit(), e.pos));
             }
             cursor = r.cursor;
             if !r.more {
@@ -812,7 +822,7 @@ impl Streams {
         out.extend(x.unjoined.iter().copied());
         let members = ctx.shared.members(conn);
         for (n, s) in ctx.store.memory_since(x.mem_mark) {
-            if x.eph.get(&s).is_some_and(|at| *at < n) && members.until(&s) == Some(None) {
+            if x.eph.get(&s).is_some_and(|at| *at < n) && members.get(&s).is_some_and(|m| m.ended.is_none()) {
                 out.insert(s);
             }
         }
@@ -866,7 +876,7 @@ impl Streams {
             serve.own.insert(s);
             serve.unjoined.insert(s);
         }
-        self.served_ceiling(ctx, conn, s);
+        self.served_ended(ctx, conn, s);
     }
 
     /// A member left, as server: a later join is another, reported afresh.
@@ -881,70 +891,56 @@ impl Streams {
         serve.unjoined.remove(s);
         serve.own.remove(s);
         serve.eph.remove(s);
-        serve.ceilinged.remove(s);
-        serve.stood.remove(s);
-        serve.go.remove(s);
+        serve.tell.remove(s);
+        serve.told_ended.remove(s);
     }
 
-    /// Member S's ceiling moved (or S joined): one told to stand where its ceiling now rises or
-    /// goes is told to go on (spec/sync-streams.md §4 Ceilings).
-    pub(super) fn served_ceiling(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
-        let ceiling = ctx.shared.members(conn).get(&s).and_then(|m| m.ceiling);
+    /// Member S was ended or became whole again (or joined): the change is told (spec/sync-streams.md
+    /// §4 Ended members). Whole again where it was never told ended here tells nothing.
+    pub(super) fn served_ended(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
+        let now = ended(ctx, conn, &s);
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
         serve.scanned = None;
-        match ceiling {
-            Some(_) => drop(serve.ceilinged.insert(s)),
-            None => drop(serve.ceilinged.remove(&s)),
-        }
-        if let Some(at) = serve.stood.get(&s).copied()
-            && ceiling.is_none_or(|c| c > at)
-        {
-            serve.stood.remove(&s);
-            serve.go.insert(s);
+        if now {
+            serve.tell.insert(s, (true, None));
+        } else if serve.told_ended.remove(&s) {
+            serve.tell.insert(s, (false, None));
+        } else {
+            serve.tell.remove(&s);
         }
     }
 
-    /// The ceiling events due on `conn` in a message whose cursor stands at `pos`: each member
-    /// to go on, and each member at the stream whose ceiling `pos` reached, told to stand at its
-    /// ceiling's cursor (spec/sync-streams.md §4 Ceilings). At the stream: no join of its own,
-    /// or one merged (`merged`: by this message; `merging`: by one sent before). Invariant: a
-    /// member the requester follows at the stream past its ceiling is told the ceiling in that
-    /// message, so its position never passes it (a merged join read to its ceiling and left
-    /// untold skips what the stream carried between the two once the ceiling lifts).
-    fn ceilings(&mut self, ctx: &mut Ctx, conn: ConnId, pos: Position, merged: &[Unit]) -> Result<Vec<(Unit, Event)>> {
-        let Some(serve) = self.serve.get(&conn) else { return Ok(Vec::new()) };
+    /// The event 5s due on `conn` in a message with a cursor (spec/sync-streams.md §4 Ended
+    /// members): each change not sent yet, and in a reply (`reply`) each not reported applied
+    /// too, since the requester applies no Stream after one it did not apply until that reply.
+    /// Invariant: no message the requester applies moves an ended member's position past where
+    /// it stood when it was ended: the first message after the change carries it, and every
+    /// later one it applies follows that one or is a reply carrying it again.
+    fn tells(&self, ctx: &Ctx, conn: ConnId, reply: bool) -> Vec<(Unit, Event)> {
+        let Some(serve) = self.serve.get(&conn) else { return Vec::new() };
         let members = ctx.shared.members(conn);
-        let mut out: Vec<(Unit, Event)> = serve.go.iter().filter(|s| members.contains_key(*s)).map(|s| (*s, Event::Ceiling(None))).collect();
-        let at_stream = |s: &Unit| !serve.own.contains(s) || serve.merging.contains_key(s) || merged.contains(s);
-        let due: Vec<(Unit, Position)> = serve.ceilinged.iter().filter(|s| !serve.stood.contains_key(*s) && at_stream(s)).filter_map(|s| Some((*s, members.get(s)?.ceiling?))).filter(|(_, c)| *c <= pos).collect();
-        let mut stood = Vec::new();
-        for (s, c) in due {
-            let Some(at) = ctx.store.cursor_at(c)? else { continue };
-            out.push((s, Event::Ceiling(osis_proto::Cursor::new(at).ok())));
-            stood.push((s, c));
-        }
-        let serve = self.serve.entry(conn).or_default();
-        serve.go.clear();
-        serve.stood.extend(stood);
-        Ok(out)
+        serve.tell.iter().filter(|(s, (_, n))| members.contains_key(*s) && (reply || n.is_none())).map(|(s, (e, _))| (*s, Event::Ended(*e))).collect()
     }
 
-    /// Ceiling events that did not go are told again by the next message.
-    fn unceil(&mut self, conn: ConnId, events: &[(Unit, Event)]) {
+    /// The message `served` last numbered, carrying `events`, went out: its event 5s are sent.
+    fn sent_tells(&mut self, conn: ConnId, events: &[(Unit, Event)]) {
         let Some(serve) = self.serve.get_mut(&conn) else { return };
+        let n = serve.sent;
         for (s, e) in events {
-            match e {
-                Event::Ceiling(None) => drop(serve.go.insert(*s)),
-                Event::Ceiling(Some(_)) => drop(serve.stood.remove(s)),
-                _ => {}
+            let Event::Ended(e) = e else { continue };
+            if let Some(t) = serve.tell.get_mut(s).filter(|t| t.0 == *e) {
+                t.1 = Some(n);
+            }
+            if *e {
+                serve.told_ended.insert(*s);
             }
         }
     }
 
     /// A Fetch (spec/wire.md §11.2 Fetch; 14 before a shared set): each ID's entry of its unit with its bytes, in
     /// request order, a prefix of them within `max_reply`; none for one not held, of a unit not
-    /// shared here, or (an ended member) first logged past its `until`.
+    /// shared here, or (an ended member) no ending entry of its epoch.
     pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<BlobId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
@@ -955,10 +951,9 @@ impl Streams {
         for (n, b) in ids.into_iter().flat_map(|(s, bs)| bs.into_iter().map(move |b| (s, b))) {
             // a name of no unit synced here: answered as a unit not shared
             let s = ctx.store.unit_named(&n);
-            let until = s.and_then(|s| ctx.shared.members(conn).get(&s).map(|m| (s, m.ceiling)));
-            let entry = match until {
+            let entry = match s.filter(|s| ctx.shared.members(conn).contains_key(s)) {
                 None => None,
-                Some((s, u)) => self.fetchable(ctx, conn, &s, &b, u).ok().flatten(),
+                Some(s) => self.fetchable(ctx, conn, &s, &b).ok().flatten(),
             };
             let n = entry.as_ref().map_or(40, |(v, ..)| v.len() + 200);
             if n > left && !items.is_empty() {
@@ -972,8 +967,8 @@ impl Streams {
 
     /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §3 Asked by ID): for each commit, in
     /// request order, an entry of its body under its unit this node holds or makes, a prefix of
-    /// them within `max_reply`; none under a unit not shared here, not read here, or open to a
-    /// peer holding it as a stub.
+    /// them within `max_reply`; none under a unit not shared here, not read here, open to a peer
+    /// holding it as a stub, or ended (served by the stream alone).
     pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<osis_base::CommitId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
@@ -982,7 +977,7 @@ impl Streams {
         let mut left = (max_reply as usize).min(REPLY_BUDGET).saturating_sub(OVERHEAD);
         let mut items = Vec::new();
         for (n, c) in ids.into_iter().flat_map(|(s, cs)| cs.into_iter().map(move |c| (s, c))) {
-            let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s));
+            let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s) && !ended(ctx, conn, s));
             let entry = match s {
                 Some(s) => ctx.ground.want(ctx.store, &s, &c).ok().flatten(),
                 None => None,
@@ -998,14 +993,9 @@ impl Streams {
         ctx.wire.answer(conn, id, Msg::Wanted { id, items });
     }
 
-    fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, b: &BlobId, until: Option<Position>) -> Result<Option<Body>> {
+    fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, b: &BlobId) -> Result<Option<Body>> {
         let Some(e) = ctx.store.entry(s, b)? else { return Ok(None) };
         if !shown(ctx, conn, s, &e) {
-            return Ok(None);
-        }
-        if let Some(u) = until
-            && ctx.store.first_logged(s, b)?.is_none_or(|f| f > u)
-        {
             return Ok(None);
         }
         Ok(ctx.ground.bytes(ctx.store, b)?.map(|v| (v, e.wrap, e.stamp)))

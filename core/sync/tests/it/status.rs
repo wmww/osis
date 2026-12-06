@@ -74,7 +74,7 @@ struct Fake {
     stamped: Stamped<Unit, Vec<BlobId>>,
     knows: StampedSet<(Source, Unit, BlobId)>,
     reported: Stamped<(ConnId, Unit), Position>,
-    until: Stamped<(ConnId, Unit), Position>,
+    ended: Stamped<(ConnId, Unit), bool>,
     records: Stamped<Unit, BTreeSet<RecordId>>,
     own: StampedSet<(Unit, CommitId)>,
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
@@ -157,8 +157,8 @@ impl Ground for Fake {
     fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(!self.knows.contains(&(at, *s, *b)))
     }
-    fn until(&self, conn: ConnId, s: &Unit) -> Option<Position> {
-        self.until.get(&(conn, *s)).copied()
+    fn ended(&self, conn: ConnId, s: &Unit) -> bool {
+        self.ended.get(&(conn, *s)).copied().unwrap_or(false)
     }
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.reported.get(&(conn, *s)).copied()
@@ -429,11 +429,11 @@ fn a_report_counts_when_its_source_leaves_in_the_same_step() {
     t.join(S, A, reader(RA, 1));
     t.own(S, cid(1), blob(1), 5);
     t.own(S, cid(2), blob(2), 7);
-    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), ceiling: None, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), ended: false, how: osis_sync::opens::Leaving::Kept });
     t.settle();
     assert!(t.st.held(&cid(1)), "reported at 6 as it left");
     assert!(!t.st.held(&cid(2)), "first logged at 7, past the report");
-    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), ceiling: None, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), ended: false, how: osis_sync::opens::Leaving::Kept });
     t.settle();
     assert!(!t.st.held(&cid(2)), "a leave of no source counts for nothing");
 }
@@ -484,20 +484,21 @@ fn store_source_counts_by_its_stream() {
     assert!(t.st.held(&cid(1)) && t.wait(S), "its stream shows it");
 }
 
-// spec/sync-status.md §2 (until): a reader's member being ended counts only the entries first
-// logged at or below its `until`.
+// spec/sync-status.md §2: an ended member is served part of S alone, so its reported position
+// counts for nothing; only its stream does (`known`).
 #[test]
-fn ending_member_counts_up_to_its_until() {
+fn an_ended_members_position_counts_for_nothing_spec_sync_status_2() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
-    t.g.until.insert((A, S), 4);
+    t.g.ended.insert((A, S), true);
     t.own(S, cid(1), blob(1), 5);
     t.g.reported.insert((A, S), 10);
     t.settle();
-    assert!(!t.st.held(&cid(1)), "logged past its until: never served it");
-    t.own(S, cid(2), blob(2), 4);
-    assert!(t.st.held(&cid(2)), "logged at its until");
+    assert!(!t.st.held(&cid(1)), "ended: its position past the entry says nothing");
+    t.g.knows.insert((Source::Record(RA), S, blob(1)));
+    t.settle();
+    assert!(t.st.held(&cid(1)), "its stream shows it");
 }
 
 // spec/sync-status.md §2 (must hold): only what S must hold of the commit waits.
@@ -513,10 +514,9 @@ fn nothing_to_hold_is_held() {
 
 // spec/sync-status.md §2 (By a source's report: recorded whatever it judges the commit must hold
 // now): a may-hold or must-not-hold own commit counts held for status at once, but its entry is
-// recorded held elsewhere, which a leave and a loss by an `until` read, by the same evidence as a
-// must-hold one: a store's position, a report below where the log first held it and one past an
-// ending member's `until` record nothing; a reader's report at or past it, or a stream showing
-// it, does.
+// recorded held elsewhere, which a leave reads, by the same evidence as a must-hold one: a store's
+// position and a report below where the log first held it record nothing; a reader's report at
+// or past it, or a stream showing it, does.
 #[test]
 fn may_hold_commit_recorded_only_by_a_source_holding_it_spec_sync_status_2() {
     for v in [Verdict::May, Verdict::MustNot(osis_sync::read::Why::OutsideRequired)] {
@@ -525,9 +525,8 @@ fn may_hold_commit_recorded_only_by_a_source_holding_it_spec_sync_status_2() {
         t.join(S, B, store(RB));
         t.caught(A, S, 0);
         t.caught(B, S, 0);
-        t.g.until.insert((A, S), 6);
         t.own(S, cid(1), blob(1), 5);
-        t.own(S, cid(2), blob(2), 7);
+        t.own(S, cid(2), blob(2), 10);
         for c in [1, 2] {
             t.g.verdicts.insert((S, cid(c)), v.clone());
         }
@@ -539,7 +538,7 @@ fn may_hold_commit_recorded_only_by_a_source_holding_it_spec_sync_status_2() {
         t.g.reported.insert((A, S), 9);
         t.settle();
         assert!(t.g.elsewhere.contains(&(S, blob(1))), "{v:?}: a reader reported past it");
-        assert!(!t.g.elsewhere.contains(&(S, blob(2))), "{v:?}: logged past the ending member's until");
+        assert!(!t.g.elsewhere.contains(&(S, blob(2))), "{v:?}: logged past the reader's report");
         t.g.knows.insert((Source::Record(RB), S, blob(2)));
         t.settle();
         assert!(t.g.elsewhere.contains(&(S, blob(2))), "{v:?}: a stream shows it");

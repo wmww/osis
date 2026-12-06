@@ -91,8 +91,9 @@ pub struct Table {
     pub points: BTreeMap<Tid, Arc<Creds>>,
     pub units: BTreeMap<Unit, Naming>,
     due_points: BTreeSet<Tid>,
-    /// Every ended open's ceiling (`Holds::until`).
-    pub until: osis_sync::opens::holds::Until,
+    /// The epoch number of each credential's key (a sync key, a read proof, a claim's bound sync
+    /// key) as held here (`Holds::ended`); none: no epoch known.
+    pub epochs: BTreeMap<[u8; 32], u8>,
     /// The heads Head answers gave (`Holds::hear_heads`).
     pub heard: BTreeMap<Unit, Vec<osis_blob::WireHead>>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
@@ -112,7 +113,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: osis_sync::opens::holds::Until::Ending(100), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), epochs: BTreeMap::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -210,8 +211,13 @@ impl Holds for Table {
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn until(&mut self, _p: &Tid, _by: &Credential, _bound: Option<[u8; 32]>) -> osis_sync::opens::holds::Until {
-        self.until
+    fn ended(&mut self, _p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> osis_sync::opens::Ended {
+        let (role, key) = match by {
+            Credential::SyncProof(k) => (osis_base::Role::Sync, Some(*k)),
+            Credential::ReadProof(m) => (osis_base::Role::Read, Some(*m)),
+            Credential::ClaimKey(_) => (osis_base::Role::Sync, bound),
+        };
+        osis_sync::opens::Ended(key.and_then(|k| self.epochs.get(&k)).map(|n| (role, osis_crypto::Epoch::new(u64::from(*n), [*n; 32]).unwrap())))
     }
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited

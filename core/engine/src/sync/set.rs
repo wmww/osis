@@ -6,10 +6,10 @@ use crate::sync::Unit;
 use super::{Caps, Holding, UnitHead, ReadCredentials, SyncSet, ThingCaps, ThingSync};
 use crate::engine::Engine;
 use crate::error::Result;
-use osis_base::{Role, Tid};
+use osis_base::{CommitId, Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 impl Engine {
@@ -395,61 +395,68 @@ impl Engine {
         Ok(out)
     }
 
-    /// What ends epoch `e` of `role` under read unit `s` (spec/sync-opens.md §6: an ended
-    /// member's ceiling), one group of blobs per thing a holder of `e` needs to move past it, each
-    /// group the entries carrying that thing (copies of one another: the first logged ends it,
-    /// another adds nothing): each body of the held valid rotation commits of `s`'s things whose
-    /// established epoch of `role` supersedes `e`, and each certificate body and record whose
-    /// certificate epoch is a sync epoch those commits supersede (`e` itself, at sync). Empty when
-    /// `s` is not read here or none supersedes `e`.
-    pub fn epoch_ends(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Vec<Vec<osis_base::BlobId>>> {
-        let mut commits = BTreeSet::new();
-        let mut ranked = BTreeSet::new();
-        if role == Role::Sync {
-            ranked.insert(*e);
+    /// The held epoch of `s`'s thing a credential names (spec/sync-opens.md §6: an ended open
+    /// serves its epoch's ending entries): the sync epoch whose sync key is `sync`, else the read
+    /// epoch whose read proof is `read`, of the secrets held here, at a reader and a node keeping
+    /// `s` unread alike. None where no held secret gives it.
+    pub fn credential_epoch(&mut self, s: &Unit, sync: Option<&[u8; 32]>, read: Option<&[u8; 32]>) -> Result<Option<(Role, Epoch)>> {
+        let Some(t) = self.unit_thing(s)? else { return Ok(None) };
+        if let Some(k) = sync {
+            // kept unread, its sync secrets are held apart (`Core::unread`)
+            let unread = self.core.unread(&t);
+            let held = self.core.epochs(&t).map(|ep| ep.role(Role::Sync).held_newest_first().into_iter().map(|(e, x)| (e, x.secret().clone())).collect::<Vec<_>>()).unwrap_or_default();
+            for (e, x) in held.iter().map(|(e, x)| (e, x)).chain(unread.secrets.iter()) {
+                if SigningSecret::from_seed(&osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x)).verifying_key().to_bytes() == *k {
+                    return Ok(Some((Role::Sync, *e)));
+                }
+            }
         }
-        if let Some(t) = self.opening_thing(s)?
-            && let Some(ep) = self.core.epochs(&t)
+        let Some(ep) = self.core.epochs(&t) else { return Ok(None) };
+        if let Some(m) = read {
+            for (e, x) in ep.role(Role::Read).held_newest_first() {
+                if osis_crypto::kdf::read_proof(x.secret()) == *m {
+                    return Ok(Some((Role::Read, e)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether held blob `b` under `s` is an ending entry of epoch `e` of `role` of `s`'s thing
+    /// (spec/sync-opens.md §6), judged by what it is and never by when it came: a blob of a held
+    /// rotation commit whose established epoch of `role` supersedes `e`, or a certificate blob
+    /// (a body of a certificate commit, a record blob) whose certificate epoch is a sync epoch
+    /// such a rotation supersedes, directly or through earlier rotations. Each is wrapped under
+    /// an epoch a holder of `e` holds (spec/crypto.md §5 Who wraps under what). O(the thing's
+    /// epochs).
+    pub fn ends_epoch(&mut self, s: &Unit, role: Role, e: &Epoch, b: &osis_base::BlobId) -> Result<bool> {
+        let Some(t) = self.unit_thing(s)? else { return Ok(false) };
+        let Some(ep) = self.core.epochs(&t) else { return Ok(false) };
+        let rotations: BTreeSet<CommitId> = ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()).collect();
+        if rotations.is_empty() {
+            return Ok(false);
+        }
+        let commit = self.blob_commit(b);
+        if commit.is_some_and(|c| rotations.contains(&c)) {
+            return Ok(true);
+        }
+        // the sync epochs those rotations supersede, and what each supersedes in turn
+        let sync = ep.role(Role::Sync);
+        let mut held: BTreeSet<Epoch> = sync.epochs().filter(|(_, i)| i.rotations.keys().any(|c| rotations.contains(c))).flat_map(|(_, i)| i.superseded_epochs()).collect();
+        let mut stack: Vec<Epoch> = held.iter().copied().collect();
+        while let Some(x) = stack.pop() {
+            for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
+                if held.insert(y) {
+                    stack.push(y);
+                }
+            }
+        }
+        if let Some(c) = commit
+            && self.cert_epochs(&t)?.commits.get(&c).is_some_and(|r| held.contains(r))
         {
-            commits.extend(ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()));
-            if role != Role::Sync {
-                ranked.extend(ep.role(Role::Sync).epochs().filter(|(_, i)| i.rotations.keys().any(|c| commits.contains(c))).flat_map(|(_, i)| i.superseded_epochs()));
-            }
+            return Ok(true);
         }
-        let mut bodies: BTreeMap<_, Vec<osis_base::BlobId>> = BTreeMap::new();
-        let mut records: BTreeMap<osis_base::Tid, Vec<osis_base::BlobId>> = BTreeMap::new();
-        for c in &commits {
-            for b in self.commit_blobs(c)?.iter() {
-                bodies.entry((self.blob_body(s, b)?, *c)).or_default().push(*b);
-            }
-        }
-        if let Some(t) = self.opening_thing(s)?
-            && let Some(ep) = self.core.epochs(&t)
-        {
-            // each epoch ranked and what it supersedes, transitively
-            let sync = ep.role(Role::Sync);
-            let mut held = ranked.clone();
-            let mut stack: Vec<Epoch> = ranked.into_iter().collect();
-            while let Some(x) = stack.pop() {
-                for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
-                    if held.insert(y) {
-                        stack.push(y);
-                    }
-                }
-            }
-            let ranks = self.cert_epochs(&t)?;
-            for (c, _) in ranks.commits.iter().filter(|(_, r)| held.contains(*r)) {
-                for b in self.commit_blobs(c)?.iter() {
-                    bodies.entry((self.blob_body(s, b)?, *c)).or_default().push(*b);
-                }
-            }
-            for (id, b) in self.cert_blobs(s).iter().filter(|(_, b)| b.under.is_some_and(|u| held.contains(&u))) {
-                for x in &b.tids {
-                    records.entry(*x).or_default().push(*id);
-                }
-            }
-        }
-        Ok(bodies.into_values().chain(records.into_values()).collect())
+        Ok(self.cert_blobs(s).get(b).is_some_and(|x| x.under.is_some_and(|u| held.contains(&u))))
     }
 
     /// `s`'s established head where `s`'s thing is read here or by the read secrets of it still

@@ -143,6 +143,12 @@ pub trait Ground {
         let _ = (s, b);
         false
     }
+    /// Whether held blob `b` under S is an ending entry of epoch `e` of `role` of S's thing
+    /// (`Engine::ends_epoch`): what an ended member is served (spec/sync-opens.md §6).
+    fn ends_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+        let _ = (s, role, e, b);
+        false
+    }
     /// A write key of S's head as the engine judges it here (`ReadCredentials::head`), which the
     /// store's served head follows.
     fn head_write(&mut self, s: &Unit) -> Option<osis_crypto::VerifyingKey> {
@@ -441,7 +447,7 @@ impl Streams {
                 self.served_left(conn, &s);
                 self.left(ctx, conn, s, at.how);
             }
-            Moved::Ceiling(conn, s) => self.served_ceiling(ctx, conn, s),
+            Moved::Ended(conn, s) => self.served_ended(ctx, conn, s),
             // what the record's source showed of S goes with the member (spec/sync-opens.md §6)
             Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
         }
@@ -461,7 +467,7 @@ impl Streams {
 
     /// Keeps `caught` and `busy` for `conn` as its pulling and serving now stand: O(members
     /// busy there, and events logged since the last).
-    fn track(&mut self, ctx: &Ctx, conn: ConnId) {
+    fn track(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let scanned = self.scan_unpushed(ctx, conn);
         self.failed(scanned);
         let mut busy = BTreeSet::new();
@@ -695,6 +701,10 @@ impl Ground for EngineGround<'_> {
 
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
         self.engine.role_entry(s, b)
+    }
+
+    fn ends_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+        self.engine.ends_epoch(s, role, e, b).unwrap_or(false)
     }
 
     fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {

@@ -35,12 +35,6 @@ fn reader_pair(pa: Proven, pb: Proven) -> Pair {
     Pair::new(a, b, pa, pb)
 }
 
-/// S's head at `side` moves to step `n`, the sync secret of step 0 held still (spec/sync-opens.md
-/// §6), as a removal's rotation moves the remover's and a grant the grantee's.
-fn rotated(side: &mut Side, n: u8) {
-    side.table.set(S, Some(reader(&StepKeys::new(1, n), &[StepKeys::new(1, 0)])));
-}
-
 // spec/sync-opens.md §5 (opening): one Hit and its answer open S both ways.
 #[test]
 fn one_hit_opens_both_ways_spec_sync_opens_5() {
@@ -539,66 +533,67 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
-    assert!(k.opens.members(adv.peer)[&K].ceiling.is_some(), "ended");
+    assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended");
 }
 
-// spec/sync-opens.md §5 (Opening), §6 (ceiling: never raised by the log moving on): an ended
-// open shown again by its own credential, its epoch's end not read here, keeps the ceiling it ended at.
+// spec/sync-opens.md §5 (Opening: one on an ended open at that level replaces the open's
+// credential in place), §6: a holder behind by two rotations is served the first one's ending
+// entries, then, by its next proof, the second's, then opens whole; an older proof shown after a
+// newer one replaces nothing (failed while each proof of an Offer replaced the last, leaving the
+// oldest: a removed holder was served too little to learn its removal).
 #[test]
-fn an_ended_open_shown_again_keeps_its_ceiling_spec_sync_opens_6() {
-    use osis_sync::opens::holds::Until;
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    let hit = |adv: &Adv| OfferItem::Hit { hit: adv.hit_on(&s0.proof, &K), sig: None, level: osis_proto::Level::Sync };
-    let h = hit(&adv);
-    assert_eq!(adv.offer(&mut k, vec![h])[0].code, Code::OK);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.until = Until::Now(100);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
+fn an_ended_opens_credential_is_replaced_in_place_spec_sync_opens_5() {
+    let (s0, s1, s2) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(1, 2));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
+    for (n, st) in [(0, &s0), (1, &s1), (2, &s2)] {
+        k.table.epochs.insert(st.pk(), n);
+    }
     k.settle();
-    assert_eq!(k.opens.members(adv.peer)[&K].ceiling, Some(100), "ended");
-    k.table.until = Until::Now(150);
-    let h = hit(&adv);
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    let epoch = |k: &Side, adv: &Adv| k.opens.members(adv.peer)[&K].ended.map(|e| e.0.map(|(_, x)| x.n()));
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    assert_eq!(epoch(&k, &adv), Some(Some(0)), "ended at its proof's epoch");
+    let h = proof_hit(&adv, &s1);
     adv.offer(&mut k, vec![h]);
     k.settle();
-    assert_eq!(k.opens.members(adv.peer)[&K].ceiling, Some(100), "shown again: no rise");
+    assert_eq!(epoch(&k, &adv), Some(Some(1)), "a newer proof, not of the head: ended at its epoch");
+    // an Offer carries every credential strongest first: an older one takes no newer one's place
+    let h = proof_hit(&adv, &s0);
+    adv.offer(&mut k, vec![h]);
+    k.settle();
+    assert_eq!(epoch(&k, &adv), Some(Some(1)), "an older proof replaces nothing");
+    let h = proof_hit(&adv, &s2);
+    adv.offer(&mut k, vec![h]);
+    k.settle();
+    assert_eq!(epoch(&k, &adv), None, "the head's proof: whole");
 }
 
-// spec/sync-opens.md §6 (ceiling: computed from what this node holds now, it rises as an entry
-// ending its epoch is logged later), NetMember MN_caphold's shape (issues/
-// differential-classes.md seed 13): b's open by a's read secret ends with a's rotation while b is
-// away, its ceiling where the rotation stands; an entry ending that epoch logged later raises it,
-// and nothing else does: a log moving on with none such read leaves it where it ended.
+// spec/sync-opens.md §5 (Opening: a credential below an ended open's level replaces it, the units
+// needing that level staying ended): a reader lowered to sync Hits
+// its sync proof, of the head, on its read open ended by the read rotation; the thing unit, which
+// needs read, stays served what ends its read epoch, never whole (failed while the replacement
+// made the open whole at read under a sync credential).
 #[test]
-fn a_ceiling_rises_as_its_epochs_end_is_logged_later_spec_sync_opens_6() {
-    use osis_sync::opens::holds::Until;
-    for ending in [true, false] {
-        let mut p = readers();
-        let at = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
-        p.close();
-        p.a.settle();
-        let then = 100;
-        let until = |x| if ending { Until::Ending(x) } else { Until::Now(x) };
-        p.a.table.until = until(then);
-        rotated(&mut p.a, 1);
-        p.a.settle();
-        assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then), "ended in the step of the rotation");
-        p.a.table.until = until(then + 50);
-        log_one(&mut p.a, S, 1);
-        p.a.settle();
-        // no entry ending the epoch read (a later head event, a log that moved on): no rise
-        let want = if ending { then + 50 } else { then };
-        assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(want), "ending {ending}: risen only by an entry ending its epoch");
-    }
-}
-
-/// An entry of its own logged under S at `side`: its log moves.
-fn log_one(side: &mut Side, s: Unit, n: u8) {
-    let mut rng = osis_crypto::SeededRng::from_u64(u64::from(n));
-    let prefix = osis_blob::Prefix::new([n; 16], None).unwrap();
-    let (_, bytes) = osis_blob::frame(&prefix, &[n; 40], &mut rng).unwrap();
-    let e = osis_sync::types::Entry { blob: osis_blob::blob_id(&bytes), wrap: [n; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-    assert_eq!(side.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
+fn a_lower_credential_never_serves_a_higher_open_spec_sync_opens_5() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    k.table.epochs.insert(s0.read, 0);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
+    assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
+    adv.find(&mut k, S.tid, SourceClass::Reader);
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.ended.map(|e| e.0.map(|(r, x)| (r, x.n()))));
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "an older read proof: ended at read");
+    let sync = proof_hit(&adv, &s1);
+    assert_eq!(adv.offer(&mut k, vec![sync])[0].code, Code::OK);
+    k.settle();
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "the sync proof of the head serves the thing unit nothing more");
 }
 
 // spec/sync-opens.md §3 (`changed_at`: a node that stops holding S drops S from every record in
@@ -1521,9 +1516,8 @@ fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it_spec_sync_op
     assert!(!served_at_reconnect(&mut w, &s, &after), "nothing written after the removal");
 }
 
-// spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (a rotation
-// superseding that sync or read epoch: where a reader first logged it ends an older proof's
-// open): node 2 reads t from node 0 alone and never met node 1. Node
+// spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (ended: served
+// only the ending entries of its credential's epoch): node 2 reads t from node 0 alone and never met node 1. Node
 // 0 removes node 2 and writes while node 2 is away; node 1 takes both. Meeting node 1 for the
 // first time, node 2 opens t by its older read proof (node 1 shows it): it takes its removal and
 // is served nothing written after, though node 1's log moved past the rotation before the open.
@@ -1658,11 +1652,11 @@ fn a_claim_key_opens_whole_and_ends_at_a_head_move_spec_sync_opens_6() {
     p.run();
     assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened by the claim both ways");
     let at_store = p.b.opens.members(p.cb)[&K].clone();
-    assert_eq!((at_store.by, at_store.ceiling), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((at_store.by, at_store.ended), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
     // the head moves: the claim is bound to an older step now
     p.b.table.set(K, Some(store_with(&s1, &[&s0])));
     p.b.settle();
-    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.ceiling.is_some()), "ended at its step's end");
+    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.ended.is_some()), "ended at its step's end");
 }
 
 // spec/sync-opens.md §4 One open rule (a head claim key): the grantee opened K by its claim key
@@ -1683,7 +1677,7 @@ fn a_claim_open_stays_whole_once_its_holder_holds_proofs_spec_sync_opens_4() {
     p.a.table.set(K, Some(reader(&s0, &[])));
     p.a.settle();
     let m = p.a.opens.members(p.ca)[&K].clone();
-    assert_eq!((m.by, m.ceiling), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((m.by, m.ended), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
 }
 
 // spec/sync-opens.md §5 (Proof an answer carries: for a claim an open signature by the sync key of

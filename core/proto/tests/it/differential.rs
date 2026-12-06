@@ -140,7 +140,7 @@ fn event(v: &Value, cursorless: bool) -> R {
         (Some(3), 2) => head(&a[1]),
         // "for anything but room": not 0 (taken) and not 12 (room is told by Full)
         (Some(4), 3) => ok(cursorless, "refused outside a cursorless stream").and(b(&a[1], 32)).and(ok(uint(&a[2]).is_some_and(|c| c != 0 && c != 12), "refused code")),
-        (Some(5), 2) => ok(!cursorless, "ceiling in a cursorless stream").and(opt_of(&a[1], cursor)),
+        (Some(5), 2) => ok(!cursorless, "ended in a cursorless stream").and(boolean(&a[1])),
         _ => Err("event"),
     }
 }

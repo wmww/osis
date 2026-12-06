@@ -154,8 +154,8 @@ impl Deposits {
                 }
             }
             Moved::Taken(conn, ..) | Moved::Released(conn, _) => self.offers.record_moved(conn),
-            // a member with a ceiling takes no offer; its ceiling gone, S's offers may go there again
-            Moved::Ceiling(conn, s) => self.offers.joined(conn, &s, net),
+            // an ended member takes no offer; whole again, S's offers may go there again
+            Moved::Ended(conn, s) => self.offers.joined(conn, &s, net),
         }
     }
 

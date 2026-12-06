@@ -3,10 +3,9 @@
 //! (`NodeHolds`); a test from a table.
 
 use super::cred::{Shown, Tested};
-use crate::store::Passed;
 use crate::types::Unit;
 use crate::session::Proven;
-use crate::types::{Credential, Cx, Holding, Position};
+use crate::types::{Credential, Cx, Holding};
 use crate::unread::{Unread, UnreadCredentials};
 use osis_engine::sync::ReadCredentials;
 use osis_proto::{Code, DepositItem};
@@ -189,9 +188,9 @@ pub trait Holds {
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
-    /// An ended open's ceiling (spec/sync-opens.md §6), judged in P's unit, for an open by `by`
-    /// (a claim key's bound to head sync key `bound`).
-    fn until(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> Until;
+    /// What an open of P by `by` (a claim key's bound to head sync key `bound`) serves ended
+    /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here.
+    fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
@@ -296,64 +295,17 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
     Some(Arc::new(c))
 }
 
-/// An ended open's ceiling as judged now (spec/sync-opens.md §6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Until {
-    /// Its epoch's end as held here (the latest first logging of what ends it; the head event that
-    /// moved past it): judged again as the log moves, it rises only as such an end is logged.
-    Ending(Position),
-    /// No end of its epoch held here (a head event at or below it; the log's end now): the
-    /// ceiling where the open ended, never raised by it, since a later head event or entry is no
-    /// end of that epoch.
-    Now(Position),
-}
-
-/// An ended open's ceiling (spec/sync-opens.md §6), judged for the epoch of its credential (a
-/// claim key's: of the head sync key its claim was bound to), never by S's state now. At a reader
-/// of S's thing, the latest of the first loggings in S of each thing ending that epoch
-/// (`Engine::epoch_ends`: a body, a record; a later copy of one held raises nothing); elsewhere
-/// (S kept unread, its thing followed as a stub), or with no such entry held, where S's head moved past that epoch (`Store::head_passed`);
-/// with no head, the log's end. Invariant: a removed holder is served nothing logged after its
-/// epoch's end here, whenever its open is first judged; a ceiling taken from the log's end or the
-/// head now breaks it (a holder back after two head moves is served what the first ended).
-pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<Until> {
-    let key = match by {
-        Credential::SyncProof(k) => Some(*k),
-        Credential::ReadProof(_) => None,
-        Credential::ClaimKey(_) => bound,
+/// The epoch an open of S's thing by `by` is ended at (spec/sync-opens.md §6): a sync proof's
+/// sync epoch, a claim key's bound head sync key's, a read proof's read epoch, as the secrets held
+/// here give them (`Engine::credential_epoch`). Never S's state now: a credential's epoch never
+/// moves, so neither does what its ended open serves.
+pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::Ended> {
+    let (sync, read) = match by {
+        Credential::SyncProof(k) => (Some(*k), None),
+        Credential::ReadProof(m) => (None, Some(*m)),
+        Credential::ClaimKey(_) => (bound, None),
     };
-    let passed = |cx: &mut Cx| -> crate::types::Result<Until> {
-        Ok(match cx.store.head_passed(s, key.as_ref())? {
-            Some(Passed::Exact(at)) => Until::Ending(at),
-            Some(Passed::AtMost(at)) => Until::Now(at),
-            None => Until::Now(cx.store.log_bounds()?.0),
-        })
-    };
-    if cx.store.synced(s) != Some(Holding::Read) {
-        return passed(cx);
-    }
-    let Some(rc) = cx.engine.read_credentials(s)? else { return passed(cx) };
-    let epoch = match by {
-        Credential::ReadProof(m) => rc.read.iter().find(|r| r.proof == *m).map(|r| (Role::Read, r.epoch)),
-        _ => key.and_then(|k| rc.at(&k)).map(|h| (Role::Sync, h.epoch)),
-    };
-    let mut at = None;
-    if let Some((role, e)) = epoch {
-        // each thing it needs ends where its first entry was logged: a later copy adds nothing
-        for group in cx.engine.epoch_ends(s, role, &e)? {
-            let mut first = None;
-            for b in &group {
-                if let Some(p) = cx.store.first_logged(s, b)? {
-                    first = Some(first.map_or(p, |f: Position| f.min(p)));
-                }
-            }
-            at = at.max(first);
-        }
-    }
-    match at {
-        Some(at) => Ok(Until::Ending(at)),
-        None => passed(cx),
-    }
+    Ok(super::Ended(cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref())?))
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -431,10 +383,10 @@ impl Holds for NodeHolds<'_, '_> {
         named(proven)
     }
 
-    fn until(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> Until {
-        let Some(s) = point_unit(self.cx, p) else { return Until::Now(self.cx.store.log_bounds().map_or(0, |b| b.0)) };
-        // a store failure ends the open at the log's end read before it (0: nothing served)
-        member_until(self.cx, &s, by, bound).unwrap_or(Until::Now(0))
+    fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended {
+        let Some(s) = point_unit(self.cx, p) else { return super::Ended(None) };
+        // a failure serves nothing
+        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Ended(None))
     }
 
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {
