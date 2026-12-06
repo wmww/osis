@@ -587,3 +587,33 @@ fn a_mint_admins_reader_drops_the_thing_once_its_record_grant_is_lowered_spec_pe
         assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "by {by}, to {to:?}: peer 1 holds D's content");
     }
 }
+
+// spec/crypto.md §4 Derived epochs (each salt gives one derived epoch per epoch of M, forks
+// included), Covers (a derived epoch covers a departure from D as its salt rotation does): peers
+// 0 and 1, admins of M, rotate M's read concurrently (a fork of two current epochs); peer 0
+// removes H, outside M, from D, its rotation of D's read a salt rotation naming the removal.
+// Each of the salt's two derived epochs covers the removal, so nothing more is due on D (failed:
+// only the salt rotation's own epoch read its names; the other, uncovered, made a rotation due
+// again on every pass, each giving the fork's other epoch a new uncovered sibling, for good).
+#[test]
+fn every_derived_epoch_of_a_salt_covers_as_its_salt_rotation_spec_crypto_4() {
+    let mut lp = synced(2);
+    let other = lp.peers[1].engine.tid();
+    let m = super::tests::sealable_actor(&mut lp, 0);
+    lp.peers[0].engine.grant(&m, &other, &grant(Role::Admin)).unwrap();
+    let d = thing(&mut lp, 0, m);
+    lp.hold(d);
+    let h = super::tests::sealable_actor(&mut lp, 0);
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    for i in [0, 1] {
+        rotate_as(&mut lp, i, m, &BTreeSet::from([Role::Read]), &[]).unwrap();
+    }
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[0].engine.epochs(&m).unwrap().read.current().len(), 2, "M's read forked");
+    lp.peers[0].engine.lower(&d, &crate::flows::Lowering { holder: h, new: None, retain: None }).unwrap();
+    let e = lp.peers[0].engine.epochs(&d).unwrap();
+    let current = e.read.current();
+    assert!(current.len() == 2 && current.iter().all(|x| e.read.provenance(x) == Some(Provenance::Derived)), "two derived read epochs of one salt: {current:?}");
+    assert!(lp.peers[0].engine.ensure_rotated(&d).unwrap().0.commits.is_empty(), "a rotation of D due again");
+}

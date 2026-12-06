@@ -586,6 +586,15 @@ impl RoleEpochs {
         self.map.get(e)
     }
 
+    /// The epoch whose history entries and keyset judge what `e` covers (spec/crypto.md §4
+    /// Covers): for a derived epoch of a salt rotation's salt, that rotation's own epoch, where
+    /// its history box and keyset are written (each salt gives one derived epoch per epoch of the
+    /// mint admin, forks included, and all cover alike); any other epoch, itself.
+    pub fn covering_epoch(&self, e: &Epoch) -> Epoch {
+        let Some(d) = self.map.get(e).and_then(|i| i.derived) else { return *e };
+        self.map.iter().find(|(_, i)| i.rotations.values().any(|l| l.salt.is_some_and(|s| s.salt == d.salt))).map_or(*e, |(x, _)| *x)
+    }
+
     /// `e`'s secret when it may be encrypted under (not reading-only).
     pub fn secret(&self, e: &Epoch) -> Option<&RoleSecret> {
         self.map.get(e).and_then(EpochInfo::checked)
