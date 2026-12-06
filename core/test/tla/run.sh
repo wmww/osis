@@ -222,23 +222,19 @@ instances=(
   "steps steps Steps C_ts_live.cfg fail:NoStorm"    # negative control: ... a stale later root costs extra steps
   "steps steps Steps C_stamp.cfg fail:temporal"     # negative control: role commits taken only from nodes able to stamp
   "steps steps Steps C_link.cfg fail:temporal"      # negative control: the grantee's credential is a step carried in the link
-  "depjoint depjoint DepJoint J_dep.cfg pass"       # the proposal's parts together (notes/dependence-proposal.md): grants outside M, removal and self-removal of x
-  "depjoint depjoint DepJoint J_m.cfg pass"         # ... y removed from M, M rotations, re-boxes, h a writer outside M
+  "depjoint depjoint DepJoint J_dep.cfg pass"       # the proposal's parts together, roles derived or boxed (notes/epoch-derivation.md): grants outside M, removal and self-removal of x
+  "depjoint depjoint DepJoint J_m.cfg pass"         # ... y removed from M, M rotations, h a writer outside M (finding 1: h rotates random)
   "depjoint depjoint DepJoint J_low1.cfg pass"      # ... the record grant lowered to read
   "depjoint depjoint DepJoint J_low0.cfg pass"      # ... to nothing
   "depjoint depjoint DepJoint P_knowing.cfg fail:ProbeKnowing" # probe: a write knowing a departure is reachable
   "depjoint depjoint DepJoint P_kem.cfg fail:ProbeKEM"         # probe: h seals a random epoch to M's KEM key
   "depjoint depjoint DepJoint P_remy.cfg fail:ProbeRemY"       # probe: after y leaves M, the store takes h's new random write epoch
-  "depjoint depjoint DepJoint E_recon.cfg fail:NoMLeak"        # negative control: a write grant boxes the derived write epoch
-  "depjoint depjoint DepJoint E_reconstale.cfg fail:NoStale"   # ... and the removed grantee derives the next one from M's scalar
-  "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
-  "depjoint depjoint DepJoint E_unkeyed.cfg fail:Live"         # negative control: grants outside M do not key M
-  "depjoint depjoint DepJoint E_f1.cfg fail:NoLeak"            # today's spec: a writer outside M encrypts under the named epoch after M rotates (notes/epoch-derivation.md)
-  "depjoint depjoint DepJoint C_f1.cfg pass"                   # the outside rules: ... it rotates random instead
-  "depjoint depjoint DepJoint C_dep.cfg pass"                  # the outside rules, as J_dep
-  "depjoint depjoint DepJoint C_low1.cfg pass"                 # the outside rules, as J_low1
   "depjoint depjoint DepJoint P_hrand.cfg fail:ProbeHRand"     # probe: h rotates and writes knowing y's removal
-  "depjoint depjoint DepJoint E_f1stale.cfg fail:NoStale"      # negative control: a published epoch outside M is not stale by M's keyset
+  "depjoint depjoint DepJoint E_recon.cfg fail:NoMLeak"        # negative control: a write grant boxes the derived write epoch
+  "depjoint depjoint DepJoint E_reconstale.cfg fail:NoStale"   # ... and boxed write rotates derived: the removed grantee derives it from M's scalar
+  "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
+  "depjoint depjoint DepJoint E_f1.cfg fail:NoLeak"            # the re-box design: a writer outside M encrypts under the named epoch after M rotates
+  "depjoint depjoint DepJoint E_f1stale.cfg fail:NoLeak"       # negative control: a boxed role's frozen epoch is not stale by M's keyset outside M
   "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
   "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
@@ -257,12 +253,14 @@ instances=(
   "depcarry depcarry DepCarry E_syncdue.cfg fail:NoServe"    # negative control: a departure from R at sync makes no rotation of D due
   "depcarry depcarry DepCarry E_listing.cfg fail:Conv"       # negative control: a dropped record resumes at the log's end
   "depcarry depcarry DepCarry E_credlog.cfg fail:NoServe"    # negative control: an open judged once per record, not at credential changes
-  "depcarry depcarry DepCarry E_f1.cfg fail:NoServe"         # today's spec: x writes under the named epoch knowing y left M (notes/epoch-derivation.md)
-  "depcarry depcarry DepCarry E_f1stale.cfg fail:NoServe"    # negative control: the outside rules without staleness by M's keyset
-  "depcarry depcarry DepCarry E_blocks.cfg fail:Conv"        # negative control: m writes under a derived epoch x and R lack
-  "depcarry depcarry DepCarry P_xw.cfg fail:ProbeXW"         # probe: under the outside rules x rotates and writes knowing y's removal
-  "depcarry depcarry DepCarry E_f2.cfg fail:Conv"            # today's step secret: x's may-grant grant gives h no claim
+  "depcarry depcarry DepCarry E_f1.cfg fail:NoServe"         # the re-box design: x writes under the named epoch knowing y left M (notes/epoch-derivation.md)
+  "depcarry depcarry DepCarry E_f1stale.cfg fail:NoServe"    # negative control: D boxed, a frozen epoch not stale by M's keyset outside M
+  "depcarry depcarry DepCarry E_mixed.cfg fail:Conv"         # negative control: m follows M's epochs for D, boxed: it writes under a derived epoch x and R lack
+  "depcarry depcarry DepCarry P_xw.cfg fail:ProbeXW"         # probe: D boxed, x rotates and writes knowing y's removal
+  "depcarry depcarry DepCarry E_f2.cfg fail:Conv"            # the re-box design, the derived step secret: x's may-grant grant gives h no claim
   "depcarry depcarry DepCarry C_f2.cfg pass"                 # ... with one step secret formula, h opens by its claim
+  "depcarry depcarry DepCarry C_boxg.cfg pass"               # the two role states (D boxed): g removed from R, y removed from M
+  "depcarry depcarry DepCarry E_f2box.cfg fail:Conv"         # negative control: D boxed, x's may-grant grant at a frozen epoch, the derived step secret: h gets no claim
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline

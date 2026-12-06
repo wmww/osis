@@ -1,14 +1,15 @@
 ---- MODULE DepJoint ----
 \* The dependence proposal's parts together (notes/dependence-proposal.md):
 \* epochs per role derived or random (core/test/tla/derive), store heads by
-\* current write epochs (core/test/tla/heads), explicit actors, the keyed mint
-\* admin, and the reconciliation: a derived write epoch's signing scalar is
+\* current write epochs (core/test/tla/heads), explicit actors, each role of D
+\* derived or boxed (notes/epoch-derivation.md), and the reconciliation: a
+\* derived write epoch's signing scalar is
 \* additive (M's scalar + t), so a holder of it and of M's public key holds
 \* M's write scalar; it is never boxed outside M, and a write grant to a holder
 \* outside M comes with a random write rotation by the granter.
 \*
 \* Thing D minted with M. Roles of D: read "r" and write "w" (writers hold
-\* read). Parties, all actors (KEM keys; their own epochs random):
+\* read). Parties, all actors (KEM keys, M's too; their own epochs random):
 \*   m1  admin of M, so admin of D through the record grant; M's only rotator
 \*   y   writer of M, so writer of D through it; m1 may remove y from M
 \*   h   direct reader of D; m1 may grant it admin (a writer outside M)
@@ -27,17 +28,16 @@ CONSTANTS MaxM, MaxD, MaxW, MaxRot, LowerTo,
   NoRecon,       \* control: grants box the current write epoch (derived too), no rotation;
                  \* derived write while a writer outside M is known; re-boxes of derived write
   StoreNoCover,  \* control: the store takes stamps under any current write epoch
-  NoKeyedM,      \* control: grants do not key M first
-  \* how a node outside M (h, s) judges derived epochs (notes/epoch-derivation.md)
-  Named,         \* today's spec: at the greatest epoch of M a box of D names (re-boxes move it)
-  Share,         \* the outside rules: only epochs published (boxed outside, or the genesis
-                 \* write epoch named) are current there, never moved by M; no re-box; a
-                 \* rotation of a role D shares outside M is random; m1 encrypts under a
-                 \* derived epoch only where every holder outside M has it (Blocks)
-  StaleByKeys,   \* a node outside M judges a derived epoch as a box to M at its epoch of
-                 \* M (a departure from M it knows blocks it); else (today's spec) a
-                 \* departure from M is none of D's there
-  Blocks         \* Share: a derived epoch some holder outside M lacks is blocked at m1
+  \* how nodes judge derived epochs (notes/epoch-derivation.md)
+  Named,         \* the re-box design: outside M, at the greatest epoch of M a box of D
+                 \* names (re-boxes move it)
+  Boxed,         \* the two states: a role with a holder outside M (read from genesis; write
+                 \* once granted outside M or the record grant lowered) is boxed at every
+                 \* node, m1 included: its derived epochs count only as boxed outside M
+                 \* (frozen), never moved by M; its rotations random; no re-box
+  StaleByKeys    \* a node outside M judges a frozen epoch as a box to M at its epoch of M
+                 \* (a departure from M it knows blocks it); else a departure from M is
+                 \* none of D's there
 
 NONE == 999
 Roles == {"r", "w"}
@@ -48,8 +48,8 @@ Outsiders == {"h", "x"}
 VARIABLES commits, boxes, hbox, know, writes, nid
 vars == <<commits, boxes, hbox, know, writes, nid>>
 
-\* One commit shape. type "M": a rotation of M (both roles; dep "y" removes y,
-\* dep "key" publishes KEM keys). type "D": a role commit on D, rotating read
+\* One commit shape. type "M": a rotation of M (both roles; dep "y" removes y).
+\* type "D": a role commit on D, rotating read
 \* (kr) and/or write (kw), each "salt" (derived: salt = id), "rand" or "-";
 \* dep "none", "x" (removal of x), "rec" (the lowering), "gh"/"gx" (grants).
 \* type "S": x's self-removal. names: departures known to the rotator (what it
@@ -61,7 +61,7 @@ Com(type, id, dep, names, kr, kw, mbr, mbw, lr, lw, boxed, keyed, hist, needs) =
    hist |-> hist, needs |-> needs]
 
 Init ==
-  /\ commits = { Com("M", 0, "none", {}, "-", "-", NONE, NONE, {}, {}, {"m1", "y"}, FALSE, {}, {}),
+  /\ commits = { Com("M", 0, "none", {}, "-", "-", NONE, NONE, {}, {}, {"m1", "y"}, TRUE, {}, {}),
                  Com("D", 1, "none", {}, "salt", "salt", NONE, NONE, {}, {}, {}, FALSE, {}, {}) }
   /\ boxes = { <<"h", <<"d", "r", 1, 0>>>>, <<"x", <<"d", "r", 1, 0>>>> }
   /\ hbox = {}
@@ -105,7 +105,6 @@ YGone(n) == Has(n, "y")
 RecGone(n) == Has(n, "rec")
 HAdm(n) == Has(n, "gh")
 XW(n) == Has(n, "gx")
-Keyed(n) == \E m \in KM(n) : m.keyed
 \* m1 is admin (and writer) of D through the record grant until it is lowered
 Admin(n) == IF n = "m1" THEN ~RecGone(n) ELSE HAdm(n)
 Toks(n) == (IF XGone(n) THEN {"x"} ELSE {}) \cup (IF YGone(n) THEN {"y"} ELSE {})
@@ -120,17 +119,22 @@ Out(n, r) == IF r = "r" THEN {"h"} \cup (IF XGone(n) THEN {} ELSE {"x"})
              ELSE (IF HAdm(n) THEN {"h"} ELSE {}) \cup (IF XW(n) /\ ~XGone(n) THEN {"x"} ELSE {})
 KL(n, r) == {c \in KnownC(n) : c.type = "D" /\ K(c, r) # "-"}
 CurL(n, r) == {L \in KL(n, r) : ~\E L2 \in KL(n, r) : L.id \in Ls(L2, r)}
-\* derived epochs published outside M: boxed to a holder outside M, or the
-\* genesis (its boxes outside M; its write epoch named for stores)
+\* the role's state at n, by the history it holds (sticky): boxed once a holder
+\* outside M holds it, or the record grant no longer gives it
+RBoxed(n, r) == r = "r" \/ HAdm(n) \/ XW(n) \/ RecGone(n)
+RBoxedAfter(n, r, dep) == RBoxed(n, r) \/ (r = "w" /\ dep \in {"gh", "gx", "rec"})
+\* derived epochs frozen: boxed to a holder outside M
+Frozen(r) == {b[2] : b \in {bb \in boxes : bb[1] \in Outsiders /\ bb[2][1] = "d" /\ bb[2][2] = r}}
+\* the re-box design: named by a box outside M, or the genesis
 Pub(r) == {b[2] : b \in {bb \in boxes : bb[1] \in Outsiders /\ bb[2][1] = "d" /\ bb[2][2] = r}}
           \cup {<<"d", r, 1, 0>>}
 NamedMax(r, L) == LET ks == {s[4] : s \in {s2 \in Pub(r) : s2[3] = L}}
                   IN CHOOSE k \in ks : \A k2 \in ks : k2 <= k
 Conc(L, r, n) ==
   IF K(L, r) = "rand" THEN {<<"r", r, L.id>>}
-  ELSE IF n = "m1" \/ ~(Named \/ Share) THEN {<<"d", r, L.id, m.id>> : m \in CurM(n)}
-  ELSE IF Share THEN {s \in Pub(r) : s[3] = L.id}
-  ELSE {<<"d", r, L.id, NamedMax(r, L.id)>>}
+  ELSE IF Boxed /\ RBoxed(n, r) THEN {s \in Frozen(r) : s[3] = L.id}
+  ELSE IF Named /\ n # "m1" THEN {<<"d", r, L.id, NamedMax(r, L.id)>>}
+  ELSE {<<"d", r, L.id, m.id>> : m \in CurM(n)}
 \* does secret s of lineage L cover every departure from r known at n?
 Covers(L, r, s, n) ==
   \A t \in Deps(n, r) :
@@ -138,28 +142,24 @@ Covers(L, r, s, n) ==
       [] t = "y" -> IF K(L, r) = "salt" THEN (n # "m1" /\ ~StaleByKeys) \/ "y" \in MById(s[4]).names
                     ELSE MB(L, r) = NONE \/ "y" \in MById(MB(L, r)).names
       [] t = "rec" -> K(L, r) = "rand" /\ "rec" \in L.names
-\* m1 reaches every holder outside M at s: read, each is boxed there; write, s is
-\* published (only the genesis epoch: no box of derived write goes outside M)
-Reached(n, r, s) == ~(Share /\ Blocks) \/ n # "m1" \/ s[1] = "r" \/
-  (IF r = "r" THEN \A p \in Out(n, "r") : <<p, s>> \in boxes ELSE s = <<"d", "w", 1, 0>>)
-Usable(n, r) == {s \in Held(n) : \E L \in CurL(n, r) : s \in Conc(L, r, n) /\ Covers(L, r, s, n) /\ Reached(n, r, s)}
+Usable(n, r) == {s \in Held(n) : \E L \in CurL(n, r) : s \in Conc(L, r, n) /\ Covers(L, r, s, n)}
 Known(s, n) == IF s[1] = "r" THEN s[3] \in know[n] ELSE s[3] \in know[n] /\ s[4] \in know[n]
 HistOf(n) == {s \in Held(n) : s[2] = "r" /\ Known(s, n)}
 MCovers(m, n) == ~YGone(n) \/ "y" \in m.names
 
 \* ---- rotation rules ----
 \* Options for a new epoch of r by n, given the outside holders it must box and
-\* whether the record grant stands at r (after the act). Derived: n holds a
-\* current covering epoch of M, the record grant stands, and (write) no holder
-\* outside M. Random: sealed to M at a current covering epoch, symmetric if n
-\* holds it, else to its KEM key; not sealed to M once the record grant is
-\* below r. Empty: n cannot make the rotation.
-Opts(n, r, out, rs) ==
+\* whether the record grant stands at r and whether r is boxed (after the act).
+\* Derived: n holds a current covering epoch of M, the record grant stands, and
+\* r is not boxed (Boxed; else, of write, no holder outside M). Random: sealed
+\* to M at a current covering epoch, symmetric if n holds it, else to its KEM
+\* key; not sealed to M once the record grant is below r. Empty: n cannot make
+\* the rotation.
+Opts(n, r, out, rs, bx) ==
   {[k |-> "salt", m |-> m.id] : m \in {mm \in CurM(n) :
        mm.id \in MHeld(n) /\ MCovers(mm, n) /\ rs /\ (r = "w" => out = {} \/ NoRecon)
-       /\ (Share => Out(n, "r") = {})}}
-  \cup (IF rs THEN {[k |-> "rand", m |-> m.id] : m \in {mm \in CurM(n) :
-                       MCovers(mm, n) /\ (mm.id \in MHeld(n) \/ mm.keyed)}}
+       /\ (Boxed => ~bx \/ (NoRecon /\ r = "w"))}}
+  \cup (IF rs THEN {[k |-> "rand", m |-> m.id] : m \in {mm \in CurM(n) : MCovers(mm, n)}}
         ELSE {[k |-> "rand", m |-> NONE]})
 NOOPT == [k |-> "-", m |-> NONE]
 Sec(o, r, id) == IF o.k = "salt" THEN <<"d", r, id, o.m>> ELSE <<"r", r, id>>
@@ -173,7 +173,8 @@ OutAfter(n, r, dep) ==
 RotAct(n, dep, Rs) ==
   LET names == Toks(n) \cup (IF dep \in {"x", "rec"} THEN {dep} ELSE {})
       out(r) == IF r \in Rs THEN OutAfter(n, r, dep) ELSE {}
-      opts(r) == IF r \in Rs THEN Opts(n, r, OutAfter(n, r, dep), RSAfter(n, r, dep)) ELSE {NOOPT}
+      opts(r) == IF r \in Rs THEN Opts(n, r, OutAfter(n, r, dep), RSAfter(n, r, dep), RBoxedAfter(n, r, dep))
+                 ELSE {NOOPT}
   IN \E o \in [Roles -> UNION {opts(r) : r \in Roles}] :
        /\ \A r \in Roles : o[r] \in opts(r)
        /\ LET c == Com("D", nid, dep, names, o["r"].k, o["w"].k,
@@ -213,12 +214,12 @@ Lower ==
   /\ "lower" \in Acts /\ Admin("h") /\ ~Done("rec") /\ DRoom
   /\ RotAct("h", "rec", {"w"} \cup (IF LowerTo = 0 THEN {"r"} ELSE {}))
 
-\* a write grant to a holder outside M: M keyed first (KeyM), a random write
-\* rotation by the granter boxing the grantee (control: the current epochs)
+\* a write grant to a holder outside M: a random write rotation by the granter
+\* boxing the grantee (control: the current epochs)
 Grant(n, who) ==
   /\ IF who = "h" THEN "granth" \in Acts /\ n = "m1" /\ ~Done("gh")
                   ELSE "grantx" \in Acts /\ ~Done("gx") /\ ~XGone(n)
-  /\ Admin(n) /\ DRoom /\ (Keyed(n) \/ NoKeyedM)
+  /\ Admin(n) /\ DRoom
   /\ IF ~NoRecon THEN RotAct(n, IF who = "h" THEN "gh" ELSE "gx", {"w"})
      ELSE /\ commits' = commits \cup {Com("D", nid, IF who = "h" THEN "gh" ELSE "gx", Toks(n),
                                           "-", "-", NONE, NONE, {}, {}, {}, FALSE, {}, know[n])}
@@ -228,17 +229,15 @@ Grant(n, who) ==
           /\ nid' = nid + 1
           /\ UNCHANGED <<hbox, writes>>
 
-\* rotations of M by m1 (removal of y; keying; plain), both roles at once.
-\* KEM keys are sticky: once published, every later epoch of M carries them.
+\* rotations of M by m1 (removal of y; plain), both roles at once
 MRot(dep) ==
   /\ Cardinality(MCom) < MaxM
   /\ CASE dep = "y"    -> "remy" \in Acts /\ ~YGone("m1")
-       [] dep = "key"  -> ({"granth", "grantx"} \cap Acts # {}) /\ ~NoKeyedM /\ ~Keyed("m1")
        [] dep = "none" -> "mrot" \in Acts
   /\ LET gone == YGone("m1") \/ dep = "y"
      IN commits' = commits \cup {Com("M", nid, dep, IF gone THEN {"y"} ELSE {}, "-", "-", NONE, NONE,
                                      {m.id : m \in CurM("m1")}, {}, IF gone THEN {"m1"} ELSE {"m1", "y"},
-                                     Keyed("m1") \/ dep = "key",
+                                     TRUE,
                                      {i \in MHeld("m1") : i \in know["m1"]}, know["m1"])}
   /\ know' = [know EXCEPT !["m1"] = @ \cup {nid}]
   /\ nid' = nid + 1
@@ -248,7 +247,7 @@ MRot(dep) ==
 \* rotates; random ones are boxed when made). Never a derived write epoch
 \* (its scalar gives M's).
 Rebox(n) ==
-  /\ n = "m1" /\ Admin(n) /\ ~Share
+  /\ n = "m1" /\ Admin(n) /\ ~Boxed
   /\ \E r \in Roles : \E p \in Out(n, r), L \in CurL(n, r) :
        \E s \in Conc(L, r, n) :
             /\ s \in Held(n) /\ <<p, s>> \notin boxes
@@ -282,7 +281,7 @@ Next ==
                        \/ RemX(n) \/ Rebox(n) \/ Write(n)
                        \/ \E who \in {"h", "x"} : Grant(n, who)
   \/ SelfX \/ Lower
-  \/ \E dep \in {"y", "key", "none"} : MRot(dep)
+  \/ \E dep \in {"y", "none"} : MRot(dep)
   \/ \E n \in Nodes : Deliver(n)
 
 Spec == Init /\ [][Next]_vars
@@ -299,17 +298,17 @@ Accept == {s \in UNION {Conc(L, "w", "s") : L \in CurL("s", "w")} :
 \* a writer gone from write in the store's view has no secret the store takes
 NoStale == \A p \in GoneW("s") : Held(p) \cap Accept = {}
 \* no designated node: whoever may remove x or grant write outside M makes
-\* every rotation that needs (and keys M first) with what it holds
+\* every rotation that needs with what it holds
 Live == \A n \in Actors :
   /\ ("remx" \in Acts /\ Admin(n) /\ ~XGone(n)) =>
-       \A r \in {"r"} \cup (IF XW(n) THEN {"w"} ELSE {}) : Opts(n, r, OutAfter(n, r, "x"), RSAfter(n, r, "x")) # {}
+       \A r \in {"r"} \cup (IF XW(n) THEN {"w"} ELSE {}) :
+         Opts(n, r, OutAfter(n, r, "x"), RSAfter(n, r, "x"), RBoxedAfter(n, r, "x")) # {}
   /\ ("grantx" \in Acts /\ Admin(n) /\ ~XGone(n) /\ ~XW(n)) =>
-       /\ Keyed(n) \/ n = "m1"
-       /\ Keyed(n) => Opts(n, "w", OutAfter(n, "w", "gx"), RSAfter(n, "w", "gx")) # {}
+       Opts(n, "w", OutAfter(n, "w", "gx"), RSAfter(n, "w", "gx"), RBoxedAfter(n, "w", "gx")) # {}
 \* every writer has an epoch of each role to use, or may make a rotation
 \* giving one (departures from M, self-removal: D's writers rotate when due)
 NoStuck == \A n \in Actors, r \in Roles :
-  Admin(n) => (Usable(n, r) # {} \/ Opts(n, r, Out(n, r), RecStands(n, r)) # {})
+  Admin(n) => (Usable(n, r) # {} \/ Opts(n, r, Out(n, r), RecStands(n, r), RBoxed(n, r)) # {})
 \* probes (must fail)
 ProbeKnowing == ~\E wr \in writes : wr.gone # {}
 \* h writes knowing y's removal from M under a random read epoch it made

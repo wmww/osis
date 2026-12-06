@@ -1,5 +1,5 @@
 # Carriage with keys (TLA+)
-> Summary: TLC model of carriage under the dependence proposal (notes/dependence-proposal.md, notes/carriage-design.md) with keys: opens per sharing point whose credentials are its epochs (derived, moving with each rotation of the mint admin, or random), claim keys of direct holders (a group's at sync), ended opens served up to the superseding entry, a per-peer cursor with listing after a dropped record. `NoServe` (no write made knowing a party's departure reaches it) and `Conv` (once nothing moves, every entitled node holds every write, readers can open it, all agree on D's head), with links that keep the writer away from h and g (no designated node); probes and negative controls.
+> Summary: TLC model of carriage under the dependence proposal (notes/dependence-proposal.md, notes/carriage-design.md) with keys: opens per sharing point whose credentials are its epochs (derived, moving with each rotation of the mint admin, or of a boxed role frozen or random), claim keys of direct holders (a group's at sync), ended opens served up to the superseding entry, a per-peer cursor with listing after a dropped record. `NoServe` (no write made knowing a party's departure reaches it) and `Conv` (once nothing moves, every entitled node holds every write, readers can open it, all agree on D's head), with links that keep the writer away from h and g (no designated node); probes and negative controls.
 
 `DepCarry.tla`. D minted with M (key-minted). m admin of M (its only rotator) and of group R; y reader of M, removable from M; x direct reader of D, removable, may make a random rotation of D (as a direct writer, sealed to M by M's KEM key) or spoof (box itself and R at a derived epoch naming an epoch of M that does not exist, of n above any real one); g holds R at sync, R holds read on D, so g keeps D unread, removable from R; h may be granted read on D (told out of band). Points: M (covers M and D) and D (covers D). Commits move only by carriage: `Sync(a, b, P)` serves, in a's log order, what a's judgement of b's credentials of P allows, if b takes every commit served. Crypto as access over the boxes a node holds; a node derives D's epochs at each epoch of M it holds or that a box of D names. Roles read and sync rotate together; write authority and store heads are core/test/tla/depjoint's, finding by address held-model `reconcile`'s.
 
@@ -7,7 +7,7 @@ Rules, each a constant (TRUE in the design; FALSE is the control):
 - `ReboxHead`: a box of D at a derived epoch (re-box, grant, rotation) names M's epoch it derives from; a node holding D only moves D's head by it. It names no departure from M.
 - `NamedByM`: a commit of D naming an epoch of M is invalid unless its writer holds M (spec/permissions.md §3: `steps` and `derived` entries only along a path through the mint admin).
 - `ReboxFirst`: a node takes a write at a derived epoch only once it holds a box of D at that epoch or M's epoch itself; the writer logs one (its re-box) first.
-- `PubKey`: M's public key record brings M's rotations to D's holders, in no order (today's spec: no head moves by it, `HeadByKeys`; the outside rules: it makes published epochs stale, used by the `f1` instances).
+- `PubKey`: M's public key record brings M's rotations to D's holders, in no order (the re-box design: no head moves by it, `HeadByKeys`; `Boxed`: it makes frozen epochs stale, used by the `f1` instances).
 - `Claims`: a head claim (a box at a current epoch to a holder the peer acts for) opens whole; `SyncClaim`: a holder's sync secret gives its claim key.
 - `Hist`: grants and rotations box the past epochs (history boxes), derived ones included.
 - `SyncDue`: a departure through a holder at sync makes D's rotation due before the next write.
@@ -15,7 +15,7 @@ Rules, each a constant (TRUE in the design; FALSE is the control):
 - `CursorUntil`: an ended open's cursor stops at its until; `Listing`: a dropped record lists from the start; `CredLog`: an open is judged again at each credential change.
 - `PointsD`: D opens as a sharing point.
 
-The outside rules (notes/epoch-derivation.md), each a constant, all FALSE for today's spec (the instances above `E_f1`): `Share` (no re-box at a derived epoch; at a node holding no epoch of M a derived epoch is current as published, never moved by M; m's rotations of D random, D being shared), `StaleByKeys` (there, a published epoch is a box to M at its epoch of M: blocked once a departure from M is known), `Blocks` (at m, a derived epoch x or R lacks is blocked: m rotates random), `StepOwn` (TRUE in the older instances too: every sync epoch's step secret from D's own secrets, so x's grant at a derived epoch carries a real claim). `HeadByKeys` (C_pubkey's question): a node holding no epoch of M moves D's head by M's keysets. Further acts: `xwrite` (x, a writer outside M, writes content), `xgrant` (x grants h by may-grant; h is told the locator only, so it opens D by its claim). A random rotation of D carries the keyset of M its box to M names.
+The two role states (notes/epoch-derivation.md): `Boxed` (D's read and sync are held outside M, by x and R, from genesis, so boxed: at every node, m included, a derived epoch counts only as frozen, named by a box of D, current until a rotation of D supersedes it, never moved by M; m's rotations of D random; no re-box), with controls `Mixed` (m still follows M's epochs for D: a node through M treating a boxed role as derived) and `StaleByKeys` FALSE (a frozen epoch outside M is not stale by M's keyset); `StepOwn` (TRUE in the re-box instances too: every sync epoch's step secret from D's own secrets, so x's grant carries a real claim). `Boxed` FALSE is the re-box design (the instances above `E_f1`). `HeadByKeys` (C_pubkey's question): a node holding no epoch of M moves D's head by M's keysets. Further acts: `xwrite` (x, a writer outside M, writes content), `xgrant` (x grants h by may-grant; h is told the locator only, so it opens D by its claim). A random rotation of D carries the keyset of M its box to M names.
 
 m rotates D (derived, a fresh salt) while any current epoch of D does not cover a departure it knows, and re-boxes the direct holders lacking a box at a current epoch.
 
@@ -54,19 +54,21 @@ Links (but `C_xh`): m–y, m–x, x–g, g–h, y–h: h and g reach m only thro
 | `E_listing` | a dropped record resumes at the log's end | fails `Conv` | |
 | `E_credlog` | an open judged once per record | fails `NoServe`: y, removed from M, stays open whole | |
 
-The failures of issues/outside-epochs-build.md (the `f1` instances: links m–y, m–x, x–y, and `PubKey`):
+The re-box design's failures (the `f1` instances: links m–y, m–x, x–y, and `PubKey`):
 
 | cfg | instance | result | distinct states |
 |---|---|---|---|
-| `E_f1` | today's spec, M's public key record: x, knowing y left M, writes under the derived epoch its boxes name and serves y | fails `NoServe` | 475 |
-| `C_f1` | by hand: outside rules, y removed, x writes and may rotate (links m–x, x–y; with m–y too: no violation, unfinished at 96K states) | pass | 23,549 |
-| `P_xw` | probe: under the outside rules x rotates and writes knowing y's removal | fails (expected) | |
-| `E_f1stale` | outside rules without `StaleByKeys` | fails `NoServe` | 910 |
-| `E_blocks` | outside rules without `Blocks`: m writes under the derived epoch M's rotation moved to, which x and R lack | fails `Conv` | 27 |
-| `C_share`, `C_shareg` | outside rules: as `C_y` (h granted), as `C_g` | pass | 62,168; 1,070 |
-| `E_f2` | today's step secret: x grants h at a derived epoch, h never finds a claim | fails `Conv` | 54 |
-| `C_f2` | today's spec with `StepOwn` | pass | 1,884 |
-| `C_f2share`, `E_f2share` | outside rules with x's grant and y removed; without `StepOwn` | pass; fails `Conv` | 153,863; 57 |
+| `E_f1` | the re-box design, M's public key record: x, knowing y left M, writes under the derived epoch its boxes name and serves y | fails `NoServe` | 384 |
+| `C_f1` | by hand: `Boxed`, y removed, x writes and may rotate (links m–x, x–y) | pass | 23,549 |
+| `P_xw` | probe: `Boxed`, x rotates and writes knowing y's removal | fails (expected) | |
+| `E_f1stale` | `Boxed` without `StaleByKeys` | fails `NoServe` | 639 |
+| `E_mixed` | `Boxed` with `Mixed`: m writes under the derived epoch M's rotation moved to, which x and R lack | fails `Conv` | 28 |
+| `C_box`, `C_boxg` | `Boxed`: as `C_y` (h granted; by hand), as `C_g` | pass | 62,377; 1,070 |
+| `E_f2` | the re-box design with the derived step secret (`kdf("thing step", M's, tid || salt)`): x grants h at a derived epoch, h never finds a claim | fails `Conv` | 29 |
+| `C_f2` | the re-box design with `StepOwn` | pass | 1,884 |
+| `C_f2box`, `E_f2box` | `Boxed`, x's grant at the frozen epoch and y removed (by hand); without `StepOwn` | `C_f2box` unfinished (no violation in 25 minutes at 4 workers); fails `Conv` | ; 62 |
+
+The carriage instances above `E_f1` run under the re-box design's key rules; their carriage rules (claims, history boxes, covering, listing, cursors) do not read how derived epochs are judged, and were not re-run under `Boxed`.
 
 `C_yr2` and `E_until` (by hand): as `C_yr` with two writes; `E_until` (an ended open's cursor goes to the log's end) fails `Conv`, `C_yr2` passes (38,868 states). With one write no instance needs `CursorUntil`: the re-box is both the superseding entry and a head claim, so an ended open turns whole with nothing past its until.
 

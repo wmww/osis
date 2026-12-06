@@ -159,5 +159,5 @@ Each rule above that a model found carries a control: a flag whose removal fails
 - Where the node thing's secrets live when its key store is copied or only the key survives (spec says the minting key store holds them; issues/recovery-design.md).
 
 ## Accepted costs
-- Things minted with admin A derive their epochs from A's: a removal from A rotates none of them; one shared outside A pays a re-box per outside holder after each rotation of A, and a random write epoch for a writer outside A (notes/dependence-proposal.md, Limits).
+- Things minted with admin A derive their epochs from A's: a removal from A rotates none of them; one shared outside A pays a random rotation of the roles its outside holders hold after each rotation of A, and a random write epoch for a writer outside A (notes/dependence-proposal.md, Limits).
 - Node things show to every reader (their records and key hops are evidence wherever they write), and the path adds A's tid to every commit: accepted costs.

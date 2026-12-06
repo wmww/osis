@@ -47,19 +47,19 @@ CONSTANTS MaxW, MaxDrop,
               \* the judging node knows (as a store takes stamps); else ended there
   HeadByKeys, \* a node holding no epoch of M moves D's derived head by M's keysets it
               \* holds (C_pubkey's question), not only by boxes naming an epoch of M
-  \* the outside rules (notes/epoch-derivation.md; FALSE, FALSE, FALSE: today's spec)
-  Share,      \* no re-box at a derived epoch: a derived epoch reaches a node outside M
-              \* only as published by a box naming it, current there until a rotation of
-              \* D supersedes it, never moved by M; m's rotations of D are random while
-              \* D has a holder outside M (here always: R)
-  StaleByKeys,\* a node outside M judges a published derived epoch as a box to M at its
-              \* epoch of M: blocked once it holds M's keyset above it (else, today's spec,
-              \* a departure from M is none of D's and the epoch stays current there)
-  Blocks,     \* a derived epoch some holder outside M has no box at is blocked at m: m
-              \* rotates random before writing (with Share; no re-box replaces it)
-  StepOwn     \* every sync epoch's step secret from D's own secrets (a derived one's
-              \* claim epoch published with it): a reader outside M writes real claims at a
-              \* derived epoch too (else only a holder of M can)
+  \* the two role states (notes/epoch-derivation.md; Boxed FALSE: the re-box design)
+  Boxed,      \* D's read and sync have holders outside M (x, R) from genesis, so are
+              \* boxed: at every node a derived epoch counts only as frozen (named by a
+              \* box of D), current until a rotation of D supersedes it, never moved by
+              \* M; m's rotations of D are random; no re-box
+  Mixed,      \* control (with Boxed): m still follows M's epochs for D (a node through M
+              \* treating a boxed role as derived)
+  StaleByKeys,\* a node outside M judges a frozen epoch as a box to M at its epoch of M:
+              \* blocked once it holds M's keyset above it (else a departure from M is
+              \* none of D's and the epoch stays current there)
+  StepOwn     \* every sync epoch's step secret from D's own secrets (a frozen one's
+              \* claim epoch boxed with it): a reader outside M writes real claims at a
+              \* frozen epoch too (else only a holder of M can)
 
 NONE == 0
 \* the epoch of M a spoof names (epochs of M are ids of M's rotations): no
@@ -131,10 +131,11 @@ RSync(n) == {v \in RKn(n) : n \in cs[v].boxed \cup cs[v].sboxed}
 DL(n) == Of(n, "dgen") \cup Of(n, "drot")
 CurL(n) == {L \in DL(n) : ~\E L2 \in DL(n) : L \in cs[L2].lists}
 Sec(L, k) == IF cs[L].lin = "salt" THEN <<"d", L, k>> ELSE <<"r", L, NONE>>
-\* Share: at a node holding no epoch of M, each published derived epoch of a
-\* current salt lineage is current (M moves nothing there)
-DSecs(n, L) == IF Share /\ cs[L].lin = "salt" /\ MSec(n) = {}
-               THEN {<<"d", L, k>> : k \in MNames(n)} ELSE {Sec(L, CurM(n))}
+\* Boxed: each frozen epoch of a current salt lineage is current (M moves
+\* nothing), at m too unless Mixed
+FrozenNames(n) == UNION {Named(i) : i \in {j \in DCom(n) : ReboxHead \/ cs[j].kind = "dgen"}}
+DSecs(n, L) == IF Boxed /\ cs[L].lin = "salt" /\ (MSec(n) = {} \/ ~Mixed)
+               THEN {<<"d", L, k>> : k \in FrozenNames(n)} ELSE {Sec(L, CurM(n))}
 CurD(n) == IF DL(n) = {} THEN {} ELSE UNION {DSecs(n, L) : L \in CurL(n)}
 \* the recipient is n, or R at a keyset n holds at sync
 For(n, rcp) == IF rcp[1] = "N" THEN rcp[2] = n ELSE rcp[2] \in RSync(n)
@@ -154,7 +155,7 @@ Deps(n) == (IF \E i \in DL(n) : "x" \in cs[i].names THEN {"x"} ELSE {})
            \cup (IF \E k \in MKnC(n) : "y" \in cs[k].names THEN {"y"} ELSE {})
            \cup (IF \E i \in RKn(n) : "g" \in cs[i].names THEN {"g"} ELSE {})
 \* y's departure from M, at a node holding no epoch of M and judging a derived
-\* epoch: today's spec counts it none of D's (the epoch stays current there until
+\* epoch: the re-box design counts it none of D's (the epoch stays current there until
 \* a greater epoch of M is named); StaleByKeys judges it as a box to M at s[3]
 CoversT(n, s, t) ==
   CASE t = "x" -> "x" \in cs[s[2]].names
@@ -174,7 +175,8 @@ Out(n) == (IF \E i \in Kn(n) : cs[i].kind = "grant" THEN {<<"N", "h">>} ELSE {})
           \cup (IF "x" \in Deps(n) THEN {} ELSE {<<"N", "x">>}) \cup {<<"R", RCur(n)>>}
 
 \* ---- judging an open ----
-DSecKnown(a, s) == s[2] \in DL(a) /\ (s[1] = "d" => s[3] \in MNames(a))
+\* (Boxed: a derived epoch is one only as frozen)
+DSecKnown(a, s) == s[2] \in DL(a) /\ (s[1] = "d" => s[3] \in IF Boxed THEN FrozenNames(a) ELSE MNames(a))
 SupPos(a, s) ==
   Min({Pos(a, L2) : L2 \in {L3 \in DL(a) : s[2] \in cs[L3].lists}}
       \cup (IF s[1] = "d" THEN {MPos(a, k) : k \in {k2 \in MNames(a) : k2 > s[3]}} ELSE {}))
@@ -274,20 +276,18 @@ RemG ==
 
 \* a rotation of D by m (derived, a fresh salt) naming dep and every departure
 \* it knows, boxing the direct holders
-\* (Share: random, sealed to M, D having a holder outside M)
+\* (Boxed: random, sealed to M)
 MRotD(dep) ==
   LET id == Len(cs) + 1
-      s == IF Share THEN <<"r", id, NONE>> ELSE <<"d", id, CurM("m")>>
+      s == IF Boxed THEN <<"r", id, NONE>> ELSE <<"d", id, CurM("m")>>
       out == IF dep = "x" THEN Out("m") \ {<<"N", "x">>} ELSE Out("m")
   IN New("m", Com("D", "drot", "m", Deps("m") \cup (IF dep = "x" THEN {"x"} ELSE {}), {}, {},
-                  HBox(out, s, "m"), IF Share THEN "rand" ELSE "salt",
-                  IF Share THEN CurM("m") ELSE NONE, CurL("m"), NONE, {}))
+                  HBox(out, s, "m"), IF Boxed THEN "rand" ELSE "salt",
+                  IF Boxed THEN CurM("m") ELSE NONE, CurL("m"), NONE, {}))
 RemX == "remx" \in Acts /\ ~Done("drot", "x") /\ MRotD("x")
-\* due: a current epoch at m covers not every departure it knows, or (Blocks) is
-\* derived and some holder outside M has no box at it
+\* due: a current epoch at m covers not every departure it knows
 Lacking(s) == {p \in Out("m") : ~\E i \in DCom("m") : <<p, s>> \in cs[i].boxes}
-Unreached(s) == Blocks /\ s[1] = "d" /\ Lacking(s) # {}
-Due == (\E s \in CurD("m") : ~Covers("m", s) \/ Unreached(s)) /\ MRotD("-")
+Due == (\E s \in CurD("m") : ~Covers("m", s)) /\ MRotD("-")
 \* x's random rotation, sealed to M by its KEM key at the newest keyset of M x holds
 XRot ==
   /\ "xrot" \in Acts /\ "x" \notin Deps("x")
@@ -314,10 +314,10 @@ GrantH ==
         /\ log' = [log EXCEPT !["m"] = @ \o <<Len(cs) + 1>>, !["h"] = @ \o <<Len(cs) + 1>>]
         /\ UNCHANGED <<cur, st, drops>>
 \* m re-boxes the direct holders lacking a current epoch not blocked at it (moved
-\* with M, or a rotation the box missed); Share: never at a derived epoch
+\* with M, or a rotation the box missed); Boxed: never at a derived epoch
 Rebox ==
   /\ \E s \in CurD("m") \cap NHeld("m") :
-       /\ Covers("m", s) /\ Lacking(s) # {} /\ ~(Share /\ s[1] = "d")
+       /\ Covers("m", s) /\ Lacking(s) # {} /\ ~(Boxed /\ s[1] = "d")
        /\ New("m", Com("D", "rebox", "m", {}, {}, {}, {<<p, s>> : p \in Lacking(s)}, "-", NONE, {}, NONE, {}))
 \* content by m under a usable epoch, recording the departures it knows; at a
 \* derived epoch, after a box of D at it (ReboxFirst)
@@ -325,7 +325,6 @@ Write ==
   /\ Cardinality({i \in 1..Len(cs) : cs[i].kind = "write"}) < MaxW
   /\ \E s \in Usable("m") :
        /\ IF ReboxFirst /\ ReboxHead /\ s[1] = "d" THEN Evident(Kn("m") \ MKn("m"), s) ELSE TRUE
-       /\ ~Unreached(s)
        /\ New("m", Com("D", "write", "m", {}, {}, {}, {}, "-", NONE, {}, s, Deps("m")))
 \* content by x, a writer outside M, under an epoch usable at it
 XWrite ==
@@ -373,7 +372,7 @@ Conv == Quiet =>
 \* probes (must fail): h or g holds a write made knowing y's removal
 ProbeH == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("h")
 ProbeG == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("g")
-\* x writes knowing y's removal (after its random rotation, under the outside rules)
+\* x writes knowing y's removal (after its random rotation, under Boxed)
 ProbeXW == ~\E w \in Writes : "y" \in cs[w].gone /\ cs[w].by = "x"
 \* a compact view of a trace (cfg ALIAS Alias)
 Alias == [log |-> log, cs |-> [i \in 1..Len(cs) |-> <<cs[i].kind, cs[i].by, cs[i].names, cs[i].boxes, cs[i].lists, cs[i].ep, cs[i].gone>>],
