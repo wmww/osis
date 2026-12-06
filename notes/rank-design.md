@@ -11,7 +11,7 @@
 ## What follows
 - Removal power is a strict order, so no cycle and no fight: a counter-removal by a junior is invalid whatever its timestamp. Every node computes one result; no sides.
 - Backdating is handled by the lowering's list, as for writers today: a lowering names the commits resting on its hop that its author had received, and the removed party's unlisted acts ordered before it are void (spec/permissions.md §5.1 seeds). Today that is symmetric between two admins (each side's list voids the other's counter-removal), which is the dispute; with rank only the senior's lowering is valid, so the list voids the junior's backdated acts and nothing voids the senior's.
-- Equal ranks with nothing senior are permanent peers: an account either sets up a senior recovery holder or cannot revoke its devices remotely (Tess: either may be right by context).
+- Equal ranks with nothing senior are permanent peers: an account either sets up a senior recovery holder or cannot remove its devices remotely (Tess: either may be right by context).
 - Keys are unaffected: every admin holds admin secrets; every rotation boxes every current holder.
 - Taking the most senior rank's key takes the thing: keep it offline (recovery key).
 
