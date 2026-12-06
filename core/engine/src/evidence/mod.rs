@@ -9,7 +9,8 @@
 //! (`T`) and commit (`C`) types so it runs over held-model's worlds as over the engine's.
 //!
 //! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
-//! edge of its stated paths and on each edge it writes, whatever their validity or order.
+//! edge of its stated paths and on each edge it writes, whatever their validity or order, and every
+//! held closing part of each such edge's holder.
 
 use osis_base::memo::Stamps;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,9 +26,16 @@ pub type Edge<T, H = T> = (H, T);
 
 /// A grant's holder as the derivation takes it (spec/permissions.md §1): a thing, or a key, which
 /// holds no read.
-pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {}
+pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {
+    /// The thing it is, if a thing: only a thing closes (spec/permissions.md §1 Close).
+    fn as_thing(&self) -> Option<T>;
+}
 
-impl<T: Ord + Copy + Debug + Hash> Holds<T> for T {}
+impl<T: Ord + Copy + Debug + Hash> Holds<T> for T {
+    fn as_thing(&self) -> Option<T> {
+        Some(*self)
+    }
+}
 /// A copy: a commit's parts on one thing, (commit ID, thing).
 pub type CopyId<C, T> = (C, T);
 /// Held copies with their parts.
@@ -47,6 +55,9 @@ pub enum Kind<H> {
     /// A part with no grant write: content, a purge request, a compaction snapshot, a `keys.0` write.
     Content,
     Write(Write<H>),
+    /// A closing part of its copy's thing (spec/permissions.md §1 Close): indexed on the thing's
+    /// close, the edge (thing, thing), which every edge the thing holds brings.
+    Close,
 }
 
 /// One part of a held copy.
@@ -105,7 +116,8 @@ impl std::ops::Sub for Counts {
 struct Ix<C, T, H> {
     copies: HeldCopies<C, T, H>,
     on_thing: BTreeMap<T, BTreeSet<C>>,
-    /// Copies with a grant write on the edge.
+    /// Copies with a grant write on the edge, or (a thing's edge on itself) a closing part of
+    /// the thing (`found_by`).
     on_edge: BTreeMap<Edge<T, H>, BTreeSet<CopyId<C, T>>>,
     /// The stamps of what a closure looks up (`Row`), and of each unit's closure: a derived
     /// value that read the derivation moves with the rows it read (`osis_base::memo`).
@@ -212,8 +224,22 @@ where
 fn own_edge<T: Copy, H: Copy>(p: &Part<T, H>, on: T) -> Option<Edge<T, H>> {
     match p.kind {
         Kind::Write(w) => Some((w.holder, on)),
-        Kind::Content => None,
+        Kind::Content | Kind::Close => None,
     }
+}
+
+/// The edge a part is found by (`Ix::on_edge`): the one its grant write sets, or a closing part's
+/// close (its thing's edge on itself).
+fn found_by<T: Copy, H: Holds<T>>(p: &Part<T, H>, on: T) -> Option<Edge<T, H>> {
+    match p.kind {
+        Kind::Close => Some((H::from(on), on)),
+        _ => own_edge(p, on),
+    }
+}
+
+/// The close of edge `e`'s holder (`found_by`), where it is a thing.
+fn close_of<T: Copy, H: Holds<T>>(e: &Edge<T, H>) -> Option<Edge<T, H>> {
+    e.0.as_thing().map(|g| (e.0, g))
 }
 
 impl<C, T, H> Evidence<C, T, H>
@@ -443,8 +469,7 @@ where
         self.ix.wrote(Row::Copy(&c));
         self.ix.on_thing.entry(c.1).or_default().insert(c.0);
         for p in &parts {
-            let Kind::Write(w) = p.kind else { continue };
-            let e = (w.holder, c.1);
+            let Some(e) = found_by(p, c.1) else { continue };
             self.ix.wrote(Row::Edge(&e));
             self.ix.on_edge.entry(e).or_default().insert(c);
             for sid in self.edge_sids.get(&e).cloned().unwrap_or_default() {
@@ -489,8 +514,7 @@ where
         self.ix.wrote(Row::Copy(c));
         remove_from(&mut self.ix.on_thing, &c.1, &c.0);
         for p in &parts {
-            let Kind::Write(w) = p.kind else { continue };
-            let e = (w.holder, c.1);
+            let Some(e) = found_by(p, c.1) else { continue };
             self.ix.wrote(Row::Edge(&e));
             remove_from(&mut self.ix.on_edge, &e, c);
         }
@@ -628,13 +652,14 @@ struct Added<C, T, H> {
 }
 
 /// The closure step (spec/permissions.md §4 Evidence of a commit), from `work` over the held
-/// copies: an edge brings every held copy with a grant write on it; a copy (outside the unit)
-/// brings its parts' known path edges and the edges its grant writes set.
+/// copies: an edge brings every held copy with a grant write on it and its holder's close (the
+/// copies with a closing part of it); a copy (outside the unit) brings its parts' known path edges
+/// and the edges its grant writes set.
 fn close<C, T, H>(ix: &Ix<C, T, H>, unit: &BTreeSet<T>, cl: &mut Closure<C, T, H>, mut work: Vec<Item<C, T, H>>, counts: &mut Counts) -> Added<C, T, H>
 where
     C: Ord + Copy + Hash,
     T: Ord + Copy + Hash,
-    H: Ord + Copy + Hash,
+    H: Holds<T>,
 {
     let mut added = Added { edges: vec![], members: vec![] };
     while let Some(item) = work.pop() {
@@ -647,6 +672,7 @@ where
                 added.edges.push(e);
                 ix.read(Row::Edge(&e));
                 work.extend(ix.on_edge.get(&e).into_iter().flatten().map(|c| Item::Copy(*c, Reason::Grant(e))));
+                work.extend(close_of(&e).filter(|x| *x != e).map(Item::Edge));
             }
             Item::Copy(c, why) => {
                 counts.visits += 1;

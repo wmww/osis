@@ -389,6 +389,35 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
     refresh_keys_state(tx, &things)
 }
 
+/// Notes the `actor.0` parts of role commit `h` whose bodies write false, whatever their validity
+/// (`Indexes::unmakings`: a fact of the body, kept once it drops or goes missing): the walk reads
+/// each as a closing part from here (spec/permissions.md §1 Close), its verdict read before the
+/// commit's parts are judged.
+/// Invariant (security): whether a part closes is a fact of its signed body alone (the delta
+/// hash binds it), never of who relayed it or of its validity; whether it applies is the walk's
+/// alone (its path gives admin on the thing at its key), so a removed admin's backdated
+/// un-making falls with its author as a self-removal does.
+pub(crate) fn note_unmakings(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Result<()> {
+    if h.kind != Kind::Role {
+        return Ok(());
+    }
+    let mut any = false;
+    for (ai, d) in parts {
+        let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "actor.0") else { continue };
+        if d.fragment().read() != Some(Value::Bool(false)) || !tx.core.ix.unmakings.insert((*id, a.tid)) {
+            continue;
+        }
+        any = true;
+        tx.txn.put_local(&crate::engine::records::unmaking_key(id, &a.tid), &[], Shred::No)?;
+    }
+    if any {
+        tx.core.touch();
+        tx.core.ix.held.touch_commit(*id);
+        tx.core.update_timelines();
+    }
+    Ok(())
+}
+
 /// Re-reads what each of `things`' current `keys.0` says beside its keysets: the step keys of its derived
 /// sync epochs (`steps`, `Indexes::steps`) and its named epochs of the mint admin (`derived`,
 /// `Indexes::named`). Called on every `keys.0` state change, once a

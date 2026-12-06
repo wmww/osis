@@ -2279,6 +2279,14 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     for (t, c) in parts {
         tx.core.ix.keyset_parts.insert(t, c);
     }
+    let unmakings = tx.scan_rows(records::UNMAKINGS, |k, _| {
+        let bad = || Error::Corrupt("unmakings");
+        let (c, t) = k.split_at_checked(32).ok_or_else(bad)?;
+        Ok((CommitId(c.try_into().map_err(|_| bad())?), Tid::from_bytes(t.try_into().map_err(|_| bad())?)))
+    })?;
+    for x in unmakings {
+        tx.core.ix.unmakings.insert(x);
+    }
     // one record per AK; a schema's AKs share one `Arc`
     let mut schemas = BTreeMap::new();
     let mut parsed: BTreeMap<Vec<u8>, std::sync::Arc<osis_schema::Schema>> = BTreeMap::new();

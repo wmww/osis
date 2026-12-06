@@ -17,7 +17,7 @@ No validity, no order: E1 takes every held write "whatever their validity or ord
 ## The rule (spec/permissions.md §4 under E1)
 S's evidence is the least set of copies holding:
 - **seeds**: the bodies' known path edges (`atoms`, counted per body).
-- **closure**: an edge brings every held copy with a grant write on it; a member copy (outside the unit) brings its parts' known path edges and the edge each of its grant writes sets.
+- **closure**: an edge brings every held copy with a grant write on it, and its holder's close (the edge (G, G), on which every closing part of G is indexed: `Kind::Close`, an un-making or a destruction's request); a member copy (outside the unit) brings its parts' known path edges and the edge each of its grant writes sets. A request destroying a thing goes as a header with the destroyed thing (`certs::minting_evidence`).
 
 "The edge each of its grant writes sets" is finding 9's clause: a removal applies only once the creations of the entries it resets are held (spec/permissions.md §2), and those creations are writes on the edges the commit writes. held-model's `Rule::commit_grants` brings the edges of the commit's *other* parts; the two give the same members (a member's own edge's writes are already in: it entered by that edge, or as a travel seed whose edge's writes all name the same open holder).
 

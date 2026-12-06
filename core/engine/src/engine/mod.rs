@@ -646,6 +646,10 @@ indexes! {
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
+    /// Held role commits whose `actor.0` part on a thing writes false in its body, any validity
+    /// (`records::UNMAKINGS`): (commit, thing). The walk reads each as a closing part
+    /// (spec/permissions.md §1 Close; `validity::read`).
+    pub unmakings: JSet<(CommitId, Tid)>,
     /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
     /// commit creating it).
     pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), (osis_base::Holder, CommitId)>,
@@ -1413,6 +1417,10 @@ impl Core {
         let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
         self.judge_gives(commits.iter().copied());
         self.stale_commits.extend(commits);
+        // an un-making whose status moved: its body joins `actor.0` where the walk applies it
+        // (`validity::Judge::by_path`)
+        let unmakings: Vec<CommitId> = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).and_then(|m| m.header.aspects.get(w.1 as usize)).is_some_and(|a| crate::apply::validity::unmaking(self, &w.0, a))).map(|w| w.0).collect();
+        self.stale_commits.extend(unmakings);
         // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
         self.stale_commits.extend(c.reached.iter().map(|w| w.0));
         let below = self.ix.held.below(&c.created);

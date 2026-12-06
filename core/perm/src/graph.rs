@@ -20,6 +20,9 @@ pub struct Records {
     link: BTreeMap<Tid, RecordLink>,
     /// The key of each record holding one.
     keys: BTreeMap<Tid, SignKey>,
+    /// The `expires` of each record holding one: its thing closes there (spec/permissions.md §1
+    /// Close).
+    expires: BTreeMap<Tid, Time>,
     mint_admin_of: BTreeMap<Tid, Vec<Tid>>,
 }
 
@@ -32,11 +35,15 @@ impl Records {
         if let Some(k) = rec.key() {
             self.keys.insert(t, k);
         }
+        if let Some(x) = rec.expires {
+            self.expires.insert(t, Time(x));
+        }
         self.link.insert(t, link);
     }
     /// Forgets `t`'s record.
     pub fn remove(&mut self, t: &Tid) {
         self.keys.remove(t);
+        self.expires.remove(t);
         if let Some(RecordLink::Admin(a)) = self.link.remove(t)
             && let Some(v) = self.mint_admin_of.get_mut(&a)
         {
@@ -81,6 +88,15 @@ impl Records {
             Some(RecordLink::Admin(a)) => Some(a),
             _ => None,
         }
+    }
+    /// `t`'s record `expires`, where it has one.
+    pub fn expires(&self, t: &Tid) -> Option<Time> {
+        self.expires.get(t).copied()
+    }
+    /// Grant `g` held by `holder` as its record's `expires` leaves it: alive before it alone
+    /// (spec/permissions.md §1 Close).
+    pub fn closing(&self, holder: &Tid, g: &Grant) -> Grant {
+        Grant { until: earliest(g.until, self.expires(holder)), ..*g }
     }
     /// Whether (`holder`, `target`) is `target`'s record grant.
     pub fn is_record_grant(&self, holder: &Tid, target: &Tid) -> bool {
@@ -310,6 +326,8 @@ impl<'a> View<'a> {
 
     /// `f` on each grant of `holder`: (target, value).
     fn each_target(&self, holder: &Tid, mut f: impl FnMut(&Tid, &Grant)) {
+        // a holder's record `expires` ends every grant it holds there (§1 Close)
+        let mut f = |t: &Tid, g: &Grant| f(t, &self.records.closing(holder, g));
         let patch = self.patch.as_ref().filter(|p| p.0 == *holder);
         let over = self.over.map_or(&[][..], |o| o.of_holder(holder));
         for t in self.edges.targets(holder) {
@@ -337,6 +355,8 @@ impl<'a> View<'a> {
 
     /// `f` on each grant on `target`: (holder, value).
     fn each_holder(&self, target: &Tid, mut f: impl FnMut(&Tid, &Grant)) {
+        // a holder's record `expires` ends every grant it holds there (§1 Close)
+        let mut f = |m: &Tid, g: &Grant| f(m, &self.records.closing(m, g));
         let patch = self.patch.as_ref().filter(|p| p.1 == *target);
         let over = self.over.filter(|o| has(&o.targets, target));
         for (m, e) in self.edges.holders(target) {

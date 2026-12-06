@@ -587,6 +587,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     }
     index_commit(tx.core, &id, &view);
     validity::note_addenda(tx.core, &h, &id, &parts.whole);
+    super::keys::note_unmakings(tx, &h, &id, &parts.whole)?;
     // an explicit lowering: this node judges what addenda it owes (`flows::addenda`)
     if h.kind.is_role() && view.frontier.is_some() {
         crate::flows::addenda::note_due(tx.core, &id);
@@ -801,6 +802,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     // role another part needs (`validity::add_role_commit`)
     let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);
+    super::keys::note_unmakings(tx, &h, id, &parts.whole)?;
     if grants && meta.view.frontier.is_some() {
         crate::flows::addenda::note_due(tx.core, id);
     }

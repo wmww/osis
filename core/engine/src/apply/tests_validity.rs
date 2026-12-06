@@ -1034,3 +1034,133 @@ mod keys_tests {
         assert_eq!((lp.peers[1].engine.get(&t, &secrets).unwrap(), lp.peers[1].engine.get(&t, &keys).unwrap()), before, "nothing applied");
     }
 }
+
+mod close_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::thing;
+    use crate::local_peer::LocalPeer;
+    use crate::Mutation;
+    use osis_base::{CommitId, Role, Tid, Time, Value};
+    use osis_schema::core_types as ct;
+
+    /// Peer 0 makes X and the actor G, grants G write on X (`via`: on the actor H holding write
+    /// on X) and peer 1 write on G, so peer 1 writes X only through G, and peer 2 read on X;
+    /// synced. Peer 1 writes X before G's close and after it (peer 0 closing G by `close`, unseen
+    /// by peer 1, its write stamped later); synced. X, G, the write before, the close, the write
+    /// after.
+    fn writes_around_close(via: bool, close: impl FnOnce(&mut LocalPeer, Tid) -> CommitId) -> (LocalPeer, Tid, Tid, [CommitId; 3]) {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+        let (x, g) = (thing(&mut lp, a), thing(&mut lp, a));
+        lp.peers[0].engine.set_actor(&g, true).unwrap();
+        let write = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
+        let on = match via {
+            true => {
+                let h = thing(&mut lp, a);
+                lp.peers[0].engine.set_actor(&h, true).unwrap();
+                lp.peers[0].engine.grant(&x, &h, &write).unwrap();
+                h
+            }
+            false => x,
+        };
+        lp.peers[0].engine.grant(&on, &g, &write).unwrap();
+        lp.peers[0].engine.grant(&g, &b, &write).unwrap();
+        lp.peers[0].engine.grant(&x, &c, &ct::Grant { role: Role::Read, ..write }).unwrap();
+        lp.sync_all().unwrap();
+        let before = put(&mut lp, 1, x, 2);
+        lp.sync_all().unwrap();
+        let closing = close(&mut lp, g);
+        lp.advance(1_000);
+        let after = put(&mut lp, 1, x, 3);
+        lp.sync_all().unwrap();
+        (lp, x, g, [before, closing, after])
+    }
+
+    fn unmake(lp: &mut LocalPeer, g: Tid) -> CommitId {
+        lp.peers[0].engine.set_actor(&g, false).unwrap().commits[0]
+    }
+
+    fn put(lp: &mut LocalPeer, i: usize, x: Tid, v: i64) -> CommitId {
+        let mut m = Mutation::new();
+        m.set(x, &osis_base::Ak::new("x:a.0").unwrap(), &Value::Int(v)).unwrap();
+        lp.peers[i].commit(m).unwrap().unwrap()
+    }
+
+    fn valid(lp: &LocalPeer, i: usize, c: &CommitId) -> bool {
+        lp.peers[i].engine.core.ix.commits.get(c).unwrap_or_else(|| panic!("peer {i} holds {c:?}")).valid().iter().all(|v| *v)
+    }
+
+    // spec/permissions.md §1 Close, spec/crypto.md §3 Actors: an un-making closes its thing: a
+    // write through it stamped after the close is invalid at every node, one stamped before stands,
+    // and the un-making applies. Failed when the walk read no `actor.0` part as a closing part.
+    #[test]
+    fn a_write_through_an_unmade_holder_after_its_close_is_invalid_spec_perm_1() {
+        let (lp, _, g, [before, unmaking, after]) = writes_around_close(false, unmake);
+        for i in 0..3 {
+            assert!(valid(&lp, i, &before), "peer {i}: the write before the close stands");
+            assert!(valid(&lp, i, &unmaking), "peer {i}: the un-making applies");
+            assert!(!valid(&lp, i, &after), "peer {i}: the write after the close is invalid");
+            assert!(!lp.peers[i].engine.core.is_actor(&g), "peer {i}: G is no actor");
+        }
+    }
+
+    // spec/permissions.md §1 Close, §4 (Evidence of a commit: closing parts), §6: a destruction
+    // by request closes its thing as an un-making does: a write through it stamped after the close
+    // is invalid at every node, peer 2 (reading X alone) by the request X's unit carries with the
+    // destroyed G (`send_certificates`: the harness's sync sends the request as G's commit, which
+    // peer 2, holding G outside its node closure, does not keep).
+    #[test]
+    fn a_write_through_a_destroyed_holder_after_its_close_is_invalid_spec_perm_1() {
+        let (mut lp, x, g, [before, _, after]) = writes_around_close(false, |lp, g| {
+            let e = &mut lp.peers[0].engine;
+            let mut m = Mutation::new();
+            let now = e.now();
+            m.set(g, &ct::PURGE, &now).unwrap();
+            m.purge(osis_commit::PurgeItem::Aspect { tid: g, ak: ct::CREATED.name() });
+            e.commit(m).unwrap().unwrap()
+        });
+        lp.send_certificates(0, 2, &x).unwrap();
+        lp.peers[2].engine.settle_needs().unwrap();
+        assert!(lp.peers[0].engine.core.destroyed(&g), "G destroyed");
+        for i in 0..3 {
+            assert!(valid(&lp, i, &before), "peer {i}: the write before the close stands");
+            assert!(!valid(&lp, i, &after), "peer {i}: the write after the close is invalid");
+        }
+    }
+
+    // spec/crypto.md §3 Actors (a node writes `actor.0` true only on a thing not closed; a closed
+    // thing is no actor whatever its `actor.0` says): un-making is final. Failed when the writer
+    // made a closed thing an actor again and readers took its `actor.0` alone.
+    #[test]
+    fn unmaking_is_final_spec_crypto_3() {
+        let (mut lp, _, g, _) = writes_around_close(false, unmake);
+        assert!(lp.peers[0].engine.set_actor(&g, true).is_err(), "the writer refuses to make a closed thing an actor");
+        // a node skipping the writer's rule: its `actor.0` true applies, and G stays closed
+        let mut m = Mutation::new();
+        m.op(g, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
+        m.unchecked = true;
+        lp.peers[0].engine.core.skip_writer_rules = true;
+        lp.peers[0].commit(m).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        assert_eq!(lp.peers[2].engine.core.ix.actors.get(&g), Some(&true), "G's actor.0 says true");
+        assert!(!lp.peers[2].engine.core.is_actor(&g), "G is no actor");
+    }
+
+    // spec/permissions.md §4 (Evidence of a commit: every closing part on the holder of each grant
+    // of its path; Copies: S's cut, its grant-class parts): X's unit carries G's un-making, G
+    // holding write on X through H (no holder of X, so no public key record of it goes under X):
+    // peer 2, reading X alone, judges the write through G after its close invalid. Failed when no
+    // closing part was evidence, and when the evidence cut left it out.
+    #[test]
+    fn evidence_carries_a_holders_closing_parts_spec_perm_4() {
+        let (mut lp, x, g, [before, unmaking, after]) = writes_around_close(true, unmake);
+        let ev = lp.peers[0].engine.evidence(&[(x, vec![x])]).unwrap();
+        assert!(ev.required(&x).unwrap().contains_key(&(unmaking, g)), "the un-making of G is evidence of X's unit");
+        let certs = lp.peers[0].engine.certificates(&crate::sync::Unit::thing(x)).unwrap();
+        let ai = lp.peers[0].engine.header(&unmaking).unwrap().aspect_index(&g, "actor.0").unwrap();
+        assert!(certs.commits.get(&unmaking).is_some_and(|p| p.contains(&ai)), "X's unit carries its actor.0 part");
+        assert!(valid(&lp, 2, &before), "the write before the close stands");
+        assert!(!valid(&lp, 2, &after), "the write after the close is invalid");
+    }
+}

@@ -20,6 +20,7 @@ Layouts in `engine/records.rs` (and the module named); all are `*_local` store r
 | `dt/`+tid | things held destroyed |
 | `x/`+T+commit+ai, `xc/`+commit+ai+T | timers (expiry, keep bounds), and each again by its part |
 | `o/`+commit | commits voided by overlapping session ranges |
+| `um/`+commit+tid | role commits whose `actor.0` part writes false in its body, any validity (`ix.unmakings`, kept while the commit is held): the walk reads each as a closing part (`validity::read`) |
 | `g/`+tid+commit | `keys.0` parts whose held body wrote a keyset, any validity (`ix.keyset_parts`, kept while the commit is held); `ix.actors` = per thing whose `actor.0` is held, whether true (`apply::keys::refresh_actor`, at each state change and load) |
 | `k/`+thing | opened epochs of a thing (`established`, `claims`, `snapshot`; never re-inferred; written from the index's journal at each transaction's end, `index::write_secrets`, never by hand). Epochs derived from the mint admin's are computed, never stored (`Core::epochs`) |
 | `ou/`+commit+ai+epoch, `cs/`+tid | the epochs another's content parts were opened under (`per_unit::opened`); the read floor up to which a cut's state was owed (`rotation::floors::owe_state`) |

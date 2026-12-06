@@ -1009,7 +1009,8 @@ pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis
 
 /// Held commit `id` as the walk reads it (`osis_perm::HeldSet::commit`), a function of the index:
 /// part `ai` is aspect `ai`'s delta along the path the commit states for its thing, needing the
-/// role its aspect does, or nothing where the walk reads none of it (a grant write's aspect,
+/// role its aspect does, a closing part where it is an un-making (`Indexes::unmakings`), or
+/// nothing where the walk reads none of it (a grant write's aspect,
 /// `created.0`, a listing, a part whose path is not known, a void commit's, one that does not
 /// pass the epoch rule); then one part per purge item (`retention::purge::item_names`); its grant
 /// writes are its `RoleCommit`'s where it counts.
@@ -1023,6 +1024,11 @@ pub(crate) fn reading_of(core: &Core, id: &CommitId, h: &Header, view: &View) ->
     read(core, id, h, view, true)
 }
 
+
+/// Whether part `a` of commit `id` is an un-making (`Indexes::unmakings`).
+pub(crate) fn unmaking(core: &Core, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
+    a.ak.as_str() == "actor.0" && core.ix.unmakings.contains(&(*id, a.tid))
+}
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
 /// out: judging the commit's own deltas reads neither (`Judge::by_path`), and listing them
@@ -1038,6 +1044,11 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
             parts.push(none(a));
             continue;
         };
+        // an un-making is a closing part, grant-class (spec/permissions.md §1 Close)
+        if unmaking(core, id, a) {
+            parts.push(Part { on: a.tid, path, direct, kind: PartKind::Close });
+            continue;
+        }
         let class = if h.kind.is_compaction() {
             // a list naming it names the held commits it carries (spec/permissions.md §5.2
             // Copies); what it states of them is not read here
@@ -1141,6 +1152,11 @@ impl<'a> Judge<'a> {
         // a grant write is judged by the timeline
         if grant_ak(ak) {
             return true;
+        }
+        // a closing part holds where the walk applies it (spec/permissions.md §1 Close): its
+        // body joins `actor.0` then alone
+        if unmaking(core, id, a) {
+            return core.timelines().paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
         // an applied may-grant grant carries the grantee's boxes (spec/permissions.md §2): every
         // put on the thing applied as a may-grant grant (`overreach` checked the boxes

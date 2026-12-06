@@ -595,8 +595,9 @@ impl<S: Store> Timeline<S> {
     }
 
     /// Grant value `v` of holder `h` as its close leaves it (§1 Close): none once a closing part
-    /// closes it (at the end, or for a part at `at`). A record's `expires` is read by the walk
-    /// alone (issues/destroyed-holder-write-authority.md).
+    /// closes it (at the end, or for a part at `at`). A record's `expires` is read where a grant
+    /// is judged at a ts (`Records::closing`): the value keeps its own `until`, which the
+    /// finalize duty reads.
     fn closed_value(&self, h: &Tid, v: Option<Grant>, at: Option<(&Key, Ts)>) -> Option<Grant> {
         v.filter(|_| !self.paths.closed_by_part(h, at))
     }
@@ -627,7 +628,8 @@ impl<S: Store> Timeline<S> {
     /// The roster of `thing` (§5.1): its grants alive at `at`.
     pub fn roster(&self, thing: &Tid, at: At) -> BTreeMap<Tid, Grant> {
         let grants = self.edges_at(at.point);
-        grants.holders(thing).filter(|(_, e)| e.alive_at(at.ts)).map(|(m, e)| (*m, *e)).collect()
+        // a holder past its record's `expires` holds nothing (§1 Close)
+        grants.holders(thing).filter(|(m, e)| self.records.closing(m, e).alive_at(at.ts)).map(|(m, e)| (*m, *e)).collect()
     }
 
     /// Each holder of `thing` whose current grant does not say retain (§2), with the point of the

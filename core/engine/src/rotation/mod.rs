@@ -813,6 +813,10 @@ pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -
     if tx.core.is_actor(&t) == actor {
         return Ok(());
     }
+    // a close is final (spec/crypto.md §3 Actors)
+    if actor && tx.core.closed(&t) {
+        return Err(Error::Misuse("a closed thing is never an actor again"));
+    }
     if actor {
         let (c, rot) = actor_rot(tx, t, None, None, done)?;
         return recorded(tx, t, c, &rot, done);

@@ -23,7 +23,11 @@ pub type Copies = super::HeldCopies<CommitId, Tid, Holder>;
 /// One commit's copies, by thing.
 pub(crate) type CopyParts = BTreeMap<Tid, Vec<Part<Tid, Holder>>>;
 
-impl super::Holds<Tid> for Holder {}
+impl super::Holds<Tid> for Holder {
+    fn as_thing(&self) -> Option<Tid> {
+        self.thing()
+    }
+}
 
 /// Things to their records' holders (mint admin or key), of every held creation record: the walk's
 /// records.
@@ -98,11 +102,18 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
                 }
                 continue;
             }
-            on.push(Part::new(Kind::Content, hops(&t, false)));
+            // a closing part's path is grant-class (spec/permissions.md §1 Close)
+            match crate::apply::validity::unmaking(core, &id, a) {
+                true => on.push(Part::new(Kind::Close, hops(&t, true))),
+                false => on.push(Part::new(Kind::Content, hops(&t, false))),
+            }
         }
         for item in &h.purge {
-            let (t, _, _) = crate::retention::purge::item_names(item);
-            parts.entry(*t).or_default().push(Part::new(Kind::Content, hops(t, false)));
+            let (t, _, names) = crate::retention::purge::item_names(item);
+            match names {
+                osis_perm::paths::Names::Destroy => parts.entry(*t).or_default().push(Part::new(Kind::Close, hops(t, true))),
+                _ => parts.entry(*t).or_default().push(Part::new(Kind::Content, hops(t, false))),
+            }
         }
     }
     Ok(parts)

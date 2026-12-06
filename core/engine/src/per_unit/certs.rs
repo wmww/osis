@@ -247,7 +247,8 @@ impl Engine {
     }
 
     /// `cut`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's cut, each
-    /// part whole): evidence, its grant-class parts and, placing a listed key, its `keys.0`; keys,
+    /// part whole): evidence, its grant-class parts (an un-making among them; a destruction's request
+    /// goes with its destroyed thing, `minting_evidence`) and, placing a listed key, its `keys.0`; keys,
     /// its `keys.0` and `actor.0`. Beside a `keys.0` part, the commit's grant-class parts on
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
@@ -260,7 +261,8 @@ impl Engine {
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
             let take = match cut {
-                Cut::Evidence => grant(ak),
+                // its grant-class parts, closing parts among them (spec/permissions.md §1 Close)
+                Cut::Evidence => grant(ak) || crate::apply::validity::unmaking(&self.core, c, a),
                 Cut::Keys => KEY_AKS.contains(&ak),
             };
             if take {

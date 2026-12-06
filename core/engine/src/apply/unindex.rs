@@ -132,6 +132,12 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         core.ix.keyset_parts.remove(t, id);
         tx.txn.remove_local(&records::own_secrets_key(t, id), Shred::No)?;
     }
+    for a in v.aspects.iter().filter(|a| a.ak.as_str() == "actor.0") {
+        if core.ix.unmakings.remove(&(*id, a.tid)) {
+            core.touch();
+            tx.txn.remove_local(&records::unmaking_key(id, &a.tid), Shred::No)?;
+        }
+    }
     let void = core.ix.void.remove(id);
     super::set_pending(core, id, None);
     core.ix.unresolved.remove(id);

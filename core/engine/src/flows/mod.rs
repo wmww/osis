@@ -256,10 +256,16 @@ impl Core {
     }
 
     /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): its `actor.0` is
-    /// held and not true. A holder whose `actor.0` has not reached this node is not: a granter
-    /// judged it an actor, and nothing here says otherwise.
+    /// held and not true, or it is closed. A holder whose `actor.0` has not reached this node is
+    /// not: a granter judged it an actor, and nothing here says otherwise.
     pub(crate) fn unmade(&self, tid: &Tid) -> bool {
-        self.ix.actors.get(tid) == Some(&false)
+        self.ix.actors.get(tid) == Some(&false) || self.closed(tid)
+    }
+
+    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1 Close): for
+    /// good, whatever its `actor.0` says.
+    pub(crate) fn closed(&self, tid: &Tid) -> bool {
+        self.timelines().paths().closed(tid, None)
     }
 
     /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`
@@ -272,10 +278,10 @@ impl Core {
         }
     }
 
-    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): its `actor.0` is true. Only an
-    /// actor is granted a role.
+    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): its `actor.0` is true and it
+    /// is not closed. Only an actor is granted a role.
     pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        self.ix.actors.get(tid) == Some(&true)
+        self.ix.actors.get(tid) == Some(&true) && !self.closed(tid)
     }
 }
 

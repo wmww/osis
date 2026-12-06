@@ -75,6 +75,10 @@ pub const VOID: &[u8] = b"o/";
 /// Commits whose `keys.0` part on a thing wrote a keyset in its body (`Indexes::keyset_parts`;
 /// kept while the commit is held, whatever becomes of the body): `g/` + tid + commit ID.
 pub const OWN_SECRETS: &[u8] = b"g/";
+/// Role commits whose `actor.0` part on a thing writes false in its body, a closing part
+/// (`Indexes::unmakings`; kept while the commit is held, whatever becomes of the body): `um/` +
+/// commit ID + tid.
+pub const UNMAKINGS: &[u8] = b"um/";
 /// The epochs sections of commits another wrote opened under, per part, and those this node's own
 /// content parts were made under where their floor is above 0 (`per_unit::opened`):
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)
@@ -156,6 +160,11 @@ pub fn named_permanent_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
 
 pub fn own_secrets_key(tid: &Tid, id: &CommitId) -> Vec<u8> {
     [OWN_SECRETS, tid.as_bytes(), &id.0[..]].concat()
+}
+
+/// The `UNMAKINGS` row of commit `id`'s un-making of `tid`.
+pub fn unmaking_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
+    [UNMAKINGS, &id.0[..], tid.as_bytes()].concat()
 }
 
 pub fn commit_key(id: &CommitId) -> Vec<u8> {
