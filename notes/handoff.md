@@ -1,9 +1,9 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The path); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat and Binnacle.
+> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The work); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat and Binnacle.
 
 ## In flight
-Tess's direction (after the dependent-things refactor): (1) forks is the next design talk, then a major spec rewrite; (2) main working and acceptable; (3) smooth workflow, the gate under 10 minutes; (4) simplify: root out machinery a refactor left unneeded. Workflow: every change is worker, then a fresh reviewer, then the gate, then merge (an hour or two for a big job, half an hour for a small one). Up to four agents including reviewers, about half on workflow/cleanup. Opens (spec/sync-opens.md §6 membership): bug-fixing paused but for data loss and security; a redesign study runs; simplifying it at agent cost alone needs no confirmation; a trade-off touching behaviour or performance goes to Tess with alternatives.
-- **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The path).
+The plan and its rules: notes/priorities.md. Running (Binnacle): `opens-build` (branch `opens-build`; reviewer and gate owed before merge), `rank-model` (rank model and deletion plan), `evidence-study`. Next: the lossless gate selection (run only the default tests a change can affect).
+- **Root-broken promises** (notes/promises.md, Broken at the root): umbrellas issues/diverged-while-held.md, issues/roster-shown-past-promise.md, issues/work-grows-past-change.md, issues/waits-on-a-designated-node.md; on notes/priorities.md (The work).
 - **Branch `cleat-addresses`** (worktree .worktrees/wt1, claimed, clean): superseded by the built carriage (notes/carriage-design.md); due to be deleted from GitHub, wt1 released.
 
 ## Waiting on Tess
