@@ -46,7 +46,6 @@ A brief names its prompt and adds only the task:
 > Worker session `<name>` (coordinator: `<you>`). Prompt: notes/agents/worker.md.
 
 Then: the goal and why; what is ruled out; where to read; what is out of scope, and which concurrent job touches the same files; what done looks like. A reviewer brief gives the commits, the branch and what the session was meant to do, plus any doubt to check hard. Nothing the prompt files, CLAUDE.md, notes/agents/common.md or notes/build.md already say.
-- Start the agent's shell with the plugins' `bin` directories on PATH (`which wt claudewait` in your shell gives them).
 - State facts as measured or as guesses. Replay a failure on current main before briefing it (a seed's result flips across builds); a differential failure goes as its script and failure rate. A cause someone claimed is a lead.
 - Size a job by one probe per failing test, not by a label.
 
