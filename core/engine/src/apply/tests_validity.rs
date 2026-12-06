@@ -361,9 +361,10 @@ mod tests {
     // reader's delta putting and removing `steps` entries and naming an epoch of the mint admin
     // is valid along a path through the mint admin M; the same by a reader of T outside M (who
     // derives neither, so whose entries are junk pinning T's head where M's secrets are not
-    // held) is invalid; one resetting the field, or writing `steps`
-    // beside the admin keyset, needs admin. Failed when every field but a writer's needed admin,
-    // with `through_mint_admin` disabled, and with `role_path` stating the direct path.
+    // held) is invalid; a name of an epoch of r needs r; one resetting the field, or writing
+    // `steps` beside the admin keyset, needs admin. Failed when every field but a writer's needed
+    // admin, with `through_mint_admin` disabled, with `role_path` stating the direct path, and
+    // with every name needing read alone.
     #[test]
     fn steps_and_derived_entries_need_read_through_the_mint_admin_spec_perm_3() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
@@ -379,10 +380,11 @@ mod tests {
         let steps = |path: Vec<osis_crdt::PathSeg>, op: osis_crdt::Op| osis_crdt::PathOp { path: [vec![osis_crdt::PathSeg::Field(crate::flows::STEPS)], path].concat(), op };
         // an epoch of M far above any it holds
         let fake = ct::Derivation { salt: [0; 16], base: ct::Epoch { n: 1 << 40, nonce: [9; 32] } };
-        let name = osis_crdt::PathOp {
-            path: vec![osis_crdt::PathSeg::Field(crate::flows::DERIVED), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&osis_keys::aspects::history_key(Role::Read, &osis_crypto::Epoch::new(1 << 40, [8; 32]).unwrap())))],
+        let name_at = |r: Role| osis_crdt::PathOp {
+            path: vec![osis_crdt::PathSeg::Field(crate::flows::DERIVED), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&osis_keys::aspects::history_key(r, &osis_crypto::Epoch::new(1 << 40, [8; 32]).unwrap())))],
             op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&fake)),
         };
+        let name = name_at(Role::Read);
         let write = |lp: &mut LocalPeer, by: usize, ops: Vec<osis_crdt::PathOp>| {
             let mut mu = Mutation::new();
             for o in ops {
@@ -397,6 +399,9 @@ mod tests {
         let named = write(&mut lp, 1, vec![name.clone()]);
         let outside = write(&mut lp, 2, vec![put(1)]);
         let spoof = write(&mut lp, 2, vec![name]);
+        // a name of an admin epoch needs admin through M: a reader of M does not derive it
+        let above = write(&mut lp, 1, vec![name_at(Role::Admin)]);
+        let admin = write(&mut lp, 0, vec![name_at(Role::Admin)]);
         let reset = write(&mut lp, 1, vec![steps(vec![], osis_crdt::Op::Replace(Value::Map(Default::default())))]);
         let marked = write(&mut lp, 1, vec![put(3), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
         // a reader of M granted T directly too states its path through M (`role_path`), not
@@ -405,7 +410,7 @@ mod tests {
         lp.sync_all().unwrap();
         let both = write(&mut lp, 1, vec![put(4)]);
         lp.sync_all().unwrap();
-        for (id, valid, what) in [(ok, true, "steps through M"), (named, true, "a name through M"), (both, true, "steps by a reader of M and T"), (outside, false, "steps outside M"), (spoof, false, "a name outside M"), (reset, false, "a reset"), (marked, false, "beside a keyset")] {
+        for (id, valid, what) in [(ok, true, "steps through M"), (named, true, "a name through M"), (both, true, "steps by a reader of M and T"), (outside, false, "steps outside M"), (spoof, false, "a name outside M"), (above, false, "an admin name by a reader of M"), (admin, true, "an admin name by M's admin"), (reset, false, "a reset"), (marked, false, "beside a keyset")] {
             let h = lp.peers[0].engine.header(&id).unwrap();
             let ki = h.aspect_index(&t, "keys.0").unwrap();
             assert_eq!(lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{what}");
