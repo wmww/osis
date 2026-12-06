@@ -9,7 +9,8 @@ import test_select
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_select.py")
 
 # base <- mid <- top; model is only a dev-dependency of mid and pathy, and a fuzzing-only one of fz
-# (base <- fz <- fzuser); osis-sim depends on mid; leaf depends on nothing.
+# (base <- fz <- fzuser); osis-sim depends on mid; leaf depends on nothing; app (not a default member,
+# as the GUI) depends on top.
 CRATES = {
     "core/base": ("osis-base", ""),
     "core/mid": ("osis-mid", 'osis-base = { path = "../base" }\n[dev-dependencies]\nheld-model = { path = "../test/model" }\n'),
@@ -20,6 +21,7 @@ CRATES = {
     "core/fz": ("osis-fz", "osis-base = { path = \"../base\" }\n[target.'cfg(fuzzing)'.dependencies]\nheld-model = { path = \"../test/model\" }\n"),
     "core/fzuser": ("osis-fzuser", 'osis-fz = { path = "../fz" }\n'),
     "core/pathy": ("osis-pathy", '[dev-dependencies]\nheld-model = { path = "../test/model" }\n'),
+    "app": ("osis-app", 'osis-top = { path = "../core/top" }\n'),
 }
 PROP = '#[test]\n#[ignore = "property"]\nfn {}() {{}}\n'
 
@@ -71,7 +73,8 @@ def check(name, text, *want, absent=()):
 d = tempfile.mkdtemp()
 os.chdir(d)
 members = ", ".join(f'"{p}"' for p in CRATES)
-write("Cargo.toml", f"[workspace]\nresolver = \"2\"\nmembers = [{members}]\n")
+defaults = ", ".join(f'"{p}"' for p in CRATES if p != "app")
+write("Cargo.toml", f"[workspace]\nresolver = \"2\"\nmembers = [{members}]\ndefault-members = [{defaults}]\n")
 for path, (name, deps) in CRATES.items():
     write(f"{path}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n[lib]\npath = "src/lib.rs"\n[dependencies]\n{deps}')
 write("core/base/src/lib.rs", PROP.format("base_prop_large") + '#[test] #[ignore] fn base_inline_large() {}\n#[test]\n#[ignore]\n// fn decoy_large names nothing\nfn base_after_comment_large() {}\n')
@@ -110,6 +113,7 @@ write("core/fzuser/src/lib.rs", PROP.format("fzuser_large"))
 write("core/top/src/lib.rs", PROP.format("top_exhaustive"))
 write("core/test/model/src/lib.rs", PROP.format("model_large"))
 write("core/test/sim/src/lib.rs", "")
+write("app/src/lib.rs", "")
 write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "macro_rules! t { ($n:ident) => { #[test]\n#[ignore]\nfn $n() {} } }\n")
 for f in ("notes/a.md", "tools/x.sh", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
     write(f, "x\n")
@@ -127,25 +131,25 @@ git("remote", "add", "origin", ".")
 git("fetch", "-q", "origin", "main")
 
 t = out("--paths", "notes/a.md")
-check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 9", "nothing to run", absent=["cargo test"])
+check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 10", "default tests: none", "GUI tests: none", "nothing to run", absent=["cargo test"])
 
 t = out("--paths", "core/mid/src/lib.rs")
-check("dependents", t, "crates selected: 3 of 9", "mid_it_plain ", "mid_prop_plain_spec_crdt_4", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
+check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI tests: osis-app\n", "mid_it_plain ", "mid_prop_plain_spec_crdt_4", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
 check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
 check("substring filter", t, "--skip mid_it_plain_over_quic")
 check("env", t, "OSIS_ORDER_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDER_SEED=", "OSIS_ORDER_SEEDS="])
 
 t = out("--paths", "core/test/model/src/lib.rs")
-check("dev edge selects and stops", t, "crates selected: 4 of 9", "held-model: model_large", "osis-mid: mid_child_large mid_dup_large mid_helper_large mid_macro_large mid_renamed_large mid_single_large mid_via_helper_large\n", "osis-pathy: pathy_large",
+check("dev edge selects and stops", t, "crates selected: 4 of 10", "default tests: held-model, osis-fz, osis-mid, osis-pathy\n", "GUI tests: none", "held-model: model_large", "osis-mid: mid_child_large mid_dup_large mid_helper_large mid_macro_large mid_renamed_large mid_single_large mid_via_helper_large\n", "osis-pathy: pathy_large",
       "osis-mid through dev dependencies only", "osis-fz: fz_large", absent=["osis-top:", "every scenario", "fzuser_large", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "--skip model_large", "--skip mid_dup_large"])
 
 # test-only edits select their own crate's properties in the same place (tests/ or src/), no dependent
 t = out("--paths", "core/mid/tests/it/via.rs")
-check("tests/ edit", t, "crates selected: 1 of 9: osis-mid", "test-only edits: the properties under its tests/", "mid_it_plain ", "mid_helper_large", "mid_single_large",
+check("tests/ edit", t, "crates selected: 1 of 10: osis-mid", "default tests: osis-mid\n", "test-only edits: the properties under its tests/", "mid_it_plain ", "mid_helper_large", "mid_single_large",
       absent=["mid_prop_plain_spec_crdt_4", "mid_cfg_test_large", "top_exhaustive", "every scenario"])
 for f in ("core/mid/src/t.rs", "core/mid/src/t/inner.rs", "core/mid/src/t2.rs"):
     t = out("--paths", f)
-    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 9: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain_spec_crdt_4", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive", "every scenario"])
+    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain_spec_crdt_4", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive", "every scenario"])
 t = out("--paths", "core/mid/src/t.rs", "core/mid/tests/it/via.rs")
 check("both targets", t, "under its src/ and tests/", "mid_cfg_test_large", "mid_it_plain ", absent=["top_exhaustive"])
 for f, why in (("core/mid/src/t3.rs", "cfg(any(test, ..))"), ("core/mid/tests/it/read.rs", "read as text by a dependent"), ("core/mid/src/gone.rs", "not in the tree"),
@@ -154,33 +158,33 @@ for f, why in (("core/mid/src/t3.rs", "cfg(any(test, ..))"), ("core/mid/tests/it
     check(f"not test-only: {why}", t, absent=["test-only"])
 check("not test-only: carries on", out("--paths", "core/mid/src/t3.rs"), "top_exhaustive", "every scenario")
 t = out("--paths", "core/mid/tests/it/via.rs", "core/mid/src/lib.rs")
-check("test-only beside code: the code's selection", t, "crates selected: 3 of 9", "top_exhaustive", "mid_it_plain ", absent=["test-only"])
+check("test-only beside code: the code's selection", t, "crates selected: 4 of 10", "top_exhaustive", "mid_it_plain ", absent=["test-only"])
 t = out("--paths", "core/mid/tests/it/via.rs", "core/test/model/src/lib.rs")
 check("test-only beside a dev-reach of the same crate", t, "mid_it_plain ", "mid_helper_large", "model_large", absent=["top_exhaustive", "mid_cfg_test_large"])
 
 t = out("--paths", "core/base/src/lib.rs")
-check("low crate", t, "crates selected: 6 of 9", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", "every scenario", absent=["leaf_large", "held-model:", "decoy_large"])
+check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", "every scenario", absent=["leaf_large", "held-model:", "decoy_large"])
 
 t = out("--paths", "core/base/testenv-known.txt")
 check("pinned by policy.py", t, "selects nothing: core/base/testenv-known.txt (tools/policy.py", "crates touched: none", "nothing to run", absent=["base_prop_large"])
 
 t = out("--paths", "core/base/testenv-known.txt", "core/leaf/src/lib.rs")
-check("pinned beside code", t, "crates touched: osis-leaf", "crates selected: 1 of 9", "leaf_large", absent=["base_prop_large"])
+check("pinned beside code", t, "crates touched: osis-leaf", "crates selected: 1 of 10", "leaf_large", absent=["base_prop_large"])
 
 t = out("--paths", "Cargo.lock")
-check("workspace config", t, "crates selected: 9 of 9", "every crate", "leaf_large", "model_large", "not read: core/leaf/src/lib.rs:5")
+check("workspace config", t, "crates selected: 10 of 10", "every crate: Cargo.lock: workspace build config", "every crate", "leaf_large", "model_large", "not read: core/leaf/src/lib.rs:5")
 
-t = out("--paths", "tools/x.sh")
-check("tools", t, "selects nothing: tools/x.sh (the tools' own tests", "nothing to run")
-
-t = out("--paths", "schema/core.osis")
-check("schema file names its readers", t, "crates touched: osis-mid", "top_exhaustive")
-
-t = out("--paths", "schema/orphan.osis", "schema/README.md")
-check("schema without a reader", t, "schema/orphan.osis (no workspace crate reads it)", "schema/README.md (no crate, not classified", "nothing to run")
-
-t = out("--paths", "core/test/tla/x.tla", "weird.txt")
-check("outside any crate", t, "(core/test/tla/run.sh", "weird.txt (no crate, not classified", "nothing to run")
+# outside every crate: every crate, unless known to be read by no test
+for f, why in (("tools/x.sh", "the gate's own runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
+    check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI tests: osis-app")
+t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md")
+check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)", "nothing to run")
+# a source reading notes/: a notes path selects every crate
+write("core/leaf/src/r.rs", 'const S: &str = include_str!("../../../notes/a.md");\n')
+git("add", "-A")
+check("notes read by a crate", out("--paths", "notes/a.md"), "(every crate: notes/a.md: read by a crate", "crates selected: 10 of 10")
+os.remove("core/leaf/src/r.rs")
+git("add", "-A")
 
 # a real diff: uses merge-base with origin/main and picks up untracked files
 git("checkout", "-qb", "t")
@@ -213,10 +217,12 @@ write("tools/known_failures.txt", "osis-mid/m::mid_it_plain rate:OSIS_ORDER_SEED
 check("--emit report", out("--emit", emitted, "--paths", "core/mid/src/lib.rs"), "crates selected")
 lines = open(emitted).read().splitlines()
 kinds = [l.split(" ", 1)[0] for l in lines]
-if kinds != ["kept", "build", "build", "check", "run", "run", "run", "run"]:
+if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "run", "run", "gui"]:
     print(f"FAIL --emit: line kinds {kinds}\n" + "\n".join(lines))
     fails = 1
-check("--emit", "\n".join(lines), "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
+check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top --no-run\n",
+      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top\n", "gui -p osis-app",
+      "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
       "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
       "run gate.properties env ", "OSIS_ORDER_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
       "run gate.replay printf 'gate: replay %s %s\\n' osis-mid/m::mid_it_plain rate:OSIS_ORDER_SEED=5,OSIS_SYNC_START=1 && env OSIS_ORDER_SEED=5 OSIS_SYNC_START=1 cargo test --locked --no-fail-fast -p osis-mid --tests -- --exact m::mid_it_plain --include-ignored",
@@ -244,7 +250,7 @@ if listed("a_large", "--", "false").returncode != 1:
 
 # --all: every crate, whatever the diff
 t = out("--all")
-check("--all", t, "every crate (--all)", "crates selected: 9 of 9", "leaf_large", "model_large")
+check("--all", t, "every crate (--all)", "crates selected: 10 of 10", "GUI tests: osis-app\n", "cargo test --locked --no-fail-fast --no-run", "leaf_large", "model_large")
 
 # closure, on edges in the order that once lost a dependent: y is reached by a dev edge first
 via = {"x": [("y", {"dev"}, "x"), ("z", {"normal"}, "x")], "z": [("y", {"normal"}, "z")], "y": [("w", {"normal"}, "y")]}

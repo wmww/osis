@@ -29,7 +29,7 @@ Everything runs locally; there is no CI.
 
 | when | what | how |
 |---|---|---|
-| the gate, once per reviewed change | the default tests (every test not `#[ignore]`) plus the properties and sim scenarios the change reaches, at small size | `tools/gate.sh` (notes/gate.md) |
+| the gate, once per reviewed change | the default tests (every test not `#[ignore]`), properties and sim scenarios of the crates the change reaches (properties at small size) | `tools/gate.sh` (notes/gate.md) |
 | release checks | the same at large size on fresh seeds | Release checks, below |
 | by hand | fuzz, TLA+, model searches beyond the gate's samples, benches, memory checks, coverage, real-network tests, `#[ignore]` tests without a size word | By hand, below |
 

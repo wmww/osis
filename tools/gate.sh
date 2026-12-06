@@ -187,15 +187,17 @@ gui_lint() { limited gate.gui-lint cargo clippy $gui_pkgs --all-targets --locked
 # Android triple (its own artifacts under target/aarch64-linux-android/, check only, the host's
 # build scripts and proc macros shared). No rust target or NDK fails here with what to install.
 android_lint() { limited gate.android app/android/with-ndk aarch64-linux-android cargo clippy -p osis-android --target aarch64-linux-android --locked -- -D warnings; }
+# the GUI packages whose tests run: every one on a GUI-only change, else the selection's (`gui` line)
+gui_tested=$gui_pkgs
 # the GUI's test binaries, built in the build stage so gate.gui-tests measures only the tests
-gui_build_cmd="cargo test $gui_pkgs --locked --no-fail-fast --no-run"
+gui_build_cmd() { echo "cargo test $gui_tested --locked --no-fail-fast --no-run"; }
 # shellcheck disable=SC2086
-gui_test() { echo "expect gate.gui-tests" >> "$sel"; tested gate.gui-tests "$tmp/gui.log" python3 "$tools/targets.py" --watch cargo test $gui_pkgs --locked --no-fail-fast; }
+gui_test() { echo "expect gate.gui-tests" >> "$sel"; tested gate.gui-tests "$tmp/gui.log" python3 "$tools/targets.py" --watch cargo test $gui_tested --locked --no-fail-fast; }
 # A change of the GUI and docs alone: no core build or test. Called from `if` bodies only: in an
 # `a || f` list `set -e` is off inside f.
 gui_only() {
   gui_lint
-  limited build $gui_build_cmd
+  limited build sh -c "$(gui_build_cmd)"
   build_cpu=$step_cpu build_wall=$step_wall
   gui_test
   if [ -n "$unify" ]; then limited gate.unify unification_check; fi
@@ -251,15 +253,15 @@ if [ "$core" = comments ]; then
   passed 0 ", comments-only change: builds, tests but doctests, and deny skipped"
   exit 0
 fi
-# the tests the gate runs, as `build CMD` and `run CMD` lines: the default tests, then the branch's
-# selection (properties and sim scenarios at small size, on one random offset)
-printf '%s\n' "build cargo test --locked --no-fail-fast --no-run" "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast" > "$sel"
+# the tests the gate runs, as `build CMD`, `run CMD` and `gui PKGS` lines: the branch's selection
+# (default tests, GUI tests, properties and sim scenarios at small size, on one random offset)
+: > "$sel"
 offset=$(python3 -c 'import random; print(random.randrange(10**12))')
 if [ "$select" = all ]; then from=--all; else from="--base $base"; fi
 # shellcheck disable=SC2086
 step python3 tools/test_select.py $from --offset "$offset" --emit "$sel"
-# the GUI tests run on every full gate: a core change can break the app
-echo "build $gui_build_cmd" >> "$sel"
+gui_tested=$(sed -n 's/^gui //p' "$sel")
+[ -z "$gui_tested" ] || echo "build $(gui_build_cmd)" >> "$sel"
 # lints before tests: a lint failure found after minutes of tests wastes them;
 # core's, then the GUI's on the same artifacts (the core crates are linted already)
 limited gate.clippy cargo clippy --all-targets --locked -- -D warnings
@@ -307,7 +309,7 @@ limited gate.deny deny
 # A failing stage ends neither the hold nor the gate: the summary follows. The GUI tests run
 # first, unlocked: the hold's base replays (tools/gate_base.py) leave the branch's changed crates to
 # rebuild.
-gui_test
+if [ -n "$gui_tested" ]; then gui_test; else echo "== GUI tests skipped (the change reaches no GUI package)"; fi
 wf=$tmp/wait
 export HEAVY_WAIT_FILE="$wf"
 step tools/heavy --gate sh tools/gate.sh --held "$sel" ${base:+--base "$base"} || :

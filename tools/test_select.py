@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The gate's selection (notes/gate.md, The selection): a branch's properties and sim scenarios at small
-size, computed from what it touched. tools/gate.sh runs them in its one hold of the heavy lock.
+"""The gate's selection (notes/gate.md, The selection): a branch's default tests, GUI tests, properties
+and sim scenarios at small size, computed from what it touched. tools/gate.sh runs them in its one
+hold of the heavy lock (the GUI tests before it).
 
   tools/test_select.py [--base REV | --all] [--offset N]          print the selection and its commands
   tools/test_select.py --paths PATH...                            select for these paths, not a diff
-  tools/test_select.py --emit FILE ...                             also append the gate's `build CMD`, `check CMD` and `run LIMIT CMD` lines to FILE
+  tools/test_select.py --emit FILE ...                             also append the gate's `build CMD`, `check CMD`, `run LIMIT CMD` and `gui PKGS` lines to FILE
   tools/test_select.py --listed NAME... -- CMD...                  run CMD (a `cargo test ... -- --list`), fail naming each NAME it lists no test of
 
 The default base is the merge base with origin/main as last fetched, as in the gate (local main lags).
@@ -12,13 +13,17 @@ The default base is the merge base with origin/main as last fetched, as in the g
 The properties run under tools/prop_run.py (cargo's runner): each test in its own process, its CPU
 measured by the gate.
 
-The set: every property test, at small size, of the crates the paths touch and their dependents
-(the Cargo graph), and every sim scenario if osis-sim is one of those; `--all` selects every crate.
-A file in PINNED (run-time data whose meaning an instant check fixes) selects nothing, nor in a
-diff does a .toml file whose changed lines are all blank or comments (gate_paths.toml_quiet).
+The set: the crates the paths touch and their dependents (the Cargo graph): each one's default tests
+(the GUI's, `gui PKGS`, before the hold) and its property tests at small size, and every sim
+scenario if osis-sim is one of those; `--all` selects every crate. A path outside every crate
+selects every crate (WHOLE: the workspace's build config, tools/, schema/, anything unclassified)
+unless OUTSIDE names it as read by no test. A file in PINNED (run-time data whose meaning an
+instant check fixes) selects nothing, nor in a diff does a .toml file whose changed lines are all
+blank or comments (gate_paths.toml_quiet).
 A dependent is reached through normal and build edges; a dev (or cfg(fuzzing)) edge selects that
 one crate and stops, since a dev dependency is linked only into that crate's own tests, and of a
-crate reached only so, only the properties in files that can call the dependency (`reaching`).
+crate reached only so, only the properties in files that can call the dependency (`reaching`); its
+default tests all run.
 
 A property test is an `#[ignore]` test whose name ends in a size word (SIZE_WORD), before any
 `_spec_*` suffix. Nothing else names one: a new property test is picked up by its name alone.
@@ -50,15 +55,25 @@ SIM_SEEDS = 15
 # Variables that shift a harness's seeds without choosing one: every `_START`, and the two
 # xor'ed into each run's seed. `OSIS_ORDER_SEED` and the like pick a single seed: never set.
 XOR_SEEDS = ("OSIS_CRDT_SEED", "OSIS_PERM_SEED")
-# Build configuration of the whole workspace: every crate.
-WHOLE = ("Cargo.toml", "Cargo.lock", ".cargo/", "rust-toolchain")
-# Paths that hold no code a test runs, with what covers them instead.
-OUTSIDE = (
-    ("notes/", "notes"), ("spec/", "spec"), ("issues/", "issues"), ("docs/", "docs"),
-    ("tools/", "the tools' own tests, in the gate"),
-    ("core/test/tla/", "core/test/tla/run.sh <module> for an edited module"),
-    ("core/test/fuzz/", "fuzz targets, by hand"),
+# Paths outside every crate that select every crate, and why: what every test is built or run with.
+WHOLE = (
+    (("Cargo.toml", "Cargo.lock", ".cargo/", "rust-toolchain"), "workspace build config"),
+    (("tools/",), "the gate's own runners and lists"),
+    (("schema/",), "the schemas the crates build from"),
 )
+# Paths outside every crate that no test reads, with what covers them instead. Anything else outside
+# a crate selects every crate. A Rust line reading spec/, notes/ or issues/ (gate_paths.readers) makes
+# those every crate too.
+OUTSIDE = (
+    ("notes/", "notes"), ("spec/", "spec"), ("issues/", "issues"), ("docs/", "docs"), ("vision/", "the model"),
+    ("core/test/tla/", "core/test/tla/run.sh <module> for an edited module"),
+    ("core/test/fuzz/", "the gate's fuzz check"),
+    ("clippy.toml", "the gate's lints"), ("deny.toml", "the gate's cargo deny"),
+    ("README.md", "no code reads it"), ("AGENTS.md", "no code reads it"), ("CLAUDE.md", "no code reads it"),
+    ("LICENSE", "no code reads it"), (".gitignore", "no code reads it"), (".gitattributes", "the tools' own tests"),
+    (".claude/", "agent settings"),
+)
+READ = ("spec/", "notes/", "issues/")
 # Files inside a crate that compile into nothing and whose meaning to every reader an instant check fixes
 # from the sources: an edit that could change what a test sees fails that check, so no test is
 # selected. A file listed here must be read at run time only (no include_str!, no build.rs).
@@ -72,7 +87,7 @@ def run(*cmd, cwd=None):
 
 
 def metadata():
-    """The workspace: {name: dir relative to root}, {name: [(dependent, kinds)]}."""
+    """The workspace: {name: dir relative to root}, {name: [(dependent, kinds)]}, the default members' names."""
     m = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked"))
     root = m["workspace_root"]
     names = {}
@@ -91,7 +106,7 @@ def metadata():
                 # to the gate it links test code only, as a dev edge does
                 kinds = {"dev" if k.get("target") == "cfg(fuzzing)" else k["kind"] or "normal" for k in d["dep_kinds"]}
                 users[names[d["pkg"]]].append((names[node["id"]], kinds, d["name"]))
-    return dirs, users
+    return dirs, users, {names[i] for i in m.get("workspace_default_members", m["workspace_members"])}
 
 
 def changed(base):
@@ -109,18 +124,11 @@ def owner(path, dirs):
     return max(found)[1] if found else None
 
 
-def schema_readers(path, dirs):
-    """The crates whose Rust sources name this schema file (build.rs, include_str!)."""
-    name = path.split("/", 1)[1]
-    hits = subprocess.run(["git", "grep", "-l", "-F", f"schema/{name}", "--", "*.rs"], capture_output=True, text=True).stdout
-    return {c for c in (owner(f, dirs) for f in hits.split()) if c}
-
-
 def classify(paths, dirs):
-    """(crates touched, whole workspace?, {path: why it selects nothing}, {crate: the target
+    """(crates touched, why every crate is or None, {path: why it selects nothing}, {crate: the target
     directories of its test-only files}). A crate whose every touched file is test-only code
     (`test_only`) is in the last only."""
-    touched, whole, nothing, local = set(), False, {}, {}
+    touched, whole, nothing, local = set(), None, {}, {}
     for p in paths:
         c = owner(p, dirs)
         pinned = next((why for f, why in PINNED if p == f), None)
@@ -132,15 +140,12 @@ def classify(paths, dirs):
                 local.setdefault(c, set()).add(t)
             else:
                 touched.add(c)
-        elif p.startswith(WHOLE):
-            whole = True
-        elif p.startswith("schema/") and p.endswith(".osis"):
-            readers = schema_readers(p, dirs)
-            touched |= readers
-            if not readers:
-                nothing[p] = "no workspace crate reads it"
+        elif w := next((why for prefixes, why in WHOLE if p.startswith(prefixes)), None):
+            whole = whole or f"{p}: {w}"
+        elif (o := next((why for prefix, why in OUTSIDE if p.startswith(prefix)), None)) and not (p.startswith(READ) and gate_paths.readers()):
+            nothing[p] = o
         else:
-            nothing[p] = next((why for prefix, why in OUTSIDE if p.startswith(prefix)), "no crate, not classified: read it")
+            whole = whole or f"{p}: {'read by a crate' if o else 'outside every crate, not known to be read by none'}"
     return touched, whole, nothing, {c: t for c, t in local.items() if c not in touched}
 
 
@@ -394,17 +399,26 @@ def main():
     if offset is None:
         offset = random.randrange(10**12)
 
-    dirs, users = metadata()
+    dirs, users, defaults = metadata()
     touched, whole, nothing, local = classify([p for p in paths if p not in quiet], dirs)
     nothing.update(quiet)
-    whole = whole or every
+    whole = "--all" if every else whole
     selected = dict.fromkeys(dirs) if whole else closure(touched, users)
     local = {} if whole else {c: t for c, t in local.items() if selected.get(c, 0) is not None}
     props, others, unread = properties(selected, dirs, local)
     sim = "osis-sim" in selected
+    chosen = set(selected) | set(local)
+    # default tests: every target of each chosen crate (a crate reached by a dev edge or test-only
+    # edits too: its tests are its default targets, whatever file they sit in); bare `cargo test`
+    # when that is every default member
+    core_t, gui_t = sorted(chosen & defaults), sorted(chosen - defaults)
+    core_pkgs = [] if set(core_t) == defaults else [a for c in core_t for a in ("-p", c)]
 
     # unlocked builds first, with the same cargo arguments as the runs, so the runs build nothing
     build, checks, cmds, replays = [], [], [], []
+    if core_t:
+        build.append(["cargo", "test", "--locked", "--no-fail-fast", *core_pkgs, "--no-run"])
+        cmds.append(("default-tests", ["python3", "tools/targets.py", "--watch", "cargo", "test", "--locked", "--no-fail-fast", *core_pkgs]))
     if props:
         pkgs, filters = cargo_args(props, others)
         build.append(["cargo", "test", "--locked", *pkgs, "--tests", "--no-run"])
@@ -430,14 +444,13 @@ def main():
     if emit:
         with open(emit, "a") as f:
             f.writelines([f"build {shlex.join(b)}\n" for b in build] + [f"check {shlex.join(c)}\n" for c in checks] + [f"run {n} {shlex.join(c)}\n" for n, c in cmds]
-                         + [f"run {gate_failures.REPLAY_STAGE} {r}\n" for r in replays])
+                         + [f"run {gate_failures.REPLAY_STAGE} {r}\n" for r in replays] + ([f"gui {shlex.join(a for c in gui_t for a in ('-p', c))}\n"] if gui_t else []))
 
     print(f"paths: {'every crate (--all)' if every else len(paths)}")
     for p, why in sorted(nothing.items()):
         print(f"  selects nothing: {p} ({why})")
-    print(f"crates touched: {', '.join(sorted(touched | set(local))) or 'none'}{' (workspace build config: every crate)' if whole and not every else ''}")
+    print(f"crates touched: {', '.join(sorted(touched | set(local))) or 'none'}{f' (every crate: {whole})' if whole and not every else ''}")
     # more than half: the graph says so, and trimming it by hand would hide a real dependent
-    chosen = set(selected) | set(local)
     note = " (nearly everything: expected for a crate this far down the graph)" if not whole and len(chosen) * 2 > len(dirs) else ""
     print(f"crates selected: {len(chosen)} of {len(dirs)}{note}: {', '.join(sorted(chosen)) or 'none'}")
     for c, via in sorted(selected.items()):
@@ -445,6 +458,8 @@ def main():
             print(f"  {c} through dev dependencies only: the properties in files reaching {', '.join(sorted(via))}")
     for c, t in sorted(local.items()):
         print(f"  {c}: test-only edits: the properties under its {' and '.join(f'{x}/' for x in sorted(t))} (its dependents never link them)")
+    print(f"default tests: {', '.join(core_t) or 'none'}")
+    print(f"GUI tests: {', '.join(gui_t) or 'none'}")
     count = sum(len(v) for v in props.values())
     print(f"property tests: {count}")
     for c, names in props.items():
@@ -457,7 +472,7 @@ def main():
         # --paths takes the rest of the line, so it goes last
         how = ["--all"] if every else ["--paths", *paths] if given else ["--base", base] if base else []
         print(f"offset: {offset} (replay this selection: {shlex.join(['tools/test_select.py', '--offset', str(offset), *how])})")
-    if not cmds and not replays:
+    if not cmds and not replays and not gui_t:
         print("nothing to run")
         return 0
     print("commands (tools/gate.sh builds and checks, then runs these in its hold of the heavy lock):")
