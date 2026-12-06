@@ -32,7 +32,7 @@ A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 Own
 - One predicate decides read and kept unread: read exactly while a read secret of T is held. A change of holding never empties a store (spec/sync-judgement.md §6 Read and unread move).
 
 **Kept units.** Principle: a node keeping T unread trusts only what it holds: only a current epoch of T whose sync secret it holds keeps the unit's entries. Nothing the granter, a roster or a chain says is needed or used.
-- **Held sync secrets** of T: those its boxes in T's role entries gave it (opened directly, or by a claim, spec/sync-store.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), those it derives (spec/crypto.md §3), and those it held of T when it stopped reading it.
+- **Held sync secrets** of T: those its boxes in T's role entries gave it (opened directly, or by a claim, spec/sync-store.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), those it derives (spec/crypto.md §3, §4 Derived epochs), and those it held of T when it stopped reading it.
 - It syncs only the units it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 
 ## 4. Areas

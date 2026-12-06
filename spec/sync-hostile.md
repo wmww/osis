@@ -16,7 +16,7 @@
 - A removed holder gets nothing after its removal's rotation: its older sync proof is served up to that epoch's end (spec/sync-opens.md §6); a removed reader or ended link learns at most one rotation past what it read.
 - A forged head, box, grant, keyset or claim, or a substituted box, teaches nothing: a head moves only by a valid rotation (spec/sync-store.md §3), a claim block only under the sync key of the head it is bound to, and a W gives only what opens (keys opening the commit's role parts).
 - A claim costs its finder one X25519 DH per claim key it tests and one decapsulation per claim its key finds; a block costs a store one signature check, once, when its head is bound to it.
-- A thing's unit is its tid (spec/sync-store.md §2): no peer's word names another.
+- A thing's units are named by its address (spec/sync-store.md §2): no peer's word names another.
 - A node keeping S unread drops its copy only when its head, judged from the role entries it holds, moves past its keys (a head a peer names, a stream or an unjudged write moves nothing).
 - A peer that drops what it pulls cannot keep S from heard out: lacking counts only what a source pulls.
 - A peer lying in its own log (hiding a cover) costs at most one logging again per change of ground (spec/sync-judgement.md §4).
