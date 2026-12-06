@@ -209,18 +209,26 @@ fn a_locator_done_at_once_is_followed_no_more_spec_sync_set_4() {
     assert!(w.history.told.is_empty(), "the locator counted followed");
 }
 
-// spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`):
-// node 3 of node 0's account, cut off from node 1 and never linked to its paired node 4, grants
-// node 1 sync on thing 0, telling it; node 4 writes thing 0; node 3 is cut off from node
-// 0. Node 3's pass under thing 0's unit waits for peers it cannot reach, and a pass begun while
-// quiet waits it out waits too: quiet waits that one out as well (`World::run`), ending with no
-// pass under way.
+// spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`),
+// spec/permissions.md §3 (Complete pass: after the newest role commit from elsewhere): nodes 0, 1
+// and 2 of one account hold thing 0; node 0 is cut off from node 2, whose record holds the thing.
+// Node 1 rotates thing 0's secrets: node 0 begins a pass waiting for node 2. Node 1 gives the
+// public read while it is under way, so node 0 begins another at its end, an hour on. The
+// horizon is shorter than the hour, so quiet comes first, waits the first pass out, sees the
+// second begun while it waited, and waits that one out too (`World::run`), ending with no pass
+// under way.
 #[test]
 fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
     use crate::harness::script::*;
-    let mut w = world_of(0, 3, 4);
-    crate::harness::play(&mut w, &[New(0), Pair(3), Partition(3, 1), Run, Grant(3, 0, 1, Syncs), Write(4, 0), Partition(3, 0), Run], String::new());
-    assert!(w.pass_waits >= 2, "quiet waited for a pass begun while it waited ({} waits)", w.pass_waits);
+    let mut w = world_of(0, 1, 3);
+    w.horizon_ms = 10 * 60 * 1000;
+    play(&mut w, &[New(0), Run, Partition(0, 2), Rotate(1, 0)], String::new());
+    let under_way = |w: &World| w.node(0).node.status().values().any(|x| x.pass_waits.is_some());
+    while !under_way(&w) {
+        assert!(w.step(), "node 0 began no pass");
+    }
+    play(&mut w, &[Give(1, 0, Holder::Public, Reads), Run], String::new());
+    assert_eq!(w.pass_waits, 2, "quiet waited for a pass begun while it waited");
     assert!(!w.passes_under_way(), "a pass under way at quiet");
 }
 
