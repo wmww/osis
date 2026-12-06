@@ -269,7 +269,8 @@ instances=(
   "freeze freeze Freeze E_junkkey.cfg fail:ReaderClaims"     # negative control: ... a junk one denies a later reader's grantee its claim
   "freeze freeze Freeze E_first.cfg fail:HeldNoWriter"       # negative control: only the first freeze by key order counts
   "freeze freeze Freeze E_record.cfg fail:HeldNoWriter"      # negative control: a frozen epoch ends with the record grant
-  "freeze freeze Freeze P_junk.cfg fail:MSideHeld"           # probe: a junk freeze strands M's side until a writer rotates (the residual)
+  "freeze freeze Freeze E_box.cfg fail:MSideHeld"            # negative control: M's side holds what the box to M carries; a junk freeze strands it
+  "freeze freeze Freeze E_refreeze.cfg fail:HeldNoWriter"    # negative control: a grant boxes a derivation no frozen keyset names without writing one
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline

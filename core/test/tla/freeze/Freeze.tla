@@ -9,7 +9,10 @@
 \* by r1, r2 or p; h granted by g1 (read, may-grant). Holders are boxed; "M"
 \* is the box to M, which every node through M opens. A frozen epoch is the
 \* derivation at an epoch of M (its id that epoch); a junk one (hostile r1) is
-\* a secret of r1's choice, boxed to M as junk. Steps: "T" the true step key of
+\* a secret of r1's choice (id 10 + that epoch), boxed to M as junk. A node
+\* through M derives the epoch its epoch of M names whatever the keyset says: an
+\* epoch with keyed FALSE is such a derivation no frozen keyset names, current
+\* only at nodes through M. Steps: "T" the true step key of
 \* an epoch, "J" junk. A claim is found only under a published step key.
 \* Delivery is global, but a grant may be blind: written without knowing an
 \* earlier freeze (and at a lagging view of M).
@@ -22,7 +25,11 @@ CONSTANTS
   Steps,          \* design: an epoch's step keys are those published by the readers whose
                   \* claims use them; control FALSE: one, written by whoever makes the epoch
   AllFreezes,     \* design: every frozen keyset counts; control FALSE: the first by key order
-  FrozenByRecord  \* control TRUE: a frozen epoch is current only while D's record grant stands
+  FrozenByRecord, \* control TRUE: a frozen epoch is current only while D's record grant stands
+  Derive,         \* design: a node through M derives the frozen epoch at the epoch of M a
+                  \* frozen keyset names; control FALSE: it holds what the box to M carries
+  Refreeze        \* design: a grant boxing a frozen epoch no frozen keyset names writes one;
+                  \* control FALSE: it boxes it alone
 
 None == "none"
 MSide == {"r1", "r2", "p", "m"}
@@ -41,7 +48,7 @@ Init ==
   /\ mE = 1 /\ closed = FALSE /\ zeroDead = FALSE /\ first = None /\ refused = FALSE
   /\ granted = [q \in Outs |-> None] /\ gotBox = [q \in Outs |-> FALSE] /\ claims = {}
   /\ IF World = "rnd"
-     THEN /\ eps = {[id |-> 100, kind |-> "rnd", me |-> 1, junk |-> FALSE]}
+     THEN /\ eps = {[id |-> 100, kind |-> "rnd", me |-> 1, junk |-> FALSE, keyed |-> TRUE]}
           /\ box = {<<"M", 100>>} /\ steps = {<<100, "T">>} /\ sup = {}
      ELSE /\ eps = {} /\ box = {} /\ steps = {} /\ sup = {}
 
@@ -50,7 +57,8 @@ Current(e) ==
   /\ e.kind = "frz" => /\ ~zeroDead
                        /\ AllFreezes \/ e.id = first
                        /\ FrozenByRecord => ~closed
-Cur == {e \in eps : Current(e)}
+\* a derivation no frozen keyset names is known only through M
+CurAt(n, e) == Current(e) /\ (n \in Outs => e.keyed)
 \* derived, not yet shared: every node through M derives its epoch
 Unshared == World = "der" /\ eps = {}
 
@@ -60,7 +68,7 @@ Holds(n, e) ==
        /\ \/ e.kind = "frz" /\ ~e.junk
           \/ <<"M", e.id>> \in box
           \/ n = "r1" /\ e.junk
-HeldCur(n) == {e \in Cur : Holds(n, e)}
+HeldCur(n) == {e \in eps : CurAt(n, e) /\ Holds(n, e)}
 
 Found(q, e) == \E k \in {"T", "J"} : <<q, e.id, k>> \in claims /\ <<e.id, k>> \in steps /\ k = "T"
 Stranded(q) == ~\E e \in HeldCur(q) : Found(q, e)
@@ -68,7 +76,7 @@ Stranded(q) == ~\E e \in HeldCur(q) : Found(q, e)
 Stale(e) == e.me < mE
 MayW == Writer /\ ~closed
 Due ==
-  \/ \E e \in Cur : Stale(e) \/ ~Holds("m", e)
+  \/ \E e \in eps : CurAt("m", e) /\ (Stale(e) \/ ~Holds("m", e) \/ ~e.keyed)
   \/ \E e \in eps : e.id \notin sup /\ ~zeroDead /\ ~Current(e)  \* withdraws
 
 \* step keys a reader's commit publishes at the epochs its claims go to
@@ -81,12 +89,16 @@ ClaimsBy(a, q, es) ==
 
 Freeze(a, q, v, blind, before) ==
   LET fid == IF Hostile(a) THEN 10 + v ELSE v
-      f == [id |-> fid, kind |-> "frz", me |-> v, junk |-> Hostile(a)]
+      f == [id |-> fid, kind |-> "frz", me |-> v, junk |-> Hostile(a), keyed |-> TRUE]
+      \* the derivation a junk keyset's epoch of M names, at nodes through M
+      d == [id |-> v, kind |-> "frz", me |-> v, junk |-> FALSE, keyed |-> FALSE]
   IN IF ~Steps /\ ~Reader(a)
      THEN \* the frozen keyset must carry a step key, which needs read
           /\ refused' = TRUE
           /\ UNCHANGED <<eps, box, steps, claims, first, granted, gotBox>>
-     ELSE /\ eps' = eps \cup {f}
+     ELSE /\ eps' = IF ~Hostile(a) THEN {x \in eps : x.id /= fid} \cup {f}
+                    ELSE IF Derive /\ ~\E x \in eps : x.id = v THEN eps \cup {f, d}
+                    ELSE eps \cup {f}
           /\ box' = box \cup {<<q, fid>>} \cup (IF Hostile(a) THEN {} ELSE {<<"M", fid>>})
           /\ steps' = steps \cup
                (IF Steps THEN StepsBy(a, {f})
@@ -108,13 +120,16 @@ Grant(a, q) ==
              /\ ~blind => Unshared
              /\ Freeze(a, q, v, blind, before)
      \/ /\ ~Unshared
-        /\ LET es == HeldCur(a) IN
+        /\ LET es == HeldCur(a)
+               un == IF Refreeze THEN {e \in es : ~e.keyed} ELSE {}
+           IN
+           /\ eps' = (eps \ un) \cup {[e EXCEPT !.keyed = TRUE] : e \in un}
            /\ box' = box \cup {<<q, e.id>> : e \in es}
            /\ steps' = steps \cup StepsBy(a, {e \in es : Hostile(a) \/ <<e.id, "T">> \notin steps})
            /\ claims' = claims \cup ClaimsBy(a, q, es)
            /\ granted' = [granted EXCEPT ![q] = a]
            /\ gotBox' = [gotBox EXCEPT ![q] = es /= {}]
-           /\ UNCHANGED <<eps, first, refused>>
+           /\ UNCHANGED <<first, refused>>
   /\ UNCHANGED <<mE, closed, sup, zeroDead>>
 
 MRot == mE = 1 /\ ~closed /\ mE' = 2
@@ -127,7 +142,7 @@ WRot ==
   /\ MayW /\ ~Unshared /\ Due
   /\ LET w == 100 + Cardinality(eps)
          hs == {q \in Outs : granted[q] /= None}
-     IN /\ eps' = eps \cup {[id |-> w, kind |-> "rnd", me |-> mE, junk |-> FALSE]}
+     IN /\ eps' = eps \cup {[id |-> w, kind |-> "rnd", me |-> mE, junk |-> FALSE, keyed |-> TRUE]}
         /\ sup' = sup \cup {e.id : e \in eps}
         /\ zeroDead' = TRUE
         /\ box' = box \cup {<<"M", w>>} \cup {<<q, w>> : q \in hs}
@@ -172,6 +187,7 @@ ReaderClaims == ~Writer =>
 Reach == MayW /\ Quiet =>
   /\ \A q \in Outs : granted[q] /= None => ~Stranded(q)
   /\ \A n \in {"r2", "p", "m"} : Unshared \/ HeldCur(n) /= {}
-\* probe: no writer acting, the readers through M hold a current epoch
+\* No writer acting: the readers through M hold a current epoch (a junk freeze
+\* harms only its own grantee).
 MSideHeld == ~Writer /\ ~closed => \A n \in {"r2", "p", "m"} : Unshared \/ HeldCur(n) /= {}
 ====
