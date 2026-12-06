@@ -217,7 +217,7 @@ DISPUTE_CALLS = re.compile(r"\.(set_trust|disputes|seed_commits)\s*\(")
 # event's definition and the module's export; the names noted as a commit's parts are read and
 # dropped as it is forgotten, and `HeldSet::naming`).
 SIDES_NAMES = re.compile(r"\bsides::|\bDisputeInfo\b|\bDisputeDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs", "core/engine/src/apply/atomic.rs", "core/engine/src/apply/unindex.rs", "core/engine/src/apply/validity.rs")
+SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs", "core/engine/src/apply/atomic.rs", "core/engine/src/apply/unindex.rs", "core/engine/src/apply/validity.rs", "core/engine/src/retention/release.rs")
 
 def dispute_types():
     for path, rel in walk(("core",), ".rs"):
