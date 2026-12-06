@@ -361,10 +361,10 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let supersedes = listed.iter().copied().chain(earlier.iter().map(|(e, _)| *e)).collect();
         rotated.push(Rotated { role: r, epoch, secret, supersedes, floor });
     }
-    // a random sync keyset's claim epoch (spec/crypto.md §3): the newest current read epoch the
-    // rotator holds with the rotation applied, the new read epoch where read rotates with it; and
-    // its step key, from the claim epoch's roles secret (spec/sync-store.md §3 Step key)
-    if let Some(ks) = keys.keysets.get_mut(&Role::Sync).filter(|ks| ks.salt.is_none()) {
+    // a random sync epoch's step entry (spec/sync-store.md §3 Step key): its claim epoch the
+    // newest current read epoch the rotator holds with the rotation applied, the new read epoch
+    // where read rotates with it, the step key from that epoch's roles secret
+    if keys.keysets.get(&Role::Sync).is_some_and(|ks| ks.salt.is_none()) {
         let read = held.role(Role::Read);
         let claim = match rotated.iter().find(|x| x.role == Role::Read) {
             Some(x) => Some((x.epoch, osis_crypto::roles_secret(x.secret.secret()))),
@@ -372,8 +372,7 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         };
         let (claim, roles) = claim.ok_or(Error::NoEpoch(Role::Read))?;
         let sync = rotated.iter().find(|x| x.role == Role::Sync).ok_or(Error::NoEpoch(Role::Sync))?;
-        ks.claim = Some(to_schema(&claim));
-        ks.step_key = Some(osis_crypto::step_secret(sync.secret.secret(), &roles).public());
+        keys.steps.insert((sync.epoch, osis_crypto::step_secret(sync.secret.secret(), &roles).public()), claim);
     }
     secrets.removed = removals(&in_history, held_secrets);
     // a holder with no keyset known for a role it holds is left unboxed (re-sealed later)
@@ -526,13 +525,12 @@ pub fn box_holder(
 }
 
 /// One role a freezing grant freezes (spec/crypto.md §4 Derived epochs, Freezing): its derived
-/// epoch, that epoch's epoch of the mint admin, and of sync its step key and claim epoch.
+/// epoch and that epoch's epoch of the mint admin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Freeze {
     pub role: Role,
     pub epoch: Epoch,
     pub base: Epoch,
-    pub step: Option<([u8; 32], Epoch)>,
 }
 
 /// The write of a grant freezing `frozen` (spec/crypto.md §4 Derived epochs, Freezing): each of
@@ -549,7 +547,7 @@ pub fn freeze(thing: &Tid, held: &ActorEpochs, hist: &HistoryBoxes, rcpts: &[Rec
         let mut h = hist.get(&(f.role, f.epoch)).cloned().unwrap_or_else(|| HistoryBox { earlier: BTreeMap::new(), listed: BTreeSet::new(), names: Names::default(), floor: re.floor(&f.epoch), roles: BTreeMap::new(), roles_listed: BTreeSet::new() });
         h.names = Names::default();
         out.history.insert(history_key(f.role, &f.epoch), seal_history(s, thing, f.role, &f.epoch, &h.entry())?);
-        keys.keysets.insert(f.role, crate::aspects::frozen_keyset(&f.epoch, &f.base, f.step));
+        keys.keysets.insert(f.role, crate::aspects::frozen_keyset(&f.epoch, &f.base));
     }
     for rcpt in rcpts {
         let items: Vec<Item> = frozen

@@ -1033,6 +1033,8 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     };
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
+    // the step entries its claims go under, where none this node derives is held
+    flows::put_keysets(&mut m, a, &osis_keys::KeysWrite { steps: flows::own_steps(tx.core, &a, &[]), ..Default::default() })?;
     done.add(Engine::commit_tx(tx, m)?);
     Ok(())
 }

@@ -35,6 +35,7 @@ const BOXES_TO: &[u8] = b"node/boxes to";
 const EPOCH_INTRO: &[u8] = b"node/epoch intro";
 const KEYSETS: &[u8] = b"node/keysets";
 const SEALED: &[u8] = b"node/sealed";
+const STEPS: &[u8] = b"node/steps";
 const BOXED: &[u8] = b"node/boxed";
 const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
 const RETENTION: &[u8] = b"node/retention";
@@ -122,18 +123,18 @@ impl Rec for Role {
 impl Rec for super::HeldKeyset {
     fn to(&self) -> Value {
         let left_out: Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> = self.left_out.iter().flat_map(|(m, xs)| xs.iter().map(|(x, c)| (*m, *x, c.clone()))).collect();
-        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.claim.to(), self.key.to(), self.step_key.to()])
+        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.key.to()])
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(f) = v else { return None };
-        let [lists, kem_in, since, names, left_out, lowerings, claim, key, step_key] = f.as_slice() else { return None };
-        let (key, step_key) = (Rec::from(key)?, Rec::from(step_key)?);
-        let (lists, kem_in, since, names, lowerings, claim) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?, Rec::from(claim)?);
+        let [lists, kem_in, since, names, left_out, lowerings, key] = f.as_slice() else { return None };
+        let key = Rec::from(key)?;
+        let (lists, kem_in, since, names, lowerings) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?);
         let mut out: BTreeMap<Tid, BTreeMap<osis_crypto::Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
         for (m, x, c) in <Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> as Rec>::from(left_out)? {
             out.entry(m).or_default().insert(x, c);
         }
-        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, claim, key, step_key })
+        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, key })
     }
 }
 /// `[holder, epoch]` pairs of a by-holder set map.
@@ -668,16 +669,10 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
             for c in &k.lowerings {
                 w = w.raw(&c.0);
             }
-            w = match &k.claim {
-                Some(x) => w.u8(1).u64(x.n()).raw(x.nonce()),
+            w = match &k.key {
+                Some(b) => w.u8(1).raw(b),
                 None => w.u8(0),
             };
-            for b in [&k.key, &k.step_key] {
-                w = match b {
-                    Some(b) => w.u8(1).raw(b),
-                    None => w.u8(0),
-                };
-            }
             w = match k.at {
                 Some(t) => w.u8(1).u64(t.to_u64()),
                 None => w.u8(0),
@@ -803,11 +798,9 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             for _ in 0..r.u32()? {
                 lowerings.push(CommitId(r.arr()?));
             }
-            let claim = if r.u8()? != 0 { Some(osis_crypto::Epoch::new(r.u64()?, r.arr()?).map_err(|_| Error::Corrupt("dropped keyset epoch"))?) } else { None };
-            let mut opt32 = || -> Result<Option<[u8; 32]>> { Ok(if r.u8()? != 0 { Some(r.arr()?) } else { None }) };
-            let (key, step_key) = (opt32()?, opt32()?);
+            let key = if r.u8()? != 0 { Some(r.arr()?) } else { None };
             let at = if r.u8()? != 0 { Some(Ts::from_u64(r.u64()?).ok_or(Error::Corrupt("dropped keyset stamp"))?) } else { None };
-            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, claim, key, step_key, at });
+            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, key, at });
         }
         let peer_delete_from = r.u64()?;
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
@@ -863,6 +856,7 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_map(txn, EPOCH_INTRO, &c.ix.epoch_intro, all)?;
     put_map(txn, KEYSETS, &c.ix.keysets, all)?;
     put_map(txn, SEALED, &c.ix.sealed, all)?;
+    put_map(txn, STEPS, &c.ix.steps, all)?;
     put_map(txn, BOXED, &c.ix.boxed, all)?;
     put_map(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
     put_map(txn, RETENTION, &c.ix.retention, all)?;
@@ -1030,6 +1024,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, SEALED)? {
         tx.core.ix.sealed.insert(k, dec(&v)?);
+    }
+    for (k, v) in scan::<(Tid, osis_crypto::Epoch)>(tx, STEPS)? {
+        tx.core.ix.steps.insert(k, dec(&v)?);
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, BOXED)? {
         tx.core.ix.boxed.insert(k, dec(&v)?);

@@ -307,9 +307,9 @@ fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
 
 // spec/crypto.md §4 Derived epochs (Freezing), spec/wire.md §7 (Frozen keyset), spec/sync-store.md
 // §3 (Step key): the grant of sync on D to peer 1's node, outside M, freezes D's derived sync
-// epoch: it writes that epoch's frozen keyset (its epoch of M, its step key as peer 0 computes it
-// from D's own secrets) and boxes M there. Peer 1, holding no read secret of D, takes the keyset
-// valid and lists the step key in its head, as peer 0 does; no rotation of D.
+// epoch: it writes that epoch's frozen keyset (its epoch of M) and peer 0's step entry there (as
+// it computes it from D's own secrets), and boxes M there. Peer 1, holding no read secret of D,
+// takes both valid and lists the step key in its head, as peer 0 does; no rotation of D.
 #[test]
 fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch_spec_crypto_4() {
     let mut lp = synced(2);
@@ -328,8 +328,8 @@ fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch_spec_crypto_4()
     let ks = keyset(&mut lp, 0, d, Role::Sync).expect("a sync keyset");
     assert_eq!(osis_keys::aspects::from_schema(&ks.epoch).unwrap(), at, "frozen at D's derived sync epoch");
     assert_eq!(ks.frozen.as_ref().map(|x| osis_keys::aspects::from_schema(x).unwrap()), Some(base), "naming its epoch of M");
-    let key = lp.peers[0].engine.core.step_secret(&d, &at).expect("peer 0 computes it").public();
-    assert_eq!(ks.step_key, Some(key), "its step key");
+    let key = lp.peers[0].engine.core.step_secret(&d, &at).expect("peer 0 derives a step entry").public();
+    assert_eq!(lp.peers[1].engine.core.step_keys(&d, &at), vec![key], "its step key at peer 1");
     assert!(boxed(&mut lp, 0, d, m, Role::Sync, &at), "M boxed at the frozen epoch");
     assert!(lp.peers[1].engine.epochs(&d).unwrap().sync.is_current(&at), "current at peer 1");
     assert!(lp.peers[1].engine.core.step_secret(&d, &at).is_none(), "peer 1 computes no step secret");
@@ -506,15 +506,15 @@ fn an_outside_writer_stops_writing_to_a_party_removed_from_the_mint_admin_spec_c
 
 // spec/sync-store.md §3 (Step key); model depcarry `C_f2`, controls `E_f2`, `E_f2box` (one
 // formula). Peer 1, a reader of D outside M, computes the step secret of D's frozen sync epoch
-// from D's own secrets and its claim epoch, matching the frozen keyset's step key: so a grant it
-// makes by may-grant carries a real claim for its grantee.
+// from D's own secrets and the step entry's claim epoch, matching the entry's step key: so a grant
+// it makes by may-grant carries a real claim for its grantee.
 #[test]
 fn a_reader_outside_the_mint_admin_computes_the_frozen_step_secret_spec_sync_store_3() {
     let (mut lp, _, d) = read_outside(1);
     let ks = keyset(&mut lp, 1, d, Role::Sync).filter(|ks| ks.frozen.is_some()).expect("D's sync frozen");
     let at = osis_keys::aspects::from_schema(&ks.epoch).unwrap();
-    assert_eq!(lp.peers[1].engine.core.step_secret(&d, &at).map(|s| s.public()), ks.step_key, "peer 1 computes the step secret");
-    assert!(ks.step_key.is_some());
+    let ss = lp.peers[1].engine.core.step_secret(&d, &at).expect("peer 1 computes the step secret");
+    assert!(lp.peers[1].engine.core.step_keys(&d, &at).contains(&ss.public()));
 }
 
 // spec/crypto.md §4 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2
@@ -936,4 +936,67 @@ fn a_frozen_epoch_stays_current_past_the_mint_admins_close_spec_crypto_4() {
             assert!(e.role(*r).is_current(x), "{r:?}: frozen epoch current at peer {i}");
         }
     }
+}
+
+/// D minted with M (peer 0's), peer 1 holding M at `role` with may-grant, an actor H whose keys
+/// both peers hold; synced.
+fn may_grant_through(role: Role) -> (LocalPeer, Tid, Tid, Tid) {
+    let mut lp = synced(2);
+    let me = lp.peers[0].engine.tid();
+    let p1 = lp.peers[1].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    let h = super::tests::sealable_actor(&mut lp, 0);
+    for t in [m, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&m, &p1, &ct::Grant { may_grant: true, ..grant(role) }).unwrap();
+    lp.sync_all().unwrap();
+    (lp, m, d, h)
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing), spec/sync-store.md §3 (Steps); model freeze,
+// control `E_key`. Peer 1 holds M at sync with may-grant: it grants H sync on D, freezing D's
+// sync with no step entry (it derives none; its claims are dummies, as on a random thing). Peer
+// 0's later grant of read to peer 1's node at the frozen epoch puts its own step entry, under
+// which its claims go. Failed when the frozen keyset had to carry a step key ("no current read
+// secret held").
+#[test]
+fn a_sync_holder_with_may_grant_freezes_sync_spec_crypto_4() {
+    let (mut lp, _, d, h) = may_grant_through(Role::Sync);
+    let p1 = lp.peers[1].engine.tid();
+    lp.peers[1].engine.grant(&d, &h, &grant(Role::Sync)).unwrap();
+    lp.sync_all().unwrap();
+    let at = osis_keys::aspects::from_schema(&keyset(&mut lp, 0, d, Role::Sync).filter(|k| k.frozen.is_some()).expect("sync frozen").epoch).unwrap();
+    assert!(boxed(&mut lp, 0, d, h, Role::Sync, &at), "H boxed at the frozen epoch");
+    assert!(lp.peers[0].engine.core.step_keys(&d, &at).is_empty(), "no step entry");
+    lp.peers[0].engine.grant(&d, &p1, &grant(Role::Read)).unwrap();
+    assert!(lp.peers[0].engine.core.step_secret(&d, &at).is_some(), "peer 0's grant puts the entry its claims go under");
+}
+
+// spec/sync-store.md §3 (Steps: a junk entry leaves only its writer's claims unfound); model
+// freeze, control `E_junkkey`. Peer 1 (sync with may-grant) freezes D's sync, putting no step
+// entry; a junk entry is then put there. Peer 0's grant to H at that epoch finds no entry it
+// derives and puts its own, so its claims go under a real step key; both keys are listed. Failed
+// when a commit's claims went only under a step key already held.
+#[test]
+fn a_junk_step_entry_leaves_others_claims_found_spec_sync_store_3() {
+    let (mut lp, _, d, h) = may_grant_through(Role::Sync);
+    let g = super::tests::sealable_actor(&mut lp, 0);
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.grant(&d, &g, &grant(Role::Sync)).unwrap();
+    lp.sync_all().unwrap();
+    let at = osis_keys::aspects::from_schema(&keyset(&mut lp, 0, d, Role::Sync).filter(|k| k.frozen.is_some()).expect("sync frozen").epoch).unwrap();
+    // junk: a key no secret derives, at a claim epoch peer 0 holds
+    let claim = lp.peers[0].engine.epochs(&d).unwrap().read.newest_held().unwrap().0;
+    let mut mu = Mutation::new();
+    let k = ct::StepKey { epoch: osis_keys::aspects::to_schema(&at), key: [7; 32] };
+    mu.op(d, &ct::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(crate::flows::STEPS), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&k))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&osis_keys::aspects::to_schema(&claim))) }).unwrap();
+    lp.peers[0].commit(mu).unwrap();
+    assert_eq!(lp.peers[0].engine.core.step_keys(&d, &at), vec![[7; 32]], "the junk entry alone");
+    assert!(lp.peers[0].engine.core.step_secret(&d, &at).is_none(), "none peer 0 derives");
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
+    let ss = lp.peers[0].engine.core.step_secret(&d, &at).expect("peer 0's grant puts its own entry");
+    let keys = lp.peers[0].engine.core.step_keys(&d, &at);
+    assert!(keys.contains(&ss.public()) && keys.contains(&[7; 32]), "both listed");
 }

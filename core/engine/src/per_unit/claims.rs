@@ -42,23 +42,41 @@ impl To {
 }
 
 impl Core {
-    /// The step secret of sync epoch `e` of `x` (spec/sync-store.md §3), where this node holds
-    /// `e`'s sync secret and the roles secret of its claim epoch, its keyset's (a random or
-    /// frozen one's, spec/crypto.md §3). Readers alone; none for an epoch of a derived role, which
-    /// boxes nobody.
+    /// The step secret of sync epoch `e` of `x` this node writes claims under (spec/sync-store.md
+    /// §3 Step key): of the first step entry at `e` whose key it derives from `e`'s sync secret
+    /// and that entry's claim epoch's roles secret. Readers alone; none for an epoch of a derived
+    /// role, which boxes nobody, nor where no entry it derives is held (its commit puts its own,
+    /// `own_step`).
     pub(crate) fn step_secret(&self, x: &Tid, e: &Epoch) -> Option<X25519Secret> {
         let epochs = self.epochs(x)?;
         let sync = epochs.sync.reading_secret(e)?;
-        let r = self.keyset(x, Role::Sync, e)?.claim?;
-        let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
-        Some(osis_crypto::step_secret(sync.secret(), &roles))
+        self.ix.steps.get(&(*x, *e))?.iter().find_map(|(k, c)| {
+            let roles = epochs.read.checked_roles(c).or_else(|| epochs.read.reading_secret(c).map(|s| osis_crypto::roles_secret(s.secret())))?;
+            let ss = osis_crypto::step_secret(sync.secret(), &roles);
+            (ss.public() == *k).then_some(ss)
+        })
+    }
+
+    /// The step entry this node puts at sync epoch `e` of `x` where it holds none it derives
+    /// (`step_secret`): its claim epoch the newest current read epoch whose roles secret it holds
+    /// (spec/sync-store.md §3 Step key). None where it holds no secret of `e` or no such epoch,
+    /// or holds one already.
+    pub(crate) fn own_step(&self, x: &Tid, e: &Epoch) -> Option<([u8; 32], Epoch)> {
+        if self.step_secret(x, e).is_some() {
+            return None;
+        }
+        let epochs = self.epochs(x)?;
+        let sync = epochs.sync.secret(e)?;
+        let read = &epochs.read;
+        let claim = osis_keys::newest_of(read.current().iter().filter(|c| read.checked_roles(c).is_some()))?;
+        Some((osis_crypto::step_secret(sync.secret(), &read.checked_roles(&claim)?).public(), claim))
     }
 
     /// The step keys of sync epoch `e` of `x` known here (spec/sync-store.md §3 Step key): its
-    /// keyset's (a random or frozen one's; a frozen one's is written by a granter and unchecked:
-    /// a junk one only denies claims at `e`).
+    /// step entries' (each put by a reader, checked by none but readers: a junk one leaves only its
+    /// writer's claims unfound).
     pub(crate) fn step_keys(&self, x: &Tid, e: &Epoch) -> Vec<[u8; 32]> {
-        self.keyset(x, Role::Sync, e).and_then(|k| k.step_key).into_iter().collect()
+        self.ix.steps.get(&(*x, *e)).into_iter().flatten().map(|(k, _)| *k).collect()
     }
 
     /// The step keys of `x`'s current sync epochs known here (`step_keys`).
@@ -199,7 +217,7 @@ impl Engine {
         if let Some(o) = self.unit_head(t)? {
             head.extend(o.head.step_keys().copied());
         }
-        all.extend(self.core.keysets_noted(t).filter(|(r, _, _)| *r == osis_base::Role::Sync).filter_map(|(_, _, k)| k.step_key));
+        all.extend(self.core.steps_noted(t).flat_map(|(_, ks)| ks.iter().map(|(k, _)| *k)));
         all.extend(self.core.current_step_keys(t));
         all.extend(head.iter().copied());
         Ok((all, head))

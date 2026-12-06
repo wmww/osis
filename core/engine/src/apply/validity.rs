@@ -702,7 +702,8 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
 }
 
 /// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: frozen
-/// keysets alone need read, and r for one of r (`frozen_only`); a writer rotates sync, read and
+/// keysets and step entries alone need r for a frozen keyset of r and read for a step entry
+/// (`frozen_only`); a writer rotates sync, read and
 /// write, only an admin the admin role; a box record needs the role its key names, as its box
 /// does, beside that role's keyset (else admin); at least write. A delta that is not a plain
 /// struct (a write or reset of the whole value) replaces every field: admin.
@@ -717,7 +718,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
     if let Some(r) = frozen_only(f) {
-        return Some(r.max(Role::Read));
+        return Some(r);
     }
     // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin (spec/crypto.md
     // §3: by an admin)
@@ -737,14 +738,27 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     Some(top)
 }
 
-/// Where a `keys.0` delta writes frozen keysets alone (spec/crypto.md §4 Derived epochs,
-/// Freezing; a plain struct of keyset fields each writing one), the highest role among them.
+/// Where a `keys.0` delta writes frozen keysets and step entries alone (spec/crypto.md §4
+/// Derived epochs, Freezing; spec/sync-store.md §3 Step key; a plain struct of keyset fields each
+/// writing a frozen one, and step entries put with no reset or removal), the role it needs: the
+/// highest among its frozen keysets, read where it puts a step entry.
 pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return None };
     let w = crate::apply::keys::keys_write(f);
-    let fields: BTreeSet<u64> = st.field_ids().collect();
+    let mut fields: BTreeSet<u64> = st.field_ids().collect();
+    if let Some(steps) = st.field(crate::flows::STEPS) {
+        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = steps.slot(osis_crdt::Encoding::Map).filter(|_| !steps.has_reset()) else { return None };
+        if m.entries().any(|(_, r, k, v)| r.is_some() || k.is_none() || v.is_none()) || w.steps.is_empty() {
+            return None;
+        }
+        fields.remove(&crate::flows::STEPS);
+    }
     let frozen: BTreeSet<u64> = w.keysets.iter().filter(|(_, ks)| ks.frozen.is_some()).map(|(r, _)| osis_keys::aspects::keyset_field(*r)).collect();
-    (!fields.is_empty() && fields == frozen).then(|| w.keysets.keys().copied().max()).flatten()
+    if fields != frozen {
+        return None;
+    }
+    let steps = (!w.steps.is_empty()).then_some(Role::Read);
+    w.keysets.keys().copied().max().max(steps)
 }
 
 /// The role a `secrets.0` delta needs (spec/permissions.md §3, spec/crypto.md §4): at least

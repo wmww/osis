@@ -63,6 +63,9 @@ pub(crate) struct KeysBody {
     pub write: KeysWrite,
     pub recs: Vec<KeysetRec>,
     pub sealed: Vec<SealedRec>,
+    /// The step entries it puts (a delta's puts, a snapshot's live entries; spec/sync-store.md §3
+    /// Step key): sync epoch, step key, claim epoch.
+    pub steps: Vec<(osis_crypto::Epoch, [u8; 32], osis_crypto::Epoch)>,
 }
 
 impl KeysBody {
@@ -91,18 +94,18 @@ impl KeysBody {
                     lowerings.sort();
                     lowerings.dedup();
                 }
-                let claim = ks.claim.as_ref().and_then(|x| osis_keys::aspects::from_schema(x).ok());
                 let key = ks.key.as_ref().and_then(signing_key_bytes);
                 // when its write was made: a snapshot's copy keeps its rotation's stamp
                 let at = field(body, osis_keys::aspects::keyset_field(*role)).and_then(Fragment::write_stamp).map(|st| st.ts);
-                Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, claim, key, step_key: ks.step_key, at })
+                Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, key, at })
             })
             .collect();
         // per role, the keyset the body writes and the commits that wrote it (a delta's: its own
         // commit; a snapshot's: by its stamps)
         let written: std::collections::BTreeMap<Role, (osis_crypto::Epoch, std::collections::BTreeSet<CommitId>)> =
             write.keysets.iter().filter_map(|(role, ks)| Some((*role, (osis_keys::aspects::from_schema(&ks.epoch).ok()?, commits_of(field(body, osis_keys::aspects::keyset_field(*role))?))))).collect();
-        KeysBody { write, recs, sealed: sealed_recs(body, &written) }
+        let steps = write.steps.iter().map(|((e, k), c)| (*e, *k, *c)).collect();
+        KeysBody { write, recs, sealed: sealed_recs(body, &written), steps }
     }
 }
 
@@ -219,9 +222,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
         // a body's keyset is placed from its write's stamp (a snapshot's copy keeps its rotation's)
         let at = osis_perm::Point { ts: k.at.unwrap_or(at.ts).min(at.ts), ..at };
         if held.since.is_none_or(|x| at < x) {
-            held.claim = k.claim;
             held.key = k.key;
-            held.step_key = k.step_key;
         }
         held.since = Some(held.since.map_or(at, |x| x.min(at)));
         held.names.insert((k.names, h.signer));
@@ -260,6 +261,18 @@ pub(crate) fn note_sealed(core: &mut Core, actor: &Tid, recs: &[SealedRec]) {
         at.keysets.entry(x.holder).or_default().extend(x.keysets.iter().copied());
         if at != before {
             core.ix.sealed.insert(key, at);
+            core.touch();
+        }
+    }
+}
+
+/// Notes the step entries a valid `keys.0` body of `actor` puts (`KeysBody::steps`).
+pub(crate) fn note_steps(core: &mut Core, actor: &Tid, recs: &[(osis_crypto::Epoch, [u8; 32], osis_crypto::Epoch)]) {
+    for (e, k, c) in recs {
+        let key = (*actor, *e);
+        let mut at = core.ix.steps.get(&key).cloned().unwrap_or_default();
+        if at.insert((*k, *c)) {
+            core.ix.steps.insert(key, at);
             core.touch();
         }
     }
@@ -318,6 +331,10 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
         for (r, e) in sealed {
             tx.core.ix.sealed.remove(&(*a, r, e));
         }
+        let steps: Vec<osis_crypto::Epoch> = tx.core.steps_noted(a).map(|x| x.0).collect();
+        for e in steps {
+            tx.core.ix.steps.remove(&(*a, e));
+        }
         let boxed: Vec<(Role, osis_crypto::Epoch)> = tx.core.boxed_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in boxed {
             tx.core.ix.boxed.remove(&(*a, r, e));
@@ -349,6 +366,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
                 let body = KeysBody::of(d.fragment());
                 note_keysets(tx.core, &m.header, &id, a, &body.recs);
                 note_sealed(tx.core, a, &body.sealed);
+                note_steps(tx.core, a, &body.steps);
             }
         }
         // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
@@ -557,14 +575,21 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
             w.keysets.insert(r, ks);
         }
     }
+    if let Some(m) = map(field(delta, crate::flows::STEPS)) {
+        for (_, _, k, f) in m.entries() {
+            let (Some(k), Some(v)) = (k.and_then(|k| typed(k, "step_key")).and_then(|t| ct::StepKey::from_value(&t).ok()), f.and_then(Fragment::read)) else { continue };
+            let Some(c) = typed_read(osis_schema::core_schema(), &v, &Type::Named("epoch".into(), Vec::new())).ok().and_then(|v| ct::Epoch::from_value(&v).ok()) else { continue };
+            if let (Ok(e), Ok(c)) = (osis_keys::aspects::from_schema(&k.epoch), osis_keys::aspects::from_schema(&c)) {
+                w.steps.insert((e, k.key), c);
+            }
+        }
+    }
     w
 }
 
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
-/// cause (spec/wire.md §7 Left out: nonempty), a random sync keyset without its claim epoch or
-/// another keyset with one (spec/wire.md §7 Claim epoch), a random keyset whose public keys are
-/// not exactly its role's (spec/wire.md §7 Public keys: `key` on write and admin, a valid Ed25519
-/// key; `step_key` on sync), a salt without an offset or the other way round, a derived keyset
+/// cause (spec/wire.md §7 Left out: nonempty), a random keyset whose public keys are not exactly
+/// its role's (spec/wire.md §7 Public keys: `key` on write, a valid Ed25519 key), a salt without an offset or the other way round, a derived keyset
 /// with a KEM key or a public key (spec/wire.md §7 Derived rotation), or a frozen keyset of write
 /// or admin or carrying a salt, list, KEM key or write key (spec/wire.md §7 Frozen keyset) is bad
 /// input (spec/commits.md §4): judged from the delta alone.
@@ -576,19 +601,15 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) {
         return Err(crate::error::Error::BadInput("a keyset recording a keyset left out with no cause"));
     }
-    if w.keysets.iter().any(|(r, ks)| ks.claim.is_some() != (*r == Role::Sync && ks.salt.is_none())) {
-        return Err(crate::error::Error::BadInput("a claim epoch on other than a random sync keyset"));
-    }
     if w.keysets.values().any(|ks| ks.salt.is_some() != ks.offset.is_some() || ks.salt.is_some() && ks.kem_key.is_some()) {
         return Err(crate::error::Error::BadInput("a derived keyset's salt, offset or KEM key"));
     }
     if w.keysets.iter().any(|(r, ks)| ks.frozen.is_some() && (*r > Role::Read || ks.salt.is_some() || ks.kem_key.is_some() || !ks.supersedes.is_empty() || !ks.salts.is_empty() || !ks.left_out.is_empty())) {
         return Err(crate::error::Error::BadInput("a frozen keyset of write or admin, or with a salt, list or KEM key"));
     }
-    // a derived keyset carries no public key; a random one exactly its role's, a frozen one a
-    // sync epoch's step key alone
+    // a derived or frozen keyset carries no public key; a random one exactly its role's
     let keyed = |r: &Role, ks: &ct::Keyset| ks.salt.is_none() && ks.frozen.is_none() && *r == Role::Write;
-    if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r, ks) || ks.key.is_some() != keyed(r, ks) || ks.step_key.is_some() != (*r == Role::Sync && ks.salt.is_none())) {
+    if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r, ks) || ks.key.is_some() != keyed(r, ks)) {
         return Err(crate::error::Error::BadInput("a keyset's public keys not its role's"));
     }
     Ok(())
@@ -627,6 +648,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         if valid.get(*ai).copied().unwrap_or(false) {
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
             note_sealed(tx.core, &a.tid, &k.sealed);
+            note_steps(tx.core, &a.tid, &k.steps);
         } else {
             note_invalid(tx.core, id, &a.tid, &k.recs);
         }

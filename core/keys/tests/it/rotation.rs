@@ -238,7 +238,7 @@ fn derived_rotation_moves_with_the_mint_admin() {
     let derive = Derive { roles: [(Role::Read, (m1, s1.clone()))].into() };
     let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
     let ks = &rot.keys.keysets[&Role::Read];
-    assert!(ks.salt.is_some() && ks.kem_key.is_none() && ks.claim.is_none());
+    assert!(ks.salt.is_some() && ks.kem_key.is_none());
     assert_eq!((ks.offset, ks.salts.clone()), (Some(1), BTreeSet::from([osis_crypto::ZERO_SALT])));
     let new = rot.role(Role::Read).unwrap().epoch;
     assert_eq!(new.n(), m1.n() + 1);

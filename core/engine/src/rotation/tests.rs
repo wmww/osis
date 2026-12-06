@@ -1217,8 +1217,8 @@ fn finalize_without_secret_rotates_history_added_spec_permissions_2() {
 }
 
 // spec/permissions.md §2 (Finalize: it carries the rotation where its writer can make it now),
-// spec/crypto.md §3 (claim epoch: the newest current read epoch its rotator holds), §5 (Who
-// wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
+// spec/sync-store.md §3 (Steps: its claim epoch the newest current read epoch it holds),
+// spec/crypto.md §5 (Who wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
 // writer W (1), so W holds no current read secret, then sets an `until` on sync holder S's (2)
 // grant. Past it, W's pass end finalizes S alone: a sync rotation W cannot make (no claim epoch,
 // nothing to wrap under) waits, the departure uncovered, until A re-seals W, whose next

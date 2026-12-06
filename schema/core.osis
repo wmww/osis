@@ -148,13 +148,8 @@ type keyset = struct {
     lowerings 6: set<blob>,
     /// Whether this keyset's own commit is such a lowering.
     lowers 7: bool,
-    /// A sync keyset's claim epoch: the read epoch whose roles secret its claim key takes
-    /// (spec/sync-store.md §3); absent in every other keyset.
-    claim 8: option<epoch>,
     /// A random write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
     key 12: option<signing_key>,
-    /// A sync keyset's 32-byte public step key (spec/sync-store.md §3); absent in every other.
-    step_key 13: option<blob>,
     /// Where the change chose a secret derived from the mint admin's: its 16 random bytes, and
     /// how far its epoch number is above the mint admin's (spec/crypto.md §4 Derived epochs).
     salt 9: option<blob>,
@@ -176,6 +171,14 @@ aspect keys.0: struct {
     /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
+    /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
+    /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
+    steps 9: map<step_key, epoch> = {},
+};
+
+type step_key = struct {
+    epoch 0: epoch,
+    key 1: blob,
 };
 
 /// Whether the thing is an actor: whether roles may be granted to it (spec/crypto.md §3 Actors).

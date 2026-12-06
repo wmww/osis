@@ -83,10 +83,13 @@ pub(crate) fn put_secrets(m: &mut Mutation, actor: Tid, w: &SecretsWrite, new_on
 /// `keys.0`'s field of box records (spec/crypto.md §4 Box records; spec/wire.md §7).
 pub(crate) const SEALED: u64 = 8;
 
+/// `keys.0`'s field of step entries (spec/sync-store.md §3 Step key; spec/wire.md §7).
+pub(crate) const STEPS: u64 = 9;
+
 /// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3): the read,
 /// write and sync keysets it rotates and box records; every other is an admin's (the admin
 /// keyset and any field this list does not name).
-pub(crate) const WRITER_FIELDS: [u64; 4] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED];
+pub(crate) const WRITER_FIELDS: [u64; 5] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED, STEPS];
 
 /// Removes from `m` every record of `actor`'s `keys.0` state at the roles `roles` a rotation
 /// rotates: its records replace them, as its keysets replace theirs (spec/crypto.md §4 Box
@@ -95,6 +98,12 @@ pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, actor: Tid, roles: &BTre
     let held = Core::keys_in(tx, &actor)?.map(|k| k.sealed).unwrap_or_default();
     for k in held.keys().filter(|k| roles.contains(&k.role)) {
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
+    }
+    // a sync rotation removes every step entry: its own replaces them (spec/wire.md §7 Steps)
+    if roles.contains(&Role::Sync) {
+        for k in Core::keys_in(tx, &actor)?.map(|k| k.steps).unwrap_or_default().keys() {
+            m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS)], op: Op::Remove(k.to_value()) })?;
+        }
     }
     Ok(())
 }
@@ -111,7 +120,20 @@ pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
     }
+    for ((e, key), c) in &w.steps {
+        let k = ct::StepKey { epoch: osis_keys::aspects::to_schema(e), key: *key };
+        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(k.to_value())], op: Op::Put(osis_keys::aspects::to_schema(c).to_value()) })?;
+    }
     Ok(())
+}
+
+/// The step entries a commit boxing holders on `a` puts (spec/sync-store.md §3 Step key): at
+/// each current sync epoch of `a` boxed to holders, and each of `also` (the epochs it freezes),
+/// where this node holds no entry it derives, its own (`Core::own_step`).
+pub(crate) fn own_steps(core: &Core, a: &Tid, also: &[osis_crypto::Epoch]) -> std::collections::BTreeMap<(osis_crypto::Epoch, [u8; 32]), osis_crypto::Epoch> {
+    let Some(epochs) = core.epochs(a) else { return std::collections::BTreeMap::new() };
+    let boxed = epochs.sync.current().into_iter().filter(|e| osis_keys::boxed_to(&epochs, Role::Sync, e));
+    boxed.chain(also.iter().copied()).filter_map(|e| core.own_step(a, &e).map(|(k, c)| ((e, k), c))).collect()
 }
 
 /// A new entry holding `holder`'s whole grant on `target` (spec/crdt.md §5.6 `put_new`): never

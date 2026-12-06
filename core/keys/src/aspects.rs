@@ -29,7 +29,7 @@ pub fn history_key(role: Role, epoch: &Epoch) -> HistoryKey {
 /// §3; the rotator decides by Published KEM keys), listing `supersedes` and the digest of the
 /// rotation's `names` (§4), with no left-out keysets or carried lowerings yet (`produce::rotate`
 /// adds them). Of role `r`, a write epoch's write key as `key`
-/// (spec/crypto.md §3); a sync keyset's step key and claim epoch are `produce::rotate`'s.
+/// (spec/crypto.md §3).
 pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet<Epoch>, names: &Names, kem: bool) -> Keyset {
     let key = (r == Role::Write).then(|| ct::SigningKey::Ed25519(osis_crypto::role_key(osis_crypto::RoleKey::Write, secret.secret()).verifying_key().to_bytes().to_vec()));
     Keyset {
@@ -41,9 +41,7 @@ pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet
         left_out: BTreeMap::new(),
         lowerings: BTreeSet::new(),
         lowers: false,
-        claim: None,
         key,
-        step_key: None,
         salt: None,
         offset: None,
         salts: BTreeSet::new(),
@@ -53,8 +51,8 @@ pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet
 
 /// The frozen keyset of derived epoch `epoch` of role `r` (spec/crypto.md §4 Derived epochs,
 /// Freezing; spec/wire.md §7): `base` its epoch of the mint admin; no KEM key, write key, salt
-/// or list, the digest of no names; of sync, its step key and claim epoch (`step`).
-pub fn frozen_keyset(epoch: &Epoch, base: &Epoch, step: Option<([u8; 32], Epoch)>) -> Keyset {
+/// or list, the digest of no names.
+pub fn frozen_keyset(epoch: &Epoch, base: &Epoch) -> Keyset {
     Keyset {
         epoch: to_schema(epoch),
         kem_key: None,
@@ -64,9 +62,7 @@ pub fn frozen_keyset(epoch: &Epoch, base: &Epoch, step: Option<([u8; 32], Epoch)
         left_out: BTreeMap::new(),
         lowerings: BTreeSet::new(),
         lowers: false,
-        claim: step.map(|(_, c)| to_schema(&c)),
         key: None,
-        step_key: step.map(|(k, _)| k),
         salt: None,
         offset: None,
         salts: BTreeSet::new(),
@@ -239,6 +235,9 @@ pub fn unvouched(s: &Secrets, epochs: &ActorEpochs) -> Result<Unvouched, Error> 
 pub struct KeysWrite {
     pub keysets: BTreeMap<Role, Keyset>,
     pub sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
+    /// Step entries put (spec/sync-store.md §3 Step key): per sync epoch and step key, its claim
+    /// epoch.
+    pub steps: BTreeMap<(Epoch, [u8; 32]), Epoch>,
 }
 
 impl KeysWrite {

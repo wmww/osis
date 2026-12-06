@@ -307,12 +307,13 @@ mod tests {
         }
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
-    // spec/permissions.md §3 (A `keys.0` delta writing frozen keysets alone): needs read. A
-    // reader's delta writing a frozen read or sync keyset alone is valid, a sync holder's of
-    // either is not; one beside the admin keyset needs admin. Failed when frozen keysets alone
-    // needed write as any keyset, and when they needed only their role.
+    // spec/permissions.md §3 (A `keys.0` delta writing frozen keysets and `steps` puts alone):
+    // r for a frozen keyset of r, read for a step entry. A sync holder's frozen sync keyset is
+    // valid (so a sync holder with may-grant freezes), its frozen read keyset or step entry is
+    // not; a reader's step entry is; one beside the admin keyset needs admin. Failed when frozen
+    // keysets alone needed read, and when they needed write as any keyset.
     #[test]
-    fn frozen_keysets_alone_need_read_spec_perm_3() {
+    fn frozen_keysets_and_steps_alone_need_their_role_spec_perm_3() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -323,9 +324,10 @@ mod tests {
         lp.peers[0].engine.grant(&t, &c, &g(Role::Read)).unwrap();
         lp.sync_all().unwrap();
         let ep = |n: u8| osis_crypto::Epoch::new(1 << 40, [n; 32]).unwrap();
-        let frozen = |r: Role| {
-            let step = (r == Role::Sync).then(|| ([7; 32], ep(3)));
-            osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(osis_keys::aspects::keyset_field(r))], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&Some(osis_keys::aspects::frozen_keyset(&ep(1), &ep(2), step)))) }
+        let frozen = |r: Role| osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(osis_keys::aspects::keyset_field(r))], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&Some(osis_keys::aspects::frozen_keyset(&ep(1), &ep(2))))) };
+        let step = || {
+            let k = ct::StepKey { epoch: osis_keys::aspects::to_schema(&ep(1)), key: [7; 32] };
+            osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(crate::flows::STEPS), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&k))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&osis_keys::aspects::to_schema(&ep(3)))) }
         };
         let write = |lp: &mut LocalPeer, by: usize, ops: Vec<osis_crdt::PathOp>| {
             let mut mu = Mutation::new();
@@ -337,12 +339,20 @@ mod tests {
             lp.peers[by].commit(mu).unwrap().unwrap()
         };
         let read = write(&mut lp, 2, vec![frozen(Role::Read)]);
-        let sync = write(&mut lp, 2, vec![frozen(Role::Sync)]);
+        let steps = write(&mut lp, 2, vec![frozen(Role::Sync), step()]);
         let by_sync = write(&mut lp, 1, vec![frozen(Role::Sync)]);
         let above = write(&mut lp, 1, vec![frozen(Role::Read)]);
+        let step_by_sync = write(&mut lp, 1, vec![step()]);
         let marked = write(&mut lp, 2, vec![frozen(Role::Read), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
         lp.sync_all().unwrap();
-        for (id, valid, what) in [(read, true, "a reader's frozen read keyset"), (sync, true, "a reader's frozen sync keyset"), (by_sync, false, "a sync holder's frozen sync keyset"), (above, false, "a sync holder's frozen read keyset"), (marked, false, "beside the admin keyset")] {
+        for (id, valid, what) in [
+            (read, true, "a reader's frozen read keyset"),
+            (steps, true, "a reader's frozen sync keyset and step entry"),
+            (by_sync, true, "a sync holder's frozen sync keyset"),
+            (above, false, "a sync holder's frozen read keyset"),
+            (step_by_sync, false, "a sync holder's step entry"),
+            (marked, false, "beside the admin keyset"),
+        ] {
             let h = lp.peers[0].engine.header(&id).unwrap();
             let ki = h.aspect_index(&t, "keys.0").unwrap();
             assert_eq!(lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{what}");

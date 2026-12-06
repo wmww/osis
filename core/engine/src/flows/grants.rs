@@ -186,10 +186,17 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some(w) = &boxes {
         put_secrets(&mut m, target, w, !admin)?;
     }
-    if let Some((_, (w, keys))) = &freeze {
+    let mut keys = osis_keys::KeysWrite::default();
+    if let Some((_, (w, k))) = &freeze {
         put_secrets(&mut m, target, w, !admin)?;
-        super::put_keysets(&mut m, target, keys)?;
+        keys = k.clone();
     }
+    // the step entries its claims go under, where none this node derives is held
+    if boxes.is_some() || freeze.is_some() {
+        let frozen: Vec<osis_crypto::Epoch> = keys.keysets.get(&Role::Sync).and_then(|ks| osis_keys::aspects::from_schema(&ks.epoch).ok()).into_iter().collect();
+        keys.steps = super::own_steps(tx.core, &target, &frozen);
+    }
+    super::put_keysets(&mut m, target, &keys)?;
     #[cfg(test)]
     if let Some(w) = tx.core.junk_boxes.take() {
         put_secrets(&mut m, target, &w, !admin)?;
@@ -432,8 +439,8 @@ type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
 /// What a grant of `roles` on `target` to a holder other than its mint admin `m` freezes
 /// (spec/crypto.md §4 Derived epochs, Freezing): each of sync and read among `roles` still
 /// derived whose newest current epoch held is derived, with the boxes of that epoch to the
-/// grantee (`rcpt`, where boxed) and to `m`, its history box and frozen keyset (of sync, the step
-/// key of its claim epoch: the newest current read epoch held). `None` where nothing freezes.
+/// grantee (`rcpt`, where boxed) and to `m`, its history box and frozen keyset. `None` where
+/// nothing freezes.
 ///
 /// Invariant: a frozen epoch is boxed to `m` at the epoch of `m` it derives from, so once `m`
 /// rotates (a party leaving it, who derives that epoch) the box is stale at every node and a
@@ -445,17 +452,10 @@ fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys:
         let re = epochs.role(r);
         let Some((e, _)) = re.newest_held() else { continue };
         let Some(d) = re.get(&e).and_then(|i| i.derived) else { continue };
-        frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d.base, step: None });
+        frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d.base });
     }
     if frozen.is_empty() {
         return Ok(None);
-    }
-    for f in frozen.iter_mut().filter(|f| f.role == Role::Sync) {
-        let read = &epochs.read;
-        let claim = osis_keys::newest_of(read.current().iter().filter(|x| read.checked_roles(x).is_some())).ok_or(Error::Misuse("no current read secret held"))?;
-        let roles = read.checked_roles(&claim).ok_or(Error::Misuse("no current read secret held"))?;
-        let sync = epochs.sync.secret(&f.epoch).ok_or(Error::Misuse("no sync secret held"))?;
-        f.step = Some((osis_crypto::step_secret(sync.secret(), &roles).public(), claim));
     }
     let top = frozen.iter().map(|f| f.role).max().unwrap_or(Role::Sync);
     let to_m = match rotation::sealed_granted(tx, who, &target, &m, top)? {

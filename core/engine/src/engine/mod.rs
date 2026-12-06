@@ -188,12 +188,8 @@ pub struct KeysetRec {
     /// The commits whose lowerings it carries: those it lists, and its rotation commit where it
     /// `lowers` (the commit its write names, `KeysBody::of`).
     pub lowerings: Vec<CommitId>,
-    /// A sync keyset's claim epoch (spec/crypto.md §3).
-    pub claim: Option<osis_crypto::Epoch>,
     /// A write keyset's write key (spec/crypto.md §3).
     pub key: Option<[u8; 32]>,
-    /// A sync keyset's step key (spec/sync-store.md §3).
-    pub step_key: Option<[u8; 32]>,
     /// The stamp of the write in the body that wrote it (a snapshot's copy keeps its rotation's).
     pub at: Option<Ts>,
 }
@@ -218,13 +214,9 @@ pub struct HeldKeyset {
     pub names: BTreeSet<(osis_keys::NamesDigest, Tid)>,
     pub left_out: BTreeMap<Tid, BTreeMap<osis_crypto::Epoch, BTreeSet<CommitId>>>,
     pub lowerings: BTreeSet<CommitId>,
-    /// A sync keyset's claim epoch (spec/crypto.md §3), as its earliest valid body names it
+    /// Its public key (a write keyset's write key), as its earliest valid body names it
     /// (`since`): every node reads the same one.
-    pub claim: Option<osis_crypto::Epoch>,
-    /// Its public key (a write keyset's write key) and a sync
-    /// keyset's step key, as its earliest valid body names them (`since`).
     pub key: Option<[u8; 32]>,
-    pub step_key: Option<[u8; 32]>,
 }
 
 /// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
@@ -717,6 +709,9 @@ indexes! {
     /// snapshot) puts a box at, per holder the keysets they name, whatever later bodies write
     /// at its key.
     pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
+    /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (actor, epoch) for
+    /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.
+    pub steps: JMap<(Tid, osis_crypto::Epoch), BTreeSet<([u8; 32], osis_crypto::Epoch)>>,
     /// Actors lost by an `until` passing alone, waiting for node-sync to hear their units out
     /// (`rotation::lost::TIMED_LOST`): actor -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
@@ -1488,6 +1483,11 @@ impl Core {
         self.ix.boxed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
+    /// Every sync epoch of actor `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
+    pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, &BTreeSet<([u8; 32], osis_crypto::Epoch)>)> {
+        self.ix.steps.run(actor_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
+    }
+
     /// Held valid keyset `e` of role `r` of actor `m` (spec/crypto.md §4, Held keyset): a valid
     /// body of it noted (`Indexes::keysets`), and the lowerings it carries held here (Carried
     /// lowerings; not the left-out causes it records, which count unheld): until then it counts
@@ -2178,6 +2178,7 @@ impl Core {
                 keysets_invalid: JMap::by_run(|k| actor_run(&k.0)),
                 sealed: JMap::by_run(|k| actor_run(&k.0)),
                 boxed: JMap::by_run(|k| actor_run(&k.0)),
+                steps: JMap::by_run(|k| actor_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| actor_run(&k.0)),
                 by_actor: JSetMap::by_run(|k| actor_run(&k.0)),
                 // what a write frees of a reading-only cap is read again (`waits::wake`)
