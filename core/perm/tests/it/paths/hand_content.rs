@@ -218,6 +218,22 @@ fn an_addendum_vouches_only_after_its_removal() {
     assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Valid(By::Vouched)));
 }
 
+// spec/permissions.md §5.2 Addenda: an addendum keyed by a commit answers the cut its second part
+// makes.
+#[test]
+fn an_addendum_answers_every_cut_its_removals_commit_makes() {
+    let (mut w, ..) = paired();
+    w.grant(K, 1, &[], A2, Z, Write, &[]);
+    w.grant(H, 1, &[A], T1, A2, Write, &[]);
+    let zc = w.content(Z, 3, &[A2], T1);
+    let r = w.push(H, 6, &[], A, Kind::set(X, Gone));
+    let cut = w.push(H, 6, &[A], T1, Kind::set(A2, Gone));
+    w.group(&[r, cut]);
+    w.addendum(B, 7, &[A], T1, r, &[zc]);
+    agree_all(&w, &[]);
+    assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid(By::Vouched)));
+}
+
 // spec/permissions.md §5.2: an addendum vouches for no commit of its own signer.
 #[test]
 fn an_addendum_vouches_for_no_commit_of_its_own_signer() {

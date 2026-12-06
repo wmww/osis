@@ -113,6 +113,8 @@ pub enum Kind {
         /// (spec/permissions.md §2).
         finalize: bool,
     },
+    /// `removal` names a part of the removal's commit: an addendum is keyed by commit ID
+    /// (spec/permissions.md §5.2 Addenda), so it answers every cut that commit makes.
     Addendum { removal: Id, list: Set },
     /// A purge request (spec/commits.md §5 Purge; spec/permissions.md §6): it names
     /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
@@ -1737,7 +1739,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
                             w.commits[a].on == w.commits[i].on
                                 && list.iter().any(|&c| w.names(c, i))
                                 && !(rules.no_own_addendum && w.commits[a].signer == w.commits[i].signer)
-                                && l.id == *removal
+                                && w.cid(l.id) == w.cid(*removal)
                                 && w.key(l.id) > pos
                                 && w.key(l.id) < w.pos(a)
                                 && gives(a, r)
@@ -1861,7 +1863,7 @@ fn holds(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id, r: Ro
                         w.commits[a].on == on
                             && list.iter().any(|&c| w.names(c, q))
                             && !(rules.no_own_addendum && w.commits[a].signer == w.commits[q].signer)
-                            && l.id == *removal
+                            && w.cid(l.id) == w.cid(*removal)
                             && w.key(l.id) > pos
                             && w.key(l.id) < w.pos(a)
                             && gives(a)

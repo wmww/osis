@@ -387,6 +387,27 @@ fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     assert!(!with(&w, &[r], |x| x.no_own_addendum = true).shows(back));
 }
 
+/// Z writes T1 through A2; H's one commit removes X from A and A2 from T1, the A2 part second.
+/// B's addendum is keyed by that commit (its first part): it answers the cut the second part makes.
+fn cut_by_a_second_part() -> (World, Id, Id) {
+    let (mut w, ..) = paired();
+    w.grant(K, 1, &[], A2, Z, Write, &[]);
+    w.grant(H, 1, &[A], T1, A2, Write, &[]);
+    let zc = w.content(Z, 3, &[A2], T1);
+    let r = w.push(H, 6, &[], A, Kind::set(X, Gone));
+    let cut = w.push(H, 6, &[A], T1, Kind::set(A2, Gone));
+    w.group(&[r, cut]);
+    w.addendum(B, 7, &[A], T1, r, &[zc]);
+    (w, r, zc)
+}
+
+/// spec/permissions.md §5.2 Addenda: an addendum is keyed by its removal's commit ID.
+#[test]
+fn an_addendum_answers_every_cut_its_removals_commit_makes() {
+    let (w, _, zc) = cut_by_a_second_part();
+    assert!(design(&w, &[]).shows(zc));
+}
+
 // ---- Keys: a standing dispute ----
 
 /// H on its own removal's side, B on X's: the sides the keys layer reads.
