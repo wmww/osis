@@ -76,7 +76,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let first = w.content(X, 8, &[A, ORG], T2);
     let source = Set::from([first, gx]);
-    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), trust: Set::new() };
+    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), ..View::default() };
     agree(&w, &v);
     agree(&w, &View { held: evidence(&w, &Set::from([first, r]), &source), ..v });
 }
@@ -369,7 +369,7 @@ fn masking_lowerings_removals_are_shown_together() {
     agree(&m.w, &v);
     let (_, mut p) = walk(&m.w, &v);
     assert_eq!(p.disputes().len(), 2);
-    agree(&m.w, &v.trusting(&[m.r, m.out5.unwrap()]));
+    agree(&m.w, &v.siding(&[m.r, m.out5.unwrap()]));
 }
 
 // ---- Alike: a reader outside A ----
@@ -384,7 +384,7 @@ fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     w.content(N5, 8, &[A], T1);
     let held = View::all(&w).held;
     let unit: Set = held.iter().copied().filter(|&i| w.commits[i].on == T1 || i == r).collect();
-    let v = View { held: evidence(&w, &unit, &held), leaves: Some(Things::from([T1, A])), trust: Set::from([r]) };
+    let v = View { held: evidence(&w, &unit, &held), leaves: Some(Things::from([T1, A])), with: Set::from([r]), ..View::default() };
     agree(&w, &v);
     agree(&w, &View { leaves: Some(Things::from([T1])), ..v });
 }

@@ -66,7 +66,7 @@ fn only(mode: &str, k: u64) -> i32 {
         let t = tiny_world(k, TinyMode::named(mode), &rules);
         let mut st = TinyStats::default();
         tiny_check(k, &t, &rules, &mut st);
-        println!("{mode} world {k}: trust {:?}, received {:?}\n{}commits:\n{}checks {:?}, noted {:?}, failing {:?}", t.v.trust, t.recv, tiny_trace(&t.w), whole(&t.w), st.checked, st.noted, st.fails);
+        println!("{mode} world {k}: trust {:?}, received {:?}\n{}commits:\n{}checks {:?}, noted {:?}, failing {:?}", t.v.with, t.recv, tiny_trace(&t.w), whole(&t.w), st.checked, st.noted, st.fails);
         for (prop, (_, _, what)) in &st.first {
             println!("{prop}: {what}");
         }

@@ -18,7 +18,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
         for node in pw.nodes() {
             let v = pw.view_at(node, None);
             if let Some(d) = diff(&pw.w, &v, disputes && i % 10 == 0) {
-                fails.push(format!("purge world {i} node {node}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::purge_trace(&pw)));
+                fails.push(format!("purge world {i} node {node}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.with, m::purge_trace(&pw)));
                 if fails.len() >= 3 {
                     return fails;
                 }

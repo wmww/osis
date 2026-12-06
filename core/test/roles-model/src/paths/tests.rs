@@ -14,13 +14,13 @@ fn paired() -> (World, Id, Id) {
 }
 
 fn design(w: &World, trust: &[Id]) -> Reading {
-    judge(w, &Rules::design(), &View::all(w).trusting(trust))
+    judge(w, &Rules::design(), &View::all(w).siding(trust))
 }
 
 fn with(w: &World, trust: &[Id], f: impl Fn(&mut Rules)) -> Reading {
     let mut r = Rules::design();
     f(&mut r);
-    judge(w, &r, &View::all(w).trusting(trust))
+    judge(w, &r, &View::all(w).siding(trust))
 }
 
 // ---- Safety and liveness: what holds ----
@@ -42,7 +42,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     assert!(![unseen, backdated, after].iter().any(|i| rd.shows(*i)));
     assert_eq!(rd.role(X, A), Gone);
     // without B's addendum the write only B received falls
-    let rd = judge(&w, &Rules::design(), &View::all(&w).trusting(&[r]).without(&[ad]));
+    let rd = judge(&w, &Rules::design(), &View::all(&w).siding(&[r]).without(&[ad]));
     assert!(!rd.valid.contains(&witnessed) && rd.valid.contains(&listed));
 }
 
@@ -82,7 +82,7 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     assert_eq!((plain.role(H, A), plain.role(X, A), plain.role(Z, A)), (Gone, Admin, Admin));
     assert_eq!(disputes(&w, &Rules::design(), &View::all(&w)), vec![r]);
     for rules in [Rules::design(), Rules::fixed()] {
-        let rd = judge(&w, &rules, &View::all(&w).trusting(&[r]));
+        let rd = judge(&w, &rules, &View::all(&w).siding(&[r]));
         assert_eq!((rd.role(H, A), rd.role(X, A), rd.role(Z, A)), (Admin, Gone, Gone));
         assert!(rd.valid.contains(&hc) && ![gz, rz, zc].iter().any(|i| rd.shows(*i)));
         assert!(rd.void.is_empty() && rd.stray.is_empty());
@@ -98,7 +98,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let first = w.content(X, 8, &[A, ORG], T2);
     // T2's unit at a source that never held A: X's write and the grant riding with it
     let source = Set::from([first, gx]);
-    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), trust: Set::new() };
+    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), ..View::default() };
     assert!(judge(&w, &Rules::design(), &v).valid.contains(&first));
     let v = View { held: evidence(&w, &Set::from([first, r]), &source), ..v };
     assert!(!judge(&w, &Rules::design(), &v).shows(first));
@@ -177,8 +177,10 @@ fn repro_a_collateral_grantees_writes_count_after_its_re_grant() {
 #[test]
 fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
     let (w, week, r, after) = collateral();
-    let rd = with(&w, &[r], |x| x.regrant = Regrant::FirstByRight);
-    assert!(rd.valid.contains(&week) && rd.valid.contains(&after));
+    // no dispute: the removal's audit drops the pairing, which still counts as a first point
+    assert!(disputes(&w, &Rules::design(), &View::all(&w)).is_empty());
+    let rd = with(&w, &[], |x| x.regrant = Regrant::FirstByRight);
+    assert!(rd.applied.contains(&r) && rd.valid.contains(&week) && rd.valid.contains(&after));
 }
 
 /// The fix's cost: a grant the thief backdates is made by right (C2), so a holder granted later may
@@ -191,7 +193,7 @@ fn a_backdated_grant_moves_a_current_holders_first_point_back() {
     w.grant(B, 7, &[A], T1, A2, Write, &[]);
     let early = w.content(K, 4, &[A2], T1);
     assert!(!design(&w, &[r]).shows(early));
-    assert!(with(&w, &[r], |x| x.regrant = Regrant::FirstByRight).valid.contains(&early));
+    assert!(with(&w, &[], |x| x.regrant = Regrant::FirstByRight).valid.contains(&early));
 }
 
 /// X's write only N5 received: N5's addendum is valid once N5 is re-granted, but N5 held
@@ -222,7 +224,7 @@ fn reader_of_t1() -> (World, View, Id) {
     w.content(N5, 8, &[A], T1);
     let all = View::all(&w).held;
     let unit: Set = all.iter().copied().filter(|&i| w.commits[i].on == T1 || i == r).collect();
-    let v = View { held: evidence(&w, &unit, &all), leaves: Some(Things::from([T1])), trust: Set::from([r]) };
+    let v = View { held: evidence(&w, &unit, &all), leaves: Some(Things::from([T1])), with: Set::from([r]), ..View::default() };
     assert!(v.held.contains(&g5));
     (w, v, c)
 }
@@ -231,7 +233,7 @@ fn reader_of_t1() -> (World, View, Id) {
 #[ignore = "notes/reference-models.md (roles-model paths): a reader holding only T's leaf cannot tell a listed grant on A from a dropped one"]
 fn repro_a_reader_with_its_things_leaf_reads_as_a_member() {
     let (w, v, c) = reader_of_t1();
-    let member = design(&w, &v.trust.iter().copied().collect::<Vec<_>>());
+    let member = design(&w, &v.with.iter().copied().collect::<Vec<_>>());
     assert!(member.valid.contains(&c));
     assert_eq!(judge(&w, &Rules::design(), &v).valid, member.valid);
 }
@@ -240,7 +242,7 @@ fn repro_a_reader_with_its_things_leaf_reads_as_a_member() {
 fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     let (w, mut v, _) = reader_of_t1();
     v.leaves = Some(Things::from([T1, A]));
-    let member = design(&w, &v.trust.iter().copied().collect::<Vec<_>>());
+    let member = design(&w, &v.with.iter().copied().collect::<Vec<_>>());
     assert_eq!(judge(&w, &Rules::design(), &v).valid, member.valid);
 }
 
@@ -265,7 +267,7 @@ fn a_switch_takes() {
     let rd = design(&w, &[rx]);
     assert_eq!((rd.role(H, A), rd.role(X, A)), (Gone, Admin));
     assert!(!rd.shows(hc) && rd.valid.is_superset(&Set::from([xc, bc, thief])));
-    assert_eq!(disputes(&w, &Rules::design(), &View::all(&w).trusting(&[rx])), vec![r]);
+    assert_eq!(disputes(&w, &Rules::design(), &View::all(&w).siding(&[rx])), vec![r]);
     // its user switches: R applies at it, so it answers R as any writer does, by what it had
     // received by R's ts
     let ad = w.addendum(B, 12, &[A], T1, r, &[xc]);
@@ -347,7 +349,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
     for held in 0..8u32 {
         for trust in 0..4u32 {
             let pick = |bits: u32, ids: &[Id]| -> Set { ids.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, i)| *i).collect() };
-            let v = View { held: pick(held, &[gx, rh, rx]), leaves: None, trust: pick(trust, &[rh, rx]) };
+            let v = View { held: pick(held, &[gx, rh, rx]), with: pick(trust, &[rh, rx]), ..View::default() };
             for rules in [Rules::design(), Rules::fixed()] {
                 let n = admins(&judge(&w, &rules, &v));
                 assert!(n >= 1 && (n == 1 || !v.held.contains(&rh)), "{v:?}");
@@ -408,67 +410,21 @@ fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     assert!(design(&w, &[]).shows(zc));
 }
 
-// ---- Keys: a standing dispute ----
-
-/// H on its own removal's side, B on X's: the sides the keys layer reads.
-fn sides(switch_at: Option<usize>) -> impl Fn(usize) -> Vec<Side> {
-    let (w, rx, r) = fight();
-    move |pass| {
-        let hs = Side::of(&w, &design(&w, &[r]), H, A);
-        let b_trust = if switch_at.is_some_and(|p| pass >= p) { r } else { rx };
-        vec![hs, Side::of(&w, &design(&w, &[b_trust]), B, A)]
-    }
-}
-
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): both sides of a standing dispute rotate at every pass (the withdraw rule and the knowing re-key answer each other)"]
-fn repro_a_standing_dispute_stops_rotating() {
-    let (_, per) = rotations(8, Withdraw::AsWritten, sides(None));
-    assert_eq!(per[4..], [0, 0, 0, 0], "rotations per pass {per:?}");
-}
-
-#[test]
-fn a_standing_dispute_rotates_once_a_side_when_the_other_sides_epochs_are_not_answered() {
-    let s = sides(None);
-    let (eps, per) = rotations(8, Withdraw::SideOnly, &s);
-    assert_eq!(per, [2, 0, 0, 0, 0, 0, 0, 0]);
-    // secrecy: what H encrypts under boxes no X; B, on X's side, boxes it (accepted, counted)
-    let at = s(7);
-    let cur = current(&eps, &at[0], Withdraw::SideOnly);
-    assert!(cur.len() == 1 && !eps[cur[0]].boxes.contains(&X) && eps[cur[0]].boxes.contains(&B));
-    let cur = current(&eps, &at[1], Withdraw::SideOnly);
-    assert!(cur.len() == 1 && eps[cur[0]].boxes.contains(&X));
-}
-
-/// B's user switches at pass 3: one more rotation (B withdraws its own), then none; both
-/// encrypt under one epoch boxing no X, and H's epoch was boxed to B all along.
-#[test]
-fn a_switch_ends_the_rotations() {
-    for rule in [Withdraw::AsWritten, Withdraw::SideOnly] {
-        let s = sides(Some(3));
-        let (eps, per) = rotations(8, rule, &s);
-        assert_eq!(per[5..], [0, 0, 0], "{rule:?}: {per:?}");
-        if rule == Withdraw::SideOnly {
-            assert_eq!(per.iter().sum::<usize>(), 3);
-            assert!(eps[1].rotator == H && eps[1].boxes.contains(&B));
-        }
-        let at = s(7);
-        let cur = current(&eps, &at[0], rule);
-        assert_eq!(cur, current(&eps, &at[1], rule));
-        assert!(cur.len() == 1 && !eps[cur[0]].boxes.contains(&X));
-    }
-}
-
 // ---- The list (notes/accounts.md) ----
 
+/// Dropped by the walk, or not existing (a seed commit of a lowering sided with).
+fn gone(rd: &Reading, i: Id) -> bool {
+    rd.dropped.contains(&i) || rd.filtered.contains(&i)
+}
+
 fn fixed(w: &World, trust: &[Id]) -> Reading {
-    judge(w, &Rules::fixed(), &View::all(w).trusting(trust))
+    judge(w, &Rules::fixed(), &View::all(w).siding(trust))
 }
 
 fn fixed_but(w: &World, trust: &[Id], f: impl Fn(&mut Rules)) -> Reading {
     let mut r = Rules::fixed();
     f(&mut r);
-    judge(w, &r, &View::all(w).trusting(trust))
+    judge(w, &r, &View::all(w).siding(trust))
 }
 
 /// X removed N5 long before the theft; H received it and lists it. N5, holding nothing, writes a
@@ -921,7 +877,7 @@ fn a_dead_grant_moves_no_may_grant_grantees_first_point_back() {
     let c = w.content(Z, 7, &[], T1);
     assert!(w.key(r) < w.key(dead) && w.pos(c) < w.key(inv));
     let x = Rules::fixed();
-    let v = View::all(&w).trusting(&[r]);
+    let v = View::all(&w).siding(&[r]);
     let rd = judge(&w, &x, &v);
     assert!(!rd.applied.contains(&dead) && rd.by_flag.contains(&inv) && rd.role(Z, T1) == Write && !rd.valid.contains(&c), "{rd:?}");
     let rd = judge(&w, &x, &v.clone().without(&[dead]));
@@ -1115,7 +1071,7 @@ fn a_lowerings_check_does_not_read_what_its_drops_free() {
         let rd = fixed(&w, t);
         assert!(rd.applied == Set::from([g6, r2, l]) && rd.dropped == Set::from([g5, r1]) && rd.void == t.iter().copied().collect(), "{t:?} {rd:?}");
         assert!(!rd.roles.iter().any(|(e, r)| e.1 == A && *r == Admin));
-        assert_eq!(disputes(&w, &Rules::fixed(), &View::all(&w).trusting(t)), vec![r2]);
+        assert_eq!(disputes(&w, &Rules::fixed(), &View::all(&w).siding(t)), vec![r2]);
     }
     let rd = fixed(&w, &[r2]);
     assert!(!rd.applied.contains(&l) && rd.role(H, A) == Admin);
@@ -1431,7 +1387,7 @@ fn the_writers_rule_leaves_out_what_ends_the_removers_path_sooner() {
         let l = writers_list(&w, rules, r, &recv);
         let f = w.cut(&l);
         w.edit(r, |k| k.listing(f));
-        let rd = judge(&w, rules, &View::all(&w).trusting(&[r]));
+        let rd = judge(&w, rules, &View::all(&w).siding(&[r]));
         assert!(rd.applied.contains(&r) && rd.void.is_empty(), "{rd:?}");
         (l, rd.state.get(&(H, A)).copied())
     };
@@ -1497,10 +1453,10 @@ fn repro_an_idle_write_with_no_right_decides_nothing() {
 
 /// F1, a node sides with its own lowering: X, stolen, removes H at 5, honestly stamped and
 /// received by every node at once (`Setup::x_first`); H removes X at 6, its list leaving X's
-/// removal out (L3: with it the removal would not apply). H wrote its removal, so it trusts it:
-/// its seeds take X's removal and H stands. B held X's removal first and records nothing for H's
-/// (F3): its walk applies X's removal, H's holds no role there and is shown as a dispute;
-/// choosing it reads as H does. Control `-no-own`: H's own walk applies X's removal and H's
+/// removal out (L3: with it the removal would not apply). H wrote its removal, so it sides with
+/// it: X's removal, its seed, does not exist there and H stands. B held X's removal first and
+/// sides against H's: its walk applies X's removal, and it lists the side; choosing H's removal
+/// reads as H does. Control `-no-own`: H's own walk applies X's removal and H's
 /// removal holds no role at H (finding 48).
 #[test]
 fn a_remover_sides_with_its_own_removal() {
@@ -1509,11 +1465,11 @@ fn a_remover_sides_with_its_own_removal() {
     let m = Sim::build(&s, &rules, &[], &mut Rng(0));
     let vh = m.view(H, &rules);
     let rd = judge(&m.w, &rules, &vh);
-    assert!(vh.trust.contains(&m.r) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{rd:?}");
+    assert!(vh.with.contains(&m.r) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{rd:?}");
     let vb = m.view_unchosen(B, &rules);
     let rd = judge(&m.w, &rules, &vb);
-    assert!(!vb.trust.contains(&m.r) && !rd.applied.contains(&m.r) && rd.role(H, A) == Gone && rd.role(X, A) == Admin, "{:?} {rd:?}", vb.trust);
-    assert!(disputes(&m.w, &rules, &vb).contains(&m.r));
+    assert!(!vb.with.contains(&m.r) && !rd.applied.contains(&m.r) && rd.role(H, A) == Gone && rd.role(X, A) == Admin, "{:?} {rd:?}", vb.with);
+    assert!(vb.against.contains(&m.r), "{vb:?}");
     let rd = judge(&m.w, &rules, &choose(&m.w, &rules, &vb, m.r));
     assert!(rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{rd:?}");
     let off = Rules { sides: Sides::NoOwn, ..rules };
@@ -1522,23 +1478,13 @@ fn a_remover_sides_with_its_own_removal() {
     assert!(!rd.applied.contains(&m.r) && rd.role(H, A) == Gone, "{rd:?}");
 }
 
-/// The story's grant by H of D1's write with the flag on T2 (by admin: a lowering of H to write,
-/// leaving H no flag, puts it in question).
-fn d1_share(w: &World) -> Id {
-    (0..w.commits.len()).find(|&i| w.sets(i) == Some((D1, T2))).expect("the story grants D1 on T2")
-}
-
-/// A thief heard first keeps the nodes that heard it until their users choose (accepted:
-/// notes/disputes.md). X, stolen, lowers H to write stamped 7, heard by H and B at 5 (move 25);
-/// H removes X at 6. B held the lowering, applying, before H's removal arrived, a write ordered
-/// before it that its list leaves out: B records the lowering (F2), its seeds take H's removal,
-/// and B is told of the counter-removal (F5, `countered`) and of H's share of T2 the lowering
-/// takes too (`d1_share`). Choosing H's removal drops the record
-/// of the lowering (F4) and reads as H does. Control `-choice-adds`: the lowering stays recorded,
-/// its seeds take the removal chosen, and the choice is void. Control `-untold`: B is told
-/// nothing, and H's removal is lost silently there (`dispute`).
+/// A thief's lowering arriving after the writes it leaves out is sided against. X, stolen,
+/// lowers H to write stamped 7, listing only H's pairing, heard by H and B at 5 (move 25); H
+/// removes X at 6. At B the lowering came after its seeds (H's earlier grants), so B sides against
+/// it at once: H's removal applies there and B reads as H. Switching to the lowering takes H's
+/// removal out (a seed of it) and lowers H; switching back reads as before.
 #[test]
-fn a_thief_heard_first_keeps_a_node_until_its_user_chooses() {
+fn a_thiefs_lowering_arriving_after_its_seeds_is_sided_against() {
     let s = Setup::default();
     let rules = Rules::fixed();
     let mv = [Move { kind: 25, ts: 7, made: 5 }];
@@ -1546,38 +1492,26 @@ fn a_thief_heard_first_keeps_a_node_until_its_user_chooses() {
     let down = *m.thief.keys().next().unwrap();
     let vh = m.view(H, &rules);
     let rd = judge(&m.w, &rules, &vh);
-    assert!(vh.trust.contains(&m.r) && !vh.trust.contains(&down) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin, "{:?} {rd:?}", vh.trust);
-    let vb = m.view_unchosen(B, &rules);
+    assert!(vh.against.contains(&down) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin, "{vh:?} {rd:?}");
+    let vb = m.view(B, &rules);
     let rd = judge(&m.w, &rules, &vb);
-    assert!(vb.trust.contains(&down) && !rd.applied.contains(&m.r) && rd.role(H, A) == Write && rd.role(X, A) == Admin, "{:?} {rd:?}", vb.trust);
-    assert_eq!(countered(&m.w, &rules, &vb), vec![d1_share(&m.w), m.r]);
-    let chosen = choose(&m.w, &rules, &vb, m.r);
-    let rd = judge(&m.w, &rules, &chosen);
-    assert!(!chosen.trust.contains(&down) && rd.applied.contains(&m.r) && rd.void.is_empty() && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{rd:?}");
-    // its user chooses at `AFTER` in the story (`Sim::chose`): B's final view is that choice
-    assert_eq!(m.chose.get(&B), Some(&vec![m.r]));
-    assert_eq!(m.view(B, &rules).trust, chosen.trust);
-    let off = Rules { sides: Sides::ChoiceAdds, ..rules };
-    let rd = judge(&m.w, &off, &choose(&m.w, &off, &vb, m.r));
-    assert!(rd.void.contains(&m.r) && rd.role(H, A) == Write, "{rd:?}");
+    assert!(vb.against.contains(&down) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{vb:?} {rd:?}");
+    let switched = choose(&m.w, &rules, &vb, down);
+    let rs = judge(&m.w, &rules, &switched);
+    assert!(rs.filtered.contains(&m.r) && rs.role(H, A) == Write && rs.role(X, A) == Admin, "{rs:?}");
+    assert_eq!(judge(&m.w, &rules, &switched.against_also(down)).observed(&m.w), rd.observed(&m.w));
     let mut st = Stats::default();
     check(&m, &rules, &mut st);
     assert_eq!(st.failures(), 0, "{:?}", st.fails);
-    let untold = Rules { sides: Sides::Untold, ..rules };
-    let m = Sim::build(&s, &untold, &mv, &mut Rng(0));
-    assert!(countered(&m.w, &untold, &m.view_unchosen(B, &untold)).is_empty());
-    let mut st = Stats::default();
-    check(&m, &untold, &mut st);
-    assert!(st.fails.contains_key("dispute"), "{:?}", st.fails);
 }
 
 /// Equivocation: X signs a twin of its removal of N5 at its `ts`, ordered first, listing H's
 /// pairing of N5 and not N5's grant to B. Received by H before the removal it is a write H's
 /// removal applies with, so H keeps it: the twin applies, the first is a no-op and N5's grant to
-/// B falls (as any lowering X made that H heard). Received after, a trusting node's seeds take the
-/// twin before the walk and the first stays made, its list with it; a node trusting nothing judges
-/// the twin applying at its key, so its drop of N5's grant to B stands when H's removal drops it
-/// (a stray drop), and H's removal is shown to it as a dispute.
+/// B falls (as any lowering X made that H heard). Received after, a node siding with H's removal
+/// does not hold the twin (a seed of it) and the first stays made, its list with it; a node with
+/// no order sides against H's removal, so the twin applies at its key and N5's grant to B falls
+/// there; it lists the side.
 #[test]
 fn an_equivocating_twin_of_an_earlier_removal() {
     let s = Setup { n5: 3, ..Setup::default() };
@@ -1586,13 +1520,13 @@ fn an_equivocating_twin_of_an_earlier_removal() {
         let twin = *m.thief.keys().next().unwrap();
         for n in [H, B, N6] {
             let rd = judge(&m.w, &Rules::fixed(), &m.view(n, &Rules::fixed()));
-            assert_eq!(rd.applied.contains(&twin), kept, "node {n}");
+            assert_eq!(rd.applied.contains(&twin), kept || n == N6, "node {n}");
             assert_eq!(rd.applied.contains(&m.gb5.unwrap()), !kept && n != N6, "node {n}");
             assert!(rd.applied.contains(&m.out5.unwrap()) && rd.role(N5, A) == Gone);
         }
         let v = m.view(N6, &Rules::fixed());
-        assert_eq!(judge(&m.w, &Rules::fixed(), &v).stray.contains(&m.gb5.unwrap()), !kept);
-        assert_eq!(disputes(&m.w, &Rules::fixed(), &v).contains(&m.r), !kept);
+        assert_eq!(v.against.contains(&m.r), !kept);
+        assert_eq!(m.view(H, &Rules::fixed()).with.contains(&m.r), !kept);
         let mut st = Stats::default();
         check(&m, &Rules::fixed(), &mut st);
         assert_eq!(st.failures(), 0);
@@ -1948,7 +1882,7 @@ fn a_lowering_applied_by_its_verdict_raises_nothing() {
     for trust in [vec![], vec![r]] {
         let rd = fixed(&w, &trust);
         assert_eq!(rd.role(Z, A), Gone, "{trust:?}");
-        assert_eq!(no_effect(&w, &Rules::fixed(), &View::all(&w).trusting(&trust), &rd, z), (true, true), "{trust:?}");
+        assert_eq!(no_effect(&w, &Rules::fixed(), &View::all(&w).siding(&trust), &rd, z), (true, true), "{trust:?}");
     }
 }
 
@@ -2159,7 +2093,7 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     let bc = w.push(B, 4, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     let own = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     let r = w.grant(H, 6, &[], A, X, Gone, &[own]);
-    let v = View::all(&w).trusting(&[r]).without(&[x]);
+    let v = View::all(&w).siding(&[r]).without(&[x]);
     let facts = Rules { cover_facts: true, ..Rules::fixed() };
     let rd = judge(&w, &facts, &v);
     assert!(rd.valid.contains(&x) && rd.valid.contains(&bc));
@@ -2183,9 +2117,9 @@ fn a_fallen_cover_takes_nothing_honest() {
     let x = w.content(X, 3, &[A], T1);
     let xc = w.push(X, 4, &[A], T1, Kind::Cover { carries: Set::from([b, x]) });
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let at_author = judge(&w, &Rules::fixed(), &View::all(&w).trusting(&[r]));
+    let at_author = judge(&w, &Rules::fixed(), &View::all(&w).siding(&[r]));
     assert!(!at_author.valid.contains(&xc) && at_author.valid.contains(&b) && !at_author.shows(x));
-    let forgot = View::all(&w).trusting(&[r]).without(&[b, x]);
+    let forgot = View::all(&w).siding(&[r]).without(&[b, x]);
     let rd = judge(&w, &Rules::fixed(), &forgot);
     assert!(!rd.valid.contains(&b) && !rd.shows(x));
     w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([xc]))])));
@@ -2213,9 +2147,10 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
     assert_eq!(w.sets(rb), Some((B, A)));
     for t in [&[][..], &[rb]] {
         let rd = fixed(&w, t);
-        assert!(rd.applied.contains(&rb) && rd.voided == Set::from([r5]) && rd.dropped == Set::from([bx]) && rd.self_taken.is_empty(), "{t:?} {rd:?}");
+        let out: Set = rd.dropped.iter().chain(&rd.filtered).copied().collect();
+        assert!(rd.applied.contains(&rb) && rd.voided == Set::from([r5]) && out == Set::from([bx]) && rd.self_taken.is_empty(), "{t:?} {rd:?}");
         assert_eq!((rd.role(X, A), rd.role(B, A), rd.role(N5, A)), (Admin, Gone, Admin));
-        assert_eq!(no_effect(&w, &Rules::fixed(), &View::all(&w).trusting(t), &rd, r5), (true, true));
+        assert_eq!(no_effect(&w, &Rules::fixed(), &View::all(&w).siding(t), &rd, r5), (true, true));
     }
     let rd = fixed_but(&w, &[], |r| r.commit_drops = false);
     assert!(rd.applied.is_superset(&Set::from([rb, r5])) && rd.dropped == Set::from([bx, nx]) && rd.role(X, A) == Gone, "{rd:?}");
@@ -2287,7 +2222,7 @@ fn keyed(w: &World) -> Reading {
 fn tiny_gates(w: &World, trust: &[Id]) {
     let mut st = TinyStats::default();
     let recv = (0..w.commits.len()).map(|k| (0..w.cid(k)).collect()).collect();
-    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv }, &Rules::fixed(), &mut st);
+    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).siding(trust), recv }, &Rules::fixed(), &mut st);
     assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
 }
 
@@ -2340,7 +2275,8 @@ fn a_thief_with_the_link_key_after_redemption_keeps_nothing_past_the_sharers_rem
     let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&red)));
     for t in [&[][..], &[end]] {
         let rd = fixed(&w, t);
-        assert!(rd.applied.contains(&end) && rd.dropped == Set::from([late, back]), "{t:?} {rd:?}");
+        let out: Set = rd.dropped.iter().chain(&rd.filtered).copied().collect();
+        assert!(rd.applied.contains(&end) && out == Set::from([late, back]), "{t:?} {rd:?}");
         assert_eq!((rd.role(R1, LK), rd.role(z1, LK), rd.role(z2, LK), rd.role(L, LK)), (Role::Read, Gone, Gone, Gone));
         tiny_gates(&w, t);
     }
@@ -2359,7 +2295,7 @@ fn a_thief_with_the_link_key_after_redemption_keeps_nothing_past_the_sharers_rem
 fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
     let mut st = TinyStats::default();
     let recv = (0..w.commits.len()).map(|k| (0..w.cid(k)).collect()).collect();
-    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv }, rules, &mut st);
+    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).siding(trust), recv }, rules, &mut st);
     st
 }
 
@@ -2414,7 +2350,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
         for ln in readings {
             let rules = Rules { drops: ln, ..Rules::fixed() };
             for t in [&[][..], &[*end]] {
-                let rd = judge(w, &rules, &View::all(w).trusting(t));
+                let rd = judge(w, &rules, &View::all(w).siding(t));
                 let want = if ln == Drops::Part && t.is_empty() { *fixed_want } else { *fair };
                 assert_eq!((rd.role(R1, LK), rd.role(R2, LK), rd.role(L, LK)), (want.0, want.1, Gone), "{name} {ln:?} trust {t:?}: {rd:?}");
                 assert!(rd.applied.contains(end), "{name} {ln:?}");
@@ -2805,7 +2741,7 @@ fn an_honest_holder_leave_is_no_dispute() {
     assert!(disputes(&w, &Rules::fixed(), &View::all(&w)).is_empty());
     let all = Rules { candidates: Candidates::All, ..Rules::fixed() };
     assert_eq!(disputes(&w, &all, &View::all(&w)), vec![leave]);
-    assert!(!judge(&w, &all, &View::all(&w).trusting(&[leave])).shows(gz));
+    assert!(!judge(&w, &all, &View::all(&w).siding(&[leave])).shows(gz));
 }
 
 // ---- Seeds by need: a lowering to write (a kiosk) ----
@@ -2830,7 +2766,7 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
     }
     assert!(disputes(&w, &Rules::fixed(), &View::all(&w)).is_empty());
     let all = Rules { seeds_by_need: false, ..Rules::fixed() };
-    assert_eq!(judge(&w, &all, &View::all(&w).trusting(&[kiosk])).role(G, T1), Gone);
+    assert_eq!(judge(&w, &all, &View::all(&w).siding(&[kiosk])).role(G, T1), Gone);
     assert_eq!(disputes(&w, &all, &View::all(&w)), vec![kiosk]);
 }
 
@@ -2907,7 +2843,7 @@ fn a_lowering_whose_drops_let_an_earlier_write_take_its_authority_changes_roles_
 /// The idle writes with an effect users observe and no dispute shown (counted in the searches:
 /// findings 34 to 36).
 fn idle_gate(w: &World, trust: &[Id]) -> Vec<Id> {
-    let v = View::all(w).trusting(trust);
+    let v = View::all(w).siding(trust);
     let rd = judge(w, &Rules::fixed(), &v);
     effects(w, &Rules::fixed(), &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect()
 }
@@ -2994,7 +2930,7 @@ fn an_end_on_admin_drops_nothing_stamped_past_it() {
     let v = View::all(&w);
     for rules in [Rules::fixed(), Rules { until: Until::AtKey, ..Rules::fixed() }] {
         for t in [vec![], vec![rb]] {
-            let rd = judge(&w, &rules, &v.clone().trusting(&t));
+            let rd = judge(&w, &rules, &v.clone().siding(&t));
             assert!(rd.applied.contains(&g) && rd.role(Z, A) == Admin, "{rd:?}");
         }
         assert!(disputes(&w, &rules, &v).is_empty());
@@ -3046,7 +2982,7 @@ fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
     w.push(N6, 5, &[], A, Kind::set(N5, Gone));
     let r = w.push(N5, 7, &[], A, Kind::set(N6, Gone));
     w.commit(N6, 3, &[], A, vec![Kind::set(B, Admin).until(5), Kind::set(N5, Admin).listing(w.cut(&[0, 1, 2, 3, 5]))]);
-    let v = View::all(&w).trusting(&[r]);
+    let v = View::all(&w).siding(&[r]);
     let at_key = Rules { until: Until::AtKey, ..Rules::fixed() };
     let rd = judge(&w, &at_key, &v);
     assert!(rd.void == Set::from([r]) && rd.applied.contains(&end) && !rd.applied.contains(&g) && rd.state[&(B, A)] == (Admin, Some(7)), "{rd:?}");
@@ -3079,7 +3015,7 @@ fn an_end_judged_at_its_key_lets_a_made_up_key_end_the_removers_admin() {
     let rd = judge(&w, &at_key, &View::all(&w));
     assert!(rd.applied.is_superset(&Set::from([r, end])) && rd.dropped.contains(&gz) && rd.role(H, A) == Gone, "{rd:?}");
     for (rules, t) in [(Rules::fixed(), vec![]), (Rules::fixed(), vec![r]), (at_key, vec![r])] {
-        let rd = judge(&w, &rules, &View::all(&w).trusting(&t));
+        let rd = judge(&w, &rules, &View::all(&w).siding(&t));
         assert!(rd.applied.contains(&r) && !rd.applied.contains(&end) && rd.role(H, A) == Admin, "{rd:?}");
     }
 }
@@ -3111,22 +3047,23 @@ fn a_removed_keys_backdated_lowering_drops_a_witness_write_for_good() {
         let rd = fixed(&w, t);
         assert!(rd.role(B, A) == Admin && !rd.applied.contains(&down) && !rd.applied.contains(&gs) && rd.role(A2, T1) == Gone && rd.stray.contains(&gs), "{rd:?}");
     }
-    assert_eq!(disputes(&w, &Rules::fixed(), &View::all(&w).trusting(&[r])), vec![out5]);
+    assert_eq!(disputes(&w, &Rules::fixed(), &View::all(&w).siding(&[r])), vec![out5]);
     let rd = fixed(&w, &[r, out5]);
-    assert!(rd.applied.contains(&gs) && rd.dropped.contains(&down) && rd.role(A2, T1) == Write && rd.void.is_empty(), "{rd:?}");
+    assert!(rd.applied.contains(&gs) && gone(&rd, down) && rd.role(A2, T1) == Write && rd.void.is_empty(), "{rd:?}");
 }
 
-/// F2 and F3 in the story: H paired N5 and X removed it at 3 (`Setup::n5` 3), every node
+/// Held first in the story: H paired N5 and X removed it at 3 (`Setup::n5` 3), every node
 /// receiving it then; the thief, after the removal, backdates N5's removal of B to 2 (move 47,
-/// made 9). Each node holding X's removal of N5, applying, when the backdated write arrives
-/// records it trusted, so B's writes stand there: H, B, the reader RD, and N5's own node (the
-/// write is signed with its key and is not its own). A node joining at 10 receives both in one
-/// update and records nothing (F3): its walk applies the backdated removal at its key, B's share
-/// is lost, and X's removal of N5 is shown as a dispute, which chosen reads as the others.
-/// Controls: `-no-receipt` (nothing recorded: the share is lost at RD), `-tie` (the joining node
-/// records the removal as if it had held it first).
+/// made 9). Each node syncing what X's removal of N5 drops by need, holding it applied when the
+/// backdated write arrives, sides with it, so B's writes stand there: B, the reader RD, and N5's
+/// own node (the write is signed with its key and is not its own). At H the walk alone drops the
+/// backdated write (no dispute). A node joining at 10 receives both in one update and sides
+/// against X's removal of N5: its walk applies the backdated removal at its key and B's share is
+/// lost; it lists the side, and choosing it reads as the others. Controls: `-no-receipt` (against
+/// everywhere: the share is lost at RD), `-tie` (the joining node sides with the removal as if it
+/// had held it first).
 #[test]
-fn first_received_trusts_a_removal_held_before_a_backdated_write() {
+fn first_received_sides_with_a_removal_held_before_a_backdated_write() {
     let s = Setup { n5: 3, ..Setup::default() };
     let rules = Rules::fixed();
     let mv = [Move { kind: 47, ts: 2, made: 9 }];
@@ -3134,7 +3071,7 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
     let out5 = m.out5.unwrap();
     for n in [H, B, N5, RD] {
         let v = m.view(n, &rules);
-        assert!(v.trust.contains(&out5), "node {n}: {:?}", v.trust);
+        assert_eq!(v.with.contains(&out5), n != H, "node {n}: {v:?}");
         let rd = judge(&m.w, &rules, &v);
         assert!(rd.role(B, A) == Admin && (n == H || rd.applied.contains(&m.gs)), "node {n}: {rd:?}");
     }
@@ -3146,101 +3083,18 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
     assert!(late.chose.get(&RD).is_some_and(|c| c.contains(&out5)));
     let v = late.view_unchosen(RD, &rules);
     let rd = judge(&late.w, &rules, &v);
-    assert!(!v.trust.contains(&out5) && !rd.applied.contains(&m.gs) && rd.role(A2, T1) == Gone, "{:?} {rd:?}", v.trust);
-    assert_eq!(disputes(&late.w, &rules, &v), vec![out5]);
+    assert!(v.against.contains(&out5) && !rd.applied.contains(&m.gs) && rd.role(A2, T1) == Gone, "{v:?} {rd:?}");
     let rd = judge(&late.w, &rules, &choose(&late.w, &rules, &v, out5));
     assert!(rd.applied.contains(&m.gs) && rd.role(A2, T1) == Write, "{rd:?}");
-    for (sides, at, trusts) in [(Sides::NoReceipt, None, false), (Sides::Tie, Some(10), true)] {
+    for (sides, at, with) in [(Sides::NoReceipt, None, false), (Sides::Tie, Some(10), true)] {
         let off = Rules { sides, ..rules };
         let mut m = Sim::build(&s, &off, &mv, &mut Rng(0));
         if let Some(at) = at {
             m.joins(RD, at, &off);
         }
-        let v = m.view(RD, &off);
-        assert_eq!(v.trust.contains(&out5), trusts, "{sides:?}");
-        assert_eq!(judge(&m.w, &off, &v).applied.contains(&m.gs), trusts, "{sides:?}");
-    }
-}
-
-/// F2, one side per fight: X, stolen, lowers H to write stamped 7, heard by B at 5; H removes X
-/// at 6, and B, holding the lowering first, records it (its seeds take the removal). The thief
-/// then ends X's own admin at 2 (move 33), so the lowering holds no role and B's walk applies
-/// H's removal, and backdates an end of H's admin at 6 (move 44), a write H's removal leaves out.
-/// B has a side in that fight already: it records nothing for H's removal, reads by the walk
-/// (the removal without its role once H's admin ends) and is told of the removal, which chosen
-/// applies. Control `-both`: B records the removal beside the lowering, the lowering's seeds
-/// take it, both are void, and B is shown only H's share of T2 (`d1_share`).
-#[test]
-fn a_recorded_side_keeps_the_other_side_of_its_fight_unrecorded() {
-    let mv = [Move { kind: 25, ts: 7, made: 5 }, Move { kind: 33, ts: 1, made: 7 }, Move { kind: 44, ts: 1, made: 9 }];
-    for (sides, both) in [(Sides::Received, false), (Sides::Both, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
-        let m = Sim::build(&Setup::default(), &rules, &mv, &mut Rng(0));
-        let down = *m.thief.iter().find(|(_, k)| **k == 25).unwrap().0;
-        let v = m.view_unchosen(B, &rules);
-        let rd = judge(&m.w, &rules, &v);
-        assert!(v.trust.contains(&down) && !rd.applied.contains(&m.r), "{sides:?}: {:?} {rd:?}", v.trust);
-        assert_eq!(v.trust.contains(&m.r), both, "{sides:?}");
-        assert_eq!(countered(&m.w, &rules, &v), if both { vec![d1_share(&m.w)] } else { vec![m.r] }, "{sides:?}");
-        assert!(disputes(&m.w, &rules, &v).is_empty(), "{sides:?}");
-        let rd = judge(&m.w, &rules, &choose(&m.w, &rules, &v, m.r));
-        assert!(rd.applied.contains(&m.r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone, "{sides:?}: {rd:?}");
-    }
-}
-
-/// F2, a lowering that applied is a side whether or not it took anything: X, stolen, removes H
-/// at 5 (`Setup::x_first`) and again stamped 8 (move 11), both heard by B at 5; the second applies
-/// in B's walk taking nothing (H is gone at 5). H removes X at 6, a write the second leaves out:
-/// B held the second first and records it. The thief then ends X's own admin at 2 (move 33), so
-/// B's walk applies H's removal, and backdates an end of H's admin at 6 (move 44): B has a side
-/// in that fight, records nothing for H's removal and is told of it. Variant `-lowered` (a
-/// lowering recorded only where it took its hop down): B records H's removal here; the variant
-/// fails `a_redundant_honest_lowering_is_what_takes_a_backdated_one`.
-#[test]
-fn a_lowering_that_applied_taking_nothing_is_a_side() {
-    let s = Setup { x_first: true, ..Setup::default() };
-    let mv = [Move { kind: 11, ts: 8, made: 5 }, Move { kind: 33, ts: 1, made: 7 }, Move { kind: 44, ts: 1, made: 9 }];
-    for (sides, lowered) in [(Sides::Received, false), (Sides::Lowered, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
-        let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-        let again = *m.thief.iter().find(|(_, k)| **k == 11).unwrap().0;
-        let v = m.view_unchosen(B, &rules);
-        let rd = judge(&m.w, &rules, &v);
-        assert_eq!((v.trust.contains(&again), v.trust.contains(&m.r)), (!lowered, lowered), "{sides:?}: {:?}", v.trust);
-        assert_eq!(rd.applied.contains(&m.r) && rd.role(H, A) == Admin, lowered, "{sides:?}: {rd:?}");
-        assert_eq!(countered(&m.w, &rules, &v).contains(&m.r), !lowered, "{sides:?}");
-    }
-}
-
-/// F4, a choice drops an earlier lowering of its own path. M minted A and paired H; H paired X
-/// and N5, and X removed N5 at 3. X, stolen, lowers H to write stamped 1, listing its own
-/// grant, and removes it stamped 5 listing nothing; H removes X at 6, naming X's removal of N5
-/// and X's removal of H (void in H's walk: its drops take X's own grant) and leaving the
-/// lowering out. A node that heard X first recorded both of X's lowerings. Choosing the honest
-/// lowerings drops both records: the lowering as a seed of H's removal, X's removal of H as an
-/// earlier lowering of the hop H's removal rests on. Control `-choice-seeds` (only the seeds,
-/// either way): X's removal of H stays recorded beside H's removal of X, its seeds take X's own
-/// grant, and X's removal of N5, unapplied in that round, loses its seeds with it.
-#[test]
-fn a_choice_drops_an_earlier_lowering_of_its_own_path() {
-    let mut w = minted_by(M);
-    w.grant(M, 0, &[], A, H, Admin, &[]);
-    let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
-    let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
-    let out5 = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
-    let down = w.grant(X, 1, &[], A, H, Write, &[gx]);
-    let off = w.grant(X, 5, &[], A, H, Gone, &[]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[out5, off]);
-    let v = View::all(&w).trusting(&[down, off]);
-    let rd = judge(&w, &Rules::fixed(), &v);
-    assert!(rd.role(H, A) == Gone && rd.role(X, A) == Admin && !rd.applied.contains(&r), "{rd:?}");
-    for (sides, void) in [(Sides::Received, false), (Sides::ChoiceSeeds, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
-        let chosen = [r, out5].into_iter().fold(v.clone(), |v, c| choose(&w, &rules, &v, c));
-        assert_eq!(chosen.trust.contains(&off), void, "{sides:?}");
-        let rd = judge(&w, &rules, &chosen);
-        assert_eq!(rd.void.contains(&out5), void, "{sides:?}: {rd:?}");
-        assert!(rd.applied.contains(&r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone && rd.role(N5, A) == Gone, "{sides:?}: {rd:?}");
+        let v = m.view_unchosen(RD, &off);
+        assert_eq!(v.with.contains(&out5), with, "{sides:?}");
+        assert_eq!(judge(&m.w, &off, &v).applied.contains(&m.gs), with, "{sides:?}");
     }
 }
 
@@ -3253,7 +3107,7 @@ fn two_backdated_lowerings_are_taken_where_their_removals_were_held_first() {
     let (m, rules) = masked();
     let v = m.view(B, &rules);
     let rd = judge(&m.w, &rules, &v);
-    assert!(v.trust.contains(&m.r) && v.trust.contains(&m.out5.unwrap()) && rd.applied.contains(&m.gs) && rd.role(B, A) == Admin, "{:?} {rd:?}", v.trust);
+    assert!(v.with.contains(&m.r) && v.with.contains(&m.out5.unwrap()) && rd.applied.contains(&m.gs) && rd.role(B, A) == Admin, "{:?} {rd:?}", v.with);
 }
 
 fn masked() -> (Sim, Rules) {
@@ -3262,8 +3116,8 @@ fn masked() -> (Sim, Rules) {
     (Sim::build(&s, &rules, &[Move { kind: 50, ts: 2, made: 7 }, Move { kind: 48, ts: 2, made: 8 }], &mut Rng(0)), rules)
 }
 
-/// W10, the same world at a node trusting nothing (N6): both lowerings apply at their keys and B's
-/// share is dropped. Trusting either removal alone leaves the other lowering dropping it, so each
+/// W10, the same world held at once with no sides: both lowerings apply at their keys and B's
+/// share is dropped. Siding with either removal alone leaves the other lowering dropping it, so each
 /// removal, whose drops include a lowering of another holder's grant, is tried beside the other:
 /// both are shown, and choosing them brings the share back. Control `-alone` (each candidate tried
 /// alone): nothing is shown and the share is lost.
@@ -3273,8 +3127,8 @@ fn masking_lowerings_removals_are_shown_together() {
     let out5 = m.out5.unwrap();
     for joint in [true, false] {
         let rules = Rules { joint, ..rules };
-        let v = m.view(N6, &rules);
-        assert!(v.trust.is_empty() && !judge(&m.w, &rules, &v).applied.contains(&m.gs), "{joint}");
+        let v = m.view(N6, &rules).plain();
+        assert!(!judge(&m.w, &rules, &v).applied.contains(&m.gs), "{joint}");
         let shown = disputes(&m.w, &rules, &v);
         assert_eq!(shown, if joint { vec![out5, m.r] } else { vec![] }, "{joint}");
         let chosen = shown.iter().fold(v, |v, &r| choose(&m.w, &rules, &v, r));
@@ -3310,7 +3164,7 @@ fn a_cuts_list_keeps_a_write_from_that_cut_alone() {
     let c = w.content(Z, 5, &[A], CT);
     let r = w.grant(H, 7, &[], A, Z, Gone, &[c]);
     for t in [&[][..], &[r]] {
-        let rd = judge(&w, &Rules::fixed(), &View::all(&w).trusting(t));
+        let rd = judge(&w, &Rules::fixed(), &View::all(&w).siding(t));
         assert!(!rd.shows(c), "{rd:?}");
     }
     assert!(any_cut(&w).valid.contains(&c));
@@ -3542,9 +3396,9 @@ fn a_keys_grant_is_written_and_removed_like_any_grant() {
     let out = w.grant(H, 5, &[], A, RK, Gone, &[]);
     let late = w.push_signed(RK, A, 6, &[], A, Kind::set(H, Gone));
     for trust in [vec![], vec![out]] {
-        let v = View::all(&w).trusting(&trust);
+        let v = View::all(&w).siding(&trust);
         let rd = judge(&w, &Rules::fixed(), &v);
-        assert!(rd.applied.contains(&out) && rd.dropped.contains(&up) && !rd.applied.contains(&late), "{trust:?}: {rd:?}");
+        assert!(rd.applied.contains(&out) && gone(&rd, up) && !rd.applied.contains(&late), "{trust:?}: {rd:?}");
         assert!(rd.key_role(RK, A) == Gone && rd.role(H, A) == Admin && rd.role(N6, A) == Gone && rd.valid.contains(&c), "{trust:?}: {rd:?}");
         assert!(disputes(&w, &Rules::fixed(), &v).is_empty(), "{trust:?}");
     }
@@ -3586,7 +3440,7 @@ fn a_key_outranks_no_admin() {
     let back = w.grant(T, 4, &[], T, H, Gone, &[]);
     let late = w.content(T, 4, &[], TD);
     for trust in [vec![], vec![out]] {
-        let v = View::all(&w).trusting(&trust);
+        let v = View::all(&w).siding(&trust);
         let rd = judge(&w, &Rules::fixed(), &v);
         assert!(rd.applied.contains(&out) && !rd.applied.contains(&back) && rd.valid.contains(&down) && !rd.valid.contains(&late), "{trust:?}: {rd:?}");
         assert!(rd.role(H, T) == Admin && rd.key_role(own_key(T), T) == Gone, "{trust:?}: {rd:?}");
@@ -3634,7 +3488,7 @@ fn a_keys_grant_falls_with_its_grantor_where_the_removal_leaves_it_out() {
     let out = w.push_signed(RK, A, 5, &[], A, Kind::set(M, Gone));
     for trust in [vec![], vec![mh]] {
         let rd = fixed(&w, &trust);
-        assert!(rd.dropped.contains(&attach) && rd.applied.contains(&tk) && !rd.applied.contains(&out), "{trust:?}: {rd:?}");
+        assert!(gone(&rd, attach) && rd.applied.contains(&tk) && !rd.applied.contains(&out), "{trust:?}: {rd:?}");
         assert!(rd.role(M, A) == Admin && rd.key_role(RK, A) == Gone && rd.key_role(TK, A) == Admin && rd.role(H, A) == Gone);
     }
 }
@@ -3652,7 +3506,7 @@ fn a_stolen_nodes_backdated_key_grant_falls_where_its_removal_is_trusted() {
     let th = w.push_signed(TK, A, 5, &[], A, Kind::set(H, Gone).listing(w.cut(&[gx])));
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let t = fixed(&w, &[r]);
-    assert!(t.dropped.contains(&attach) && !t.applied.contains(&th) && t.applied.contains(&r), "{t:?}");
+    assert!(gone(&t, attach) && !t.applied.contains(&th) && t.applied.contains(&r), "{t:?}");
     assert!(t.role(X, A) == Gone && t.key_role(TK, A) == Gone && t.role(H, A) == Admin);
     let v = View::all(&w);
     let plain = judge(&w, &Rules::fixed(), &v);
@@ -3681,7 +3535,7 @@ fn removing_a_key_drops_what_it_signed_unless_listed() {
     let r = w.push_signed(RK, A, 5, &[], A, Kind::set(TK, Gone).listing(f));
     for trust in [vec![], vec![r]] {
         let rd = fixed(&w, &trust);
-        assert!(rd.valid.contains(&c1) && rd.applied.contains(&g1) && !rd.valid.contains(&c2) && rd.dropped.contains(&g2), "{trust:?}: {rd:?}");
+        assert!(rd.valid.contains(&c1) && rd.applied.contains(&g1) && !rd.valid.contains(&c2) && gone(&rd, g2), "{trust:?}: {rd:?}");
         assert!(rd.key_role(TK, A) == Gone && rd.role(Z, A) == Write && rd.role(N6, A) == Gone);
     }
     assert!(fixed_but(&w, &[], |r| r.key_hop = false).valid.contains(&c2));
@@ -3867,7 +3721,7 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
         assert!(rd.applied.contains(&g) && !rd.valid.contains(&c) && !rd.applied.contains(&late) && rd.role(B, A) == Gone, "{keys}: {rd:?}");
         assert_eq!(disputes(&w, &Rules::fixed(), &v), out, "{keys}");
         let t = fixed(&w, &out);
-        assert!(t.dropped.contains(&g) && !t.valid.contains(&c) && t.role(B, A) == Gone, "{keys}: {t:?}");
+        assert!(gone(&t, g) && !t.valid.contains(&c) && t.role(B, A) == Gone, "{keys}: {t:?}");
     }
 }
 
@@ -3875,10 +3729,10 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
 /// H paired N5, N5 granted B write on T1 at 2 (`gb5`), X removed N5 at 3 listing that grant
 /// (`out5`); the thief makes X's twin of that removal, ordered first and listing less (move 31),
 /// and backdates N5's lowering of B to 2 (move 48), a seed of both removals that drops B's write
-/// on T1 at 2 (`gs`). At N5 the twin cannot be recorded (its seeds take N5's own grant, a side),
-/// and `out5` applies behind it taking nothing; recording `out5` when the backdated lowering
-/// arrives drops the lowering, as the twin, recorded, does at B. Variant `-lowered` records
-/// nothing at N5: the lowering acts there, so N5 drops B's write that B shows (alike, liveness).
+/// on T1 at 2 (`gs`). N5 held both removals applied (`out5` behind the twin, taking nothing) when
+/// the backdated lowering arrived, so it sides with both: the lowering does not exist there, and
+/// neither does N5's own grant to B, a seed of the twin (an open point: notes/forks-design.md).
+/// Variant `-lowered` sides against `out5` at N5, and the story fails.
 #[test]
 fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
     let s = Setup { n5: 3, ..Setup::default() };
@@ -3890,8 +3744,8 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
         let twin = *m.thief.iter().find(|(_, k)| **k == 31).unwrap().0;
         let v = m.view(N5, &rules);
         let rd = judge(&m.w, &rules, &v);
-        assert!(v.trust.contains(&gb5) && !v.trust.contains(&twin) && rd.lowered.contains(&twin) && !rd.lowered.contains(&out5), "{sides:?}: {:?} {rd:?}", v.trust);
-        assert_eq!((v.trust.contains(&out5), rd.applied.contains(&m.gs)), (!lowered, !lowered), "{sides:?}: {:?} {rd:?}", v.trust);
+        assert!(v.with.contains(&twin) && rd.filtered.contains(&gb5) && rd.applied.contains(&m.gs), "{sides:?}: {v:?} {rd:?}");
+        assert_eq!(v.with.contains(&out5), !lowered, "{sides:?}: {v:?}");
         assert!(judge(&m.w, &rules, &m.view(B, &rules)).applied.contains(&m.gs), "{sides:?}");
         let mut st = Stats::default();
         check(&m, &rules, &mut st);
@@ -3899,37 +3753,31 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
     }
 }
 
-/// F2 records a lowering only where the walk applied it. B removes A2 from T1 at 6 (`h_t1`, X
+/// A lowering arriving after a seed of it is sided against. B removes A2 from T1 at 6 (`h_t1`, X
 /// admin of A2); X, stolen, removes A from T1 through A2 stamped 8 (move 32), listing B's grant
-/// of A2 alone. H holds it, its walk not applying it (A2 holds nothing on T1 at 8), when X's
-/// commit stamped 3, a write it leaves out, arrives: H records nothing and A keeps T1. Control
-/// `-unapplied`: H records the removal there, its seeds take B's removal of A2, and the thief's
-/// write shows at H (safety).
+/// of A2 alone. B's removal of A2, which H held already, is a seed of it: H sides against it at
+/// once, and A keeps T1.
 #[test]
-fn an_unapplied_lowering_is_no_side() {
+fn a_lowering_arriving_after_a_seed_of_it_is_sided_against() {
     let s = Setup { h_t1: true, x_role: 5, x_a2: 4, ..Setup::default() };
     let mv = [Move { kind: 32, ts: 8, made: 7 }];
-    for (sides, recorded) in [(Sides::Received, false), (Sides::Unapplied, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
-        let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-        let off = *m.thief.keys().next().unwrap();
-        let v = m.view(H, &rules);
-        let rd = judge(&m.w, &rules, &v);
-        assert_eq!((v.trust.contains(&off), rd.applied.contains(&off)), (recorded, recorded), "{sides:?}: {:?} {rd:?}", v.trust);
-        assert_eq!(rd.role(A, T1) == Admin, !recorded, "{sides:?}: {rd:?}");
-        let mut st = Stats::default();
-        check(&m, &rules, &mut st);
-        assert_eq!(st.fails.contains_key("safety"), recorded, "{sides:?}: {:?}", st.fails);
-        assert_eq!(st.failures() > 0, recorded, "{sides:?}: {:?}", st.fails);
-    }
+    let rules = Rules::fixed();
+    let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
+    let off = *m.thief.keys().next().unwrap();
+    let v = m.view(H, &rules);
+    let rd = judge(&m.w, &rules, &v);
+    assert!(v.against.contains(&off) && rd.filtered.contains(&off) && rd.role(A, T1) == Admin, "{v:?} {rd:?}");
+    let mut st = Stats::default();
+    check(&m, &rules, &mut st);
+    assert_eq!(st.failures(), 0, "{:?}", st.fails);
 }
 
 /// A node's own writes are those it made, not those its key signed. X removed N5 at 3 (`out5`);
 /// the thief, holding N5's key, backdates N5's removal of B to 2 (move 47), made at 9. It reaches
-/// N5 as any commit: N5 records nothing for it, keeps X's removal of it recorded, and applies B's
-/// grant on T1 (`gs`), as B does. Control `-key-own`: N5 takes the thief's write as its own
-/// choice, which drops X's removal of N5 from its sides, and its walk drops `gs`, which B shows
-/// (alike, liveness).
+/// N5 as any commit: N5 sides with X's removal of it (held first), so the write does not exist
+/// there and N5 applies B's grant on T1 (`gs`), as B does. Control `-key-own`: the write is N5's
+/// own, so X's removal of N5 came after a seed of it and N5 sides against it; its walk drops
+/// `gs`, which B shows (alike, liveness).
 #[test]
 fn a_write_by_a_nodes_stolen_key_is_not_its_own() {
     let s = Setup { n5: 3, ..Setup::default() };
@@ -3939,34 +3787,13 @@ fn a_write_by_a_nodes_stolen_key_is_not_its_own() {
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
         let (off, out5) = (*m.thief.keys().next().unwrap(), m.out5.unwrap());
         let v = m.view(N5, &rules);
-        assert_eq!((v.trust.contains(&off), v.trust.contains(&out5)), (own, !own), "{sides:?}: {:?}", v.trust);
+        assert_eq!((v.with.contains(&out5), v.against.contains(&out5)), (!own, own), "{sides:?}: {v:?}");
+        assert!(own || judge(&m.w, &rules, &v).filtered.contains(&off), "{sides:?}");
         assert_eq!(judge(&m.w, &rules, &v).applied.contains(&m.gs), !own, "{sides:?}");
         assert!(judge(&m.w, &rules, &m.view(B, &rules)).applied.contains(&m.gs), "{sides:?}");
         let mut st = Stats::default();
         check(&m, &rules, &mut st);
         assert_eq!(st.fails.contains_key("alike") && st.fails.contains_key("liveness"), own, "{sides:?}: {:?}", st.fails);
         assert_eq!(st.failures() > 0, own, "{sides:?}: {:?}", st.fails);
-    }
-}
-
-/// F5 tells a counter-removal only where choosing it changes the reading. X removes B at 2 and H
-/// removes X at 3, leaving X's removal out; a node trusting H's removal holds both. Its seeds take
-/// X's removal, but choosing that (which drops H's removal from the node's sides) changes
-/// nothing: H's removal, applied untrusted too, still takes it. Nothing is shown. Control
-/// `-told-all`: X's removal is told as a counter-removal, so an honest history can show a dispute
-/// (`quiet`).
-#[test]
-fn a_counter_removal_changing_nothing_is_not_told() {
-    let (mut w, ..) = paired();
-    let out = w.grant(X, 2, &[], A, B, Gone, &[]);
-    let r = w.grant(H, 3, &[], A, X, Gone, &[]);
-    let v = View::all(&w).trusting(&[r]);
-    for (sides, told) in [(Sides::Received, false), (Sides::ToldAll, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
-        let rd = judge(&w, &rules, &v);
-        let chosen = judge(&w, &rules, &choose(&w, &rules, &v, out));
-        assert!(rd.applied.contains(&r) && !rd.applied.contains(&out) && chosen.applied == rd.applied && chosen.roles == rd.roles, "{sides:?}: {rd:?} {chosen:?}");
-        assert!(disputes(&w, &rules, &v).is_empty(), "{sides:?}");
-        assert_eq!(countered(&w, &rules, &v), if told { vec![out] } else { vec![] }, "{sides:?}");
     }
 }

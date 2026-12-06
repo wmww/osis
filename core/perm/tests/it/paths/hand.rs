@@ -281,7 +281,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
     let pick = |bits: u32, ids: &[Id]| -> Set { ids.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, i)| *i).collect() };
     for h in 0..8u32 {
         for t in 0..4u32 {
-            agree(&w, &View { held: pick(h, &[gx, rh, rx]), leaves: None, trust: pick(t, &[rh, rx]) });
+            agree(&w, &View { held: pick(h, &[gx, rh, rx]), with: pick(t, &[rh, rx]), ..View::default() });
         }
     }
 }

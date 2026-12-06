@@ -336,7 +336,7 @@ fn a_trust_switch_equals_evaluating_under_it() {
     for &mode in &MODES[..2] {
         for i in 0..100 {
             let mut t = m::tiny_world(i, mode, &rules());
-            t.v.trust.clear();
+            t.v.with.clear();
             let inp = input(&t.w, &t.v);
             let lows: Vec<WriteId> = (0..t.w.commits.len()).filter(|&k| t.w.lowers(k).is_some() && !t.w.leave(k)).map(|k| inp.ids[&k]).collect();
             let mut t = Tracked::new(Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
@@ -353,7 +353,7 @@ fn a_trust_switch_equals_evaluating_under_it() {
     // content worlds: verdicts, copies, purges and counting entries follow the trust set too
     for i in 0..60 {
         let (w, mut v) = super::content::world(i);
-        v.trust.clear();
+        v.with.clear();
         let inp = input(&w, &v);
         let lows: Vec<WriteId> = v.held.iter().filter(|&&k| w.lowers(k).is_some() && !w.leave(k)).map(|k| inp.ids[k]).collect();
         let mut t = Tracked::new(Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
@@ -508,7 +508,7 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
         for mask in 0u32..1 << n {
             let gone: Vec<usize> = (0..n).filter(|k| mask >> k & 1 == 1).collect();
             let kept: m::Set = (0..n).filter(|k| mask >> k & 1 == 0).collect();
-            super::agree(&w, &m::View { held: kept.clone(), leaves: None, trust: m::Set::new() });
+            super::agree(&w, &m::View { held: kept.clone(), ..m::View::default() });
             let mut t = full.clone();
             assert_eq!(t.step(|p| p.forget(&gone.iter().map(|&k| inp.commits[k].id).collect::<Vec<_>>())), None, "variant {variant} forgetting {gone:?}");
             let rest: Vec<Commit> = (0..n).filter(|k| kept.contains(k)).map(|k| inp.commits[k].clone()).collect();
@@ -539,14 +539,14 @@ fn two_lowerings_on_one_thing_fall_together_in_every_order_and_forget() {
         let r = w.grant(H, 7, &[], A, X, Gone, &list);
         every_order(&w);
         for trust in [vec![], vec![r]] {
-            let all = m::View::all(&w).trusting(&trust);
+            let all = m::View::all(&w).siding(&trust);
             let inp = input(&w, &all);
             let n = inp.commits.len();
             let full = Tracked::new(Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits));
             for mask in 0u32..1 << n {
                 let gone: Vec<CommitId> = (0..n).filter(|k| mask >> k & 1 == 1).map(|k| inp.commits[k].id).collect();
                 let held: m::Set = all.held.iter().copied().filter(|&i| !gone.contains(&inp.ids[&i].0)).collect();
-                super::agree(&w, &m::View { held, leaves: None, trust: all.trust.clone() });
+                super::agree(&w, &m::View { held, with: all.with.clone(), ..m::View::default() });
                 let mut t = full.clone();
                 assert_eq!(t.step(|p| p.forget(&gone)), None, "{listed} {trust:?} forgetting {gone:?}");
                 let rest: Vec<Commit> = inp.commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();

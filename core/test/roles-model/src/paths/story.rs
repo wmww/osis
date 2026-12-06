@@ -203,9 +203,9 @@ pub struct Sim {
     /// The honest lowerings each node's user chose at `AFTER` (`choices`): every one it held, where
     /// it had no order.
     pub chose: BTreeMap<Thing, Vec<Id>>,
-    /// `sides`' work so far, per node: after each tick, what it held and had recorded. A function
+    /// `stood`'s work so far, per node: after each tick, what it held and had recorded. A function
     /// of the commits made by that tick; `touch` forgets it from a tick on.
-    sided: std::cell::RefCell<BTreeMap<Thing, Vec<(Set, Set)>>>,
+    sided: std::cell::RefCell<BTreeMap<Thing, Vec<View>>>,
 }
 
 fn role_path(n: Thing, on: Thing) -> Option<Vec<Thing>> {
@@ -560,10 +560,10 @@ impl Sim {
     pub fn removals(&self) -> Vec<Id> {
         [Some(self.r), self.r2, self.r3, self.kiosk].into_iter().flatten().collect()
     }
-    /// `end(r)` in `n`'s walk at `t`, trusting `r` beside its own trust set (`end_of`): `Nothing`
-    /// where it does not apply `r` with its seeds, whichever side `n` is on.
+    /// `end(r)` in `n`'s walk at `t`, siding with `r` besides its own sides (`end_of`): `Nothing`
+    /// where it does not apply `r` with its seeds out, whichever side `n` is on.
     fn end_at(&self, n: Thing, t: u32, r: Id, rules: &Rules) -> End {
-        let rd = judge(&self.w, rules, &self.view_at(n, Some(t), rules).trusting_also(r));
+        let rd = judge(&self.w, rules, &self.view_at(n, Some(t), rules).with_also(r));
         end_of(&self.w, &rd, r)
     }
     /// `ids` in the order `n` received them (control `Rules::key_order`: in key order).
@@ -621,7 +621,7 @@ impl Sim {
     /// own that vouches. So it writes at receipt, again once it holds the role after a re-grant
     /// or a switch of side, and again whenever its earlier one stops vouching.
     fn answers(&mut self, rules: &Rules, rng: &mut Rng) {
-        let mut seen: BTreeMap<Thing, (Set, Set, Vec<(Id, Thing)>)> = BTreeMap::new();
+        let mut seen: BTreeMap<Thing, (Set, Set, Set, Vec<(Id, Thing)>)> = BTreeMap::new();
         let mut done: BTreeSet<(Thing, Id, Thing)> = BTreeSet::new();
         for t in REMOVAL + 1..=END {
             if t == AFTER {
@@ -639,7 +639,7 @@ impl Sim {
                 let v = self.view_at(n, Some(t), rules);
                 // what it holds may already carry a removal it has not received (as evidence):
                 // the answers owed are part of what changed
-                let key = (v.held.clone(), v.trust.clone(), owed.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>());
+                let key = (v.held.clone(), v.with.clone(), v.against.clone(), owed.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>());
                 if seen.get(&n) == Some(&key) {
                     continue;
                 }
@@ -915,11 +915,9 @@ impl Sim {
         self.held_at(n, None)
     }
     /// The node's view by `t`: leaves for the things it syncs, and with `Rules::evidence_leaves`
-    /// for every thing a held grant write is on. Its trust set: the sides it recorded (`sides`:
-    /// its own lowerings and those it held first); B's user (`Setup::b_side_x`) chooses X's
-    /// removal of H until it chooses H's removal of X at `AFTER` (`choose`); from `AFTER` on, what
-    /// its user chose then (`chose`). The nodes that trust nothing record nothing: a node with no
-    /// order, by fiat.
+    /// for every thing a held grant write is on. Its sides: those it recorded (`sides`); B's user
+    /// (`Setup::b_side_x`) chooses X's removal of H, and against H's removal of X, until it
+    /// switches both at `AFTER`; from `AFTER` on, what its user chose then (`chose`).
     pub fn view_at(&self, n: Thing, t: Option<u32>, rules: &Rules) -> View {
         self.view_choosing(n, t, rules, true)
     }
@@ -929,25 +927,20 @@ impl Sim {
         self.view_choosing(n, None, rules, false)
     }
     fn view_choosing(&self, n: Thing, t: Option<u32>, rules: &Rules, chosen: bool) -> View {
-        let (held, trust) = if self.untrusting().contains(&n) { (self.held_at(n, t), Set::new()) } else { self.stood(n, t, rules) };
-        let leaves = self.leaves(n, &held, rules);
-        let mut v = View { held, leaves: Some(leaves), trust };
+        let mut v = self.stood(n, t, rules);
         let before = t.is_some_and(|t| t < AFTER);
         if self.setup.b_side_x && n == B {
-            // its user's choices (F4): X's removal of H once held, then H's removal of X
-            v = View { trust: v.trust.iter().copied().filter(|&i| i != self.r || !before).collect(), ..v };
-            for on in if before { vec![self.rx] } else { vec![self.rx, Some(self.r)] }.into_iter().flatten() {
-                if v.held.contains(&on) {
-                    v = choose(&self.w, rules, &v, on);
-                }
+            // its user's choices: X's removal of H once held, then H's removal of X
+            let (with, against) = if before { (self.rx, Some(self.r)) } else { (Some(self.r), self.rx) };
+            if let Some(r) = against.filter(|r| v.held.contains(r)) {
+                v = v.against_also(r);
             }
-        }
-        for &r in self.chose.get(&n).into_iter().flatten().filter(|_| chosen && !before) {
-            if v.held.contains(&r) {
+            if let Some(r) = with.filter(|r| v.held.contains(r)) {
                 v = choose(&self.w, rules, &v, r);
             }
         }
-        v
+        let picked: Vec<Id> = self.chose.get(&n).into_iter().flatten().copied().filter(|r| chosen && !before && v.held.contains(r)).collect();
+        choose_honest(&self.w, rules, &v, &picked, &self.honest_lowerings())
     }
     fn leaves(&self, n: Thing, held: &Set, rules: &Rules) -> Things {
         let mut leaves = self.sync[&n].clone();
@@ -956,95 +949,37 @@ impl Sim {
         }
         leaves
     }
-    /// The sides `n` recorded by `t` (notes/write-path.md §1, First received), from its own
-    /// history. F1: an explicit lowering it wrote, when it writes it. F2: an explicit lowering R
-    /// its walk applied (over what it held and had recorded) just before an update bringing a
-    /// write R leaves out, one of the seeds R would have trusted (`seeds`). F3: R and that write
-    /// first held in one update, or the write first, record nothing. A side stays (F4). Controls:
-    /// `Sides`.
-    pub fn sides(&self, n: Thing, t: Option<u32>, rules: &Rules) -> Set {
-        self.stood(n, t, rules).1
-    }
-    /// What `n` holds by `t` (`held_at`, worked out tick by tick on the way) and its `sides`.
-    fn stood(&self, n: Thing, t: Option<u32>, rules: &Rules) -> (Set, Set) {
+    /// What `n` holds by `t` (`held_at`, worked out tick by tick on the way) and the sides it
+    /// recorded, from its own history (spec/permissions.md §5.4 Sides): after each update, every
+    /// dispute gets a side. With its own lowering; with a lowering its reading applied just before
+    /// an update that brought one of its seeds made by another party (held first); otherwise
+    /// against. A side stays. The nodes with no order by fiat (`untrusting`) record against
+    /// alone. Controls: `Sides`.
+    fn stood(&self, n: Thing, t: Option<u32>, rules: &Rules) -> View {
         let last = self.recv.iter().filter_map(|r| r.get(&n).copied()).max().unwrap_or(0).max(self.made.iter().copied().max().unwrap_or(0));
         let end = t.unwrap_or(last).min(last);
         let w = &self.w;
-        // a lowering with a list: no self-removal (and not what a reading applies as a may-grant
-        // grant)
-        let explicit = |r: Id| candidate(w, rules, r);
+        let fiat = self.untrusting().contains(&n);
         // the ticks worked out before, and on from there
         let done = self.sided.borrow().get(&n).map_or(0, |v| v.len().min(end as usize + 1));
-        let (mut before, mut trust) = if done == 0 { (Set::new(), Set::new()) } else { self.sided.borrow()[&n][done - 1].clone() };
+        let mut v = if done == 0 { View::default() } else { self.sided.borrow()[&n][done - 1].clone() };
         for u in done as u32..=end + 1 {
             debug_assert!(u > end || self.sided.borrow().get(&n).map_or(0, Vec::len) == u as usize, "ticks are worked out in order");
             // (what it held before is within the closure: holdings only grow)
-            let now = self.held_from(&before, n, if u > end { t } else { Some(u) });
-            let new: Vec<Id> = now.difference(&before).copied().filter(|&i| w.grant_class(i)).collect();
-            if new.is_empty() {
-                if u <= end {
-                    self.sided.borrow_mut().entry(n).or_default().push((now.clone(), trust.clone()));
-                }
-                before = now;
-                continue;
-            }
-            // what the update brings: another party's writes (its own are no arrival)
-            let arrived: Vec<Id> = new.iter().copied().filter(|&i| !self.own(n, i, rules)).collect();
-            let leaves = self.leaves(n, &now, rules);
-            let v_now = View { held: now.clone(), leaves: Some(leaves), trust: Set::new() };
-            // F2: the lowerings held before this update that would seed a write it brings
-            if rules.sides != Sides::NoReceipt {
-                let tie = rules.sides == Sides::Tie;
-                let pool = if tie { &now } else { &before };
-                // each lowering's seeds over this update's held set, computed once
-                let seeds_of = seeds_once(w, rules, &v_now);
-                let cands: Vec<(Id, Vec<Id>)> = pool
-                    .iter()
-                    .copied()
-                    // (a seed is ordered before it; the cheapest test first)
-                    .filter(|&r| arrived.iter().any(|&j| w.key(j) < w.key(r)))
-                    .filter(|&r| !trust.contains(&r) && explicit(r))
-                    // no side in its fight yet: nothing recorded stands against it
-                    .filter(|&r| rules.sides == Sides::Both || !trust.iter().any(|&l| against_by(w, rules, r, l, &seeds_of)))
-                    .filter_map(|r| {
-                        let late: Vec<Id> = seeds_of(r).into_iter().filter(|j| arrived.contains(j)).collect();
-                        (!late.is_empty()).then_some((r, late))
-                    })
-                    .collect();
-                if !cands.is_empty() {
-                    let rd = (!tie).then(|| judge(w, rules, &View { held: before.clone(), leaves: Some(self.leaves(n, &before, rules)), trust: trust.clone() }));
-                    for (r, late) in cands {
-                        // its reading applied it (variant `Lowered`: and it took its hop down there)
-                        let took = |rd: &Reading| !rd.by_flag.contains(&r) && if rules.sides == Sides::Lowered { rd.lowered.contains(&r) } else { rd.applied.contains(&r) };
-                        let stood = match &rd {
-                            _ if rules.sides == Sides::Unapplied => true,
-                            Some(rd) => took(rd),
-                            // control `Tie`: as if the lowering had come an update ahead of the writes
-                            None => took(&judge(w, rules, &View { trust: trust.clone(), ..v_now.clone() }.without(&late))),
-                        };
-                        if stood {
-                            trust.insert(r);
-                        }
-                    }
-                }
-            }
-            // F1: its own, a choice (F4)
-            if rules.sides != Sides::NoOwn {
-                let mut own: Vec<Id> = new.iter().copied().filter(|&r| self.own(n, r, rules) && explicit(r)).collect();
-                if own.iter().any(|&r| flag_grant(w, r).is_some()) {
-                    let rd = judge(w, rules, &View { trust: trust.clone(), ..v_now.clone() });
-                    own.retain(|r| !rd.by_flag.contains(r));
-                }
-                for r in own {
-                    trust = choose(w, rules, &View { trust, ..v_now.clone() }, r).trust;
-                }
+            let now = self.held_from(&v.held, n, if u > end { t } else { Some(u) });
+            let new: Vec<Id> = now.difference(&v.held).copied().filter(|&i| w.grant_class(i)).collect();
+            let before = v.clone();
+            v = View { held: now.clone(), leaves: Some(self.leaves(n, &now, rules)), ..v };
+            if !new.is_empty() {
+                // what the update brings: another party's writes (its own are no arrival)
+                let arrived: Vec<Id> = new.iter().copied().filter(|&i| !self.own(n, i, rules)).collect();
+                v = record(w, rules, &before, v, &arrived, &|r| !fiat && self.own(n, r, rules), fiat);
             }
             if u <= end {
-                self.sided.borrow_mut().entry(n).or_default().push((now.clone(), trust.clone()));
+                self.sided.borrow_mut().entry(n).or_default().push(v.clone());
             }
-            before = now;
         }
-        (before, trust)
+        v
     }
     pub fn view(&self, n: Thing, rules: &Rules) -> View {
         self.view_at(n, None, rules)
@@ -1080,9 +1015,9 @@ impl Sim {
         let last = self.recv.iter().filter_map(|r| r.get(&n).copied()).max().unwrap_or(0).max(self.made.iter().copied().max().unwrap_or(0));
         let mut out = BTreeMap::new();
         // (`sides` keeps what the node held after each tick)
-        let (all, _) = self.stood(n, None, rules);
-        for (u, (held, _)) in self.sided.borrow()[&n].iter().enumerate() {
-            for &i in held {
+        let all = self.stood(n, None, rules).held;
+        for (u, v) in self.sided.borrow()[&n].iter().enumerate() {
+            for &i in &v.held {
                 out.entry(i).or_insert(u as u32);
             }
         }
@@ -1368,7 +1303,7 @@ pub fn key_relabelling(w: &World) -> Vec<Id> {
 pub fn one_reading_relabelled(w: &World, rules: &Rules, v: &View, rd: &Reading) -> bool {
     let (w2, map) = rebuild(w, &key_relabelling(w));
     let m = |s: &Set| s.iter().map(|i| map[i]).collect::<Set>();
-    let v2 = View { held: m(&v.held), leaves: v.leaves.clone(), trust: m(&v.trust) };
+    let v2 = View { held: m(&v.held), leaves: v.leaves.clone(), with: m(&v.with), against: m(&v.against), first: m(&v.first) };
     let r2 = judge(&w2, rules, &v2);
     r2.applied == m(&rd.applied) && r2.valid == m(&rd.valid) && r2.purged == m(&rd.purged) && r2.dropped == m(&rd.dropped) && r2.voided == m(&rd.voided) && r2.roles == rd.roles
 }
@@ -1397,10 +1332,10 @@ pub fn no_effect_of(w: &World, rules: &Rules, v: &View, rd: &Reading, seen: &Obs
 
 /// The held commits whose grant-class parts all do nothing in the reading, each as its held parts:
 /// grant writes it does not apply (void, refused, or never given a verdict), but those dropped (a
-/// dropper's effect) or trusted (a trust set's). A node holds a
+/// dropper's effect), those not existing (the filter's) or sided with. A node holds a
 /// commit whole, so a commit is idle only where every part is.
 pub fn idle(w: &World, v: &View, rd: &Reading) -> Vec<Vec<Id>> {
-    let quiet = |i: Id| !rd.applied.contains(&i) && !rd.dropped.contains(&i) && !v.trust.contains(&i);
+    let quiet = |i: Id| !rd.applied.contains(&i) && !rd.dropped.contains(&i) && !rd.filtered.contains(&i) && !v.with.contains(&i);
     let mut by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
     for &i in v.held.iter().filter(|&&i| w.grant_class(i)) {
         by.entry(w.cid(i)).or_default().push(i);
@@ -1448,8 +1383,8 @@ pub fn effects(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Vec<Effect> 
 /// Who an idle commit's effect is a fight among (notes/reference-models.md, paths 34 to 36): its parts
 /// and every grant-class commit whose applying it changes (`involved`); of them, those whose signer
 /// held what they need at their key in no reading (`illegit`: the node's; without the commit; with
-/// each held explicit lowering of another holder trusted besides, with and without it; trusting
-/// nothing): applied in none, nor every grant of their path giving admin there (a key lowering
+/// each held explicit lowering of another holder sided with besides, with and without it; with
+/// no sides): applied in none, nor every grant of their path giving admin there (a key lowering
 /// its own grant: its key hop giving a role there); and of those, the
 /// ones the commit makes apply, or its own parts (`gains`).
 pub struct Fight {
@@ -1463,15 +1398,15 @@ pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id
     let o = judge(w, rules, &less);
     let mut involved: Set = parts.iter().copied().collect();
     involved.extend(rd.applied.symmetric_difference(&o.applied).copied());
-    let mut views = vec![View { trust: Set::new(), ..v.clone() }, View { trust: Set::new(), ..less.clone() }];
+    let mut views = vec![v.plain(), less.plain()];
     for &r in &v.held {
         let Kind::Grant { holder, .. } = &w.commits[r].kind else { continue };
-        if *holder == w.commits[r].signer || rules.lowering(w, r).is_none() || w.leave(r) || v.trust.contains(&r) {
+        if *holder == w.commits[r].signer || rules.lowering(w, r).is_none() || w.leave(r) || v.with.contains(&r) {
             continue;
         }
-        views.push(v.clone().trusting_also(r));
+        views.push(v.clone().with_also(r));
         if !parts.contains(&r) {
-            views.push(less.clone().trusting_also(r));
+            views.push(less.clone().with_also(r));
         }
     }
     let mut readings: Vec<Reading> = views.iter().map(|x| judge(w, rules, x)).collect();
@@ -1899,9 +1834,10 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             safety(n, v, rd, "safety N", true, st);
             own_path(n, v, rd, "own path N", st);
         }
-        // the open disputes, and the counter-removals of its recorded sides (F5)
-        let all_shown = |v: &View| -> Vec<Id> { disputes(w, rules, v).into_iter().chain(countered(w, rules, v)).collect() };
-        let shown = all_shown(v);
+        // what it lists (spec/permissions.md §5.4 Listing): its recorded sides, and any dispute
+        // still without one
+        let listed = |v: &View| -> Vec<Id> { v.with.iter().chain(&v.against).copied().chain(disputes(w, rules, v)).collect() };
+        let shown = listed(v);
         // an honest history (no move of the thief, X removing H neither at the theft nor after)
         // shows none
         if quiet {
@@ -1910,31 +1846,31 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 st.fail("quiet", m, format!("node {n}: an honest history shows the disputes {shown:?}"));
             }
         }
-        // trusting the honest removals among the disputes shown, and among those then shown,
+        // siding with the honest removals among those listed, and among those then listed,
         // applies every honest removal: never a silent loss
         let honest_shown = |d: Vec<Id>, t: &Set| -> Vec<Id> { d.into_iter().filter(|r| hon.contains(r) && !t.contains(r)).collect() };
         let mut sides = v.clone();
-        let mut more = honest_shown(shown.clone(), &sides.trust);
+        let mut more = honest_shown(shown.clone(), &sides.with);
         let mut turns = 0;
         while !more.is_empty() && turns <= hon.len() {
-            sides = more.into_iter().fold(sides, |v, r| choose(w, rules, &v, r));
-            more = honest_shown(all_shown(&sides), &sides.trust);
+            sides = choose_honest(w, rules, &sides, &more, &hon);
+            more = honest_shown(listed(&sides), &sides.with);
             turns += 1;
         }
         let sided = judge(w, rules, &sides);
         for &r in &held_hon {
             st.count("dispute");
             if !rd.applied.contains(&r) && !sided.applied.contains(&r) {
-                st.fail("dispute", m, format!("node {n}: removal {r} is not applied, nor where the disputes shown are trusted {:?}", sides.trust));
+                st.fail("dispute", m, format!("node {n}: removal {r} is not applied, nor where the honest ones listed are chosen {:?}", sides.with));
             }
         }
-        // a reading unlike the trusted side's (H's, on the things both sync), or unlike its own
-        // held set's trusting every honest removal held, comes with a dispute shown, and trusting
-        // the honest ones shown reads as that
-        let chosen = held_hon.iter().fold(v.clone(), |v, &r| choose(w, rules, &v, r));
+        // a reading unlike the honest side's (H's, on the things both sync), or unlike its own
+        // held set's siding with every honest removal held, comes with a side listed, and choosing
+        // the honest ones listed reads as that
+        let chosen = choose_honest(w, rules, v, &held_hon, &hon);
         let t = judge(w, rules, &chosen);
         if sided.applied != t.applied || sided.valid != t.valid || sided.roles != t.roles {
-            st.fail("dispute", m, format!("node {n}: trusting the disputes shown {:?} does not read as trusting the honest removals", sides.trust));
+            st.fail("dispute", m, format!("node {n}: choosing the honest ones listed {:?} does not read as choosing every honest removal", sides.with));
         }
         let (vh, rh) = &rds[&H];
         let differs = v.held.intersection(&vh.held).any(|&i| m.sync[&n].contains(&w.commits[i].on) && m.sync[&H].contains(&w.commits[i].on) && rd.shows(i) != rh.shows(i))
@@ -1986,6 +1922,40 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             }
         }
     }
+    // every node as it stands, and those whose user chose as they stood without the choice
+    for (&n, (v, rd)) in rds.iter().chain(&plain).chain(&unchosen) {
+        let seen = rd.observed(w);
+        // no leak: a node reads as one that never held what its sides take out (each recorded
+        // lowering against, and the seed commits, whole, of each one with that is not void)
+        st.count("no leak");
+        let mut out: Set = v.against.intersection(&v.held).copied().collect();
+        for &r in v.with.iter().filter(|r| v.held.contains(r) && !rd.void.contains(r)) {
+            out.extend(seed_commits(w, rules, v, r));
+        }
+        if !out.is_empty() && judge(w, rules, &v.clone().without(&out.iter().copied().collect::<Vec<_>>())).observed(w) != seen {
+            st.fail("no leak", m, format!("node {n}: reads otherwise than holding none of {out:?}"));
+        }
+        // switching returns: choosing the other side of one fight and back reads as before
+        for r in v.with.iter().chain(&v.against).copied().filter(|r| v.held.contains(r)) {
+            st.count("switch");
+            let back = if v.with.contains(&r) { choose(w, rules, &v.clone().against_also(r), r) } else { choose(w, rules, v, r).against_also(r) };
+            if judge(w, rules, &back).observed(w) != seen {
+                st.fail("switch", m, format!("node {n}: switching {r} and back reads otherwise"));
+            }
+        }
+    }
+}
+
+/// A user choosing the honest side of the fights of honest lowerings `rs`: with each, and against
+/// each other lowering sided with that contests one of them (`against`; `hon`: the honest ones).
+pub fn choose_honest(w: &World, rules: &Rules, v: &View, rs: &[Id], hon: &[Id]) -> View {
+    let plain = v.plain();
+    let seeds_of = seeds_once(w, rules, &plain);
+    let mut out = v.clone();
+    for l in v.with.iter().copied().filter(|l| !hon.contains(l) && rs.iter().any(|&r| against_by(w, rules, r, *l, &seeds_of))).collect::<Vec<_>>() {
+        out = out.against_also(l);
+    }
+    rs.iter().fold(out, |v, &r| choose(w, rules, &v, r))
 }
 
 /// Random world `i`: its own generator, so a search's worlds do not depend on the core count.
@@ -2113,13 +2083,10 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-no-receipt" => Rules { sides: Sides::NoReceipt, ..f },
         "-tie" => Rules { sides: Sides::Tie, ..f },
         "-unapplied" => Rules { sides: Sides::Unapplied, ..f },
-        "-choice-adds" => Rules { sides: Sides::ChoiceAdds, ..f },
-        "-choice-seeds" => Rules { sides: Sides::ChoiceSeeds, ..f },
         "-key-own" => Rules { sides: Sides::KeyOwn, ..f },
-        "-untold" => Rules { sides: Sides::Untold, ..f },
-        "-told-all" => Rules { sides: Sides::ToldAll, ..f },
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
-        "-both" => Rules { sides: Sides::Both, ..f },
+        "-cascade" => Rules { sides: Sides::Cascade, ..f },
+        "-parts" => Rules { filter: Filter::Parts, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-first-applied" => Rules { regrant: Regrant::FirstApplied, ..f },
         "-once" => Rules { rewrite: false, ..f },
@@ -2465,7 +2432,7 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
             }
             let honest = mode.honest == Honesty::Lists || {
                 let lows: Set = parts.iter().copied().filter(|&r| rules.lowering(&w, r).is_some() && !w.leave(r)).collect();
-                let v = View { held: got.iter().chain(&parts).copied().collect(), leaves: None, trust: lows };
+                let v = View { held: got.iter().chain(&parts).copied().collect(), with: lows, ..View::default() };
                 let rd = judge(&w, rules, &v);
                 parts.iter().all(|r| rd.applied.contains(r)) && rd.void.is_empty()
             };
@@ -2483,7 +2450,7 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
     // (a write below admin: the same worlds under every `Until`)
     let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| w.lowers(k).is_some()).collect();
     if i % 3 == 0 && !lows.is_empty() {
-        v.trust.insert(lows[(i / 3) as usize % lows.len()]);
+        v.with.insert(lows[(i / 3) as usize % lows.len()]);
     }
     Tiny { w, v, recv }
 }
@@ -2500,7 +2467,7 @@ fn resting(w: &World, r: Id, among: impl IntoIterator<Item = Id>) -> Vec<Id> {
 /// `r`.
 pub fn writers_list(w: &World, rules: &Rules, r: Id, recv: &[Id]) -> Vec<Id> {
     let all = resting(w, r, recv.iter().copied());
-    let mut v = View { held: recv.iter().copied().collect(), leaves: None, trust: Set::from([r]) };
+    let mut v = View { held: recv.iter().copied().collect(), with: Set::from([r]), ..View::default() };
     v.held.insert(r);
     let base: Vec<Id> = all.iter().copied().filter(|&j| !w.grant_class(j)).collect();
     let classed: Vec<Id> = all.iter().copied().filter(|&j| w.grant_class(j)).collect();
@@ -2725,7 +2692,7 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     let (w, v) = (&t.w, &t.v);
     st.worlds += 1;
     let rd = judge(w, rules, v);
-    let tr = if v.trust.is_empty() { "N" } else if rd.void.is_empty() { "T" } else { "V" };
+    let tr = if v.with.is_empty() { "N" } else if rd.void.is_empty() { "T" } else { "V" };
     let k = |c: &'static str| -> &'static str {
         match (c, tr) {
             ("stray", "N") => "stray N",
@@ -2805,7 +2772,7 @@ pub fn shrink_world(t: &Tiny, fails: &dyn Fn(&Tiny) -> bool) -> Tiny {
             let keep: Vec<Id> = (0..t.w.commits.len()).filter(|&j| j != k).collect();
             let (w2, map) = rebuild(&t.w, &keep);
             let m = |s: &Set| s.iter().filter_map(|i| map.get(i).copied()).collect::<Set>();
-            let v2 = View { held: m(&t.v.held), leaves: t.v.leaves.clone(), trust: m(&t.v.trust) };
+            let v2 = View { held: m(&t.v.held), leaves: t.v.leaves.clone(), with: m(&t.v.with), against: m(&t.v.against), first: Set::new() };
             let recv = keep.iter().map(|&j| t.recv[j].iter().filter_map(|i| map.get(i).copied()).collect()).collect();
             let t2 = Tiny { w: w2, v: v2, recv };
             if fails(&t2) {
@@ -2841,7 +2808,7 @@ fn tiny_print(st: &TinyStats, rules: &Rules, mode: TinyMode) {
         tiny_check(*i, &t, rules, &mut s);
         let what = s.first.get(prop).map_or(what.clone(), |f| f.2.clone());
         let tag = if st.fails.contains_key(k) { "FAIL" } else { "NOTED" };
-        println!("{tag} {k}: world {i} ({n} commits; shrunk to {}), trust {:?}, received {:?}: {what}\n{}", t.w.commits.len(), t.v.trust, t.recv, tiny_trace(&t.w));
+        println!("{tag} {k}: world {i} ({n} commits; shrunk to {}), trust {:?}, received {:?}: {what}\n{}", t.w.commits.len(), t.v.with, t.recv, tiny_trace(&t.w));
     }
 }
 

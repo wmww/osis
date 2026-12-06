@@ -378,7 +378,7 @@ impl World {
             return Set::new();
         }
         let trust = self.trust.intersection(h).copied().collect();
-        let seen = Seen { v: View { held: h.clone(), leaves: None, trust } };
+        let seen = Seen { v: View { held: h.clone(), with: trust, ..View::default() } };
         self.verdicts(&seen, &ids).into_iter().filter(|(_, v)| *v == Verdict::Valid).map(|(i, _)| i).collect()
     }
     /// Part `i`'s stated path is not known over `h`: its entry opens late (`World::opens`) and
@@ -428,7 +428,7 @@ impl World {
                 let applied = walks.entry(cid).or_insert_with(|| {
                     let held: Set = (0..n).filter(|&j| at[j] < at[cid]).collect();
                     let trust = self.trust.intersection(&held).copied().collect();
-                    paths::judge(&self.w, &self.rules, &View { held, leaves: None, trust }).applied
+                    paths::judge(&self.w, &self.rules, &View { held, with: trust, ..View::default() }).applied
                 });
                 let last = applied.iter().copied().filter(|&j| self.w.sets(j) == Some(e)).max_by_key(|&j| self.w.key(j))?;
                 self.grant(last).then_some(last)
@@ -711,8 +711,8 @@ impl World {
         let mut memo = BTreeMap::new();
         let waiting: Set = s.v.held.iter().copied().filter(|&i| self.w.grant_class(i) && self.pend_with(&s.v.held, i, &mut memo)).collect();
         let held: Set = s.v.held.difference(&waiting).copied().collect();
-        let trust = s.v.trust.intersection(&held).copied().collect();
-        let rd = paths::judge(&self.w, &self.rules, &View { held, leaves: s.v.leaves.clone(), trust });
+        let trust = s.v.with.intersection(&held).copied().collect();
+        let rd = paths::judge(&self.w, &self.rules, &View { held, leaves: s.v.leaves.clone(), with: trust, ..View::default() });
         ids.iter()
             .map(|&i| {
                 let ok = if self.w.grant_class(i) { rd.applied.contains(&i) } else { rd.valid.contains(&i) || rd.copied.contains(&i) };
@@ -732,13 +732,13 @@ impl World {
             Lists::Unit => Some(unit.clone()),
         };
         let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves, trust } }
+        Seen { v: View { held, leaves, with: trust, ..View::default() } }
     }
     /// What the node holding everything written (and not forgotten) judges from.
     pub fn full(&self, st: &State, without: &Set) -> Seen {
         let held: Set = st.written.iter().copied().filter(|i| !st.forgotten.contains(i) && !without.contains(i)).collect();
         let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves: None, trust } }
+        Seen { v: View { held, with: trust, ..View::default() } }
     }
     /// The grant writes, written and not forgotten, that S's entries lack and no source of S holds:
     /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
@@ -806,7 +806,7 @@ impl World {
     /// otherwise must still hold everything its own walk reads.
     pub fn p1_trusting(&self, rule: &Rule, st: &State, trust: &Set, prop: &'static str) -> Vec<Fail> {
         let trusting = |mut s: Seen| {
-            s.v.trust = trust.intersection(&s.v.held).copied().collect();
+            s.v.with = trust.intersection(&s.v.held).copied().collect();
             s
         };
         let mut out = vec![];
@@ -1075,7 +1075,7 @@ impl World {
         let ts = self.w.commits.iter().map(|c| c.ts).max().unwrap_or(0) + 1;
         let seen = |held: Set| {
             let trust = self.trust.intersection(&held).copied().collect();
-            Seen { v: View { held, leaves: None, trust } }
+            Seen { v: View { held, with: trust, ..View::default() } }
         };
         let mut out = vec![];
         for &s in &self.sids {

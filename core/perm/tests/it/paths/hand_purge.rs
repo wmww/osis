@@ -143,7 +143,7 @@ fn an_own_cover_stands_while_its_removal_applies() {
         let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
         let got: Vec<Id> = w.through((H, A), |i| i != s && (listed || i != r));
         let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-        let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
+        let at_h = View::all(&w).without(&[x]).siding(&[r, rh]);
         assert_eq!(shows(&w, &at_h, x), listed);
     }
 }
@@ -160,7 +160,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-    let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
+    let v = View::all(&w).without(&[0, x]).siding(&[r, rh]);
     assert!(shows(&w, &v, s) && shows(&w, &v, x));
     let (inp, p) = walk(&w, &v);
     assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
@@ -300,7 +300,7 @@ fn an_own_cover_stands_only_by_its_writers_lowering() {
     let r = w.grant(B, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-    let v = View::all(&w).without(&[x]).trusting(&[r, rh]);
+    let v = View::all(&w).without(&[x]).siding(&[r, rh]);
     assert!(!shows(&w, &v, s) && !shows(&w, &v, x));
 }
 

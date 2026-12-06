@@ -184,7 +184,7 @@ pub fn input(w: &World, v: &View) -> Input {
         }
         commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), signer: tid(first.signer), key: key(first.key), parts: out });
     }
-    let trust = v.trust.iter().filter_map(|i| ids.get(i).copied()).collect();
+    let trust = v.with.iter().filter_map(|i| ids.get(i).copied()).collect();
     Input { records, commits, trust, ids }
 }
 
@@ -333,13 +333,13 @@ pub fn verdict(w: &World, v: &View, i: Id) -> Option<Content> {
 #[track_caller]
 pub fn agree(w: &World, v: &View) {
     if let Some(d) = diff(w, v, true) {
-        panic!("{d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(w));
+        panic!("{d}\nheld {:?} trust {:?}\n{}", v.held, v.with, m::tiny_trace(w));
     }
 }
 
 /// Every commit held, trusting `trust`.
 pub fn all(w: &World, trust: &[Id]) -> View {
-    View::all(w).trusting(trust)
+    View::all(w).siding(trust)
 }
 
 /// `agree` with every commit held, trusting `trust`.
@@ -408,7 +408,7 @@ fn tiny_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
         for i in start..start + n {
             let t = m::tiny_world(i, mode, &rules);
             if let Some(d) = diff(&t.w, &t.v, disputes) {
-                fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.trust, m::tiny_trace(&t.w)));
+                fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.with, m::tiny_trace(&t.w)));
                 if fails.len() >= 3 {
                     return fails;
                 }

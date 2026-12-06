@@ -109,7 +109,7 @@ pub fn world(i: u64) -> (World, View) {
     }
     let lows: Vec<Id> = v.held.iter().copied().filter(|&k| w.lowers(k).is_some()).collect();
     if i.is_multiple_of(3) && !lows.is_empty() {
-        v.trust.insert(lows[(i / 3) as usize % lows.len()]);
+        v.with.insert(lows[(i / 3) as usize % lows.len()]);
     }
     (w, v)
 }
@@ -120,7 +120,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
     for i in start..start + n {
         let (w, v) = world(i);
         if let Some(d) = diff(&w, &v, disputes) {
-            fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w)));
+            fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.with, m::tiny_trace(&w)));
             if fails.len() >= 3 {
                 return fails;
             }

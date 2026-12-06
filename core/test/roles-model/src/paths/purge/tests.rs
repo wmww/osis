@@ -14,7 +14,7 @@ fn base() -> World {
 }
 
 fn read(w: &World, rules: &Rules, trust: &[Id]) -> Reading {
-    judge(w, rules, &View::all(w).trusting(trust))
+    judge(w, rules, &View::all(w).siding(trust))
 }
 
 fn content(w: &mut World, n: Thing, t: u32, path: &[Thing], by: PurgeBy) -> Id {
@@ -159,7 +159,7 @@ fn an_own_cover_stands_while_its_removal_applies() {
         // B lists what it received through (H, A): H's grants, and H's removal or not; never S
         let got: Vec<Id> = w.through((H, A), |i| i != s && (listed || i != r));
         let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-        let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
+        let at_h = View::all(&w).without(&[x]).siding(&[r, rh]);
         let shows = |rules: &Rules| judge(&w, rules, &at_h).shows(x);
         assert_eq!(shows(&Rules::purging()), listed);
         assert!(!shows(&Rules { own_cover: false, ..Rules::purging() }));
@@ -181,7 +181,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let got: Vec<Id> = w.through((H, A), |i| i != s);
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
     // the grant of X (commit 0) not held: the removal applies and takes nothing
-    let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
+    let v = View::all(&w).without(&[0, x]).siding(&[r, rh]);
     let rd = judge(&w, &Rules::purging(), &v);
     assert!(rd.applied.contains(&r) && rd.valid.contains(&s) && rd.shows(x));
 }

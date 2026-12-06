@@ -132,7 +132,7 @@ impl PWorld {
     pub fn view_at(&self, n: Thing, t: Option<u32>) -> View {
         let held = self.held_at(n, t);
         let trust = if n == N6 { Set::new() } else { [Some(self.r), self.rh].into_iter().flatten().filter(|i| held.contains(i)).collect() };
-        View { held, leaves: None, trust }
+        View { held, with: trust, ..View::default() }
     }
     pub fn nodes(&self) -> [Thing; 7] {
         [H, B, W, K, RD, LJ, N6]

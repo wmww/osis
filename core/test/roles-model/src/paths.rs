@@ -54,13 +54,15 @@
 //!   the commit is ordered after P's first point: per grant, the first held write giving it write
 //!   whose grantor held the right at its key in this reading, applied or dropped (`Regrant`,
 //!   `first_by_right`).
-//! - **Trust sets.** A trusted lowering R of grant h seeds D with the held grant-class commits
-//!   ordered before R whose path holds h, R's list does not name and whose need at h R's value
-//!   does not meet (`Rules::seeds_by_need`); a trusted write the
-//!   settled walk does not apply is void and loses its seeds, all void ones at once, and the
-//!   walk is redone.
-//! - **Disputes** (`disputes`): a held explicit lowering of another holder's grant (no
-//!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
+//! - **Forks** (spec/permissions.md §5.4). A node's sides filter what it holds: a lowering R of
+//!   grant h sided with takes out its seed commits whole (the held grant-class parts of other
+//!   commits ordered before R whose path holds h, R's list does not name and whose need at h R's
+//!   value does not meet: `Rules::seeds_by_need`), one sided against takes out itself, and the
+//!   plain walk reads what exists. One sided with that the walk does not apply is void and its
+//!   seeds come back, all void ones at once, the filter redone (`Rules::filter`).
+//! - **Disputes** (`disputes`): an explicit lowering of another holder's grant that exists (no
+//!   self-removal or may-grant grant: `Candidates`), with no side, whose side with it changes the
+//!   reading. `record` gives every dispute a side.
 //! - **Leaves.** A node sees a frontier's leaf for a thing only where its view says so
 //!   (`View::leaves`); an entry in a leaf it does not see is not listed for it.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
@@ -82,8 +84,7 @@
 //!   a grant of a held commit's path.
 //!
 //! `Sim` plays the stolen-node story over that rule (parties, ticks, honest writing and the
-//! properties: `Sim::build`, `check`); `rotations` is a small keys layer for A's epochs under a
-//! standing dispute.
+//! properties: `Sim::build`, `check`).
 
 use crate::{Rng, Role};
 use std::cell::RefCell;
@@ -238,41 +239,41 @@ pub enum Regrant {
     FirstByRight,
 }
 
-/// How a node records its sides (notes/write-path.md §1, First received).
+/// How a node records its sides (spec/permissions.md §5.4 Sides): every dispute gets one as soon
+/// as it is one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sides {
-    /// The rule: its own lowerings, each a choice (F1, F4); a lowering its walk applied before a
-    /// write that lowering leaves out arrived, where it has no side in that fight yet (F2);
-    /// nothing where they came together or the write first (F3); the counter-removal of a
-    /// recorded side told (F5).
+    /// The rule: with its own lowering; with a lowering its reading applied just before an update
+    /// brought one of its seed commits of another party (held first); otherwise against. A side is
+    /// a per-dispute record: choosing changes that record alone.
     Received,
     /// Control `-no-own`: no side for its own lowering.
     NoOwn,
-    /// Control `-no-receipt`: nothing recorded on receipt.
+    /// Control `-no-receipt`: nothing recorded as held first.
     NoReceipt,
-    /// Control `-tie`: a lowering and a write it leaves out arriving in one update count as the
-    /// lowering first.
+    /// Control `-tie`: a lowering and a seed of it arriving in one update count as the lowering
+    /// first.
     Tie,
-    /// Control `-unapplied`: a held lowering is recorded whether or not the walk applied it.
+    /// Control `-unapplied`: a held lowering is recorded with whether or not the walk applied it.
     Unapplied,
-    /// Variant `-lowered` (rejected: it fails the story, finding 52): a held lowering is recorded
-    /// only where the walk judged it (it took its hop down there), not where it applied taking nothing.
+    /// Variant `-lowered` (rejected: it fails the story, finding 52): held first only where the
+    /// walk judged it (it took its hop down there), not where it applied taking nothing.
     Lowered,
-    /// Control `-both`: a lowering is recorded though one that cannot stand beside it is.
-    Both,
-    /// Control `-choice-adds`: a choice (a node's own lowering among them) only adds its lowering,
-    /// leaving the other side of its fights recorded.
-    ChoiceAdds,
-    /// Control `-choice-seeds`: a choice drops only the lowerings its seeds take and those whose
-    /// seeds take it, not an earlier lowering of a hop of its own path.
-    ChoiceSeeds,
     /// Control `-key-own`: a node's own writes are those its key signed, a thief's among them.
     KeyOwn,
-    /// Control `-untold`: no counter-removal is reported (F5).
-    Untold,
-    /// Control `-told-all`: every explicit lowering a recorded lowering's seeds take is reported,
-    /// whether or not choosing it would change the reading.
-    ToldAll,
+    /// Control `-cascade`: choosing a side with a lowering also records against every lowering
+    /// that cannot stand beside it (`against`), so switching back leaves those changed.
+    Cascade,
+}
+
+/// What a side with a lowering takes out (spec/permissions.md §5.4 Filter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Filter {
+    /// The rule: its seed commits, whole, stop existing; the walk reads what exists.
+    Commits,
+    /// Control `-parts`: its seeds join the walk's drop set part by part, their commits still
+    /// held (evidence, re-grant points, their other parts).
+    Parts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -313,9 +314,10 @@ pub struct Rules {
     /// role write only where its own path ends no sooner with it (`writers_keep`). False (control
     /// `-no-end`): only where the removal still applies with it.
     pub own_end: bool,
-    /// How a story node records its sides (`Sim::sides`; notes/write-path.md §1, First
-    /// received).
+    /// How a story node records its sides (`Sim::sides`; spec/permissions.md §5.4 Sides).
     pub sides: Sides,
+    /// What a side with a lowering takes out (`Filter`).
+    pub filter: Filter,
     /// A may-grant grant needs each hop of its path it reads to give admin or carry the flag
     /// (notes/write-path.md §1 G1). False (control `-no-flag`): its role there suffices, so
     /// any writer grants.
@@ -522,6 +524,7 @@ impl Rules {
             key_order: false,
             own_end: true,
             sides: Sides::Received,
+            filter: Filter::Commits,
             flag_check: true,
             flag_every: true,
             min_check: true,
@@ -937,25 +940,48 @@ impl World {
 }
 
 /// What a node judges from: the commits it holds, the frontier leaves it sees (None: every
-/// leaf), its trust set.
+/// leaf), and its recorded sides (spec/permissions.md §5.4): the lowerings it sides with and
+/// those it sides against.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct View {
     pub held: Set,
     pub leaves: Option<Things>,
-    pub trust: Set,
+    pub with: Set,
+    pub against: Set,
+    /// Lowerings its reading applied just before an update brought one of their seeds made by
+    /// another party (`record`): the side it takes once they are disputes. Read by nothing else.
+    pub first: Set,
 }
 
 impl View {
     pub fn all(w: &World) -> View {
-        View { held: (0..w.commits.len()).collect(), leaves: None, trust: Set::new() }
+        View { held: (0..w.commits.len()).collect(), ..View::default() }
     }
-    pub fn trusting(mut self, t: &[Id]) -> View {
-        self.trust = t.iter().copied().collect();
+    /// Siding with `t` (in place of any sides recorded).
+    pub fn siding(mut self, t: &[Id]) -> View {
+        self.with = t.iter().copied().collect();
+        self.against.clear();
         self
     }
-    pub fn trusting_also(mut self, r: Id) -> View {
-        self.trust.insert(r);
+    /// Siding with `r` besides (against it no more).
+    pub fn with_also(mut self, r: Id) -> View {
+        self.against.remove(&r);
+        self.with.insert(r);
         self
+    }
+    /// Siding against `r` besides (with it no more).
+    pub fn against_also(mut self, r: Id) -> View {
+        self.with.remove(&r);
+        self.against.insert(r);
+        self
+    }
+    /// Whether `r` has a recorded side.
+    pub fn sided(&self, r: Id) -> bool {
+        self.with.contains(&r) || self.against.contains(&r)
+    }
+    /// The same commits with no sides or marks: the plain walk's view.
+    pub fn plain(&self) -> View {
+        View { held: self.held.clone(), leaves: self.leaves.clone(), ..View::default() }
     }
     pub fn without(mut self, drop: &[Id]) -> View {
         for i in drop {
@@ -1000,11 +1026,15 @@ pub struct Reading {
     pub dropped: Set,
     /// Commits of several parts whose own drops took their path's authority (`Walk::self_taken`).
     pub self_taken: Set,
-    /// What dropped each dropped commit: the lowering whose audit did, or the trusted write
-    /// whose seeds did.
+    /// What dropped each dropped commit: the lowering whose audit did, or (control
+    /// `Filter::Parts`) the lowering sided with whose seeds did.
     pub dropper: BTreeMap<Id, Id>,
-    /// Trusted writes the settled walk does not apply.
+    /// Lowerings sided with that the walk over what exists does not apply (spec/permissions.md
+    /// §5.4 Void).
     pub void: Set,
+    /// Held commits that do not exist: the seed commits of each lowering sided with and not
+    /// void, and each lowering sided against (spec/permissions.md §5.4 Filter).
+    pub filtered: Set,
     /// Lowerings judged void (their own drops would take their authority) and not dropped later.
     pub voided: Set,
     /// Dropped commits whose drop the reading does not justify: the dropper is not applied (or,
@@ -1563,9 +1593,10 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
     }
 }
 
-/// A trusted write's seeds: each held grant-class commit ordered before it, resting on its grant,
-/// that its list does not name and (`seeds_by_need`) whose need there its value does not meet,
-/// with the trusted write that drops it.
+/// The seeds of each lowering in `active` (spec/permissions.md §5.4 Seeds): each held
+/// grant-class part of another commit ordered before it, resting on its grant, that its list does
+/// not name and (`seeds_by_need`) whose need there its value does not meet, with the lowering
+/// whose seed it is.
 fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
     let mut d = BTreeMap::new();
     for &r in active {
@@ -1589,13 +1620,6 @@ fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
         }
     }
     d
-}
-
-/// The settled walk under the active trusted writes, and the seeds with their trusted writes.
-fn settle(w: &World, rules: &Rules, v: &View, active: &Set) -> (Walk, BTreeMap<Id, Id>) {
-    let d0 = seeds(w, rules, v, active);
-    let wk = walk(w, rules, v, &d0.keys().copied().collect());
-    (wk, d0)
 }
 
 fn role_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
@@ -1907,7 +1931,7 @@ pub fn judging_once<T>(w: &World, f: impl FnOnce() -> T) -> T {
 }
 
 /// A node's reading: a function of the world's rules, what it holds, the leaves it sees and
-/// its trust set.
+/// its sides.
 pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
     let ours = |k: &Kept| std::ptr::eq(k.0, w);
     if let Some(rd) = KEPT.with(|k| k.borrow().as_ref().filter(|k| ours(k)).and_then(|k| k.1.get(rules)?.get(v).cloned())) {
@@ -1931,16 +1955,34 @@ pub fn judge_rights(w: &World, rules: &Rules, v: &View) -> (Reading, BTreeMap<Id
 }
 
 fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap<Id, Right>>) -> Reading {
-    let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
+    // the filter (spec/permissions.md §5.4): seeds are read over what the node holds less what
+    // its sides against take out
+    let against: Set = v.against.intersection(&v.held).copied().collect();
+    let base = View { held: v.held.difference(&against).copied().collect(), leaves: v.leaves.clone(), ..View::default() };
+    let mut active: Set = v.with.iter().copied().filter(|i| base.held.contains(i) && w.sets(*i).is_some()).collect();
     let mut void = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
     loop {
-        let (wk, d0) = settle(w, rules, v, &active);
+        let d0 = seeds(w, rules, &base, &active);
+        // what exists, and the walk's drops to start from
+        let (ev, d) = match rules.filter {
+            Filter::Commits => {
+                let mut gone = against.clone();
+                for &j in d0.keys() {
+                    gone.extend(w.part_ids(w.cid(j)));
+                }
+                (View { held: base.held.difference(&gone).copied().collect(), ..base.clone() }, Set::new())
+            }
+            Filter::Parts => (base.clone(), d0.keys().copied().collect()),
+        };
+        let wk = walk(w, rules, &ev, &d);
         rounds += wk.rounds;
         passes += wk.passes;
         walked += wk.walked;
         checked += wk.checked;
         let applied: Set = wk.pass.applied.iter().copied().collect();
+        // void: every lowering sided with that the walk over what exists does not apply goes at
+        // once, and the filter is read again from scratch
         let gone: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
         if !gone.is_empty() {
             rounds += 1;
@@ -1950,18 +1992,20 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             }
             continue;
         }
-        let (valid, vouching) = content(w, rules, v, &wk.pass);
+        let (valid, vouching) = content(w, rules, &ev, &wk.pass);
         let copied = if !rules.cover_facts {
             valid.iter().filter_map(|&c| match &w.commits[c].kind { Kind::Cover { carries } => Some(carries.iter().copied().filter(|j| !valid.contains(j))), _ => None }).flatten().collect()
         } else {
             Set::new()
         };
-        let purged = purges(w, rules, v, &wk.pass, &valid, &copied);
+        let purged = purges(w, rules, &ev, &wk.pass, &valid, &copied);
         if let Some(rights) = rights {
-            rights.extend(v.held.iter().filter(|&&q| !w.grant_class(q) || w.closes(q).is_some()).map(|&q| (q, right_of(w, rules, v, &wk.pass, &valid, q))));
+            rights.extend(ev.held.iter().filter(|&&q| !w.grant_class(q) || w.closes(q).is_some()).map(|&q| (q, right_of(w, rules, &ev, &wk.pass, &valid, q))));
         }
         let mut dropper = wk.dropper;
-        dropper.extend(d0);
+        if rules.filter == Filter::Parts {
+            dropper.extend(d0);
+        }
         let (keys, fin): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = finals(&wk.pass).into_iter().partition(|(e, _)| is_key(e.0));
         let mut rd = Reading {
             keys: keys.into_iter().filter(|(_, r)| *r > Role::None).collect(),
@@ -1983,6 +2027,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             self_taken: wk.self_taken,
             dropper,
             void,
+            filtered: v.held.difference(&ev.held).copied().collect(),
             voided: wk.voided,
             stray: Set::new(),
             rounds,
@@ -1990,20 +2035,20 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             walked,
             checked,
         };
-        rd.stray = unjustified(w, rules, v, &rd);
+        rd.stray = unjustified(w, rules, &View { with: active, ..ev }, &rd);
         return rd;
     }
 }
 
 /// The dropped commits whose drop the reading does not justify (`Reading::stray`): read from
-/// the reading's applied set, trust set and lists alone.
+/// the reading's applied set, the lowerings sided with (control `Filter::Parts`) and lists alone.
 fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
     rd.dropped
         .iter()
         .copied()
         .filter(|&j| {
             let Some(&r) = rd.dropper.get(&j) else { return true };
-            let seed = v.trust.contains(&r) && !rd.void.contains(&r);
+            let seed = v.with.contains(&r);
             let Some(h) = w.sets(r) else { return true };
             let lowering = seed || (rules.lowering(w, r).is_some() && !w.leave(r));
             !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && rests_on(w, rules, j, h) && !listed(w, v, r, j))
@@ -2011,26 +2056,27 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
         .collect()
 }
 
-/// Disputes: the candidates (`Candidates`: held grant writes of another holder's grant giving it
-/// below admin at their `ts`, but finalizes; under `Candidates::Explicit` no self-removal and none
-/// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
-/// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
-/// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/permissions.md §5.1 asks instead that the walk not apply it, that it apply once trusted and
-/// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
-/// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
-/// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
-/// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
+/// Disputes (spec/permissions.md §5.4 Dispute): the candidates (`Candidates`: grant writes that
+/// exist of another holder's grant giving it below admin at their `ts`, but finalizes; under
+/// `Candidates::Explicit` no self-removal and none applied as a may-grant grant where sided with),
+/// with no recorded side and a seed among what exists, whose side with them changes the reading
+/// (what applies, what is valid, the roles), or (`joint`) a reach-back candidate whose side with
+/// it beside the others changes it from the others alone. A lowering that applies but whose
+/// reach-back the walk cannot undo (its drops of a lowering that dropped in turn, or of a grant a
+/// lowering applied under) changes the reading once sided with and is shown only by this rule
+/// (finding 16). A grant at admin is never one: sided with, its seeds would take its holder's
+/// earlier writes, so an honest re-grant would be shown.
 pub fn disputes(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
     disputes_by(w, rules, v, |t, rd| t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys)
 }
 
-/// `disputes`, with what a candidate's trust must change given: `differs(trusting it, the
+/// `disputes`, with what a candidate's side must change given: `differs(siding with it, the
 /// reading)` (osis-perm's walk judges grant-class parts first: what applies and the roles).
 pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &Reading) -> bool) -> Vec<Id> {
     let rd = judge(w, rules, v);
     let explicit = rules.candidates == Candidates::Explicit;
-    let cands: Vec<Id> = v
+    let exists = View { held: v.held.difference(&rd.filtered).copied().collect(), leaves: v.leaves.clone(), ..View::default() };
+    let cands: Vec<Id> = exists
         .held
         .iter()
         .copied()
@@ -2039,25 +2085,24 @@ pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading
             *holder != w.commits[r].signer
                 && rules.lowering(w, r).is_some()
                 && !(explicit && w.leave(r))
-                && !v.trust.contains(&r)
-                && !rd.dropper.get(&r).is_some_and(|d| v.trust.contains(d))
-                // trusted, a write with no seeds of its own reads as untrusted: the same walk
-                && !seeds(w, rules, v, &Set::from([r])).is_empty()
+                && !v.sided(r)
+                // sided with, a write with no seeds of its own reads as with no side: the same walk
+                && !seeds(w, rules, &exists, &Set::from([r])).is_empty()
         })
         .collect();
     // the reach-back candidates: those whose drops include another candidate-shaped lowering;
     // tried together, each left out in turn (one alone is the plain test)
     let back: Set = if rules.joint { cands.iter().copied().filter(|&r| rd.dropper.iter().any(|(&j, &d)| d == r && candidate(w, rules, j))).collect() } else { Set::new() };
-    let trusting = |s: &Set| View { trust: v.trust.union(s).copied().collect(), ..v.clone() };
-    let joint = (back.len() > 1).then(|| judge(w, rules, &trusting(&back)));
+    let siding = |s: &Set| s.iter().fold(v.clone(), |v, &r| v.with_also(r));
+    let joint = (back.len() > 1).then(|| judge(w, rules, &siding(&back)));
     let mut out = vec![];
     for r in cands {
-        let t = judge(w, rules, &v.clone().trusting_also(r));
+        let t = judge(w, rules, &v.clone().with_also(r));
         if explicit && t.by_flag.contains(&r) {
             continue;
         }
         let jointly = || {
-            joint.as_ref().is_some_and(|all| back.contains(&r) && !all.by_flag.contains(&r) && differs(all, &judge(w, rules, &trusting(&back.iter().copied().filter(|&x| x != r).collect()))))
+            joint.as_ref().is_some_and(|all| back.contains(&r) && !all.by_flag.contains(&r) && differs(all, &judge(w, rules, &siding(&back.iter().copied().filter(|&x| x != r).collect()))))
         };
         if differs(&t, &rd) || jointly() {
             out.push(r);
@@ -2066,20 +2111,19 @@ pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading
     out
 }
 
-
 /// A dispute candidate: an explicit lowering of another holder's grant (no self-removal).
-fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
+pub fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
     rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].signer)
 }
 
-/// Lowering `l` cannot stand beside lowering `r` (notes/write-path.md §1 F4): `r`'s
-/// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop of `r`'s own
-/// path (where it applies `r` holds no role).
+/// Lowering `l` contests lowering `r`: `r`'s seeds take it, its seeds take `r`, or it is ordered
+/// before `r` and lowers a hop of `r`'s own path (where it applies `r` holds no role). The story's
+/// oracle of first received reads it, and control `Sides::Cascade`.
 pub fn against(w: &World, rules: &Rules, v: &View, r: Id, l: Id) -> bool {
     against_by(w, rules, r, l, &seeds_once(w, rules, v))
 }
 
-/// Each lowering's own seeds over `v` (the writes `seeds` gives it trusted alone), each worked
+/// Each lowering's own seeds over `v`'s held set (the writes `seeds` gives it alone), each worked
 /// out once however often it is asked (`against_by` over many pairs).
 pub fn seeds_once<'a>(w: &'a World, rules: &'a Rules, v: &'a View) -> impl Fn(Id) -> Set + 'a {
     let memo: RefCell<BTreeMap<Id, Set>> = RefCell::default();
@@ -2089,42 +2133,76 @@ pub fn seeds_once<'a>(w: &'a World, rules: &'a Rules, v: &'a View) -> impl Fn(Id
 /// `against`, each lowering's seeds read from `seeds_of` (a caller judging many pairs over one
 /// view computes each once).
 pub fn against_by(w: &World, rules: &Rules, r: Id, l: Id, seeds_of: &dyn Fn(Id) -> Set) -> bool {
-    let earlier = rules.sides != Sides::ChoiceSeeds && w.key(l) < w.key(r) && rules.lowering(w, l).is_some_and(|h| w.rests(r).contains(&h));
+    let earlier = w.key(l) < w.key(r) && rules.lowering(w, l).is_some_and(|h| w.rests(r).contains(&h));
     l != r && (earlier || seeds_of(r).contains(&l) || seeds_of(l).contains(&r))
 }
 
-/// A choice of lowering `r` (F4): `r` is trusted, and no lowering that cannot stand beside it
-/// (`against`) stays trusted.
-pub fn choose(w: &World, rules: &Rules, v: &View, r: Id) -> View {
-    let mut out = v.clone();
-    if rules.sides != Sides::ChoiceAdds {
-        let seeds_of = seeds_once(w, rules, v);
-        out.trust.retain(|&l| !against_by(w, rules, r, l, &seeds_of));
-    }
-    out.trust.insert(r);
-    out
+/// The seed commits of lowering `r` over `v`'s held set less what it sides against, whole.
+pub fn seed_commits(w: &World, rules: &Rules, v: &View, r: Id) -> Set {
+    let base = View { held: v.held.difference(&v.against).copied().collect(), leaves: v.leaves.clone(), ..View::default() };
+    let parts = seeds(w, rules, &base, &Set::from([r]));
+    parts.keys().flat_map(|&j| w.part_ids(w.cid(j))).filter(|j| v.held.contains(j)).collect()
 }
 
-/// The counter-removals of a node's recorded sides (F5): the held explicit lowerings a trusted
-/// lowering's seeds take whose choice (`choose`) would change the reading. Shown beside the open
-/// disputes (`disputes`) while both are held.
-pub fn countered(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
-    let active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i)).collect();
-    let cands: Vec<Id> = seeds(w, rules, v, &active).into_keys().filter(|&j| candidate(w, rules, j) && !v.trust.contains(&j)).collect();
-    if rules.sides == Sides::Untold {
-        return vec![];
+/// The sides a node records on taking in an update (spec/permissions.md §5.4 Sides): `before` its
+/// view before, `now` after (its sides and marks from `before`'s), `arrived` the commits the
+/// update brought made by another party, `own` its own lowerings. First the marks: a lowering
+/// `before` held and applied (but as a may-grant grant) is held first where `arrived` brings one
+/// of its seeds, whether or not it is a dispute yet. Then every dispute gets a side: with its own;
+/// with one held first; otherwise against. Recording one may open another, so it runs until none
+/// is open. `fiat`: a node with no order records against alone. Controls: `Sides`.
+pub fn record(w: &World, rules: &Rules, before: &View, now: View, arrived: &[Id], own: &dyn Fn(Id) -> bool, fiat: bool) -> View {
+    let mut v = now;
+    let v_now = v.plain();
+    let seeds_of = seeds_once(w, rules, &v_now);
+    if !fiat && rules.sides != Sides::NoReceipt {
+        let rd_before = (rules.sides != Sides::Tie).then(|| judge(w, rules, before));
+        // (control `Tie`: a lowering arriving with its seeds counts too)
+        let pool = if rules.sides == Sides::Tie { &v.held } else { &before.held };
+        let cands: Vec<Id> = pool.iter().copied().filter(|&r| candidate(w, rules, r) && !v.sided(r) && !v.first.contains(&r)).collect();
+        for r in cands {
+            let late: Vec<Id> = seeds_of(r).into_iter().filter(|j| arrived.contains(j)).collect();
+            if late.is_empty() {
+                continue;
+            }
+            // its reading applied it (variant `Lowered`: and it took its hop down there)
+            let took = |rd: &Reading| !rd.by_flag.contains(&r) && if rules.sides == Sides::Lowered { rd.lowered.contains(&r) } else { rd.applied.contains(&r) };
+            let first = match &rd_before {
+                _ if rules.sides == Sides::Unapplied => true,
+                Some(rd) => took(rd),
+                // control `Tie`: as if the lowering had come an update ahead of the writes
+                None => took(&judge(w, rules, &v.clone().without(&late))),
+            };
+            if first {
+                v.first.insert(r);
+            }
+        }
     }
-    if cands.is_empty() || rules.sides == Sides::ToldAll {
-        return cands;
+    for _ in 0..=w.commits.len() {
+        let open = disputes(w, rules, &v);
+        if open.is_empty() {
+            break;
+        }
+        for r in open {
+            let with = !fiat && ((rules.sides != Sides::NoOwn && own(r)) || v.first.contains(&r));
+            v = if with { v.with_also(r) } else { v.against_also(r) };
+        }
     }
-    let rd = judge(w, rules, v);
-    cands
-        .into_iter()
-        .filter(|&j| {
-            let t = judge(w, rules, &choose(w, rules, v, j));
-            t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys
-        })
-        .collect()
+    v
+}
+
+/// Choosing the side with lowering `r` (spec/permissions.md §5.4 Choosing): that record alone
+/// changes (control `Sides::Cascade`: every lowering sided with that cannot stand beside it is
+/// sided against).
+pub fn choose(w: &World, rules: &Rules, v: &View, r: Id) -> View {
+    let mut out = v.clone();
+    if rules.sides == Sides::Cascade {
+        let seeds_of = seeds_once(w, rules, v);
+        for l in v.with.iter().copied().filter(|&l| against_by(w, rules, r, l, &seeds_of)).collect::<Vec<_>>() {
+            out = out.against_also(l);
+        }
+    }
+    out.with_also(r)
 }
 
 /// When a lowering's own path ends in a reading (notes/write-path.md §1, L3), ordered:
@@ -2208,78 +2286,6 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
         s.extend(&more);
     }
     s
-}
-
-// ---- The keys layer: A's epochs under a standing dispute (spec/crypto.md §4) ----
-
-/// What one node's reading gives the keys layer: A's admins and the departures it knows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Side {
-    pub node: Thing,
-    pub admins: Things,
-    pub departures: Set,
-}
-
-impl Side {
-    pub fn of(w: &World, rd: &Reading, node: Thing, a: Thing) -> Side {
-        Side {
-            node,
-            admins: rd.roles.iter().filter(|(e, r)| e.1 == a && **r == Role::Admin).map(|(e, _)| e.0).collect(),
-            departures: rd.lowered.iter().copied().filter(|&i| w.commits[i].on == a).collect(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Withdraw {
-    /// spec/crypto.md §4 as written: a valid rotation is current whatever it covers; the
-    /// knowing re-key answers a current epoch not covering a known departure; a node withdraws
-    /// an epoch not current whose rotator may not rotate.
-    AsWritten,
-    /// The fix: an epoch covering a departure the node's walk does not apply is the other
-    /// side's: it is read, never current, supersedes nothing and is not answered.
-    SideOnly,
-}
-
-#[derive(Clone, Debug)]
-pub struct Epoch {
-    pub rotator: Thing,
-    pub covers: Set,
-    pub boxes: Things,
-    pub supersedes: BTreeSet<usize>,
-}
-
-/// Every node holds every epoch; each pass, each node in turn rotates A when the rule says so.
-/// Returns the epochs (0 the first, valid everywhere) and the rotations made per pass.
-pub fn rotations(passes: usize, rule: Withdraw, sides: impl Fn(usize) -> Vec<Side>) -> (Vec<Epoch>, Vec<usize>) {
-    let mut eps = vec![Epoch { rotator: 0, covers: Set::new(), boxes: Things::new(), supersedes: BTreeSet::new() }];
-    let mut per = vec![];
-    for pass in 0..passes {
-        let mut made = 0;
-        for s in sides(pass) {
-            let cur = current(&eps, &s, rule);
-            let counted = |i: usize| counts(&eps, i, &s, rule);
-            let superseded = |i: usize| (0..eps.len()).any(|f| counted(f) && eps[f].supersedes.contains(&i));
-            let withdrawn: Vec<usize> = (1..eps.len()).filter(|&i| !counted(i) && !superseded(i) && (eps[i].rotator == s.node || !s.admins.contains(&eps[i].rotator))).collect();
-            if !s.admins.contains(&s.node) || (!cur.is_empty() && cur.iter().all(|&i| eps[i].covers.is_superset(&s.departures)) && withdrawn.is_empty()) {
-                continue;
-            }
-            let supersedes = cur.into_iter().chain(withdrawn).collect();
-            eps.push(Epoch { rotator: s.node, covers: s.departures.clone(), boxes: s.admins.clone(), supersedes });
-            made += 1;
-        }
-        per.push(made);
-    }
-    (eps, per)
-}
-
-fn counts(eps: &[Epoch], i: usize, s: &Side, rule: Withdraw) -> bool {
-    i == 0 || (s.admins.contains(&eps[i].rotator) && (rule == Withdraw::AsWritten || eps[i].covers.is_subset(&s.departures)))
-}
-
-/// The epochs current at a node: counting, superseded by no counting epoch.
-pub fn current(eps: &[Epoch], s: &Side, rule: Withdraw) -> Vec<usize> {
-    (0..eps.len()).filter(|&i| counts(eps, i, s, rule) && !(0..eps.len()).any(|f| counts(eps, f, s, rule) && eps[f].supersedes.contains(&i))).collect()
 }
 
 mod close;
