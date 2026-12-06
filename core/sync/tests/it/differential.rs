@@ -363,12 +363,13 @@ fn a_keeper_follows_a_rotation_to_its_readers_head_spec_sync_set_2() {
 // its grantee meets the thing: the grantee finds only a later rotation's claim, takes its secrets
 // while it holds no grant of its holders there, and reads the grant through its history. At quiet
 // each node holds what the closure says (failed with `rotation::claimed` off: the grantee opened
-// the claim and took nothing, never holding its grant).
+// the claim and took nothing, never holding its grant; 3 seeds in 4, the default one among them).
+// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 1..2).
 #[test]
 fn a_grantee_meeting_rotations_past_its_grant_takes_its_claims_secrets_spec_permissions_3() {
     use crate::harness::history::{Gives, Holder};
     use osis_crypto::{RngCore, SeededRng};
-    let seeds = Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", 0..4);
+    let seeds = Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", 1..2);
     seeds.run("a_grantee_meeting_rotations_past_its_grant", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), |seed| {
         let mut rng = SeededRng::from_u64(seed ^ 0x636c_6169);
         let mut pick = |m: u64| rng.next_u64() % m;

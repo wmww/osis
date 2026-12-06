@@ -1,15 +1,15 @@
 # Test and gate time
-> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. With the gate's crate selection a sync change gates in about 120 s and an engine or perm change in 360-470 s at load 40-70; default tests are about 0.9x the reference. Where the cost goes, the ranked levers, the levers that need Tess, and the method.
+> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. With the gate's crate selection a sync change gates in 120-260 s (its hold about 70 s, the rest lints) and an engine or perm change in 360-470 s at load 40-70; default tests are about 0.9x the reference. Where the cost goes, the ranked levers, the levers that need Tess, and the method.
 > Priority: normal
 > Tags: tests, performance, sync, engine, tess-call
 
 Each binary's budget is its line in tools/test_cost.txt; each new default test needs a cut beside it. Limits: notes/time-limits.md. Profiles: `/home/ai/osis-profiles/` (newest `pertest-*`).
 
 ## Where it goes
-Gates by what a change reaches (default tests and properties of the crates the change touches and their dependents, notes/gate.md, The selection), a one-line probe edit each, ostrich at 8999834442, load 13-70, wall and CPU without the build and lock wait (limit 598 s):
-- osis-sync (11 binaries): 118 s, 1,107 CPU-s; default tests 49 s, 706 CPU-s; 7 properties 12 s, 155 CPU-s; GUI tests 21 s, 177 CPU-s.
-- osis-engine (15 binaries, the sim with them): 361 s, 4,968 CPU-s; hold 313 s, 4,736; default tests 140 s, 2,101; 47 properties 160 s, 2,479; sim 13 s, 156.
-- osis-perm (18 binaries): 472 s, 5,412 CPU-s; hold 385 s, 5,117; default tests 139 s, 2,056; 62 properties 212 s, 2,876 (at load 69); sim 33 s, 183. GUI tests 42 s, 215 CPU-s, over their share at load 24 with the package-cache lock contended.
+Gates by what a change reaches (default tests and properties of the crates the change touches and their dependents, notes/gate.md, The selection), a one-line probe edit each, ostrich, wall and CPU without the build and lock wait (limit 598 s):
+- osis-sync (11 binaries; at 93017c2540, load 20-50): 259 s, 1,364 CPU-s, of which lints 131 s (clippy 66 s and the Android check 53 s, both cold after main moved); hold 66 s, 902 CPU-s: default tests 53 s, 736 CPU-s (2,033 G); 7 properties 13 s, 165 CPU-s; GUI tests 45 s, 211 CPU-s.
+- osis-engine (15 binaries, the sim with them; at 93017c2540, load 50): 430 s, 5,149 CPU-s; hold 319 s, 4,852; default tests 141 s, 2,153 (4,215 G); 48 properties 163 s, 2,535; sim 14 s, 163; GUI tests 46 s, 212.
+- osis-perm (18 binaries; at 8999834442): 472 s, 5,412 CPU-s; hold 385 s, 5,117; default tests 139 s, 2,056; 62 properties 212 s, 2,876 (at load 69); sim 33 s, 183. GUI tests 42 s, 215 CPU-s, over their share at load 24 with the package-cache lock contended.
 In the engine and perm gates the four costliest properties (order `held_set_decides_plain` and `_exhaustive`, `rotation_holds_large`, `deep_departure_holds_large`) are 1,720-1,910 CPU-s, two thirds of the properties stage; the stage's wall is theirs (each 125-210 s in the gate).
 
 The full gate before the selection:

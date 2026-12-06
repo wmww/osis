@@ -309,7 +309,9 @@ fn judge(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, k: &Key)
     let holding = store.holding(s);
     // a peer's deposit under a read S: opened as any entry a reader
     // takes, whether or not this node writes S (spec/sync-deposits.md §1 Who takes it: a stamp
-    // arriving later for its bytes fetches nothing); where it writes S, whether read promotes it
+    // arriving later for its bytes fetches nothing); where it writes S, whether read promotes it.
+    // `Wait` clears: it is the commit's evidence not yet under S, which read logs (a deposit whose
+    // commit would pend is refused at its open, `deposit_commit` none)
     if holding.is_some_and(Holding::opens)
         && let Some(c) = deposit_commit(engine, store, taken, s, &e)?
         && promotion(engine, store, s, &c, b)? == Promotion::Yes

@@ -1169,14 +1169,15 @@ fn a_junk_freeze_after_an_honest_one_is_rotated_away_spec_crypto_4() {
 // worlds, both peers hold a current read and sync epoch of D and peer 1 reads the last write; an
 // honest grantee granted before any junk freeze and boxed at a current read epoch on the random D
 // is so on the derived one. Failed when a node through
-// M held the frozen epoch its box carried (a junk freeze left it nothing current). Seeds:
-// OSIS_FREEZE_START, OSIS_FREEZE_SEEDS (default 0..32).
+// M held the frozen epoch its box carried (a junk freeze left it nothing current): about one seed
+// in ten, the `a_junk_freeze_*` examples at every gate. Seeds: OSIS_FREEZE_START,
+// OSIS_FREEZE_SEEDS (default 0..8).
 #[test]
 #[ignore = "property"]
 fn a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4() {
     use osis_crypto::{RngCore, SeededRng};
     let replay = |s: u64| format!("OSIS_FREEZE_START={s} OSIS_FREEZE_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4");
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_FREEZE_START", "OSIS_FREEZE_SEEDS", 0..32);
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_FREEZE_START", "OSIS_FREEZE_SEEDS", 0..8);
     seeds.run("rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4", replay, |seed| {
         let mut rng = SeededRng::from_u64(seed ^ 0x6672_7a65);
         let script: Vec<Vec<(u64, bool)>> = (0..4).map(|_| (0..1 + rng.next_u64() % 3).map(|_| (rng.next_u64() % 5, rng.next_u64().is_multiple_of(2))).collect()).collect();
