@@ -1,4 +1,4 @@
-//! Stranded reports (spec/permissions.md §4 Stranded, spec/sync-status.md §3 Stranded,
+//! Stranded reports (spec/permissions.md §4 Stranded,
 //! spec/wire.md §11.2 Stranded): this node's own out, and peers' in.
 //!
 //! Status says where this node is stranded (`Status::strandings`: a read S heard out with no
@@ -64,8 +64,8 @@ impl Sent {
     }
 }
 
-/// A report's key: the step reached and the holder's current keys (spec/permissions.md §4: once
-/// per sync key of the newest step; spec/sync-status.md §3: again when the holder's keys move).
+/// A report's key: the step reached and the holder's current keys (spec/permissions.md §4 Stranded:
+/// once per sync key of the newest step and the holder's current key commits).
 fn report_key(st: &Stranding) -> [u8; 32] {
     let mut h = osis_base::hash::Hasher::new();
     h.update(&st.step).update(st.holder.as_bytes());

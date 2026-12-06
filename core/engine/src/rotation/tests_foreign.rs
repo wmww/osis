@@ -359,7 +359,7 @@ fn fork_with_one_role_rotators() -> (LocalPeer, Tid, Tid, Tid, Epoch) {
     (lp, m, a, g, eq)
 }
 
-// spec/crypto.md §4 (Foreign; Left out, Re-key: at most one rotation of M per rotator of M):
+// spec/crypto.md §4 (Foreign; Left out; Re-key: at most one rotation of M per rotator of M):
 // on P's side Q's epoch eQ of A is foreign, current and blocked, and lists A's first epoch, which
 // it keeps stale. W rotates G: Seal gives that stale keyset, so W leaves A out of G, recording
 // eQ with causes that stand for good. R re-keys A at G's pass end; its rotation carries

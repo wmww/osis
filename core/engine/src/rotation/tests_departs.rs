@@ -211,6 +211,38 @@ fn leaver_through_keyless_grant_spec_crypto_4() {
     }
 }
 
+// spec/crypto.md §4 (History add: when it holds r on the thing; Holds: over grants with key
+// access): X rotates G's read leaving A out, so A's next rotation lists X's epoch e0 without its
+// secret and its history lacks it. Reader W, boxed at both, self-removes; it still holds read on
+// G through H, whose grant closes a cycle (keyless). That role counts for validity, not for keys:
+// W adds nothing to the history.
+#[test]
+fn no_history_add_through_a_keyless_grant_spec_crypto_4() {
+    let mut lp = synced(3);
+    let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+    let g = sealable_actor(&mut lp, A);
+    lp.peers[A].engine.grant(&g, &tids[W], &grant(Role::Read)).unwrap();
+    lp.peers[A].engine.grant(&g, &tids[X], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    let h = sealable_actor(&mut lp, W);
+    lp.peers[W].engine.grant(&h, &g, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[A].clock.advance(1);
+    lp.peers[A].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    let e0 = super::tests::rotate_as(&mut lp, X, g, &[Role::Read].into(), &[(tids[A], None)]).unwrap()[0];
+    lp.sync_all().unwrap();
+    assert!(lp.peers[A].engine.epochs(&g).unwrap().read.secret(&e0).is_none(), "A lacks e0");
+    super::tests::rotate_as(&mut lp, A, g, &[Role::Read].into(), &[]).unwrap();
+    lp.sync_all().unwrap();
+    leave(&mut lp, W, g, Forge::None).unwrap();
+    let w = tids[W];
+    assert_eq!(lp.peers[W].engine.run(|tx| Ok(tx.core.role_now(&w, &g))).unwrap(), Some(Role::Read), "W reads G through H");
+    assert!(super::members::key_access(&lp.peers[W].engine.core).contains(&(g, h)), "H's grant on G is keyless");
+    let done = lp.peers[W].engine.run(|tx| super::add_history(tx, g)).unwrap();
+    assert!(done.commits.is_empty(), "W adds e0 to the history through a keyless grant");
+}
+
 // spec/crypto.md §4 (Covers; tail): the tail write taking the holder below the role is one that applies; a dropped write lowering it applies nothing and pins nothing. Admin P4 lowers admin P1 to read (K); P1, not knowing,
 // self-removes (S); the mint admin, not knowing K, lowers P4 to read (D), whose audit drops K. Admin
 // Q holds K and D but not S: P1 is admin again there, and Q's rotation for P4 boxes P1, naming D.

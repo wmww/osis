@@ -70,7 +70,7 @@ pub struct Stranding {
     /// A sync key of its head (zeros where it knows none).
     pub step: [u8; 32],
     /// The holder's current key commits: a report goes again when they move
-    /// (spec/sync-status.md §3 Stranded).
+    /// (spec/permissions.md §4 Stranded).
     pub keys: BTreeSet<CommitId>,
 }
 
