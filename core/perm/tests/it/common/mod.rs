@@ -10,9 +10,10 @@ pub fn seeded(seed: u64) -> u64 {
 /// fixed, so a failure's seed is the same on every machine.
 pub const SHARDS: u64 = 16;
 
-/// The seed of shard `i` of a run seeded `seed` (before `seeded`).
+/// The seed of shard `i` of a run seeded `seed` (before `seeded`). Runs take their first world
+/// as the seed mod 2^40, so shards differ below that bit and far apart: each runs its own worlds.
 pub fn shard_seed(seed: u64, i: u64) -> u64 {
-    seed ^ (i << 40)
+    seed ^ (i << 32)
 }
 
 /// Runs `run(samples, seed)` as `SHARDS` shards of `samples / SHARDS` (at least one) on
