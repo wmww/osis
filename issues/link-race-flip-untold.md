@@ -1,7 +1,7 @@
 # A frontier-dropped redeemer never learns it was dropped
 > Summary: When the sharer's finalization flips a single-use link race, the redeemer its frontier drops (the winner by its own view) never holds the finalization: it was overlooked by the rotation for L's departure, which ended its open members, and the finalization, carrying no rotation, is logged after that rotation under an epoch it lacks. It keeps its grant on K by its view for good.
 > Priority: normal
-> Tags: sync, tess-call
+> Tags: sync
 
 Staged in osis-sync: `links::race_flipped` (node 2 redeems first, cut off; node 1 later, reaching node 0, then loses by its view; node 0 finalizes holding node 1's join alone). Ignored test: `links::a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7` (`links.rs` "node 2: {... account of n2: Read ...}"). The other party (node 1, which lost by its view and wins) is fixed: it keeps the link's peers while its join may stand (spec/permissions.md §7 First contact).
 
@@ -12,3 +12,5 @@ The general shape: a holder H overlooked by an epoch e (spec/permissions.md §3 
 **Question for Tess**: how should H learn? Options seen:
 1. A sharer node due to finalize L leaves L's self-removal's departure to the finalization (no eager rotation first), so F is the rotation and H, holding the superseded epoch, is served it. Narrow: an unrelated rotation in between, or a write-role joiner rotating, breaks it again, and the sharer may not encrypt under K until it finalizes.
 2. Accept it: H reads nothing new (no secret of the current epoch), so only its roster view is stale. Its grant stays on its own view and it keeps following K, for good.
+
+Direction (Binnacle, no model question): neither option. Generalise what makes a removal reach its removed party: any grant write that ends H's grant (a removal, a frontier drop, a finalization) is readable by H, wrapped (or its grant-class part copied) under the newest epoch of the thing H holds, so a peer can serve it to H up to H's end. One rule for every way a grant ends.
