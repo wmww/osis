@@ -35,7 +35,7 @@
 //! (`Engine::follow_locator`: the sharing point it names opened by the public's claims, the
 //! target wanted); once the locator reaches its target (`Engine::reaches`) it writes the strong
 //! to the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the
-//! node closure holds the target by that strong. It is kept
+//! node closure holds the target by that strong, its peers kept as a joined link's are. It is kept
 //! as a share link's is (a row `r/` under its target, not shredded: no secret), so a restart
 //! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
 //! root's `settings^.0` names (pairing) is followed until held: no time ends it.
@@ -167,7 +167,8 @@ pub struct Redemptions {
     hints: Stamped<Tid, Vec<DialHint>>,
     ready: Effects<Tid, Stage>,
     held: Effects<Tid, bool>,
-    /// Links forgotten while the account holds K by a grant, and offers taken: their peers stay
+    /// Links forgotten while the account holds K by a grant, locators whose target is held, and
+    /// offers taken: their peers stay
     /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
     /// (`Engine::joiner_of`, spec/permissions.md §7 First contact).
     kept: Effects<Tid, bool>,
@@ -332,9 +333,21 @@ impl Redemptions {
             }
             self.locators_ready.unwant(&t);
             self.locators.remove(&t);
-            self.hints.remove(&t);
             h.engine.unfollow_locator(&t);
-            h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
+            // held, its peers stay dial hints as a joined link's do (`kept`): the node may hold
+            // the target before the `dial.0` entries naming where to reach it (a paired node, its
+            // account before the account's nodes' entries)
+            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && h.engine.joiner_of(&t).is_some();
+            let row = encode_peers(&p.link.peers);
+            h.store.with_tx(|x| {
+                x.remove_local(&row_key(&t), Shred::No)?;
+                if keep { x.put_local(&peers_key(&t), &row, Shred::No) } else { Ok(()) }
+            })?;
+            if keep {
+                self.kept.want(t);
+            } else {
+                self.hints.remove(&t);
+            }
             acted = true;
         }
         for k in self.ready.due() {

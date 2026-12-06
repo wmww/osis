@@ -1,0 +1,8 @@
+# A crossed idle reconnect reads store rows per member
+> Summary: When both ends of an idle reconnect dial each other, the outcome of the pair rule decides which end takes the record over which connection, and in one outcome the reader's streams read about five store rows per member shared (`idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4`: 295 at n, 335 at 10n). Cause guessed, not traced.
+> Priority: normal
+> Tags: sync, performance, tests
+
+Seen once the redeemer of a held locator kept its peers as dial hints (spec/sync-set.md §4): in `history::shared(n)` the reader (node 2) redeemed node 0's locator per thing, so it now dials node 0 too, where before only node 0 dialed it. The reconnect of node 0 and node 2 then crosses: both dial, one connection closes by the pair rule (spec/sync-opens.md §1 One connection per pair), and at 10n the other end wins than at n. The failing assertion (core/sync/tests/it/idle.rs:92): "with a reader: store rows read <- streams 295 at n, 335 at 10n"; per node, node 2's streams read 128 rows at n and 179 at 10n, node 0's 167 and 156, and the two nodes' rows written swap (19/12 to 12/19).
+
+The property (spec/sync-streams.md §4 Joining: a connection that takes a record pulls its members from where the record holds them, no join for a member at the stream's cursor) holds whichever connection stays, so the end that loses the crossing at 10n reads a row or more per member somewhere a take should not. Start from the 10n world's crossing (`OSIS_SYNC_TRACE=0,2:dial,up,closed`) and `idle::probe_counts`, with which connection stays at n and at 10n.

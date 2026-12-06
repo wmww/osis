@@ -347,6 +347,31 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_perm
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 
+// spec/sync-set.md §4 (Redeeming: once the node closure holds a locator's target it keeps the
+// locator's peers as addresses to dial while an own thing holds a role on it by a grant): node 1,
+// paired to node 0's account, enters it; the locator forgotten, node 0 stays a dial hint there,
+// across a restart. A paired node may hold its account before the `dial.0` entries naming where
+// its nodes are reached (failed: the hint went with the locator, and a paired node whose
+// connection reset in that window dialed nobody, for good).
+#[test]
+fn a_held_locators_peers_stay_dial_hints_spec_sync_set_4() {
+    use osis_sync::driver::dials::Why;
+    let mut w = World::new(0);
+    w.add_node();
+    w.run();
+    let pairer = w.node(0).key.0;
+    let j = w.pair(0);
+    w.run();
+    let a = w.node(0).account.unwrap();
+    assert!(!w.node(j).node.redeeming(&a), "the account held, the locator forgotten");
+    let hinted = |w: &World| w.dials(j).why(&pairer).contains(&Why::Hint);
+    assert!(hinted(&w), "the locator's peer kept as a dial hint");
+    w.power_off(j);
+    w.power_on(j);
+    w.run();
+    assert!(hinted(&w), "kept across a restart");
+}
+
 // spec/permissions.md §7 (A redeemer not joined within a time of its node's choosing: a locator to
 // the thing its node root's settings name is followed until held),
 // spec/permissions.md §8 (Pairing): node 1, paired to node 0's account, is off for longer than a
