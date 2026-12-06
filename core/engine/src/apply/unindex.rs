@@ -138,6 +138,8 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             tx.txn.remove_local(&records::unmaking_key(id, &a.tid), Shred::No)?;
         }
     }
+    crate::sides::names::unindex(tx, id)?;
+    let core = &mut *tx.core;
     let void = core.ix.void.remove(id);
     super::set_pending(core, id, None);
     core.ix.unresolved.remove(id);

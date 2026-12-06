@@ -2287,6 +2287,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     for x in unmakings {
         tx.core.ix.unmakings.insert(x);
     }
+    crate::sides::names::load(tx)?;
     // one record per AK; a schema's AKs share one `Arc`
     let mut schemas = BTreeMap::new();
     let mut parsed: BTreeMap<Vec<u8>, std::sync::Arc<osis_schema::Schema>> = BTreeMap::new();

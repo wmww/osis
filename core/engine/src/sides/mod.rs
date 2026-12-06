@@ -18,6 +18,8 @@ use crate::engine::index::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod names;
+
 /// The side taken in one dispute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Side {

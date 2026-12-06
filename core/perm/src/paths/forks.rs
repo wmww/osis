@@ -45,8 +45,8 @@ pub trait Source {
     /// held, or nothing of it read).
     fn commit(&self, id: &CommitId) -> Option<(Commit, Vec<WriteId>)>;
     /// The held commits naming commit `id` (spec/permissions.md §5.4 Filter: a keyset carrying
-    /// it or listing an epoch it writes, a box at a keyset or epoch it writes, a header naming
-    /// an epoch it writes as a write epoch).
+    /// it, or listing or copying a keyset its rotation writes; a box at an epoch or keyset its
+    /// rotation writes; a header naming an epoch its rotation writes as a write epoch).
     fn naming(&self, id: &CommitId) -> Vec<CommitId>;
 }
 
@@ -73,11 +73,14 @@ impl<S: Store> Paths<S> {
             // each side's take read over what the others leave, to a fixpoint (one side taking
             // out a lowering can let another's other side take effect)
             let mut gone = against.clone();
+            // what the closure starts from: each R sided against, and each commit with a
+            // contested part applied in the walk it was found in
+            let mut named = against.clone();
             loop {
                 self.take_out(&gone);
                 let mut more = BTreeSet::new();
                 for r in &active {
-                    more.extend(self.contested(r, &gone).into_iter().map(|w| w.0));
+                    more.extend(self.contested(r, &gone, &mut named).into_iter().map(|w| w.0));
                 }
                 more.retain(|c| !gone.contains(c));
                 if more.is_empty() {
@@ -85,8 +88,11 @@ impl<S: Store> Paths<S> {
                 }
                 gone.extend(more);
             }
-            // the closure: what names a filtered commit does not exist
-            let mut stack: Vec<CommitId> = gone.iter().chain(&sides.gone).copied().collect();
+            // the closure: what names a filtered commit does not exist. A contested lowering the
+            // walk drops anyway takes nothing with it: its rotation is invalid on either side, and
+            // what was written under its epochs reads as under any invalid rotation's (an honest
+            // removal voiding an earlier unlisted lowering of the party it removes is no dispute)
+            let mut stack: Vec<CommitId> = named.iter().chain(&sides.gone).copied().collect();
             while let Some(c) = stack.pop() {
                 for n in src.naming(&c) {
                     if gone.insert(n) {
@@ -123,8 +129,9 @@ impl<S: Store> Paths<S> {
     /// holds less `base`: the grant writes that took a grant down in the walk, ordered before
     /// `r` or dropping a part ordered before it, that the walk with `r`'s seeds out neither
     /// applies nor took a grant down by; then the same with the commits of those taken out, to
-    /// a fixpoint. Leaves `base` taken out.
-    fn contested(&mut self, r: &WriteId, base: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
+    /// a fixpoint. Leaves `base` taken out. Adds to `applied` the commits of those found that
+    /// the walk they were found in applies.
+    fn contested(&mut self, r: &WriteId, base: &BTreeSet<CommitId>, applied: &mut BTreeSet<CommitId>) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
         let Some(rk) = self.timeline.key_of(r) else { return out };
         let base_parts: BTreeSet<WriteId> = base.iter().flat_map(|c| self.timeline.parts_of(c)).collect();
@@ -148,6 +155,7 @@ impl<S: Store> Paths<S> {
                 .filter(|l| self.timeline.key_of(l).is_some_and(|k| k < rk) || self.timeline.drops_before(l, &rk))
                 .collect();
             let new: Vec<WriteId> = took.iter().copied().filter(|l| !kept.contains_key(l)).collect();
+            let here: BTreeSet<CommitId> = took.iter().filter(|l| self.applies(l)).map(|l| l.0).collect();
             if !new.is_empty() {
                 self.timeline.set_out(&without);
                 self.timeline.settle();
@@ -157,6 +165,7 @@ impl<S: Store> Paths<S> {
                 }
             }
             let more: Vec<WriteId> = took.into_iter().filter(|l| kept.get(l) == Some(&false)).collect();
+            applied.extend(more.iter().map(|l| l.0).filter(|c| here.contains(c)));
             if more.is_empty() {
                 self.timeline.set_out(&base_parts);
                 self.timeline.settle();

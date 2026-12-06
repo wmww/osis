@@ -3,7 +3,7 @@
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
-The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (evidence), §5 (the walk, content), §6 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
+The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (evidence), §5 (the walk, content), §6 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides/` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
 
 ## Keys
 **Rule: a key signs as one thing, by a grant on it that is a grant like any.**

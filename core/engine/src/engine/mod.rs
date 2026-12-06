@@ -639,6 +639,11 @@ indexes! {
     /// (`records::UNMAKINGS`): (commit, thing). The walk reads each as a closing part
     /// (spec/permissions.md §1 Close; `validity::read`).
     pub unmakings: JSet<(CommitId, Tid)>,
+    /// What each held commit names, any validity (`records::NAMES`; spec/permissions.md §5.4
+    /// Filter): commit -> names. The fork filter's closure reads it (`sides::names::naming`).
+    pub names: JSetMap<CommitId, crate::sides::names::Name>,
+    /// `names` reversed, but the keysets a commit writes: name -> commits.
+    pub namers: JSetMap<crate::sides::names::Name, CommitId>,
     /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
     /// commit creating it).
     pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), (osis_base::Holder, CommitId)>,

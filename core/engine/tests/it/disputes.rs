@@ -3,7 +3,7 @@
 //! trust store across a restart. Over `LocalPeer`: commits delivered by hand, so who holds what
 //! first is the test's.
 
-use crate::flows::{grant_of, people, reopen, send_carried, spread, thing_of};
+use crate::flows::{grant_of, newest_read, people, reopen, send_carried, spread, thing_of};
 use osis_base::{CommitId, Role, Tid};
 use osis_engine::flows::Lowering;
 use osis_engine::local_peer::LocalPeer;
@@ -244,13 +244,75 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
-// spec/permissions.md §5.4 What a node keeps, §2: what a node keeps is closed under what its
-// kept grant writes are read through, and a removal waits for its entry's creation. At peer 3, on
-// a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
-// applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
-// at a reopen. Fails where `gives` judges g alone.
+// spec/permissions.md §5.4 Filter (the closure): what names a filtered commit does not exist.
+// Peer 2 (c, t's mint admin) holds a's removal first and sides with it; peer 3 holds b's first
+// and sides with b's, so a's removal is filtered there, and with it the epoch its rotation writes.
+// c then grants d read, boxing d at a's epoch: at peer 3 the grant names a filtered keyset, so it
+// does not exist: d holds nothing there, and a's epoch reaches peer 3 by no path. Fails where the
+// closure reads no names (the grant of a party on both sides counts on the side it was not made on).
 #[test]
-fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
+fn a_grant_naming_the_other_sides_epoch_does_not_exist_spec_permissions_5_4() {
+    let mut f = fight(5);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let d = f.lp.peers[4].engine.tid();
+    send_carried(&mut f.lp, 0, 2, &r);
+    send_carried(&mut f.lp, 1, 2, &w);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 0, 3, &r);
+    assert_eq!((admins(&f, 2), admins(&f, 3)), ((true, false), (false, true)), "each on its first side");
+    let xa = newest_read(&f.lp, 0, f.t).unwrap();
+    assert!(f.lp.peers[2].engine.epochs(&f.t).unwrap().read.secret(&xa).is_some(), "c holds a's epoch");
+    // d already reads t (`fight`): a write grant, boxed at c's current epochs
+    let before = ids(&f.lp, 2);
+    f.lp.peers[2].engine.grant(&f.t, &d, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&f.lp, 2, &before);
+    send_carried(&mut f.lp, 2, 3, &g);
+    let role = |f: &Fight, i: usize| f.lp.peers[i].engine.roster(&f.t).get(&d).map(|e| e.role);
+    assert_eq!(role(&f, 2), Some(Role::Write), "the grant applies on its side");
+    assert_eq!(role(&f, 3), Some(Role::Read), "c's grant does not exist on b's side");
+    assert!(f.lp.peers[3].engine.epochs(&f.t).is_none_or(|e| e.read.secret(&xa).is_none()), "a's epoch does not reach peer 3");
+}
+
+// spec/permissions.md §5.4 Filter: the closure starts from a contested part only where the walk
+// it was found in applies it. a removes b (r, rotating t); d holds r and writes under its epoch;
+// c, t's mint admin, never held r and removes a, its frontier not naming r, so c's removal drops
+// r as any removal drops the removed party's unlisted acts. No fight: at d c's removal is no
+// dispute, and d's write still reads. Fails where a contested lowering the walk drops anyway
+// takes what names it with it (siding with c would then change the reading: a dispute, sided
+// against c as it came after r).
+#[test]
+fn a_removal_dropping_an_earlier_lowering_of_its_party_is_no_dispute_spec_permissions_5_4() {
+    let (mut lp, ps) = people(4);
+    let (a, b, c, d) = (ps[0], ps[1], ps[2], ps[3]);
+    let t = crate::flows::actor_of(&mut lp, 2, c);
+    lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Write)).unwrap();
+    lp.peers[2].engine.grant(&t, &d, &grant_of(Role::Write)).unwrap();
+    spread(&mut lp);
+    lp.advance(1000);
+    let before = ids(&lp, 0);
+    lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    let r = new_ids(&lp, 0, &before);
+    send_carried(&mut lp, 0, 3, &r);
+    let xa = newest_read(&lp, 0, t).unwrap();
+    assert_eq!(newest_read(&lp, 3, t), Some(xa), "d holds a's epoch");
+    crate::common::put(&mut lp, 3, t, &crate::common::REG, &crate::common::s("d's"));
+    lp.advance(1000);
+    let before = ids(&lp, 2);
+    lp.peers[2].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    let rc = new_ids(&lp, 2, &before);
+    send_carried(&mut lp, 2, 3, &rc);
+    assert!(!lp.peers[3].engine.roster(&t).contains_key(&a), "c's removal applies at d");
+    assert!(listed(&lp.peers[3]).is_empty(), "no dispute");
+    assert_eq!(lp.peers[3].engine.get(&t, &crate::common::ak("t:reg.0")).unwrap(), Some(crate::common::s("d's")), "d's write reads");
+}
+
+// spec/permissions.md §5.4 Filter (the closure, to a fixpoint, from R sided against): at peer 3,
+// on a's side, b's removal of a is filtered; b's grant g to k, boxed at the epochs that removal's
+// rotation writes, does not exist; nor does k's self-removal on b's side, written under them.
+// k reads as before both, across a reopen. Fails where the closure reads no names.
+#[test]
+fn the_other_sides_writes_after_its_removal_do_not_exist_spec_permissions_5_4() {
     let mut f = fight(5);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[4].engine.tid();
@@ -266,14 +328,11 @@ fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &g);
     send_carried(&mut f.lp, 4, 3, &sr);
-    let e = &mut f.lp.peers[3].engine;
-    assert!(!e.roster(&f.t).contains_key(&k), "k's self-removal applies");
-    assert!(g.iter().all(|c| e.gives(c)), "g gives by the removal read through it");
-    for c in &g {
-        e.release_entry(c).unwrap();
-    }
-    e.reload().unwrap();
-    assert!(!f.lp.peers[3].engine.roster(&f.t).contains_key(&k), "k stays removed across a reopen");
+    assert_eq!(admins(&f, 3), (true, false), "a's side");
+    let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
+    assert_eq!(role(&f), Some(Role::Read), "neither b's grant nor k's self-removal exists");
+    f.lp.peers[3].engine.reload().unwrap();
+    assert_eq!(role(&f), Some(Role::Read), "across a reopen");
 }
 
 // The same, neither giving: at peer 3 b's grant g to k and b's removal of k after it (resetting

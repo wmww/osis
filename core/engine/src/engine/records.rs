@@ -79,6 +79,9 @@ pub const OWN_SECRETS: &[u8] = b"g/";
 /// (`Indexes::unmakings`; kept while the commit is held, whatever becomes of the body): `um/` +
 /// commit ID + tid.
 pub const UNMAKINGS: &[u8] = b"um/";
+/// What each held commit names for the fork filter (`Indexes::names`; kept while the commit is
+/// held, whatever becomes of its bodies): `nm/` + commit ID + the name (`sides::names::Name`).
+pub const NAMES: &[u8] = b"nm/";
 /// The epochs sections of commits another wrote opened under, per part, and those this node's own
 /// content parts were made under where their floor is above 0 (`per_unit::opened`):
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)

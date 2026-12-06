@@ -109,7 +109,7 @@ osis-engine (`core/engine/src`); each file's doc comment says what it holds. Whe
 | `flows/` | `Done`; addenda, grant flows, roots, units, share links, creation by a record (`create.rs`) |
 | `rotation/` | the cascade, `rotation_due`, re-seals; departures, holders, lost access (`lost.rs`) |
 | `local_peer.rs` | `LocalPeer`: engines exchanging commits directly (the simulator's seed, notes/test-sim.md) |
-| `sides.rs`, `error.rs` | sides in admin disputes (notes/disputes.md); `Error` with the three classes (notes/architecture.md §3) |
+| `sides/`, `error.rs` | sides in admin disputes (notes/disputes.md); `Error` with the three classes (notes/architecture.md §3) |
 
 ## Public surface (engine)
 Rustdoc has the list; the rules it rests on:

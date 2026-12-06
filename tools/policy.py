@@ -208,15 +208,16 @@ def env_vars():
 
 # notes/disputes.md, the coherence rule: the dispute queries are private to osis-perm and
 # the API layer; nothing else names a side or asks whether a dispute is open.
-# The trust store (core/engine/src/sides.rs) is the rule's second exception: durable sides, fed
-# to the walk; its end-to-end tests are core/engine/tests/it/disputes.rs.
-DISPUTE_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/engine/tests/it/disputes.rs")
+# The engine's sides (core/engine/src/sides/) are the rule's second exception: durable sides and
+# what each commit names, fed to the walk; its end-to-end tests are core/engine/tests/it/disputes.rs.
+DISPUTE_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides/", "core/engine/tests/it/disputes.rs")
 DISPUTE_CALLS = re.compile(r"\.(set_trust|disputes|seed_commits)\s*\(")
 # The engine's own dispute names (the store and its event) outside the store itself: only its
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
-# event's definition and the module's export).
+# event's definition and the module's export; the names noted as a commit's parts are read and
+# dropped as it is forgotten, and `HeldSet::naming`).
 SIDES_NAMES = re.compile(r"\bsides::|\bDisputeInfo\b|\bDisputeDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs")
+SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs", "core/engine/src/apply/atomic.rs", "core/engine/src/apply/unindex.rs", "core/engine/src/apply/validity.rs")
 
 def dispute_types():
     for path, rel in walk(("core",), ".rs"):
@@ -227,7 +228,7 @@ def dispute_types():
         if has(DISPUTE_CALLS, code_of(path)):
             yield f"{rel}: calls a dispute query of osis-perm (private to osis-perm and the API layer)"
         elif not rel.startswith(SIDES_HOOKS) and has(SIDES_NAMES, code_of(path)):
-            yield f"{rel}: names the trust store or its dispute event (engine sides.rs, its hooks and the API layer only)"
+            yield f"{rel}: names the trust store or its dispute event (engine sides/, its hooks and the API layer only)"
 
 # notes/testing.md (Conventions): agents run tests side by side, so none binds the real LAN port or
 # announces on the real network. `Lan::bind` in tests takes a free port (0, or another socket's);

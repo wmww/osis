@@ -1096,6 +1096,9 @@ impl osis_perm::HeldSet for Core {
     fn signed_as(&self, signer: &Tid) -> Vec<CommitId> {
         self.ix.commits.iter().filter(|(_, m)| m.view.signer == *signer).map(|(id, _)| *id).collect()
     }
+    fn naming(&self, id: &CommitId) -> Vec<CommitId> {
+        crate::sides::names::naming(self, id)
+    }
 }
 
 /// `part_valid` over many parts: what is per commit or thing looked up once.

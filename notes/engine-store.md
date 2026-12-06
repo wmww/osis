@@ -28,7 +28,7 @@ Layouts in `engine/records.rs` (and the module named); all are `*_local` store r
 | `T/`, `K/` | timed losses, kept copies (`rotation/lost.rs`) |
 | `d/`+AK | the local schema of each app AK (canonical form) |
 | `u/`+name | API records (the node key, sources) |
-| `sides` | sides taken in admin disputes (`sides.rs`): per (grant write, holder) trusted and chosen flags |
+| `sides` | sides taken in admin disputes (`sides/`): per (grant write, holder) trusted and chosen flags |
 | `i/v` | the persisted index's rules tag |
 | `hr/`+aspect+replaced-at+commit, `hf/`+aspect | history rows and cursors (`retention/leaving.rs`, notes/engine-retention-dating.md Rows) |
 | `pi/`+commit+part index | a paged part's page index (`apply::held_part_at`), written when the part is applied, gone with it |
