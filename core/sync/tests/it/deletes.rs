@@ -472,7 +472,7 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
 // is left). A blob stripped of it would leave node 0 counting it never received with no source
 // for it; unstripped, node 0 receives the minting commit whole (the harness checks every must-hold
 // body reached at quiet). It passes with that strip too: node 0 counts the part covered either way
-// (the next test), so no test catches it (issues/strip-rule-gaps.md).
+// (the next test), so no test catches it (issues/untested-rules.md).
 #[test]
 fn a_reader_receives_a_part_whose_cover_was_covered_whole_spec_sync_judgement_2() {
     covers_cover(false);

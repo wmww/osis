@@ -3,4 +3,6 @@
 > Priority: low
 > Tags: security, sync, crypto, spec
 
+A face of issues/keeper-learns-past-promise.md.
+
 Cause checked by reading the spec. Unit names were tids in clear before addresses, so nothing new leaks, but the property as written is broken. Either key addresses with something a stranger lacks, or state in spec/sync-store.md §2 What a sync holder learns (and spec/crypto.md) what an address shows.

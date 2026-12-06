@@ -1,7 +1,7 @@
 # Spec rules without code or test, and code rules without spec
 > Summary: Per spec file, rules unbuilt, contradicted or untested, and code enforcing what no spec states, each with a line of judgement: a second implementation built from the spec would differ from ours at each.
 > Priority: normal
-> Tags: tests, sync, engine, crdt
+> Tags: tests, spec, sync, engine, crdt, schema
 
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
@@ -11,6 +11,9 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 
 ## spec/data-model.md
 - §1 record collision: "keep the held record ... report a diagnostic". `learn_record` (record blobs) keeps it silently; the commit path reports `CollidingRecord`. No test. [Low value: needs a 120-bit collision; consider deleting the diagnostic clause.]
+
+## spec/data-model.md: schemas
+- Code only: osis-schema refuses schemas past `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64 and `MAX_CHECK_DEPTH` (core/schema/src/schema.rs); no spec states them, so another implementation could accept a schema osis refuses. [Normal: whether a schema is valid must be the same everywhere; state the limits, or one work bound replacing them, checked against notes/arbitrary-values.md.]
 
 ## spec/permissions.md
 - The three §5.1 Sides and list items below are one design job (sides, the told counter-removal, the list leaving out what moves `end(F)` earlier), left for its own task.
@@ -30,7 +33,6 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - Code only: a Deposit item at a stopped store is answered 4 (`store/mod.rs`, path filtered by `unheld`); a stamped entry pulled there 1, an ephemeral one without bytes 2. [Small: state the codes, or answer 14.]
 
 ## spec/sync-opens.md, sync-set.md, sync-status.md, sync-streams.md, sync-transport.md
-- Code only: an out-of-order Digest or Members closes the connection (`opens/mod.rs`). [Small: state it in sync-opens §3.]
 - Code only: a dialer closes when its Prove is answered by anything but Proved (`session.rs`). [Unsure whether stated.]
 
 ## spec/wire.md

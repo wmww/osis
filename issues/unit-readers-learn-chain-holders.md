@@ -1,7 +1,7 @@
 # A unit's readers learn the holders on its chains
 > Summary: A sync-only cut names the holders on its unit's chains (notes/stubs.md), so a reader of the unit learns those holders of the target, its own chain alone; a strict reading of spec/sync-store.md §2 What a sync holder learns (what a node not reading data learns) forbids that.
 > Priority: low
-> Tags: tess-call, sync, spec
+> Tags: sync, spec
 
 A face of issues/roster-shown-past-promise.md.
 

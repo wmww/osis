@@ -1,5 +1,5 @@
 # A crossed idle reconnect costs more by which end's dial survives
-> Summary: In `history::shared(n)` both ends of the idle reconnect of node 0 and node 2 dial at once (their redials fall due together); which connection the pair rule keeps follows the challenges, so it can differ between the n and 10n worlds, and the reconnect costs more settle ticks when the reader's dial survives. No row is read per member. `idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4` passes since the opens rebuild (no Digest on a reconnect), so the gap is within its slack now; the losing connection's cost stays.
+> Summary: In `history::shared(n)` both ends of the idle reconnect of node 0 and node 2 dial at once (their redials fall due together); the pair rule keeps one connection by the challenges, which can differ between the n and 10n worlds, and the reconnect costs more settle ticks when the reader's dial survives, plus the losing connection's Hello, Prove, Ping and Resume. Nothing is read per member; `idle::an_idle_reconnect_*` passes within its slack.
 > Priority: low
 > Tags: sync, performance, tests
 

@@ -12,14 +12,14 @@ What role data reaches a reader is decided by what a body names and how a commit
 - **A writer shows its readers a roster giving no role**, by stating a path through grants it holds no role by (issues/cert-epoch-walks-per-change.md, Leak to a sync-only holder's readers; rule: spec/sync-hostile.md §2).
 - **A removed holder opens later grant writes** on its remover's path, through the certificate epoch (issues/cert-epoch-walks-per-change.md, Leak to a removed holder).
 - **A departed party reads later role parts** through the wrap under the superseded epoch (issues/removed-node-reads-later-grants.md; Tess: a violation, not to act on before shipping, the promise unchanged).
-- **A unit's readers learn the holders on its chains** from a sync-only cut (issues/unit-readers-learn-chain-holders.md, tess-call).
+- **A unit's readers learn the holders on its chains** from a sync-only cut (issues/unit-readers-learn-chain-holders.md).
 - **A copy holding more than S's cut stays**, readable to S's later readers (issues/account-evidence-per-unit.md, Copies holding more than S's cut).
 
 ## Not a problem
 - Readers learning a thing's holders, directly or through other things, and the path of each change to it: the promise allows it. Hiding readers from each other is a separate option (issues/readers-see-readers.md).
 - Content and secrets: no face exposes content or a box's secret, only who holds what.
 - Storage the same evidence rule lets a writer grow, and its walk cost: issues/work-grows-past-change.md and the bounded input promise.
-- What a sync holder opens (issues/sync-holder-sees.md): another promise (roles nest; sync receives without decrypting).
+- What a node keeping data unread learns: issues/keeper-learns-past-promise.md, another promise.
 
 ## What deciding needs
 - Tess: hold the promise as written, or weaken it, and to what. Each face is then a bug, or a case the weaker promise names.

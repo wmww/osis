@@ -1,0 +1,26 @@
+# Rules no test catches
+> Summary: Rules whose plant (`tools/mutate.py`) fails no test, one section per crate: each wants a small test that fails without the rule, or the rule shown redundant and removed. A surviving plant shows the tests are blind, not that the rule is dead: decide by reading every path that reaches it.
+> Priority: low
+> Tags: tests, engine, sync, crdt, blob
+
+## osis-blob
+- `MAX_URL_BYTES` (core/blob/src/link.rs: a URL's decode, the dialable filter, `peer_url`'s length): tested only past the bound (257 bytes), so `<=` to `<` survives. Wanted per check: a URL of exactly the bound (accepted, dialable) and one byte past (refused).
+
+## osis-crdt
+- `seq_lin` `cut_row` (a write starting a row inside a placed row) on a paged state: planting its cycle bail-out to always rebuild (`self.cyc.contains(&row.dot)` → `true`) fails nothing under `seq_` and `pages::tests::`. The plant changes cost, not the result, so the test counts work: a paged state whose follow cuts a row, the runs' work asserted near the cut's own. Reaching a cut needs a delete record coarser than the rows (the pages' range record: a stretch deleted in one commit); the follow's `runs/moves/cuts` counts show whether a try reached it.
+
+## osis-engine
+- **Refused, read again** (notes/keys-impl.md), survivors over `apply::keys::tests apply::waits::tests`:
+  - `waits::refused_with_room`'s `core.waits.reread_caps.insert(a)` → `false`, and `Engine::reexamine`'s `if !reread.is_empty() { continue }` → off: reached only when a commit taken for room gives nothing (no longer pending, its epoch held, or refused by another cap of the role). The natural case is `MAX_READING` refusing after an author budget had room: 256 reading epochs.
+  - `Engine::forget_awaiting`'s `self.reexamine()` (callers: `LocalPeer` standing in for sync).
+  - `waits::load_reading`'s `core.waits.read_from(u)`: nothing reopens a store with reading-only sources, then frees room or brings a source author's chain.
+  - Fragility: if `RoleEpochs::room` as `take_room` sees it differs from the read's (`reading_room`), the same commits are taken and refused every round and the test hangs (both such mutants hung). A bound, or an assertion that each round shrinks the lists, would make it fail.
+- **Self-removal**: `pins` (core/keys/src/covers.rs; a departs mark names a tail write only while its author holds `r`) planted away fails no `rotation::` test, `tests_departs::self_removal_uncovered` included. `self_removal` (apply/validity.rs) planted never to hold fails several `rotation::` tests but not `tests_departs::a_mint_admins_removal_of_its_holder_is_a_self_removal`, whose removals apply by another route, so it does not show the spec/permissions.md §2 rule it names.
+- **`purge_pending`** (retention/pending.rs): `tx.core.ix.pending.contains_key(c)` → `false` fails no engine or osis test. Likely redundant (a purge request's re-examination, `lists_moved` → `Wake::Thing` → `pending_drops` → `strip_purged`, strips the waiting copy too); the one waiting-aside state reachable by hand (outside the closure) cannot decode the part, so both paths look alike. Delete it and its call in `hold_gone`, or write the test that needs it.
+- **`strips`** (sync/bodies.rs): a part dropped as covered strips only under purge on replace; planted to strip under any history, no osis-sync or engine test fails. `deletes::a_reader_receives_a_part_whose_cover_was_covered_whole_*` names it, but the reader counts the stripped part covered through its cover's cover. The observable loss is history (a reader keeping history should still fetch the replaced version from a store); an engine test needs the compaction that drops it (a plain own replace keeps the body).
+- **Chain stubs at sync hops** (sync/units.rs, beside the read hop's): planted to an empty set, no `stubs::` or `holding::` test fails.
+- **Lost access's public clause** (rotation/lost.rs `loss_seen`, `*h == Tid::PUBLIC || was_ours(core, h)`): planted to `was_ours(core, h)`, no `public::` or `stubs::` test fails, and no hand case was found where it matters.
+
+## osis-sync
+- **`deposits::held::judge`**: the clearing exemption of a deposit it would promote (spec/sync-deposits.md §2 Clearing) and "an own deposit offered only while S is held" survive: replacing Promote with Waiting, promoting on any verdict, or offering an own deposit of an unheld S fails nothing. The exemption matters only where held judges Promote before read stamped it (an engine change mid-round), since read runs first in a round; the offer rule needs a store source connected while S's holding is gone and its shred not yet run. The `Holding::opens` check before `deposit_commit` saves work only; the count `deposits: deposit opened` under an unopened S would pin it.
+- **`Engine::blob_awaits_secrets`** counts every unopened section, held part or not; dropping the held-part clause (`&& self.body_missing(..)`) fails no sync test nor 6 differential seeds. A second blob of a commit opens every section it holds a secret for, so the corner needs a section the node cannot open while it holds that part (a certificate copy, an epoch not yet established): build it by hand, or show it cannot happen and drop the clause.

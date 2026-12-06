@@ -3,6 +3,8 @@
 > Priority: normal
 > Tags: security, sync, spec
 
+A face of issues/keeper-learns-past-promise.md.
+
 Cause checked by reading the spec, not run.
 
 Breaks spec/sync.md §2 ("no … roles beyond T's role entries and those of its record chain") and spec/sync-store.md §2 (a sync holder learns "its roster"). The cost face is notes/carriage-design.md (Open: the holder stub bound). held-model `addresses` models stubs without epochs or privacy; no model checks what a keeper learns.
