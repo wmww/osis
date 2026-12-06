@@ -24,8 +24,8 @@ pub(crate) const CERT_BLOBS: &[u8] = b"cb/";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertBlob {
     pub tids: BTreeSet<Tid>,
-    /// The epoch its wrap is under (sealed here: its rank; opened: the one a held secret opened
-    /// it by), whose rank's records it counts for (spec/permissions.md §4 Logging certificates).
+    /// The epoch its wrap is under (sealed here: its certificate epoch; opened: the one a held secret opened
+    /// it by), whose certificate epoch's records it counts for (spec/permissions.md §4 Logging certificates).
     pub under: Option<osis_crypto::Epoch>,
 }
 
@@ -223,13 +223,13 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// The records `s` carries as certificates (`certificate_records`) by rank (spec/crypto.md §5
+    /// The records `s` carries as certificates (`certificate_records`) by certificate epoch (spec/crypto.md §5
     /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
-    /// rank), each ranked at the read thing whose certificates carry it (else the first) as its
+    /// certificate epoch), each at its certificate epoch at the read thing whose certificates carry it (else the first) as its
     /// record blob is wrapped there (`cert_wrap_under`: a sync epoch for one a node keeping the
-    /// thing unread reads, else a read epoch), a record of no rank here (no epoch to wrap under)
+    /// thing unread reads, else a read epoch), a record of no certificate epoch here (no epoch to wrap under)
     /// in none.
-    pub fn record_ranks(&mut self, s: &Unit) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
+    pub fn record_epochs(&mut self, s: &Unit) -> Result<BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>>> {
         let carried = self.certificate_records(s)?;
         let Some(t) = self.read_thing(s)? else { return Ok(BTreeMap::new()) };
         let mut out: BTreeMap<osis_crypto::Epoch, BTreeSet<Tid>> = BTreeMap::new();

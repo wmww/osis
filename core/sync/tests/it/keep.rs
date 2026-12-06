@@ -78,16 +78,16 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-/// The record blobs node `i` holds in its own store for `s` at rank `under` (the epoch its wrap
-/// is under: one record blob per rank, spec/permissions.md §4 Logging certificates).
+/// The record blobs node `i` holds in its own store for `s` at certificate epoch `under` (the epoch its wrap
+/// is under: one record blob per certificate epoch, spec/permissions.md §4 Logging certificates).
 fn record_blobs(w: &mut World, s: &osis_blob::Unit, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
     let noted = w.engine(i).cert_blobs(s);
     w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
 }
 
-/// The rank of `s`'s records whose record blob at node `i` carries the most of them, with those
+/// The certificate epoch of `s`'s records whose record blob at node `i` carries the most of them, with those
 /// records.
-fn widest_rank(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
+fn widest_epoch(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_crypto::Epoch>, std::collections::BTreeSet<osis_base::Tid>) {
     let noted = w.engine(i).cert_blobs(s);
     let held: Vec<osis_base::BlobId> = w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).collect();
     let c = held.iter().filter_map(|b| noted.get(b)).max_by_key(|c| c.tids.len()).expect("a record blob");
@@ -96,8 +96,8 @@ fn widest_rank(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_cry
 
 // spec/permissions.md §4 (Logging certificates: a record blob logged by any node counts once
 // opened, while held in the own store): two readers of S each sealing a record blob of the same
-// records of one rank at once (each before it saw the other's) settle, with the writer, on one
-// record blob of that rank in every own store: of the same records the lower ID wins, whoever
+// records of one certificate epoch at once (each before it saw the other's) settle, with the writer, on one
+// record blob of that certificate epoch in every own store: of the same records the lower ID wins, whoever
 // holds it. Built so the writer's is the highest and reader 2's the lowest: the writer and reader
 // 1 each take another's in place of their own. None logs another of its own.
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
@@ -109,12 +109,12 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
-    let (under, records) = widest_rank(&mut w, &s, 0);
+    let (under, records) = widest_epoch(&mut w, &s, 0);
     assert!(!records.is_empty(), "S carries records");
     let held = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
     // sealed until reader 2's < reader 1's < the writer's
     let writer = held(&mut w, 0);
-    assert_eq!(writer.len(), 1, "one record blob of the rank at the writer: {writer:?}");
+    assert_eq!(writer.len(), 1, "one record blob of the certificate epoch at the writer: {writer:?}");
     let below = |i: usize, w: &mut World, than: osis_base::BlobId| {
         (0u64..).map(|n| w.engine(i).seal_records(&s, &records, &mut osis_crypto::SeededRng::from_u64(n)).unwrap().expect("sealed")).find(|x| x.0 < than).unwrap()
     };
@@ -136,7 +136,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     for i in [1, 2] {
         assert_eq!(held(&mut w, i), one, "node {i} holds the same one record blob");
         let noted = w.engine(i).cert_blobs(&s);
-        assert_eq!(noted.iter().filter(|(_, c)| c.under == under).map(|(b, _)| *b).collect::<Vec<_>>(), one, "node {i} notes only it at its rank");
+        assert_eq!(noted.iter().filter(|(_, c)| c.under == under).map(|(b, _)| *b).collect::<Vec<_>>(), one, "node {i} notes only it at its certificate epoch");
         assert!(noted.values().filter(|x| x.under == under).all(|x| x.tids.is_superset(&records)), "it carries every record");
     }
     // the winner then goes from every store (its losers counted only while a source showed them,
@@ -159,8 +159,8 @@ fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4
     }
 }
 
-/// Node 0 writes t and grants node 1 read; node 1 lets the record blob of one rank of t's unit
-/// S go and logs one of its own of the same records, a higher ID (a loser). (world, S, the rank,
+/// Node 0 writes t and grants node 1 read; node 1 lets the record blob of one certificate epoch of t's unit
+/// S go and logs one of its own of the same records, a higher ID (a loser). (world, S, the certificate epoch,
 /// [the winner], node 1's own)
 fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoch>, Vec<osis_base::BlobId>, osis_base::BlobId) {
     use crate::harness::Step::*;
@@ -169,9 +169,9 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::thing(t);
-    let (under, _) = widest_rank(&mut w, &s, 0);
+    let (under, _) = widest_epoch(&mut w, &s, 0);
     let won = record_blobs(&mut w, &s, 0, under);
-    assert_eq!(won.len(), 1, "one record blob of the rank at the writer: {won:?}");
+    assert_eq!(won.len(), 1, "one record blob of the certificate epoch at the writer: {won:?}");
     assert_eq!(record_blobs(&mut w, &s, 1, under), won, "the reader holds it");
     let records = w.engine(0).cert_blobs(&s)[&won[0]].tids.clone();
     assert!(w.store(1).clone().unlog_entry(&s, &won[0]).unwrap());

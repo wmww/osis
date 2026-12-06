@@ -387,7 +387,7 @@ impl Engine {
 
     /// The blobs whose first logging under read unit `s` ends epoch `e` of `role` (spec/sync-opens.md
     /// §6: an ended member's `until`): those of the held valid rotation commits of `s`'s things
-    /// whose established epoch of `role` supersedes `e`, and the certificate blobs ranked at each
+    /// whose established epoch of `role` supersedes `e`, and the certificate blobs whose certificate epoch is each
     /// sync epoch those commits supersede (`e` itself, at sync). Empty when `s` is not read here
     /// or none supersedes `e`.
     pub fn epoch_end_blobs(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
@@ -409,17 +409,17 @@ impl Engine {
             out.extend(self.commit_blobs(c)?.iter().copied());
         }
         for r in &ranked {
-            out.extend(self.certificate_blobs_ranked(s, r)?);
+            out.extend(self.certificate_blobs_at(s, r)?);
         }
         Ok(out)
     }
 
-    /// The blobs of the certificates under read unit `s` ranked at sync epoch `e` or one it
+    /// The blobs of the certificates under read unit `s` whose certificate epoch is sync epoch `e` or one it
     /// supersedes (spec/crypto.md §5 Who wraps under what; spec/sync-opens.md §6: an ended
     /// member's `until`): the entries of the evidence that the rotations superseding `e` need, each
     /// opening under a roles secret a holder of `e` holds. Certificate copies and header-only
-    /// copies by their commit's blobs, record blobs by those noted under `s` at such a rank.
-    fn certificate_blobs_ranked(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+    /// copies by their commit's blobs, record blobs by those noted under `s` at such a certificate epoch.
+    fn certificate_blobs_at(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
         let mut out = Vec::new();
         if let Some(t) = self.opening_thing(s)?
             && let Some(ep) = self.core.epochs(&t)
@@ -435,7 +435,7 @@ impl Engine {
                     }
                 }
             }
-            let ranks = self.cert_ranks(&t)?;
+            let ranks = self.cert_epochs(&t)?;
             for (c, _) in ranks.commits.iter().filter(|(_, r)| held.contains(*r)) {
                 out.extend(self.commit_blobs(c)?.iter().copied());
             }

@@ -1231,12 +1231,12 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
     assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
 }
 
-// spec/permissions.md §4 (Logging certificates: one record blob per rank, a blob counting for
+// spec/permissions.md §4 (Logging certificates: one record blob per certificate epoch, a blob counting for
 // none losing to any counted one), spec/sync-store.md §6 (Delete): node 0 grants node 2's account
 // read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
-// the same signer leaves the last newest-rank record blob counting for none; the store holds the
+// the same signer leaves the last newest-epoch record blob counting for none; the store holds the
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
-// one of its rank: the store keeps one per rotation).
+// one of its certificate epoch: the store keeps one per rotation).
 #[test]
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): each lowering's rotation of thing 0 by node 0 is a derived sync epoch (n 5, 6, ..); node 1 (kept unread, outside the mint admin) is boxed none of them (spec/crypto.md §4 Re-box), holds n 4 at most and stays at round 1's head, and node 0 stops holding S's kept unit, so it notes no record blob of S: [2, 0, 0, 0, 0] at growth.rs:1262"]
 fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {

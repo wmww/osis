@@ -1217,7 +1217,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held_spec_sync_set_2() {
 // mints T0 and grants Alice read; his node 2, whose record Alice lacks, removes her. She judges the
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
-// rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs ranked at her epoch).
+// rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs whose certificate epoch is hers).
 #[test]
 fn a_reader_judges_its_removal_by_a_signer_new_to_it_spec_crypto_5() {
     let mut w = siblings();
@@ -1367,7 +1367,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
     (w, t0, t3, held, chain)
 }
 
-// spec/crypto.md §5 (Who wraps under what: a certificate blob ranks at the least epoch a commit
+// spec/crypto.md §5 (Who wraps under what: a certificate blob's certificate epoch is the least epoch a commit
 // giving read epochs whose evidence holds it is wrapped under): node 2 removes Alice and node 1
 // then removes K; node 1 sealing node 2's chain under T0's unit afresh after both wraps it
 // under an epoch Alice held (fails with a certificate copy under the epoch a commit giving the
@@ -1410,12 +1410,12 @@ fn a_chain_passed_on_after_a_later_rotation_opens_at_the_holder_it_removed_spec_
     assert!(passed > 0, "node 2's chain copy under T3's unit passes on under T0's");
 }
 
-// spec/crypto.md §5 (Who wraps under what: a certificate blob's rank), issues/cert-rank-walks-per-change.md:
+// spec/crypto.md §5 (Who wraps under what: a certificate blob's certificate epoch), issues/cert-epoch-walks-per-change.md:
 // node 1 grants T0's holder K read and removes it, round after round; one more round walks as
-// many giving commits for the ranks after 20 rounds as after 2 (each change walks every one).
+// many giving commits for the certificate epochs after 20 rounds as after 2 (each change walks every one).
 #[test]
-#[ignore = "issues/cert-rank-walks-per-change.md"]
-fn cert_rank_walks_grow_with_the_change_not_the_history_spec_crypto_5() {
+#[ignore = "issues/cert-epoch-walks-per-change.md"]
+fn cert_epoch_walks_grow_with_the_change_not_the_history_spec_crypto_5() {
     let walks = |r: usize| {
         let mut w = siblings();
         let t0 = make(&mut w, 1, None, "v1");
@@ -1431,7 +1431,7 @@ fn cert_rank_walks_grow_with_the_change_not_the_history_spec_crypto_5() {
         }
         osis_base::costs::take();
         round(&mut w);
-        osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "certificate ranks: giver walked").map(|(.., k)| k).sum::<u64>()
+        osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "certificate epochs: giver walked").map(|(.., k)| k).sum::<u64>()
     };
     let (few, many) = (walks(2), walks(20));
     assert!(many <= 2 * few.max(1), "giving commits walked for one round: {few} after 2, {many} after 20");

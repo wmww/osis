@@ -6,7 +6,7 @@
 - **A kept unit carries no walk's cut**: its only consumer, T's keeper, follows T's thing unit as a stub, whose walk's cut (scope {T}) is a superset of the bag's. Every peer sharing the bag with the keeper shares T's thing unit too (spec/sync-opens.md §4 The shared set). Same audience, same parts, one unit.
 - **No copy carries a `secrets.0` part**: a stub comes from its own thing unit and a claim opens the whole role section, so `secrets.0` is one delta per commit, judged whole. A commit carrying a box its author may not write loses its whole `secrets.0` delta; only the author can do that to its own commit, and validity reads the author's role, never the holder's standing (spec/permissions.md §3).
 - **Rank removes nothing from evidence**: evidence never read the trust set. What goes with disputes is validity and retention, not copies.
-- **Not simplified**: E1's leaks and junk copies (spec/sync-hostile.md §2), the certificate epoch's leak to removed holders (issues/cert-rank-walks-per-change.md), two cuts in thing units, records and witnesses per unit, holders' key records per unit, carried lowerings. Each has a reason that still stands.
+- **Not simplified**: E1's leaks and junk copies (spec/sync-hostile.md §2), the certificate epoch's leak to removed holders (issues/cert-epoch-walks-per-change.md), two cuts in thing units, records and witnesses per unit, holders' key records per unit, carried lowerings. Each has a reason that still stands.
 
 ## What each party needs
 A party judges a part along the path its commit states (spec/permissions.md §4 Evidence of a commit). It needs every grant write on the path's hops and on the grants the part's own grant writes set, the records of the path's members and their descents, and that closed over each such write's own path. Which of these it already holds depends on which secrets it holds.
@@ -39,7 +39,7 @@ Evidence of a commit (E1), Evidence of a unit, records and witnesses with their 
 
 ## Privacy
 - **A keeper learns no structure.** It sees T's role-entry evidence and T's holders' key records, as today. It never needs the addresses of closure things, which is why the bag keeps copies of its own and cannot borrow D's thing unit.
-- **A reader of a unit meeting X only on a path** sees the grant writes on that path's hops and their closure, never X's roster or key record. X's key record goes only to units whose thing X holds a role on. That is unchanged, including the known faces of issues/roster-shown-past-promise.md (E1 hostile paths, the certificate rank to removed holders, sync-only cuts naming chain holders). The design neither widens nor fixes them.
+- **A reader of a unit meeting X only on a path** sees the grant writes on that path's hops and their closure, never X's roster or key record. X's key record goes only to units whose thing X holds a role on. That is unchanged, including the known faces of issues/roster-shown-past-promise.md (E1 hostile paths, the certificate epoch to removed holders, sync-only cuts naming chain holders). The design neither widens nor fixes them.
 - A whole `secrets.0` delta shows nobody anything new: every party that opens one is a sync holder of its thing, which opens every role part.
 
 ## Cost findings touching evidence

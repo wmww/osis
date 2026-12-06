@@ -866,9 +866,9 @@ pub struct Core {
     /// `Engine::holders_named` per commit (`memo`): a stub cut reads it for every grant commit it
     /// cuts, and it decodes role parts.
     pub(crate) holders_named: memo::Memo<CommitId, Arc<BTreeMap<usize, BTreeSet<Tid>>>>,
-    /// `Engine::cert_ranks` per read thing (`memo`): what a certificate blob is wrapped under
+    /// `Engine::cert_epochs` per read thing (`memo`): what a certificate blob is wrapped under
     /// walks every commit giving read epochs' evidence.
-    pub(crate) cert_ranks: memo::Memo<Tid, Arc<crate::per_unit::CertRanks>>,
+    pub(crate) cert_epochs: memo::Memo<Tid, Arc<crate::per_unit::CertEpochs>>,
     /// `per_unit::opened::HeaderPass` per commit (`memo`): what judges a wrap of its header that
     /// no wrap moves, so a commit on k things is judged once, not per unit.
     pub(crate) header_pass: memo::Memo<CommitId, Arc<crate::per_unit::opened::HeaderPass>>,
@@ -1870,7 +1870,7 @@ impl Core {
             // built again from the journaled `ix.paths_unknown` (`apply::paths::Wait`)
             paths_wait: _,
             holders_named: _,
-            cert_ranks: _,
+            cert_epochs: _,
             header_pass: _,
             record_certs: _,
             // followed (`Effects`): what a rollback restores moves its reads, so the next follow
@@ -2141,7 +2141,7 @@ impl Core {
             admin_points: memo::Cutoff::new("closure: admin points"),
             paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
-            cert_ranks: memo::Memo::new("certificate ranks: read"),
+            cert_epochs: memo::Memo::new("certificate epochs: read"),
             header_pass: memo::Memo::new("header pass: read"),
             record_certs: memo::Memo::new("certificates: a record's"),
             certified: Default::default(),

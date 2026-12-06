@@ -633,19 +633,19 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.certificate_records(s)?)
     }
     fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
-        // per rank, the records S carries there (spec/crypto.md §5 Who wraps under what): a
-        // record blob counts for the rank its wrap is under, and for nothing where S's records
-        // have no such rank
-        let ranks = self.cx.engine.record_ranks(s)?;
+        // per certificate epoch, the records S carries there (spec/crypto.md §5 Who wraps under what): a
+        // record blob counts for the certificate epoch its wrap is under, and for nothing where S's records
+        // have no such certificate epoch
+        let ranks = self.cx.engine.record_epochs(s)?;
         let mut out = CertBlobsMissing::default();
         let rows = self.cx.engine.cert_blobs(s);
         let none = BTreeSet::new();
         let carried_at = |b: &BlobId| rows.get(b).and_then(|c| c.under.as_ref()).and_then(|e| ranks.get(e)).unwrap_or(&none);
         // every certificate blob noted counts, whoever sealed it, by what it carries of S's at
-        // its rank; one loses to another carrying all it carries so, and more, or the same with
+        // its certificate epoch; one loses to another carrying all it carries so, and more, or the same with
         // fewer others, or the same under a lower ID (spec/permissions.md §4 Logging
-        // certificates). Ranks hold disjoint records, so a blob carrying some loses only to one of
-        // its rank, and one carrying none (its rank holds no record of S's any more) to any
+        // certificates). Certificate epochs hold disjoint records, so a blob carrying some loses only to one of
+        // its certificate epoch, and one carrying none (its certificate epoch holds no record of S's any more) to any
         let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
         let at = |b: &BlobId| of.get(b).unwrap_or(&none);
         let all = |b: &BlobId| rows.get(b).map_or(0, |c| c.tids.len());

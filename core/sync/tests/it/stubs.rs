@@ -381,6 +381,34 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
 }
 
+// spec/permissions.md §4 (Copies: no `secrets.0` part is in any cut): as above, X's key commit
+// carries X's keys, which a store of U reads, and X's boxes. Node 1, holding sync on U alone,
+// holds X's keys but no `secrets.0` part of X. Fails where a cut carries a `secrets.0` part.
+#[test]
+fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads_spec_permissions_4() {
+    let mut w = crate::harness::contacts();
+    let u = make(&mut w, "u");
+    let x = make(&mut w, "x");
+    set_role(&mut w, x, u, Some(Role::Read));
+    set_role(&mut w, u, x, Some(Role::Read));
+    refer(&mut w, u, Value::Weak(x));
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, u, b, Role::Sync);
+    w.run();
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert_eq!(w.engine(1).current_keys(&x).unwrap(), w.engine(0).current_keys(&x).unwrap(), "node 1 holds X's key record");
+    let boxes = |e: &mut osis_engine::Engine| -> usize {
+        let cs = e.commit_ids();
+        cs.iter().map(|c| {
+            let Some(bytes) = e.commit_bytes(c).unwrap() else { return 0 };
+            let blob = osis_commit::CommitBlob::decode(&bytes).unwrap();
+            blob.parts.iter().filter(|p| blob.header.aspects.get(p.ai).is_some_and(|a| a.tid == x && a.ak.as_str() == "secrets.0")).count()
+        }).sum()
+    };
+    assert!(boxes(w.engine(0)) > 0, "node 0 holds X's boxes");
+    assert_eq!(boxes(w.engine(1)), 0, "node 1 holds no box of X");
+}
+
 // spec/permissions.md §3 (Lost access: a sync secret older than one that stays stays with it,
 // its history box opening it again): as above, but R keeps a holder Z, so it stays a sharing point
 // node 1 follows: node 1 settles once removed (fails with the older
