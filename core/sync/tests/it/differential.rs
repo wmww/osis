@@ -236,6 +236,22 @@ fn a_store_granted_again_two_steps_past_its_head_reenters() {
     holds_on(0, 3, 3, &script, String::new(), false);
 }
 
+// spec/sync-set.md §3 (Stopping), spec/sync-store.md §5:
+// node 1 keeps node 0's thing unread (the public syncs it) and lets go
+// of its strong; its device crashes at the release, before S's rows go. Restarted, it finds S
+// synced still (what it syncs is durable), judges it left again and stops it (failed: what it
+// synced was in memory alone, so the restart found rows of a unit neither synced nor keyed,
+// judged them a deposit's and kept them for good).
+#[test]
+fn a_unit_whose_stop_a_crash_cut_stops_after_the_restart_spec_sync_set_3() {
+    use crate::harness::script::*;
+    let w = holds_on(0, 2, 2, &[New(0), Strong(1, None, 0), Give(0, 0, Holder::Public, Syncs), Run, Unstrong(1, None, 0), Disk(1, 0, Crash)], String::new(), false);
+    assert_eq!(w.crashes, 1, "node 1 crashed");
+    let t = w.history.things[0].0;
+    let n: usize = [osis_engine::sync::Unit::thing(t), osis_engine::sync::Unit::kept(t)].iter().map(|u| w.store(1).entries(u).expect("entries").len()).sum();
+    assert_eq!(n, 0, "node 1 keeps entries under the thing it let go of");
+}
+
 // spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of

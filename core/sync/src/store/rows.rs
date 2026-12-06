@@ -41,11 +41,15 @@
 //!   and the latest expiry of one (`u64::MAX`: one has none), 8 bytes each (`Store::room_grew`).
 //!   Stands only while some source's room mark of S does (`tag::ROOM_AT`, a connection's in
 //!   memory).
+//! - `h/ s` how this node syncs S (`Store::set_holdings`; one byte, `holding_byte`): what a
+//!   restart finds it syncing, so a unit that left the sync set and has not stopped is judged
+//!   again (`leave`).
 //! - `F/ s` S's first sync here ended (spec/sync-streams.md §5): a source's stream of S stood at
 //!   the end of a listing from the start; gone with S (`shred`).
 
 use crate::types::{Error, Result};
 use crate::types::Unit;
+use osis_engine::sync::Holding;
 use osis_blob::UNIT_LEN;
 use osis_base::{BlobId, Time};
 use osis_crypto::{Signature, WRAP_LEN};
@@ -81,6 +85,7 @@ pub(crate) const ROOM_STANDS: u8 = 0;
 pub(crate) const ROOM_OWED: u8 = 1;
 pub(crate) const ROOM: &[u8] = b"R/";
 pub(crate) const FIRST: &[u8] = b"F/";
+pub(crate) const SYNCS: &[u8] = b"h/";
 
 /// The tags of the rows each module keeps of a source: in a peer's record (`osis_store::
 /// Transaction::record_put_row`, `record_put_wide_row` for a row about the record as a whole) or
@@ -171,6 +176,26 @@ pub(crate) fn expiry_key(t: Time, s: &Unit, b: &BlobId) -> Vec<u8> {
 }
 pub(crate) fn anew_key(s: &Unit) -> Vec<u8> {
     [ANEW, &s.to_bytes()].concat()
+}
+pub(crate) fn syncs_key(s: &Unit) -> Vec<u8> {
+    [SYNCS, &s.to_bytes()].concat()
+}
+/// A holding's byte in its `h/` row.
+pub(crate) fn holding_byte(h: Holding) -> u8 {
+    match h {
+        Holding::Read => 0,
+        Holding::Stub => 1,
+        Holding::Unread => 2,
+    }
+}
+/// The holding an `h/` row's value names.
+pub(crate) fn holding_of(v: &[u8]) -> Result<Holding> {
+    match v {
+        [0] => Ok(Holding::Read),
+        [1] => Ok(Holding::Stub),
+        [2] => Ok(Holding::Unread),
+        _ => Err(Error::Store(osis_store::Error::Corrupt("syncs row"))),
+    }
 }
 pub(crate) fn first_key(s: &Unit) -> Vec<u8> {
     [FIRST, &s.to_bytes()].concat()

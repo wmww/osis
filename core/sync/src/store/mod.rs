@@ -498,6 +498,12 @@ impl Store {
             }
             Ok(())
         })?;
+        // what it synced before the start (`set_holdings`): `leave` judges each again
+        for (k, v) in inner.read(|t, _| Ok(t.scan_local(rows::SYNCS, b"", usize::MAX)?))? {
+            let s = rows::tail_sync(&k)?;
+            inner.holdings.insert(s, rows::holding_of(&v)?);
+            inner.names.insert(s.name(), s);
+        }
         // a copy dropped before the start takes nothing until judged again (`set_unheld`); one
         // raised to read is fetched anew (`anew_feed`)
         inner.unheld = inner.read(|t, _| anew_marks(t, false))?;
@@ -570,7 +576,7 @@ impl Store {
     }
 
     /// The units this node syncs (spec/sync-set.md §3: the sync set, and each unit that
-    /// left it while it waits to stop; `leave` writes them): those whose entry moved, each with its
+    /// left it while it waits to stop; `leave` writes them, durably: `h/`): those whose entry moved, each with its
     /// holding now (`None`: no longer synced): read, a stub or kept unread. A unit moving
     /// between read and kept unread is counted again in the unread total (spec/sync-store.md §5
     /// Caps); only the units whose entry moved stamp. One raised (`raised`) is
@@ -581,13 +587,20 @@ impl Store {
         let mut g = self.lock();
         let unread = |h: Option<&Holding>| h == Some(&Holding::Unread);
         let anew: Vec<Unit> = moved.iter().filter(|(s, now)| raised(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
-        if !anew.is_empty() {
-            // a dropped copy's mark stands as it is: it is fetched anew once judged (`set_unheld`);
-            // S's first sync starts anew, a listing of what it holds now
+        let rows: Vec<(Unit, Option<Holding>)> = moved.iter().filter(|(s, now)| g.holdings.get(s) != now.as_ref()).copied().collect();
+        if !anew.is_empty() || !rows.is_empty() {
             g.write(|t, _| {
+                // a dropped copy's mark stands as it is: it is fetched anew once judged
+                // (`set_unheld`); S's first sync starts anew, a listing of what it holds now
                 for s in &anew {
                     t.put_local(&rows::anew_key(s), rows::ANEW_RAISED, Shred::No)?;
                     t.remove_local(&rows::first_key(s), Shred::No)?;
+                }
+                for (s, now) in &rows {
+                    match now {
+                        Some(h) => t.put_local(&rows::syncs_key(s), &[rows::holding_byte(*h)], Shred::No)?,
+                        None => t.remove_local(&rows::syncs_key(s), Shred::No).map(drop)?,
+                    }
                 }
                 Ok(())
             })?;
