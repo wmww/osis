@@ -10,7 +10,7 @@ Seen at offset 100902736118, rechecked on main at 7e19263f73 (`OSIS_ORDER_LEN=60
 Causes untraced.
 
 ## Step 3 piece 1 breakage
-`sims::a_reader_through_a_node_keeping_it_unread_plain` fails at some seeds only now: `OSIS_SYNC_START=35853987846 OSIS_SYNC_SEEDS=1` (and ...847) fails on main at 8999834442, "node 1 reads thing 0 unlike the reference" (listed as a rate line).
+`sims::a_reader_through_a_node_keeping_it_unread_plain` fails at some seeds only now: `OSIS_SYNC_START=939504844239 OSIS_SYNC_SEEDS=1` fails on main, "node 1 reads thing 0 unlike the reference" (listed as a rate line).
 
 Seen at offset 751915677372, each failing alike on origin/main at 7497e453fb: sims "node N reads thing M unlike the reference", waits "failed: seed N" at every seed, order `OSIS_ORDER_SEED=751915677375` "an addenda trigger missed". Listed in tools/known_failures.txt until carriage (notes/dependence-proposal.md Build order 3) lands whole.
 
