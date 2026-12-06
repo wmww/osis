@@ -7,13 +7,15 @@ Rules, each a constant (TRUE in the design; FALSE is the control):
 - `ReboxHead`: a box of D at a derived epoch (re-box, grant, rotation) names M's epoch it derives from; a node holding D only moves D's head by it. It names no departure from M.
 - `NamedByM`: a commit of D naming an epoch of M is invalid unless its writer holds M (spec/permissions.md §3: `steps` and `derived` entries only along a path through the mint admin).
 - `ReboxFirst`: a node takes a write at a derived epoch only once it holds a box of D at that epoch or M's epoch itself; the writer logs one (its re-box) first.
-- `PubKey` (FALSE in the design, a probe): M's public key record brings M's rotations to D's holders, in no order.
+- `PubKey`: M's public key record brings M's rotations to D's holders, in no order (today's spec: no head moves by it, `HeadByKeys`; the outside rules: it makes published epochs stale, used by the `f1` instances).
 - `Claims`: a head claim (a box at a current epoch to a holder the peer acts for) opens whole; `SyncClaim`: a holder's sync secret gives its claim key.
 - `Hist`: grants and rotations box the past epochs (history boxes), derived ones included.
 - `SyncDue`: a departure through a holder at sync makes D's rotation due before the next write.
 - `OpenCover`: a credential opens whole only while its epoch covers every departure the judging node knows; else it is ended at that departure.
 - `CursorUntil`: an ended open's cursor stops at its until; `Listing`: a dropped record lists from the start; `CredLog`: an open is judged again at each credential change.
 - `PointsD`: D opens as a sharing point.
+
+The outside rules (notes/epoch-derivation.md), each a constant, all FALSE for today's spec (the instances above `E_f1`): `Share` (no re-box at a derived epoch; at a node holding no epoch of M a derived epoch is current as published, never moved by M; m's rotations of D random, D being shared), `StaleByKeys` (there, a published epoch is a box to M at its epoch of M: blocked once a departure from M is known), `Blocks` (at m, a derived epoch x or R lacks is blocked: m rotates random), `StepOwn` (TRUE in the older instances too: every sync epoch's step secret from D's own secrets, so x's grant at a derived epoch carries a real claim). `HeadByKeys` (C_pubkey's question): a node holding no epoch of M moves D's head by M's keysets. Further acts: `xwrite` (x, a writer outside M, writes content), `xgrant` (x grants h by may-grant; h is told the locator only, so it opens D by its claim). A random rotation of D carries the keyset of M its box to M names.
 
 m rotates D (derived, a fresh salt) while any current epoch of D does not cover a departure it knows, and re-boxes the direct holders lacking a box at a current epoch.
 
@@ -51,6 +53,20 @@ Links (but `C_xh`): m–y, m–x, x–g, g–h, y–h: h and g reach m only thro
 | `E_syncdue` | g's departure from R makes no rotation of D due | fails `NoServe`: g, holding D's epoch through R's old keyset, is served the next write | |
 | `E_listing` | a dropped record resumes at the log's end | fails `Conv` | |
 | `E_credlog` | an open judged once per record | fails `NoServe`: y, removed from M, stays open whole | |
+
+Findings 1 and 2 of notes/adversarial-review-1.md (the `f1` instances: links m–y, m–x, x–y, and `PubKey`):
+
+| cfg | instance | result | distinct states |
+|---|---|---|---|
+| `E_f1` | today's spec, M's public key record: x, knowing y left M, writes under the derived epoch its boxes name and serves y | fails `NoServe` | 475 |
+| `C_f1` | by hand: outside rules, y removed, x writes and may rotate (links m–x, x–y; with m–y too: no violation, unfinished at 96K states) | pass | 23,549 |
+| `P_xw` | probe: under the outside rules x rotates and writes knowing y's removal | fails (expected) | |
+| `E_f1stale` | outside rules without `StaleByKeys` | fails `NoServe` | 910 |
+| `E_blocks` | outside rules without `Blocks`: m writes under the derived epoch M's rotation moved to, which x and R lack | fails `Conv` | 27 |
+| `C_share`, `C_shareg` | outside rules: as `C_y` (h granted), as `C_g` | pass | 62,168; 1,070 |
+| `E_f2` | today's step secret: x grants h at a derived epoch, h never finds a claim | fails `Conv` | 54 |
+| `C_f2` | today's spec with `StepOwn` | pass | 1,884 |
+| `C_f2share`, `E_f2share` | outside rules with x's grant and y removed; without `StepOwn` | pass; fails `Conv` | 153,863; 57 |
 
 `C_yr2` and `E_until` (by hand): as `C_yr` with two writes; `E_until` (an ended open's cursor goes to the log's end) fails `Conv`, `C_yr2` passes (38,868 states). With one write no instance needs `CursorUntil`: the re-box is both the superseding entry and a head claim, so an ended open turns whole with nothing past its until.
 

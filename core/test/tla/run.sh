@@ -233,6 +233,12 @@ instances=(
   "depjoint depjoint DepJoint E_reconstale.cfg fail:NoStale"   # ... and the removed grantee derives the next one from M's scalar
   "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
   "depjoint depjoint DepJoint E_unkeyed.cfg fail:Live"         # negative control: grants outside M do not key M
+  "depjoint depjoint DepJoint E_f1.cfg fail:NoLeak"            # today's spec: a writer outside M encrypts under the named epoch after M rotates (notes/epoch-derivation.md)
+  "depjoint depjoint DepJoint C_f1.cfg pass"                   # the outside rules: ... it rotates random instead
+  "depjoint depjoint DepJoint C_dep.cfg pass"                  # the outside rules, as J_dep
+  "depjoint depjoint DepJoint C_low1.cfg pass"                 # the outside rules, as J_low1
+  "depjoint depjoint DepJoint P_hrand.cfg fail:ProbeHRand"     # probe: h rotates and writes knowing y's removal
+  "depjoint depjoint DepJoint E_f1stale.cfg fail:NoStale"      # negative control: a published epoch outside M is not stale by M's keyset
   "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
   "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
@@ -251,6 +257,12 @@ instances=(
   "depcarry depcarry DepCarry E_syncdue.cfg fail:NoServe"    # negative control: a departure from R at sync makes no rotation of D due
   "depcarry depcarry DepCarry E_listing.cfg fail:Conv"       # negative control: a dropped record resumes at the log's end
   "depcarry depcarry DepCarry E_credlog.cfg fail:NoServe"    # negative control: an open judged once per record, not at credential changes
+  "depcarry depcarry DepCarry E_f1.cfg fail:NoServe"         # today's spec: x writes under the named epoch knowing y left M (notes/epoch-derivation.md)
+  "depcarry depcarry DepCarry E_f1stale.cfg fail:NoServe"    # negative control: the outside rules without staleness by M's keyset
+  "depcarry depcarry DepCarry E_blocks.cfg fail:Conv"        # negative control: m writes under a derived epoch x and R lack
+  "depcarry depcarry DepCarry P_xw.cfg fail:ProbeXW"         # probe: under the outside rules x rotates and writes knowing y's removal
+  "depcarry depcarry DepCarry E_f2.cfg fail:Conv"            # today's step secret: x's may-grant grant gives h no claim
+  "depcarry depcarry DepCarry C_f2.cfg pass"                 # ... with one step secret formula, h opens by its claim
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline

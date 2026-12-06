@@ -27,7 +27,17 @@ CONSTANTS MaxM, MaxD, MaxW, MaxRot, LowerTo,
   NoRecon,       \* control: grants box the current write epoch (derived too), no rotation;
                  \* derived write while a writer outside M is known; re-boxes of derived write
   StoreNoCover,  \* control: the store takes stamps under any current write epoch
-  NoKeyedM       \* control: grants do not key M first
+  NoKeyedM,      \* control: grants do not key M first
+  \* how a node outside M (h, s) judges derived epochs (notes/epoch-derivation.md)
+  Named,         \* today's spec: at the greatest epoch of M a box of D names (re-boxes move it)
+  Share,         \* the outside rules: only epochs published (boxed outside, or the genesis
+                 \* write epoch named) are current there, never moved by M; no re-box; a
+                 \* rotation of a role D shares outside M is random; m1 encrypts under a
+                 \* derived epoch only where every holder outside M has it (Blocks)
+  StaleByKeys,   \* a node outside M judges a derived epoch as a box to M at its epoch of
+                 \* M (a departure from M it knows blocks it); else (today's spec) a
+                 \* departure from M is none of D's there
+  Blocks         \* Share: a derived epoch some holder outside M lacks is blocked at m1
 
 NONE == 999
 Roles == {"r", "w"}
@@ -110,16 +120,29 @@ Out(n, r) == IF r = "r" THEN {"h"} \cup (IF XGone(n) THEN {} ELSE {"x"})
              ELSE (IF HAdm(n) THEN {"h"} ELSE {}) \cup (IF XW(n) /\ ~XGone(n) THEN {"x"} ELSE {})
 KL(n, r) == {c \in KnownC(n) : c.type = "D" /\ K(c, r) # "-"}
 CurL(n, r) == {L \in KL(n, r) : ~\E L2 \in KL(n, r) : L.id \in Ls(L2, r)}
-Conc(L, r, n) == IF K(L, r) = "salt" THEN {<<"d", r, L.id, m.id>> : m \in CurM(n)}
-                 ELSE {<<"r", r, L.id>>}
+\* derived epochs published outside M: boxed to a holder outside M, or the
+\* genesis (its boxes outside M; its write epoch named for stores)
+Pub(r) == {b[2] : b \in {bb \in boxes : bb[1] \in Outsiders /\ bb[2][1] = "d" /\ bb[2][2] = r}}
+          \cup {<<"d", r, 1, 0>>}
+NamedMax(r, L) == LET ks == {s[4] : s \in {s2 \in Pub(r) : s2[3] = L}}
+                  IN CHOOSE k \in ks : \A k2 \in ks : k2 <= k
+Conc(L, r, n) ==
+  IF K(L, r) = "rand" THEN {<<"r", r, L.id>>}
+  ELSE IF n = "m1" \/ ~(Named \/ Share) THEN {<<"d", r, L.id, m.id>> : m \in CurM(n)}
+  ELSE IF Share THEN {s \in Pub(r) : s[3] = L.id}
+  ELSE {<<"d", r, L.id, NamedMax(r, L.id)>>}
 \* does secret s of lineage L cover every departure from r known at n?
 Covers(L, r, s, n) ==
   \A t \in Deps(n, r) :
     CASE t = "x" -> "x" \in L.names
-      [] t = "y" -> IF K(L, r) = "salt" THEN "y" \in MById(s[4]).names
+      [] t = "y" -> IF K(L, r) = "salt" THEN (n # "m1" /\ ~StaleByKeys) \/ "y" \in MById(s[4]).names
                     ELSE MB(L, r) = NONE \/ "y" \in MById(MB(L, r)).names
       [] t = "rec" -> K(L, r) = "rand" /\ "rec" \in L.names
-Usable(n, r) == {s \in Held(n) : \E L \in CurL(n, r) : s \in Conc(L, r, n) /\ Covers(L, r, s, n)}
+\* m1 reaches every holder outside M at s: read, each is boxed there; write, s is
+\* published (only the genesis epoch: no box of derived write goes outside M)
+Reached(n, r, s) == ~(Share /\ Blocks) \/ n # "m1" \/ s[1] = "r" \/
+  (IF r = "r" THEN \A p \in Out(n, "r") : <<p, s>> \in boxes ELSE s = <<"d", "w", 1, 0>>)
+Usable(n, r) == {s \in Held(n) : \E L \in CurL(n, r) : s \in Conc(L, r, n) /\ Covers(L, r, s, n) /\ Reached(n, r, s)}
 Known(s, n) == IF s[1] = "r" THEN s[3] \in know[n] ELSE s[3] \in know[n] /\ s[4] \in know[n]
 HistOf(n) == {s \in Held(n) : s[2] = "r" /\ Known(s, n)}
 MCovers(m, n) == ~YGone(n) \/ "y" \in m.names
@@ -133,7 +156,8 @@ MCovers(m, n) == ~YGone(n) \/ "y" \in m.names
 \* below r. Empty: n cannot make the rotation.
 Opts(n, r, out, rs) ==
   {[k |-> "salt", m |-> m.id] : m \in {mm \in CurM(n) :
-       mm.id \in MHeld(n) /\ MCovers(mm, n) /\ rs /\ (r = "w" => out = {} \/ NoRecon)}}
+       mm.id \in MHeld(n) /\ MCovers(mm, n) /\ rs /\ (r = "w" => out = {} \/ NoRecon)
+       /\ (Share => Out(n, "r") = {})}}
   \cup (IF rs THEN {[k |-> "rand", m |-> m.id] : m \in {mm \in CurM(n) :
                        MCovers(mm, n) /\ (mm.id \in MHeld(n) \/ mm.keyed)}}
         ELSE {[k |-> "rand", m |-> NONE]})
@@ -224,7 +248,7 @@ MRot(dep) ==
 \* rotates; random ones are boxed when made). Never a derived write epoch
 \* (its scalar gives M's).
 Rebox(n) ==
-  /\ n = "m1" /\ Admin(n)
+  /\ n = "m1" /\ Admin(n) /\ ~Share
   /\ \E r \in Roles : \E p \in Out(n, r), L \in CurL(n, r) :
        \E s \in Conc(L, r, n) :
             /\ s \in Held(n) /\ <<p, s>> \notin boxes
@@ -288,6 +312,8 @@ NoStuck == \A n \in Actors, r \in Roles :
   Admin(n) => (Usable(n, r) # {} \/ Opts(n, r, Out(n, r), RecStands(n, r)) # {})
 \* probes (must fail)
 ProbeKnowing == ~\E wr \in writes : wr.gone # {}
+\* h writes knowing y's removal from M under a random read epoch it made
+ProbeHRand == ~\E wr \in writes : "y" \in wr.gone /\ wr.ep[1] = "r" /\ \E c \in DCom : c.id = wr.ep[3] /\ c.by = "h"
 \* h sealed a random epoch to M by its KEM key
 ProbeKEM == ~\E c \in DCom : c.by = "h" /\ \E r \in Roles : MB(c, r) # NONE
 ProbeStaleHeld == ~\E p \in GoneW("s") : Held(p) \cap UNION {Conc(L, "w", "s") : L \in CurL("s", "w")} # {}

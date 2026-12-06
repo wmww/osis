@@ -43,8 +43,23 @@ CONSTANTS MaxW, MaxDrop,
   Listing,    \* a dropped record lists from the start (else resumes at the log's end)
   CredLog,    \* a credential change re-judges an open (else judged once per record)
   PointsD,    \* D opens as a sharing point (else only key-minted M)
-  OpenCover   \* a credential opens whole only while its epoch covers every departure
+  OpenCover,  \* a credential opens whole only while its epoch covers every departure
               \* the judging node knows (as a store takes stamps); else ended there
+  HeadByKeys, \* a node holding no epoch of M moves D's derived head by M's keysets it
+              \* holds (C_pubkey's question), not only by boxes naming an epoch of M
+  \* the outside rules (notes/epoch-derivation.md; FALSE, FALSE, FALSE: today's spec)
+  Share,      \* no re-box at a derived epoch: a derived epoch reaches a node outside M
+              \* only as published by a box naming it, current there until a rotation of
+              \* D supersedes it, never moved by M; m's rotations of D are random while
+              \* D has a holder outside M (here always: R)
+  StaleByKeys,\* a node outside M judges a published derived epoch as a box to M at its
+              \* epoch of M: blocked once it holds M's keyset above it (else, today's spec,
+              \* a departure from M is none of D's and the epoch stays current there)
+  Blocks,     \* a derived epoch some holder outside M has no box at is blocked at m: m
+              \* rotates random before writing (with Share; no re-box replaces it)
+  StepOwn     \* every sync epoch's step secret from D's own secrets (a derived one's
+              \* claim epoch published with it): a reader outside M writes real claims at a
+              \* derived epoch too (else only a holder of M can)
 
 NONE == 0
 \* the epoch of M a spoof names (epochs of M are ids of M's rotations): no
@@ -91,17 +106,23 @@ Granted == \E i \in 1..Len(cs) : cs[i].kind = "grant"
 \* ---- a node's view ----
 MKn(n) == Of(n, "mrot")
 \* a commit of D naming an epoch of M by a writer not holding M is invalid
-Invalid(i) == NamedByM /\ cs[i].by \notin {"m", "y"} /\ \E b \in cs[i].boxes : b[2][1] = "d"
+\* (x's grant boxes at derived epochs already named, naming none: valid)
+Invalid(i) == NamedByM /\ cs[i].kind = "spoof"
 DCom(n) == {i \in Kn(n) : cs[i].unit = "D" /\ ~Invalid(i)}
 \* the epochs of M n knows: M's rotations it holds, and those D's boxes name
 \* (D's genesis always; re-boxes, grants and rotations under ReboxHead)
 Named(i) == IF Invalid(i) THEN {} ELSE {bx[2][3] : bx \in {b \in cs[i].boxes : b[2][1] = "d"}}
 NamedBy(n, k) == {i \in DCom(n) : (ReboxHead \/ cs[i].kind = "dgen") /\ k \in Named(i)}
-MNames(n) == MKn(n) \cup UNION {Named(i) : i \in {j \in DCom(n) : ReboxHead \/ cs[j].kind = "dgen"}}
+MSec(n) == {k \in MKn(n) : n \in cs[k].boxed}
+\* a node holding an epoch of M moves D's derived head by M's rotations; one
+\* holding none, by boxes naming an epoch of M (HeadByKeys: by M's keysets too)
+MNames(n) == (IF MSec(n) # {} \/ HeadByKeys THEN MKn(n) ELSE {})
+             \cup UNION {Named(i) : i \in {j \in DCom(n) : ReboxHead \/ cs[j].kind = "dgen"}}
+\* the newest epoch of M n holds a keyset of, for sealing (M's public key record)
+MKeyCur(n) == Max(MNames(n) \cup MKn(n) \cup {cs[i].mk : i \in {j \in DCom(n) : cs[j].lin = "rand"}})
 \* where n first learnt M's epoch k
 MPos(n, k) == Min({Pos(n, i) : i \in NamedBy(n, k) \cup ({k} \cap MKn(n))})
 CurM(n) == Max(MNames(n))
-MSec(n) == {k \in MKn(n) : n \in cs[k].boxed}
 RKn(n) == Of(n, "rrot")
 RCur(n) == IF RKn(n) = {} THEN 2 ELSE Max(RKn(n))
 \* R's keysets n holds: as a reader of R, or at sync
@@ -110,27 +131,42 @@ RSync(n) == {v \in RKn(n) : n \in cs[v].boxed \cup cs[v].sboxed}
 DL(n) == Of(n, "dgen") \cup Of(n, "drot")
 CurL(n) == {L \in DL(n) : ~\E L2 \in DL(n) : L \in cs[L2].lists}
 Sec(L, k) == IF cs[L].lin = "salt" THEN <<"d", L, k>> ELSE <<"r", L, NONE>>
-CurD(n) == IF DL(n) = {} THEN {} ELSE {Sec(L, CurM(n)) : L \in CurL(n)}
+\* Share: at a node holding no epoch of M, each published derived epoch of a
+\* current salt lineage is current (M moves nothing there)
+DSecs(n, L) == IF Share /\ cs[L].lin = "salt" /\ MSec(n) = {}
+               THEN {<<"d", L, k>> : k \in MNames(n)} ELSE {Sec(L, CurM(n))}
+CurD(n) == IF DL(n) = {} THEN {} ELSE UNION {DSecs(n, L) : L \in CurL(n)}
 \* the recipient is n, or R at a keyset n holds at sync
 For(n, rcp) == IF rcp[1] = "N" THEN rcp[2] = n ELSE rcp[2] \in RSync(n)
 NHeld(n) ==
   UNION {{b[2] : b \in {bb \in cs[i].boxes : For(n, bb[1])}} : i \in DCom(n)}
   \cup {<<"d", L, k>> : L \in {L2 \in DL(n) : cs[L2].lin = "salt"}, k \in MSec(n)}
   \cup {<<"r", L, NONE>> : L \in {L2 \in DL(n) : cs[L2].lin = "rand" /\ cs[L2].mk \in MSec(n)}}
-Follows(n, P) == IF P = "M" THEN MSec(n) # {} ELSE DL(n) # {} \/ NHeld(n) # {}
+\* h follows D once told of its grant (the locator), holding nothing yet
+Follows(n, P) == IF P = "M" THEN MSec(n) # {} ELSE DL(n) # {} \/ NHeld(n) # {} \/ (n = "h" /\ Granted)
 
+\* epochs of M whose keysets n holds: M's rotations, and those a random rotation
+\* of D carries (the keyset its box to M names, spec/crypto.md §4 Carried)
+Carriers(n) == {i \in DCom(n) : cs[i].lin = "rand"}
+MKnC(n) == MKn(n) \cup {cs[i].mk : i \in Carriers(n)}
 \* departures known at n (tokens = parties)
 Deps(n) == (IF \E i \in DL(n) : "x" \in cs[i].names THEN {"x"} ELSE {})
-           \cup (IF \E i \in MKn(n) : "y" \in cs[i].names THEN {"y"} ELSE {})
+           \cup (IF \E k \in MKnC(n) : "y" \in cs[k].names THEN {"y"} ELSE {})
            \cup (IF \E i \in RKn(n) : "g" \in cs[i].names THEN {"g"} ELSE {})
-CoversT(s, t) ==
+\* y's departure from M, at a node holding no epoch of M and judging a derived
+\* epoch: today's spec counts it none of D's (the epoch stays current there until
+\* a greater epoch of M is named); StaleByKeys judges it as a box to M at s[3]
+CoversT(n, s, t) ==
   CASE t = "x" -> "x" \in cs[s[2]].names
-    [] t = "y" -> IF s[1] = "d" THEN s[3] \in DOMAIN cs /\ "y" \in cs[s[3]].names ELSE "y" \in cs[cs[s[2]].mk].names
+    [] t = "y" -> IF s[1] = "d"
+                  THEN (MSec(n) = {} /\ ~StaleByKeys /\ ~HeadByKeys) \/ (s[3] \in DOMAIN cs /\ "y" \in cs[s[3]].names)
+                  ELSE "y" \in cs[cs[s[2]].mk].names
     [] t = "g" -> ~SyncDue \/ "g" \in cs[s[2]].names
-Covers(n, s) == \A t \in Deps(n) : CoversT(s, t)
+Covers(n, s) == \A t \in Deps(n) : CoversT(n, s, t)
 \* the commits of n recording departure t
 DepPos(n, t) ==
   IF t = "y" THEN {Pos(n, k) : k \in {k2 \in MKn(n) : "y" \in cs[k2].names}}
+                  \cup {Pos(n, i) : i \in {j \in Carriers(n) : "y" \in cs[cs[j].mk].names}}
   ELSE {Pos(n, i) : i \in {j \in Kn(n) : t \in cs[j].names /\ cs[j].kind = (IF t = "x" THEN "drot" ELSE "rrot")}}
 Usable(n) == {s \in CurD(n) \cap NHeld(n) : Covers(n, s)}
 \* direct holders of D in n's view, R at its current keyset
@@ -143,8 +179,12 @@ SupPos(a, s) ==
   Min({Pos(a, L2) : L2 \in {L3 \in DL(a) : s[2] \in cs[L3].lists}}
       \cup (IF s[1] = "d" THEN {MPos(a, k) : k \in {k2 \in MNames(a) : k2 > s[3]}} ELSE {}))
 \* a head claim at a that b can make: a box at a current epoch to a holder b acts for
+\* the box's commit carries a real claim for it: its writer holds the step secret
+\* of a derived epoch only by M's (or, StepOwn, by D's own secrets)
+ClaimBox(i, bx) == bx[2][1] = "r" \/ StepOwn \/ cs[i].by \in {"m", "y"}
 ClaimAt(a, b) ==
   Claims /\ \E i \in DCom(a) : \E bx \in cs[i].boxes :
+    /\ ClaimBox(i, bx)
     /\ bx[2] \in CurD(a) /\ (OpenCover => Covers(a, bx[2]))
     /\ IF bx[1][1] = "N" THEN bx[1][2] = b ELSE bx[1][2] \in (IF SyncClaim THEN RSync(b) ELSE RRead(b))
 Judge(a, b, P) ==
@@ -158,7 +198,7 @@ Judge(a, b, P) ==
     LET cr == {s \in NHeld(b) : DSecKnown(a, s)}
         whole(s) == s \in CurD(a) /\ (OpenCover => Covers(a, s))
         end(s) == Min((IF s \in CurD(a) THEN {} ELSE {SupPos(a, s)})
-                      \cup (IF OpenCover THEN UNION {DepPos(a, t) : t \in {t2 \in Deps(a) : ~CoversT(s, t2)}} ELSE {}))
+                      \cup (IF OpenCover THEN UNION {DepPos(a, t) : t \in {t2 \in Deps(a) : ~CoversT(a, s, t2)}} ELSE {}))
     IN
     IF (\E s \in cr : whole(s)) \/ ClaimAt(a, b) THEN [k |-> "whole", u |-> 0]
     ELSE IF cr # {} THEN [k |-> "ended", u |-> Max({end(s) : s \in cr})]
@@ -234,23 +274,28 @@ RemG ==
 
 \* a rotation of D by m (derived, a fresh salt) naming dep and every departure
 \* it knows, boxing the direct holders
+\* (Share: random, sealed to M, D having a holder outside M)
 MRotD(dep) ==
   LET id == Len(cs) + 1
-      s == <<"d", id, CurM("m")>>
+      s == IF Share THEN <<"r", id, NONE>> ELSE <<"d", id, CurM("m")>>
       out == IF dep = "x" THEN Out("m") \ {<<"N", "x">>} ELSE Out("m")
   IN New("m", Com("D", "drot", "m", Deps("m") \cup (IF dep = "x" THEN {"x"} ELSE {}), {}, {},
-                  HBox(out, s, "m"), "salt", NONE, CurL("m"), NONE, {}))
+                  HBox(out, s, "m"), IF Share THEN "rand" ELSE "salt",
+                  IF Share THEN CurM("m") ELSE NONE, CurL("m"), NONE, {}))
 RemX == "remx" \in Acts /\ ~Done("drot", "x") /\ MRotD("x")
-\* due: a current epoch at m covers not every departure it knows
-Due == (\E s \in CurD("m") : ~Covers("m", s)) /\ MRotD("-")
-\* x's random rotation, sealed to M by its KEM key at the epoch x knows
+\* due: a current epoch at m covers not every departure it knows, or (Blocks) is
+\* derived and some holder outside M has no box at it
+Lacking(s) == {p \in Out("m") : ~\E i \in DCom("m") : <<p, s>> \in cs[i].boxes}
+Unreached(s) == Blocks /\ s[1] = "d" /\ Lacking(s) # {}
+Due == (\E s \in CurD("m") : ~Covers("m", s) \/ Unreached(s)) /\ MRotD("-")
+\* x's random rotation, sealed to M by its KEM key at the newest keyset of M x holds
 XRot ==
   /\ "xrot" \in Acts /\ "x" \notin Deps("x")
-  /\ ~\E i \in 1..Len(cs) : cs[i].by = "x"
+  /\ ~\E i \in 1..Len(cs) : cs[i].by = "x" /\ cs[i].kind \in {"drot", "spoof"}
   /\ LET id == Len(cs) + 1
          s == <<"r", id, NONE>>
      IN New("x", Com("D", "drot", "x", Deps("x"), {}, {}, HBox(Out("x"), s, "x"),
-                     "rand", CurM("x"), CurL("x"), NONE, {}))
+                     "rand", MKeyCur("x"), CurL("x"), NONE, {}))
 \* x's spoof: boxes itself and R at the epoch of its current salt lineage derived
 \* from a made-up epoch of M (FAKE) above any real one
 Spoof ==
@@ -269,11 +314,10 @@ GrantH ==
         /\ log' = [log EXCEPT !["m"] = @ \o <<Len(cs) + 1>>, !["h"] = @ \o <<Len(cs) + 1>>]
         /\ UNCHANGED <<cur, st, drops>>
 \* m re-boxes the direct holders lacking a current epoch not blocked at it (moved
-\* with M, or a rotation the box missed)
-Lacking(s) == {p \in Out("m") : ~\E i \in DCom("m") : <<p, s>> \in cs[i].boxes}
+\* with M, or a rotation the box missed); Share: never at a derived epoch
 Rebox ==
   /\ \E s \in CurD("m") \cap NHeld("m") :
-       /\ Covers("m", s) /\ Lacking(s) # {}
+       /\ Covers("m", s) /\ Lacking(s) # {} /\ ~(Share /\ s[1] = "d")
        /\ New("m", Com("D", "rebox", "m", {}, {}, {}, {<<p, s>> : p \in Lacking(s)}, "-", NONE, {}, NONE, {}))
 \* content by m under a usable epoch, recording the departures it knows; at a
 \* derived epoch, after a box of D at it (ReboxFirst)
@@ -281,13 +325,26 @@ Write ==
   /\ Cardinality({i \in 1..Len(cs) : cs[i].kind = "write"}) < MaxW
   /\ \E s \in Usable("m") :
        /\ IF ReboxFirst /\ ReboxHead /\ s[1] = "d" THEN Evident(Kn("m") \ MKn("m"), s) ELSE TRUE
+       /\ ~Unreached(s)
        /\ New("m", Com("D", "write", "m", {}, {}, {}, {}, "-", NONE, {}, s, Deps("m")))
+\* content by x, a writer outside M, under an epoch usable at it
+XWrite ==
+  /\ "xwrite" \in Acts /\ "x" \notin Deps("x")
+  /\ Cardinality({i \in 1..Len(cs) : cs[i].kind = "write"}) < MaxW
+  /\ \E s \in Usable("x") :
+       New("x", Com("D", "write", "x", {}, {}, {}, {}, "-", NONE, {}, s, Deps("x")))
+\* x, a reader outside M with may-grant, grants h read: boxes h at its current
+\* epochs (and the past ones); h is told the locator, not the commit
+XGrant ==
+  /\ "xgrant" \in Acts /\ ~Granted /\ "x" \notin Deps("x")
+  /\ LET ss == (CurD("x") \cap NHeld("x")) \cup (IF Hist THEN NHeld("x") ELSE {})
+     IN New("x", Com("D", "grant", "x", {}, {}, {}, {<<<<"N", "h">>, s>> : s \in ss}, "-", NONE, {}, NONE, {}))
 
 Duty == Due \/ Rebox
 Carriage == \E a, b \in Nodes : PubKeyRec(a, b) \/ \E P \in Points : Sync(a, b, P)
 Next ==
-  \/ Carriage \/ Duty \/ Write
-  \/ RemY \/ RemG \/ RemX \/ XRot \/ GrantH \/ Spoof
+  \/ Carriage \/ Duty \/ Write \/ XWrite
+  \/ RemY \/ RemG \/ RemX \/ XRot \/ GrantH \/ XGrant \/ Spoof
   \/ \E a, b \in Nodes : Drop(a, b)
 
 Spec == Init /\ [][Next]_vars
@@ -316,6 +373,8 @@ Conv == Quiet =>
 \* probes (must fail): h or g holds a write made knowing y's removal
 ProbeH == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("h")
 ProbeG == ~\E w \in Writes : "y" \in cs[w].gone /\ w \in Kn("g")
+\* x writes knowing y's removal (after its random rotation, under the outside rules)
+ProbeXW == ~\E w \in Writes : "y" \in cs[w].gone /\ cs[w].by = "x"
 \* a compact view of a trace (cfg ALIAS Alias)
 Alias == [log |-> log, cs |-> [i \in 1..Len(cs) |-> <<cs[i].kind, cs[i].by, cs[i].names, cs[i].boxes, cs[i].lists, cs[i].ep, cs[i].gone>>],
           cur |-> {<<k, cur[k]>> : k \in {k2 \in DOMAIN cur : cur[k2] > 0}}]

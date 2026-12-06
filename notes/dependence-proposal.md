@@ -89,11 +89,7 @@ Built: keys and heads (derived or random epochs, actors, `keys.0` `steps` and na
 - **Sync through a holder**: a holder's sync secret gives a claim key, so roles held through a holder at sync work, if it works.
 
 ## May-grant below write: no wait at the grant
-Checked against the spec rules. A reader G with may-grant grants an outside actor H read or sync on D whose epochs are derived:
-- G holds D's current derived read and sync epochs, so its may-grant grant boxes H at each (spec/permissions.md §2); a grant below write keys no mint admin and rotates nothing.
-- H's first claim needs the step key of a derived sync epoch, which no store can compute; G, a reader, computes it and puts it in D's `keys.0` `steps`, which a may-grant grant may (spec/crypto.md §3, spec/sync-store.md §3). Stores serve it in Head.
-- So H reads at once. What still waits on a writer, none of it at the grant: a store of H's node keeping D's kept unit unread cannot compute a derived write key, so writers find derived write blocked and rotate write random before they next stamp, that store taking deposits meanwhile (spec/crypto.md §4 Derived epochs, Boxed); after each rotation of the mint admin H is re-boxed by a writer (accepted cost); a sync-only granter still cannot compute a step key, so its grantee waits for a reader, as before.
-- Cost: a `steps` entry is unverifiable at stores (Limits, A malicious reader).
+A reader G with may-grant grants an outside actor H read or sync on D whose epochs are derived. Under today's spec this holds only where G is through the mint admin: G outside it cannot compute a derived sync epoch's step secret, so H gets no claim (notes/adversarial-review-1.md finding 2). The outside rules fix it (notes/epoch-derivation.md; issues/outside-epochs-build.md): every sync epoch's step secret comes from D's own secrets, a grant publishes the derived epochs it boxes, and H reads at once whoever granted.
 
 ## Prior art
 No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Beelay reconciles document sets with RIBLT; additive key derivation is BIP32's and Tor v3's.
