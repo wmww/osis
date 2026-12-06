@@ -750,7 +750,6 @@ fn a_wrap_waits_for_a_rotation_covering_a_known_removal_spec_crypto_4() {
     assert!(lp.peers[1].engine.holds_commit(&removal));
     let parts: Vec<usize> = lp.peers[1].engine.body(&c0).unwrap().unwrap().parts;
     assert!(lp.peers[1].engine.wrap_secret(&g, Some((&c0, &parts))).unwrap().is_none(), "W wraps under no epoch the removed reader holds");
-    lp.peers[1].engine.forget_awaiting(&removal).unwrap();
     send_skipping(&mut lp, 0, 1, &BTreeSet::new());
     assert!(lp.peers[1].engine.wrap_secret(&g, Some((&c0, &parts))).unwrap().is_some(), "the rotation held, W wraps");
 }

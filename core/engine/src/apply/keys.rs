@@ -1555,6 +1555,52 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         assert_eq!((run(4), run(40)), (1, 1), "read again: the room freed");
     }
 
+    // spec/crypto.md §4 (Reading-only secrets): a refused commit read again may take none of the
+    // room it was read for (its epoch held since), and its cap is looked at again in the same
+    // pass. Y's commits are refused in the full chainless pool, its lowest boxing the read epoch
+    // of peer 0's grant to peer 1, which then applies; a slot freed in the pool reads that one
+    // (taking nothing), then Y's other. Failed when a cap was looked at only when its room moved.
+    #[test]
+    fn a_refused_read_taking_no_room_reads_the_next_spec_crypto_4() {
+        let per = osis_keys::MAX_READING_PER_AUTHOR;
+        let (mut lp, t) = grantee_world(4);
+        let xs = flood(&mut lp, t, 2..3, per);
+        let ys = flood(&mut lp, t, 3..4, 1);
+        let b = lp.peers[1].engine.tid();
+        lp.peers[0].engine.grant(&t, &b, &ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        let granted = lp.peers[0].engine.get(&t, &osis_base::Ak::new("secrets.0").unwrap()).unwrap().unwrap();
+        let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
+        let copy = loop {
+            let bytes = forge_role_commit(&mut lp, 3, t, &rec, &granted);
+            let id = osis_commit::CommitBlob::decode(&bytes).unwrap().id();
+            if id < ys[0] {
+                lp.peers[1].receive(&bytes, Vec::new()).unwrap();
+                break id;
+            }
+        };
+        assert!(!sources(&lp, &t).iter().any(|c| *c == copy || ys.contains(c)), "the pool is full");
+        lp.sync(0, 1).unwrap();
+        assert!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap().is_some(), "the grant applied");
+        assert!(lp.peers[1].engine.release_entry(&xs[0]).unwrap());
+        assert!(sources(&lp, &t).contains(&ys[0]), "Y's other reads in X's place");
+        lp.peers[1].engine.check_index();
+    }
+
+    // spec/crypto.md §4 (Reading-only secrets): what the waits know of reading-only sources
+    // survives an open: X's commits fill the chainless pool and Y's are refused; after a restart,
+    // X's chain moves X's sources to its own budget and Y's read in the pool. Failed when the
+    // open rebuilt no source's author (`waits::load_reading`).
+    #[test]
+    fn a_source_authors_chain_after_an_open_frees_the_pool_spec_crypto_4() {
+        let (mut lp, t) = grantee_world(4);
+        flood(&mut lp, t, 2..3, osis_keys::MAX_READING_PER_AUTHOR);
+        let ys = flood(&mut lp, t, 3..4, 2);
+        lp.peers[1].restart(1).unwrap();
+        assert!(!ys.iter().any(|c| sources(&lp, &t).contains(c)), "the pool is full");
+        lp.sync(2, 1).unwrap();
+        assert!(ys.iter().all(|c| sources(&lp, &t).contains(c)), "Y's read in the pool");
+    }
+
     // spec/crypto.md §4, spec/permissions.md §2: with the unknown-author pool full, a genuine
     // pending grant adds no candidate (it claims a grant as cheaply as a bogus commit could); the
     // holder reads once the granter's chain arrives and the grant applies.

@@ -10,7 +10,7 @@ use crate::engine::{Config, Engine};
 use crate::error::Result;
 use crate::events::Event;
 use crate::{Ingested, Mutation};
-use osis_base::{BlobId, Classified, Clock, CommitId, Link, ManualClock, Tid, Time};
+use osis_base::{BlobId, Clock, CommitId, Link, ManualClock, Tid, Time};
 use crate::engine::Kept;
 use osis_commit::CommitBlob;
 use osis_crypto::SeededRng;
@@ -128,12 +128,6 @@ impl Peer {
         if let Err(crate::Error::Corrupt(m)) = &r {
             panic!("receiving fails the node: engine invariant broken: {m}");
         }
-        if let Err(e) = &r
-            && e.class() == osis_base::ErrorClass::BadInput
-            && let Some(b) = &blob
-        {
-            self.engine.forget_awaiting(&b.id())?;
-        }
         if let Some(b) = blob {
             self.note(bytes, b, &blobs, &r);
         }
@@ -223,9 +217,6 @@ impl Peer {
                 self.redelivered += u64::from(d.carries);
                 self.engine.note_delivered(&d.blob);
                 let r = self.engine.ingest(&d.bytes, d.blobs.clone());
-                if matches!(&r, Err(e) if e.class() == osis_base::ErrorClass::BadInput) {
-                    self.engine.forget_awaiting(&d.commit)?;
-                }
                 self.note(&d.bytes, d.blob, &d.blobs, &r);
             }
             for c in &again {

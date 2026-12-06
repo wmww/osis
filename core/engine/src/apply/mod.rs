@@ -1960,18 +1960,6 @@ impl Engine {
         r
     }
 
-    /// Forgets reading-only secrets sourced from `id`: it was judged bad or its last entry left.
-    /// The room that frees in the reading-only caps reads what they refused (`waits::wake`).
-    pub fn forget_awaiting(&mut self, id: &CommitId) -> Result<()> {
-        self.core.waits.unawaits(id);
-        if !self.core.waits.read_any(id) {
-            return Ok(());
-        }
-        let id = *id;
-        self.run(|tx| keys::forget_unchecked(tx, &id))?;
-        self.reexamine()
-    }
-
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
@@ -2023,6 +2011,8 @@ impl Engine {
     /// tried first.
     pub fn reexamine(&mut self) -> Result<()> {
         let _s = osis_base::costs::span("reexamine");
+        // the refused read again by the last pass that did nothing else
+        let mut idle = BTreeSet::new();
         loop {
             self.promote_loose()?;
             // the commits parked under what arrived, and those whose boxes the reading-only
@@ -2036,8 +2026,13 @@ impl Engine {
             // the blob waits the arrivals since reached, taken on in the round (`walks::round`)
             let (arrived, lost) = self.core.walks.take_due();
             if ids.is_empty() && arrived.is_empty() && lost.is_empty() {
-                // what was read again may have taken less than the room: the caps looked at again
+                // what was read again may have taken less than the room: the caps looked at again.
+                // The same refused twice running is a room the read disagrees with: no end.
                 if !reread.is_empty() {
+                    if reread == idle {
+                        return Err(Error::Corrupt("the reading-only room gives the same refused commits again"));
+                    }
+                    idle = reread;
                     continue;
                 }
                 return Ok(());
