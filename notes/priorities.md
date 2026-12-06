@@ -7,6 +7,7 @@
 - **Every change**: a worker builds it, a fresh reviewer reviews it, the gate runs, it merges. About an hour or two for a big job, half an hour for a small one.
 - **Don't fix what is about to change**: where main's failures sit in code an active refactor or design job drops or rewrites, do that job rather than patch the old code.
 - **Simplify at agent cost freely**; bring Tess only trade-offs touching what she cares about (API-visible behaviour, promised properties, significant performance), each with alternatives.
+- **Failures are indicators, not the oracle** (Tess): look for the big-picture design or spec problem a run of failures points at and address that; a design is judged by its principles holding, not by a test count.
 - Keep items a few lines with pointers; detail lives in notes and issues. Update this note when a job starts, lands or a finding reorders the list.
 
 ## The work
