@@ -98,7 +98,7 @@ pub struct EpochInfo {
     /// (`drop_reading_from`).
     pub reading: BTreeSet<Unchecked>,
     /// A derived epoch's order n where it differs from its n: the base epoch's (past the cap,
-    /// `derived_n`). It orders (`RoleEpochs::is_newer`) by this, so derived epochs order as the
+    /// `derived_n`). `RoleEpochs` orders by it (`newest`), so derived epochs order as the
     /// mint admin's (spec/crypto.md §3, §4).
     pub order: Option<u64>,
     /// Foreign at this node (spec/crypto.md §4 Holders, Foreign): its rotation commit boxes
@@ -737,12 +737,6 @@ impl RoleEpochs {
     /// ones (a reader's try order).
     fn by_order(&self, e: &Epoch) -> (u64, (u64, Reverse<[u8; 32]>)) {
         (self.order(e), by_n(e))
-    }
-
-    /// Whether `a` is newer than `b` (spec/crypto.md §4): greater order n, then lower nonce.
-    /// `is_newer` where no derived epoch sits past the cap.
-    pub fn is_newer(&self, a: &Epoch, b: &Epoch) -> bool {
-        self.by_order(a) > self.by_order(b)
     }
 
     /// The newest of `held` (epochs of this role, with their secrets).
@@ -1587,7 +1581,6 @@ mod tests {
             for a in &es {
                 for b in &es {
                     assert_eq!(is_newer(a, b), old_is_newer(a, b));
-                    assert_eq!(r.is_newer(a, b), old_r_is_newer(&r, a, b));
                 }
             }
             assert_eq!(newest_of(&es), old_newest_of(&es));

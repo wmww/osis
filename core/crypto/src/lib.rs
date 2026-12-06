@@ -38,20 +38,6 @@ pub const SUITE_1: u8 = 1;
 /// Agility enum case of every suite 1 key, signature and sealed box (spec/wire.md §3).
 const CASE_1: u64 = 1;
 
-/// Bytes of a case 1 agility enum value `1617([1, h'..'])`, of length `len`; another case parks
-/// (spec/crypto.md §7).
-fn agility_bytes(v: &osis_base::Value, len: usize) -> Result<&[u8], Error> {
-    use osis_base::Value;
-    let Value::Enum(case, payload) = v else { return Err(Error::Malformed("not an enum")) };
-    if *case != CASE_1 {
-        return Err(Error::UnknownCase(*case));
-    }
-    match payload.as_deref() {
-        Some(Value::Bytes(b)) if b.len() == len => Ok(b),
-        _ => Err(Error::Malformed("agility payload")),
-    }
-}
-
 fn agility_value(bytes: &[u8]) -> osis_base::Value {
     osis_base::Value::Enum(CASE_1, Some(Box::new(osis_base::Value::Bytes(bytes.to_vec()))))
 }

@@ -15,8 +15,6 @@ pub enum Error {
     BadSignature,
     /// Padmé padding rule broken (spec/wire.md §5).
     BadPadding,
-    /// Agility enum case this build does not know.
-    UnknownCase(u64),
     /// Suite this build does not know.
     UnknownSuite(u64),
     /// The caller asked to encrypt more than `MAX_BLOB`, or a number beyond the encoding.
@@ -30,7 +28,6 @@ osis_base::impl_error!(Error {
     BadKey => ("invalid key"),
     BadSignature => ("invalid signature"),
     BadPadding => ("invalid padding"),
-    UnknownCase(c) => ("unknown agility case {c}"),
     UnknownSuite(s) => ("unknown suite {s}"),
     TooLarge => ("input too large"),
 });
@@ -38,7 +35,7 @@ osis_base::impl_error!(Error {
 impl Classified for Error {
     fn class(&self) -> ErrorClass {
         match self {
-            Error::UnknownCase(_) | Error::UnknownSuite(_) => ErrorClass::Parked,
+            Error::UnknownSuite(_) => ErrorClass::Parked,
             Error::TooLarge => ErrorClass::Local,
             _ => ErrorClass::BadInput,
         }

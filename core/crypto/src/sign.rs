@@ -2,7 +2,7 @@
 //! No batch verification: single verification is the only one, so the two trivially agree.
 
 use crate::kdf;
-use crate::{Error, Secret32, agility_bytes, agility_value};
+use crate::{Error, Secret32, agility_value};
 use curve25519_dalek::Scalar;
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
 use ed25519_dalek::Sha512;
@@ -234,18 +234,11 @@ impl Signature {
     pub fn from_slice(b: &[u8]) -> Result<Signature, Error> {
         Ok(Signature(b.try_into().map_err(|_| Error::Malformed("signature length"))?))
     }
-    pub fn to_value(&self) -> Value {
-        agility_value(&self.0)
-    }
-    pub fn from_value(v: &Value) -> Result<Signature, Error> {
-        Signature::from_slice(agility_bytes(v, 64)?)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use osis_base::Classified;
 
     fn hex<const N: usize>(s: &str) -> [u8; N] {
         osis_base::hex::decode(s).unwrap().try_into().unwrap()
@@ -335,19 +328,13 @@ mod tests {
         assert_eq!(pk.verify(Domain::Commit, &digest, &sig), Err(Error::BadSignature));
     }
 
-    // spec/wire.md §3: signing_key and signature are enum values; spec/crypto.md §7: another case parks.
+    // spec/wire.md §3: a signing_key is an enum value.
     #[test]
     fn agility_values() {
         let sk = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
         let pk = sk.verifying_key();
         let [_, _, _, _, _, _, hi, lo] = osis_base::format::TAG_ENUM.to_be_bytes();
         assert_eq!(osis_base::encode(&pk.to_value())[..5], [0xd9, hi, lo, 0x82, 0x01]);
-        let sig = sk.sign(Domain::Stamp, &[0; 32]);
-        assert_eq!(Signature::from_value(&sig.to_value()), Ok(sig));
-        let other = Value::Enum(2, Some(Box::new(Value::Bytes(vec![0; 64]))));
-        let e = Signature::from_value(&other).unwrap_err();
-        assert_eq!((e, e.class()), (Error::UnknownCase(2), osis_base::ErrorClass::Parked));
-        assert!(Signature::from_value(&pk.to_value()).is_err());
     }
 
     // spec/crypto.md §4 Derived epochs (Write key): the derived key verifies under the
