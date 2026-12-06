@@ -85,7 +85,9 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // not), spec/sync-status.md §1 (sources), spec/sync-deposits.md §1 (Sending): the same reconnects
 // read no row per member in streams (the place and what the source showed are the record's),
 // read, status or deposits (what each keeps is the record's, a take moving only its connection): as
-// many store rows by each at n as at 10n shared units, but for a settle round more or fewer.
+// many store rows by each at n as at 10n shared units, but for a settle round more or fewer
+// (streams: past the log's bounds it reads each round, a crossed dial taking rounds more or fewer
+// by the order its messages come in).
 // Opens reads its peer filter's entries again at the take (dropped while no connection holds the
 // record: notes/sync-opens.md, Durability), under a row per member. The rest are per input the
 // node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
@@ -96,6 +98,8 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4(
     const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const NAMING: &[&str] = &["opens naming", "sync: covering", "sync: stub covering"];
     const MEMBERS: u64 = (10 * N - N) as u64;
+    // streams' rows per settle round: the log's horizon and end, read by its push and its scan
+    const STREAMS_PER_ROUND: u64 = 4;
     // with a reader, with a node keeping them unread, of those two
     const PAIRS: [(usize, usize); 3] = [(0, 2), (0, 1), (1, 2)];
     let at = |n| {
@@ -117,10 +121,16 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4(
             if i == 2 {
                 continue;
             }
-            for module in ["store rows read <- streams", "store rows read <- read", "store rows read <- status", "store rows read <- deposits", "store rows read <- redeem", "store rows read <- stranded"] {
+            for module in ["store rows read <- read", "store rows read <- status", "store rows read <- deposits", "store rows read <- redeem", "store rows read <- stranded"] {
                 let (a, b) = (sum(ca, &[module]), sum(cb, &[module]));
                 assert!(b <= a + 8, "{who}: {module} {a} at n, {b} at 10n");
             }
+            // streams reads the log's bounds at each settle round, and how many rounds a crossed
+            // dial takes moves with the order its messages come in (the draws): compared per round
+            let rounds = |c: &[(&'static str, u64)]| sum(c, &["settle rounds"]);
+            let streams = |c: &[(&'static str, u64)]| sum(c, &["store rows read <- streams"]).saturating_sub(STREAMS_PER_ROUND * rounds(c));
+            let (a, b) = (streams(ca), streams(cb));
+            assert!(b <= a + 8, "{who}: streams reads {a} rows past its per-round reads at n ({} rounds), {b} at 10n ({} rounds)", rounds(ca), rounds(cb));
             let (a, b) = (sum(ca, &["store rows read <- opens"]), sum(cb, &["store rows read <- opens"]));
             assert!(b < a + MEMBERS, "{who}: opens reads {a} rows at n, {b} at 10n: a row or more per member");
             // the nodes' rows, not the harness's checks between steps
@@ -186,5 +196,18 @@ fn probe_counts() {
         for (k, _, v) in osis_base::costs::take() {
             println!("  C{n} {k} {v}");
         }
+    }
+}
+
+// spec/sync.md §2 (Work in proportion to change): an idle reconnect's wakes (its dials' and
+// sessions' timers) run no engine transaction, nothing of the engines' being due (fails with
+// every wake ticking the engine).
+#[test]
+fn wakes_run_no_engine_transaction_until_it_is_due_spec_sync_2() {
+    let mut w = shared(N);
+    for _ in 0..4 {
+        let (.., costs) = reconnect(&mut w, 0, 1);
+        assert!(sum(&costs, &["driver: wakes"]) > 0, "the nodes woke");
+        assert_eq!(sum(&costs, &["tx"]), 0, "engine transactions");
     }
 }

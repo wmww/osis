@@ -545,8 +545,13 @@ impl Node {
             Input::Closed { conn } => self.closed(conn, "ended", out),
             Input::Down { conn, error } => self.closed(conn, &error, out),
             Input::Tick => {
+                osis_base::costs::count("driver: wakes", 1);
                 self.engine.set_now(self.now);
-                self.engine.tick()?;
+                // the engine's own work runs once it is due: another module's wake costs it no
+                // transaction
+                if self.engine.next_timer()?.is_some_and(|t| t <= self.now.0) {
+                    self.engine.tick()?;
+                }
                 for (conn, why) in self.driver.sessions.tick(self.mono) {
                     out.push(Out::Close(conn));
                     self.closed(conn, why.0, out);
