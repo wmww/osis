@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -142,6 +142,14 @@ instances=(
   "forkcarry rotation ForkCarry FC_none_writer.cfg fail:NoLeak"  # ... a side with no admin of Y: its writes count on the other side, passed on to the party it removed
   "forkcarry rotation ForkCarry FC_none_nopass.cfg fail:Readable" # ... without passing on: counting writes unreadable to later holders
   "forkcarry rotation ForkCarry FC_epoch_nopass.cfg pass"  # ... a write bound to the epoch it names
+  "forkfilter rotation ForkFilter FF_pre.cfg pass"          # a fork as a filter (notes/forks-design.md): no cross-side leak, bounded rotations, pre-fork history kept
+  "forkfilter rotation ForkFilter FF_grant.cfg pass"        # ... a grant to the forked holder after the fight, with switching
+  "forkfilter rotation ForkFilter FF_noclosure.cfg fail:NoLeak"   # negative control: only the contested lowering filtered: the other side's epochs carry content across
+  "forkfilter rotation ForkFilter FF_noclosure_quiet.cfg fail:Quiet" # ... and the sides re-key each other forever
+  "forkfilter rotation ForkFilter FF_nocarry.cfg fail:NoLeak"     # negative control: an epoch not dropped for the lowering it carries: the other side re-seals its holder into it
+  "forkfilter rotation ForkFilter FF_nobox.cfg fail:NoTake"       # negative control: a grant not dropped for the keyset it boxes at: the other side re-seals the thief
+  "forkfilter rotation ForkFilter FF_nobind.cfg fail:Readable"    # negative control: a write not dropped for the epoch it names: it counts where nobody reads it
+  "forkfilter rotation ForkFilter FF_switch_own.cfg fail:NoLeak"  # negative control: a node's own epochs kept across a switch: its old side's writes go to the thief
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
