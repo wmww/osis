@@ -7,9 +7,9 @@
 //! connection holds it or it holds an open; its changes are written at the end of the node's step
 //! (`Opens::flush`), after streams wrote the positions they move and before the step's sends go.
 
-use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape};
+use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape, Spent};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, SAID, STATED};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, SAID, SPENT, STATED};
 use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
@@ -36,6 +36,8 @@ pub(super) struct Dirty {
     pub said: BTreeSet<(Tid, UnitName)>,
     /// This side's acknowledged open statements to write as memory holds them.
     pub stated: BTreeSet<Tid>,
+    /// Spent credentials to write as memory holds them.
+    pub spent: BTreeSet<Tid>,
 }
 
 /// Generations of the peer's filter arrived (`true`: the first was whole, replacing every row
@@ -198,26 +200,70 @@ fn tid_of(k: &[u8]) -> Res<Tid> {
     Ok(Tid::from_bytes(k.try_into().map_err(|_| corrupt())?))
 }
 
-fn encode_open(o: &Open) -> Vec<u8> {
-    let mut w = vec![u8::from(o.level == Level::Read)];
-    let (tag, k) = match o.by {
+fn put_credential(w: &mut Vec<u8>, c: Credential) {
+    let (tag, k) = match c {
         Credential::SyncProof(k) => (0, k),
         Credential::ClaimKey(k) => (1, k),
         Credential::ReadProof(k) => (2, k),
     };
     w.push(tag);
     w.extend_from_slice(&k);
-    put_ended(&mut w, o.ended);
-    put_ended(&mut w, o.above);
-    w.extend_from_slice(&o.beacon);
-    put_opt(&mut w, o.found);
-    match o.bound {
+}
+
+fn get_credential(r: &mut Rd<'_>) -> Res<Credential> {
+    Ok(match r.u8()? {
+        0 => Credential::SyncProof(r.a32()?),
+        1 => Credential::ClaimKey(r.a32()?),
+        2 => Credential::ReadProof(r.a32()?),
+        _ => return Err(corrupt()),
+    })
+}
+
+fn put_key(w: &mut Vec<u8>, k: Option<[u8; 32]>) {
+    match k {
         Some(k) => {
             w.push(1);
             w.extend_from_slice(&k);
         }
         None => w.push(0),
     }
+}
+
+fn get_key(r: &mut Rd<'_>) -> Res<Option<[u8; 32]>> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(r.a32()?)),
+        _ => Err(corrupt()),
+    }
+}
+
+fn encode_spent(x: &Spent) -> Vec<u8> {
+    let mut w = Vec::new();
+    put_credential(&mut w, x.by);
+    put_key(&mut w, x.bound);
+    put_ended(&mut w, Some(x.at));
+    w.extend_from_slice(&x.mark);
+    w
+}
+
+fn decode_spent(v: &[u8]) -> Res<Spent> {
+    let mut r = Rd(v);
+    let by = get_credential(&mut r)?;
+    let bound = get_key(&mut r)?;
+    let at = get_ended(&mut r)?.ok_or_else(corrupt)?;
+    let mark = r.a32()?;
+    r.end()?;
+    Ok(Spent { by, bound, at, mark })
+}
+
+fn encode_open(o: &Open) -> Vec<u8> {
+    let mut w = vec![u8::from(o.level == Level::Read)];
+    put_credential(&mut w, o.by);
+    put_ended(&mut w, o.ended);
+    put_ended(&mut w, o.above);
+    w.extend_from_slice(&o.beacon);
+    put_opt(&mut w, o.found);
+    put_key(&mut w, o.bound);
     w.push(u8::from(o.relist));
     w
 }
@@ -225,21 +271,12 @@ fn encode_open(o: &Open) -> Vec<u8> {
 fn decode_open(v: &[u8]) -> Res<Open> {
     let mut r = Rd(v);
     let level = if r.u8()? == 1 { Level::Read } else { Level::Sync };
-    let by = match r.u8()? {
-        0 => Credential::SyncProof(r.a32()?),
-        1 => Credential::ClaimKey(r.a32()?),
-        2 => Credential::ReadProof(r.a32()?),
-        _ => return Err(corrupt()),
-    };
+    let by = get_credential(&mut r)?;
     let ended = get_ended(&mut r)?;
     let above = get_ended(&mut r)?;
     let beacon = r.a32()?;
     let found = get_opt(&mut r)?;
-    let bound = match r.u8()? {
-        0 => None,
-        1 => Some(r.a32()?),
-        _ => return Err(corrupt()),
-    };
+    let bound = get_key(&mut r)?;
     let relist = r.u8()? == 1;
     r.end()?;
     Ok(Open { level, by, beacon, bound, ended, above, found, relist })
@@ -273,6 +310,9 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     for (k, v) in t.record_wide_rows(id, OPEN)? {
         let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
         r.opens.insert(p, decode_open(&v)?);
+    }
+    for (k, v) in t.record_wide_rows(id, SPENT)? {
+        r.spent.insert(tid_of(&k)?, decode_spent(&v)?);
     }
     for (k, _) in t.record_wide_rows(id, ASK)? {
         r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?);
@@ -344,6 +384,12 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         match r.opens.get(&p) {
             Some(o) => t.record_put_wide_row(id, OPEN, p.as_bytes(), encode_open(o))?,
             None => drop(t.record_remove_wide_row(id, OPEN, p.as_bytes())?),
+        }
+    }
+    for p in d.spent {
+        match r.spent.get(&p) {
+            Some(x) => t.record_put_wide_row(id, SPENT, p.as_bytes(), encode_spent(x))?,
+            None => drop(t.record_remove_wide_row(id, SPENT, p.as_bytes())?),
         }
     }
     for a in d.asks {

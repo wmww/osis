@@ -2094,6 +2094,49 @@ fn an_ended_member_served_more_joins_again_spec_sync_streams_4() {
     assert!(knows(&p.b, p.b.src(), s, late), "whole again, b joins from where it stood");
 }
 
+// spec/sync-opens.md §6 (Served out: an ended open closes once its member was served everything
+// it is served and the peer applied it), NetMember MN_donewait: a reports ended S served out only
+// once b applied the rotation ending its epoch, and not while b tells it holds none of it; told
+// ended again (what it serves widened, an entry below b's cursor now its), not again while b's
+// join from where it stands is held back, only once it merged (failed while served out ignored
+// the join due: the open closed before b took the entry).
+#[test]
+fn an_ended_member_is_served_out_once_applied_spec_sync_opens_6() {
+    let (s, t) = (sid(1), sid(2));
+    for keeps in [false, true] {
+        let mut p = Pair::sharing(&[s, t]);
+        if keeps {
+            p.b.table.held = Some(true);
+        }
+        p.a.log(s, 100);
+        p.run();
+        let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x) if *x == s)).count();
+        let rotation = p.a.log(s, 101);
+        p.a.table.ending.insert(rotation);
+        set_ended(&mut p, s, true);
+        assert_eq!(served(&p), 0, "not before it was told and served");
+        p.run();
+        assert!(knows(&p.b, p.b.src(), s, rotation));
+        if !keeps {
+            assert_eq!(served(&p), 0, "b told it does not hold the rotation");
+            continue;
+        }
+        assert_eq!(served(&p), 1, "once b applied what ends its epoch");
+        let boxing = p.a.log(s, 102);
+        p.a.log(t, 103);
+        p.run();
+        p.a.table.ending.insert(boxing);
+        set_ended(&mut p, s, true);
+        p.run_with(|ab, m| !ab && matches!(m, Msg::Pull(q) if !q.joins.is_empty()));
+        assert!(!knows(&p.b, p.b.src(), s, boxing));
+        assert_eq!(served(&p), 1, "told ended again: not while b's join is due");
+        p.release();
+        p.run();
+        assert!(knows(&p.b, p.b.src(), s, boxing));
+        assert_eq!(served(&p), 2, "once the join merged");
+    }
+}
+
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
 // applied): a reply holding only a prefix leaves the rest asked and owed, so the message stays in
 // hand (no Applied, not caught up) until the rest comes.

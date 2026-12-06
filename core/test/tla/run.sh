@@ -338,8 +338,9 @@ instances=(
   "netopen net MCOpen ON_dialer.cfg fail:Safe"     # negative control: the dialer trusts the key it dialed
   "netopen net MCOpen ON_class.cfg fail:ClassRight" # negative control: the class from the credential
   "netopen net MCOpen ON_noclaim.cfg fail:temporal" # negative control: no claims, a holder granted later never opens
-  "netmember net NetMember M_cap.cfg pass"          # notes/opens-design.md: ended service by entry: what ends the epoch, what boxes B once its claim is proven (removal logged in any order, regrant, drop)
+  "netmember net NetMember M_cap.cfg pass"          # notes/opens-design.md: ended service by entry: what ends the epoch, what boxes B once its claim is proven (removal logged in any order, regrant, drop); a removed holder served out closes
   "netmember net NetMember M_member.cfg pass"       # ... membership a function of replicated statements (toggles, stub widening, resend)
+  "netmember net NetMember M_donemember.cfg pass"   # ... a removed holder served out closes while each side leaves and comes back
   "netmember net NetMember MN_caphold.cfg fail:Complete"   # negative control: the requester follows the cursor while ended
   "netmember net NetMember MN_caprejoin.cfg fail:Complete" # negative control: no join again once whole
   "netmember net NetMember MN_capfirst.cfg fail:Complete"  # negative control: an end told after stream messages passing it
@@ -352,6 +353,8 @@ instances=(
   "netmember net NetMember MN_resend.cfg fail:Agree"       # negative control: a statement lost with its connection not sent again
   "netmember net NetMember MN_instant.cfg fail:Complete"   # negative control: a change stated only later
   "netmember net NetMember MN_widen.cfg fail:Complete"     # negative control: a stub widening to read keeps its stub position
+  "netmember net NetMember MN_donewait.cfg fail:Served"   # negative control: an ended open closed as its holder is removed, before it was served out
+  "netmember net NetMember MN_linger.cfg fail:Goes"       # negative control: a removed holder's ended open stays for good
   "nethold net MCHold H_quiet.cfg pass"            # hold/log/delete per unit (net/README.md)
   "nethold net MCHold H_head.cfg pass"
   "nethold net MCHold H_meet.cfg pass"

@@ -601,6 +601,53 @@ fn an_ended_opens_credential_is_replaced_in_place_spec_sync_opens_5() {
     assert_eq!(epoch(&k, &adv), None, "the head's proof: whole");
 }
 
+// spec/sync-opens.md §6 (Served out), §5 (Opening; Testing), NetMember
+// MN_linger: an ended open whose peer holds no role closes once streams says its member was served
+// everything it is served, and stays closed: the same proof Hit again is refused; a holder the
+// roster still names keeps its open (it opens whole once it catches up). A rotation superseding
+// the spent proof's epoch anew (a fork's: what an open by it serves may grow) lets it open again,
+// ended (failed while an ended open stayed for good, its member told and read at every reconnect).
+#[test]
+fn an_ended_open_served_out_closes_and_its_proof_opens_nothing_spec_sync_opens_6() {
+    let (s0, s1, s2) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(1, 2));
+    for removed in [false, true] {
+        let mut k = Side::new(3);
+        k.table.set(K, Some(store_with(&s1, &[&s0])));
+        for (n, st) in [(0, &s0), (1, &s1), (2, &s2)] {
+            k.table.epochs.insert(st.pk(), n);
+        }
+        if removed {
+            k.table.removed.insert(K.tid);
+        }
+        k.settle();
+        let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+        hit_once(&mut k, &mut adv);
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended at its proof's epoch");
+        k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+        k.settle();
+        let sent = k.sent();
+        if !removed {
+            assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "a holder behind keeps its ended open");
+            continue;
+        }
+        assert!(!k.open(adv.peer, &K), "served out, a removed holder's open closes");
+        assert!(sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n: 0, .. } if *tid == K.tid)), "stated closed: {sent:?}");
+        adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "its proof opens nothing more");
+        // a fork's rotation superseding s0 comes to be held with a new head
+        k.table.marks.insert(K.tid, [1; 32]);
+        k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
+        k.settle();
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "what it serves may have grown: it opens again");
+
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        assert!(k.opens.members(adv.peer).get(&K).is_some_and(|m| m.ended.is_some()), "ended again: {:?}", k.opens.members(adv.peer));
+    }
+}
+
 // spec/sync-opens.md §5 (Opening: a credential below an ended open's level replaces it, the units
 // needing that level staying ended): a reader lowered to sync Hits
 // its sync proof, of the head, on its read open ended by the read rotation; the thing unit, which
