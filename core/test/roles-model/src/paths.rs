@@ -2199,6 +2199,7 @@ pub fn current(eps: &[Epoch], s: &Side, rule: Withdraw) -> Vec<usize> {
 
 pub mod proofs;
 mod purge;
+pub mod rank;
 mod story;
 pub use purge::*;
 pub use story::*;

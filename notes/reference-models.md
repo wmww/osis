@@ -1,7 +1,10 @@
 # Reference models of paths, evidence and removing a strong
-> Summary: Three reference models behind the permission and sync design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), held-model `evidence` (evidence per unit, lazy delivery, the gap) and held-model `strong_tree` (removing a strong cheaply); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
+> Summary: Four reference models behind the permission and sync design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), roles-model `paths::rank` (admin rank without trust), held-model `evidence` (evidence per unit, lazy delivery, the gap) and held-model `strong_tree` (removing a strong cheaply); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/test-properties.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
+
+## roles-model `paths::rank`
+core/test/roles-model/src/paths/rank.rs: admin rank over grant writes with no trust set (notes/rank-design.md, The model). Rules, properties and controls in its module doc; runs and counts: core/test/roles-model/README.md (Rank).
 
 ## roles-model `paths`
 core/test/roles-model/src/paths.rs, `src/paths/story.rs`, tests `src/paths/tests.rs`; modes, sizes, controls and latest counts: core/test/roles-model/README.md (Paths).
