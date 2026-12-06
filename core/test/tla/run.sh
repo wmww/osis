@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -261,6 +261,15 @@ instances=(
   "depcarry depcarry DepCarry C_f2.cfg pass"                 # ... with one step secret formula, h opens by its claim
   "depcarry depcarry DepCarry C_boxg.cfg pass"               # the two role states (D boxed): g removed from R, y removed from M
   "depcarry depcarry DepCarry E_f2box.cfg fail:Conv"         # negative control: D boxed, x's may-grant grant at a frozen epoch, the derived step secret: h gets no claim
+  "freeze freeze Freeze C_der.cfg pass"                      # the freezing grant (notes/epoch-derivation.md): sync-only, concurrent, junk freezes, M closing
+  "freeze freeze Freeze C_derw.cfg pass"                     # ... no writer acting
+  "freeze freeze Freeze C_rnd.cfg pass"                      # baseline: a random D
+  "freeze freeze Freeze C_rndw.cfg pass"
+  "freeze freeze Freeze E_key.cfg fail:NoRefuse"             # negative control: the step key in the frozen keyset; a sync-only granter cannot freeze
+  "freeze freeze Freeze E_junkkey.cfg fail:ReaderClaims"     # negative control: ... a junk one denies a later reader's grantee its claim
+  "freeze freeze Freeze E_first.cfg fail:HeldNoWriter"       # negative control: only the first freeze by key order counts
+  "freeze freeze Freeze E_record.cfg fail:HeldNoWriter"      # negative control: a frozen epoch ends with the record grant
+  "freeze freeze Freeze P_junk.cfg fail:MSideHeld"           # probe: a junk freeze strands M's side until a writer rotates (the residual)
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
