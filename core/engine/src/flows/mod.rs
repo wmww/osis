@@ -405,13 +405,14 @@ impl crate::engine::Core {
     pub(crate) fn note_boxes(&mut self, t: Tid) {
         let mut up = Vec::new();
         if holds_boxes(self, &t) {
-            let mut at = self.ix.held.created(&t).and_then(osis_base::CreationRecord::mint_admin);
-            while let Some(m) = at {
-                if m == t || up.contains(&m) || up.len() >= osis_base::format::MAX_CHAIN_DEPTH {
-                    break;
+            // `record_chain` ends a looping (hand-made) chain; a thing it passes twice is listed once
+            let mut seen = std::collections::BTreeSet::from([t]);
+            for s in self.record_chain(&t) {
+                if let osis_base::ChainStep::Up { admin, .. } = s
+                    && seen.insert(admin)
+                {
+                    up.push(admin);
                 }
-                up.push(m);
-                at = self.ix.held.created(&m).and_then(osis_base::CreationRecord::mint_admin);
             }
         }
         let was = self.ix.boxes_up.get(&t).cloned().unwrap_or_default();

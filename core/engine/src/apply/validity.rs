@@ -766,15 +766,7 @@ pub(crate) fn writes_reader_entries(f: &Fragment) -> bool {
 /// them). Every node judges it alike: the path and the record chain are fixed.
 pub(crate) fn through_mint_admin(core: &Core, h: &Header, view: &View, t: &Tid) -> bool {
     let Some(last) = chain(h, view, t).and_then(|c| c.last().copied()) else { return false };
-    let mut up = core.mint_admin(t);
-    for _ in 0..=osis_base::format::MAX_CHAIN_DEPTH {
-        match up {
-            Some(m) if m == last => return true,
-            Some(m) => up = core.mint_admin(&m),
-            None => return false,
-        }
-    }
-    false
+    core.record_chain(t).any(|s| matches!(s, osis_base::ChainStep::Up { admin, .. } if admin == last))
 }
 
 /// The role a `secrets.0` delta needs (spec/permissions.md §3, spec/crypto.md §4): at least
