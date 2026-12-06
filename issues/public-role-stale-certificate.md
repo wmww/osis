@@ -8,3 +8,5 @@
 Options:
 1. **The public counts where A's grants count**, like any holder: drop the exception, and enter a public thing reached by a strong through its stub in the carrying unit, as for any granted thing. Removes a carve-out; check every route into a public thing still brings its stub.
 2. Keep the exception for entry and the closure walk, but judge the lost-access drop without it. Two roles where there was one.
+
+The carve-out review (notes/principles.md, A carve-out is a design smell) chose option 1. The exception patches entry, and a stub brings entry the way it does for every granted thing.
