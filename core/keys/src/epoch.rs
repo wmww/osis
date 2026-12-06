@@ -1072,9 +1072,9 @@ impl ActorEpochs {
 
     /// After `add_derived`, before `establish`, at each role `boxed` says is boxed (spec/crypto.md
     /// §4 Derived and boxed roles): a frozen keyset counts only where `counts` says of its commit
-    /// (the commit making the role boxed); a frozen epoch is judged as a random one, established
-    /// by its commit and superseded by no derived epoch (a rotation of the mint admin moves
-    /// nothing); every other derived epoch is not current (`unfrozen`), and one whose secret is
+    /// (a commit giving a holder other than the mint admin the role); a frozen epoch is judged as a
+    /// random one, established by its commit, superseded by no derived epoch (a rotation of the
+    /// mint admin moves nothing) and current whatever becomes of the record grant; every other derived epoch is not current (`unfrozen`), and one whose secret is
     /// held (made concurrently with the freezing, or moved by a rotation of the mint admin), or a
     /// salt rotation's own, is due a rotation by a node that may rotate the role (`lapsed`; a
     /// placeholder for an epoch of the mint admin whose secret is not held is due nothing). At a
@@ -1091,13 +1091,15 @@ impl ActorEpochs {
             }
             let frozen: BTreeSet<Epoch> = re.map.iter().filter(|(_, i)| i.is_frozen()).map(|(e, _)| *e).collect();
             for (e, i) in re.map.iter_mut() {
+                // a derived epoch supersedes no frozen one: concurrent freezes fork
+                i.supersedes.retain(|x| !frozen.contains(x));
                 if frozen.contains(e) {
                     i.established = None;
+                    i.lapsed = false;
                     continue;
                 }
                 if i.derived.is_some() {
                     i.unfrozen = true;
-                    i.supersedes.retain(|x| !frozen.contains(x));
                 }
                 if i.rotations.values().any(|l| l.salt.is_some()) || i.derived.is_some() && i.secret.is_some() {
                     i.lapsed = true;

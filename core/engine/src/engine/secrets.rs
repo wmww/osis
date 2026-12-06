@@ -12,7 +12,7 @@ use osis_crypto::{Epoch, Secret32, dedup_secret};
 use osis_keys::{ActorEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
 use osis_schema::RawKey;
 use osis_schema::core_types::{HistoryKey, Secrets};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl Core {
@@ -111,14 +111,14 @@ impl Core {
         let mut e = record.unwrap_or_default();
         // each role derived or boxed (spec/crypto.md §4 Derived and boxed roles): a derived one's
         // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
-        // epochs not current but where frozen, a frozen keyset counting only in the commit making
-        // the role boxed)
+        // epochs not current but where frozen, a frozen keyset counting in each commit giving a
+        // holder other than the mint admin the role)
         let lapsed = |r: Role| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r);
         if let Some(b) = base {
             e.add_derived(b, tid, lapsed, |r| crate::rotation::may_derive(self, tid, r));
         }
-        let boxed: BTreeMap<Role, Option<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
-        e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r) == Some(&Some(*c)));
+        let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
+        e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
         e.establish(&self.names_held(tid));
         if let Some(b) = base {
             e.settle_derived(b);

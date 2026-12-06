@@ -524,32 +524,28 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 }
 
 /// How role `r` of `a` stands at this node (spec/crypto.md §4 Derived and boxed roles), read off
-/// its role history alone, never off keysets: `None` derived; `Some(by)` boxed, `by` the commit of
-/// the first applied grant write making it so (the one whose frozen keyset counts), none where it
-/// is boxed otherwise (`a` minted with a key, an actor or un-made, its mint admin destroyed or
-/// un-made). Boxed once a grant write giving a holder of `a` other than its mint admin M `r` or
-/// above applies, or one giving M less (the record grant lowered: but while an own self-removal
-/// of it waits for sync, `Core::record_grant_leaving`), or once `a`'s `actor.0` is written (made
-/// an actor, its roles rotated random; un-making it leaves them so); sticky, whoever leaves
-/// later.
+/// its role history alone, never off keysets: `None` derived; `Some(by)` boxed, `by` the commits
+/// of the applied grant writes giving a holder of `a` other than its mint admin M `r` or above
+/// (those whose frozen keysets count: concurrent freezes fork), empty where it is boxed otherwise
+/// (`a` minted with a key, an actor or un-made, its mint admin destroyed or un-made, the record
+/// grant lowered: but while an own self-removal of it waits for sync,
+/// `Core::record_grant_leaving`). Boxed once such a grant write applies, or one giving M less, or
+/// once `a`'s `actor.0` is written (made an actor, its roles rotated random; un-making it leaves
+/// them so); sticky, whoever leaves later.
 ///
 /// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
 /// never follow them (models depjoint, depcarry
 /// `E_f1`), at any node. Who writes the inputs: grant writes, judged by the walk; a reader cannot
 /// make a role derived again by any keyset it writes.
-pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<Option<osis_base::CommitId>> {
-    let Some(m) = core.mint_admin(a) else { return Some(None) };
+pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_base::CommitId>> {
+    let Some(m) = core.mint_admin(a) else { return Some(BTreeSet::new()) };
     let leaving = core.record_grant_leaving(a, r);
-    let boxes = |op: &osis_perm::GrantOp| match op.holder.thing() {
-        Some(h) if h == m => !leaving && key_role(op.grant.as_ref()) < Some(r),
-        Some(h) => h != *a && key_role(op.grant.as_ref()) >= Some(r),
-        None => false,
-    };
-    let first = core.timelines().on(a).and_then(|on| on.applied().filter(|(_, op)| boxes(op)).map(|(c, _)| c.point()).min());
-    if let Some(p) = first {
-        return Some(Some(p.commit));
-    }
-    (core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving).then_some(None)
+    let outside = |op: &osis_perm::GrantOp| op.holder.thing().is_some_and(|h| h != m && h != *a) && key_role(op.grant.as_ref()) >= Some(r);
+    let lowers = |op: &osis_perm::GrantOp| op.holder.thing() == Some(m) && !leaving && key_role(op.grant.as_ref()) < Some(r);
+    let on = core.timelines().on(a);
+    let by: BTreeSet<osis_base::CommitId> = on.iter().flat_map(|on| on.applied().filter(|(_, op)| outside(op)).map(|(c, _)| c.point().commit)).collect();
+    let lowered = on.is_some_and(|on| on.applied().any(|(_, op)| lowers(op)));
+    (!by.is_empty() || lowered || core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving).then_some(by)
 }
 
 /// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it

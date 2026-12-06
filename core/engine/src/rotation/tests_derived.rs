@@ -878,3 +878,62 @@ fn claimed_boxes_never_applied_keep_nothing_plain_spec_permissions_3() {
         }
     });
 }
+
+/// The epochs of role `r` of D at which D's `secrets.0` at peer `i` boxes `h`.
+fn boxed_at(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role) -> BTreeSet<osis_crypto::Epoch> {
+    let s: ct::Secrets = lp.peers[i].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap_or_default();
+    s.boxes.keys().filter(|k| k.holder.0 == h && k.role == r).map(|k| osis_keys::aspects::from_schema(&k.epoch).unwrap()).collect()
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing: concurrent freezes fork); model freeze, control
+// `E_first`. Peer 1 reads M with may-grant. M rotates at peer 0, which then grants G1 read on D;
+// peer 1, not yet holding M's rotation, grants G2: two freezes at two epochs of M. Each frozen epoch
+// is current at both peers, so each grantee holds a current epoch with no writer acting. Failed
+// when only the first freezing commit by key order counted.
+#[test]
+fn concurrent_freezes_each_count_spec_crypto_4() {
+    let mut lp = synced(2);
+    let me = lp.peers[0].engine.tid();
+    let p1 = lp.peers[1].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    let (g1, g2) = (super::tests::sealable_actor(&mut lp, 0), super::tests::sealable_actor(&mut lp, 0));
+    for t in [m, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&m, &p1, &ct::Grant { may_grant: true, ..grant(Role::Read) }).unwrap();
+    lp.sync_all().unwrap();
+    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+    lp.peers[0].engine.grant(&d, &g1, &grant(Role::Read)).unwrap();
+    lp.peers[1].engine.grant(&d, &g2, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    for r in [Role::Read, Role::Sync] {
+        let (a1, a2) = (boxed_at(&mut lp, 0, d, g1, r), boxed_at(&mut lp, 0, d, g2, r));
+        assert!(a1.len() == 1 && a2.len() == 1 && a1 != a2, "{r:?}: two frozen epochs");
+        for i in 0..2 {
+            let e = lp.peers[i].engine.epochs(&d).unwrap();
+            for at in a1.iter().chain(&a2) {
+                assert!(e.role(r).is_current(at), "{r:?}: each frozen epoch current at peer {i}");
+            }
+        }
+    }
+}
+
+// spec/crypto.md §4 Established and current (a frozen epoch current as a random one), Holders
+// (Closed); model freeze, control `E_record`. D's read and sync frozen by a grant to peer 1's node,
+// outside M; M is un-made (closed). The frozen epochs stay current at both peers, as a random
+// epoch boxed to a closed admin does. Failed when a frozen epoch was current only while D's
+// record grant stood.
+#[test]
+fn a_frozen_epoch_stays_current_past_the_mint_admins_close_spec_crypto_4() {
+    let (mut lp, m, d) = read_outside(1);
+    let at: Vec<(Role, osis_crypto::Epoch)> = [Role::Read, Role::Sync].into_iter().map(|r| (r, osis_keys::aspects::from_schema(&keyset(&mut lp, 0, d, r).filter(|k| k.frozen.is_some()).unwrap().epoch).unwrap())).collect();
+    lp.peers[0].engine.set_actor(&m, false).unwrap();
+    lp.sync_all().unwrap();
+    for i in 0..2 {
+        let e = lp.peers[i].engine.epochs(&d).unwrap();
+        for (r, x) in &at {
+            assert!(e.role(*r).is_current(x), "{r:?}: frozen epoch current at peer {i}");
+        }
+    }
+}
