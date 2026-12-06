@@ -459,6 +459,23 @@ impl Engine {
         Ok(self.cert_blobs(s).get(b).is_some_and(|x| x.under.is_some_and(|u| held.contains(&u))))
     }
 
+    /// What decides the ending entries of epoch `e` of `role` of `s`'s thing (`ends_epoch`): the
+    /// held rotation commits whose established epoch supersedes it, as a digest. It moves only
+    /// when such a rotation comes to be held (a fork's), never as entries are logged. O(the
+    /// thing's epochs).
+    pub fn ending_mark(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<[u8; 32]> {
+        let mut h = osis_base::hash::Hasher::new();
+        if let Some(t) = self.unit_thing(s)?
+            && let Some(ep) = self.core.epochs(&t)
+        {
+            let rotations: BTreeSet<CommitId> = ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()).collect();
+            for c in rotations {
+                h.update(&c.0);
+            }
+        }
+        Ok(h.finalize())
+    }
+
     /// `s`'s established head where `s`'s thing is read here or by the read secrets of it still
     /// held (`opening_thing`: a unit sync still syncs after it left the sync set). A rule reading
     /// the thing's keys at its head acts on it alone.

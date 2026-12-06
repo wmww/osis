@@ -476,6 +476,7 @@ impl Streams {
             busy.extend(p.in_hand().copied());
         }
         self.served_busy(ctx, conn, &mut busy);
+        self.served_out(ctx, conn, &busy);
         let was = self.busy_of.remove(&conn).unwrap_or_default();
         for s in was.difference(&busy) {
             self.busy.remove(&(conn, *s));

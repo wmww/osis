@@ -50,6 +50,12 @@ pub(super) struct Serve {
     /// Members told ended on this connection: the requester may stand them, so being whole
     /// again is told.
     told_ended: BTreeSet<Unit>,
+    /// Members told ended again (what they are served widened), or whose peer told it does not
+    /// hold an entry served it: the requester joins them again from where they stand, so they
+    /// are served out only once such a join merged.
+    rejoin: BTreeSet<Unit>,
+    /// Ended members reported served out (`Reported::Served`), until what they are served moves.
+    served_out: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
     /// Messages asking a report sent so far: each one's number, in send order.
@@ -166,6 +172,12 @@ impl Serve {
     pub(super) fn told(&mut self, s: Unit, b: BlobId) {
         if self.asked.iter().any(|a| a.added.contains(&(s, b))) {
             self.told.insert((s, b));
+        }
+        // an ended member left without what it was served (it was no member at the peer as it
+        // applied it): served out only once a join of it merged
+        if self.told_ended.contains(&s) {
+            self.rejoin.insert(s);
+            self.served_out.remove(&s);
         }
     }
 
@@ -830,6 +842,25 @@ impl Streams {
         }
     }
 
+    /// Each ended member on `conn` the peer applied everything it is served now of, reported to
+    /// opens once (spec/sync-opens.md §6 Served out): told ended and that reported applied, no
+    /// event of it served or logged past the follow cursor unapplied, no join of it under way or
+    /// due, and the stream following. O(ended members told on `conn`).
+    pub(super) fn served_out(&mut self, ctx: &mut Ctx, conn: ConnId, busy: &BTreeSet<Unit>) {
+        let Some(x) = self.serve.get(&conn).filter(|x| x.follow.is_some()) else { return };
+        let out: Vec<Unit> = x
+            .told_ended
+            .iter()
+            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains(*s) && !x.merging.contains_key(*s) && ended(ctx, conn, s))
+            .copied()
+            .collect();
+        let Some(x) = self.serve.get_mut(&conn) else { return };
+        for s in out {
+            x.served_out.insert(s);
+            ctx.reported.push(Reported::Served(conn, s));
+        }
+    }
+
     /// An Applied: the requester applied the message `cursor` names and every one before it, and
     /// holds what they sent it but what it told it does not (`count_applied`); `anchor` is a
     /// position of its own log at or past its events of them. `stored`: it stored that cursor too
@@ -863,6 +894,7 @@ impl Streams {
         let merged: Vec<Unit> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|(s, _)| *s).collect();
         for s in merged {
             serve.merging.remove(&s);
+            serve.rejoin.remove(&s);
             serve.own.remove(&s);
             ctx.reported.push(Reported::Merged(conn, s));
         }
@@ -895,6 +927,8 @@ impl Streams {
         serve.eph.remove(s);
         serve.tell.remove(s);
         serve.told_ended.remove(s);
+        serve.rejoin.remove(s);
+        serve.served_out.remove(s);
     }
 
     /// Member S was ended or became whole again (or joined): the change is told (spec/sync-streams.md
@@ -904,6 +938,7 @@ impl Streams {
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
         serve.scanned = None;
+        serve.served_out.remove(&s);
         if now {
             serve.tell.insert(s, (true, None));
         } else if serve.told_ended.remove(&s) {
@@ -934,8 +969,9 @@ impl Streams {
             if let Some(t) = serve.tell.get_mut(s).filter(|t| t.0 == *e) {
                 t.1 = Some(n);
             }
-            if *e {
-                serve.told_ended.insert(*s);
+            // told ended again: the requester joins it again from where it stands
+            if *e && !serve.told_ended.insert(*s) {
+                serve.rejoin.insert(*s);
             }
         }
     }

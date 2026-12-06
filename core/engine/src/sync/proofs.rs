@@ -286,6 +286,18 @@ impl Engine {
         Ok(proven.iter().any(|p| !self.core.is_own(&p.thing) && self.core.proven_role(p, &s.tid).is_some()))
     }
 
+    /// Whether a thing a peer's proofs prove holds a role on `s`'s thing by the rosters here
+    /// (spec/sync-opens.md §6 Served out: a removed holder holds none); `s` kept unread, this
+    /// node cannot tell: yes.
+    pub fn holds_role(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
+        self.follow_read_things()?;
+        let Some(holding) = self.synced_holding(s)? else { return Ok(true) };
+        if holding == super::Holding::Unread {
+            return Ok(true);
+        }
+        Ok(proven.iter().any(|p| self.core.proven_role(p, &s.tid).is_some()))
+    }
+
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
     /// §3): S kept unread, yes; read, unless no thing holds a role on its thing but this node's
     /// own things and things only they hold roles on.

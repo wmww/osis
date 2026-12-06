@@ -19,12 +19,15 @@ pub enum Reported {
     /// The peer named a cursor of a history this store does not hold (restored from before what
     /// the peer read, or a copy): this side's record is older than the peer's.
     Older(ConnId),
+    /// An ended member was served everything it is served now, the peer applied it all
+    /// (spec/sync-opens.md §6 Served out).
+    Served(ConnId, Unit),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Older(c) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Older(c) | Reported::Served(c, _) => *c,
         }
     }
 }
@@ -63,7 +66,7 @@ impl Positions {
                 }
                 Some(s)
             }
-            Reported::Older(_) => None,
+            Reported::Older(_) | Reported::Served(..) => None,
         }
     }
 

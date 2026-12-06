@@ -200,6 +200,16 @@ pub trait Holds {
     /// Whether a peer proving `proven` is answered Head of P not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
+    /// What decides the ending entries of epoch `at` of P's thing (`Engine::ending_mark`): it
+    /// moves only when what an open ended there serves may grow.
+    fn ending_mark(&mut self, _p: &Tid, _at: (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
+        [0; 32]
+    }
+    /// Whether a thing a peer proving `proven` proved holds a role on P's thing by the rosters
+    /// here (`Engine::holds_role`; P kept unread, it cannot tell: yes).
+    fn holds_role(&mut self, _p: &Tid, _proven: &Proven) -> bool {
+        true
+    }
     /// The things that came to be wanted (true) or are wanted no more since the last call
     /// (spec/sync-opens.md §4 Wanted); the first call gives every one wanted.
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
@@ -399,6 +409,19 @@ impl Holds for NodeHolds<'_, '_> {
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
         self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
+    }
+
+    fn ending_mark(&mut self, p: &Tid, (role, e): (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
+        let Some(s) = point_unit(self.cx, p) else { return [0; 32] };
+        // a failed read marks nothing moved
+        self.cx.engine.ending_mark(&s, role, &e).unwrap_or([0; 32])
+    }
+
+    fn holds_role(&mut self, p: &Tid, proven: &Proven) -> bool {
+        let Some(s) = point_unit(self.cx, p) else { return true };
+        // a failed read counts the peer as one that may hold P
+        let none = osis_blob::Certificates::default();
+        self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.holds_role(&s, &x)).unwrap_or(true)
     }
 
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {

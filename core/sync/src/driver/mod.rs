@@ -730,9 +730,10 @@ impl Node {
     }
 
     /// Streams' reported positions to opens.
-    fn reports(&mut self, out: &mut Vec<Out>) {
+    /// Whether opens has one to act on at the next settle.
+    fn reports(&mut self, out: &mut Vec<Out>) -> bool {
         let _ = out;
-        self.opens.on_reported(&mut self.driver.reported);
+        self.opens.on_reported(&mut self.driver.reported)
     }
 
     /// A connection ended: its last bytes go (before the close, `apply`), its members leave.
@@ -847,7 +848,7 @@ impl Node {
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens, &mut self.driver.reported)?);
-            self.reports(out);
+            acted |= acts.by(Act::Opens, self.reports(out));
             let mut cx = cx!(self, out);
             let mut pulls = Vec::new();
             acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.unread, &self.leave, &mut pulls))?);
@@ -856,7 +857,7 @@ impl Node {
                 self.streams.pull_again(&mut cx, &mut self.driver.sessions, &self.opens, conn, &mut self.driver.reported);
                 acted = acts.by(Act::Pull, true);
             }
-            self.reports(out);
+            acted |= acts.by(Act::Opens, self.reports(out));
             // the lifecycle duties the engine judges (`life`), on what this round settled
             let (status, opens, store) = (&self.status, &self.opens, &self.store);
             // a unit no peer is to be waited for on is heard out at once (the rule a leave's

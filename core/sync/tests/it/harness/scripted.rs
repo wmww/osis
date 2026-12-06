@@ -109,11 +109,15 @@ pub struct Table {
     /// Each thing's record chain up to its first sharing point (`Holds::chain`; none: the thing
     /// is one).
     pub chains: BTreeMap<Tid, Vec<Tid>>,
+    /// Sharing points whose roster gives no peer a role (`Holds::holds_role`: every peer removed).
+    pub removed: BTreeSet<Tid>,
+    /// Per sharing point, what decides its ending entries (`Holds::ending_mark`).
+    pub marks: BTreeMap<Tid, [u8; 32]>,
 }
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), epochs: BTreeMap::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), epochs: BTreeMap::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new(), removed: BTreeSet::new(), marks: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -227,6 +231,12 @@ impl Holds for Table {
     }
     fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.iter().any(|s| s.tid == *p)
+    }
+    fn ending_mark(&mut self, p: &Tid, _at: (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
+        self.marks.get(p).copied().unwrap_or_default()
+    }
+    fn holds_role(&mut self, p: &Tid, _proven: &Proven) -> bool {
+        !self.removed.contains(p)
     }
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
         let told = self.told_wanted.take().unwrap_or_default();

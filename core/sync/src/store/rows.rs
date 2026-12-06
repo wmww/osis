@@ -113,6 +113,9 @@ pub(crate) mod tag {
     pub(crate) const PEER_OPEN: u8 = b'P';
     pub(crate) const SAID: u8 = b'S';
     pub(crate) const STATED: u8 = b'Q';
+    // opens: the credential of an ended open that served the peer out (record-wide, by sharing
+    // point; spec/sync-opens.md §6 Served out)
+    pub(crate) const SPENT: u8 = b'X';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry
