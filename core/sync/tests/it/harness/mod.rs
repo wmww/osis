@@ -1415,11 +1415,12 @@ impl World {
     }
 
     /// At quiet, a body some node judges must-hold under S (so may log, and logs) reaches every
-    /// reader of S connected to it, caught up on S there, serving it with no ceiling and able to
-    /// open that node's entry of it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
+    /// reader of S connected to it, caught up on S there and able to open that node's entry of
+    /// it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
-    /// certificates of S name it.
+    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S under a
+    /// ceiling (spec/sync-opens.md §6: the holder is served nothing past it, so never the delete).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
             return;
@@ -1433,14 +1434,12 @@ impl World {
                     continue;
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
-                // a holder j serves up to a ceiling j judged its credential superseded by (spec/
-                // sync-opens.md §6 Cap): its must-holds are of a view j ended, and owed nothing
                 let opens = self.node(j).node.opens();
-                let holders: Vec<usize> = st.sources.iter().filter(|(c, x)| x.caught_up && opens.member(**c, &s).is_none_or(|m| m.ceiling.is_none())).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
+                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.ceiling.is_some())))).filter(|(i, _)| on.contains(i)).collect();
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
-                for i in holders {
+                for (i, capped) in holders {
                     let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {
@@ -1451,7 +1450,7 @@ impl World {
                         // needed: j opens the wrap of an entry of it at i (one under an epoch j
                         // never held, say before a cut, is not j's to read)
                         let opens = blobs.iter().any(|b| self.store(i).entry(&s, b).unwrap().is_some_and(|e| osis_blob::unwrap_any(secrets.iter(), b, &e.wrap).is_some()));
-                        if !opens {
+                        if !opens || (capped && blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some())) {
                             continue;
                         }
                         // held with no part of its body under S missing, or an entry of it
