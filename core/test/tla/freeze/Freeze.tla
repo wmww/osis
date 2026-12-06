@@ -20,7 +20,7 @@ CONSTANTS
   Writer,         \* m acts (the rotations and re-seals due); FALSE: no writer ever acts
   Junk,           \* r1 is hostile: its writes carry junk step keys, its freeze a junk secret
   Steps,          \* design: an epoch's step keys are those published by the readers whose
-                  \* claims use them; control FALSE: one, written by the epoch's maker
+                  \* claims use them; control FALSE: one, written by whoever makes the epoch
   AllFreezes,     \* design: every frozen keyset counts; control FALSE: the first by key order
   FrozenByRecord  \* control TRUE: a frozen epoch is current only while D's record grant stands
 

@@ -3,7 +3,7 @@
 
 `Freeze.tla`; the design is notes/epoch-derivation.md. One sync role (read moves with it). Through M: readers r1, r2 and sync-only p (may-grant), writer m (rotates D, re-seals). Outside M: g1, g2 granted by r1, r2 or p; h by g1. A frozen epoch is the derivation at an epoch of M; a hostile r1 (`Junk`) freezes a secret of its choice with a junk box to M and junk step keys. A grant may be blind (written without knowing an earlier freeze, at a lagging view of M). Claims are found only under a published step key.
 
-Rules (TRUE the design but `FrozenByRecord`): `Steps` (a sync epoch's step keys are those the readers writing claims at it publish; control: one, in the keyset its maker writes), `AllFreezes` (control: the first frozen keyset by key order counts), `FrozenByRecord` (control: a frozen epoch is current only while D's record grant stands). `World` "rnd" is the baseline: D random, boxed to M, from genesis.
+Rules (TRUE the design but `FrozenByRecord`): `Steps` (a sync epoch's step keys are those the readers writing claims at it publish; control: one, in the keyset of the epoch), `AllFreezes` (control: the first frozen keyset by key order counts), `FrozenByRecord` (control: a frozen epoch is current only while D's record grant stands). `World` "rnd" is the baseline: D random, boxed to M, from genesis.
 
 Properties: `NoRefuse` (whoever may grant can), `HeldNoWriter` (no writer acting, a grantee boxed by its grant holds a current epoch), `ReaderClaims` (no writer acting, an honest reader's grantee finds its claim), `Reach` (writer duties done while a writer stands: every grantee finds its claim, every reader through M holds a current epoch). `MSideHeld` is a probe.
 
