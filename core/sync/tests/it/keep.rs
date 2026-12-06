@@ -466,10 +466,10 @@ fn a_keeper_caps_a_removed_holder_at_the_head_move_past_its_epoch_spec_sync_open
     assert!(capped > 0, "node 2 shares S with node 1");
 }
 
-// spec/sync-opens.md §6 (ceiling: at a reader, the first logging of what its epoch's end needs; a
-// copy of a certificate held already ends nothing): node 1 reads t; node 2, cut off, is removed
-// and node 0 writes t. Node 1 then logs a fresh record blob of records an old certificate epoch
-// carries (as a stale writer, or node 2 wrapping under its old roles secret, may bring): node 2,
+// spec/sync-opens.md §6 (ceiling: at a reader, each body ending the epoch counts at its first
+// logging, a later entry carrying it ends nothing): node 1 reads t; node 2, cut off, is removed
+// and node 0 writes t. Node 1 then logs a fresh copy of each certificate body ending node 2's
+// epochs (as a stale writer, or node 2 wrapping under its old roles secret, may bring): node 2,
 // back, is served nothing logged past its removal, the write among it.
 #[test]
 fn a_late_certificate_copy_raises_no_ceiling_spec_sync_opens_6() {
