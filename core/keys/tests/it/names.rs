@@ -119,7 +119,7 @@ fn history() -> impl Strategy<Value = History> {
     })
 }
 
-/// The epoch-0 fork 0 is the actor's fixed epoch.
+/// The epoch-0 fork 0 is the thing's fixed epoch.
 fn fixed() -> Epoch {
     ep(0, 0)
 }

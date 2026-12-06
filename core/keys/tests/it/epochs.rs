@@ -19,20 +19,20 @@ struct World {
 
 impl World {
     fn new() -> World {
-        World { a: tid(1), p: tid(2), m: tid(3), l: tid(4), pe: actor_epochs(0x20), me: actor_epochs(0x30), le: actor_epochs(0x40) }
+        World { a: tid(1), p: tid(2), m: tid(3), l: tid(4), pe: fixed_epochs(0x20), me: fixed_epochs(0x30), le: fixed_epochs(0x40) }
     }
     /// Mint admin P (its secrets held: symmetric boxes), read holder M, write holder L.
     fn holders(&self) -> Vec<Recipient> {
         vec![
             Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0, derives: false },
-            actor_rcpt(self.m, Role::Read, &self.me),
-            actor_rcpt(self.l, Role::Write, &self.le),
+            sealed_rcpt(self.m, Role::Read, &self.me),
+            sealed_rcpt(self.l, Role::Write, &self.le),
         ]
     }
 }
 
 // spec/crypto.md §4: a random rotation of every role from derived epochs; the history boxes carry the derived secrets. §4 box forms: the mint admin gets
-// symmetric boxes, an actor holder sealed boxes naming its keyset, a holder sealed
+// symmetric boxes, a holder sealed boxes naming its keyset, a holder sealed
 // boxes naming none; one box per (role, epoch) each.
 #[test]
 fn own_secrets_switch() {
@@ -76,7 +76,7 @@ fn own_secrets_switch() {
     // Each opens what it holds; history yields the derived secrets.
     let mut me = w.me.clone();
     let mut ma = ActorEpochs::default();
-    // M opens with its own role secrets: Opener::Actor over M's epochs.
+    // M opens with its own role secrets: an Opener over M's epochs.
     let errs = ingest(&w.a, &s, &Opener { holder: w.m, epochs: &me }, &mut ma, None).unwrap();
     assert!(errs.is_empty(), "{errs:?}");
     // Opening establishes nothing; applying the rotation commit does (spec/crypto.md §4).

@@ -1,4 +1,4 @@
-//! Per-role epochs of one actor as a node holds them (spec/crypto.md §4): forks kept,
+//! Per-role epochs of one thing as a node holds them (spec/crypto.md §4): forks kept,
 //! established (fixed, derived, or a held rotation commit or snapshot with its names met), current =
 //! established and not superseded by an established rotation, newest = greatest order n, ties by
 //! lowest nonce.
@@ -221,7 +221,7 @@ impl EpochInfo {
 
     /// Invariant (R9): an epoch whose secret is held is used (encrypted under, boxed, put in a
     /// history box) only once some history entry of it has every name met: every departure from
-    /// the actor its rotator held is applied here, so this node's roster has those holders
+    /// the thing its rotator held is applied here, so this node's roster has those holders
     /// departed and its holder computation boxes none of them.
     /// The rotator names from its own
     /// timeline, so the epochs its history box carries had their names met there, and those names
@@ -254,7 +254,7 @@ pub struct Unchecked {
     pub commit: CommitId,
 }
 
-/// Most epochs held through reading-only secrets per role of one actor, and per author node
+/// Most epochs held through reading-only secrets per role of one thing, and per author node
 /// (local policy: each costs a KEM or DH per open and claim, since wraps name no epoch). Authors whose chain the node does not hold share one author budget
 /// (`ActorEpochs::set_chainless`): throwaway identities gain nothing.
 pub const MAX_READING: usize = 256;
@@ -281,7 +281,7 @@ fn within_headroom(est: &BTreeMap<Epoch, Provenance>, e: &Epoch) -> bool {
     e.n() <= MAX_FREE_N || est.keys().any(|x| x != e && x.n() + 1 >= e.n())
 }
 
-/// The epochs of one role of one actor.
+/// The epochs of one role of one thing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoleEpochs {
     map: BTreeMap<Epoch, EpochInfo>,
@@ -306,7 +306,7 @@ pub struct Floors {
     known: BTreeMap<Epoch, u64>,
     /// Per epoch whose rotator's floor is known: that floor (its newest grant's).
     rotators: BTreeMap<Epoch, u64>,
-    /// This node's own floor on the actor.
+    /// This node's own floor on the thing.
     own: u64,
 }
 
@@ -669,7 +669,7 @@ impl RoleEpochs {
         self.floors = Some(Box::new(Floors { known, rotators, own }));
     }
 
-    /// Whether floors are read for this role (the read role of an actor's view).
+    /// Whether floors are read for this role (the read role of a thing's view).
     pub fn has_floors(&self) -> bool {
         self.floors.is_some()
     }
@@ -679,7 +679,7 @@ impl RoleEpochs {
         self.floors.as_ref().and_then(|f| f.known.get(e)).copied().unwrap_or(0)
     }
 
-    /// This node's own floor on the actor (0 without floors).
+    /// This node's own floor on the thing (0 without floors).
     pub fn own_floor(&self) -> u64 {
         self.floors.as_ref().map_or(0, |f| f.own)
     }
@@ -917,7 +917,7 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role, salt: &Salt) -> Vec<(Epoch
     out
 }
 
-/// The epochs of the four roles of one actor.
+/// The epochs of the four roles of one thing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActorEpochs {
     pub sync: RoleEpochs,

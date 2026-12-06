@@ -28,28 +28,28 @@ impl Epoch {
         Ok(Epoch { n: i64::try_from(n).map_err(|_| Error::TooLarge)?, nonce })
     }
 
-    /// The epoch secret `s` of `actor`'s `role` names at `n` (spec/crypto.md §4, the nonce
+    /// The epoch secret `s` of `thing`'s `role` names at `n` (spec/crypto.md §4, the nonce
     /// rule): the one its roles secret names (`derive_roles`).
-    pub fn derive(actor: &Tid, role: Role, n: u64, s: &Secret32) -> Result<Epoch, Error> {
-        Epoch::derive_roles(actor, role, n, &roles_secret(s))
+    pub fn derive(thing: &Tid, role: Role, n: u64, s: &Secret32) -> Result<Epoch, Error> {
+        Epoch::derive_roles(thing, role, n, &roles_secret(s))
     }
 
-    /// The epoch roles secret `r` of `actor`'s `role` names at `n` (the nonce rule): nonce
-    /// `kdf("epoch", r, actor tid || role byte || le64(n))`.
-    pub fn derive_roles(actor: &Tid, role: Role, n: u64, r: &Secret32) -> Result<Epoch, Error> {
+    /// The epoch roles secret `r` of `thing`'s `role` names at `n` (the nonce rule): nonce
+    /// `kdf("epoch", r, thing tid || role byte || le64(n))`.
+    pub fn derive_roles(thing: &Tid, role: Role, n: u64, r: &Secret32) -> Result<Epoch, Error> {
         let n = i64::try_from(n).map_err(|_| Error::TooLarge)?;
-        let input = [actor.as_bytes().as_slice(), &[role.id()], &n.to_le_bytes()].concat();
+        let input = [thing.as_bytes().as_slice(), &[role.id()], &n.to_le_bytes()].concat();
         Ok(Epoch { n, nonce: *kdf(kdf::EPOCH, r.expose(), &input).expose() })
     }
 
-    /// Whether `s` is the secret of this epoch of `actor`'s `role` (the nonce rule).
-    pub fn names(&self, actor: &Tid, role: Role, s: &Secret32) -> bool {
-        Epoch::derive(actor, role, self.n(), s).is_ok_and(|e| e == *self)
+    /// Whether `s` is the secret of this epoch of `thing`'s `role` (the nonce rule).
+    pub fn names(&self, thing: &Tid, role: Role, s: &Secret32) -> bool {
+        Epoch::derive(thing, role, self.n(), s).is_ok_and(|e| e == *self)
     }
 
-    /// Whether `r` is the roles secret of this epoch of `actor`'s `role` (the nonce rule).
-    pub fn names_roles(&self, actor: &Tid, role: Role, r: &Secret32) -> bool {
-        Epoch::derive_roles(actor, role, self.n(), r).is_ok_and(|e| e == *self)
+    /// Whether `r` is the roles secret of this epoch of `thing`'s `role` (the nonce rule).
+    pub fn names_roles(&self, thing: &Tid, role: Role, r: &Secret32) -> bool {
+        Epoch::derive_roles(thing, role, self.n(), r).is_ok_and(|e| e == *self)
     }
 
     pub fn n(&self) -> u64 {
@@ -98,29 +98,24 @@ impl BoxForm<'_> {
 }
 
 /// Where a box sits: the AD fields before the form (spec/wire.md §7): a `secrets.0` box of
-/// `actor` to `holder` for (role, epoch).
+/// `thing` to `holder` for (role, epoch).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BoxSlot {
-    pub actor: Tid,
+    pub thing: Tid,
     pub holder: Tid,
     pub role: Role,
     pub epoch: Epoch,
 }
 
 impl BoxSlot {
-    /// The actor whose epochs the box carries.
-    pub fn actor(&self) -> &Tid {
-        &self.actor
-    }
-
-    /// AD `[actor, holder, role, n, nonce, form]`.
+    /// AD `[thing, holder, role, n, nonce, form]`.
     pub fn ad(&self, form: BoxForm) -> Result<Vec<u8>, Error> {
         Ok(encode(&Value::List(self.ad_items(form)?)))
     }
 
     fn ad_items(&self, form: BoxForm) -> Result<Vec<Value>, Error> {
         let form = form.to_wire()?;
-        Ok(vec![tid(&self.actor), tid(&self.holder), role_value(self.role), Value::Int(self.epoch.n), Value::Bytes(self.epoch.nonce.to_vec()), form])
+        Ok(vec![tid(&self.thing), tid(&self.holder), role_value(self.role), Value::Int(self.epoch.n), Value::Bytes(self.epoch.nonce.to_vec()), form])
     }
 }
 
@@ -212,7 +207,7 @@ fn joint_keysets(keysets: &[Epoch]) -> bool {
 
 /// The sealed payload `[role, n, secret]` of `item`, checked against `slot`.
 fn box_payload(slot: &BoxSlot, item: &BoxItem) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if !item.epoch.names(slot.actor(), item.role, &item.secret) {
+    if !item.epoch.names(&slot.thing, item.role, &item.secret) {
         return Err(Error::Malformed("box item epoch"));
     }
     if (slot.role, slot.epoch) != (item.role, item.epoch) {
@@ -227,7 +222,7 @@ fn box_payload(slot: &BoxSlot, item: &BoxItem) -> Result<Zeroizing<Vec<u8>>, Err
 /// The item of a `secrets.0` box's opened payload, which must name `slot`'s (role, epoch).
 fn box_item(slot: &BoxSlot, payload: &[u8]) -> Result<BoxItem, Error> {
     let value = decode(payload, &Limits::DEFAULT).map_err(|_| Error::Malformed("box payload"))?;
-    let out = parse_box_item(&value, slot.actor());
+    let out = parse_box_item(&value, &slot.thing);
     wipe_value(value);
     let out = out?;
     if (slot.role, slot.epoch) != (out.role, out.epoch) {
@@ -236,12 +231,12 @@ fn box_item(slot: &BoxSlot, payload: &[u8]) -> Result<BoxItem, Error> {
     Ok(out)
 }
 
-fn parse_box_item(v: &Value, actor: &Tid) -> Result<BoxItem, Error> {
+fn parse_box_item(v: &Value, thing: &Tid) -> Result<BoxItem, Error> {
     let Value::List(f) = v else { return Err(Error::Malformed("box payload")) };
     let [role, n, secret] = f.as_slice() else { return Err(Error::Malformed("box payload")) };
     let role = get_role(role)?;
     let secret = Secret32::from_bytes(get_array(secret)?);
-    let epoch = Epoch::derive(actor, role, get_uint(n)?, &secret)?;
+    let epoch = Epoch::derive(thing, role, get_uint(n)?, &secret)?;
     Ok(BoxItem { role, epoch, secret })
 }
 
@@ -263,7 +258,7 @@ pub fn open_symmetric_box(s: &Secret32, slot: &BoxSlot, epoch_s: Epoch, wrap: &[
 }
 
 fn check_names(slot: &BoxSlot, secret: &Secret32) -> Result<(), Error> {
-    if !slot.epoch.names(&slot.actor, slot.role, secret) {
+    if !slot.epoch.names(&slot.thing, slot.role, secret) {
         return Err(Error::Malformed("box secret does not name its key's epoch"));
     }
     Ok(())
@@ -292,19 +287,19 @@ pub struct HistoryEntry {
     pub roles: Vec<(Epoch, Secret32)>,
 }
 
-/// History box (role, epoch) of `actor`: AEAD under `kdf("history", secret)`, nonce zero,
-/// AD `[actor, role, n, nonce]`, plaintext `[[[n, secret]*], names, floor, [[n, roles secret]*]]`,
+/// History box (role, epoch) of `thing`: AEAD under `kdf("history", secret)`, nonce zero,
+/// AD `[thing, role, n, nonce]`, plaintext `[[[n, secret]*], names, floor, [[n, roles secret]*]]`,
 /// each list ascending by the epochs it names (spec/crypto.md §4, spec/wire.md §7). Repeated
 /// pairs collapse, as does a roles secret of an epoch whose secret the entry carries; an epoch its
 /// secret does not name, or whose n is not below `epoch`'s, is `Malformed`.
-pub fn seal_history(secret: &Secret32, actor: &Tid, role: Role, epoch: &Epoch, entry: &HistoryEntry) -> Result<Vec<u8>, Error> {
+pub fn seal_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, entry: &HistoryEntry) -> Result<Vec<u8>, Error> {
     let mut sorted: Vec<&(Epoch, Secret32)> = entry.earlier.iter().collect();
     sorted.sort_by_key(|(e, _)| *e);
     sorted.dedup();
     let mut roles: Vec<&(Epoch, Secret32)> = entry.roles.iter().filter(|(e, _)| !sorted.iter().any(|(x, _)| x == e)).collect();
     roles.sort_by_key(|(e, _)| *e);
     roles.dedup();
-    if sorted.iter().any(|(e, s)| !e.names(actor, role, s)) || roles.iter().any(|(e, r)| !e.names_roles(actor, role, r)) {
+    if sorted.iter().any(|(e, s)| !e.names(thing, role, s)) || roles.iter().any(|(e, r)| !e.names_roles(thing, role, r)) {
         return Err(Error::Malformed("history epoch"));
     }
     if sorted.iter().chain(roles.iter()).any(|(e, _)| e.n >= epoch.n) {
@@ -315,36 +310,36 @@ pub fn seal_history(secret: &Secret32, actor: &Tid, role: Role, epoch: &Epoch, e
     let value = Value::List(vec![list(&sorted), entry.names.clone(), floor, list(&roles)]);
     let pt = Zeroizing::new(encode(&value));
     wipe_value(value);
-    aead::seal(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(actor, role, epoch), &pt)
+    aead::seal(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(thing, role, epoch), &pt)
 }
 
 /// Opens a history box: each secret at the epoch it names (spec/crypto.md §4), the names value as
 /// written, the floor and the roles secrets; an entry out of order, or whose n is not below
 /// `epoch`'s, is `Malformed`.
-pub fn open_history(secret: &Secret32, actor: &Tid, role: Role, epoch: &Epoch, ct: &[u8]) -> Result<HistoryEntry, Error> {
-    let pt = Zeroizing::new(aead::open(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(actor, role, epoch), ct)?);
+pub fn open_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, ct: &[u8]) -> Result<HistoryEntry, Error> {
+    let pt = Zeroizing::new(aead::open(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(thing, role, epoch), ct)?);
     let value = decode(&pt, &Limits::DEFAULT).map_err(|_| Error::Malformed("history"))?;
     let Value::List(mut parts) = value else { return Err(Error::Malformed("history")) };
     let (Some(roles), Some(floor), Some(names), Some(pairs), None) = (parts.pop(), parts.pop(), parts.pop(), parts.pop(), parts.pop()) else {
         parts.into_iter().for_each(wipe_value);
         return Err(Error::Malformed("history"));
     };
-    let earlier = parse_history(&pairs, actor, role, epoch, Epoch::derive);
-    let roles_out = parse_history(&roles, actor, role, epoch, Epoch::derive_roles);
+    let earlier = parse_history(&pairs, thing, role, epoch, Epoch::derive);
+    let roles_out = parse_history(&roles, thing, role, epoch, Epoch::derive_roles);
     wipe_value(pairs);
     wipe_value(roles);
     Ok(HistoryEntry { earlier: earlier?, names, floor: get_uint(&floor)?, roles: roles_out? })
 }
 
 /// A list of `[n, secret]` pairs, each naming its epoch by `derive`.
-fn parse_history(v: &Value, actor: &Tid, role: Role, epoch: &Epoch, derive: fn(&Tid, Role, u64, &Secret32) -> Result<Epoch, Error>) -> Result<Vec<(Epoch, Secret32)>, Error> {
+fn parse_history(v: &Value, thing: &Tid, role: Role, epoch: &Epoch, derive: fn(&Tid, Role, u64, &Secret32) -> Result<Epoch, Error>) -> Result<Vec<(Epoch, Secret32)>, Error> {
     let Value::List(items) = v else { return Err(Error::Malformed("history")) };
     let mut out: Vec<(Epoch, Secret32)> = Vec::with_capacity(items.len());
     for item in items {
         let Value::List(f) = item else { return Err(Error::Malformed("history item")) };
         let [n, s] = f.as_slice() else { return Err(Error::Malformed("history item")) };
         let s = Secret32::from_bytes(get_array(s)?);
-        let e = derive(actor, role, get_uint(n)?, &s)?;
+        let e = derive(thing, role, get_uint(n)?, &s)?;
         if out.last().is_some_and(|(prev, _)| *prev >= e) {
             return Err(Error::Malformed("history order"));
         }
@@ -356,8 +351,8 @@ fn parse_history(v: &Value, actor: &Tid, role: Role, epoch: &Epoch, derive: fn(&
     Ok(out)
 }
 
-fn history_ad(actor: &Tid, role: Role, epoch: &Epoch) -> Vec<u8> {
-    encode(&Value::List(vec![tid(actor), role_value(role), Value::Int(epoch.n), Value::Bytes(epoch.nonce.to_vec())]))
+fn history_ad(thing: &Tid, role: Role, epoch: &Epoch) -> Vec<u8> {
+    encode(&Value::List(vec![tid(thing), role_value(role), Value::Int(epoch.n), Value::Bytes(epoch.nonce.to_vec())]))
 }
 
 /// Wipes the byte strings of a box or history payload value.
@@ -400,7 +395,7 @@ mod tests {
     use super::*;
     use crate::SeededRng;
 
-    fn actor(b: u8) -> Tid {
+    fn thing(b: u8) -> Tid {
         Tid::from_bytes([b; 15])
     }
 
@@ -408,34 +403,34 @@ mod tests {
         Secret32::from_bytes([b; 32])
     }
 
-    /// Epoch n of actor 1's `role` with secret `sec(b)`.
+    /// Epoch n of thing 1's `role` with secret `sec(b)`.
     fn ep(role: Role, n: u64, b: u8) -> Epoch {
-        Epoch::derive(&actor(1), role, n, &sec(b)).unwrap()
+        Epoch::derive(&thing(1), role, n, &sec(b)).unwrap()
     }
 
     fn slot(a: u8, holder: u8, role: Role, epoch: Epoch) -> BoxSlot {
-        BoxSlot { actor: actor(a), holder: actor(holder), role, epoch }
+        BoxSlot { thing: thing(a), holder: thing(holder), role, epoch }
     }
 
-    // spec/crypto.md §4: the nonce rule binds the secret (through its roles secret), actor, role
+    // spec/crypto.md §4: the nonce rule binds the secret (through its roles secret), thing, role
     // and n.
     #[test]
     fn nonce_rule() {
         let e = ep(Role::Read, 3, 1);
         assert_eq!(e.n(), 3);
-        let mut input = actor(1).as_bytes().to_vec();
+        let mut input = thing(1).as_bytes().to_vec();
         input.push(0);
         input.extend(3u64.to_le_bytes());
         let roles = kdf(kdf::ROLES, sec(1).expose(), b"");
         assert_eq!(roles, roles_secret(&sec(1)));
         assert_eq!(e.nonce(), kdf(kdf::EPOCH, roles.expose(), &input).expose());
-        assert!(e.names_roles(&actor(1), Role::Read, &roles));
-        assert!(e.names(&actor(1), Role::Read, &sec(1)));
-        for other in [ep(Role::Read, 3, 2), ep(Role::Write, 3, 1), ep(Role::Read, 4, 1), Epoch::derive(&actor(2), Role::Read, 3, &sec(1)).unwrap()] {
+        assert!(e.names_roles(&thing(1), Role::Read, &roles));
+        assert!(e.names(&thing(1), Role::Read, &sec(1)));
+        for other in [ep(Role::Read, 3, 2), ep(Role::Write, 3, 1), ep(Role::Read, 4, 1), Epoch::derive(&thing(2), Role::Read, 3, &sec(1)).unwrap()] {
             assert_ne!(other.nonce(), e.nonce());
         }
-        assert!(!e.names(&actor(1), Role::Read, &sec(2)));
-        assert_eq!(Epoch::derive(&actor(1), Role::Read, u64::MAX, &sec(1)), Err(Error::TooLarge));
+        assert!(!e.names(&thing(1), Role::Read, &sec(2)));
+        assert_eq!(Epoch::derive(&thing(1), Role::Read, u64::MAX, &sec(1)), Err(Error::TooLarge));
     }
 
     // spec/crypto.md §4 (Seal), spec/wire.md §7: a joint box opens only with the KEM secret of
@@ -472,7 +467,7 @@ mod tests {
         assert!(open_form_box(&at, &BoxItem { secret: sec(7), ..item }).is_err(), "a secret not naming the epoch");
     }
 
-    // spec/wire.md §7: sealed secrets.0 box round trip; AD binds actor, holder, role, epoch, form;
+    // spec/wire.md §7: sealed secrets.0 box round trip; AD binds thing, holder, role, epoch, form;
     // the item names its key's epoch; spec/crypto.md §7: an unknown suite parks.
     #[test]
     fn sealed_box() {
@@ -516,7 +511,7 @@ mod tests {
         assert_eq!(open_box(&kem, &at, BoxForm::Sealed { keyset: None, suite: 1 }, &b), Err(Error::Malformed("box item does not name its key's epoch")));
     }
 
-    // spec/wire.md §7: AD layout `[actor, holder, role, n, nonce, [0, Opt(epoch), suite]]`;
+    // spec/wire.md §7: AD layout `[thing, holder, role, n, nonce, [0, Opt(epoch), suite]]`;
     // spec/wire.md §1: ints beyond i64 are not encodable.
     #[test]
     fn ad_layout() {
@@ -573,7 +568,7 @@ mod tests {
     #[test]
     fn history_box() {
         let s = sec(1);
-        let a = actor(1);
+        let a = thing(1);
         let e3 = ep(Role::Read, 3, 1);
         let earlier = vec![(ep(Role::Read, 2, 2), sec(2)), (ep(Role::Read, 1, 3), sec(3)), (ep(Role::Read, 2, 2), sec(2))];
         let ct = seal_history(&s, &a, Role::Read, &e3, &entry(&earlier)).unwrap();
@@ -601,7 +596,7 @@ mod tests {
     #[test]
     fn history_rejections() {
         let s = sec(1);
-        let a = actor(1);
+        let a = thing(1);
         let e3 = ep(Role::Read, 3, 1);
         let lie = [(ep(Role::Read, 1, 2), sec(3))];
         assert_eq!(seal_history(&s, &a, Role::Read, &e3, &entry(&lie)), Err(Error::Malformed("history epoch")));

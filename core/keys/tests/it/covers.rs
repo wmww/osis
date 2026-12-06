@@ -35,9 +35,9 @@ fn naming(n: Name) -> Names {
 fn grant_raced_by_rotation() {
     let rg = &mut rng(0);
     let g = tid(5);
-    let ge = actor_epochs(0x50);
+    let ge = fixed_epochs(0x50);
     let (a, p, pe, view, base) = switched(&[], rg);
-    let grant = box_holder(&a, &view, &hist(&a, &view, &base), &actor_rcpt(g, Role::Read, &ge), &read(), &mut *rg).unwrap().unwrap();
+    let grant = box_holder(&a, &view, &hist(&a, &view, &base), &sealed_rcpt(g, Role::Read, &ge), &read(), &mut *rg).unwrap().unwrap();
     let rot = rotate(&a, &read(), &view, &base, &[admin_rcpt(p, &pe)], &osis_keys::Names::default(), &mut *rg).unwrap();
     let mut s = base.clone();
     rot.secrets.apply(&mut s);
@@ -46,7 +46,7 @@ fn grant_raced_by_rotation() {
     v = rot.preview(&v).unwrap();
     let holders = [Holder { holder: p, role: Role::Admin }, Holder { holder: g, role: Role::Read }];
     assert_eq!(reseal_needed(&a, &s, &v, &holders), vec![(g, read())]);
-    let reseal = osis_keys::box_holder(&a, &v, &hist(&a, &v, &s), &actor_rcpt(g, Role::Read, &ge), &read(), &mut *rg).unwrap().unwrap();
+    let reseal = osis_keys::box_holder(&a, &v, &hist(&a, &v, &s), &sealed_rcpt(g, Role::Read, &ge), &read(), &mut *rg).unwrap().unwrap();
     reseal.apply(&mut s);
     assert!(reseal_needed(&a, &s, &v, &holders).is_empty());
     let mut gv = ActorEpochs::default();
@@ -61,9 +61,9 @@ fn grant_raced_by_rotation() {
 #[test]
 fn rotation_held_before_the_removal() {
     let rg = &mut rng(0);
-    let (m, me) = (tid(3), actor_epochs(0x30));
-    let (a, p, pe, view, base) = switched(&[actor_rcpt(m, Role::Read, &me)], rg);
-    let with_m = [admin_rcpt(p, &pe), actor_rcpt(m, Role::Read, &me)];
+    let (m, me) = (tid(3), fixed_epochs(0x30));
+    let (a, p, pe, view, base) = switched(&[sealed_rcpt(m, Role::Read, &me)], rg);
+    let with_m = [admin_rcpt(p, &pe), sealed_rcpt(m, Role::Read, &me)];
     let (dep, removed) = removal(m, 7);
     let eager = rotate(&a, &read(), &view, &base, &with_m, &Names::default(), &mut *rg).unwrap();
     let remover = rotate(&a, &read(), &view, &base, &with_m[..1], &naming(removed), &mut *rg).unwrap();
@@ -95,8 +95,8 @@ fn rotation_held_before_the_removal() {
     ingest(&a, &s, &Opener { holder: m, epochs: &me }, &mut mv, None).unwrap();
     assert!(mv.read.secret(&e3).is_none());
     // A holder boxed write is boxed read too.
-    let (k, ke) = (tid(6), actor_epochs(0x60));
-    let w = box_holder(&a, &v, &hist(&a, &v, &s), &actor_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut *rg).unwrap().unwrap();
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
+    let w = box_holder(&a, &v, &hist(&a, &v, &s), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut *rg).unwrap().unwrap();
     w.apply(&mut s);
     let kdep = [removal(k, 10).0];
     assert!(!uncovered(&v, Role::Read, &e3, &kdep, &AllHeld).is_empty());

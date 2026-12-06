@@ -15,13 +15,13 @@ use std::collections::BTreeSet;
 #[test]
 fn wrap_epochs() {
     let rg = &mut rng(0);
-    let mut a = actor_epochs(0x20);
+    let mut a = fixed_epochs(0x20);
     assert_eq!(wrap_epoch(&a.read), Some(ep(1, 0x20)));
     a.read.set_history(ep(2, 5), BTreeSet::new(), [ep(1, 0x20)], None);
     a.read.set_established(ep(2, 5), osis_keys::Provenance::Fixed);
     assert_eq!(wrap_epoch(&a.read), None);
     assert_eq!(wrap_epoch(&ActorEpochs::default().read), None);
-    let pe = actor_epochs(0x20);
+    let pe = fixed_epochs(0x20);
     let mut view = ActorEpochs::derived(&pe, &tid(1));
     let r = osis_keys::rotate(&tid(1), &roles_up_to(Role::Admin), &view, &Default::default(), &[], &osis_keys::Names::default(), &mut *rg).unwrap();
     assert_eq!(r.wrap_epoch(), ActorEpochs::derived(&pe, &tid(1)).read.newest());
@@ -36,7 +36,7 @@ fn wrap_epochs() {
 // it, or the epoch is not held), a newer read epoch alone makes none.
 #[test]
 fn unit_epochs() {
-    let mut a = actor_epochs(0x20);
+    let mut a = fixed_epochs(0x20);
     let [s, r, w, ad] = registration_epochs(&a).unwrap();
     assert_eq!((s.0, r.0, w.0, ad.0), (ep(1, 0x20), ep(1, 0x20), ep(1, 0x20), ep(1, 0x20)));
     let key = role_key(RoleKey::Sync, s.1).verifying_key();
@@ -74,10 +74,10 @@ fn jumped_person(b: u8) -> ActorEpochs {
 }
 
 // spec/crypto.md §3, §4, spec/sync-store.md §6: past the cap derived epochs all sit at n 2^62 − 1 but
-// order as the mint admin's, so after P's rotation removing a node the dependent thing U's head (its
-// epochs before) is stepped every time, not by nonce luck.
+// order as the mint admin's, so after P's rotation removing a node, U's head (its derived epochs
+// before) is stepped every time, not by nonce luck.
 #[test]
-fn jumped_mint_admin_rotation_steps_a_dependent_thing() {
+fn jumped_mint_admin_rotation_steps_a_derived_thing() {
     let (p, u) = (tid(2), tid(11));
     for b in 0..32u8 {
         let mut pe = jumped_person(b);
@@ -86,7 +86,7 @@ fn jumped_mint_admin_rotation_steps_a_dependent_thing() {
         let head = [s, w, s];
         assert!(!head_stale(&before, head));
         // k2 removed: the rotation boxes k1 only
-        let r = osis_keys::rotate(&p, &roles_up_to(Role::Admin), &pe, &Default::default(), &[actor_rcpt(tid(3), Role::Admin, &actor_epochs(0x51))], &osis_keys::Names::default(), &mut rng(b.into())).unwrap();
+        let r = osis_keys::rotate(&p, &roles_up_to(Role::Admin), &pe, &Default::default(), &[sealed_rcpt(tid(3), Role::Admin, &fixed_epochs(0x51))], &osis_keys::Names::default(), &mut rng(b.into())).unwrap();
         pe = r.preview(&pe).unwrap();
         let after = ActorEpochs::derived(&pe, &u);
         assert!(head_stale(&after, head), "seed {b}");
@@ -118,7 +118,7 @@ fn jumped_base_forks_derive_base_newest() {
         let de = Epoch::derive(&u, Role::Read, osis_keys::MAX_FREE_N - 1, &ds).unwrap();
         assert_eq!(d.read.newest(), Some(de), "seed {b}");
         assert_eq!(wrap_epoch(&d.read), Some(de), "seed {b}");
-        // nested: V minted with dependent U carries P's order through U's derived epochs
+        // nested: V minted with U as admin, both derived, carries P's order through U's derived epochs
         let v = tid(12);
         let vs = osis_crypto::thing_role_secret(&ds, Role::Read, &v, &osis_crypto::ZERO_SALT);
         let ve = Epoch::derive(&v, Role::Read, osis_keys::MAX_FREE_N - 1, &vs).unwrap();

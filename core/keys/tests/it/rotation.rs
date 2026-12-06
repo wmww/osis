@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 fn grant_raced_by_read_rotation() {
     let rg = &mut rng(0);
     let (a, p, pe, view, base) = switched(&[], rg);
-    let (k, ke) = (tid(6), actor_epochs(0x60));
-    let grant = box_holder(&a, &view, &hist(&a, &view, &base), &actor_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut *rg).unwrap().unwrap();
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
+    let grant = box_holder(&a, &view, &hist(&a, &view, &base), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut *rg).unwrap().unwrap();
     let rot = rotate(&a, &roles(&[Role::Read]), &view, &base, &[admin_rcpt(p, &pe)], &osis_keys::Names::default(), &mut *rg).unwrap();
     let mut s = base.clone();
     grant.apply(&mut s);
@@ -26,7 +26,7 @@ fn grant_raced_by_read_rotation() {
     let er2 = rot.role(Role::Read).unwrap().epoch;
     let holders = [Holder { holder: k, role: Role::Write }];
     assert_eq!(reseal_needed(&a, &s, &v, &holders), vec![(k, roles(&[Role::Read]))]);
-    let w = box_holder(&a, &v, &hist(&a, &v, &s), &actor_rcpt(k, Role::Write, &ke), &roles(&[Role::Read]), &mut *rg).unwrap().unwrap();
+    let w = box_holder(&a, &v, &hist(&a, &v, &s), &sealed_rcpt(k, Role::Write, &ke), &roles(&[Role::Read]), &mut *rg).unwrap().unwrap();
     w.apply(&mut s);
     assert!(reseal_needed(&a, &s, &v, &holders).is_empty());
     let mut kv = ActorEpochs::default();
@@ -39,11 +39,11 @@ fn grant_raced_by_read_rotation() {
 #[test]
 fn lowered_keeps_lower_roles() {
     let rg = &mut rng(0);
-    let (k, ke) = (tid(6), actor_epochs(0x60));
-    let (a, p, pe, view, s0) = switched(&[actor_rcpt(k, Role::Admin, &ke)], rg);
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
+    let (a, p, pe, view, s0) = switched(&[sealed_rcpt(k, Role::Admin, &ke)], rg);
     let ea = view.admin.newest().unwrap();
     assert!(s0.boxes.contains_key(&box_key(k, Role::Admin, &ea)));
-    let rot = rotate(&a, &roles(&[Role::Admin]), &view, &s0, &[admin_rcpt(p, &pe), actor_rcpt(k, Role::Write, &ke)], &osis_keys::Names::default(), &mut *rg).unwrap();
+    let rot = rotate(&a, &roles(&[Role::Admin]), &view, &s0, &[admin_rcpt(p, &pe), sealed_rcpt(k, Role::Write, &ke)], &osis_keys::Names::default(), &mut *rg).unwrap();
     let mut s = s0.clone();
     rot.secrets.apply(&mut s);
     let mut v = view.clone();
@@ -155,8 +155,8 @@ fn observe_and_extend() {
     rv = rot.preview(&rv).unwrap();
     let mut s2 = s.clone();
     rot.secrets.apply(&mut s2);
-    let (k, ke) = (tid(6), actor_epochs(0x60));
-    let reseal = osis_keys::box_holder(&a, &rv, &hist(&a, &rv, &s2), &actor_rcpt(k, Role::Read, &ke), &roles(&[Role::Read]), &mut *rg).unwrap().unwrap();
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
+    let reseal = osis_keys::box_holder(&a, &rv, &hist(&a, &rv, &s2), &sealed_rcpt(k, Role::Read, &ke), &roles(&[Role::Read]), &mut *rg).unwrap().unwrap();
     assert!(!reseal.history.is_empty());
     assert!(!reseal.applied(&mut v, osis_base::CommitId([3; 32]), &osis_keys::KeysWrite::default()).unwrap());
     assert!(!v.read.is_current(&e2));
@@ -194,8 +194,8 @@ fn rotation_boxes_per_role_at_n_and_10n_spec_permissions_3() {
         let mut extra = Vec::new();
         for i in 0..n {
             let b = u8::try_from(3 + 2 * i).unwrap();
-            extra.push(actor_rcpt(tid(b), Role::Read, &actor_epochs(b)));
-            extra.push(actor_rcpt(tid(b + 1), Role::Sync, &actor_epochs(b + 1)));
+            extra.push(sealed_rcpt(tid(b), Role::Read, &fixed_epochs(b)));
+            extra.push(sealed_rcpt(tid(b + 1), Role::Sync, &fixed_epochs(b + 1)));
         }
         let (a, p, pe, view, s) = switched(&extra, rg);
         let holders: Vec<Recipient> = std::iter::once(admin_rcpt(p, &pe)).chain(extra.iter().cloned()).collect();

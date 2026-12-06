@@ -1,6 +1,6 @@
-//! Departures from an actor and the covers rule (spec/crypto.md §4), rotations due (a current epoch that
+//! Departures from a thing and the covers rule (spec/crypto.md §4), rotations due (a current epoch that
 //! does not cover), re-seal triggers (spec/permissions.md §3). A departure is
-//! from the actor itself: what departs inside a holder reaches the actor only as that
+//! from the thing itself: what departs inside a holder reaches the thing only as that
 //! holder's new keyset (`members`).
 
 use crate::aspects::box_key;
@@ -12,7 +12,7 @@ use osis_crypto::Epoch;
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
-/// A departure from an actor A (spec/crypto.md §4): `holder` left roles `from` up to `upto` of A.
+/// A departure from a thing A (spec/crypto.md §4): `holder` left roles `from` up to `upto` of A.
 /// `grant`: its grant on A as this node holds it, when that grant shows the departure; `None` for
 /// a box holder or rotator the grant does not show departed, which no epoch covers.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,7 +23,7 @@ pub struct Departure {
     pub grant: Option<GrantLog>,
 }
 
-/// A holder's grant on an actor as a node holds it (spec/crypto.md §4, Grant writes): its grant
+/// A holder's grant on a thing as a node holds it (spec/crypto.md §4, Grant writes): its grant
 /// for keys before the first held write (`start`: the record grant, else none) and the held
 /// writes on it, their commits resolved, in key order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,7 +38,7 @@ pub struct GrantLog {
 /// none does: a second finalize of a grant another write removed first); `stands`: it
 /// applies here, or would over the start or the grant some applied write before it set (only
 /// the grant it meets differs: a finalize of a grant renewed since; how a named write is met,
-/// `Held::met`); `counts`: it applies nothing here and its author held write on the actor just
+/// `Held::met`); `counts`: it applies nothing here and its author held write on the thing just
 /// before its point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GrantWrite {
@@ -164,7 +164,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
     below && tail.iter().filter(|w| w.role >= Some(r) && w.counts).all(|w| n.list.contains(&Name::void(w.key, d.holder)))
 }
 
-/// The covers rule (spec/crypto.md §4): epoch `e` of role `r` of `actor` covers `d` when `d`
+/// The covers rule (spec/crypto.md §4): epoch `e` of role `r` of `thing` covers `d` when `d`
 /// does not concern `r`, or a history entry of `e` (of its salt rotation's own epoch, for a
 /// derived one: `RoleEpochs::covering_epoch`) bound to a held valid keyset of `e` by an
 /// author holding `r`, its names met (`EpochInfo::covering_names`), pins `d`'s holder below `r`
@@ -189,7 +189,7 @@ pub fn uncovered<'a>(epochs: &ActorEpochs, r: Role, e: &Epoch, departures: &'a [
     departures.iter().filter(|d| !covers(epochs, r, e, d, held)).collect()
 }
 
-/// A current holder as a re-sealer sees it: its role on the actor.
+/// A current holder as a re-sealer sees it: its role on the thing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Holder {
     pub holder: Tid,
@@ -198,11 +198,11 @@ pub struct Holder {
 
 /// Re-seal trigger (spec/permissions.md §3): holders lacking a box at a current epoch of a role
 /// they hold, with the roles to re-seal (`box_holder`). The caller decides after a sync pass of
-/// the actor's units that fetched everything, and only for roles it may rotate.
-pub fn reseal_needed(actor: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
+/// the thing's units that fetched everything, and only for roles it may rotate.
+pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
     let mut out = Vec::new();
     for m in holders {
-        let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= m.role).filter(|r| !reseal_missing(actor, secrets, epochs, &m.holder, *r).is_empty()).collect();
+        let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= m.role).filter(|r| !reseal_missing(thing, secrets, epochs, &m.holder, *r).is_empty()).collect();
         if !roles.is_empty() {
             out.push((m.holder, roles));
         }
@@ -210,10 +210,10 @@ pub fn reseal_needed(actor: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holde
     out
 }
 
-/// The current epochs of `r` of `actor` at which the re-seal trigger finds `holder` without a box
+/// The current epochs of `r` of `thing` at which the re-seal trigger finds `holder` without a box
 /// (`reseal_needed`): an ignored box is none (`has_box`).
-pub fn reseal_missing(actor: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
-    epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e, false) && !has_box(actor, secrets, &box_key(*holder, r, e))).collect()
+pub fn reseal_missing(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
+    epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e, false) && !has_box(thing, secrets, &box_key(*holder, r, e))).collect()
 }
 
 /// Whether a holder is boxed epoch `e` of `r` (spec/crypto.md §4 Derived epochs, Boxed): a

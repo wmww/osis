@@ -21,11 +21,11 @@ struct Forked {
     rng: osis_crypto::SeededRng,
 }
 
-/// Actor A (mint admin P, symmetric) after its own-secrets switch and a read fork.
+/// Thing A (mint admin P, symmetric) after its own-secrets switch and a read fork.
 fn forked() -> Forked {
     let (a, p) = (tid(1), tid(2));
     let mut g = rng(0);
-    let pe = actor_epochs(0x20);
+    let pe = fixed_epochs(0x20);
     let admin = admin_rcpt(p, &pe);
     let mut view = ActorEpochs::derived(&pe, &a);
     let mut s = Secrets::default();
@@ -45,8 +45,8 @@ fn forked() -> Forked {
 impl Forked {
     /// Reader G granted read: G, its epochs, and the state holding its boxes.
     fn grant_reader(&mut self) -> (osis_base::Tid, ActorEpochs, Secrets) {
-        let (g, ge) = (tid(5), actor_epochs(0x50));
-        let w = box_holder(&self.a, &self.view, &hist(&self.a, &self.view, &self.s), &actor_rcpt(g, Role::Read, &ge), &roles_up_to(Role::Read), &mut self.rng).unwrap().unwrap();
+        let (g, ge) = (tid(5), fixed_epochs(0x50));
+        let w = box_holder(&self.a, &self.view, &hist(&self.a, &self.view, &self.s), &sealed_rcpt(g, Role::Read, &ge), &roles_up_to(Role::Read), &mut self.rng).unwrap().unwrap();
         let mut s = self.s.clone();
         w.apply(&mut s);
         (g, ge, s)
@@ -59,8 +59,8 @@ impl Forked {
 #[test]
 fn grant_boxes_every_current_epoch() {
     let mut f = forked();
-    let (g, ge) = (tid(5), actor_epochs(0x50));
-    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(g, Role::Write, &ge), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap();
+    let (g, ge) = (tid(5), fixed_epochs(0x50));
+    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(g, Role::Write, &ge), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap();
     let keys: BTreeSet<_> = w.boxes.keys().cloned().collect();
     let (es, ew) = (f.view.sync.newest().unwrap(), f.view.write.newest().unwrap());
     let want: BTreeSet<_> = [box_key(g, Role::Sync, &es), box_key(g, Role::Read, &f.forks[0]), box_key(g, Role::Read, &f.forks[1]), box_key(g, Role::Write, &ew)].into_iter().collect();
@@ -86,8 +86,8 @@ fn grant_boxes_every_current_epoch() {
 #[test]
 fn grant_box_per_role_and_epoch() {
     let mut f = forked();
-    let (k, ke) = (tid(6), actor_epochs(0x60));
-    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Admin), &mut f.rng).unwrap().unwrap();
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
+    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Admin), &mut f.rng).unwrap().unwrap();
     let ew = f.view.write.newest().unwrap();
     let mut want: Vec<_> = f.view.read.current().iter().map(|e| box_key(k, Role::Read, e)).collect();
     assert_eq!(want.len(), 2, "read forked");
@@ -122,12 +122,12 @@ fn grant_box_per_role_and_epoch() {
 #[test]
 fn rotation_keeps_other_roles_boxes() {
     let mut f = forked();
-    let (p, pe) = (tid(2), actor_epochs(0x20));
+    let (p, pe) = (tid(2), fixed_epochs(0x20));
     let admin = Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0, derives: false };
-    let (k, ke) = (tid(6), actor_epochs(0x60));
+    let (k, ke) = (tid(6), fixed_epochs(0x60));
     let mut s = f.s.clone();
-    box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &s), &actor_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap().apply(&mut s);
-    let rot = rotate(&f.a, &[Role::Write].into_iter().collect(), &f.view, &s, &[admin, actor_rcpt(k, Role::Write, &ke)], &osis_keys::Names::default(), &mut f.rng).unwrap();
+    box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &s), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap().apply(&mut s);
+    let rot = rotate(&f.a, &[Role::Write].into_iter().collect(), &f.view, &s, &[admin, sealed_rcpt(k, Role::Write, &ke)], &osis_keys::Names::default(), &mut f.rng).unwrap();
     let mut v = f.view.clone();
     rot.secrets.apply(&mut s);
     v = rot.preview(&v).unwrap();
@@ -149,14 +149,14 @@ fn rotation_keeps_other_roles_boxes() {
 fn reseal_to_newest_keyset() {
     let mut f = forked();
     let m = tid(3);
-    let mut me = actor_epochs(0x30);
+    let mut me = fixed_epochs(0x30);
     for (i, r) in ROLES.into_iter().enumerate() {
         me.role_mut(r).set_history(ep(2, 0x31), BTreeSet::new(), [ep(1, 0x30)], None);
         me.role_mut(r).set_established(ep(2, 0x31), osis_keys::Provenance::Fixed);
         me.role_mut(r).set_secret(ep(2, 0x31), Secret32::from_bytes([0x70 + i as u8; 32]));
     }
     let read: BTreeSet<Role> = [Role::Read].into_iter().collect();
-    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap().unwrap();
+    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap().unwrap();
     for b in w.boxes.values() {
         let SecretBox::Sealed(b) = b else { panic!() };
         assert_eq!(b.keyset, Some(to_schema(&ep(2, 0x31))));
@@ -164,7 +164,7 @@ fn reseal_to_newest_keyset() {
     // Opening with only the old keyset's secret fails to find a key; the new one opens.
     let mut s = f.s.clone();
     w.apply(&mut s);
-    let old = actor_epochs(0x30);
+    let old = fixed_epochs(0x30);
     let (got, _) = open_boxes(&f.a, &s, &Opener { holder: m, epochs: &old });
     assert!(got.is_empty());
     let (got, failed) = open_boxes(&f.a, &s, &Opener { holder: m, epochs: &me });
@@ -175,16 +175,16 @@ fn reseal_to_newest_keyset() {
     // A granter holding no current secret of a role cannot grant it.
     let mut stale = f.view.clone();
     stale.read = Default::default();
-    assert_eq!(box_holder(&f.a, &stale, &hist(&f.a, &stale, &f.s), &actor_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap_err(), Error::NoSecret(Role::Read));
+    assert_eq!(box_holder(&f.a, &stale, &hist(&f.a, &stale, &f.s), &sealed_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap_err(), Error::NoSecret(Role::Read));
 }
 
 // spec/wire.md §7: a box opens only at its own key; its payload must name the key's epoch.
 #[test]
 fn box_checks() {
     let mut f = forked();
-    let (m, me) = (tid(3), actor_epochs(0x30));
+    let (m, me) = (tid(3), fixed_epochs(0x30));
     let read: BTreeSet<Role> = [Role::Read].into_iter().collect();
-    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap().unwrap();
+    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap().unwrap();
     // Moved to another key: decryption fails.
     let (k, b) = w.boxes.iter().next().unwrap();
     let mut moved = Secrets::default();
@@ -200,7 +200,7 @@ fn box_checks() {
     assert!(got.is_empty());
     assert!(matches!(failed[0].1, Error::Crypto(osis_crypto::Error::Malformed(_))), "{:?}", failed[0].1);
     // An item naming its own epoch but not the key's is refused by the sealer.
-    let slot = BoxSlot { actor: f.a, holder: m, role: Role::Read, epoch: f.forks[0] };
+    let slot = BoxSlot { thing: f.a, holder: m, role: Role::Read, epoch: f.forks[0] };
     let other = Secret32::from_bytes([1; 32]);
     let item = BoxItem { role: Role::Read, epoch: osis_crypto::Epoch::derive(&f.a, Role::Read, 7, &other).unwrap(), secret: other };
     assert!(seal_box(kem.public(), &slot, Some(ep(1, 0x30)), &item, &mut f.rng).is_err());
@@ -210,7 +210,7 @@ fn box_checks() {
 /// (built by hand: the sealer refuses it), to the KEM key of `keyset`.
 fn lying_box(f: &mut Forked, holder: osis_base::Tid, keyset: Option<(osis_crypto::Epoch, &osis_crypto::KemPublicKey)>) -> Secrets {
     let (ks, pk) = keyset.unwrap();
-    let slot = BoxSlot { actor: f.a, holder, role: Role::Read, epoch: f.forks[0] };
+    let slot = BoxSlot { thing: f.a, holder, role: Role::Read, epoch: f.forks[0] };
     let form = osis_crypto::BoxForm::Sealed { keyset: Some(ks), suite: 1 };
     let payload = osis_base::cbor::encode(&osis_base::Value::List(vec![
         osis_base::Value::Int(0),
@@ -228,8 +228,8 @@ fn lying_box(f: &mut Forked, holder: osis_base::Tid, keyset: Option<(osis_crypto
 #[test]
 fn sizes() {
     let mut f = forked();
-    let (m, me) = (tid(3), actor_epochs(0x30));
-    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(m, Role::Read, &me), &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
+    let (m, me) = (tid(3), fixed_epochs(0x30));
+    let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(m, Role::Read, &me), &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
     for b in w.boxes.values() {
         let enc = osis_base::cbor::encode(&osis_schema::Codec::to_value(b));
         assert!((1200..1300).contains(&enc.len()), "{}", enc.len());
@@ -296,10 +296,10 @@ fn reading_only_through_history() {
 #[test]
 fn lying_box_ignored_in_either_order_spec_crypto_4() {
     let mut f = forked();
-    let (g, ge) = (tid(5), actor_epochs(0x50));
+    let (g, ge) = (tid(5), fixed_epochs(0x50));
     let kem = osis_crypto::role_kem(ge.read.secret(&ep(1, 0x50)).unwrap());
     let lie = lying_box(&mut f, g, Some((ep(1, 0x50), kem.public())));
-    let grant = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &actor_rcpt(g, Role::Read, &ge), &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
+    let grant = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(g, Role::Read, &ge), &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
     let mut s = f.s.clone();
     grant.apply(&mut s);
     let opener = Opener { holder: g, epochs: &ge };

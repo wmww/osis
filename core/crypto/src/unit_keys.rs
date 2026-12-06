@@ -45,7 +45,7 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
 }
 
 /// Digest of an open: BLAKE3(canonical `[side, unit_tid, challenge, static_key]`) (spec/wire.md
-/// §11.2), `side` the signer's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
+/// §11.2), `side` the signing side's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
 /// other side's Hello challenge. Invariant, as for `proof_digest`: an open signature made as one
 /// side verifies as no other, so a peer that copies this side's challenge into its own Hello
 /// cannot offer a signature it was sent back as its own (model `ON_side`).
@@ -105,11 +105,11 @@ mod tests {
         assert_eq!(role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32])).verifying_key(), SigningSecret::from_seed(&role_key_seed(RoleKey::Sync, &Secret32::from_bytes([1; 32]))).verifying_key());
     }
 
-    // spec/wire.md §11.2: an open signature binds its signer's side; one made by either side
+    // spec/wire.md §11.2: an open signature binds its signing side; one made by either side
     // verifies only as that side's, so a signature sent to a peer is no signature of the peer's
     // (on a connection whose challenges the peer copied, model `ON_side`).
     #[test]
-    fn an_open_signature_binds_its_signers_side_spec_wire_11_2() {
+    fn an_open_signature_binds_its_signing_side_spec_wire_11_2() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
         let pk = k.verifying_key();
         let (l, c, s) = (Tid::from_bytes([1; 15]), [2; 32], [3; 32]);

@@ -1,4 +1,4 @@
-//! Shared fixtures: actors with explicit epochs, recipients.
+//! Shared fixtures: things with explicit epochs, recipients.
 
 use osis_base::{Role, Tid};
 use osis_crypto::{Epoch, Secret32, SeededRng};
@@ -27,8 +27,8 @@ pub fn roles(r: &[Role]) -> BTreeSet<Role> {
     r.iter().copied().collect()
 }
 
-/// An actor holding one explicit secret per role at epoch (1, b).
-pub fn actor_epochs(b: u8) -> ActorEpochs {
+/// A thing holding one explicit secret per role at epoch (1, b).
+pub fn fixed_epochs(b: u8) -> ActorEpochs {
     let mut a = ActorEpochs::default();
     for (i, r) in ROLES.into_iter().enumerate() {
         a.role_mut(r).set_secret(ep(1, b), Secret32::from_bytes([b.wrapping_add(i as u8); 32]));
@@ -37,7 +37,7 @@ pub fn actor_epochs(b: u8) -> ActorEpochs {
     a
 }
 
-/// `keys.0` of an actor from its newest held secrets.
+/// `keys.0` of a thing from its newest held secrets.
 pub fn keys_of(a: &ActorEpochs) -> Keys {
     let mut k = Keys::default();
     for r in ROLES {
@@ -54,7 +54,7 @@ pub fn keys_of(a: &ActorEpochs) -> Keys {
     k
 }
 
-pub fn actor_rcpt(holder: Tid, role: Role, a: &ActorEpochs) -> Recipient {
+pub fn sealed_rcpt(holder: Tid, role: Role, a: &ActorEpochs) -> Recipient {
     Recipient { holder, role, keys: HolderKeys::from_keys(&keys_of(a)).unwrap(), floor: 0, derives: false }
 }
 
@@ -73,9 +73,9 @@ pub fn applied(rot: &osis_keys::Rotation, view: &ActorEpochs, id: u8) -> ActorEp
     a
 }
 
-/// Actor A (mint admin P) after its own-secrets switch, boxing `extra` too.
+/// Thing A (mint admin P) after its own-secrets switch, boxing `extra` too.
 pub fn switched(extra: &[Recipient], rg: &mut osis_crypto::SeededRng) -> (Tid, Tid, ActorEpochs, ActorEpochs, osis_schema::core_types::Secrets) {
-    let (a, p, pe) = (tid(1), tid(2), actor_epochs(0x20));
+    let (a, p, pe) = (tid(1), tid(2), fixed_epochs(0x20));
     let mut view = ActorEpochs::derived(&pe, &a);
     let mut holders = vec![admin_rcpt(p, &pe)];
     holders.extend_from_slice(extra);

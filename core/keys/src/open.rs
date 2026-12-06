@@ -24,19 +24,19 @@ pub struct Opened {
     pub secret: Secret32,
 }
 
-/// Opens every box of `actor`'s `secrets.0` addressed to the opener. Boxes it cannot open (a key
+/// Opens every box of `thing`'s `secrets.0` addressed to the opener. Boxes it cannot open (a key
 /// it does not hold, bad bytes) are returned with the reason; they are not fatal.
-pub fn open_boxes(actor: &Tid, secrets: &Secrets, opener: &Opener) -> (Vec<Opened>, Vec<(BoxKey, Error)>) {
-    open_boxes_where(actor, secrets, opener, |_| true)
+pub fn open_boxes(thing: &Tid, secrets: &Secrets, opener: &Opener) -> (Vec<Opened>, Vec<(BoxKey, Error)>) {
+    open_boxes_where(thing, secrets, opener, |_| true)
 }
 
 /// `open_boxes` over the boxes whose key `try_key` takes.
-fn open_boxes_where(actor: &Tid, secrets: &Secrets, opener: &Opener, try_key: impl Fn(&BoxKey) -> bool) -> (Vec<Opened>, Vec<(BoxKey, Error)>) {
+fn open_boxes_where(thing: &Tid, secrets: &Secrets, opener: &Opener, try_key: impl Fn(&BoxKey) -> bool) -> (Vec<Opened>, Vec<(BoxKey, Error)>) {
     let holder = opener.holder;
     let mut out = Vec::new();
     let mut failed = Vec::new();
     for (k, b) in secrets.boxes.iter().filter(|(k, _)| k.holder.0 == holder && try_key(k)) {
-        match open_one(actor, k, b, opener) {
+        match open_one(thing, k, b, opener) {
             Ok(Some(o)) => out.push(o),
             Ok(None) => {}
             Err(e) => failed.push((k.clone(), e)),
@@ -48,21 +48,21 @@ fn open_boxes_where(actor: &Tid, secrets: &Secrets, opener: &Opener, try_key: im
 /// Whether `secrets` holds a box at `k` that is not ignored as far as its bytes show
 /// (spec/crypto.md §4 Boxes): to the public an open box naming its key's epoch, to a thing a box
 /// of another form (whose secret only its holder can check).
-pub fn has_box(actor: &Tid, secrets: &Secrets, k: &BoxKey) -> bool {
+pub fn has_box(thing: &Tid, secrets: &Secrets, k: &BoxKey) -> bool {
     let Some(b) = secrets.boxes.get(k) else { return false };
     match b {
         SecretBox::Open(payload) => {
             k.holder.0.is_public()
-                && from_schema(&k.epoch).is_ok_and(|epoch| read_open_box(&BoxSlot { actor: *actor, holder: k.holder.0, role: k.role, epoch }, payload).is_ok())
+                && from_schema(&k.epoch).is_ok_and(|epoch| read_open_box(&BoxSlot { thing: *thing, holder: k.holder.0, role: k.role, epoch }, payload).is_ok())
         }
         _ => !k.holder.0.is_public(),
     }
 }
 
 /// `Ok(None)`: the opener holds no key for this box.
-fn open_one(actor: &Tid, k: &BoxKey, b: &SecretBox, opener: &Opener) -> Result<Option<Opened>, Error> {
+fn open_one(thing: &Tid, k: &BoxKey, b: &SecretBox, opener: &Opener) -> Result<Option<Opened>, Error> {
     let epoch = from_schema(&k.epoch)?;
-    let slot = BoxSlot { actor: *actor, holder: k.holder.0, role: k.role, epoch };
+    let slot = BoxSlot { thing: *thing, holder: k.holder.0, role: k.role, epoch };
     // the open form is the public's alone, and the public's boxes are of it alone (spec/crypto.md
     // §4 Boxes): any other pairing is ignored
     if k.holder.0.is_public() != matches!(b, SecretBox::Open(_)) {
@@ -121,7 +121,7 @@ pub type HistoryAlts = BTreeMap<HistoryKey, Vec<Vec<u8>>>;
 /// `from`: the source when `secrets` is a pending commit's: what its history boxes list is
 /// reading-only, and so is what a reading-only secret opens (it inherits that secret's sources);
 /// neither supersedes anything.
-pub fn open_histories(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, from: Option<Unchecked>) -> Vec<(HistoryKey, Error)> {
+pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, from: Option<Unchecked>) -> Vec<(HistoryKey, Error)> {
     let mut failed: BTreeMap<HistoryKey, Error> = BTreeMap::new();
     // keys tried, and whether with a secret not reading-only (one that becomes so tries again)
     let mut done: BTreeMap<HistoryKey, bool> = BTreeMap::new();
@@ -147,7 +147,7 @@ pub fn open_histories(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs
             let mut opened_any = false;
             let (mut named, mut listed, mut floor) = (BTreeSet::new(), BTreeSet::new(), None);
             for c in std::iter::once(ct).chain(alts.get(k).into_iter().flatten()) {
-                let Ok(h) = open_history(&s, actor, k.role, &e, c) else { continue };
+                let Ok(h) = open_history(&s, thing, k.role, &e, c) else { continue };
                 // an entry whose names do not parse opens nothing
                 let Some(names) = Names::from_value(&h.names) else { continue };
                 opened_any = true;
@@ -192,29 +192,29 @@ pub fn open_histories(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs
     failed.into_iter().collect()
 }
 
-/// Everything a node learns from `actor`'s `secrets.0`: the epochs named, its boxes' secrets,
+/// Everything a node learns from `thing`'s `secrets.0`: the epochs named, its boxes' secrets,
 /// then older ones by history. Establishes nothing (spec/crypto.md §4): the caller records
 /// `SecretsWrite::rotated` per held valid rotation commit and `snapshot_keyed` per held snapshot,
 /// and its view establishes (`ActorEpochs::establish`).
 /// `unchecked`: `None` when `secrets` is the applied valid state; the source for boxes of a
 /// pending commit, whose secrets are kept for reading only (spec/crypto.md §4). Returns what
 /// could not be opened.
-pub fn ingest(actor: &Tid, secrets: &Secrets, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
-    ingest_with(actor, secrets, &HistoryAlts::new(), opener, epochs, unchecked)
+pub fn ingest(thing: &Tid, secrets: &Secrets, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+    ingest_with(thing, secrets, &HistoryAlts::new(), opener, epochs, unchecked)
 }
 
 /// `ingest_with` with no box to open: what the secrets `epochs` holds already learn from
-/// `actor`'s `secrets.0` by history (a thing minted with a key, its secrets the key holder's alone,
+/// `thing`'s `secrets.0` by history (a thing minted with a key, its secrets the key holder's alone,
 /// boxed to nobody).
-pub fn ingest_held(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+pub fn ingest_held(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     if unchecked.is_none() {
         observe_secrets(secrets, epochs)?;
     }
-    Ok(open_histories(actor, secrets, alts, epochs, unchecked).into_iter().map(|(_, e)| e).collect())
+    Ok(open_histories(thing, secrets, alts, epochs, unchecked).into_iter().map(|(_, e)| e).collect())
 }
 
 /// `ingest` trying every live entry of the history keys in `alts`.
-pub fn ingest_with(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+pub fn ingest_with(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     // an unchecked source records no epoch beyond its bounded reading-only secrets
     if unchecked.is_none() {
         observe_secrets(secrets, epochs)?;
@@ -233,10 +233,10 @@ pub fn ingest_with(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &
     let held = |k: &BoxKey| {
         from_schema(&k.epoch).is_ok_and(|e| {
             let r = epochs.role(k.role);
-            r.secret(&e).is_some_and(|s| e.names(actor, k.role, s)) || unchecked.is_some_and(|u| r.get(&e).is_some_and(|i| i.secret.is_some() && i.reading.iter().any(|x| x.commit == u.commit)))
+            r.secret(&e).is_some_and(|s| e.names(thing, k.role, s)) || unchecked.is_some_and(|u| r.get(&e).is_some_and(|i| i.secret.is_some() && i.reading.iter().any(|x| x.commit == u.commit)))
         })
     };
-    let (opened, failed) = open_boxes_where(actor, secrets, opener, |k| !held(k));
+    let (opened, failed) = open_boxes_where(thing, secrets, opener, |k| !held(k));
     for o in opened {
         let re = epochs.role_mut(o.role);
         match unchecked {
@@ -245,6 +245,6 @@ pub fn ingest_with(actor: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &
         }
     }
     let mut errs: Vec<Error> = failed.into_iter().map(|(_, e)| e).collect();
-    errs.extend(open_histories(actor, secrets, alts, epochs, unchecked).into_iter().map(|(_, e)| e));
+    errs.extend(open_histories(thing, secrets, alts, epochs, unchecked).into_iter().map(|(_, e)| e));
     Ok(errs)
 }

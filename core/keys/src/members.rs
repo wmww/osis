@@ -112,15 +112,15 @@ pub fn stale(k: &Epoch, keysets: &Keysets, tainted: &BTreeSet<Epoch>) -> bool {
     keysets.invalid.contains(k) || tainted.contains(k) || keysets.valid.values().any(|l| l.contains(k))
 }
 
-/// The epochs at which `boxes` (an actor's held box keys of one role, as (holder, epoch)) box a
+/// The epochs at which `boxes` (a thing's held box keys of one role, as (holder, epoch)) box a
 /// holder whose grant on it is keyless (`no_access`): for a holder M, its tainted keysets
-/// (rule 4b); for the actor A a node may rotate, the current epochs it re-keys (the knowing
+/// (rule 4b); for the thing A a node may rotate, the current epochs it re-keys (the knowing
 /// re-key, rule 4).
 ///
 /// Invariant (4b, with the knowing re-key: one predicate): a box to a holder with a keyless grant
 /// is a key cycle a sealer lacking the earlier grant formed; a node holding that grant never
 /// seals to such a keyset nor encrypts under an epoch boxing one, so a party removed from an
-/// actor on the cycle reads none of its new content once the writer holds the grants and the
+/// thing on the cycle reads none of its new content once the writer holds the grants and the
 /// cycle's commits. While a grant stays hidden from a sealer, its re-seals re-form the cycle and
 /// each costs the knowing side one more rotation.
 pub fn boxing_keyless(boxes: impl IntoIterator<Item = (Tid, Epoch)>, no_access: impl Fn(&Tid) -> bool) -> BTreeSet<Epoch> {
@@ -140,10 +140,10 @@ pub struct Grant<K> {
 /// holds). In the agreed order a grant gives key access unless its target's key already yields its holder's over the grants given key access
 /// before it (the grant would close a cycle): the earlier grant wins.
 ///
-/// Invariant: the grants given key access hold no cycle, so no actor's key yields its own
+/// Invariant: the grants given key access hold no cycle, so no thing's key yields its own
 /// through others (a party removed from X reads nothing of X's new content through Y), and the
 /// greedy choice keeps every grant that closes no cycle. Only a grant inside a strongly
-/// connected component of all the grants can close one (any path between two of its actors stays
+/// connected component of all the grants can close one (any path between two of its things stays
 /// inside it), so only those are judged one by one: a graph without cycles costs one pass.
 pub fn key_access<K: Ord>(mut grants: Vec<Grant<K>>) -> BTreeSet<(Tid, Tid)> {
     grants.sort_by(|a, b| (&a.order, a.target, a.holder).cmp(&(&b.order, b.target, b.holder)));
@@ -161,7 +161,7 @@ pub fn key_access<K: Ord>(mut grants: Vec<Grant<K>>) -> BTreeSet<(Tid, Tid)> {
 }
 
 /// Whether `h`'s key yields `a`'s over `keyed` (holder -> targets with key access): `h` is `a`,
-/// or holds a keyed grant on an actor whose key yields `a`'s.
+/// or holds a keyed grant on a thing whose key yields `a`'s.
 fn yields(keyed: &BTreeMap<Tid, Vec<Tid>>, h: Tid, a: Tid) -> bool {
     let mut seen = BTreeSet::from([h]);
     let mut work = vec![h];
@@ -174,7 +174,7 @@ fn yields(keyed: &BTreeMap<Tid, Vec<Tid>>, h: Tid, a: Tid) -> bool {
     false
 }
 
-/// The strongly connected component of each actor of the directed graph `grants` (from, to), as
+/// The strongly connected component of each thing of the directed graph `grants` (from, to), as
 /// a component number (Kosaraju, iterative: chains have no depth bound).
 fn components(grants: impl Iterator<Item = (Tid, Tid)>) -> BTreeMap<Tid, usize> {
     let mut out_: BTreeMap<Tid, Vec<Tid>> = BTreeMap::new();
@@ -347,14 +347,14 @@ mod tests {
         assert_eq!(k, BTreeSet::from([(t(1), t(2))]), "the other order");
         // a hidden earlier grant: the later one alone has key access
         assert!(key_access(vec![g(2, 2, 1)]).is_empty());
-        // an actor holding a role on itself
+        // a thing holding a role on itself
         assert_eq!(key_access(vec![g(1, 3, 3)]), BTreeSet::from([(t(3), t(3))]));
         // ties by target, then holder
         assert_eq!(key_access(vec![g(1, 2, 1), g(1, 1, 2)]), BTreeSet::from([(t(2), t(1))]));
     }
 
-    // a 3-cycle: the last grant closing it is keyless; a holder below the cycle and an actor
-    // the cycle holds keep theirs; two cycles through one actor each lose their last grant.
+    // a 3-cycle: the last grant closing it is keyless; a holder below the cycle and a thing
+    // the cycle holds keep theirs; two cycles through one thing each lose their last grant.
     #[test]
     fn key_access_three_cycle_and_below() {
         // X(1) in Y(2) in Z(3) in X: Y holds X, Z holds Y, X holds Z (last); W(4) holds X; X holds V(5)

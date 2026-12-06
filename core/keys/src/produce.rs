@@ -52,7 +52,7 @@ impl HolderKeys {
     }
 }
 
-/// A holder to box: its tid, its role on the actor, its keys, and its floor on the actor (spec/crypto.md
+/// A holder to box: its tid, its role on the thing, its keys, and its floor on the thing (spec/crypto.md
 /// §4, Floors: boxed only at read epochs whose floor is at least it). The public (`Tid::PUBLIC`)
 /// has no keys: it is boxed in the open form (`Recipient::public`).
 #[derive(Clone, Debug)]
@@ -81,10 +81,10 @@ struct Item<'a> {
 
 /// Writes `rcpt`'s boxes for `items` into `out`, one per (role, epoch), keyed with it. False
 /// when a needed keyset is unknown.
-fn box_items(actor: &Tid, rcpt: &Recipient, items: &[Item], rng: &mut dyn CryptoRngCore, out: &mut SecretsWrite) -> Result<bool, Error> {
+fn box_items(thing: &Tid, rcpt: &Recipient, items: &[Item], rng: &mut dyn CryptoRngCore, out: &mut SecretsWrite) -> Result<bool, Error> {
     let holder = rcpt.holder;
     for i in items {
-        let slot = BoxSlot { actor: *actor, holder, role: i.role, epoch: i.epoch };
+        let slot = BoxSlot { thing: *thing, holder, role: i.role, epoch: i.epoch };
         let key = box_key(holder, i.role, &i.epoch);
         // the public: the secret in clear, and no record (it holds no keys, spec/crypto.md
         // §4 Boxes). Invariant: the open form is written only to the zero tid, so a secret is
@@ -110,7 +110,7 @@ fn box_items(actor: &Tid, rcpt: &Recipient, items: &[Item], rng: &mut dyn Crypto
     Ok(true)
 }
 
-/// Whether a box to an actor holder is symmetric under its secret at `own` (the holder's newest
+/// Whether a box to a holder is symmetric under its secret at `own` (the holder's newest
 /// the writer holds) rather than sealed to its `keyset` epoch (the newest the writer holds):
 /// unless that keyset is newer.
 pub fn symmetric_box(own: &Epoch, keyset: Option<&Epoch>) -> bool {
@@ -152,7 +152,7 @@ pub struct Rotated {
 }
 
 /// The lowerings every keyset of a rotation carries (spec/crypto.md §4, Carried lowerings): the
-/// commits lowering a writer or admin of the actor or of an actor below it that the rotator
+/// commits lowering a writer or admin of the thing or of a thing below it that the rotator
 /// holds in effect (`lowerings`), and whether the rotation's own commit is one (`lowers`: a
 /// keyset cannot name its own commit). A node holds the keyset only once it holds them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -242,19 +242,19 @@ fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -
     held_secrets.boxes.keys().filter(|k| carried.get(&k.role).is_some_and(|c| from_schema(&k.epoch).is_ok_and(|e| c.contains(&e)))).cloned().collect()
 }
 
-/// Rotates `roles` of `actor` (spec/crypto.md §4, spec/permissions.md §3): per role a fresh
+/// Rotates `roles` of `thing` (spec/crypto.md §4, spec/permissions.md §3): per role a fresh
 /// secret at n+1 (n = greatest n of its current and unsuperseded epochs, held or not; epochs merely
 /// seen, with no valid rotation commit or snapshot, never count), boxes for every holder holding
 /// the role (mint admin included while its record grant stands), the history box of every
 /// distinct earlier established secret held with `names` (spec/crypto.md §4: the departures from
-/// `actor` the rotator holds), the keyset listing every current and unsuperseded epoch but foreign ones, and the removal of the role's boxes at the epochs whose
+/// `thing` the rotator holds), the keyset listing every current and unsuperseded epoch but foreign ones, and the removal of the role's boxes at the epochs whose
 /// secret is held. No current secret is needed: an epoch the rotator cannot open is superseded
 /// unread, and a holder of its secret adds it to the new epoch's history (`history_adds`).
-/// `held` is the rotator's established view of the actor (derived epochs included);
-/// `held_secrets` the actor's `secrets.0`. Records no holder
+/// `held` is the rotator's established view of the thing (derived epochs included);
+/// `held_secrets` the thing's `secrets.0`. Records no holder
 /// left out (`rotate_leaving_out`).
-pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], names: &Names, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
-    rotate_leaving_out(actor, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), &Derive::default(), names, false, None, rng)
+pub fn rotate(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], names: &Names, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
+    rotate_leaving_out(thing, roles, held, held_secrets, holders, &LeftOut::new(), &Carried::default(), &BTreeSet::new(), &Derive::default(), names, false, None, rng)
 }
 
 /// `rotate`, each rotated role's keyset recording `left_out` (the holders the rotation
@@ -269,7 +269,7 @@ pub fn rotate(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secr
 /// Derived epochs), each from the mint admin's epoch and secret given, under a fresh salt; the
 /// caller decides by May derive and boxes no derived epoch to the mint admin (`holders`).
 #[allow(clippy::too_many_arguments)]
-pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, derive: &Derive, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
+pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, derive: &Derive, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
     if seed.is_some() && (ROLES.iter().any(|q| held.role(*q).epochs().next().is_some()) || !derive.is_empty()) {
         return Err(Error::Mismatch("only a random rotation from none takes a link key's seed"));
     }
@@ -285,7 +285,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         // wherever its secret is not held, so it counts for n and is listed
         let current: BTreeSet<Epoch> = re.current().into_iter().chain(re.unsuperseded()).chain(re.lapsed()).collect();
         // no epoch of any role at all (none derived either: minted with a key), n counted
-        // as 0; an actor with epochs of other roles but none current of this one cannot rotate it
+        // as 0; a thing with epochs of other roles but none current of this one cannot rotate it
         let n = match current.iter().map(Epoch::n).max() {
             Some(n) => n,
             None if ROLES.iter().all(|q| held.role(*q).epochs().next().is_none()) => 0,
@@ -300,7 +300,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         });
         let (epoch, secret) = match (derive.get(&r), &salt) {
             (Some((me, ms)), Some(salt)) => {
-                let (e, s) = ActorEpochs::derived_epoch(actor, r, me, ms, salt);
+                let (e, s) = ActorEpochs::derived_epoch(thing, r, me, ms, salt);
                 (e, RoleSecret::new(s))
             }
             _ => {
@@ -308,7 +308,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
                     Some(s) => osis_crypto::link_key_role_secret(s, r),
                     None => Secret32::random(rng),
                 });
-                (Epoch::derive(actor, r, n + 1, &secret)?, secret)
+                (Epoch::derive(thing, r, n + 1, &secret)?, secret)
             }
         };
         // the floor (spec/crypto.md §4, Floors): a cut's own n; else the greatest floor among
@@ -335,7 +335,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         // every earlier roles secret held, the carry rule aside (spec/crypto.md §4, Roles secrets)
         let roles = re.held_roles().into_iter().filter(|(e, _)| e.n() <= n).collect();
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
-        secrets.history.insert(history_key(r, &epoch), seal_history(&secret, actor, r, &epoch, &entry)?);
+        secrets.history.insert(history_key(r, &epoch), seal_history(&secret, thing, r, &epoch, &entry)?);
         // the keyset lists its current epochs but derived ones (listed by salt) and foreign ones
         // (spec/crypto.md §4 Holders, Foreign: its history box carries them; listed, the other
         // side of a fork below would find its own keysets stale, ForkDepth `FD_fork_list`)
@@ -387,7 +387,7 @@ pub fn rotate_leaving_out(actor: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role == Role::Write || m.derives || derive.mint_admin == Some(m.holder));
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
-            box_items(actor, m, &items, rng, &mut secrets)?;
+            box_items(thing, m, &items, rng, &mut secrets)?;
         }
     }
     // each box to a holder recorded beside its keyset, naming the keysets the box names
@@ -440,11 +440,11 @@ impl HistoryBox {
 /// writes it.
 pub type HistoryBoxes = BTreeMap<(Role, Epoch), HistoryBox>;
 
-/// The history boxes this node writes for the current established epochs of `actor` whose secret
+/// The history boxes this node writes for the current established epochs of `thing` whose secret
 /// it holds (spec/crypto.md §4): each opened live entry's secrets (`alts`: the live entries of
 /// keys holding several), plus every earlier established secret held, and the names of a met
 /// entry (`names_held`). An epoch no met entry names is left out: nothing is written under it.
-pub fn history_boxes(actor: &Tid, held: &ActorEpochs, secrets: &Secrets, alts: &HistoryAlts, names_held: &dyn Held) -> HistoryBoxes {
+pub fn history_boxes(thing: &Tid, held: &ActorEpochs, secrets: &Secrets, alts: &HistoryAlts, names_held: &dyn Held) -> HistoryBoxes {
     let mut out = HistoryBoxes::new();
     for r in ROLES {
         let re = held.role(r);
@@ -457,7 +457,7 @@ pub fn history_boxes(actor: &Tid, held: &ActorEpochs, secrets: &Secrets, alts: &
             let mut roles: BTreeMap<Epoch, Secret32> = BTreeMap::new();
             let mut roles_listed = BTreeSet::new();
             for ct in secrets.history.get(&k).into_iter().chain(alts.get(&k).into_iter().flatten()) {
-                let Ok(h) = open_history(s, actor, r, &e, ct) else { continue };
+                let Ok(h) = open_history(s, thing, r, &e, ct) else { continue };
                 for (x, sx) in h.earlier {
                     listed.insert(x);
                     earlier.insert(x, sx);
@@ -489,14 +489,14 @@ pub fn history_boxes(actor: &Tid, held: &ActorEpochs, secrets: &Secrets, alts: &
 /// epochs it may encrypt under) carrying an earlier secret or roles secret no live entry lists,
 /// each written whole beside the entries there (a put of a new entry, resetting nothing: any
 /// holder of the epoch may add one). Empty when every one held is listed already.
-pub fn history_adds(actor: &Tid, held: &ActorEpochs, hist: &HistoryBoxes) -> Result<SecretsWrite, Error> {
+pub fn history_adds(thing: &Tid, held: &ActorEpochs, hist: &HistoryBoxes) -> Result<SecretsWrite, Error> {
     let mut out = SecretsWrite::default();
     for ((r, e), h) in hist {
         if !h.adds() {
             continue;
         }
         let Some(s) = held.role(*r).get(e).and_then(|i| i.checked()) else { continue };
-        out.history.insert(history_key(*r, e), seal_history(s, actor, *r, e, &h.entry())?);
+        out.history.insert(history_key(*r, e), seal_history(s, thing, *r, e, &h.entry())?);
     }
     Ok(out)
 }
@@ -507,20 +507,20 @@ pub fn history_adds(actor: &Tid, held: &ActorEpochs, hist: &HistoryBoxes) -> Res
 /// live entries list and what this node holds). `Ok(None)` when a needed keyset is unknown;
 /// `Error::NoSecret` when a role has no such epoch held.
 pub fn box_holder(
-    actor: &Tid,
+    thing: &Tid,
     held: &ActorEpochs,
     hist: &HistoryBoxes,
     rcpt: &Recipient,
     roles: &BTreeSet<Role>,
     rng: &mut dyn CryptoRngCore,
 ) -> Result<Option<SecretsWrite>, Error> {
-    let mut out = box_at(actor, held, hist, rcpt, roles, &|_, _| true, rng)?;
+    let mut out = box_at(thing, held, hist, rcpt, roles, &|_, _| true, rng)?;
     // a grant with history also boxes each dropped epoch held that the holder's floor allows: no
     // history entry carries it on (spec/crypto.md §4, Floors)
     if let Some(w) = &mut out
         && roles.contains(&Role::Read)
         && rcpt.role >= Role::Read
-        && !box_items(actor, rcpt, &dropped_items(held, rcpt, held.role(Role::Read).dropped()), rng, w)?
+        && !box_items(thing, rcpt, &dropped_items(held, rcpt, held.role(Role::Read).dropped()), rng, w)?
     {
         return Ok(None);
     }
@@ -529,9 +529,9 @@ pub fn box_holder(
 
 /// The **tip add** (spec/crypto.md §4, Floors): boxes of the dropped epochs `epochs` (secrets
 /// held) to `rcpt`, each that its floor allows. `Ok(None)` when a needed keyset is unknown.
-pub fn box_dropped(actor: &Tid, held: &ActorEpochs, rcpt: &Recipient, epochs: &BTreeSet<Epoch>, rng: &mut dyn CryptoRngCore) -> Result<Option<SecretsWrite>, Error> {
+pub fn box_dropped(thing: &Tid, held: &ActorEpochs, rcpt: &Recipient, epochs: &BTreeSet<Epoch>, rng: &mut dyn CryptoRngCore) -> Result<Option<SecretsWrite>, Error> {
     let mut out = SecretsWrite::default();
-    Ok(box_items(actor, rcpt, &dropped_items(held, rcpt, epochs.iter().copied()), rng, &mut out)?.then_some(out))
+    Ok(box_items(thing, rcpt, &dropped_items(held, rcpt, epochs.iter().copied()), rng, &mut out)?.then_some(out))
 }
 
 /// The items of dropped read epochs `epochs` whose secret is held and `rcpt`'s floor allows.
@@ -545,7 +545,7 @@ fn dropped_items<'a>(held: &'a ActorEpochs, rcpt: &Recipient, epochs: impl IntoI
 /// `Error::NoSecret` when a role
 /// has no such epoch held.
 pub fn reseal_holder(
-    actor: &Tid,
+    thing: &Tid,
     held: &ActorEpochs,
     boxed: &Secrets,
     hist: &HistoryBoxes,
@@ -553,12 +553,12 @@ pub fn reseal_holder(
     roles: &BTreeSet<Role>,
     rng: &mut dyn CryptoRngCore,
 ) -> Result<Option<SecretsWrite>, Error> {
-    box_at(actor, held, hist, rcpt, roles, &|r, e| !has_box(actor, boxed, &box_key(rcpt.holder, r, e)), rng)
+    box_at(thing, held, hist, rcpt, roles, &|r, e| !has_box(thing, boxed, &box_key(rcpt.holder, r, e)), rng)
 }
 
 /// `box_holder` at the current epochs `want` names.
 fn box_at(
-    actor: &Tid,
+    thing: &Tid,
     held: &ActorEpochs,
     hist: &HistoryBoxes,
     rcpt: &Recipient,
@@ -586,12 +586,12 @@ fn box_at(
         }
     }
     let mut out = SecretsWrite::default();
-    if !box_items(actor, rcpt, &items, rng, &mut out)? {
+    if !box_items(thing, rcpt, &items, rng, &mut out)? {
         return Ok(None);
     }
     for i in &items {
         if let Some(h) = hist.get(&(i.role, i.epoch)) {
-            out.history.insert(history_key(i.role, &i.epoch), seal_history(i.secret, actor, i.role, &i.epoch, &h.entry())?);
+            out.history.insert(history_key(i.role, &i.epoch), seal_history(i.secret, thing, i.role, &i.epoch, &h.entry())?);
         }
     }
     Ok(Some(out))

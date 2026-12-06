@@ -20,7 +20,7 @@ pub enum Domain {
     Stamp,
     Deposit,
     Delete,
-    /// An actor's proof on a connection (spec/sync-opens.md §2, spec/wire.md §11.2).
+    /// A proof on a connection of a thing a node acts for (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
     /// A stamp or deposit signature of an entry deletes are judged by: a role commit or a
     /// request (spec/sync-store.md §6, storage caps).

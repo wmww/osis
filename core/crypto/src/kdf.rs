@@ -87,7 +87,7 @@ pub const BEACON_REPLY: &str = "beacon reply";
 /// The proof credential of a sync key, from its seed (`sync_proof`).
 pub const SYNC_PROOF: &str = "sync proof";
 pub const READ_PROOF: &str = "read proof";
-/// A thing's path key in a split commit, from its independent's read roles secret (spec/crypto.md §5).
+/// A thing's path key in a split commit, from its read roles secret (spec/crypto.md §5 Path entry).
 pub const PATH: &str = "path";
 /// A split entry's commitment to its path key (spec/crypto.md §5 Path entry).
 pub const PATH_COMMIT: &str = "path commit";

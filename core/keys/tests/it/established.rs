@@ -23,7 +23,7 @@ fn holding(c: &BTreeSet<osis_base::CommitId>) -> impl osis_keys::Held + '_ {
     Judge(|k: &osis_keys::Key| c.contains(&k.commit), |ts| u8::try_from(ts).is_ok_and(|b| c.contains(&cid(b))))
 }
 
-/// Actor A (mint admin P); holders a2 (admin, a co-admin's actor) and m1 (read). Node a1 (one of
+/// Thing A (mint admin P); holders a2 (admin, a co-admin's thing) and m1 (read). Node a1 (one of
 /// P's nodes) made A's secrets; node a2 applied that commit.
 struct World {
     a: Tid,
@@ -47,9 +47,9 @@ impl World {
     fn new() -> World {
         let (a, p, a2, m1) = (tid(1), tid(2), tid(3), tid(4));
         let mut g = rng(0);
-        let (pe, a2e, m1e) = (actor_epochs(0x20), actor_epochs(0x30), actor_epochs(0x40));
+        let (pe, a2e, m1e) = (fixed_epochs(0x20), fixed_epochs(0x30), fixed_epochs(0x40));
         let derived = ActorEpochs::derived(&pe, &a);
-        let holders = [actor_rcpt(p, Role::Admin, &pe), actor_rcpt(a2, Role::Admin, &a2e), actor_rcpt(m1, Role::Read, &m1e)];
+        let holders = [sealed_rcpt(p, Role::Admin, &pe), sealed_rcpt(a2, Role::Admin, &a2e), sealed_rcpt(m1, Role::Read, &m1e)];
         let r0 = rotate(&a, &roles_up_to(Role::Admin), &derived, &Secrets::default(), &holders, &osis_keys::Names::default(), &mut g).unwrap();
         let (mut s0, mut a1v) = (Secrets::default(), derived);
         r0.secrets.apply(&mut s0);
@@ -65,9 +65,9 @@ impl World {
 
     fn rcpt(&self, who: Tid) -> Recipient {
         match who {
-            w if w == self.p => actor_rcpt(self.p, Role::Admin, &self.pe),
-            w if w == self.a2 => actor_rcpt(self.a2, Role::Admin, &self.a2e),
-            _ => actor_rcpt(self.m1, Role::Read, &self.m1e),
+            w if w == self.p => sealed_rcpt(self.p, Role::Admin, &self.pe),
+            w if w == self.a2 => sealed_rcpt(self.a2, Role::Admin, &self.a2e),
+            _ => sealed_rcpt(self.m1, Role::Read, &self.m1e),
         }
     }
 
@@ -116,7 +116,7 @@ fn r9_reseal_before_rotation_commit() {
     assert!(!unvouched(&s2, &a2v).unwrap().is_empty());
 
     // In the window a2 re-seals and grants at e0 only.
-    let g = actor_rcpt(tid(5), Role::Read, &actor_epochs(0x50));
+    let g = sealed_rcpt(tid(5), Role::Read, &fixed_epochs(0x50));
     for out in [box_holder(&w.a, &a2v, &hist(&w.a, &a2v, &s2), &g, &roles(&[Role::Read]), &mut w.rng), box_holder(&w.a, &a2v, &hist(&w.a, &a2v, &s2), &g, &roles(&[Role::Read]), &mut w.rng)] {
         let out = out.unwrap().unwrap();
         assert!(out.boxes.keys().all(|k| k.epoch == to_schema(&w.e0)));
@@ -220,13 +220,13 @@ fn snapshot_established_needs_departure() {
     let mut w = World::new();
     let (r1, _, s1) = w.remove_m1();
     let e1 = r1.role(Role::Read).unwrap().epoch;
-    let (g, ge) = (tid(5), actor_epochs(0x50));
+    let (g, ge) = (tid(5), fixed_epochs(0x50));
     let mut v = ActorEpochs::default();
     ingest(&w.a, &s1, &Opener { holder: w.a2, epochs: &w.a2e }, &mut v, None).unwrap();
     assert!(v.read.current().is_empty());
     assert!(snapshot_keyed(&s1, osis_base::CommitId([1; 32]), &mut v).unwrap());
     let holders = [Holder { holder: g, role: Role::Read }];
-    let rc = actor_rcpt(g, Role::Read, &ge);
+    let rc = sealed_rcpt(g, Role::Read, &ge);
     v.establish(&holding(&BTreeSet::new()));
     assert!(!v.read.is_established(&e1), "the removal not held");
     assert!(unvouched(&s1, &v).unwrap().is_empty(), "names aside, a held snapshot keys e1");
@@ -321,11 +321,11 @@ fn jumped_epochs_keep_rotation_possible() {
 }
 
 // spec/crypto.md §3, §4 (Established): headroom, e's n at most 2^62: a writer of the mint admin jumped its epochs past `MAX_FREE_N`;
-// a thing becoming independent still starts its chain at `MAX_FREE_N` at most (derived
+// a thing switching to random epochs still starts its chain at `MAX_FREE_N` at most (derived
 // epochs are capped below it), so a holder holding no secret of the mint admin establishes the switch from the
 // rotation commit alone and the headroom rule needs nothing it cannot check.
 #[test]
-fn independence_from_a_jumped_mint_admin_establishes_at_holders() {
+fn a_switch_to_random_from_a_jumped_mint_admin_establishes_at_holders() {
     let (a, p, m) = (tid(1), tid(2), tid(3));
     let high = osis_keys::MAX_FREE_N + 5;
     let mut pe = ActorEpochs::default();
@@ -333,9 +333,9 @@ fn independence_from_a_jumped_mint_admin_establishes_at_holders() {
         pe.role_mut(r).set_secret(ep(high, 0x20), osis_crypto::Secret32::from_bytes([0x20 + i as u8; 32]));
         pe.role_mut(r).set_established(ep(high, 0x20), Provenance::Fixed);
     }
-    let me = actor_epochs(0x30);
+    let me = fixed_epochs(0x30);
     let admin = Recipient { holder: p, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0, derives: false };
-    let holders = [admin, actor_rcpt(m, Role::Write, &me)];
+    let holders = [admin, sealed_rcpt(m, Role::Write, &me)];
     let rot = rotate(&a, &roles_up_to(Role::Admin), &ActorEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
     let mut s = Secrets::default();
     rot.secrets.apply(&mut s);

@@ -1,4 +1,4 @@
-//! A rotation's names (spec/crypto.md §4): the grant writes on the actor its rotator held that
+//! A rotation's names (spec/crypto.md §4): the grant writes on the thing its rotator held that
 //! pin a holder below a role (each applied write lowering a holder, and each write giving a
 //! holder a role that applied nothing there, marked void), read from its own role timeline and
 //! carried in every history box the rotation writes; the keyset commits to them by their digest,
@@ -17,7 +17,7 @@ pub struct Key {
     pub commit: CommitId,
 }
 
-/// One named grant write on the actor: its commit's key and the holder whose grant it writes;
+/// One named grant write on the thing: its commit's key and the holder whose grant it writes;
 /// `void`: it applied nothing at the rotator (else it applied, lowering the holder).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name {
@@ -38,7 +38,7 @@ impl Name {
     }
 }
 
-/// The rotation commit itself, when it departs a holder of the actor (it cannot name its own
+/// The rotation commit itself, when it departs a holder of the thing (it cannot name its own
 /// ID): its departs mark, its `ts`, author and header `blind` (two nodes of one account sign
 /// as one author, so `ts` and author alone may repeat).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,13 +123,13 @@ impl Names {
     }
 }
 
-/// What a node holds for judging names (spec/crypto.md §4), for one actor.
+/// What a node holds for judging names (spec/crypto.md §4), for one thing.
 pub trait Held {
-    /// `n`'s commit is applied here with its `roles.0` part on the actor, every entry its grant
+    /// `n`'s commit is applied here with its `roles.0` part on the thing, every entry its grant
     /// writes reset known, and its write on `n.holder`'s grant judged as the rotator judged it:
     /// standing here (`GrantWrite::stands`) for an applied name, applying nothing for a void one.
     fn met(&self, n: &Name) -> bool;
-    /// `node` holds role `r` on the actor now, for keys (spec/crypto.md §4, Holds): a departure
+    /// `node` holds role `r` on the thing now, for keys (spec/crypto.md §4, Holds): a departure
     /// a rotation commit itself makes is covered by it while its signer does.
     fn holds(&self, node: &Tid, r: Role) -> bool;
     /// A held valid keyset of epoch `e` of role `r` (a rotation commit's or a compaction
@@ -137,7 +137,7 @@ pub trait Held {
     /// (spec/crypto.md §4, Names: the entry is bound to that body; Covers).
     fn publishes(&self, r: Role, e: &osis_crypto::Epoch, digest: &NamesDigest) -> bool;
     /// The commit `own` names (by `ts`, author and `blind`) is a role commit applied here with
-    /// its `roles.0` delta on the actor, resolved, each of its grant writes on the actor standing
+    /// its `roles.0` delta on the thing, resolved, each of its grant writes on the thing standing
     /// here (spec/crypto.md §4, Met).
     fn departed(&self, own: &Own) -> bool;
     /// Whether `own` is the departs mark of the held commit at `key` (`Own::is_of` its header).

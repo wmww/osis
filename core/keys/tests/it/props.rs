@@ -1,4 +1,4 @@
-//! Random role histories of one actor (spec/crypto.md §4, spec/permissions.md §3): a
+//! Random role histories of one thing (spec/crypto.md §4, spec/permissions.md §3): a
 //! holder departed from a role before an epoch was made opens nothing of that role at it; every
 //! current holder opens the newest epoch of each of its roles after every step.
 
@@ -39,7 +39,7 @@ type Departed = (BTreeSet<Role>, BTreeMap<Role, BTreeSet<Epoch>>);
 
 /// A holder sealed to, or one whose secrets the writer holds (symmetric boxes).
 enum Kind {
-    Actor(ActorEpochs),
+    Sealed(ActorEpochs),
     Own(ActorEpochs),
 }
 
@@ -58,11 +58,11 @@ struct Sim {
 
 impl Sim {
     fn new() -> Sim {
-        let (a, p, pe) = (tid(1), tid(2), actor_epochs(0x20));
+        let (a, p, pe) = (tid(1), tid(2), fixed_epochs(0x20));
         let pool = (0..POOL)
             .map(|i| {
                 let t = tid(10 + i as u8);
-                let k = if i % 2 == 0 { Kind::Actor(actor_epochs(0x30 + i as u8)) } else { Kind::Own(actor_epochs(0x60 + i as u8)) };
+                let k = if i % 2 == 0 { Kind::Sealed(fixed_epochs(0x30 + i as u8)) } else { Kind::Own(fixed_epochs(0x60 + i as u8)) };
                 (t, k)
             })
             .collect();
@@ -74,7 +74,7 @@ impl Sim {
     fn rcpt(&self, i: usize, role: Role) -> Recipient {
         let (t, k) = &self.pool[i];
         match k {
-            Kind::Actor(e) => actor_rcpt(*t, role, e),
+            Kind::Sealed(e) => sealed_rcpt(*t, role, e),
             Kind::Own(e) => Recipient { holder: *t, role, keys: HolderKeys::from_keys(&keys_of(e)).unwrap().with_own(e), floor: 0, derives: false },
         }
     }
@@ -145,7 +145,7 @@ impl Sim {
         let (t, k) = &self.pool[i];
         let mut v = ActorEpochs::default();
         let opener = match k {
-            Kind::Actor(e) | Kind::Own(e) => Opener { holder: *t, epochs: e },
+            Kind::Sealed(e) | Kind::Own(e) => Opener { holder: *t, epochs: e },
         };
         let errs = ingest(&self.a, &self.s, &opener, &mut v, None).unwrap();
         assert!(errs.is_empty(), "{errs:?}");
