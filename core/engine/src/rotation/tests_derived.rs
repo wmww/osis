@@ -699,3 +699,22 @@ fn a_derived_role_rotates_derived_or_not_at_all_spec_crypto_4() {
     let e = lp.peers[0].engine.epochs(&d).unwrap();
     assert!(e.read.current().iter().all(|x| e.read.provenance(x) == Some(Provenance::Derived)), "D's read derived: {:?}", e.read.current().iter().map(|x| e.read.provenance(x)).collect::<Vec<_>>());
 }
+
+// spec/permissions.md §3 (No secret taken back: a box the node's own claim reached gives only
+// while the node holds no grant on the thing of an own thing or a thing it reads, the record
+// grant among them). Peer 0's node reads M, so holds D through M by its record grant: a box its own
+// claim reached on D (one to M) is dropped at its next commit, as for a grantee once its grant
+// applies, so D's secrets are judged by its roles (lost access once it leaves M). Failed when only
+// grant writes counted: a node through M kept its claimed boxes, and every secret of D, forever.
+#[test]
+fn a_node_through_the_mint_admin_takes_nothing_by_its_own_claim_spec_permissions_3() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    let e = lp.peers[0].engine.epochs(&d).unwrap().read.newest_held().unwrap().0;
+    lp.peers[0].engine.core.ix.claimed.insert(d, (Role::Read, e));
+    write(&mut lp, 0, d, 1);
+    assert!(super::claimed::gives(&lp.peers[0].engine.core, &d).is_none(), "nothing given by a claim");
+    assert!(lp.peers[0].engine.core.ix.claimed.get(&d).is_none_or(|s| s.is_empty()), "the claimed box dropped");
+}
