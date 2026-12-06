@@ -191,7 +191,7 @@ pub struct KeysetRec {
     pub lowerings: Vec<CommitId>,
     /// A sync keyset's claim epoch (spec/crypto.md §3).
     pub claim: Option<osis_crypto::Epoch>,
-    /// A write keyset's write key, an admin keyset's delete key (spec/crypto.md §3).
+    /// A write keyset's write key (spec/crypto.md §3).
     pub key: Option<[u8; 32]>,
     /// A sync keyset's step key (spec/sync-store.md §3).
     pub step_key: Option<[u8; 32]>,
@@ -222,7 +222,7 @@ pub struct HeldKeyset {
     /// A sync keyset's claim epoch (spec/crypto.md §3), as its earliest valid body names it
     /// (`since`): every node reads the same one.
     pub claim: Option<osis_crypto::Epoch>,
-    /// Its public key (a write keyset's write key, an admin keyset's delete key) and a sync
+    /// Its public key (a write keyset's write key) and a sync
     /// keyset's step key, as its earliest valid body names them (`since`).
     pub key: Option<[u8; 32]>,
     pub step_key: Option<[u8; 32]>,
@@ -740,7 +740,7 @@ indexes! {
     pub kept: JMap<Tid, BTreeSet<Tid>>,
     /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes
     /// a weighing (`compact::Trigger::owe`) or an owed re-snapshot (`resnapshots_owed`), but may
-    /// not write on yet (`MayWrite::Later`: their minting or delete keys are not here), under
+    /// not write on yet (`MayWrite::Later`: their minting is not here), under
     /// every thing on their record chain: what may move them
     /// (`retention::replace::wake_covers`). Not persisted: an open judges every held
     /// purge-on-replace aspect again, owes the trigger's weighings again
@@ -933,11 +933,10 @@ pub struct Core {
     pub(crate) sync_body_rows: memo::Cutoff<(CommitId, crate::sync::Unit, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
     /// first by `Engine::follow_thing_rows`): how a thing syncs (`Engine::thing_sync`, the one
-    /// copy of it), its secret actor (`secret_actor_row`), whether an actor's keys open it
+    /// copy of it), whether an actor's keys open it
     /// (`opens_row`) and an actor's read floor (`read_floor_row`). Each body reads one row per
     /// thing, not the derivation's reads copied into every commit's.
     pub(crate) thing_syncs: memo::Cutoff<Tid, crate::sync::ThingSync>,
-    pub(crate) secret_actors: memo::Cutoff<Tid, Option<Tid>>,
     /// Each row goes with its thing (`unfollow_thing_rows`: an actor, or a thing its keys open).
     pub(crate) keys_opens: memo::Cutoff<(Tid, Tid), bool>,
     pub(crate) read_floors: memo::Cutoff<Tid, Option<crate::rotation::floors::ReadFloor>>,
@@ -1900,7 +1899,6 @@ impl Core {
             sync_bodies: _,
             sync_body_rows: _,
             thing_syncs: _,
-            secret_actors: _,
             keys_opens: _,
             read_floors: _,
             // which `keys_opens` rows there are, true of them whatever a rollback undoes
@@ -2174,7 +2172,6 @@ impl Core {
             sync_bodies: memo::Cutoff::new("sync: bodies"),
             sync_body_rows: memo::Cutoff::new("sync: body"),
             thing_syncs: memo::Cutoff::new("sync: thing sync"),
-            secret_actors: memo::Cutoff::new("sync: secret actor"),
             keys_opens: memo::Cutoff::new("sync: keys open"),
             read_floors: memo::Cutoff::new("sync: read floor"),
             opens_on: BTreeSet::new(),
@@ -4022,8 +4019,7 @@ mod tests {
     }
 
     // spec/commits.md §4, §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
-    // a commit received a part at a time, and delete-key hints (a
-    // failed promotion keeps its candidate).
+    // and a commit received a part at a time.
     #[test]
     fn failed_transaction_restores_indexes_retention_spec_commits_4() {
         use osis_schema::{PurgeBy};

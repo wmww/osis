@@ -423,12 +423,12 @@ impl<'d> Write<'d> {
                 Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
                 None => None,
             };
-            // a strong it writes whose target nothing carries is no error: it is reported at once
-            // (interim (notes/dependence-proposal.md Build order): was Not carried), O(the strongs written)
+            // a strong it writes whose target is not held is no error: it is reported at once
+            // (spec/sync-set.md §2 Not held), O(the strongs written)
             for (t, ys) in strongs {
-                for target in e.not_carried_among(&t, &ys)? {
-                    let detail = format!("{t} references {target}, which is neither in its sync unit nor held otherwise: it reaches no other node by it");
-                    e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::NotCarried, tids: vec![t, target], commit: None, peer: None, detail });
+                for target in e.not_held_among(&t, &ys)? {
+                    let detail = format!("{t} references {target}, which this node does not hold");
+                    e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::NotHeld, tids: vec![t, target], commit: None, peer: None, detail });
                 }
             }
             Ok(r)

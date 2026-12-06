@@ -10,7 +10,7 @@
 //!   this node logs under S);
 //! - an own deposit: offered (`offers`, to the sources keeping S unread) until stamped or gone.
 //!
-//! Clearing: a node holding S's delete key keeps at most `DEPOSITS_WAITING` (and
+//! Clearing: a writer of S keeps at most `DEPOSITS_WAITING` (and
 //! `DEPOSITS_WAITING_BYTES`) of the deposits in its own store it can do nothing with, judged
 //! again for S each time a deposit of S changed: O(S's deposits), which its deposit budget bounds.
 
@@ -142,7 +142,7 @@ impl Held {
     }
 }
 
-/// spec/sync-deposits.md §2 Clearing deposits: of the deposits a holder of S's delete key can do
+/// spec/sync-deposits.md §2 Clearing deposits: of the deposits a writer of S can do
 /// nothing with (each with its size), the ones it drops to keep at most `DEPOSITS_WAITING` and
 /// `DEPOSITS_WAITING_BYTES`: those with no prefix expiry first, then earliest to expire.
 pub fn to_clear(mut idle: Vec<(Entry, u64)>) -> Vec<BlobId> {

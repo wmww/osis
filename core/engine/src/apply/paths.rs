@@ -216,8 +216,7 @@ fn reopen(tx: &mut Tx<'_>, id: &osis_base::CommitId) {
 }
 
 /// Openers went (records forgotten, read secrets dropped): each held split commit with an entry
-/// decided on a thing of `opened` (`retention::forget::deriving_from` the things going, found
-/// before they went) has its paths decided again from what is held now (the keys its record
+/// decided on a thing of `opened` (the things going, found before they went) has its paths decided again from what is held now (the keys its record
 /// keeps, the roles secrets and records left), as a load decides them; a thing whose entry opens
 /// nowhere now waits (`Wait`). With `refresh` (openers arriving), what a node decided of paths
 /// is a function of what it holds. O(the commits on `opened`).

@@ -31,7 +31,7 @@ impl Engine {
         // in a sync unit read at another node, or still catching up as it moves back: stale here,
         // and this node would serve it to a client as if current (notes/client-port.md §6)
         let away = &self.core.sourced_elsewhere;
-        if !away.is_empty() && (away.contains(t) || self.core.secret_actor(t).is_some_and(|u| away.contains(&u))) {
+        if away.contains(t) {
             return false;
         }
         self.entitled(actor, t) || self.copy_readable_by(actor, t)
@@ -40,7 +40,7 @@ impl Engine {
     /// The permission model's entitlement (spec/sync-judgement.md §1). False for what this node does not
     /// know.
     pub fn entitled(&self, actor: &Tid, t: &Tid) -> bool {
-        self.core.may_read(actor, t)
+        self.core.keys_open(actor, t)
     }
 
     /// Fails `Permission` unless `actor` itself may do all of a confined `m`: every aspect's write,

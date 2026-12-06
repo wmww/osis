@@ -49,7 +49,7 @@ pub type Vx = (Kind, Tid);
 pub enum Class {
     /// At read or above with a read secret: the walk goes on from its strongs.
     Read,
-    /// At sync with a sync secret of its independent: its kept unit, the walk stops.
+    /// At sync with a sync secret of it: its kept unit, the walk stops.
     Kept,
     /// Its role entries alone (spec/sync-set.md §2 Stubs).
     Stub,
@@ -800,7 +800,7 @@ impl Core {
         self.created(x).is_some() && (t == x || self.reads_now(t, x) || self.public_reads(x))
     }
 
-    /// Whether the public reads independent `a` by its own grant there, as `a`'s role commits held
+    /// Whether the public reads `a` by its own grant there, as `a`'s role commits held
     /// here show it. Who writes it: `a`'s admins (a grant on `a`).
     pub(crate) fn public_reads(&self, a: &Tid) -> bool {
         self.roster_of(a).get(&Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
@@ -1315,8 +1315,8 @@ fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     }
     // every part on `y` is a body under its own thing unit: the referrer's units carry nothing of
     // it to fetch again
-    if let Some(u) = tx.core.secret_actor(&y) {
-        crate::flows::pull_anew(tx, &u)?;
+    if tx.core.created(&y).is_some() {
+        crate::flows::pull_anew(tx, &y)?;
     }
     Ok(())
 }
@@ -1531,7 +1531,7 @@ impl Engine {
 
     /// The targets of `x`'s strongs the node does not hold (spec/sync-set.md §2 Not held): none
     /// when the node closure does not hold `x`. O(`x`'s strongs).
-    pub fn not_carried_from(&mut self, x: &Tid) -> Result<Vec<Tid>> {
+    pub fn not_held_from(&mut self, x: &Tid) -> Result<Vec<Tid>> {
         if !self.core.ix.closure.holds(x) {
             return Ok(Vec::new());
         }
@@ -1540,8 +1540,8 @@ impl Engine {
         Ok(ys.into_iter().filter(|y| !self.core.ix.closure.holds(y)).collect())
     }
 
-    /// Those of `ys` that `x` strongly references and `not_carried_from` would name: O(`ys`).
-    pub fn not_carried_among(&mut self, x: &Tid, ys: &BTreeSet<Tid>) -> Result<Vec<Tid>> {
+    /// Those of `ys` that `x` strongly references and `not_held_from` would name: O(`ys`).
+    pub fn not_held_among(&mut self, x: &Tid, ys: &BTreeSet<Tid>) -> Result<Vec<Tid>> {
         if !self.core.ix.closure.holds(x) {
             return Ok(Vec::new());
         }
@@ -1558,13 +1558,13 @@ impl Engine {
         })
     }
 
-    /// Every strong of the node closure `not_carried_from` names, (thing, target): O(the node
+    /// Every strong of the node closure `not_held_from` names, (thing, target): O(the node
     /// closure's strongs).
-    pub fn not_carried(&mut self) -> Result<Vec<(Tid, Tid)>> {
+    pub fn not_held(&mut self) -> Result<Vec<(Tid, Tid)>> {
         let things: Vec<Tid> = self.core.ix.closure.things().copied().collect();
         let mut out = Vec::new();
         for t in things {
-            out.extend(self.not_carried_from(&t)?.into_iter().map(|y| (t, y)));
+            out.extend(self.not_held_from(&t)?.into_iter().map(|y| (t, y)));
         }
         Ok(out)
     }

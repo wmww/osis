@@ -37,7 +37,7 @@ pub struct Certs {
     pub mintings: BTreeMap<CommitId, BTreeSet<Tid>>,
     pub records: BTreeSet<Tid>,
     /// Of `records`, those the evidence of the read thing's role entries names: a holder of its
-    /// stub judges those entries and takes no other body (interim (notes/dependence-proposal.md Build order): was Holding a stub), so
+    /// stub judges those entries and takes no other body (spec/sync-set.md §2 Stubs), so
     /// each goes as a record whatever body carries it (spec/permissions.md §4 Logging certificates).
     pub role_records: BTreeSet<Tid>,
     /// What a node keeping the read thing unread reads of these (its walk): the evidence of its

@@ -75,8 +75,7 @@ fn root(core: &Core, x: &Tid, r: &Root) -> String {
         Root::Held if core.ix.closure.holds(x) => format!("in the node closure: {}", path(core, x)),
         Root::Held if core.ix.closure.stub_only(x) => format!("held as a stub: {}", path(core, x)),
         Root::Held => "leaving the node closure, not released yet".into(),
-        Root::Copy(a) if a == x => "a retained copy".into(),
-        Root::Copy(a) => format!("the retained copy of {}", label(core, a)),
+        Root::Copy => "a retained copy".into(),
         Root::SelfRemoval(c) => format!("an own self-removal from it (c:{}) waits to be sealed", short(c)),
         Root::Located => "the target of a locator being redeemed".into(),
         Root::Awaited => "a pending part awaits its record or its entry into the node closure".into(),
@@ -201,17 +200,11 @@ fn role_lines(tx: &mut crate::engine::Tx<'_>, t: &Tid, out: &mut String) -> Resu
 }
 
 /// `why_role`'s kept-copy line for `t` (`retention::forget`'s retain decision): whether it is
-/// held as a kept copy and of which actor, whether a held path reads it (which keeps it whole
-/// instead), and the kept marks (`Core::ix.kept`) on `t` and on the actor its secrets derive
-/// from, each with the holders it hangs on.
+/// held as a kept copy, whether a held path reads it (which keeps it whole instead), and the
+/// holders its kept mark (`Core::ix.kept`) hangs on.
 fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
-    let copy = match crate::retention::forget::copy_of(core, t) {
-        Some(a) => format!("yes, of {}", label(core, &a)),
-        None => "no".into(),
-    };
-    let on: BTreeSet<Tid> = [Some(*t), core.secret_actor(t)].into_iter().flatten().collect();
-    let marks: Vec<String> = on.iter().filter_map(|x| core.ix.kept.get(x).map(|hs| format!("{} on {}", label(core, x), hs.iter().map(|h| label(core, h)).collect::<Vec<_>>().join(", ")))).collect();
-    let marks = if marks.is_empty() { "none".to_owned() } else { marks.join("; ") };
+    let copy = if crate::retention::forget::is_copy(core, t) { "yes" } else { "no" };
+    let marks = core.ix.kept.get(t).map_or("none".to_owned(), |hs| hs.iter().map(|h| label(core, h)).collect::<Vec<_>>().join(", "));
     let _ = write!(out, "\n  kept copy: {copy} (a held path reads it: {}); kept marks: {marks} ({} in all)", crate::retention::forget::read_path(core, t), core.ix.kept.len());
 }
 
@@ -306,17 +299,10 @@ impl Engine {
                 self.read(|tx| {
                     let mut out = String::new();
                     role_lines(tx, &t, &mut out)?;
-                    let a = tx.core.secret_actor(&t).unwrap_or(t);
-                    if a != t {
-                        let _ = write!(out, "\n  secrets derive from {}; its role:\n  ", label(tx.core, &a));
-                        let mut sub = String::new();
-                        role_lines(tx, &a, &mut sub)?;
-                        out.push_str(&sub.replace('\n', "\n  "));
-                    }
                     let public = tx.core.keyed_role_now(&Tid::PUBLIC, &t);
                     let _ = write!(out, "\n  the public: {public:?} by its grant");
-                    let due = crate::rotation::explain_due(tx, &a)?;
-                    let _ = write!(out, "\n  lost access ({}): {due}", label(tx.core, &a));
+                    let due = crate::rotation::explain_due(tx, &t)?;
+                    let _ = write!(out, "\n  lost access: {due}");
                     let u = tx.core.unread(&t);
                     let _ = write!(out, "\n  kept unread: sync secrets held {:?}", u.secrets.keys().map(|e| e.n()).collect::<Vec<_>>());
                     let cl = &tx.core.ix.closure;

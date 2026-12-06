@@ -1,14 +1,13 @@
 //! Published KEM keys (spec/crypto.md §3): which keysets carry a KEM key when written (`bare`),
-//! when a thing's rotation is due for one (`due`, KEM key due), made in a grant's transaction for
-//! its holder where the granter may (spec/permissions.md §2 Granting to a thing: `grant_holder`,
-//! `rotate_due`).
+//! and when a thing's rotation is due for one (`due`), made at a pass's end or in a grant's
+//! transaction for its holder where the granter may (`rotate_due`).
 //!
 //! Invariant: every keyset of a thing carries a KEM key wherever something may seal to it
-//! without its secret: it is an actor (only an actor holds a role), or it is granted a role in
-//! this transaction; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla `sticky`: a grant the rotator never
-//! learned of keeps its holder sealable). Nothing seals to a keyset without one
-//! (`members::sealing_at`: no candidate, so a newer KEM-less keyset leaves the holder out rather
-//! than sealing at an older one, which a party removed since may hold).
+//! without its secret: it is an actor (only an actor holds a role), or made one in this
+//! transaction; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla
+//! `sticky`). Nothing seals to a keyset without one (`members::sealing_at`: no candidate, so a
+//! newer KEM-less keyset leaves the holder out rather than sealing at an older one, which a party
+//! removed since may hold).
 //! Who writes each input: the actor mark its admins' (judged by the timelines); the creation
 //! record its minting's.
 
@@ -50,7 +49,7 @@ pub(crate) fn due(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
 
 /// The rotation KEM key due makes (`due`) of the roles of `a` this node may rotate, made now
 /// rather than at the next pass's end (spec/permissions.md §3: it may rotate eagerly); a grant to
-/// `a` makes it in its transaction, after `grant_holder` (spec/permissions.md §2 Granting to a
+/// `a` makes it in its transaction (spec/permissions.md §2 Granting to a
 /// thing). Any other role is left as it is: a holder is left out there until KEM key due rotates
 /// it.
 pub(crate) fn rotate_due(tx: &mut Tx<'_>, a: Tid, done: &mut crate::flows::Done) -> Result<()> {
@@ -90,18 +89,6 @@ impl crate::engine::Engine {
         self.judge_cause(crate::sync::held::Cause::Kem(a), due_now)?;
         Ok(due_now)
     }
-
-    /// The rotation KEM key due makes of `a` (spec/crypto.md §3), now (harnesses: a holder
-    /// readied for grants from outside without waiting for a pass's end).
-    #[doc(hidden)]
-    pub fn kem_key_due(&mut self, a: &Tid) -> Result<crate::flows::Done> {
-        let a = *a;
-        self.run(|tx| {
-            let mut done = crate::flows::Done::default();
-            rotate_due(tx, a, &mut done)?;
-            Ok(done)
-        })
-    }
 }
 
 /// Whether `a`'s current keyset of role `r`, as its `keys.0` holds it here, carries a KEM key
@@ -109,11 +96,4 @@ impl crate::engine::Engine {
 fn carries(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
     let keys = crate::engine::Core::keys_in(tx, a)?;
     Ok(keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some()))
-}
-
-/// A grant or change naming holder `h`, a thing, by this node: from here the transaction's
-/// keysets of `h` carry KEM keys (`publishing`), its making independent among them. Run before
-/// anything of the grant is made.
-pub(crate) fn grant_holder(tx: &mut Tx<'_>, h: Tid) {
-    tx.publishing.push(h);
 }

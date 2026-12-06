@@ -498,7 +498,7 @@ pub(crate) fn below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, o: &Opens) ->
 }
 
 /// What a read of a link one step down depends on: its blob, its content hash and its key (not
-/// its delete keys or salt).
+/// its salt).
 pub(crate) type Opens = (BlobId, [u8; 32], [u8; 32]);
 
 pub(crate) fn opens(l: &Link) -> Opens {

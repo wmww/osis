@@ -1,6 +1,6 @@
 //! Units (spec/sync-judgement.md §1): which blobs go under which unit (closure,
-//! entitlement), sections per independent, wraps, stamps and deposits, the keys a peer's head
-//! calls for, delete keys, certificate blobs. Synchronous functions over the `Engine`.
+//! entitlement), sections per thing, wraps, stamps and deposits, the keys a peer's head
+//! calls for, certificate blobs. Synchronous functions over the `Engine`.
 
 pub(crate) mod actors;
 mod blobs;

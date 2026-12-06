@@ -53,14 +53,13 @@ pub struct Held {
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
     /// Holders a thing stopped naming since `take_unnamed` (`retention::destroy`: a destroyed one may
-    /// have lost its last dependent).
+    /// have lost the last thing relying on it).
     unnamed: BTreeSet<Tid>,
     /// Stamps `created`, per thing.
     records_read: UndoableStamps,
     /// Stamps everything else, per key of each map (`Row`).
     rest: UndoableStamps,
-    /// Stamps each (holder, thing) pair of `holders` as it comes or goes (`is_named`,
-    /// `pairs_feed`).
+    /// Stamps each (holder, thing) pair of `holders` as it comes or goes (`pairs_feed`).
     pairs: UndoableStamps,
 }
 
@@ -142,14 +141,8 @@ impl Held {
         self.granted.get(holder).into_iter().flat_map(|m| m.keys())
     }
 
-    /// Whether `holder` is named on `thing` (`named_on`): a read of that pair alone.
-    pub fn is_named(&self, holder: &Tid, thing: &Tid) -> bool {
-        self.pairs.read(&(*holder, *thing));
-        self.holders.get(holder).is_some_and(|m| m.contains_key(thing))
-    }
-
-    /// A reader's cursor over the (holder, thing) pairs a naming is added to from now on
-    /// (`is_named`): one named and then undone is given too.
+    /// A reader's cursor over the (holder, thing) pairs a naming is added to from now on: one
+    /// named and then undone is given too.
     pub fn pairs_feed(&self) -> osis_base::memo::Feed<(Tid, Tid)> {
         self.pairs.feed()
     }

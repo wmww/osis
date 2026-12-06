@@ -2,8 +2,8 @@
 //! departures from the actor not covered, by any current epoch; stale
 //! boxes to holders; holders boxed through a keyless grant; an epoch no rotator can
 //! re-seal), the cascade
-//! (`ensure_rotated`: the holders this node may rotate first, then the actor), making a
-//! thing independent, re-seals and history adds. Rotating needs only the role to rotate,
+//! (`ensure_rotated`: the holders this node may rotate first, then the actor), making an
+//! actor, re-seals and history adds. Rotating needs only the role to rotate,
 //! never a prior secret: a rotation supersedes every current epoch, held or not, and any holder
 //! of a superseded secret adds it to the new epoch's history (`add_history`). Departures from an
 //! actor: `departures`; holders (key access, keysets, sealing, staleness): `members`;
@@ -315,7 +315,7 @@ pub(crate) enum Due {
 /// rotates (spec/crypto.md §4). No secret of the role is needed; the commit must be
 /// `wrappable`, else the rotation waits for a re-seal. A memo (`Core::rotations_due`): every
 /// cascade (`rotate_below`) asks it of each actor below the one it enters, so a chain of n
-/// actors made independent one by one would judge n² of them afresh.
+/// actors made one by one would judge n² of them afresh.
 fn rotation_due(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTreeSet<Role>) -> Result<BTreeSet<Role>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.rotations_due, &(*who, *a, mode, kept.clone()), |tx| rotation_due_now(tx, who, a, mode, kept))
 }
@@ -580,7 +580,7 @@ pub(crate) fn derived_write_reaches_outside(core: &Core, a: &Tid) -> bool {
 /// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).
 pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     tx.core.touch();
-    // a dependent thing's: derived from its mint admin, with what an invalid rotation gave it for reading
+    // derived epochs from its mint admin's, with what an invalid rotation gave it for reading
     let base = tx.core.epochs(&a).map(Arc::unwrap_or_clone).or_else(|| tx.core.ix.secrets.get(&a).cloned()).unwrap_or_default();
     tx.core.ix.secrets.insert(a, base.into_record());
     let e = tx.core.ix.secrets.entry_or_default(a);
@@ -690,7 +690,9 @@ pub(crate) fn ensure_rotated_but(tx: &mut Tx<'_>, who: Tid, a: Tid, rewriting: &
     let keep = Keep { on: a, rewriting, leaving };
     let rotated = rotate_below(tx, who, a, Some(keep), Due::Encrypt, done)?;
     rotate_above(tx, who, rotated, Some(keep), done)?;
-    let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(BTreeSet::new()) };
+    if tx.core.created(&a).is_none() {
+        return Ok(BTreeSet::new());
+    }
     if who == tx.core.tid() {
         for (m, roles) in rebox_due(tx, &a)? {
             reseal_write(tx, a, m, &roles, Reseal::Missing, false, done)?;
@@ -715,16 +717,13 @@ fn rotate_above(tx: &mut Tx<'_>, who: Tid, mut rotated: Vec<Tid>, keep: Option<K
     Ok(())
 }
 
-/// `a` where its record or secrets are held: every thing has epochs of its own.
-fn secret_actor_up(core: &Core, a: &Tid) -> Option<Tid> {
-    core.secret_actor(a)
-}
-
 /// The rotations due on `a` and the holders below it (`ensure_rotated`, the downward
 /// cascade): the actors rotated. On `keep.on`, what `keep` says.
 fn rotate_below(tx: &mut Tx<'_>, who: Tid, a: Tid, keep: Option<Keep<'_>>, mode: Due, done: &mut Done) -> Result<Vec<Tid>> {
     let mut rotated = Vec::new();
-    let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(rotated) };
+    if tx.core.created(&a).is_none() {
+        return Ok(rotated);
+    }
     // depth-first, post-order, without recursion (chains have no depth bound)
     let mut entered = BTreeSet::from([a]);
     let mut stack = vec![(a, below(tx.core, &who, &a))];
@@ -765,7 +764,9 @@ fn below(core: &Core, who: &Tid, x: &Tid) -> Vec<Tid> {
 /// or a rotation due. Its first write is one of those, so the state up to it is the state judged
 /// here; the upward cascade (`rotate_above`) follows only a rotation below.
 fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
-    let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(false) };
+    if tx.core.created(&a).is_none() {
+        return Ok(false);
+    }
     if who == tx.core.tid() && !rebox_due(tx, &a)?.is_empty() {
         return Ok(true);
     }
@@ -786,7 +787,9 @@ fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
 /// history adds are, never by `ensure_rotated`: no epoch they supersede is one this node would
 /// encrypt under while it misses a departure.
 fn pass_end_rotations(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
-    let Some(a) = secret_actor_up(tx.core, &a) else { return Ok(()) };
+    if tx.core.created(&a).is_none() {
+        return Ok(());
+    }
     let rotated = rotate_below(tx, who, a, None, Due::PassEnd(a), done)?;
     rotate_above(tx, who, rotated, None, done)
 }
@@ -1263,8 +1266,8 @@ impl Engine {
         self.core.roster_of(actor);
         let a = *actor;
         // the roles at now it reads (`finalizable`, `may_rotate`) hold until the clock reaches the
-        // next `until` or role commit on what reaches `a` and the actor it follows
-        let _horizon = self.core.bound_to_horizon(std::iter::once(a).chain(secret_actor_up(&self.core, &a)));
+        // next `until` or role commit on what reaches `a`
+        let _horizon = self.core.bound_to_horizon(std::iter::once(a));
         let owed = self.read(|tx| {
             let me = tx.core.tid();
             owed_below(tx, me, a)

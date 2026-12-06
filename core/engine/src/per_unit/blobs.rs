@@ -144,24 +144,22 @@ fn framed(key: osis_crypto::BlobKey, env: &Envelope, seals: Option<Vec<osis_comm
 /// Frames one claim page of the blob being framed and gives its blob ID (`framed`).
 pub(crate) use osis_blob::PageFrame;
 
-/// A unit as `Engine::commit_bodies_under` sees it: its thing, the actor its keys are, and its
-/// scope (`Engine::sync_unit`), read whole once.
+/// A unit as `Engine::commit_bodies_under` sees it: the unit (its thing's keys are its readers')
+/// and its scope (`Engine::scope`), read whole once.
 pub struct BodyCtx {
     pub unit: Unit,
-    /// The unit's thing: whose keys its readers hold.
-    pub actor: Tid,
     scope: std::sync::Arc<std::collections::BTreeSet<Tid>>,
 }
 
 impl BodyCtx {
     /// Whether the unit's scope holds `t`.
-    pub(crate) fn holds(&self, _core: &crate::engine::Core, t: &Tid) -> bool {
+    pub(crate) fn holds(&self, t: &Tid) -> bool {
         self.scope.contains(t)
     }
 
     /// Whether a commit (its `View`) may have bodies under this unit.
-    pub(crate) fn touches(&self, core: &crate::engine::Core, v: &crate::engine::View) -> bool {
-        v.aspects.iter().any(|a| self.holds(core, &a.tid))
+    pub(crate) fn touches(&self, v: &crate::engine::View) -> bool {
+        v.aspects.iter().any(|a| self.holds(&a.tid))
     }
 }
 
@@ -550,14 +548,7 @@ impl Engine {
     /// What `commit_bodies_under` needs of a unit: the unit, its thing and its scope.
     pub fn body_ctx(&mut self, g: &Unit) -> Result<BodyCtx> {
         let scope = self.scope(g)?;
-        Ok(BodyCtx { unit: *g, actor: g.tid, scope })
-    }
-
-    /// `Core::secret_actor` of `t`, a read of its row (`Core::secret_actors`): what each body on
-    /// `t` reads of it.
-    pub(crate) fn secret_actor_row(&mut self, t: &Tid) -> Option<Tid> {
-        let r: std::result::Result<_, std::convert::Infallible> = osis_base::memo::Cutoff::get_in(self, |e| &e.core.secret_actors, t, |e, t| Ok(e.core.secret_actor(t)));
-        r.unwrap_or_else(|e| match e {})
+        Ok(BodyCtx { unit: *g, scope })
     }
 
     /// `Core::keys_open` of (`actor`, `t`), a read of its row (`Core::keys_opens`): what each body
@@ -568,7 +559,7 @@ impl Engine {
     }
 
     /// The parts of held commit `c` among `parts` sealed below this node's floor
-    /// (`rotation::floors::ReadFloor::below`), by the rows of their things' secret actors.
+    /// (`rotation::floors::ReadFloor::below`), by their things' rows.
     pub(crate) fn parts_below_floor(&mut self, c: &CommitId, parts: impl IntoIterator<Item = usize>) -> std::collections::BTreeSet<usize> {
         let Some(v) = self.core.ix.commits.get(c).map(|m| m.view.clone()) else { return Default::default() };
         let mut out = std::collections::BTreeSet::new();
@@ -577,8 +568,7 @@ impl Engine {
             if osis_schema::core_types::under_roles(a.ak.as_str()) {
                 continue;
             }
-            if let Some(x) = self.secret_actor_row(&a.tid)
-                && self.read_floor_row(&x).is_some_and(|f| f.below(c))
+            if self.core.created(&a.tid).is_some() && self.read_floor_row(&a.tid).is_some_and(|f| f.below(c))
             {
                 out.insert(ai);
             }
@@ -592,16 +582,15 @@ impl Engine {
         r.unwrap_or_else(|e| match e {})
     }
 
-    /// Brings the per-thing rows (`Core::thing_syncs`, `secret_actors`, `keys_opens`,
+    /// Brings the per-thing rows (`Core::thing_syncs`, `keys_opens`,
     /// `read_floors`) up to date, before the rows reading them are, so those move only when a
     /// per-thing value did (notes/engine.md, Per-key rows).
     pub(crate) fn follow_thing_rows(&mut self) -> Result<bool> {
         type Never = std::convert::Infallible;
         let moved = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.thing_syncs, |e, t| e.thing_sync_now(t))?;
-        let a = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.secret_actors, |e, t| Ok::<_, Never>(e.core.secret_actor(t)));
         let b = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.keys_opens, |e, (a, t)| Ok::<_, Never>(e.core.keys_open_row(a, t)));
         let f = osis_base::memo::Cutoff::refresh_in(self, |e| &e.core.read_floors, |e, a| Ok::<_, Never>(crate::rotation::floors::read_floor(&e.core, a)));
-        Ok(moved | a.unwrap_or_else(|e| match e {}) | b.unwrap_or_else(|e| match e {}) | f.unwrap_or_else(|e| match e {}))
+        Ok(moved | b.unwrap_or_else(|e| match e {}) | f.unwrap_or_else(|e| match e {}))
     }
 
     /// The parts of commit `id` (its held parts, or `parts`) the actor of `ctx` may read
@@ -632,7 +621,7 @@ impl Engine {
 
     /// Whether the actor of `ctx` may read `t` (spec/sync-judgement.md §1): its keys open `t`.
     pub(crate) fn reads(&mut self, ctx: &BodyCtx, t: &Tid) -> bool {
-        self.opens_row(&ctx.actor, t)
+        self.opens_row(&ctx.unit.tid, t)
     }
 
     /// Whether `actor`'s keys open `t` (`Core::keys_open`): what its units carry.
@@ -644,7 +633,7 @@ impl Engine {
     /// §1): those on things of the sync unit its thing may read. A part on any other thing that
     /// evidence needs goes there as a certificate copy (spec/permissions.md §4).
     pub fn body_carried(&mut self, ctx: &BodyCtx, h: &osis_commit::Header) -> std::collections::BTreeSet<usize> {
-        h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&self.core, &a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
+        h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }
 
     /// The body of commit `id` a unit of `ctx`'s sync unit must hold (spec/sync-judgement.md §1):
@@ -663,10 +652,10 @@ impl Engine {
         drop(osis_base::costs::span("pass: bodies of a commit"));
         let id = *id;
         let Some(h) = self.core.ix.commits.get(&id).map(|m| m.view.clone()) else { return Ok(Vec::new()) };
-        if !ctx.touches(&self.core, &h) {
+        if !ctx.touches(&h) {
             return Ok(Vec::new());
         }
-        let inside = |ai: usize| h.aspects.get(ai).is_some_and(|a| ctx.holds(&self.core, &a.tid));
+        let inside = |ai: usize| h.aspects.get(ai).is_some_and(|a| ctx.holds(&a.tid));
         // the parts inside held as their bodies (what the record carries), with `unheld` the
         // missing and dropped ones: each part's hold read alone, so another part arriving or
         // dropping moves no body here
@@ -694,9 +683,9 @@ impl Engine {
                 // (certificate blobs are copies for the same reason), or a part whose thing's
                 // secret neither derives from the actor's nor comes through the closure (a destroyed
                 // actor's boxes went with it: its secrets come through nothing)
-                let mut derivable = |ai: usize| h.aspects.get(ai).is_some_and(|a| self.secret_actor_row(&a.tid).is_some_and(|x| x == ctx.actor || (ctx.holds(&self.core, &x) && !self.core.destroyed(&x))));
+                let derivable = |ai: usize| h.aspects.get(ai).is_some_and(|a| self.core.created(&a.tid).is_some() && (a.tid == ctx.unit.tid || (ctx.holds(&a.tid) && !self.core.destroyed(&a.tid))));
                 // (a `created.0` part carries no boxes: a records-only role commit is shared)
-                let role_elsewhere = h.kind.is_role() && readable.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid != ctx.actor && a.ak.as_str() != "created.0"));
+                let role_elsewhere = h.kind.is_role() && readable.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| a.tid != ctx.unit.tid && a.ak.as_str() != "created.0"));
                 b.to_unit = role_elsewhere || readable.iter().any(|ai| !derivable(*ai));
                 b.parts = readable;
                 out.push(b);
@@ -706,7 +695,7 @@ impl Engine {
         // (spec/commits.md §5, spec/sync-judgement.md §2)
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
         if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
-            let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(core, t) && core.keys_open(&ctx.actor, t);
+            let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(t) && core.keys_open(&ctx.unit.tid, t);
             if self.run(|tx| crate::retention::lasting(tx, &id, &on))?
                 && let Some(blind) = self.core.ix.commits.get(&id).map(|m| m.header.blind)
             {
@@ -806,7 +795,10 @@ impl Engine {
 
     fn cert_ranks_read(&mut self, g: &Tid) -> Result<CertRanks> {
         let mut out = CertRanks::default();
-        let Some(a) = self.core.secret_actor(g) else { return Ok(out) };
+        if self.core.created(g).is_none() {
+            return Ok(out);
+        }
+        let a = *g;
         let mut givers = BTreeSet::new();
         for ak in ["secrets.0", "keys.0"] {
             let Ok(ak) = osis_base::Ak::new(ak) else { continue };
@@ -833,7 +825,10 @@ impl Engine {
     /// Whether these deltas of `c` hold a role part (`osis_schema::core_types::under_roles`) of the actor `g`'s
     /// secrets derive from.
     fn carries_roles(&self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
-        let Some(a) = self.core.secret_actor(g) else { return false };
+        if self.core.created(g).is_none() {
+            return false;
+        }
+        let a = *g;
         let Some(h) = self.header(c) else { return false };
         parts.iter().filter_map(|ai| h.aspects.get(*ai)).any(|x| x.tid == a && osis_schema::core_types::under_roles(x.ak.as_str()))
     }
@@ -846,7 +841,7 @@ impl Engine {
         // spec/crypto.md §5 Passing on: every part it carries is content of the header)
         if let Some((c, _)) = c
             && let Some(e) = self.epochs(g)
-            && !self.header_passes(c, &super::opened::Wrapping { thing: *g, actor: *g, floor: e.role(role).floor(&ep) })?
+            && !self.header_passes(c, &super::opened::Wrapping { thing: *g, floor: e.role(role).floor(&ep) })?
         {
             return Ok(None);
         }
@@ -953,7 +948,10 @@ impl Engine {
     /// Whether these deltas of `c` hold the `secrets.0` or `keys.0` of the actor `g`'s secrets derive
     /// from (only a blob carrying them takes the wrap of a commit giving read epochs, `giving_wrap_epoch`).
     pub fn carries_secrets(&self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
-        let Some(a) = self.core.secret_actor(g) else { return false };
+        if self.core.created(g).is_none() {
+            return false;
+        }
+        let a = *g;
         let Some(h) = self.header(c) else { return false };
         parts.iter().filter_map(|ai| h.aspects.get(*ai)).any(|x| x.tid == a && matches!(x.ak.as_str(), "secrets.0" | "keys.0"))
     }
@@ -964,7 +962,10 @@ impl Engine {
     /// epochs (superseding nothing: every other holder holds them, or nothing of it); `Lacking`
     /// where none is held (or the deltas, or what they supersede, are not held to tell).
     fn giving_wrap_epoch(&mut self, g: &Tid, c: &CommitId, parts: &[usize], role: Role) -> Result<GivingWrap> {
-        let Some(a) = self.core.secret_actor(g) else { return Ok(GivingWrap::Plain) };
+        if self.core.created(g).is_none() {
+            return Ok(GivingWrap::Plain);
+        }
+        let a = *g;
         let Some(h) = self.header(c) else { return Ok(GivingWrap::Plain) };
         let id = *c;
         let mut given = BTreeSet::new();
@@ -1116,13 +1117,12 @@ impl crate::engine::Core {
         self.keys_open(actor, t)
     }
 
-    /// The per-thing rows (`Core::thing_syncs`, `secret_actors`, `keys_opens`, `read_floors`,
+    /// The per-thing rows (`Core::thing_syncs`, `keys_opens`, `read_floors`,
     /// `admin_holds`, `admin_points`)
     /// owned by `t` go: it left the held set (`sync::held::forget_actor`). A later read derives
     /// them anew. O(those rows).
     pub(crate) fn unfollow_thing_rows(&mut self, t: &Tid) {
         self.thing_syncs.unfollow(t);
-        self.secret_actors.unfollow(t);
         self.read_floors.unfollow(t);
         self.admin_holds.unfollow(t);
         self.admin_points.unfollow(t);
@@ -1224,21 +1224,20 @@ mod tests {
         e.hold(osis_base::Strong(d)).unwrap();
         e.set_actor(&d, true).unwrap();
         e.thing_sync(&d).unwrap();
-        assert_eq!(e.secret_actor_row(&d), Some(d), "D is its secret actor");
         e.opens_row(&n, &d);
         e.opens_row(&d, &n);
         e.read_floor_row(&d);
         let held = |e: &Engine| {
             let c = &e.core;
-            [c.thing_syncs.follows(&d), c.secret_actors.follows(&d), c.keys_opens.follows(&(n, d)), c.keys_opens.follows(&(d, n)), c.read_floors.follows(&d)]
+            [c.thing_syncs.follows(&d), c.keys_opens.follows(&(n, d)), c.keys_opens.follows(&(d, n)), c.read_floors.follows(&d)]
         };
-        assert_eq!(held(e), [true; 5], "D's rows are followed");
+        assert_eq!(held(e), [true; 4], "D's rows are followed");
         e.unhold(osis_base::Strong(d)).unwrap();
         let left = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
         assert!(e.core.created(&d).is_none(), "D released: {}", e.why_kept(&d));
-        assert_eq!(held(e), [false; 5], "D's rows went with it");
+        assert_eq!(held(e), [false; 4], "D's rows went with it");
         assert!(e.core.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
     }
 

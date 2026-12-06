@@ -160,11 +160,9 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 Own things):
 /// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
-/// unit is in the sync set from the link's text, spec/sync-set.md §5); a dependent thing where
-/// the actor its secrets derive from is one (its grants are that actor's).
+/// unit is in the sync set from the link's text, spec/sync-set.md §5).
 fn syncs(core: &Core, t: &Tid) -> bool {
-    let one = |t: &Tid| core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t);
-    one(t) || core.secret_actor(t).is_some_and(|a| a != *t && one(&a))
+    core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t)
 }
 
 /// The node's own things: its node thing, each held link key.
@@ -244,7 +242,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 /// held actors: the lowering that ends the derivation comes with a rotation of `a`, whose
 /// `secrets.0` entries a node still holding `a` reads into a record of `a`'s secrets.
 fn content_unread(core: &Core, a: &Tid) -> bool {
-    held_role(core, a) < Some(Role::Read) && crate::retention::forget::copy_of(core, a).is_none() && crate::retention::needed::holds_content(core, a)
+    held_role(core, a) < Some(Role::Read) && !crate::retention::forget::is_copy(core, a) && crate::retention::needed::holds_content(core, a)
 }
 
 /// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): each
@@ -544,8 +542,6 @@ fn drop_actors(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     let gone: Vec<Tid> = held.iter().map(|(a, _)| *a).filter(|a| !kept.contains_key(a) && (dropped.contains(a) || marks.contains_key(a))).collect();
     let lost: Vec<Tid> = lost.into_iter().chain(gone).collect();
     let held: BTreeMap<Tid, u64> = lost.iter().filter_map(|a| Some((*a, tx.core.ix.secrets.get(a)?.read.held().map(|(e, _)| e.n()).max()?))).collect();
-    // the things whose entries their read secrets may have opened, found before they go
-    let opened = crate::retention::forget::deriving_from(tx.core, &lost.iter().copied().collect());
     for a in &lost {
         if tx.core.holds_sync_alone(a) {
             osis_base::costs::count("lost access: sync secrets alone dropped", 1);
@@ -596,7 +592,7 @@ fn drop_actors(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     let set: BTreeSet<Tid> = lost.iter().copied().collect();
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&set), &held)?;
     // the paths their read secrets opened, decided again without them
-    crate::apply::paths::openers_gone(tx, &opened)?;
+    crate::apply::paths::openers_gone(tx, &set)?;
     // a kept sync role's history (what it supersedes, its names and floor) is what the entries
     // still held say, as a load reads them: those it opened while it read went with the read
     let ak = crate::flows::ak("secrets.0")?;
@@ -608,10 +604,8 @@ fn drop_actors(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     Ok(lost)
 }
 
-/// `lost` and each independent thing below one of them by record links (through dependent
-/// things and such things alike) that the node does not read now (`readable`): independent while the
-/// node read it by derivation from a lost actor, what it held of it was read by that actor's
-/// secrets, so it is a local unit the node can no longer read and goes with them
+/// `lost` and each thing minted below one of them, transitively, that the node does not read now
+/// (`readable`): it read it through the record grant of a lost actor, so it goes with them
 /// (spec/permissions.md §3 Lost access; a sync role on it keeps its sync secrets). A thing it
 /// reads stops the walk. O(the things below the lost actors down to those it reads).
 fn with_unread_below(core: &Core, mut lost: Vec<Tid>) -> Vec<Tid> {
@@ -937,7 +931,10 @@ impl Engine {
     /// the account holds a role through, reads nothing of it, nor does any other client; no write role follows.
     pub fn copy_readable_by(&self, actor: &Tid, t: &Tid) -> bool {
         let core = &self.core;
-        let Some(a) = crate::retention::forget::copy_of(core, t) else { return false };
+        if !crate::retention::forget::is_copy(core, t) {
+            return false;
+        }
+        let a = *t;
         let app = core.mint_admin(actor).is_some_and(|p| core.role_now(actor, &p).is_some());
         let mut seen = BTreeSet::from([a]);
         let mut todo = vec![a];

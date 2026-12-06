@@ -104,7 +104,7 @@ fn a_strong_nothing_carries_is_reported_spec_sync_set_2() {
     w.commit().unwrap().unwrap();
     db.settle();
     let told: Vec<_> = rx.try_iter().filter_map(|d| match d {
-        osis::Diagnostic::NotCarried { thing, target, .. } => Some((thing, target)),
+        osis::Diagnostic::NotHeld { thing, target, .. } => Some((thing, target)),
         _ => None,
     }).collect();
     assert_eq!(told, vec![(x, never)]);

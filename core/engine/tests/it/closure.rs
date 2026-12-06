@@ -160,13 +160,13 @@ fn a_strong_nothing_carries_is_named_spec_sync_set_2() {
     e.commit(m).unwrap();
     let z = make_own(e, x);
     assert!(!e.closure_holds(&y) && e.closure_holds(&z));
-    assert_eq!(e.not_carried_among(&x, &[y, z].into()).unwrap(), vec![y]);
-    assert_eq!(e.not_carried().unwrap(), vec![(x, y)]);
+    assert_eq!(e.not_held_among(&x, &[y, z].into()).unwrap(), vec![y]);
+    assert_eq!(e.not_held().unwrap(), vec![(x, y)]);
     let u = Tid::from_bytes([8; 15]);
     strong(e, root, u, true);
     assert!(!e.closure_holds(&u), "a thing never got is held nowhere");
-    assert_eq!(e.not_carried_among(&root, &[u].into()).unwrap(), vec![u]);
-    let mut all = e.not_carried().unwrap();
+    assert_eq!(e.not_held_among(&root, &[u].into()).unwrap(), vec![u]);
+    let mut all = e.not_held().unwrap();
     all.sort();
     let mut want = vec![(x, y), (root, u)];
     want.sort();
@@ -350,7 +350,7 @@ fn kept_unit_scopes_are_the_models_plain_spec_sync_set_2() {
             let v = ha::closure(&w, &ha::At { own: vec![me], root, located: ha::Set::new() }, ha::Rule::SPEC);
             let held: ha::Set = v.read.union(&v.kept).copied().collect();
             let want: BTreeSet<(usize, usize)> = edges.iter().copied().filter(|(x, y)| *x != root && held.contains(x) && !held.contains(y)).collect();
-            let got: BTreeSet<(usize, usize)> = e.not_carried().unwrap().iter().filter_map(|(x, y)| Some((ix(x)?, ix(y)?))).collect();
+            let got: BTreeSet<(usize, usize)> = e.not_held().unwrap().iter().filter_map(|(x, y)| Some((ix(x)?, ix(y)?))).collect();
             assert_eq!(got, want, "seed {seed} step {step}: not held");
         }
     },

@@ -1,5 +1,5 @@
-//! Claims (spec/sync-store.md §3): the claim blocks an encryption of a commit boxing holders on an
-//! independent thing carries, and the step secrets and claim keys they are found by.
+//! Claims (spec/sync-store.md §3): the claim blocks an encryption of a commit boxing holders on a
+//! thing carries, and the step secrets and claim keys they are found by.
 
 use crate::sync::Unit;
 use crate::engine::{Core, Engine};
@@ -79,8 +79,8 @@ impl Core {
 }
 
 impl Engine {
-    /// What commit `c` (header `h`, its sections as `seals` keep them) boxes on each independent
-    /// thing its held role parts are on, by its unit (spec/sync-store.md §2 Unit).
+    /// What commit `c` (header `h`, its sections as `seals` keep them) boxes on each thing its
+    /// held role parts are on, by its unit (spec/sync-store.md §2 Unit).
     pub(crate) fn boxing(&mut self, c: &CommitBlob, h: &Header, seals: &[SectionSeal]) -> Result<Vec<Boxing>> {
         let id = c.id();
         let mut by: BTreeMap<Tid, Vec<usize>> = BTreeMap::new();

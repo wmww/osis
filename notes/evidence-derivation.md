@@ -23,7 +23,7 @@ S's evidence is the least set of copies holding:
 
 E1 takes every held grant write on a stated path's edges, whatever its validity, and a part pends on any. Taking only grants that could take effect along joined paths would leave writes through unjoined paths waiting for good, an unbounded stall. Its two costs are what spec/sync-hostile.md §2 states a hostile writer can do: the roster leak (a stated path no grant joins copies a roster giving no role on the unit) and junk copies (a non-admin's writes on a used edge).
 
-Copies are keyed per thing, so a thing's record reaches a reader only by the record rule (`certblobs::minting_opens`) or an account's public record (`current_keys`), never by a copy made for another reason; state a reader lacks that way shows as a must-hold body a caught-up reader lacks (the harness's quiet check) or a commit pending on a record.
+Copies are keyed per thing, so a thing's record reaches a reader only by the record rule (`Engine::certificate_records`) or an account's public record (`current_keys`), never by a copy made for another reason; state a reader lacks that way shows as a must-hold body a caught-up reader lacks (the harness's quiet check) or a commit pending on a record.
 
 ## Steps
 

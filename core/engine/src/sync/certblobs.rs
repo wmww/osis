@@ -1,5 +1,5 @@
 //! Certificate blobs under a unit (spec/sync-judgement.md §1): record blobs (spec/wire.md
-//! §3), the raw creation records a unit's certificates name that no closure body there
+//! §3), the raw creation records a unit's certificates name that no body there
 //! carries, each sealed as one blob of all the unit carries, and taken when one opens. Each one
 //! sealed here or opened from a peer is kept per unit with what it carries (`CERT_BLOBS` rows: one
 //! per blob), so read knows what its own store and its sources carry across
@@ -203,9 +203,9 @@ impl CertRecords {
 
 impl Engine {
     /// The records unit `s` carries as certificates (spec/permissions.md §4): those its
-    /// certificates name (`certified_records`) whose `created.0` no closure body there carries
-    /// (a thing of the closure its actor reads, minted by no commit giving it epochs:
-    /// `minted_dependent`) or that its role entries' evidence names (`Certs::role_records`: a
+    /// certificates name (`certified_records`) whose `created.0` no body there carries (only `s`'s
+    /// thing's own, minted by no commit giving it epochs, `minted_unrotated`, at or above the
+    /// seal floor, `minted_above_floor`, is so carried) or that its role entries' evidence names (`Certs::role_records`: a
     /// holder of the stub takes role entries alone), held here. A read of the rows of `s`'s read
     /// things alone.
     pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
@@ -237,7 +237,7 @@ impl Engine {
 
     /// The read things naming record `x` (`Certified::namers`) whose units carry it as a
     /// certificate: held here, and named by the thing's role entries' evidence or carried by no
-    /// closure body of the thing (`certificate_records`). Reads per (namer, `x`).
+    /// body of the thing (`certificate_records`). Reads per (namer, `x`).
     fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
         // counted: tests read that a make judges the records it moved, not every record named
         osis_base::costs::count("certificate records: judged", 1);
@@ -245,15 +245,14 @@ impl Engine {
         if namers.is_empty() || self.core.created(x).is_none() {
             return Ok(Arc::default());
         }
-        let plain = self.minted_dependent(x);
+        let plain = self.minted_unrotated(x);
         let mut out = BTreeSet::new();
         for t in namers {
             if self.core.certified.role_records.get(&t).is_some_and(|r| r.contains(x)) {
                 out.insert(t);
                 continue;
             }
-            let ctx = self.body_ctx(&Unit::thing(t))?;
-            if !(plain && ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, &t)) {
+            if !(plain && *x == t && self.minted_above_floor(x, &t)) {
                 out.insert(t);
             }
         }
@@ -302,10 +301,9 @@ impl Engine {
     pub(crate) fn cert_records_whole(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
         let records = self.certified_records(t)?;
         let role = self.core.certified.role_records.get(t).cloned().unwrap_or_default();
-        let ctx = self.body_ctx(&Unit::thing(*t))?;
         let mut out = BTreeSet::new();
         for x in records.iter() {
-            if self.core.created(x).is_some() && (role.contains(x) || !(ctx.holds(&self.core, x) && self.reads(&ctx, x) && self.minted_dependent(x) && self.minting_opens(x, &ctx) && self.minted_above_floor(x, t))) {
+            if self.core.created(x).is_some() && (role.contains(x) || !(x == t && self.minted_unrotated(x) && self.minted_above_floor(x, t))) {
                 out.insert(*x);
             }
         }
@@ -333,30 +331,11 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// Whether the readers of `ctx`'s unit open the section `x` was minted in: sealed under the
-    /// epoch `x` derived when minted, it lists `x`'s record chain up to the thing that epoch
-    /// derives from (spec/wire.md §5 derivation list), which the unit's thing is on (its readers
-    /// derive it) or not. A thing with another record chain, reached by a strong or a grant (an
-    /// account's profile reached through a contact), is minted where they open nothing, so its
-    /// record goes as a certificate.
-    fn minting_opens(&self, x: &Tid, ctx: &crate::per_unit::BodyCtx) -> bool {
-        if *x == ctx.actor {
-            return true;
-        }
-        for step in self.core.record_chain(x) {
-            let osis_base::ChainStep::Up { admin, .. } = step else { return false };
-            if admin == ctx.actor {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Whether no held minting of `x` gives it epochs: its own-secrets rotation carrying its record
     /// (spec/permissions.md §3) is wrapped under the derived epoch it supersedes (spec/crypto.md
     /// §5), so it carries the record to that epoch's holders alone and counts as no carrier
     /// (spec/permissions.md §4 Logging certificates).
-    fn minted_dependent(&self, x: &Tid) -> bool {
+    fn minted_unrotated(&self, x: &Tid) -> bool {
         let Ok(secrets) = osis_base::Ak::new("secrets.0") else { return true };
         !self.core.mintings(x).any(|(c, _)| self.core.ix.commits.get(&c).is_some_and(|m| !m.aspect_parts(x, &secrets).is_empty()))
     }

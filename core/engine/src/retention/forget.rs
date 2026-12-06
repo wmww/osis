@@ -68,19 +68,16 @@ enum Fate {
     Whole,
 }
 
-/// Whether a held path reads `t`: its secrets derive from an own thing's (the node's account,
-/// itself, a held link key), or the node reads the actor they derive from by its role there
-/// (`rotation::role_here`, notes/node-closure.md The node's role): the one role the
-/// lost-access drop judges by, so what it keeps is what that role reads.
+/// Whether a held path reads `t`, its record held: an own thing (the node's account, itself, a
+/// held link key), or one the node reads by its role there (`rotation::role_here`,
+/// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
+/// it keeps is what that role reads.
 pub(crate) fn read_path(core: &Core, t: &Tid) -> bool {
-    let Some(a) = core.secret_actor(t) else { return false };
-    let own = a == core.tid() || core.link_keys.contains_key(&a);
-    own || crate::rotation::role_here(core, &a) >= Some(osis_base::Role::Read)
+    core.created(t).is_some() && (*t == core.tid() || core.link_keys.contains_key(t) || crate::rotation::role_here(core, t) >= Some(osis_base::Role::Read))
 }
 
-/// `t` when the secrets of `lost` are dropped: forgotten when its secrets derive from a lost
-/// actor's and no held path reads it; one counting as dependent here whose own secrets went (a
-/// box gave them) loses what they read, its content, and keeps what a dependent thing keeps.
+/// `t` when the secrets of `lost` are dropped: forgotten when they are its own and no held path
+/// reads it; one whose record is not held loses its content alone.
 fn fate(core: &Core, scope: Scope<'_>, t: &Tid) -> Fate {
     let lost = match scope {
         Scope::Lost(l) => l,
@@ -88,23 +85,13 @@ fn fate(core: &Core, scope: Scope<'_>, t: &Tid) -> Fate {
         Scope::Local(_) => return Fate::Local,
         Scope::Whole(ts) => return if ts.contains(t) { Fate::Whole } else { Fate::Stays },
     };
-    let Some(a) = lost_reader(core, lost, t) else { return Fate::Stays };
-    if read_path(core, t) {
+    if !lost.contains(t) || read_path(core, t) {
         return Fate::Stays;
     }
-    if core.ix.kept.contains_key(&a) {
+    if core.ix.kept.contains_key(t) {
         return Fate::Kept;
     }
-    if a == *t && core.secret_actor(t) != Some(a) { Fate::Local } else { Fate::Erased }
-}
-
-/// The lost actor whose secrets read `t`: `t` itself, its own secrets dropped (held of a thing
-/// counting as dependent here, one a box gave among them), or the actor its secrets derive from.
-fn lost_reader(core: &Core, lost: &BTreeSet<Tid>, t: &Tid) -> Option<Tid> {
-    if lost.contains(t) {
-        return Some(*t);
-    }
-    core.secret_actor(t).filter(|a| lost.contains(a))
+    if core.created(t).is_none() { Fate::Local } else { Fate::Erased }
 }
 
 fn forgotten_ak(fate: Fate, ak: &Ak) -> bool {
@@ -126,12 +113,13 @@ pub(crate) fn content(ak: &Ak) -> bool {
 /// Whether a part on `(t, ak)` is content of a kept copy, which takes none: everything an erased
 /// thing's forgetting would drop but `secrets.0`, where a re-grant's boxes come.
 pub(crate) fn frozen(core: &Core, t: &Tid, ak: &Ak) -> bool {
-    !KEPT.contains(&ak.as_str()) && ak.as_str() != "secrets.0" && copy_of(core, t).is_some()
+    !KEPT.contains(&ak.as_str()) && ak.as_str() != "secrets.0" && is_copy(core, t)
 }
 
-/// The kept actor `t` is a copy under, unless a held path still reads `t`, which is then no copy.
-pub(crate) fn copy_of(core: &Core, t: &Tid) -> Option<Tid> {
-    core.secret_actor(t).filter(|a| core.ix.kept.contains_key(a) && !read_path(core, t))
+/// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless a held path still
+/// reads it, which is then no copy.
+pub(crate) fn is_copy(core: &Core, t: &Tid) -> bool {
+    core.created(t).is_some() && core.ix.kept.contains_key(t) && !read_path(core, t)
 }
 
 /// Indices of the aspects forgotten, of a commit's `aspects`.
@@ -141,21 +129,6 @@ fn lost_aspects<'a>(core: &Core, scope: Scope<'_>, aspects: impl Iterator<Item =
         if forgotten_ak(*memo.entry(*t).or_insert_with(|| fate(core, scope, t)), ak) {
             out.insert(ai);
         }
-    }
-    out
-}
-
-/// The things whose secrets derive from one of `actors` (`Core::secret_actor`): each actor and
-/// each thing whose derivation chain reaches it before another independent thing.
-/// O(the things found).
-pub(crate) fn deriving_from(core: &Core, actors: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-    let mut out = BTreeSet::new();
-    let mut todo: Vec<Tid> = actors.iter().copied().collect();
-    while let Some(t) = todo.pop() {
-        if lost_reader(core, actors, &t).is_none() || !out.insert(t) {
-            continue;
-        }
-        todo.extend(core.ix.held.mint_admin_of(&t).copied());
     }
     out
 }
@@ -221,7 +194,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     // the things reached, found down the record chains (`under`), and their aspects forgotten,
     // held in states or in commits
     let cands: BTreeSet<Tid> = match scope {
-        Scope::Lost(lost) => deriving_from(tx.core, lost),
+        Scope::Lost(lost) => lost.clone(),
         Scope::Local(ts) | Scope::Whole(ts) => ts.clone(),
     };
     // the things forgotten: reached and holding an aspect

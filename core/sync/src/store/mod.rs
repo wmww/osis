@@ -930,26 +930,6 @@ impl Store {
         })
     }
 
-    /// Whether S takes nothing (`unheld`) and blob `bytes` carries a claim block bound to its
-    /// head: what a stopped S still tests for its claims, keeping none (spec/sync-judgement.md §6
-    /// Stops). A head sync epoch whose sync key this node does not know binds any block: its
-    /// claims are found by claim key alone.
-    pub fn stopped_bound(&self, s: &Unit, bytes: &[u8]) -> Result<bool> {
-        let mut g = self.lock();
-        if !g.unheld.contains(s) {
-            return Ok(false);
-        }
-        g.read(|t, env| {
-            let Some(h) = head::head(t, env, s)? else { return Ok(false) };
-            if h.sync.iter().any(|e| e.sync.is_none()) {
-                return Ok(osis_blob::clear_prefix(bytes).ok().flatten().is_some_and(|p| p.blocks().iter().any(|x| x.verifies(&s.tid, p.salt()))));
-            }
-            Ok(h.keys(osis_crypto::RoleKey::Sync).iter().any(|k| claims::binds(s, bytes, &k.to_bytes())))
-        })
-    }
-
-    /// S's entries with a claim block bound to sync key `pk` (a heard head's, spec/sync-store.md
-    /// §3 Bound).
     /// The claim pages entry `b` of S names (spec/wire.md §5 Claim pages), as indexed from its
     /// bytes: they go with it.
     pub fn pages_of(&self, s: &Unit, b: &BlobId) -> Result<Vec<BlobId>> {

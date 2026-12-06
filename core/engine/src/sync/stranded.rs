@@ -63,7 +63,7 @@ impl Ask {
 /// This node stranded on a unit it reads (spec/permissions.md §4): what its report names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stranding {
-    /// The unit's actor (its thing's independent).
+    /// The unit's thing.
     pub actor: Tid,
     /// The holder this node reads the actor through, as it judges it.
     pub holder: Tid,

@@ -254,7 +254,7 @@ form_place!(DiagnosticKind, "diagnostic", [
     DiagnosticKind::OverlappingCounters,
     DiagnosticKind::Removed,
     DiagnosticKind::Callback,
-    DiagnosticKind::NotCarried,
+    DiagnosticKind::NotHeld,
     DiagnosticKind::Stranded,
     DiagnosticKind::Uncommitted,
     DiagnosticKind::EphemeralRefused,

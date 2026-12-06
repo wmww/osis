@@ -8,8 +8,8 @@
 //! held by the ordinary rules, never its own: while the thing is in the node closure or a held thing
 //! needs it (`retention::needed`), released whole as any thing; the requests are commits carrying a
 //! purge request, kept as any (spec/commits.md §5 Forgetting, lasting). So a minting arriving later
-//! falls under a held request as any named delta does. What a dependent needs travels with the
-//! dependent: its holders place the record and frozen history under its units
+//! falls under a held request as any named delta does. What a thing relying on it needs travels
+//! with that thing: its holders place the record and frozen history under its units
 //! (`Engine::destroyed_upstream`). `Core::exists` says the thing is gone all the same. A later write
 //! on it is a write on an unknown thing, but a grant write: the walk reads every held grant write
 //! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).

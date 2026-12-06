@@ -1,6 +1,5 @@
-//! Actors, entitlement and closure (spec/sync-store.md §2-§3, spec/sync-judgement.md §1, spec/sync-set.md §2): a thing's independent (the thing if it
-//! is independent, else its mint admin's), who may read it, and the units of an independent
-//! thing with their heads.
+//! Entitlement and heads (spec/sync-store.md §2-§3, spec/sync-judgement.md §1, spec/sync-set.md
+//! §2): who may read a thing, a thing's head, and the things followed by links and locators.
 
 use osis_base::memo::{Memo, Stamped};
 use crate::engine::{Core, Engine, Tx};
@@ -71,12 +70,6 @@ impl Core {
         Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
     }
 
-    /// The thing whose epochs `t`'s secrets are: `t`, where its record is held (spec/crypto.md §4;
-    /// a derived epoch derives from its mint admin's, but is `t`'s own).
-    pub fn secret_actor(&self, t: &Tid) -> Option<Tid> {
-        self.created(t).map(|_| *t)
-    }
-
     /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md
     /// §4 Holds, Key access, Destroyed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
@@ -92,16 +85,6 @@ impl Core {
     /// Whether actor `x` reads actor `a` now (`keyed_role_now`).
     pub(crate) fn reads_now(&self, x: &Tid, a: &Tid) -> bool {
         self.keyed_role_now(x, a) >= Some(Role::Read)
-    }
-
-    /// Whether actor `x` may read thing `t` now: `t`'s secrets derive from `x`'s, or `x` holds
-    /// read or above on the actor they derive from (spec/sync-judgement.md §1, entitlement),
-    /// through grants with key access (`reads_now`), or the public reads it by its own grant
-    /// there (`public_reads`). An actor up the record chain of an independent thing reads it only
-    /// by its role there: a record grant lowered or removed takes that role (spec/permissions.md §1).
-    pub fn may_read(&self, x: &Tid, t: &Tid) -> bool {
-        let Some(a) = self.secret_actor(t) else { return false };
-        a == *x || self.reads_now(x, &a) || self.public_reads(&a)
     }
 }
 

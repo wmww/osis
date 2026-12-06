@@ -324,9 +324,8 @@ impl Redemptions {
             let Some((_, stage)) = self.locators_ready.settle(&t, stage) else { continue };
             match stage {
                 LocatorStage::Waiting => continue,
-                // followed on until the strong brings the target in (`Held`): the strong carries
-                // it only once its role entries are held here (interim (notes/dependence-proposal.md Build order): was Carriers); a
-                // failed write is tried again at the next change
+                // followed on until the strong brings the target in (`Held`), once its role
+                // entries are held here; a failed write is tried again at the next change
                 LocatorStage::Ready => {
                     acted |= h.engine.redeem_locator(&p.link, &p.joiner).is_ok();
                     continue;

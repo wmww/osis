@@ -1,4 +1,4 @@
-//! Share links (spec/permissions.md §7, spec/wire.md §10): K an independent thing whose mint
+//! Share links (spec/permissions.md §7, spec/wire.md §10): K an actor whose mint
 //! admin is the sharer's thing, a holder of the target with the link's role; L the link key, a
 //! thing minted with the key the link's seed derives, its secrets the seed's, with (r,
 //! may-grant) on K. Redeem (a
@@ -52,7 +52,7 @@ pub struct LinkSpec {
 
 impl Engine {
     /// Creates a link to `spec.target` for `sharer` (a thing this node is admin of): K (mint
-    /// admin `sharer`, independent, with its unit), L (minted with the key
+    /// admin `sharer`, an actor), L (minted with the key
     /// of a fresh seed, its minting signed by that key as L), L's grant (r, may-grant, `until`) on
     /// K with its boxes, K's grant on the target, and a thing minted with K's mint admin as admin
     /// keeping the seed. Returns the link and the seed thing.
@@ -384,10 +384,10 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
         return Err(Error::Permission { tid: sharer, needs: Role::Admin });
     }
     let mut done = Done::default();
-    // K, independent, in one commit with its secrets and its unit
+    // K, an actor, in one commit with its secrets
     let lid = crate::identity::Identity::link_key(seed.clone(), krec.tid());
-    // K is granted the link's role on the target below, in this transaction: its keysets carry
-    // KEM keys from its minting (spec/crypto.md §3, Published KEM keys)
+    // K is an actor from its minting: its keysets carry KEM keys (spec/crypto.md §3, Published
+    // KEM keys)
     tx.publishing.push(krec.tid());
     let k = rotation::mint_actor(tx, krec, None, &mut done)?;
     // L: minted with the seed's key, its secrets the seed's, signed by that key as L

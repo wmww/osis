@@ -497,7 +497,7 @@ impl Engine {
     fn outside(&mut self, s: &Unit, x: &Tid) -> Result<bool> {
         if let Some(t) = self.read_thing(s)? {
             let ctx = self.reading_ctx(s, &t)?;
-            if ctx.holds(&self.core, x) && self.reads(&ctx, x) {
+            if ctx.holds(x) && self.reads(&ctx, x) {
                 return Ok(false);
             }
         }
@@ -543,7 +543,7 @@ impl Engine {
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
         let ctx = self.reading_ctx(s, t)?;
-        let closure = match self.body_things(c)?.iter().any(|x| ctx.holds(&self.core, x)) {
+        let closure = match self.body_things(c)?.iter().any(|x| ctx.holds(x)) {
             true => self.closure_body(&ctx, c)?,
             false => None,
         };

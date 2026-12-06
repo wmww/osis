@@ -208,10 +208,9 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     Ok(kept.then_some((valid, here)))
 }
 
-/// This node's floor on the actor whose secrets `tid` reads by (spec/crypto.md §4, A party's
-/// floor): 0 on an actor never cut.
+/// This node's floor on `tid` (spec/crypto.md §4, A party's floor): 0 on one never cut.
 fn own_floor(core: &crate::engine::Core, tid: &Tid) -> u64 {
-    core.secret_actor(tid).and_then(|a| core.epochs(&a)).map_or(0, |e| e.read.own_floor())
+    core.created(tid).and_then(|_| core.epochs(tid)).map_or(0, |e| e.read.own_floor())
 }
 
 /// Whether held commit `o`'s part on `(tid, ak)` was opened (or, this node's own, written) under

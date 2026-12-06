@@ -3,8 +3,8 @@
 //! piece acts while something links it: a must-hold body (its roots) or an acting node one step
 //! above. A node is immutable, so a body sharing most of its tree with one followed already
 //! adds only its new nodes: a small edit to a large value judges the pieces it wrote, not its
-//! tree. Keyed by blob, not link: an edit's new node may link a reused chunk by another link
-//! (another delete-key claim), the same blob.
+//! tree. Keyed by blob, not link: an edit's new node may link a reused chunk by another link,
+//! the same blob.
 //!
 //! A held piece nothing links any more stays followed, dormant (judged as it moves, acting on
 //! nothing), until its blob is released here: a reader that holds an edit's body before its new

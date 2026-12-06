@@ -45,7 +45,7 @@ pub(crate) enum Act {
     /// The body counts missing: asked for by commit ID from a source reading S, whatever that
     /// source's stream shows (§3 Asked by ID), by streams.
     Want { at: Source },
-    /// A Delete at a source keeping S unread, by its head's delete key (§3 Deletes); `full`: owed
+    /// A Delete at a source keeping S unread, by its head's write key (§3 Deletes); `full`: owed
     /// only while the source is full for S (a carrier it lacks counted as held, no role entry
     /// waited for), so it goes only on a connection the source told so.
     Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
@@ -524,7 +524,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     if verdict == Verdict::Unjudged {
         return Ok(j);
     }
-    // own store (§3 Own store): it follows this node's judgement alone, no delete key needed;
+    // own store (§3 Own store): it follows this node's judgement alone, no write key needed;
     // carriers are read only where an entry would leave
     let dropped_here = match &f {
         Some(f) if !live.is_empty() => covered_dropped(g, s, c, &verdict, f, |g, x| Ok(!g.own(s, &BodyId::unit(*x))?.is_empty()))?,
@@ -947,8 +947,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     if blobs.is_empty() || src.role_unheld || role_wait(g, mine, src, full, s, c, creds, false)? {
         return Ok(());
     }
-    // each by the delete key or the level keys held for it (spec/sync-store.md §6 Delete); without
-    // them nothing is sent
+    // each by the head's write key (spec/sync-store.md §6 Delete); without it nothing is sent
     for blob in blobs {
         if g.delete_item(s, &head, &blob)?.is_some() {
             t.acts.insert(Act::Delete { at: src.at, head: head.clone(), blob, full: false });

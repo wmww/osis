@@ -53,8 +53,8 @@ use osis_store::Shred;
 /// `OPENED_UNDER` rows (key, value) of one commit not yet written (`Core::openings`).
 pub type Rows = Vec<(Vec<u8>, Vec<u8>)>;
 
-/// A section's opening, per part: its epoch with the thing it is an epoch of (the part's,
-/// derived for a dependent thing; a copy's, the unit's) and the hash of the delta it carried,
+/// A section's opening, per part: its epoch with the thing it is an epoch of (the part's; a
+/// copy's, the unit's) and the hash of the delta it carried,
 /// checked against the header when `genuine`. An epoch names no thing (a rotation commit's
 /// keyset may name another thing's epoch), so the thing is part of the opening.
 fn key(c: &CommitId, ai: u32, t: &Tid, e: &Epoch) -> Vec<u8> {
@@ -131,7 +131,7 @@ fn value(genuine: bool, delta: &[u8]) -> Vec<u8> {
 
 impl Core {
     /// The floor of read epoch `ep` of thing `t` as this node reads it (spec/crypto.md §4,
-    /// Floors; a dependent thing's, its base epoch's): 0 where unknown.
+    /// Floors): 0 where unknown.
     pub(crate) fn read_floor(&self, t: &Tid, ep: &Epoch) -> u64 {
         self.epochs(t).map_or(0, |e| e.read.floor(ep))
     }
@@ -382,11 +382,10 @@ fn above_floor(tx: &Tx<'_>, t: &Tid, mut under: Vec<Opening>, floor: Option<u64>
     (!under.is_empty()).then_some(under)
 }
 
-/// A wrap under an epoch this node chooses: of thing `thing` (the unit's), whose independent
-/// is `actor`, at that epoch's floor `floor`.
+/// A wrap under an epoch this node chooses: of thing `thing` (the unit's), at that epoch's floor
+/// `floor`.
 pub(super) struct Wrapping {
     pub thing: Tid,
-    pub actor: Tid,
     pub floor: u64,
 }
 
@@ -406,13 +405,13 @@ fn opened_under_wrap(tx: &mut Tx<'_>, c: &CommitId, ai: usize, w: &Wrapping) -> 
 /// What judges a wrap of commit `c`'s header (`header_passes`) that no wrap moves, read once per
 /// commit (`Core::header_pass`), so a commit on k things wrapped under k units costs O(k), not
 /// O(k²): whether an entry's wrap of it opened under an epoch no longer established here; the
-/// content parts failing with no floor; and per secret actor, its things' content parts each
-/// with the greatest floor at which it passes (`None`: at none above 0), least first.
+/// content parts failing with no floor; and per thing, its content parts each with the greatest
+/// floor at which it passes (`None`: at none above 0), least first.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct HeaderPass {
     unwrapped_gone: bool,
     fails: Vec<(usize, Tid)>,
-    by_actor: std::collections::BTreeMap<Tid, Vec<(Option<u64>, usize)>>,
+    by_thing: std::collections::BTreeMap<Tid, Vec<(Option<u64>, usize)>>,
 }
 
 /// Whether part `ai` on `t` of `c` passes at floor `f` (`header_passes`), given its openings.
@@ -442,7 +441,9 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
         if !part_passes(tx, c, own, ai, &t, &under, None)? {
             out.fails.push((ai, t));
         }
-        let Some(a) = tx.core.secret_actor(&t) else { continue };
+        if tx.core.created(&t).is_none() {
+            continue;
+        }
         // the floors it may pass at: those of its openings under its own thing's epochs
         let mut floors: Vec<u64> = under.iter().filter(|o| o.1 == t).map(|o| tx.core.read_floor(&t, &o.2)).filter(|f| *f > 0).collect();
         floors.sort_unstable_by(|a, b| b.cmp(a));
@@ -454,9 +455,9 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
                 break;
             }
         }
-        out.by_actor.entry(a).or_default().push((best, ai));
+        out.by_thing.entry(t).or_default().push((best, ai));
     }
-    for v in out.by_actor.values_mut() {
+    for v in out.by_thing.values_mut() {
         v.sort_unstable();
     }
     Ok(out)
@@ -467,19 +468,19 @@ fn header_pass(tx: &mut Tx<'_>, c: &CommitId, h: &osis_commit::Header) -> Result
 /// of (its own: any) has a genuine opening under an epoch established here now, of the part's thing or
 /// of the wrap's (`opened_under_wrap`; a part dropped or gone keeps none); if an
 /// entry's wrap of it opened here, one such wrap's epoch is established here now
-/// (`note_unwrapped`: kept whatever is dropped); and every content part on a thing whose secrets
-/// are the wrap actor's has an opening (or own record) under an epoch of floor at least the
+/// (`note_unwrapped`: kept whatever is dropped); and every content part on the wrap's thing has
+/// an opening (or own record) under an epoch of floor at least the
 /// wrap's: the header names the part's thing, aspect and delta hash. Per wrap only the parts
 /// that fail by `p` are judged against it.
 fn header_passes(tx: &mut Tx<'_>, c: &CommitId, p: &HeaderPass, w: &Wrapping) -> Result<bool> {
     if p.unwrapped_gone {
         return Ok(false);
     }
-    let actor = p.by_actor.get(&w.actor).map(Vec::as_slice).unwrap_or_default();
+    let own = p.by_thing.get(&w.thing).map(Vec::as_slice).unwrap_or_default();
     let floored = w.floor > 0;
-    // the actor's parts are judged at the wrap's floor, the others with none
-    let below = actor.iter().take_while(|(best, _)| floored && best.is_none_or(|b| b < w.floor)).map(|(_, ai)| *ai);
-    let others = p.fails.iter().filter(|(ai, _)| !floored || !actor.iter().any(|(_, x)| x == ai)).map(|(ai, _)| *ai);
+    // the wrap's thing's parts are judged at the wrap's floor, the others with none
+    let below = own.iter().take_while(|(best, _)| floored && best.is_none_or(|b| b < w.floor)).map(|(_, ai)| *ai);
+    let others = p.fails.iter().filter(|(ai, _)| !floored || !own.iter().any(|(_, x)| x == ai)).map(|(ai, _)| *ai);
     for ai in below.chain(others) {
         if !opened_under_wrap(tx, c, ai, w)? {
             return Ok(false);

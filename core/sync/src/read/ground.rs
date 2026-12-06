@@ -247,8 +247,8 @@ pub trait Ground {
     /// §3 Asked by ID): a body counting missing.
     fn want(&mut self, conn: ConnId, s: &Unit, c: &osis_base::CommitId) -> Result<()>;
     /// The Delete of commit blob `b` this node can sign for a source on `head` (`Live::delete_item`):
-    /// by the head's delete key, else by the delete keys of levels it holds. `None`: it holds
-    /// neither, and the entry stays there until a holder connects or it expires.
+    /// by the head's write key. `None`: it holds none, and the entry stays there until a writer
+    /// connects or it expires.
     fn delete_item(&mut self, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>>;
     /// A Delete of `b` on `conn` (`delete_item`): the request, if one went.
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>>;
@@ -354,9 +354,8 @@ pub trait Ground {
         let _ = (s, b);
         Ok(())
     }
-    /// A Delete of freed link `b` of `t` on `conn`, by the head's delete key where its held
-    /// prefix bore the link, else by level (spec/sync-compaction.md §1 Freed links): the
-    /// request, if one went.
+    /// A Delete of freed link `b` of `t` on `conn`, by the head's write key (spec/sync-compaction.md
+    /// §1 Freed links): the request, if one went.
     fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
         let _ = (conn, s, head, b, t);
         Ok(None)

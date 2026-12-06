@@ -145,7 +145,7 @@ pub(crate) enum Holding {
 /// `reached` as `search` leaves it.
 pub(crate) fn holding(tx: &mut Tx<'_>, t: &Tid, reached: &mut Reached) -> Result<Holding> {
     Ok(match search(tx, t, reached)? {
-        Some((x, Root::Held | Root::Copy(_))) if x == *t && whole(tx.core, t) => Holding::Whole,
+        Some((x, Root::Held | Root::Copy)) if x == *t && whole(tx.core, t) => Holding::Whole,
         Some(_) => Holding::Certificates,
         None => Holding::Nothing,
     })
@@ -168,11 +168,10 @@ pub(crate) fn applies_on(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// node closure, spec/permissions.md §3 Lost access): the node closure reads it (`Closure::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
-/// part, under whichever unit, opened by whichever held secret (a section a thing that became
-/// independent left under its mint admin's epochs, readable by that admin's readers after it no
-/// longer reads the thing), and whenever it arrives against a loss, a thing kept unread or outside the node closure takes none of its content.
+/// part, under whichever unit, opened by whichever held secret, and whenever it arrives against
+/// a loss, a thing kept unread or outside the node closure takes none of its content.
 pub(crate) fn whole(core: &Core, t: &Tid) -> bool {
-    core.ix.closure.reads(t) || super::forget::copy_of(core, t).is_some()
+    core.ix.closure.reads(t) || super::forget::is_copy(core, t)
 }
 
 /// Whether the node holds a part on `(t, ak)` once it arrives: `t`'s record is held and the part
@@ -220,9 +219,8 @@ fn excess(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
 pub(crate) enum Root {
     /// In the node closure, or leaving it and not released yet.
     Held,
-    /// A retained copy (`rotation::lost`) under this kept actor, itself or the secret actor it is
-    /// a copy under (`forget::copy_of`).
-    Copy(Tid),
+    /// A retained copy (`rotation::lost`, `forget::is_copy`).
+    Copy,
     /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),
     /// The target of a locator being redeemed, or a thing on the chain it was found with
@@ -258,8 +256,8 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
     if cl.holds_any(t) || cl.left().contains_key(t) {
         return Some(Root::Held);
     }
-    if let Some(a) = super::forget::copy_of(core, t) {
-        return Some(Root::Copy(a));
+    if super::forget::is_copy(core, t) {
+        return Some(Root::Copy);
     }
     let located = |x: &Tid| core.followed_links.is_locator_target(x);
     if located(t) || core.found.by.get(t).is_some_and(|ts| ts.iter().any(located)) {
@@ -381,8 +379,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         return Ok(!content.is_empty());
     }
     osis_base::costs::count("needed: things dropped", gone.len() as u64);
-    // the things whose entries their records and secrets may have opened, found before they go
-    let opened = crate::retention::forget::deriving_from(tx.core, &gone);
     // what waits on a thing going whole goes with it, as never received
     for t in &gone {
         crate::apply::unreceive_outside(tx, t)?;
@@ -438,7 +434,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     }
     tx.core.update_timelines();
     // the paths their records and secrets opened, decided again without them
-    crate::apply::paths::openers_gone(tx, &opened)?;
+    crate::apply::paths::openers_gone(tx, &gone)?;
     crate::apply::rejudged(tx, true)?;
     Ok(true)
 }

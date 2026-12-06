@@ -9,7 +9,7 @@
 //!
 //! Per (S, commit) a judgement (`judge::body`) gives the body's `Verdict` (must-hold, may-hold,
 //! must-not-hold, unjudged) and what the own store calls for: it logs what S must hold and drops
-//! what is must-not-hold or covered and dropped (no delete key needed). Per (S, commit, source)
+//! what is must-not-hold or covered and dropped (no write key needed). Per (S, commit, source)
 //! keeping S unread a second judgement (`judge::toward`) gives what that source calls for: deletes
 //! (carriers in its `known`, role entries first), deposits (not a writer there), or logging again
 //! once past a delete, its stand durable in the source's record. Between readers nothing but

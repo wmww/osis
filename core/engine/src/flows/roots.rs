@@ -30,9 +30,8 @@ impl Engine {
 }
 
 /// The node's first start (spec/sync-set.md §1, §2 Minting a thing), in `tx`: its node thing N
-/// minted with its key, independent at its minting (its keysets and unit, its
-/// secrets this node's alone), and its node root, minted with admin N, a dependent of N, holding a
-/// strong to N. Both made in one transaction, so each is in the node closure at its end.
+/// minted with its key, an actor at its minting (its secrets this node's alone), and its node
+/// root, minted with admin N, holding a strong to N. Both made in one transaction, so each is in the node closure at its end.
 pub(crate) fn first_start(tx: &mut Tx<'_>) -> Result<()> {
     let node = tx.core.id.record().clone();
     let n = node.tid();

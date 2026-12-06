@@ -102,9 +102,9 @@ pub enum DiagnosticKind {
     Removed,
     /// An app callback panicked (the `osis` dispatcher reports it and lives on).
     Callback,
-    /// A strong in the node closure whose target is neither in the sync unit it is in nor held
-    /// otherwise (interim (notes/dependence-proposal.md Build order): was Not carried): reported at the write adding it, as a warning.
-    NotCarried,
+    /// A strong in the node closure whose target the node does not hold (spec/sync-set.md §2 Not
+    /// held): reported at the write adding it, as a warning.
+    NotHeld,
     /// This node cannot open a unit it should read: it waits for a re-seal
     /// (spec/permissions.md §3).
     Stranded,
