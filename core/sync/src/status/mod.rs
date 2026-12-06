@@ -620,7 +620,11 @@ impl Status {
                 if h.opens() {
                     self.own_new.insert(*s);
                     self.wanted_fx.want(*s);
-                    self.stranding_fx.want(*s);
+                    // a stub holds no read secret by design: only a reader is stranded
+                    match h {
+                        Holding::Read => self.stranding_fx.want(*s),
+                        _ => self.unstrand(s),
+                    }
                 } else {
                     self.wanted_fx.unwant(s);
                     self.forget_own(s);

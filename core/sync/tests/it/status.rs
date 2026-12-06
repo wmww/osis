@@ -995,16 +995,20 @@ fn stranding() -> Arc<Stranding> {
 // there it cannot open the current epoch, and reports itself stranded. A read S whose engine
 // holds no current read secret is stranded only once heard out (the reading of a complete pass
 // there), and a wait on it fails so; a secret arriving ends it, and a kept-unread S is never
-// judged so.
+// judged so, nor is a stub (it holds no read secret by design), heard out.
 #[test]
 fn a_read_unit_is_stranded_once_heard_out_spec_permissions_4() {
-    let u = kid(2);
-    let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread)]);
+    let (u, stub) = (kid(2), sid(3));
+    let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread), (stub, Holding::Stub)]);
     t.g.strandings.insert(S, stranding());
     t.g.strandings.insert(u, stranding());
+    t.g.strandings.insert(stub, stranding());
     t.join(S, A, reader(RA, 1));
+    t.join(stub, A, reader(RA, 1));
     assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "not heard out yet");
     t.caught(A, S, 0);
+    t.caught(A, stub, 0);
+    assert!(t.heard_out(stub));
     assert!(t.st.of(&S, &t.g).unwrap().stranded);
     assert_eq!(t.st.strandings().keys().copied().collect::<Vec<_>>(), vec![S], "only the read S");
     assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
