@@ -66,7 +66,7 @@ TLC 2.19, 12 workers. Positive cfgs pass; each `*N_*` fails with the listed prop
 | O_kk | two stores; Adv a holder, removed, then a rotation; 2 connections | pass, `Live` (91 s) | 90,058 |
 | O_pub | a reader, a store, a rotation; Adv never a holder, holding S's public values; 2 connections | pass, `Live` | 3,431 |
 | O_none | as O_pub, Adv holds no value of S and shows junk filter entries both Hit | pass, `Live` | 20,295 |
-| O_rkjunk | as O_rk, Adv's junk entries Hit too (by name) | pass, `Live` (650 s at 12 workers, load 23) | 383,068 |
+| O_rkjunk | as O_rk, Adv's junk entries Hit too (by name) | pass, `Live` (477 s at 12 workers) | 439,468 |
 | O_pub3 | as O_pub, 3 connections (by name, safety) | pass (15 s at 12 workers) | 98,351 |
 | H_quiet | two readers, K, x; the spec's rules | pass | 1,661 |
 | H_head | ... a head move at K | pass | 9,510 |
