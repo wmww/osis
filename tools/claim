@@ -10,11 +10,13 @@ contains (one landed and released earlier: landing keeps the branch) fast-forwar
 and one lacking origin/main is reported (a claim of an old local branch). Sets the repo's known-failures merge
 driver (tools/known_failures_merge.py) on the way, ends a `git bisect` an earlier task left in
 the worktree, and bounds the fuzz target (`fuzz_target`). Prints the worktree's path, last, on stdout:
-`W=$(tools/claim BRANCH)`.
+`W=$(tools/claim BRANCH)`. Before it, on stderr, the task's scratch directory name, BRANCH plus a random
+suffix: throwaway files go in that directory under the session's scratchpad, never its root (several
+agents share one scratchpad; notes/agents/common.md).
 
 Exit 1 when the claim failed (a release still holding BRANCH says so: retry once `wt list` shows
 its worktree free) or the worktree is not clean (nothing moved)."""
-import glob, hashlib, os, shutil, subprocess, sys, time
+import glob, hashlib, os, secrets, shutil, subprocess, sys, time
 
 
 def run(*a, cwd=None, check=True):
@@ -161,6 +163,7 @@ def main(argv):
               f"rebase it, or `git reset --hard origin/main` if it is stale", file=sys.stderr)
     fuzz_target(path)
     print(f"claim: {branch} at {git('log', '--oneline', '-1', cwd=path)}", file=sys.stderr)
+    print(f"claim: scratch files go in <scratchpad>/{branch.replace('/', '-')}-{secrets.token_hex(3)}/ (never the scratchpad root)", file=sys.stderr)
     print(path)
 
 
