@@ -367,6 +367,27 @@ pub(crate) mod tests {
         assert!(ShareLink::from_text("osis://link/!!").is_err());
     }
 
+    // spec/wire.md §10: a URL of exactly 256 bytes is within every cap (written, read, kept as
+    // a dial hint, a relay that brings `peer://` to it kept); one byte more is refused by each.
+    #[test]
+    fn url_cap_is_inclusive() {
+        let (max, over) = ("u".repeat(MAX_URL_BYTES), "u".repeat(MAX_URL_BYTES + 1));
+        let mut l = link();
+        l.peers[0].urls = vec![max.clone()];
+        let v = l.to_value().unwrap();
+        assert_eq!(ShareLink::from_value(&v).unwrap(), l, "written and read");
+        l.peers[0].urls = vec![over.clone()];
+        assert!(l.to_value().is_err(), "written");
+        let hint = |u: &str| DialHint { dialable: [6; 32], urls: vec![u.into()] }.to_value();
+        assert!(DialHint::from_value(&hint(&over), MAX_URLS, "t").is_err(), "read");
+        let at = |u: &str| crate::Address { url: u.into(), key: [2; 32] };
+        assert_eq!(link_peers([1; 32], &[], &[at(&max)]).len(), 2, "a dial hint");
+        assert_eq!(link_peers([1; 32], &[], &[at(&over)]).len(), 1, "a dial hint");
+        let room = MAX_URL_BYTES - osis_base::peer_url(&[]).len();
+        assert_eq!(link_peers([1; 32], &["r".repeat(room)], &[])[0].urls[0].len(), MAX_URL_BYTES, "a relay");
+        assert_eq!(link_peers([1; 32], &["r".repeat(room + 1)], &[])[0].urls[0], osis_base::peer_url(&[]), "a relay");
+    }
+
     // spec/wire.md §10 (locator): format 2, target and peers, no seed, and the sharing point
     // covering the target; read as a locator only, its text round trips.
     #[test]

@@ -1,10 +1,7 @@
 # Rules no test catches
 > Summary: Rules whose plant (`tools/mutate.py`) fails no test, one section per crate: each wants a small test that fails without the rule, or the rule shown redundant and removed. A surviving plant shows the tests are blind, not that the rule is dead: decide by reading every path that reaches it.
 > Priority: low
-> Tags: tests, engine, sync, crdt, blob
-
-## osis-blob
-- `MAX_URL_BYTES` (core/blob/src/link.rs: a URL's decode, the dialable filter, `peer_url`'s length): tested only past the bound (257 bytes), so `<=` to `<` survives. Wanted per check: a URL of exactly the bound (accepted, dialable) and one byte past (refused).
+> Tags: tests, engine, sync, crdt
 
 ## osis-crdt
 - `seq_lin` `cut_row` (a write starting a row inside a placed row) on a paged state: planting its cycle bail-out to always rebuild (`self.cyc.contains(&row.dot)` → `true`) fails nothing under `seq_` and `pages::tests::`. The plant changes cost, not the result, so the test counts work: a paged state whose follow cuts a row, the runs' work asserted near the cut's own. Reaching a cut needs a delete record coarser than the rows (the pages' range record: a stretch deleted in one commit); the follow's `runs/moves/cuts` counts show whether a try reached it.

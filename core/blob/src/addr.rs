@@ -32,6 +32,8 @@ mod tests {
         assert_eq!(address_from_text(&t).unwrap(), a);
         assert!(address_from_text("quic://x").is_err());
         assert!(address_from_text("quic://x#AAAA").is_err());
-        assert!(address_from_text(&format!("{}#{}", "u".repeat(257), base64url::encode(&[0; 32]))).is_err());
+        let key = base64url::encode(&[0; 32]);
+        assert!(address_from_text(&format!("{}#{key}", "u".repeat(MAX_URL_BYTES))).is_ok());
+        assert!(address_from_text(&format!("{}#{key}", "u".repeat(MAX_URL_BYTES + 1))).is_err());
     }
 }
