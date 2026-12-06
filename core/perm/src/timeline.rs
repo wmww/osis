@@ -765,7 +765,7 @@ impl<S: Store> Timeline<S> {
         View::new(&self.records, &ever, Some(Ts::ZERO)).roles_from(node)
     }
 
-    /// `roles_of` over the grants not in `skip`, each named (target, holder).
+    /// `node`'s roles over the grants not in `skip`, each named (target, holder).
     pub fn roles_without(&self, node: &Tid, at: At, skip: &BTreeSet<(Tid, Tid)>) -> BTreeMap<Tid, Role> {
         let grants = self.edges_at(at.point);
         View::at(&grants, at.ts).roles_from_without(node, skip)

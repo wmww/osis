@@ -1,5 +1,5 @@
 # Properties failing on main during build steps 2a-3
-> Summary: Step 3 piece 1 (45907c3997, carriage) breaks osis-sync `sims::a_peer_refusing_role_entries_plain`, `sims::a_reader_through_a_node_keeping_it_unread_plain`, `differential::histories_hold_their_closure_plain` (a node reads a thing unlike the reference) and osis-engine `closure::sync_units_are_the_models_plain_spec_sync_set_2` (not carried), `waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4` (every seed); osis-engine `order::held_set_decides_plain` fails at a few seeds (letting go of role commits giving nothing moves a `roles.0` read; an addenda trigger missed), as do two fixed `order::` histories.
+> Summary: Step 3 piece 1 (45907c3997, carriage) breaks osis-sync `sims::a_peer_refusing_role_entries_plain`, `sims::a_reader_through_a_node_keeping_it_unread_plain`, and osis-engine `waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4` (every seed); osis-engine `order::held_set_decides_plain` fails at a few seeds (letting go of role commits giving nothing moves a `roles.0` read; an addenda trigger missed), as do two fixed `order::` histories.
 > Priority: normal
 > Tags: engine, tests
 
@@ -10,7 +10,7 @@ Seen at offset 100902736118, rechecked on main at 7e19263f73 (`OSIS_ORDER_LEN=60
 Causes untraced.
 
 ## Step 3 piece 1 breakage
-Seen at offset 751915677372, each failing alike on origin/main at 7497e453fb: sims and differential "node N reads thing M unlike the reference", closure "step N: not carried", waits "failed: seed N" at every seed, order `OSIS_ORDER_SEED=751915677375` "an addenda trigger missed". Listed in tools/known_failures.txt until carriage (notes/dependence-proposal.md Build order 3) lands whole.
+Seen at offset 751915677372, each failing alike on origin/main at 7497e453fb: sims "node N reads thing M unlike the reference", waits "failed: seed N" at every seed, order `OSIS_ORDER_SEED=751915677375` "an addenda trigger missed". Listed in tools/known_failures.txt until carriage (notes/dependence-proposal.md Build order 3) lands whole.
 
 The waits property mints actors now (mint admins must be) and gives node 1 each commit whole, held from its node root: node 1 still reads none of the minted things (every seed, `left` None where the writer reads values), with every commit given. Untraced.
 

@@ -13,7 +13,7 @@
 //!   nothing.
 //! - **Units and units.** Signers have no unit; every other thing in `sids` has its own, and
 //!   a unit per unit: the thing and the members `Ev::Join`/`Ev::Leave` give it. Which things a
-//!   unit holds is the closure model's question (`closure::unit`), so here it is an input in time.
+//!   unit holds is the node closure's question (`addresses`), so here it is an input in time.
 //!   A thing outside `sids` (a dependent thing) is carried only in the units holding it.
 //! - **Bodies.** A commit's body is under every unit whose unit holds the thing it writes
 //!   (roles-model commits write one thing: a copy per (commit, thing) is per commit here).

@@ -275,5 +275,3 @@ fn a_history_is_a_function_of_its_seed() {
         assert!(has, "no {name} step");
     }
 }
-
-

@@ -320,7 +320,7 @@ impl Engine {
                     let u = tx.core.unread(&t);
                     let _ = write!(out, "\n  kept unread: sync secrets held {:?}", u.secrets.keys().map(|e| e.n()).collect::<Vec<_>>());
                     let cl = &tx.core.ix.closure;
-                    let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}", cl.class(&t), cl.left().get(&t), cl.reads(&t), crate::retention::needed::holds_content(tx.core, &t));
+                    let _ = write!(out, "\n  node closure: class {:?}, left {:?}, reads {}, content held {}, record held {}", cl.class(&t), cl.left().get(&t), cl.reads(&t), crate::retention::needed::holds_content(tx.core, &t), tx.core.created(&t).is_some());
                     kept_lines(tx.core, &t, &mut out);
                     Ok(out)
                 })

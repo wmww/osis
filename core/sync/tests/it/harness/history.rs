@@ -1,8 +1,8 @@
 //! The reference-graph differential (notes/test-properties.md): random
 //! histories of minting, strongs added and removed, grants to accounts and to things (so chains
 //! occur), lowering, removing, rotating, pairing, removing a node and faults over a few nodes of
-//! fewer accounts; at quiet each node holds what held-model's first entry (`closure::entry`) says
-//! its node closure is, built from the history alone: it reads a thing exactly when the model
+//! fewer accounts; at quiet each node holds what held-model's node closure (`addresses::closure`)
+//! says its node closure is, built from the history alone: it reads a thing exactly when the model
 //! reads it, then as the reference (a twin of a node of its account handed every commit
 //! directly: sync's property is perfect delivery to whoever holds the thing), its sync set holds the model's read and stored things and no store entry sits
 //! under a history thing's unit it does not hold. No needed body is deleted everywhere and no
@@ -16,8 +16,7 @@
 //! never from a node under test.
 
 use super::{DiskFault, Loss, Step, World};
-use held_model::closure as hc;
-use held_model::closure::entry;
+use held_model::addresses as ha;
 use osis_base::{Ak, CommitId, Ref, Role, Tid, Value};
 use osis_crypto::{RngCore, SeededRng};
 use osis_engine::flows::Done;
@@ -81,8 +80,7 @@ pub fn value_ak() -> Ak {
     Ak::new("u:v.0").expect("aspect key")
 }
 
-/// A history thing's mint admin: the account of the node that minted it, or thing k (whose keys a dependent
-/// thing's derive from).
+/// A history thing's mint admin: the account of the node that minted it, or thing k.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MintAdmin {
     Root(Tid),
@@ -116,8 +114,6 @@ pub struct Made {
     pub things: Vec<(Tid, usize)>,
     /// What each thing was minted with.
     pub minted_with: Vec<MintAdmin>,
-    /// Each thing is independent: a grant or rotation on it applied.
-    pub independent: Vec<bool>,
     /// Each value written, with the commit that wrote it (values are unique).
     pub values: BTreeMap<String, CommitId>,
     /// Commits handed to the reference, in the order seen.
@@ -144,28 +140,22 @@ pub struct Made {
     /// Things held by no node at some quiet run (`ran`): gone for everyone, a strong to one
     /// holds nothing from then on (spec/sync-set.md §3 A thing goes when its last reference goes).
     gone: BTreeSet<usize>,
-    /// The stubs logged so far (`entry::Net::logged`): `(u, x)`, the stub of `x`'s independent
-    /// thing under `u`'s unit (both as the model counts them, `Model::of`): by the model at
-    /// each quiet run (`model_now`), and by a node writing a strong from `u` to `x` holding `x`
-    /// (`make`, `strong`). A logged stub stays while rule 2 carries it: carriage outlives its
-    /// carrier.
-    logged: BTreeSet<(Tid, Tid)>,
     /// The locators redeemed, as (account, target), each followed for its account
-    /// (`entry::Locator`) until the model says it reaches its target (`Model::reached`), dropped at
+    /// until the model says it reaches its target (`Model::reached`), dropped at
     /// the quiet run that finds it so.
     told: BTreeSet<(Tid, Tid)>,
-    /// Per entry of `logged`, the chain holders its cuts name (`entry::Net::named`): kept from
-    /// the model at each quiet run, as a cut stays as logged.
-    named: BTreeMap<(Tid, Tid), BTreeSet<Tid>>,
-    /// The entries of `logged` a strong's writer logged since the last quiet run while it read
-    /// the thing's role entries: named as the model holds the chains at the next quiet run.
-    rostered: BTreeSet<(Tid, Tid)>,
     /// The reference `quiet_model` reads, fed what was handed since its last quiet run (made at
     /// the first; a copy of the world copies it).
     quiet: Option<QuietRef>,
     /// Per account, its first node as it stood at the world's setup (`world_of`): the reference's
     /// twins (`Refs`).
     twins: Option<Twins>,
+    /// Per account, the history things whose record its nodes hold, as the model last judged
+    /// (`Model::of`): those it minted, and at each quiet run (`model_now`) those its model
+    /// closure holds (read, kept unread or a stub: a record stays while a held thing needs it,
+    /// spec/commits.md §5). The model finds others only as a peer would answer a want
+    /// (`Model::findable`).
+    records: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
 /// Per account, a node of it as an exact copy (`Engine::test_copy`), behind a lock (a world is
@@ -337,12 +327,11 @@ fn quiet_model(w: &mut World) -> Option<Model> {
         return None;
     }
     let m = model_now(w)?;
-    // held, as a stub too, or carried unread under a unit some node keeps: a later reader
-    // fetches it there
-    let mut held = hc::Set::new();
+    // held, as a stub too, or kept unread in a kept unit: a later reader fetches it there
+    let mut held = ha::Set::new();
     for a in 0..m.accounts.len() {
         let v = m.closure(a);
-        held.extend(v.holds.iter().chain(&v.stubs));
+        held.extend(v.holds.iter().chain(&v.kept).chain(&v.stubs));
     }
     for k in 0..w.history.things.len() {
         if !held.contains(&m.thing(k)) {
@@ -353,7 +342,7 @@ fn quiet_model(w: &mut World) -> Option<Model> {
 }
 
 /// The model of what was handed so far (the reference `Made::quiet`, fed what was handed since it
-/// was last read), as if every node held it; the stubs it logs kept (`Made::logged`).
+/// was last read), as if every node held it.
 /// Read at a quiet run (`quiet_model`).
 fn model_now(w: &mut World) -> Option<Model> {
     if !w.history.harvest || w.history.things.is_empty() {
@@ -383,14 +372,9 @@ fn model_now(w: &mut World) -> Option<Model> {
         refused.extend(hand(p, waiting, now));
     }
     waiting.retain(|pk| refused.contains(&pk.id));
-    let m = Model::of(w, refs);
+    let m = Model::of(w, refs, &BTreeSet::new());
     w.history.told.retain(|e| !m.reached.contains(e));
-    // a stub logged of a thing still dependent of its unit's is judged once it is independent
-    let unjudged: Vec<(Tid, Tid)> = w.history.logged.iter().copied().filter(|e| m.judges(w, e) == Some(false)).collect();
-    w.history.logged = m.logged_of(w);
-    w.history.named = m.named_of(w);
-    w.history.rostered.clear();
-    w.history.logged.extend(unjudged);
+    w.history.records = m.records_of(w);
     w.history.quiet = Some(qr);
     Some(m)
 }
@@ -483,7 +467,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
             let Some(t) = thing(w, *k) else { return "skipped: no such thing".into() };
             match w.write(i, |e| e.set_actor(&t, true)) {
                 Ok(done) => {
-                    w.history.independent[*k] = true;
                     w.history.event(*k, None, true, done, i);
                     Ok(String::new())
                 }
@@ -603,10 +586,9 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     }) {
         Ok((t, d, c)) => {
             let h = &mut w.history;
-            h.logged.insert((admin.unwrap_or(d), t));
+            h.records.entry(d).or_default().insert(t);
             h.things.push((t, i));
             h.minted_with.push(mint_admin.map_or(MintAdmin::Root(d), MintAdmin::Thing));
-            h.independent.push(false);
             h.values.extend(c.map(|c| (v, c)));
             if let Some(c) = c {
                 h.mintings.insert(c);
@@ -629,11 +611,6 @@ fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String
     if r.is_ok() || (unknown && stands(w, i, &t, &holder, Some(g.role()))) {
         let account = matches!(h, Holder::Node(_)).then_some(holder);
         let hist = &mut w.history;
-        hist.independent[k] = true;
-        // a thing granted a role becomes independent first (spec/permissions.md §3)
-        if let Holder::Thing(j) = h {
-            hist.independent[j] = true;
-        }
         // a refused grant that stands made its commits unseen: none to lose
         let done = r.as_ref().cloned().unwrap_or_default();
         hist.event(k, account, account.is_none(), done, i);
@@ -682,15 +659,6 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
         strong_in(&mut m, from, t, on)?;
         e.commit(m)
     });
-    // its writer, holding the thing, logs its stub under the source's unit: a sync-only cut
-    // naming no holder where it keeps the thing unread (holding some of its role entries, such as
-    // its own grant, is not reading them)
-    if r.is_ok() && on && w.online(i) && w.engine(i).closure_holds(&t) {
-        w.history.logged.insert((from, t));
-        if w.engine(i).closure_reads(&t) {
-            w.history.rostered.insert((from, t));
-        }
-    }
     r.map(|_| String::new()).map_err(|e| e.to_string())
 }
 
@@ -876,18 +844,18 @@ pub fn reads_as(w: &mut World, refs: &mut Refs, k: usize, i: usize) {
 }
 
 /// The history as held-model sees it at the end, from the history and the reference alone:
-/// model things 0..A are the accounts, then the history's things, then per account a node thing
-/// and its node root. A node of an account acts for it at admin (its node thing paired so), so
-/// its node closure is the account's: held-model's node with the account its own thing's
-/// (`entry::Node`), its root strongly referencing its node thing and the account (the account's
-/// strongs are its `holds.0`).
+/// model thing 0 is the public, then the accounts, then the history's things, then per account a
+/// node thing and its node root. A node of an account acts for it at admin (its node thing paired
+/// so), so its node closure is the account's: held-model's node closure (`ha::closure`) with the
+/// account its own thing's, its root strongly referencing its node thing and the account (the
+/// account's strongs are its `holds.0`).
 pub struct Model {
     accounts: Vec<Tid>,
-    world: hc::World,
-    edges: hc::Edges,
-    /// held-model's first entry, settled (`entry::Net::settle`, `Rule::SPEC`): every account's
-    /// node, what is logged.
-    net: entry::Net,
+    /// Every thing's mint admin, the rosters as a twin holding each thing reads them, the strongs
+    /// of every account and thing as a twin reads them; every record known.
+    world: ha::World,
+    /// Per account, its node and the records it holds (`Made::records`, and what it finds).
+    nodes: Vec<(ha::At, ha::Set)>,
     /// The locators of `Made::told` that reach their targets: the node closure holds the target
     /// with a role (spec/sync-set.md §4), read or kept unread.
     reached: BTreeSet<(Tid, Tid)>,
@@ -895,49 +863,33 @@ pub struct Model {
 
 /// What an account's node holds by the model (`Model::closure`).
 pub struct View {
-    /// The independent things it reads.
-    read: hc::Set,
-    /// Every thing it holds content of: read whole (dependents among them), kept unread, or
-    /// carried in the unit of a thing it keeps unread.
-    holds: hc::Set,
-    /// The independent things it keeps unread.
-    unread: hc::Set,
-    /// The independent things it holds as a stub alone (their role entries).
-    stubs: hc::Set,
-    /// The stubs it follows (its sync set's stubs, spec/sync-set.md §2 Sync set): those a unit's
-    /// keys open, a followed locator names, or a unit's reference or chain names (a sync-only stub
-    /// brought by a reference to a dependent alone names nothing its readers can tie to it).
-    followed: hc::Set,
-}
-
-impl View {
-    /// Whether the node reads thing `x` (independent or not).
-    fn reads(&self, m: &Model, x: usize) -> bool {
-        match m.world.independent(x) {
-            true => self.read.contains(&x),
-            false => self.holds.contains(&x) && !self.unread_unit(m, x),
-        }
-    }
-
-    /// Whether dependent `x` is held only inside a unit kept unread.
-    fn unread_unit(&self, m: &Model, x: usize) -> bool {
-        !self.read.contains(&m.net.indep(x))
-    }
+    read: ha::Set,
+    kept: ha::Set,
+    /// Every thing it holds content of: read, or in the readable closure of a thing it keeps
+    /// unread (spec/sync-set.md §2 Units: its kept unit).
+    holds: ha::Set,
+    /// What it follows in the stub class (spec/sync-set.md §2 Sync set; at quiet no wanted thing
+    /// is found: it is wanted only while no node holds its record).
+    stubs: ha::Set,
+    roles: BTreeMap<ha::T, ha::Role>,
 }
 
 impl Model {
     fn thing(&self, k: usize) -> usize {
-        self.accounts.len() + k
+        1 + self.accounts.len() + k
     }
 
     fn account(&self, a: &Tid) -> Option<usize> {
         self.accounts.iter().position(|x| x == a)
     }
 
-    /// The model from the history: kinds (a dependent thing derives from its nearest independent
-    /// mint admin), grants (the rosters as a twin holding each thing reads them, each thing's mint
-    /// admin as admin), strongs (the `holds.0` of every account and thing as a twin reads it).
-    pub fn of(w: &mut World, refs: &mut Refs) -> Model {
+    /// The model from the history: every thing's mint admin, the grants (the rosters as a twin
+    /// holding each thing reads them, each thing's record grant standing until a grant write
+    /// names its mint admin), the strongs (the `holds.0` of every account and thing as a twin
+    /// reads it, held history counting). Per account, the records its nodes hold
+    /// (`Made::records`) and what it then finds (`findable`), to a fixpoint; never those of the
+    /// things in `unknown` (their minting lost, `lost_writes`: no node holds their record).
+    pub fn of(w: &mut World, refs: &mut Refs, unknown: &BTreeSet<usize>) -> Model {
         let mut accounts: Vec<Tid> = Vec::new();
         for (a, _) in &refs.twins {
             if !accounts.contains(a) {
@@ -947,180 +899,169 @@ impl Model {
         let na = accounts.len();
         let h = &w.history;
         let things: Vec<Tid> = h.things.iter().map(|x| x.0).collect();
-        let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).or_else(|| things.iter().position(|x| x == t).map(|k| na + k)) };
+        let first = 1 + na;
+        let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).map(|a| 1 + a).or_else(|| things.iter().position(|x| x == t).map(|k| first + k)) };
         let mint_admin = |k: usize| match h.minted_with[k] {
             MintAdmin::Root(d) => index(&d).expect("a known account"),
-            MintAdmin::Thing(p) => na + p,
+            MintAdmin::Thing(p) => first + p,
         };
-        let mut kinds = vec![hc::Kind::Independent; na];
-        for k in 0..things.len() {
-            let mut x = k;
-            kinds.push(loop {
-                if h.independent[x] {
-                    break if x == k { hc::Kind::Independent } else { hc::Kind::Dependent(na + x) };
-                }
-                match h.minted_with[x] {
-                    MintAdmin::Root(d) => break hc::Kind::Dependent(index(&d).expect("a known account")),
-                    MintAdmin::Thing(p) => x = p,
-                }
-            });
-        }
+        let mut parent: Vec<Option<usize>> = vec![None; first];
+        parent.extend((0..things.len()).map(|k| Some(mint_admin(k))));
         let mut grants = BTreeMap::new();
-        let mut public = hc::Set::new();
-        let mut public_sync = hc::Set::new();
-        let mut edges = hc::Edges::new();
         for (k, t) in things.iter().enumerate() {
             // the record grant stands at admin until a grant write lowers it, which the roster then
             // shows, or removes it (`record_gone`)
             let roster = refs.holding(t).map(|r| r.engine.roster(t)).unwrap_or_default();
             if roster.is_empty() && !h.record_gone.contains(&k) {
-                grants.insert((mint_admin(k), na + k), hc::Role::Admin);
+                grants.insert((mint_admin(k), first + k), ha::Role::Admin);
             }
             for (holder, e) in roster {
-                // the public reads by its own grant on the thing (spec/permissions.md §1)
-                if holder == Tid::PUBLIC {
-                    match e.role >= Role::Read {
-                        true => drop(public.insert(na + k)),
-                        false => drop(public_sync.insert(na + k)),
-                    }
-                    continue;
-                }
-                if let Some(g) = index(&holder) {
+                let g = if holder == Tid::PUBLIC { Some(ha::PUBLIC) } else { index(&holder) };
+                if let Some(g) = g {
                     let role = match e.role {
-                        Role::Sync => hc::Role::Sync,
-                        Role::Read => hc::Role::Read,
-                        Role::Write => hc::Role::Write,
-                        Role::Admin => hc::Role::Admin,
+                        Role::Sync => ha::Role::Sync,
+                        Role::Read => ha::Role::Read,
+                        Role::Write => ha::Role::Write,
+                        Role::Admin => ha::Role::Admin,
                     };
-                    let had = grants.entry((g, na + k)).or_insert(role);
+                    let had = grants.entry((g, first + k)).or_insert(role);
                     *had = (*had).max(role);
                 }
             }
         }
         // a reference in held history counts as one in a current value (spec/data-model.md §8
         // Held history)
-        let mut history_weaks: hc::Edges = BTreeSet::new();
+        let mut strongs = ha::Edges::new();
         for s in accounts.iter().chain(&things) {
             let from = index(s).expect("a source");
             let held = refs.all().find_map(|r| r.engine.get_typed(s, &ct::HOLDS).ok().flatten()).unwrap_or_default();
             let mut to: Vec<Tid> = held.into_iter().filter_map(|x| if let Ref::Strong(y) = x { Some(y.0) } else { None }).collect();
             for r in refs.all() {
                 to.extend(r.engine.history_refs_from(s, osis_base::RefKind::Strong).unwrap_or_default().into_iter().map(|(t, _)| t));
-                for (t, _) in r.engine.history_refs_from(s, osis_base::RefKind::Weak).unwrap_or_default() {
-                    if let Some(k) = things.iter().position(|x| *x == t) {
-                        history_weaks.insert((from, na + k));
-                    }
-                }
             }
             for y in to {
                 if let Some(k) = things.iter().position(|t| *t == y) {
-                    edges.insert((from, na + k));
+                    strongs.insert((from, first + k));
                 }
             }
         }
         // a gone thing is held by no strong (spec/sync-set.md §3)
-        edges.retain(|(_, y)| !h.gone.contains(&(y - na)));
-        // each thing's creation record names its mint admin by a weak (spec/data-model.md §9
-        // References in core aspects)
-        let mut weaks: hc::Edges = (0..things.len()).filter(|k| !h.gone.contains(k)).map(|k| (na + k, mint_admin(k))).filter(|(_, a)| *a < na || !h.gone.contains(&(a - na))).collect();
-        weaks.extend(history_weaks.into_iter().filter(|(_, y)| !h.gone.contains(&(y - na))));
+        strongs.retain(|(_, y)| !h.gone.contains(&(y - first)));
         // the grants that read nothing (spec/crypto.md §4 Key access), as the twins order them
         let mut keyless = BTreeSet::new();
         for r in refs.all() {
             keyless.extend(r.engine.keyless_grants().iter().filter_map(|(t, g)| Some((index(g)?, index(t)?))));
         }
-        // an independent thing's record grant, standing while its roster shows it
-        let records = (0..things.len()).filter(|&k| kinds[na + k] == hc::Kind::Independent).map(|k| (mint_admin(k), na + k)).filter(|e| grants.contains_key(e)).collect();
-        let world = hc::World { kinds, grants, keyless, public, public_sync, records };
         // per account a node: its node thing admin of the account, its root holding both
-        let n = world.kinds.len();
-        let mut net = entry::Net { w: world.clone(), strongs: edges.clone(), weaks, ..entry::Net::default() };
-        for b in 0..na {
-            let (thing, root) = (n + 2 * b, n + 2 * b + 1);
-            net.w.kinds.extend([hc::Kind::Independent, hc::Kind::Dependent(thing)]);
-            net.w.grants.insert((thing, b), hc::Role::Admin);
-            net.strongs.extend([(root, thing), (root, b)]);
-            net.nodes.push(entry::Node { thing, root });
-            // pairing gave the node the account's role entries, logged in its local part
-            net.logged.insert((root, b));
+        let mut nodes = Vec::new();
+        for (b, acct) in accounts.iter().enumerate() {
+            let (thing, root) = (parent.len(), parent.len() + 1);
+            parent.extend([None, Some(thing)]);
+            grants.insert((thing, 1 + b), ha::Role::Admin);
+            strongs.extend([(root, thing), (root, 1 + b)]);
+            // an account's records: every thing but the history's, and the history things it holds
+            let mut records: ha::Set = (0..first).collect();
+            records.extend(h.records.get(acct).into_iter().flatten().filter_map(|t| things.iter().position(|x| x == t)).filter(|k| !unknown.contains(k)).map(|k| first + k));
+            nodes.push((ha::At { own: vec![thing], root, located: ha::Set::new() }, records));
         }
-        let logged: Vec<(usize, usize)> = h.logged.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).collect();
-        net.logged.extend(logged.into_iter().filter(|(u, x)| u != x));
-        for ((u, x), names) in &h.named {
-            let (Some(u), Some(x)) = (index(u), index(x)) else { continue };
-            let e = (net.indep(u), net.indep(x));
-            if net.logged.contains(&e) {
-                net.named.entry(e).or_default().extend(names.iter().filter_map(index));
+        for (_, r) in &mut nodes {
+            r.extend(first + things.len()..parent.len());
+        }
+        let world = ha::World { parent, grants, keyless, strongs, records: ha::Set::new() };
+        // the locators followed (spec/sync-set.md §4: until the link reaches its target), each
+        // for its node's account
+        let mut m = Model { accounts, world, nodes, reached: BTreeSet::new() };
+        let told: Vec<(usize, usize, (Tid, Tid))> = w.history.told.iter().filter_map(|e| Some((m.account(&e.0)?, first + things.iter().position(|x| *x == e.1)?, *e))).collect();
+        for &(a, x, _) in &told {
+            m.nodes[a].0.located.insert(x);
+        }
+        m.find(first, things.len(), unknown);
+        for &(a, x, e) in &told {
+            let v = m.closure(a);
+            if v.read.contains(&x) || v.kept.contains(&x) {
+                m.reached.insert(e);
             }
         }
-        let rostered: Vec<(usize, usize)> = h.rostered.iter().filter_map(|(u, x)| Some((net.indep(index(u)?), net.indep(index(x)?)))).filter(|e| net.logged.contains(e)).collect();
-        for (u, x) in rostered {
-            let names = net.chain_holders(u, x);
-            net.named.entry((u, x)).or_default().extend(names);
+        for (a, x, e) in told {
+            if m.reached.contains(&e) {
+                m.nodes[a].0.located.remove(&x);
+            }
         }
-        // the locators followed (spec/sync-set.md §4: until the link reaches its target), each
-        // for its node's account: settled with every one redeemed, so what their nodes logged
-        // while following them is logged, then without those that reach
-        let locator = |(a, t): &(Tid, Tid)| Some(entry::Locator { node: accounts.iter().position(|x| x == a)?, holder: accounts.iter().position(|x| x == a)?, target: na + things.iter().position(|x| x == t)? });
-        net.locators = w.history.told.iter().filter_map(locator).collect();
-        net.settle(entry::Rule::SPEC);
-        let reaches = |l: entry::Locator| {
-            let h = net.held(entry::Rule::SPEC, l.node);
-            h.whole.contains(&l.target) || h.unread.contains(&l.target)
-        };
-        let reached: BTreeSet<(Tid, Tid)> = w.history.told.iter().copied().filter(|e| locator(e).is_some_and(reaches)).collect();
-        net.locators = w.history.told.iter().filter(|e| !reached.contains(e)).filter_map(locator).collect();
-        net.settle(entry::Rule::SPEC);
-        Model { accounts, world, edges, net, reached }
+        m
     }
 
-    /// Whether the model judges logged entry `(u, x)` (`Made::logged`): `x`'s independent thing
-    /// is not `u`'s; `None` for a tid it does not know.
-    fn judges(&self, w: &World, (u, x): &(Tid, Tid)) -> Option<bool> {
-        let na = self.accounts.len();
-        let index = |t: &Tid| self.accounts.iter().position(|a| a == t).or_else(|| w.history.things.iter().position(|(y, _)| y == t).map(|k| na + k));
-        Some(self.net.indep(index(u)?) != self.net.indep(index(x)?))
+    /// Adds to each account's records the history things it finds (`findable`), with their record
+    /// chains (a want's answer carries it), to a fixpoint.
+    fn find(&mut self, first: usize, n: usize, unknown: &BTreeSet<usize>) {
+        loop {
+            let views: Vec<ha::View> = (0..self.accounts.len()).map(|a| self.view(a)).collect();
+            let mut moved = false;
+            for a in 0..self.accounts.len() {
+                let found: Vec<usize> = views[a].wanted.iter().copied().filter(|&x| (first..first + n).contains(&x) && !unknown.contains(&(x - first)) && self.findable(&views, a, x)).collect();
+                for x in found {
+                    for y in std::iter::once(x).chain(ha::chain(&self.world.parent, x)) {
+                        moved |= self.nodes[a].1.insert(y);
+                    }
+                }
+            }
+            if !moved {
+                return;
+            }
+        }
     }
 
-    /// The stubs logged under accounts and history things, as their tids, for `Made::logged`.
-    fn logged_of(&self, w: &World) -> BTreeSet<(Tid, Tid)> {
-        self.tids_of(w, &self.net.logged)
+    /// Whether account `a`'s node, wanting `x`, is answered (spec/sync-opens.md §4 Wanted): the
+    /// public holds a role on `x`, or a node of another account syncing `x`'s thing unit (read or
+    /// as a stub) shares with it an open of a sharing point other than `x` covering `x` at sync,
+    /// each side holding a role there by the role entries it holds. What `a` proved counts for
+    /// nothing on `x` itself: a grant on `x` that `a` was not told of finds nothing
+    /// (spec/permissions.md §2 Granting to a thing).
+    fn findable(&self, views: &[ha::View], a: usize, x: usize) -> bool {
+        let keyed = ha::keyed(&self.world.grants, &self.world.keyless);
+        if self.nodes[a].0.located.contains(&x) || ha::roles_from(&keyed, ha::PUBLIC).get(&x).is_some_and(|r| *r >= ha::Role::Sync) {
+            return true;
+        }
+        let cred = |v: &ha::View, p: usize| v.roles.get(&p).is_some_and(|r| *r >= ha::Role::Sync);
+        let points = (0..self.world.parent.len()).filter(|&p| p != x && ha::point(&self.world.parent, &self.world.grants, ha::Opens::Shared, p));
+        points.filter(|&p| ha::roles_from(&self.world.grants, p).get(&x).is_some_and(|r| *r >= ha::Role::Sync)).any(|p| {
+            cred(&views[a], p) && views.iter().enumerate().any(|(b, v)| b != a && (v.read.contains(&x) || v.stubs.contains(&x)) && cred(v, p))
+        })
     }
 
-    /// The chain holders `logged_of`'s entries name (`entry::Net::named`), as their tids.
-    fn named_of(&self, w: &World) -> BTreeMap<(Tid, Tid), BTreeSet<Tid>> {
-        self.net.named.iter().filter_map(|(&(u, x), names)| Some(((self.tid(w, u)?, self.tid(w, x)?), names.iter().filter_map(|&a| self.tid(w, a)).collect()))).collect()
+    /// Account `a`'s node closure over its records.
+    fn view(&self, a: usize) -> ha::View {
+        let (at, records) = &self.nodes[a];
+        let w = ha::World { records: records.clone(), ..self.world.clone() };
+        ha::closure(&w, at, ha::Rule::SPEC)
     }
 
-    fn tids_of(&self, w: &World, of: &BTreeSet<(usize, usize)>) -> BTreeSet<(Tid, Tid)> {
-        of.iter().filter_map(|&(u, x)| Some((self.tid(w, u)?, self.tid(w, x)?))).collect()
+    /// Per account, the history things whose record it holds after this model (`Made::records`):
+    /// those its closure holds.
+    fn records_of(&self, w: &World) -> BTreeMap<Tid, BTreeSet<Tid>> {
+        let first = 1 + self.accounts.len();
+        let mut out = BTreeMap::new();
+        for (a, acct) in self.accounts.iter().enumerate() {
+            let v = self.view(a);
+            let held = v.read.iter().chain(&v.kept).chain(&v.stubs).filter_map(|&x| w.history.things.get(x.checked_sub(first)?).map(|t| t.0));
+            out.insert(*acct, held.collect());
+        }
+        out
     }
 
-    /// Model thing `x`'s tid: an account's or a history thing's (`None` for a node's own).
-    fn tid(&self, w: &World, x: usize) -> Option<Tid> {
-        let na = self.accounts.len();
-        if x < na { Some(self.accounts[x]) } else { w.history.things.get(x - na).map(|t| t.0) }
-    }
-
-    /// What account `a`'s node holds (spec/sync-set.md §2): held-model's first entry
-    /// (`entry::Net::held`, `Rule::SPEC`) for its node, with the content of each thing it keeps
-    /// unread carried in that thing's unit.
+    /// What account `a`'s node holds (spec/sync-set.md §2): held-model's node closure for its
+    /// node, with the readable closure of each thing it keeps unread.
     fn closure(&self, a: usize) -> View {
-        let h = self.net.held(entry::Rule::SPEC, a);
-        let mut holds: hc::Set = h.members.iter().chain(&h.unread).copied().collect();
-        for &x in &h.unread {
-            holds.extend(self.net.carry(entry::Rule::SPEC, x, &h.entries()).whole);
+        let v = self.view(a);
+        let mut holds: ha::Set = v.read.clone();
+        for &x in &v.kept {
+            holds.extend(ha::readable(&self.world.grants, &self.world.keyless, &self.world.strongs, x));
         }
-        let named = h.units.iter().flat_map(|&u| self.net.carry(entry::Rule::SPEC, u, &h.entries()).named);
-        let by: hc::Set = h.opened.iter().copied().chain(h.fetched.iter().map(|s| s.target)).chain(named).collect();
-        let followed = h.stubs.intersection(&by).copied().collect();
-        View { read: h.whole, holds, unread: h.unread, stubs: h.stubs, followed }
+        View { read: v.read, kept: v.kept, holds, stubs: v.stubs, roles: v.roles }
     }
-
 
     /// Whether account `a` (model index) holds write or above on history thing `k` at the end.
     fn writes(&self, a: usize, k: usize) -> bool {
-        self.world.roles_from(a).get(&self.thing(k)).is_some_and(|r| *r >= hc::Role::Write)
+        ha::roles_from(&ha::keyed(&self.world.grants, &self.world.keyless), 1 + a).get(&self.thing(k)).is_some_and(|r| *r >= ha::Role::Write)
     }
 }
 
@@ -1221,16 +1162,17 @@ struct Losses {
 
 fn losses(w: &mut World) -> Losses {
     let mut r = reference(w, &BTreeSet::new());
-    let mut m = Model::of(w, &mut r);
+    let mut m = Model::of(w, &mut r, &BTreeSet::new());
     let mut lost = lost_writes(w, &m);
     let unminted: BTreeSet<CommitId> = lost.intersection(&w.history.mintings).copied().collect();
     lost.retain(|c| !unminted.contains(c));
     let mut snapshots = BTreeMap::new();
-    if !lost.is_empty() {
+    if !lost.is_empty() || !unminted.is_empty() {
         snapshots = snapshots_lost(w, &mut r, &lost);
         lost.extend(snapshots.keys());
         r = reference(w, &lost);
-        m = Model::of(w, &mut r);
+        let unknown = w.history.events.iter().filter(|e| e.commits.iter().any(|c| unminted.contains(c))).map(|e| e.thing).collect();
+        m = Model::of(w, &mut r, &unknown);
     }
     Losses { r, m, lost, unminted, snapshots }
 }
@@ -1297,16 +1239,19 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
     let views: Vec<Option<View>> = (0..w.len()).map(|i| w.node(i).account.and_then(|a| m.account(&a)).map(|a| m.closure(a))).collect();
     for (k, (t, minting)) in w.history.things.clone().iter().enumerate() {
         let x = m.thing(k);
-        out.push_str(&format!("\n  thing {k} (minted by node {minting}, {:?}): reference", m.world.kinds[x]));
+        out.push_str(&format!("\n  thing {k} = model {x} (minted by node {minting}, with model {:?}): reference", m.world.parent[x]));
         for (a, r) in refs.accounts() {
             out.push_str(&format!(" {} {}", m.account(a).map_or("-".into(), |a| format!("a{a}")), brief(&reads(&mut r.engine, t))));
         }
         for &i in &on {
-            let said = views[i].as_ref().map_or("-", |v| if v.reads(m, x) { "read" } else if v.holds.contains(&x) { "held unread" } else if v.stubs.contains(&x) { "stub" } else { "not held" });
+            let said = views[i].as_ref().map_or("-", |v| if v.read.contains(&x) { "read" } else if v.kept.contains(&x) { "kept unread" } else if v.holds.contains(&x) { "in a kept unit" } else if v.stubs.contains(&x) { "stub" } else { "not held" });
             out.push_str(&format!("; node {i} {} (model: {said})", brief(&reads(w.engine(i), t))));
         }
     }
-    out.push_str(&format!("\n  grants {:?}\n  strongs {:?}\n  public {:?}\n  logged {:?}", m.world.grants, m.edges, m.world.public, m.net.logged));
+    out.push_str(&format!("\n  model: accounts 1..={} (0 the public)\n  grants {:?}\n  keyless {:?}\n  strongs {:?}", m.accounts.len(), m.world.grants, m.world.keyless, m.world.strongs));
+    for (a, (at, records)) in m.nodes.iter().enumerate() {
+        out.push_str(&format!("\n  account {} (node thing {}): records {records:?}, located {:?}", a + 1, at.own[0], at.located));
+    }
     let handed = w.history.handed_ids.clone();
     for &i in &on {
         let held: BTreeSet<CommitId> = w.engine(i).commit_ids().into_iter().collect();
@@ -1318,10 +1263,11 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
 
 /// `check`'s closure clauses, per online node of an account and history thing: it reads a
 /// value of the thing only where the model reads it, and there reads as the reference (no value
-/// where the thing's minting was lost and no later value stands, `lost_writes`); its sync set holds a
-/// independent thing read, for keys or kept unread exactly as the model does; it keeps no store entry
-/// under the unit of an independent thing the model has it neither read nor keep unread; its
-/// store of one it keeps unread stands at the head an online reader records.
+/// where the thing's minting was lost and no later value stands, `lost_writes`); its sync set holds
+/// the thing under its own units read, kept unread or as a stub exactly as the model does
+/// (spec/sync-set.md §2 Sync set: every thing under its own address); it keeps no store entry
+/// under the units of a thing the model has it not hold; its store of one it keeps unread stands
+/// at the head an online reader records.
 fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
     let things = w.history.things.clone();
     let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
@@ -1345,8 +1291,7 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
         for (k, (t, _)) in things.iter().enumerate() {
             let x = m.thing(k);
             let excused = excused(w, m, lost, acct, k);
-            let independent = m.world.independent(x);
-            let read = v.reads(m, x);
+            let read = v.read.contains(&x);
             let got = reads(w.engine(i), t);
             if !excused {
                 if got.value.is_some() && !read {
@@ -1360,58 +1305,56 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
                     }
                 }
             }
-            if independent {
-                let want = if v.read.contains(&x) {
-                    Some(Holding::Read)
-                } else if v.unread.contains(&x) {
-                    Some(Holding::Unread)
-                } else if v.followed.contains(&x) {
-                    Some(Holding::Stub)
-                } else {
-                    None
-                };
-                // under its own units
-                let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
-                let held: Vec<Holding> = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).collect();
-                let held = held.iter().copied().max_by_key(|h| match h {
-                    Holding::Read => 2,
-                    Holding::Stub => 1,
-                    Holding::Unread => 0,
-                });
-                // a node keeping a thing unread cannot read its removal: it stops at the step its
-                // secrets no longer derive, its entries dropped and its path kept
-                // (spec/sync-judgement.md §6 Stops), which the store clause below checks; so too
-                // where it holds no role
-                let roleless = !m.world.roles_from(a).contains_key(&x);
-                let stopped = held == Some(Holding::Unread) && (want.is_none() || want == Some(Holding::Stub) && roleless);
-                if !excused && !stopped && held != want {
-                    panic!("node {i}'s sync set holds thing {k} as {held:?}, the model {want:?}\n{}", why_role(w, i, t));
+            let want = if v.read.contains(&x) {
+                Some(Holding::Read)
+            } else if v.kept.contains(&x) {
+                Some(Holding::Unread)
+            } else if v.stubs.contains(&x) {
+                Some(Holding::Stub)
+            } else {
+                None
+            };
+            // under its own units
+            let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
+            let held: Vec<Holding> = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).collect();
+            let held = held.iter().copied().max_by_key(|h| match h {
+                Holding::Read => 2,
+                Holding::Stub => 1,
+                Holding::Unread => 0,
+            });
+            // a node keeping a thing unread cannot read its removal: it stops at the step its
+            // secrets no longer derive, its entries dropped and its path kept
+            // (spec/sync-judgement.md §6 Stops), which the store clause below checks; so too
+            // where it holds no role
+            let roleless = !v.roles.contains_key(&x);
+            let stopped = held == Some(Holding::Unread) && (want.is_none() || want == Some(Holding::Stub) && roleless);
+            if !excused && !stopped && held != want {
+                panic!("node {i}'s sync set holds thing {k} as {held:?}, the model {want:?}\n{}", why_role(w, i, t));
+            }
+            // a node keeping it unread stands where its readers do: moved along their recorded
+            // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
+            // §6 Steps, Register), it takes what they log. Not a node that lied in its own log:
+            // its readers never saw it hold the rotation commits a step needs, so none
+            // registers the step there (notes/dependence-proposal.md; interim; spec/sync.md §4, a peer's
+            // word changes only what that peer holds)
+            let hides_log = w.lied_log.contains(&i);
+            if let Some(s) = &ids[k]
+                && !excused
+                && !hides_log
+                && want == Some(Holding::Unread)
+                && let Some(heads) = readers_heads(w, t, s)
+            {
+                let head = w.store(i).head(&Unit::kept(*s)).expect("head").map(|h| h.id());
+                if !head.is_some_and(|h| heads.contains(&h)) {
+                    panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
                 }
-                // a node keeping it unread stands where its readers do: moved along their recorded
-                // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
-                // §6 Steps, Register), it takes what they log. Not a node that lied in its own log:
-                // its readers never saw it hold the rotation commits a step needs, so none
-                // registers the step there (notes/dependence-proposal.md; interim; spec/sync.md §4, a peer's
-                // word changes only what that peer holds)
-                let hides_log = w.lied_log.contains(&i);
-                if let Some(s) = &ids[k]
-                    && !excused
-                    && !hides_log
-                    && want == Some(Holding::Unread)
-                    && let Some(heads) = readers_heads(w, t, s)
-                {
-                    let head = w.store(i).head(&Unit::kept(*s)).expect("head").map(|h| h.id());
-                    if !head.is_some_and(|h| heads.contains(&h)) {
-                        panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
-                    }
-                }
-                if let Some(s) = &ids[k]
-                    && want.is_none()
-                {
-                    let n: usize = [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum();
-                    if n != 0 {
-                        panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
-                    }
+            }
+            if let Some(s) = &ids[k]
+                && want.is_none()
+            {
+                let n: usize = [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum();
+                if n != 0 {
+                    panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
                 }
             }
         }
@@ -1469,7 +1412,7 @@ fn body_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<Strin
     let views: Vec<View> = (0..m.accounts.len()).map(|a| m.closure(a)).collect();
     for (k, (t, _)) in things.iter().enumerate() {
         let x = m.thing(k);
-        let reader = views.iter().position(|v| v.reads(m, x));
+        let reader = views.iter().position(|v| v.read.contains(&x));
         let Some(reader) = reader.filter(|_| (0..w.len()).any(|i| w.engine(i).closure_holds(t))) else { continue };
         let r = refs.of(&m.accounts[reader]);
         if let Some(Value::Str(v)) = reads(&mut r.engine, t).value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x))) {
@@ -1512,11 +1455,11 @@ pub fn size() -> (usize, usize, usize, u64) {
 pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -> Vec<Step> {
     let mut rng = SeededRng::from_u64(seed ^ 0x6869_7374);
     let mut pick = |m: usize| (rng.next_u64() % m.max(1) as u64) as usize;
-    /// A sketch of a thing: its mint admin's account, whether it is independent, whether an admin
+    /// A sketch of a thing: its mint admin's account, whether it was given a role, whether an admin
     /// made it an actor (so things may be minted with it), the roles given.
     struct Sketch {
         account: usize,
-        independent: bool,
+        granted: bool,
         actor: bool,
         given: BTreeMap<Holder, Gives>,
     }
@@ -1546,10 +1489,10 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                 let ws = if things.is_empty() { Vec::new() } else { writers(&things, k) };
                 if !ws.is_empty() && pick(3) == 0 && things[k].actor {
                     let i = ws[pick(ws.len())];
-                    things.push(Sketch { account: acct[i], independent: false, actor: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[i], granted: false, actor: false, given: BTreeMap::new() });
                     Step::NewIn(i, k)
                 } else {
-                    things.push(Sketch { account: acct[node], independent: false, actor: false, given: BTreeMap::new() });
+                    things.push(Sketch { account: acct[node], granted: false, actor: false, given: BTreeMap::new() });
                     Step::New(node)
                 }
             }
@@ -1567,11 +1510,11 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                     let i = ad[pick(ad.len())];
                     let g = [Gives::Syncs, Gives::Reads, Gives::Writes][pick(3)];
                     let others: Vec<usize> = (0..accounts).filter(|a| *a != things[k].account).collect();
-                    let independent: Vec<usize> = (0..things.len()).filter(|x| *x != k && things[*x].independent).collect();
+                    let granted: Vec<usize> = (0..things.len()).filter(|x| *x != k && things[*x].granted).collect();
                     let h = if pick(6) == 0 {
                         Holder::Public
-                    } else if !independent.is_empty() && (others.is_empty() || pick(4) == 0) {
-                        Holder::Thing(independent[pick(independent.len())])
+                    } else if !granted.is_empty() && (others.is_empty() || pick(4) == 0) {
+                        Holder::Thing(granted[pick(granted.len())])
                     } else if others.is_empty() {
                         Holder::Node(i)
                     } else {
@@ -1579,7 +1522,7 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                     };
                     // the public at most read (spec/permissions.md §2)
                     let g = if h == Holder::Public { g.min(Gives::Reads) } else { g };
-                    things[k].independent = true;
+                    things[k].granted = true;
                     things[k].given.insert(h, g);
                     Step::Give(i, k, h, g)
                 }
@@ -1637,7 +1580,7 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                     Step::Remove(ad[pick(ad.len())], k, h)
                 }
             }
-            71..=73 if things[k].independent => {
+            71..=73 if things[k].granted => {
                 let ws = writers(&things, k);
                 if ws.is_empty() {
                     Step::Run

@@ -10,15 +10,14 @@ osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_p
 osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
 held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
 osis-sync/deposits::stamps_under_a_step_that_stopped_counting_are_charged_at_a_store_spec_sync_store_6 - issues/store-stamp-revert-uncharged.md within node 2.s budget
-held-model/spec_addresses::addresses_histories_large - issues/addresses-control-fails-nothing.md public_through_holders: false.* fails nothing
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
-osis-engine/closure::sync_units_are_the_models_plain_spec_sync_set_2 - issues/order-plain-fails-on-main.md step \d+: not carried
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3 - issues/declined-grant-last-round.md judgements per round grow
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|keeps thing \d+ unread at head)
+osis-sync/differential::histories_hold_their_closure_plain - issues/differential-classes.md keeps thing \d+ unread at head

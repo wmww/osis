@@ -79,7 +79,7 @@ fn work(n: usize, setup: impl Fn(&mut Engine, Tid, usize) -> (Tid, Tid)) -> u64 
     osis_base::costs::take().into_iter().filter(|(k, _, _)| k.starts_with("closure:")).map(|(_, _, c)| c).sum()
 }
 
-// spec/sync-set.md §2 Cost (notes/reference-models.md (held-model closure) P5 counts): removing a strong costs at most
+// spec/sync-set.md §2 Cost (notes/reference-models.md (held-model strong_tree) P5 counts): removing a strong costs at most
 // the part of the node closure it held, never its target's other referrers; checked at n and
 // 10n. A non-tree referrer of a target with fan-in n, the target's tree grant with referrers
 // outside, a tree grant whose target has a shallow alternative over a subtree of n, and one whose
@@ -252,62 +252,73 @@ fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
     assert!(things.contains(&a) && things.contains(&y));
 }
 
-// interim (notes/dependence-proposal.md Build order): was Sync units, Not carried: T's sync unit is T and what it
-// reaches by strongs through things T's keys open, chains of grants giving the lowest role and the
-// best chain counting; NotCarried names exactly the strongs in the node closure to a thing it does
-// not hold. A random walk of edits (strongs added and removed, grants made, lowered and removed
-// between things) over 3 independent things and 4 dependent ones on one node; after each, every
-// sync unit and the NotCarried list equal held-model `closure`'s on the world rebuilt from the
-// edits.
+// spec/sync-set.md §2 Readable closure, Not held: T's kept unit's scope is T and what it reaches
+// by strongs through things T's keys open (chains of grants giving the lowest role, the best chain
+// counting, a keyless grant reading nothing); NotHeld names exactly the strongs in the node closure
+// to a thing it does not hold. A random walk of edits (strongs added and removed, grants made,
+// lowered and removed between things) over 3 actors minted with the node thing and 4 things minted
+// with them, on one node; after each, every thing's scope and the NotHeld list equal held-model
+// `addresses`' on the world rebuilt from the edits.
 #[test]
 #[ignore = "property"]
-fn sync_units_are_the_models_plain_spec_sync_set_2() {
-    use held_model::closure as hc;
+fn kept_unit_scopes_are_the_models_plain_spec_sync_set_2() {
+    use held_model::addresses as ha;
     use osis_base::Role;
     osis_base::testenv::Seeds::from_env("OSIS_UNITS_START", "OSIS_UNITS_SEEDS", 1..4).run(
-        "closure::sync_units_are_the_models_plain_spec_sync_set_2",
-        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::sync_units_are_the_models_plain_spec_sync_set_2"),
+        "closure::kept_unit_scopes_are_the_models_plain_spec_sync_set_2",
+        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::kept_unit_scopes_are_the_models_plain_spec_sync_set_2"),
         |seed| {
         let mut rng = crate::order::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut lp, _) = people(1);
         let e = &mut lp.peers[0].engine;
         let (d, p) = (e.node_root().unwrap(), e.tid());
-        // model things 0..3 independent (minted with the node thing as admin and made independent, held by D), 3..7 dependent, minted with admin independent i % 3
+        // history things 0..3 are actors minted with the node thing and held from D, 3..7 minted
+        // with actor i % 3 and held from it; model thing 0 is the public, k + 1 history thing k,
+        // 8 the node thing, 9 the node root
+        let (me, root) = (8, 9);
         let mut tids: Vec<Tid> = (0..3).map(|_| make_actor(e, p, d)).collect();
-        let mut kinds = vec![hc::Kind::Independent; 3];
-        let mut edges = hc::Edges::new();
+        let mut parent = vec![None; 10];
+        let mut records = BTreeMap::new();
+        let mut edges = ha::Edges::from([(root, me), (root, 1), (root, 2), (root, 3)]);
+        for k in 0..3 {
+            parent[1 + k] = Some(me);
+            records.insert((me, 1 + k), ha::Role::Admin);
+        }
+        parent[root] = Some(me);
         for i in 0..4 {
             let k = i % 3;
             tids.push(make(e, tids[k], tids[k]));
-            kinds.push(hc::Kind::Dependent(k));
-            edges.insert((k, 3 + i));
+            parent[4 + i] = Some(1 + k);
+            records.insert((1 + k, 4 + i), ha::Role::Admin);
+            edges.insert((1 + k, 4 + i));
         }
-        let mut grants = BTreeMap::new();
+        let mut grants: BTreeMap<(usize, usize), ha::Role> = BTreeMap::new();
         // each standing grant (holder, target) in the order its standing began (key access)
         let mut order: Vec<(usize, usize)> = Vec::new();
-        let ix = |t: &Tid| tids.iter().position(|x| x == t);
+        let ix = |t: &Tid| tids.iter().position(|x| x == t).map(|k| k + 1);
         for step in 0..40 {
             let (x, y) = (rng.below(7) as usize, rng.below(7) as usize);
             let (g, t) = (rng.below(3) as usize, rng.below(3) as usize);
             match rng.below(6) {
                 0..=1 if x != y && e.closure_holds(&tids[x]) => {
                     strong(e, tids[x], tids[y], true);
-                    edges.insert((x, y));
+                    edges.insert((1 + x, 1 + y));
                 }
-                2 if !edges.is_empty() => {
-                    let (x, y) = *edges.iter().nth(rng.below(edges.len() as u64) as usize).unwrap();
+                2 if edges.iter().any(|&(a, _)| a != root) => {
+                    let mine: Vec<(usize, usize)> = edges.iter().copied().filter(|&(a, _)| a != root).collect();
+                    let (x, y) = mine[rng.below(mine.len() as u64) as usize];
                     // a node writes only what it holds
-                    if !e.closure_holds(&tids[x]) {
+                    if !e.closure_holds(&tids[x - 1]) {
                         continue;
                     }
-                    strong(e, tids[x], tids[y], false);
+                    strong(e, tids[x - 1], tids[y - 1], false);
                     edges.remove(&(x, y));
                 }
                 3..=4 if g != t => {
                     let r = [Role::Sync, Role::Read, Role::Write][rng.below(3) as usize];
                     let grant = ct::Grant { role: r, until: None, may_grant: false, retain: false, floor: None };
-                    let had: Option<hc::Role> = grants.get(&(g, t)).copied();
-                    let m = match r { Role::Sync => hc::Role::Sync, Role::Read => hc::Role::Read, _ => hc::Role::Write };
+                    let had: Option<ha::Role> = grants.get(&(1 + g, 1 + t)).copied();
+                    let m = match r { Role::Sync => ha::Role::Sync, Role::Read => ha::Role::Read, _ => ha::Role::Write };
                     if had == Some(m) {
                         continue;
                     }
@@ -317,34 +328,30 @@ fn sync_units_are_the_models_plain_spec_sync_set_2() {
                         e.grant(&tids[t], &tids[g], &grant).unwrap();
                     }
                     if had.is_none() {
-                        order.push((g, t));
+                        order.push((1 + g, 1 + t));
                     }
-                    grants.insert((g, t), m);
+                    grants.insert((1 + g, 1 + t), m);
                 }
-                5 if grants.contains_key(&(g, t)) => {
+                5 if grants.contains_key(&(1 + g, 1 + t)) => {
                     e.lower(&tids[t], &osis_engine::flows::Lowering { holder: tids[g], new: None, retain: None }).unwrap();
-                    grants.remove(&(g, t));
-                    order.retain(|x| *x != (g, t));
+                    grants.remove(&(1 + g, 1 + t));
+                    order.retain(|x| *x != (1 + g, 1 + t));
                 }
                 _ => continue,
             }
             e.check_closure();
-            let w = hc::World { kinds: kinds.clone(), grants: grants.clone(), keyless: hc::keyless_of(&order), ..hc::World::default() };
-            for (k, kt) in tids.iter().enumerate().take(3) {
+            let mut all = records.clone();
+            all.extend(&grants);
+            let w = ha::World { parent: parent.clone(), grants: all, keyless: ha::keyless_of(&order), strongs: edges.clone(), records: (0..10).collect() };
+            for (k, kt) in tids.iter().enumerate() {
                 let got: BTreeSet<usize> = e.sync_unit(kt).unwrap().iter().filter_map(ix).collect();
-                assert_eq!(got, hc::unit(&w, k, &edges), "seed {seed} step {step}: the sync unit of {k}");
+                assert_eq!(got, ha::readable(&w.grants, &w.keyless, &w.strongs, 1 + k), "seed {seed} step {step}: the kept unit scope of {k}");
             }
-            // the node reads every independent thing (it made them): roots D's strongs to them
-            // (the model's last thing is its node thing, admin of each by its record grant)
-            let me = kinds.len();
-            let mut mine = w.clone();
-            mine.kinds.push(hc::Kind::Independent);
-            mine.grants.extend((0..3).map(|k| ((me, k), hc::Role::Admin)));
-            let n = hc::NodeView { roots: [0, 1, 2].into(), own: [me].into() };
-            let held = hc::closure(&mine, &edges, &n, hc::Walk::Units).held;
-            let want: BTreeSet<(usize, usize)> = edges.iter().copied().filter(|(x, y)| held.contains(x) && !held.contains(y)).collect();
+            let v = ha::closure(&w, &ha::At { own: vec![me], root, located: ha::Set::new() }, ha::Rule::SPEC);
+            let held: ha::Set = v.read.union(&v.kept).copied().collect();
+            let want: BTreeSet<(usize, usize)> = edges.iter().copied().filter(|(x, y)| *x != root && held.contains(x) && !held.contains(y)).collect();
             let got: BTreeSet<(usize, usize)> = e.not_carried().unwrap().iter().filter_map(|(x, y)| Some((ix(x)?, ix(y)?))).collect();
-            assert_eq!(got, want, "seed {seed} step {step}: not carried");
+            assert_eq!(got, want, "seed {seed} step {step}: not held");
         }
     },
     );

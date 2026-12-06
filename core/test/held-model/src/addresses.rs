@@ -1,30 +1,34 @@
-//! Every thing has an address (notes/carriage-design.md; the spec of branch `cleat-addresses`,
-//! not main's), a greenfield model: what each node holds by its own view, and what syncing by
-//! thing units and kept units under opens brings it, against an oracle holding every commit it
-//! could receive.
+//! Every thing has an address (spec/sync-set.md §2, spec/sync.md §1, spec/sync-opens.md §4;
+//! notes/carriage-design.md), a greenfield model: what each node holds by its own view (the node
+//! closure, `closure`), and what syncing by thing units and kept units under opens brings it,
+//! against an oracle holding every commit it could receive (`Net::check`).
 //!
 //! A thing's record names its mint admin (`parent`) or none (minted with a key: a node thing, an
-//! account); it is independent once a `Promote` of it is held, or with no mint admin. Its record
-//! grant is an admin grant from its mint admin, standing until a grant write on it names the mint
-//! admin. A node's view is the commits it holds and the records it knows (the model hands a
-//! thing's record chain with any unit of it). A grantee learns of a grant only by syncing or by
-//! being told (`Net::tell`: a locator naming the target).
+//! account). Its record grant is an admin grant from its mint admin, standing until a grant write
+//! on it names the mint admin. A node's view is the commits it holds and the records it knows (the
+//! model hands a thing's record chain with any unit of it). A grantee learns of a grant only by
+//! syncing or by being told (`Net::tell`: a locator naming the target).
 //!
-//! The node closure (`Net::view`): the least state where a strong from the node root or a thing
-//! read reaches X whose record is known; X is read at the node's role read or above (the walk goes
-//! on), kept unread at sync (it stops), else not held; a strong to X whose record is unknown makes
-//! X wanted. The node's role on X is its own things' and the public's effective role (through
-//! holders) over the grants it counts: those on its own things, on what it holds, reaches by a
-//! held strong or redeems a locator to. A read secret is abstracted to the role; a credential of H
-//! at a level is the node's role on H at that level, a locator naming H, or a grant on H to its
-//! node thing that the peer holds (claim keys at sync, tested without H's role entries).
-//! Stubs: each holder on a chain of grants giving sync or above on a held thing, and the record
-//! chain of each held thing up to its independent.
+//! The node closure (`closure`, over a `World`: what a node holds of every thing): the least state
+//! where a strong from the node root or a thing read reaches X whose record is known; X is read
+//! where the node holds a read secret of X (the walk goes on), kept unread where it holds a sync
+//! secret alone (it stops), else followed as a stub; a strong to X whose record is unknown makes X
+//! wanted. The node's role on X is its own things' and the public's effective role (through
+//! holders) over the grants it counts: those on its own things, on what it holds or follows, and
+//! on a locator's target. A secret is abstracted to the role over grants with key access
+//! (`World::keyless`: a keyless grant is a role, but reads nothing). Stubs: each thing a held
+//! strong reaches and is not held; the record chain of each thing held, reached, followed by a
+//! locator or followed as a holder, up to and including its first sharing point above it (its
+//! mint admin's record grant decides a role there); each holder at sync or above on the roster of
+//! a thing held or followed. A credential of H at a level is the node's role on H at that level, a
+//! locator naming H, or a grant on H to a holder the node holds a role on (claim keys).
 //!
-//! Sync (`Net::exchange`): a node opens independent H at read or sync while it holds a credential
-//! of H at that level and holds a thing H covers at it. Two nodes share X's thing unit when an
-//! open both hold covers X at both: at read for two readers, any level where one side holds X as
-//! a stub. A reader shares T's kept unit with a node keeping T unread under any open covering T
+//! Sync (`Net::exchange`): a node opens sharing point H (minted with a key, or holding a grant
+//! other than its record grant, by its view) at read or sync while it holds a credential of H at
+//! that level and holds a thing H covers at it. Two nodes share X's thing unit when an open both
+//! hold covers X at both: at read for two readers, at any level where one side holds X as a stub
+//! (the side holding X judges, the other cannot before it holds the role entries the unit
+//! brings). A reader shares T's kept unit with a node keeping T unread under any open covering T
 //! (readers hold kept units only toward keepers; between readers it carries nothing a thing unit
 //! does not, so it is not modelled). A wanted thing is shared by a peer holding it that judges an
 //! open both hold covers it, as a stub. A stub gets role commits alone; a keeper stores what a
@@ -33,35 +37,24 @@
 //! its commits last changed, and until then shares it as judged before the change (the event that
 //! ends sharing is still sent).
 //!
-//! `Rule::SPEC` is the spec as written: an open of H covers X where H is X or on X's record chain;
-//! stubs of held things alone; a stub-class unit shared where both sides judge an open covers it.
-//! `Rule::FIX` is what the model found the design needs (tests/it/spec_addresses.rs: split units
-//! fail every other):
-//! - an open of H covers X where H's effective role on X is the level, through any holders: a
-//!   referrer's readers open nothing on X's record chain when the referrer reaches X through a
-//!   holder, so they could never find X (`Cover::Holders`);
-//! - a thing a held strong reaches, and its record chain up to the first independent thing above
-//!   it, are stubs: the node's role there is judged from those role entries, which it would
-//!   otherwise follow only once it held the thing; a role given there later is learned so
-//!   (`reached_stubs`);
-//! - a stub-class unit is shared on the judgement of the side holding the thing: the other cannot
-//!   judge coverage before it holds the role entries the unit brings (`giver_judges_stubs`).
+//! `Rule::SPEC` is the spec; each other value of a field is a control the tests show failing.
 //!
-//! `Rule::CRED` is `FIX` under the epoch direction: nothing is promoted, a node opens each sharing
-//! point (minted with a key, or holding a grant other than its record grant, by its view), and
-//! each holder with sync or above on a thing held or reached is a stub, opened by the claim keys of
-//! any holder the node holds a role on (`Opens::Shared`, `holder_stubs`).
-//!
-//! Abstracted: validity (any node holding a thing may write it), rotation and steps (an open's
-//! credential is the role), the wire, stamps and deposits, holders always independent (a grant to
-//! a dependent promotes it first, spec/permissions.md §3; a grant on a thing promotes it).
+//! Abstracted: validity (any node holding a thing may write it), rotation (an open's credential is
+//! the role), the wire, stamps and deposits, actors (any thing may hold a grant).
 use std::collections::{BTreeMap, BTreeSet};
-
-pub use crate::closure::Role;
 
 pub type T = usize;
 pub type C = usize;
 pub type Set = BTreeSet<T>;
+pub type Edges = BTreeSet<(T, T)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    Sync,
+    Read,
+    Write,
+    Admin,
+}
 
 /// The public: an actor whose role counts as every node's (through holders), never a thing held.
 pub const PUBLIC: T = 0;
@@ -72,8 +65,6 @@ pub enum Op {
     Strong(T, bool),
     /// Sets the holder's grant on the commit's thing (`None`: removed); the latest wins.
     Grant(T, Option<Role>),
-    /// Gives the thing role secrets of its own.
-    Promote,
     /// Content.
     Value,
 }
@@ -87,13 +78,13 @@ pub struct Commit {
 impl Commit {
     /// A role entry: what a stub and a keeper open.
     pub fn role(&self) -> bool {
-        matches!(self.op, Op::Grant(..) | Op::Promote)
+        matches!(self.op, Op::Grant(..))
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
-    /// The node thing: independent, the node's own.
+    /// The node thing: minted with a key, the node's own.
     pub thing: T,
     /// The node root: local, its strongs in `has`, never synced.
     pub root: T,
@@ -112,26 +103,23 @@ pub struct Node {
     pub since: BTreeSet<usize>,
 }
 
-/// The rule and its controls (`Rule::SPEC` is the design).
+/// The rule and its controls (`Rule::SPEC` is the spec).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
-    /// What an open of H covers.
-    pub cover: Cover,
-    /// Stubs of the derivation chain of each thing a held strong reaches (else of each thing held
-    /// alone, as spec/sync-set.md §2 Stubs says).
+    /// Each thing a held strong reaches is a stub, and its record chain is followed (else the
+    /// record chains of things held alone).
     pub reached_stubs: bool,
     /// A thing unit one side holds in the stub class is shared where the side holding the thing
     /// judges an open both hold covers it (else where both judge so).
     pub giver_judges_stubs: bool,
-    /// Control off: the public's role counts by its own grant on a thing's independent alone.
+    /// Control off: the public's role counts by its own grant on a thing alone.
     pub public_through_holders: bool,
     /// Control off: no wanted things (a strong to a thing whose record is unknown brings nothing).
     pub wanted: bool,
     /// Which things a node opens (shows a credential of).
     pub opens: Opens,
-    /// Each holder with sync or above on a thing the node holds or reaches is a stub, so its
-    /// grants count and a chain through it is found without a unit carrying them (main: the
-    /// holder's unit carries them; notes/carriage-design.md, Why each part).
+    /// Each holder at sync or above on the roster of a thing the node holds or follows is a stub,
+    /// so its grants count and a chain through it is found without a unit carrying them.
     pub holder_stubs: bool,
 }
 
@@ -139,44 +127,40 @@ pub struct Rule {
 /// thing, and of this kind by its view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
-    /// Independent things: minted with a key, or promoted (`Op::Promote` held).
-    Independent,
     /// Sharing points: minted with a key, or holding a grant other than its record grant, by the
-    /// node's view (no promotion: notes/carriage-design.md, Why each part).
+    /// node's view.
     Shared,
     /// Control: things minted with a key alone.
     KeyMinted,
 }
 
-/// What an open of H at a level covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cover {
-    /// Control: the things whose independent is H.
-    Independent,
-    /// X where H is X or on X's record chain and H's effective role on X is the level
-    /// (the branch's spec, sync-opens §4: Covers).
-    RecordChain,
-    /// X where H's effective role on X is the level, through any holders.
-    Holders,
-}
-
 impl Rule {
-    /// The spec as written.
-    pub const SPEC: Rule = Rule { cover: Cover::RecordChain, reached_stubs: false, giver_judges_stubs: false, public_through_holders: true, wanted: true, opens: Opens::Independent, holder_stubs: false };
-    /// The design with what the model found it needs.
-    pub const FIX: Rule = Rule { cover: Cover::Holders, reached_stubs: true, giver_judges_stubs: true, ..Rule::SPEC };
-    /// `FIX` under the epoch direction (notes/carriage-design.md): nothing is promoted, opens are
-    /// per sharing point, and the holders on a held or reached thing's roster are stubs.
-    pub const CRED: Rule = Rule { opens: Opens::Shared, holder_stubs: true, ..Rule::FIX };
+    /// The spec.
+    pub const SPEC: Rule = Rule { reached_stubs: true, giver_judges_stubs: true, public_through_holders: true, wanted: true, opens: Opens::Shared, holder_stubs: true };
 }
 
+/// What a node may hold of every thing: the facts its walk reads.
 #[derive(Clone, Debug, Default)]
-pub struct Net {
+pub struct World {
     /// Per thing its mint admin (`None`: minted with a key). Thing 0 is the public.
     pub parent: Vec<Option<T>>,
-    pub commits: Vec<Commit>,
-    pub nodes: Vec<Node>,
-    pub rule: Option<Rule>,
+    /// The role entries standing, record grants among them: (holder, target) -> role.
+    pub grants: BTreeMap<(T, T), Role>,
+    /// The keyless grants among `grants` (spec/crypto.md §4 Key access, `keyless_of`).
+    pub keyless: BTreeSet<(T, T)>,
+    pub strongs: Edges,
+    /// The things whose record is known.
+    pub records: Set,
+}
+
+/// A node as its walk sees it.
+#[derive(Clone, Debug, Default)]
+pub struct At {
+    /// Its own things (those its keys hold grants on).
+    pub own: Vec<T>,
+    pub root: T,
+    /// The targets of the locators it redeems, each counted as reached.
+    pub located: Set,
 }
 
 /// What a node holds by a view.
@@ -190,7 +174,10 @@ pub struct View {
     pub roles: BTreeMap<T, Role>,
     /// Grants counted: (holder, target) -> role.
     pub grants: BTreeMap<(T, T), Role>,
-    pub promoted: Set,
+    /// The keyless grants among `grants`.
+    pub keyless: BTreeSet<(T, T)>,
+    /// The strongs of the things read, and of the root.
+    pub strongs: Edges,
     pub records: Set,
 }
 
@@ -198,6 +185,225 @@ impl View {
     pub fn holds(&self, x: T) -> bool {
         self.read.contains(&x) || self.kept.contains(&x) || self.stubs.contains(&x)
     }
+
+    /// The readable closure of `t` by this view (spec/sync-set.md §2): `t`, and what strongs
+    /// reach from it through things `t`'s keys open, that they open.
+    pub fn readable(&self, t: T) -> Set {
+        readable(&self.grants, &self.keyless, &self.strongs, t)
+    }
+}
+
+/// The keyless grants among grants `(g, t)` (holder `g` on target `t`) taken in `order` (record
+/// grants first, then by the write starting each standing; spec/crypto.md §4 Key access): a grant
+/// is keyless when `t`'s key already yields `g`'s over the grants given key access before it (`t`
+/// holds, through such grants, one on `g`), so it would close a cycle.
+pub fn keyless_of(order: &[(T, T)]) -> BTreeSet<(T, T)> {
+    let mut keyed: Vec<(T, T)> = Vec::new();
+    let mut out = BTreeSet::new();
+    for &(g, t) in order {
+        let mut seen = BTreeSet::from([t]);
+        let mut todo = vec![t];
+        while let Some(x) = todo.pop() {
+            for &(h, y) in &keyed {
+                if h == x && seen.insert(y) {
+                    todo.push(y);
+                }
+            }
+        }
+        match seen.contains(&g) {
+            true => drop(out.insert((g, t))),
+            false => keyed.push((g, t)),
+        }
+    }
+    out
+}
+
+/// The effective role of `g` on each thing over `grants`: a chain gives its lowest role, the
+/// best chain counts; `g` is admin of itself.
+pub fn roles_from(grants: &BTreeMap<(T, T), Role>, g: T) -> BTreeMap<T, Role> {
+    let mut best = BTreeMap::from([(g, Role::Admin)]);
+    loop {
+        let mut changed = false;
+        for (&(a, b), &r) in grants {
+            if let Some(&ra) = best.get(&a) {
+                let v = ra.min(r);
+                if best.get(&b).is_none_or(|&o| o < v) {
+                    best.insert(b, v);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return best;
+        }
+    }
+}
+
+/// `grants` less the keyless ones: those a secret travels through.
+pub fn keyed(grants: &BTreeMap<(T, T), Role>, keyless: &BTreeSet<(T, T)>) -> BTreeMap<(T, T), Role> {
+    grants.iter().filter(|(k, _)| !keyless.contains(k)).map(|(&k, &r)| (k, r)).collect()
+}
+
+/// The readable closure of `t` over `grants` and `strongs`: `t`, and what strongs reach from it
+/// through things `t`'s keys open (`t`'s effective role there read or above by grants with key
+/// access, the public's counting), that they open.
+pub fn readable(grants: &BTreeMap<(T, T), Role>, keyless: &BTreeSet<(T, T)>, strongs: &Edges, t: T) -> Set {
+    let grants = keyed(grants, keyless);
+    let (keys, public) = (roles_from(&grants, t), roles_from(&grants, PUBLIC));
+    let opens = |x: &T| [&keys, &public].iter().any(|m| m.get(x).is_some_and(|&r| r >= Role::Read));
+    let mut seen = Set::from([t]);
+    let mut todo = vec![t];
+    while let Some(x) = todo.pop() {
+        for &(_, y) in strongs.range((x, 0)..=(x, T::MAX)) {
+            if opens(&y) && seen.insert(y) {
+                todo.push(y);
+            }
+        }
+    }
+    seen
+}
+
+/// The record chain of `x` above it, nearest first.
+pub fn chain(parent: &[Option<T>], x: T) -> Vec<T> {
+    let mut out = vec![];
+    let mut y = x;
+    while let Some(p) = parent[y] {
+        if out.contains(&p) {
+            break;
+        }
+        out.push(p);
+        y = p;
+    }
+    out
+}
+
+/// Whether `h` is a thing a node opens by `opens`, over the grants it counts.
+pub fn point(parent: &[Option<T>], grants: &BTreeMap<(T, T), Role>, opens: Opens, h: T) -> bool {
+    let keyed = parent[h].is_none();
+    match opens {
+        Opens::Shared => keyed || grants.keys().any(|&(g, t)| t == h && Some(g) != parent[h]),
+        Opens::KeyMinted => keyed,
+    }
+}
+
+/// The node closure of the node `at` over `w` (spec/sync-set.md §2): the least state of the walk
+/// (module doc).
+pub fn closure(w: &World, at: &At, rule: Rule) -> View {
+    let known = |x: &T| w.records.contains(x);
+    let own = &at.own;
+    let strongs = |x: T| w.strongs.range((x, 0)..=(x, T::MAX)).map(|&(_, y)| y);
+    let mut counted: Set = own.iter().copied().chain(at.located.iter().copied().filter(known)).collect();
+    loop {
+        let grants: BTreeMap<(T, T), Role> = w.grants.iter().filter(|((_, t), _)| counted.contains(t)).map(|(&k, &r)| (k, r)).collect();
+        let keyless: BTreeSet<(T, T)> = w.keyless.iter().copied().filter(|k| grants.contains_key(k)).collect();
+        let effective = |grants: &BTreeMap<(T, T), Role>| {
+            let mut roles: BTreeMap<T, Role> = BTreeMap::new();
+            let mut add = |m: BTreeMap<T, Role>| {
+                for (t, r) in m {
+                    let e = roles.entry(t).or_insert(r);
+                    *e = (*e).max(r);
+                }
+            };
+            for &o in own {
+                add(roles_from(grants, o));
+            }
+            let mut p = if rule.public_through_holders {
+                roles_from(grants, PUBLIC)
+            } else {
+                grants.iter().filter(|((g, _), _)| *g == PUBLIC).map(|(&(_, t), &r)| (t, r)).collect()
+            };
+            p.remove(&PUBLIC);
+            add(p);
+            roles
+        };
+        let roles = effective(&grants);
+        let secrets = effective(&keyed(&grants, &keyless));
+        // The walk.
+        let (mut read, mut kept, mut wanted, mut reached) = (Set::new(), Set::new(), Set::new(), Set::new());
+        let mut walked = Edges::new();
+        let mut todo = vec![at.root];
+        let mut seen = Set::from([at.root]);
+        while let Some(x) = todo.pop() {
+            for y in strongs(x) {
+                walked.insert((x, y));
+                if !known(&y) {
+                    if rule.wanted {
+                        wanted.insert(y);
+                    }
+                    continue;
+                }
+                reached.insert(y);
+                if !seen.insert(y) {
+                    continue;
+                }
+                match secrets.get(&y) {
+                    Some(&r) if r >= Role::Read => {
+                        read.insert(y);
+                        todo.push(y);
+                    }
+                    Some(Role::Sync) => drop(kept.insert(y)),
+                    _ => {}
+                }
+            }
+        }
+        read.remove(&at.root);
+        // Stubs: the things reached and located, their record chains and the holders on what is
+        // held or followed, to a fixpoint.
+        let held: Set = read.iter().chain(&kept).copied().collect();
+        let mut stubs: Set = at.located.iter().copied().filter(known).collect();
+        if rule.reached_stubs {
+            stubs.extend(&reached);
+        }
+        let mut chained: Set = held.iter().chain(&stubs).copied().collect();
+        let mut done = Set::new();
+        loop {
+            let todo: Vec<T> = held.iter().chain(&stubs).copied().filter(|x| !done.contains(x)).collect();
+            if todo.is_empty() {
+                break;
+            }
+            for x in todo {
+                done.insert(x);
+                if chained.contains(&x) {
+                    // Up to and including the first sharing point above X: X's mint admin holds
+                    // its record grant, so a role through it is found whether or not X is one.
+                    for y in chain(&w.parent, x) {
+                        stubs.insert(y);
+                        if point(&w.parent, &grants, rule.opens, y) {
+                            break;
+                        }
+                    }
+                }
+                if rule.holder_stubs {
+                    for (&(h, _), _) in grants.iter().filter(|(&(h, t), &r)| t == x && r >= Role::Sync && h != PUBLIC) {
+                        // A holder whose record the node lacks is wanted, as a strong's target is.
+                        if known(&h) {
+                            if stubs.insert(h) {
+                                chained.insert(h);
+                            }
+                        } else if rule.wanted {
+                            wanted.insert(h);
+                        }
+                    }
+                }
+            }
+        }
+        stubs.retain(|y| known(y) && !held.contains(y) && !own.contains(y) && *y != at.root);
+        let next: Set = own.iter().copied().chain(at.located.iter().copied().filter(known)).chain(reached).chain(stubs.iter().copied()).collect();
+        if next == counted {
+            let strongs = walked.into_iter().filter(|&(x, _)| x == at.root || read.contains(&x)).collect();
+            return View { read, kept, stubs, wanted, roles, grants, keyless, strongs, records: w.records.clone() };
+        }
+        counted = next;
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Net {
+    /// Per thing its mint admin (`None`: minted with a key). Thing 0 is the public.
+    pub parent: Vec<Option<T>>,
+    pub commits: Vec<Commit>,
+    pub nodes: Vec<Node>,
+    pub rule: Option<Rule>,
 }
 
 /// The latest value per key among `cs` (commit order is the index).
@@ -265,190 +471,41 @@ impl Net {
 
     /// The record chain of `x` above it, nearest first.
     pub fn chain(&self, x: T) -> Vec<T> {
-        let mut out = vec![];
-        let mut y = x;
-        while let Some(p) = self.parent[y] {
-            if out.contains(&p) {
-                break;
-            }
-            out.push(p);
-            y = p;
-        }
-        out
+        chain(&self.parent, x)
     }
 
-    /// `x`'s independent by `promoted`: the first thing from `x` up its record chain promoted or
-    /// minted with a key.
-    pub fn independent(&self, promoted: &Set, x: T) -> T {
-        std::iter::once(x).chain(self.chain(x)).find(|&y| self.parent[y].is_none() || promoted.contains(&y)).unwrap_or(x)
+    /// Whether `h` is a thing the node opens by `rule.opens`, over the grants it counts.
+    pub fn point(&self, grants: &BTreeMap<(T, T), Role>, h: T) -> bool {
+        point(&self.parent, grants, self.rule().opens, h)
     }
 
-    /// Whether `h` is a thing the node opens by `rule.opens`, over the grants it counts and the
-    /// promotions it holds.
-    pub fn point(&self, grants: &BTreeMap<(T, T), Role>, promoted: &Set, h: T) -> bool {
-        let keyed = self.parent[h].is_none();
-        match self.rule().opens {
-            Opens::Independent => keyed || promoted.contains(&h),
-            Opens::Shared => keyed || grants.keys().any(|&(g, t)| t == h && Some(g) != self.parent[h]),
-            Opens::KeyMinted => keyed,
-        }
-    }
-
-    /// The effective role of `g` on each thing over `grants`: a chain gives its lowest role, the
-    /// best chain counts; `g` is admin of itself.
-    pub fn roles_from(grants: &BTreeMap<(T, T), Role>, g: T) -> BTreeMap<T, Role> {
-        let mut best = BTreeMap::from([(g, Role::Admin)]);
-        loop {
-            let mut changed = false;
-            for (&(a, b), &r) in grants {
-                if let Some(&ra) = best.get(&a) {
-                    let v = ra.min(r);
-                    if best.get(&b).is_none_or(|&o| o < v) {
-                        best.insert(b, v);
-                        changed = true;
-                    }
-                }
-            }
-            if !changed {
-                return best;
+    /// The world commits `has` and records `records` show.
+    pub fn world(&self, has: &BTreeSet<C>, records: &Set) -> World {
+        let strongs = latest(has.iter().filter_map(|&c| match self.commits[c] {
+            Commit { on, op: Op::Strong(y, s) } => Some((c, (on, y), s)),
+            _ => None,
+        }))
+        .into_iter()
+        .filter(|&(_, s)| s)
+        .map(|(e, _)| e)
+        .collect();
+        let mut grants = latest(has.iter().filter_map(|&c| match self.commits[c] {
+            Commit { on, op: Op::Grant(h, r) } => Some((c, (h, on), r)),
+            _ => None,
+        }));
+        for &x in records {
+            if let Some(p) = self.parent[x] {
+                grants.entry((p, x)).or_insert(Some(Role::Admin));
             }
         }
+        let grants = grants.into_iter().filter_map(|(k, r)| r.map(|r| (k, r))).collect();
+        World { parent: self.parent.clone(), grants, keyless: BTreeSet::new(), strongs, records: records.clone() }
     }
 
     /// What a node holds over commits `has` and records `records`, its own things `own`, its root
-    /// `root` and the locators' targets `located` (each counted as reached): the least state of
-    /// the walk (module doc).
+    /// `root` and the locators' targets `located`.
     pub fn view(&self, has: &BTreeSet<C>, records: &Set, own: &[T], root: T, located: &Set) -> View {
-        let rule = self.rule();
-        let known = |x: &T| records.contains(x);
-        let promoted: Set = has.iter().filter(|&&c| self.commits[c].op == Op::Promote).map(|&c| self.commits[c].on).collect();
-        let strongs = |from: T| -> Vec<T> {
-            latest(has.iter().filter_map(|&c| match self.commits[c] {
-                Commit { on, op: Op::Strong(y, s) } if on == from => Some((c, y, s)),
-                _ => None,
-            }))
-            .into_iter()
-            .filter(|&(_, s)| s)
-            .map(|(y, _)| y)
-            .collect()
-        };
-        let mut counted: Set = own.iter().copied().chain(located.iter().copied().filter(known)).collect();
-        loop {
-            let mut grants = latest(has.iter().filter_map(|&c| match self.commits[c] {
-                Commit { on, op: Op::Grant(h, r) } if counted.contains(&on) => Some((c, (h, on), r)),
-                _ => None,
-            }));
-            for &x in &counted {
-                if let (Some(p), true) = (self.parent[x], known(&x)) {
-                    grants.entry((p, x)).or_insert(Some(Role::Admin));
-                }
-            }
-            let grants: BTreeMap<(T, T), Role> = grants.into_iter().filter_map(|(k, r)| r.map(|r| (k, r))).collect();
-            let mut roles: BTreeMap<T, Role> = BTreeMap::new();
-            let mut add = |m: BTreeMap<T, Role>| {
-                for (t, r) in m {
-                    let e = roles.entry(t).or_insert(r);
-                    *e = (*e).max(r);
-                }
-            };
-            for &o in own {
-                add(Net::roles_from(&grants, o));
-            }
-            if rule.public_through_holders {
-                let mut p = Net::roles_from(&grants, PUBLIC);
-                p.remove(&PUBLIC);
-                add(p);
-            } else {
-                let direct: BTreeMap<T, Role> = (0..self.parent.len())
-                    .filter_map(|x| grants.get(&(PUBLIC, self.independent(&promoted, x))).map(|&r| (x, r)))
-                    .collect();
-                add(direct);
-            }
-            let role = |x: &T| roles.get(x).copied();
-            // The walk.
-            let (mut read, mut kept, mut wanted, mut reached) = (Set::new(), Set::new(), Set::new(), Set::new());
-            let mut todo = vec![root];
-            let mut seen = Set::from([root]);
-            while let Some(x) = todo.pop() {
-                for y in strongs(x) {
-                    if !known(&y) {
-                        if rule.wanted {
-                            wanted.insert(y);
-                        }
-                        continue;
-                    }
-                    reached.insert(y);
-                    if !seen.insert(y) {
-                        continue;
-                    }
-                    match role(&y) {
-                        Some(r) if r >= Role::Read => {
-                            read.insert(y);
-                            todo.push(y);
-                        }
-                        Some(Role::Sync) => {
-                            kept.insert(y);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            read.remove(&root);
-            // Stubs: derivation chains and chain holders.
-            let mut stubs = Set::new();
-            let derived: Vec<T> = if rule.reached_stubs { reached.iter().copied().collect() } else { read.iter().chain(&kept).copied().collect() };
-            // The derivation chain; with `reached_stubs`, the record chain up to the first
-            // independent thing above X: X's mint admin holds its record grant, so the walk up
-            // finds a role through it whether or not X was promoted.
-            // A locator's target is followed while the locator stands (spec/sync-set.md §5).
-            stubs.extend(located.iter().copied().filter(known));
-            let promoted_now = promoted.clone();
-            let stop = |y: T| self.point(&grants, &promoted_now, y);
-            for x in derived {
-                if rule.reached_stubs {
-                    // X itself, so a role there given later is learned.
-                    stubs.insert(x);
-                }
-                for y in self.chain(x) {
-                    if !rule.reached_stubs && stop(x) {
-                        break;
-                    }
-                    stubs.insert(y);
-                    if stop(y) {
-                        break;
-                    }
-                }
-            }
-            for &x in read.iter().chain(&kept) {
-                // Every holder on a chain giving sync or above, not only the best chain's: a
-                // second chain's holder is found only by its own role entries.
-                let _ = role(&x);
-                for (&h, _) in roles.iter().filter(|&(h, &rh)| rh >= Role::Sync && !own.contains(h) && *h != PUBLIC && *h != x) {
-                    if Net::roles_from(&grants, h).get(&x).is_some_and(|&rx| rx >= Role::Sync) {
-                        stubs.insert(h);
-                    }
-                }
-            }
-            if rule.holder_stubs {
-                let held: Set = read.iter().chain(&kept).chain(&reached).copied().collect();
-                for (&(h, x), &r) in &grants {
-                    if r >= Role::Sync && h != PUBLIC && held.contains(&x) {
-                        // A holder whose record the node lacks is wanted, as a strong's target is.
-                        if known(&h) {
-                            stubs.insert(h);
-                        } else if rule.wanted {
-                            wanted.insert(h);
-                        }
-                    }
-                }
-            }
-            stubs.retain(|y| known(y) && !read.contains(y) && !kept.contains(y) && !own.contains(y) && *y != root);
-            let next: Set = own.iter().copied().chain(located.iter().copied().filter(known)).chain(reached).chain(stubs.iter().copied()).collect();
-            if next == counted {
-                return View { read, kept, stubs, wanted, roles, grants, promoted, records: records.clone() };
-            }
-            counted = next;
-        }
+        closure(&self.world(has, records), &At { own: own.to_vec(), root, located: located.clone() }, self.rule())
     }
 
     fn own(&self, n: usize) -> Vec<T> {
@@ -471,16 +528,14 @@ impl Net {
     }
 
     /// Whether an open of `h` at `level` covers `x` by view `v`.
+    /// (spec/sync-opens.md §4 Covers: through holders and record grants; the first sharing
+    /// point up X's chain covers X for every holder of X, so coverage by the record chain alone
+    /// gives the same).
     pub fn covers(&self, v: &View, h: T, x: T, level: Role) -> bool {
-        let on_chain = match self.rule().cover {
-            Cover::Independent => self.independent(&v.promoted, x) == h,
-            Cover::RecordChain => h == x || self.chain(x).contains(&h),
-            Cover::Holders => true,
-        };
-        on_chain && Net::roles_from(&v.grants, h).get(&x).is_some_and(|&r| r >= level)
+        roles_from(&v.grants, h).get(&x).is_some_and(|&r| r >= level)
     }
 
-    /// The independent things node `n` opens at `level` by view `v`: each it holds a credential of
+    /// The sharing points node `n` opens at `level` by view `v`: each it holds a credential of
     /// and covering a thing it holds at that level, or named by a locator it redeems.
     pub fn opens(&self, n: usize, v: &View, level: Role) -> Set {
         let held: Set = v.read.iter().chain(&v.kept).chain(&v.stubs).copied().collect();
@@ -488,7 +543,7 @@ impl Net {
         let candidates: Vec<T> = v.roles.keys().copied().filter(|&h| h != PUBLIC).collect();
         for &x in &held {
             for &h in &candidates {
-                if self.point(&v.grants, &v.promoted, h) && v.roles.get(&h).is_some_and(|&r| r >= level) && self.covers(v, h, x, level) {
+                if self.point(&v.grants, h) && v.roles.get(&h).is_some_and(|&r| r >= level) && self.covers(v, h, x, level) {
                     out.insert(h);
                 }
             }
@@ -507,31 +562,6 @@ impl Net {
     /// Whether some open both views hold at `level` covers `x` at each.
     fn shared(&self, (va, oa): (&View, &Set), (vb, ob): (&View, &Set), x: T, level: Role) -> bool {
         oa.intersection(ob).any(|&h| self.covers(va, h, x, level) && self.covers(vb, h, x, level))
-    }
-
-    /// The readable closure of `t` by view `v`: `t`, and what strongs reach from it through
-    /// things `t`'s keys open, that they open.
-    pub fn readable(&self, v: &View, has: &BTreeSet<C>, t: T) -> Set {
-        let keys = Net::roles_from(&v.grants, t);
-        let opens = |x: &T| keys.get(x).is_some_and(|&r| r >= Role::Read);
-        let mut seen = Set::from([t]);
-        let mut todo = vec![t];
-        while let Some(x) = todo.pop() {
-            let ys: Vec<T> = latest(has.iter().filter_map(|&c| match self.commits[c] {
-                Commit { on, op: Op::Strong(y, s) } if on == x => Some((c, y, s)),
-                _ => None,
-            }))
-            .into_iter()
-            .filter(|&(y, s)| s && opens(&y))
-            .map(|(y, _)| y)
-            .collect();
-            for y in ys {
-                if seen.insert(y) {
-                    todo.push(y);
-                }
-            }
-        }
-        seen
     }
 
     /// What `a` gives `b` in one direction: true where `b` took anything.
@@ -558,7 +588,7 @@ impl Net {
         // secret derives, which the wire lacks: a claim key today derives from the holder's KEM
         // secret, which only its readers hold (notes/carriage-design.md, Why each part).
         let claims = |h: T| h == bt || (self.rule().holder_stubs && (h == PUBLIC || vb.roles.contains_key(&h)));
-        rb[0].extend(va.grants.iter().filter(|&(&(h, _), &r)| claims(h) && r >= Role::Sync).map(|(&(_, t), _)| t).filter(|&t| self.point(&va.grants, &va.promoted, t)));
+        rb[0].extend(va.grants.iter().filter(|&(&(h, _), &r)| claims(h) && r >= Role::Sync).map(|(&(_, t), _)| t).filter(|&t| self.point(&va.grants, t)));
         let commits = self.commits.clone();
         let on = |x: T, role_only: bool, has: &BTreeSet<C>| -> Vec<C> { has.iter().copied().filter(|&c| commits[c].on == x && (!role_only || commits[c].role())).collect() };
         let mut take: Vec<C> = vec![];
@@ -596,7 +626,7 @@ impl Net {
             }
             if va.read.contains(&t) {
                 let has = self.nodes[a].has.clone();
-                for x in self.readable(&va, &has, t) {
+                for x in va.readable(t) {
                     kept.extend(on(x, false, &has).into_iter().map(|c| (t, c)));
                 }
                 records.extend(std::iter::once(t).chain(self.chain(t)));
@@ -722,13 +752,18 @@ impl Net {
             let on = self.commits[c].on;
             on == node.root || !self.nodes.iter().any(|m| m.root == on)
         }).collect();
-        // A record lives with its thing: known to the oracle where a node holding the thing knows it.
+        // A record lives with its thing: known to the oracle where a node holding the thing knows
+        // it; but a thing the node wants and holds no role on by its view: an asker with no role
+        // there learns nothing (spec/sync-opens.md §4 Wanted).
+        let v = self.view_of(n);
+        let unfindable: Set = v.wanted.iter().copied().filter(|x| !v.roles.contains_key(x)).collect();
         let records: Set = (0..self.nodes.len())
             .flat_map(|m| {
                 let v = self.view_of(m);
                 let node = &self.nodes[m];
                 node.records.iter().copied().filter(move |&x| v.holds(x) || x == node.thing || x == node.root).collect::<Vec<_>>()
             })
+            .filter(|x| !unfindable.contains(x))
             .collect();
         let located = node.locators.iter().map(|&(_, x)| x).collect();
         self.view(&all, &records, &self.own(n), node.root, &located)
@@ -764,7 +799,7 @@ impl Net {
                     if !self.shared((&o, &on), (&om, &omm), t, Role::Sync) {
                         continue;
                     }
-                    let scope = self.readable(&om, &all, t);
+                    let scope = om.readable(t);
                     let bag = self.nodes[n].kept.get(&t).cloned().unwrap_or_default();
                     let lacks: Vec<C> = all.iter().copied().filter(|&c| scope.contains(&self.commits[c].on) && !bag.contains(&c)).collect();
                     if !lacks.is_empty() {
@@ -799,17 +834,15 @@ impl Rng {
 }
 
 /// A random history: `nodes` nodes and an account each two nodes share, things minted with an
-/// account or another thing, grants (to node things, accounts, the public), strongs from roots and
-/// things, promotions, values, written by nodes holding what they write and interleaved with
+/// account or another thing, grants (to node things, accounts, the public), strongs from roots
+/// and things, values, written by nodes holding what they write and interleaved with
 /// passes between random pairs; then every pair settles.
 pub fn history(seed: u64, nodes: usize, steps: usize, rule: Rule) -> Net {
     history_told(seed, nodes, steps, rule, true)
 }
 
-/// `history`, telling grantees their grants only where `tell`. Under a rule whose opens are not
-/// per independent thing nothing is promoted (the epoch direction has no promotion).
+/// `history`, telling grantees their grants only where `tell`.
 pub fn history_told(seed: u64, nodes: usize, steps: usize, rule: Rule, tell: bool) -> Net {
-    let promote = rule.opens == Opens::Independent;
     let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut net = Net { parent: vec![None], rule: Some(rule), ..Net::default() };
     for _ in 0..nodes {
@@ -853,12 +886,7 @@ pub fn history_told(seed: u64, nodes: usize, steps: usize, rule: Rule, tell: boo
                 let h = holders[r.below(holders.len())];
                 let role = if r.below(5) == 0 { None } else { Some(roles[r.below(if h == PUBLIC { 2 } else { 4 })]) };
                 if h != x && v.roles.get(&x).is_some_and(|&rr| rr == Role::Admin) {
-                    // A grant other than the record grant gives the thing secrets of its own
-                    // (spec/crypto.md §4 Holders); the grantee is told (a locator): it learns a
-                    // grant only so or by syncing.
-                    if promote && net.parent[x] != Some(h) && !v.promoted.contains(&x) {
-                        net.write(n, x, Op::Promote);
-                    }
+                    // The grantee is told (a locator): it learns a grant only so or by syncing.
                     // Told to every node whose node thing holds sync or above on the holder,
                     // through any holders: a grantee through holders it holds no role entries of
                     // is told by nothing in the design (as on main), and the oracle cannot see that.
@@ -874,16 +902,11 @@ pub fn history_told(seed: u64, nodes: usize, steps: usize, rule: Rule, tell: boo
                     }
                     let grants: BTreeMap<(T, T), Role> = grants.into_iter().filter_map(|(k, r)| r.map(|r| (k, r))).collect();
                     for m in 0..nodes {
-                        let reach = Net::roles_from(&grants, net.nodes[m].thing);
+                        let reach = roles_from(&grants, net.nodes[m].thing);
                         if tell && (h == PUBLIC || reach.get(&h).is_some_and(|&r| r >= Role::Sync)) {
                             net.tell(m, c);
                         }
                     }
-                }
-            }
-            4 => {
-                if promote && v.roles.get(&x).is_some_and(|&rr| rr == Role::Admin) {
-                    net.write(n, x, Op::Promote);
                 }
             }
             5 => {

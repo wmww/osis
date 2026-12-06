@@ -15,7 +15,7 @@ Spec: spec/sync-set.md. Model: notes/reference-models.md (held-model `closure`).
 
 Why a sync unit stops where its root has no read access: a closure granted read on a large thing carries just what it references of it, so one row of a table syncs without the table and without keys per cell (no unit is synced whole). So Alice's A, admin of T, references T; Bob, a reader of A, adds a strong to T from his B; Alice removes hers: B never carried T (Bob reads T, B does not), so T is gone for both, unless Alice shared T with Bob or with B (sync `holding::a_strong_grants_nothing_and_its_removal_removes_nothing_*`).
 
-An edit of a thing carried under two units reaches a node syncing only one of them through a node that syncs both (notes/reference-models.md, held-model closure); in an admin dispute the sides differ on what is valid, and so on what belongs.
+In an admin dispute the sides differ on what is valid, and so on what belongs.
 
 Kept, each following from a rule above (don't simplify them away): release's one wait (an own self-removal); the retained copy (an option keeping its property); fetching again at a new strong (rare-path brute force).
 
