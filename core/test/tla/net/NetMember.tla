@@ -39,7 +39,8 @@ EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANTS
     MaxLog,         \* entries the world writes in S
-    MaxToggle,      \* changes of each side's naming
+    MaxToggleA,     \* changes of A's naming
+    MaxToggleB,     \* changes of B's naming
     MaxDrop,        \* connection drops
     MaxJoin,        \* joins (a bound well past what the design needs: a storm violates JoinsBounded)
     Regrant,        \* B may be granted again (an entry boxing B at the new epoch)
@@ -172,7 +173,7 @@ DoRegrant ==
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 ToggleA ==
-    /\ cnt.ta < MaxToggle
+    /\ cnt.ta < MaxToggleA
     /\ nA' = IF nA = "read" THEN "no" ELSE "read"
     /\ cnt' = [cnt EXCEPT !.ta = @ + 1]
     /\ joinedA' = (joinedA /\ nA' = "read")
@@ -184,7 +185,7 @@ ToggleA ==
 
 \* B's naming moves; dropping S forgets it, widening from stub to read starts again.
 ToggleB(v) ==
-    /\ cnt.tb < MaxToggle /\ v # nB
+    /\ cnt.tb < MaxToggleB /\ v # nB
     /\ nB' = v
     /\ cnt' = [cnt EXCEPT !.tb = @ + 1]
     /\ LET forget == v = "no"
