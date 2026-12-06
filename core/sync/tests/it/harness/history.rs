@@ -143,7 +143,7 @@ pub struct Made {
     /// The locators redeemed, as (account, target), each followed for its account
     /// until the model says it reaches its target (`Model::reached`), dropped at
     /// the quiet run that finds it so.
-    told: BTreeSet<(Tid, Tid)>,
+    pub(crate) told: BTreeSet<(Tid, Tid)>,
     /// The reference `quiet_model` reads, fed what was handed since its last quiet run (made at
     /// the first; a copy of the world copies it).
     quiet: Option<QuietRef>,
@@ -555,10 +555,13 @@ fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
 }
 
 /// Node `i` redeems `link`, a locator of `t`, for its account; the history keeps it as followed
-/// (`Made::told`).
+/// (`Made::told`) unless it is done at once: it reached `t`, held, and is followed no more
+/// (spec/sync-set.md §4), whatever later lets go of `t`.
 fn redeem_locator(w: &mut World, i: usize, t: Tid, link: &osis_blob::Link) -> osis_sync::types::Waiting {
     let done = w.redeem_any(i, link);
-    if let Some(a) = w.node(i).account {
+    if let Some(a) = w.node(i).account
+        && done != osis_sync::types::Waiting::Done
+    {
         w.history.told.insert((a, t));
     }
     done

@@ -197,6 +197,18 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
     assert!(crate::harness::history::lost(&mut w).contains(&Lost::Snapshot(0)), "the snapshot counted lost");
 }
 
+// spec/sync-set.md §4 (Redeeming: a locator is followed until the link reaches its target and
+// the node closure holds it): node 0 redeems a locator of its own thing, held, so the redemption is done
+// at once; it then lets go of the thing. The oracle follows no locator a redeem ended at once,
+// so node 0 holds nothing of the thing at quiet (failed: the oracle judged reaching by the end
+// state alone and kept the thing a stub of node 0's).
+#[test]
+fn a_locator_done_at_once_is_followed_no_more_spec_sync_set_4() {
+    use crate::harness::script::*;
+    let w = holds_on(0, 3, 4, &[New(0), Partition(0, 1), Give(0, 0, Holder::Public, Reads), Strong(2, None, 0), Redeem(0, 0), Run, Unstrong(0, None, 0)], String::new(), false);
+    assert!(w.history.told.is_empty(), "the locator counted followed");
+}
+
 // spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`):
 // node 3 of node 0's account, cut off from node 1 and never linked to its paired node 4, grants
 // node 1 sync on thing 0, telling it; node 4 writes thing 0; node 3 is cut off from node
