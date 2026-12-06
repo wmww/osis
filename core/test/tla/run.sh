@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -320,6 +320,16 @@ instances=(
   "netopen net MCOpen ON_dialer.cfg fail:Safe"     # negative control: the dialer trusts the key it dialed
   "netopen net MCOpen ON_class.cfg fail:ClassRight" # negative control: the class from the credential
   "netopen net MCOpen ON_noclaim.cfg fail:temporal" # negative control: no claims, a holder granted later never opens
+  "netmember net NetMember M_cap.cfg pass"          # notes/opens-design.md: ending by a cap (removal, rise, regrant, drop)
+  "netmember net NetMember M_member.cfg pass"       # ... membership a function of replicated statements (toggles, stub widening, resend)
+  "netmember net NetMember MN_caphold.cfg fail:Complete"   # negative control: the requester follows the cursor past a told cap (the seed-13 skip)
+  "netmember net NetMember MN_caprejoin.cfg fail:Complete" # negative control: no join again at a cap that rises or lifts
+  "netmember net NetMember MN_capfirst.cfg fail:Complete"  # negative control: a cap told after stream messages passing it
+  "netmember net NetMember MN_cap.cfg fail:Safe"           # negative control: no cap, a removed holder served past its epoch's end
+  "netmember net NetMember MN_tellfirst.cfg fail:NoRefusal" # negative control: acting before stating a change
+  "netmember net NetMember MN_resend.cfg fail:Agree"       # negative control: a statement lost with its connection not sent again
+  "netmember net NetMember MN_instant.cfg fail:Complete"   # negative control: a change stated only later
+  "netmember net NetMember MN_widen.cfg fail:Complete"     # negative control: a stub widening to read keeps its stub position
   "nethold net MCHold H_quiet.cfg pass"            # hold/log/delete per unit (net/README.md)
   "nethold net MCHold H_head.cfg pass"
   "nethold net MCHold H_meet.cfg pass"
@@ -367,7 +377,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|netstream|netshared|netopen|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
