@@ -343,7 +343,10 @@ fn a_mint_admins_removal_of_its_holder_is_a_self_removal_spec_permissions_2() {
         lp.peers[0].engine.grant(&a, &m, &grant(Role::Admin)).unwrap();
         lp.sync_all().unwrap();
         assert_eq!(lp.peers[1].engine.core.role_now(&m, &a), Some(Role::Admin), "account {account}");
-        lp.peers[1].engine.lower(&a, &Lowering { holder: m, new: None, retain: None }).unwrap();
+        let removal = lp.peers[1].engine.lower(&a, &Lowering { holder: m, new: None, retain: None }).unwrap().commits;
+        let [c] = removal[..] else { panic!("one commit: {removal:?}") };
+        let h = lp.peers[1].engine.header(&c).unwrap();
+        assert!(h.frontier.is_none() && h.aspect_index(&a, "keys.0").is_none(), "a self-removal: no frontier, no rotation (account {account})");
         lp.sync_all().unwrap();
         for i in 0..2 {
             assert!(!lp.peers[i].engine.core.key_holders(&a).iter().any(|h| h.0 == m), "peer {i}: removed (account {account})");

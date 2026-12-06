@@ -12,7 +12,6 @@
   - `Engine::forget_awaiting`'s `self.reexamine()` (callers: `LocalPeer` standing in for sync).
   - `waits::load_reading`'s `core.waits.read_from(u)`: nothing reopens a store with reading-only sources, then frees room or brings a source author's chain.
   - Fragility: if `RoleEpochs::room` as `take_room` sees it differs from the read's (`reading_room`), the same commits are taken and refused every round and the test hangs (both such mutants hung). A bound, or an assertion that each round shrinks the lists, would make it fail.
-- **Self-removal**: `self_removal` (apply/validity.rs) planted never to hold fails several `rotation::` tests but not `tests_departs::a_mint_admins_removal_of_its_holder_is_a_self_removal`, whose removals apply by another route, so it does not show the spec/permissions.md §2 rule it names.
 - **`strips`** (sync/bodies.rs): a part dropped as covered strips only under purge on replace; planted to strip under any history, no osis-sync or engine test fails. `deletes::a_reader_receives_a_part_whose_cover_was_covered_whole_*` names it, but the reader counts the stripped part covered through its cover's cover. The observable loss is history (a reader keeping history should still fetch the replaced version from a store); an engine test needs the compaction that drops it (a plain own replace keeps the body).
 
 ## osis-sync
