@@ -49,6 +49,8 @@ struct Cost {
     fetched: BTreeMap<(usize, usize), Fetches>,
     /// Blobs a node fetched and holds no entry of at the end (under any unit), per fetcher.
     unkept: BTreeMap<usize, Vec<BlobId>>,
+    /// Per fetcher and blob it fetched and keeps, how many units it holds an entry of it under.
+    carriers: BTreeMap<(usize, BlobId), usize>,
     /// Blobs fetched that the minting node (node 0) holds no entry of at the end: its record blob
     /// that the grant made lose, which a reader fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
@@ -81,10 +83,14 @@ fn first(w: &mut World) -> Cost {
     let costs = osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect();
     let mut unkept: BTreeMap<usize, Vec<BlobId>> = BTreeMap::new();
     let mut lost = BTreeSet::new();
+    let mut carriers = BTreeMap::new();
     for ((_, to), blobs) in &w.net.fetched {
         for b in blobs.keys() {
-            if w.store(*to).naming(b).unwrap().is_empty() {
+            let units = w.store(*to).naming(b).unwrap().len();
+            if units == 0 {
                 unkept.entry(*to).or_default().push(*b);
+            } else {
+                carriers.insert((*to, *b), units);
             }
             if w.store(0).naming(b).unwrap().is_empty() {
                 lost.insert(*b);
@@ -98,7 +104,7 @@ fn first(w: &mut World) -> Cost {
             (held.len(), held.into_iter().filter(|s| store.head(s).unwrap().is_none()).collect())
         })
         .collect();
-    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, lost, heads, costs }
+    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, carriers, lost, heads, costs }
 }
 
 /// `first` over the closure of `n` members, once per process (a world is a function of its seed).
@@ -150,21 +156,24 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 }
 
 // spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched; an entry whose
-// blob's bytes it holds under another unit is taken with them, under the entry's wrap; a
-// blob counts as asked while a fetch of it from some source is unanswered): a blob carried under
-// every member's unit (a certificate copy of the root's roles) is fetched once per holding,
+// blob's bytes it holds under another unit is taken with them; a blob counts as asked while a
+// fetch of it from some source is unanswered): a blob a node keeps, carried under several units
+// (a certificate copy of the root's roles under every member's), is fetched once per holding,
 // whatever the number of units announcing it. Once per holding, as spec/sync-judgement.md §6
 // (Read and unread move: a stub raised to read pulls S anew) has it: the reader follows its grant
 // signal as the root's stub first, and what the stub's sources showed goes with that member, so
-// a record blob it fetched and dropped as a stub it may fetch again as a reader.
+// a record blob it fetched and dropped as a stub it may fetch again as a reader. A blob the node
+// drops is fetched again where another unit announces it after the drop (its store lacks it; a
+// copy counts only while held, spec/permissions.md §4): what the minting node fetches back and
+// drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.
 #[test]
 fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4() {
     let large = cost(LARGE);
     for ((a, b), blobs) in &large.fetched {
-        let again = again(blobs);
+        let again: Vec<_> = again(blobs).into_iter().filter(|(x, _)| large.carriers.contains_key(&(*b, **x))).collect();
         assert!(again.is_empty(), "node {b} fetched from node {a} again under one holding: {again:?}");
     }
-    assert!(!large.fetched.is_empty(), "nothing fetched: the closure is not first synced");
+    assert!(large.carriers.values().any(|n| *n > 1), "no blob kept is carried under two units: the case is not reached");
 }
 
 // spec/permissions.md §4 (Logging certificates: a record or list blob counts once opened, while
