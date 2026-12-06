@@ -529,6 +529,36 @@ fn lowered_to_sync_a_thing_is_kept_unread_spec_sync_set_3() {
     assert_ne!(read(&mut lp), Some(Value::Str("after".into())), "unread");
 }
 
+// spec/sync-store.md §3 (Head: judged from T's role entries, at a reader and at a node keeping S
+// unread alike): account 1, reading X, is lowered to sync, which rotates write. Dropping its
+// read secrets, it keeps what the role entries it still holds give of every role (the
+// rotations' keysets), so its head names the write key the granter's does (failed: only the
+// sync role was kept, no write epoch was known, and the head named no write key).
+#[test]
+fn lowered_to_sync_the_head_keeps_its_write_keys_spec_sync_store_3() {
+    let (mut lp, ps) = people(2);
+    let e = &mut lp.peers[0].engine;
+    let (d, p) = (e.node_root().unwrap(), e.tid());
+    let x = make(e, p, d);
+    e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    let d1 = e1.node_root().unwrap();
+    strong(e1, d1, x, true);
+    lp.sync_all().unwrap();
+    let e = &mut lp.peers[0].engine;
+    let lowering = e.lower(&x, &osis_engine::flows::Lowering { holder: ps[1], new: Some(crate::flows::grant_of(osis_base::Role::Sync)), retain: None }).unwrap();
+    for c in &lowering.commits {
+        let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+    }
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    let write = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.unit_head(&x).unwrap().expect("a head").head.write.clone();
+    let want = write(&mut lp, 0);
+    assert!(!want.is_empty(), "the granter's head names a write key");
+    assert!(lp.peers[1].engine.in_sync_things(&x).unwrap(), "kept unread");
+    assert_eq!(write(&mut lp, 1), want, "the head kept unread names the granter's write keys");
+}
+
 // spec/sync-set.md §2 Cost: taking up an opener (a link key, as a bearer does) and making a
 // link cost what the new opener can open, never the node closure or every held actor: counted
 // (`closure:` and `reopen:`) with n and 10n independent things held.

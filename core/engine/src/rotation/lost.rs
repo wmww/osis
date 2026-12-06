@@ -599,7 +599,14 @@ fn drop_actors(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         });
         match sync {
             Some(r) => {
+                // its other roles as a sync holder knows them: what the role entries it still
+                // holds give (their rotations' keysets name the head's write keys, spec/sync-store.md §3)
                 let mut kept = ActorEpochs::default();
+                if let Some(e) = tx.core.ix.secrets.get(a) {
+                    for q in ROLES.into_iter().filter(|q| *q != Role::Sync) {
+                        *kept.role_mut(q) = e.role(q).listed_only();
+                    }
+                }
                 *kept.role_mut(Role::Sync) = r;
                 tx.core.ix.secrets.insert(*a, kept);
             }

@@ -452,6 +452,18 @@ impl RoleEpochs {
         self.map.remove(e);
     }
 
+    /// What the role entries alone give of these epochs, as a node holding none of their
+    /// secrets knows them: each epoch a held rotation or snapshot keys, with those (and a
+    /// `Fixed` provenance); its secret and what its history box said go (spec/permissions.md §3
+    /// Lost access: the node keeps what its sync role reads).
+    pub fn listed_only(&self) -> RoleEpochs {
+        let map = self.map.iter().filter(|(_, i)| !i.rotations.is_empty() || !i.snapshots.is_empty() || i.established == Some(Provenance::Fixed)).map(|(e, i)| {
+            let info = EpochInfo { rotations: i.rotations.clone(), snapshots: i.snapshots.clone(), established: i.established.filter(|p| *p == Provenance::Fixed), ..EpochInfo::default() };
+            (*e, info)
+        });
+        RoleEpochs { map: map.collect(), ..RoleEpochs::default() }
+    }
+
     /// Drops `commit` as a source of reading-only secrets (it applied, or was dropped as bad
     /// input); a secret it was the last source of goes. Returns whether any source went.
     pub fn drop_reading_from(&mut self, commit: &CommitId) -> bool {
