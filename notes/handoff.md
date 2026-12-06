@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The work); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat and Binnacle.
 
 ## In flight
-The plan and its rules: notes/priorities.md. Tess away; stop and wait for her on serious trouble (a model-level trade-off). Running (Binnacle): `opens-review` (reviewing and merging branch `opens-build`), `boxed-roles` (derived/boxed key roles, branch), `actor-end` (a holder's end ends its roles, model then branch). Next: the forks build (notes/forks-design.md) once opens merges; then the second adversarial review (derived vs boxed); cleanup beside.
+The plan and its rules: notes/priorities.md. Tess away; stop and wait for her on serious trouble (a model-level trade-off). Running (Binnacle): `forks-build` (branch, primary), `boxed-roles-2` (branch `Binnacle-boxed-roles`, engine half), `actor-end` (branch), `ceiling-fix` (branch). Merged: the opens redesign (1489f5b349), link finalize, evidence simplifications. Next: the second adversarial review (derived vs boxed) once boxed roles merge; cleanup beside.
 
 ## Waiting on Tess
 - **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.
