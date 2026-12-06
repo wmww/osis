@@ -55,7 +55,7 @@ use osis_base::{Mono, Role, Tid};
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{pair_key, resume_tag, resumed_tag};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
-use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_MEMBERS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
+use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_UNITS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
 use osis_proto::{Code, Id, Level, Msg, OfferItem, SharedItem, UnitsKind};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -2486,7 +2486,7 @@ impl Opens {
     fn tell_wants(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(from) = self.record_on(conn).map(|r| r.wants_at) else { return };
         let items: Vec<([u8; 32], bool)> = self.wanted_log.range((from + 1, Tid::from_bytes([0; 15]))..).map(|(_, t)| (address_of(t), true)).collect();
-        let pages: Vec<Vec<([u8; 32], bool)>> = items.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
+        let pages: Vec<Vec<([u8; 32], bool)>> = items.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         let last = pages.len().saturating_sub(1);
         for (i, page) in pages.into_iter().enumerate() {
             let upto = (i == last).then_some(self.log.end);
@@ -2551,7 +2551,7 @@ impl Opens {
             items.push((a, p, chain));
         }
         osis_base::costs::count("opens: wanted found", items.len() as u64);
-        for page in items.chunks(MAX_MEMBERS) {
+        for page in items.chunks(MAX_UNITS) {
             let id = ctx.wire.request(conn, Msg::Found { id: 0, items: page.to_vec() });
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.reqs.insert(id, Req::Found { asks: page.iter().map(|(a, ..)| *a).collect() });
@@ -2782,7 +2782,7 @@ impl Opens {
             return;
         }
         let units: Vec<(Unit, Option<SourceClass>)> = own.into_iter().map(|(s, c)| (s, Some(c))).collect();
-        let mut chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
+        let mut chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());
         }
@@ -2798,7 +2798,7 @@ impl Opens {
     /// Names `units` within the open of P on `conn` (each with this side's class, none: gone),
     /// the naming reaching held-set log position `upto` (none: within a listing).
     fn send_names(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, units: Vec<(Unit, Option<SourceClass>)>, upto: Option<u64>) {
-        let chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
+        let chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         for page in chunks {
             let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
             ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false });

@@ -67,12 +67,12 @@ pub fn messages() -> VecFile {
     let list = |v: &Value, n: usize| Value::List(vec![v.clone(); n]);
     let fetched = Value::List(vec![id.clone(), Value::List(vec![])]);
     let top = i64::from(osis_proto::limits::TOP_BIT);
+    let units_item = Value::List(vec![unit_tid.clone(), int(1)]);
     let caps: Vec<(&str, Value, Value, usize, Vec<Value>)> = vec![
         ("delete of 1025 items", Value::List(vec![int(14), int(1), unit_tid.clone(), list(&item, 1025)]), item.clone(), 1025, vec![]),
         ("fetch of 1025 ids", Value::List(vec![int(19), int(top | 1), int(16_384), Value::List(vec![Value::List(vec![unit_tid.clone(), list(&id, 1025)])])]), id.clone(), 1025, vec![]),
         ("fetch reply of 1025 items", Value::List(vec![int(20), int(top | 1), list(&fetched, 1025)]), fetched.clone(), 1025, vec![]),
-        ("members of 4097 units", Value::List(vec![int(46), int(0), list(&unit_tid, 4097), Value::Bool(false)]), unit_tid.clone(), 4097, vec![Value::Bool(false)]),
-        ("lost of 1025 items", Value::List(vec![int(38), int(top | 1), list(&Value::List(vec![unit_tid.clone(), Value::List(vec![])]), 1025)]), Value::List(vec![unit_tid.clone(), Value::List(vec![])]), 1025, vec![]),
+        ("units of 4097 units", Value::List(vec![int(52), int(0), bytes(15, 0x0a), int(2), int(0), int(0), list(&units_item, 4097), Value::Bool(false)]), units_item.clone(), 4097, vec![Value::Bool(false)]),
     ];
     for (name, full, item, n, tail) in caps {
         cases.push(repeated(name, "cap", full, item, n, &tail));
@@ -83,7 +83,7 @@ pub fn messages() -> VecFile {
         cases.push(if r.answered() { c.with("answer", r.code().0.to_string()) } else { c.with("answer", "none") });
     }
     // retired kinds are unknown
-    for kind in [4, 5, 6, 8, 9, 10, 12, 13, 15, 16, 17, 18, 21, 22, 23] {
+    for kind in [4, 5, 6, 8, 9, 10, 12, 13, 15, 16, 17, 18, 21, 22, 23, 38, 45, 46, 55] {
         let enc = cbor::encode(&Value::List(vec![int(kind), int(7), unit_tid.clone()]));
         let r = Msg::decode(&enc).expect_err("retired kind");
         assert_eq!(r.error, osis_proto::Error::UnknownKind(kind as u64));

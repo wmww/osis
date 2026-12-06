@@ -682,7 +682,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         53 => Msg::Wants {
             id,
             items: f
-                .list(0, MAX_MEMBERS, "wants")?
+                .list(0, MAX_UNITS, "wants")?
                 .into_iter()
                 .map(|v| {
                     let mut g = Fields::exact(v, 2, "wants item")?;
@@ -695,7 +695,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         54 => Msg::Found {
             id,
             items: f
-                .list(0, MAX_MEMBERS, "found")?
+                .list(0, MAX_UNITS, "found")?
                 .into_iter()
                 .map(|v| {
                     let mut g = Fields::exact(v, 3, "found item")?;
@@ -729,7 +729,7 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let n = f.uint()?;
     let round = f.uint()?;
     let units = f
-        .list(0, MAX_MEMBERS, "units")?
+        .list(0, MAX_UNITS, "units")?
         .into_iter()
         .map(|v| {
             let mut g = Fields::exact(v, 2, "units item")?;

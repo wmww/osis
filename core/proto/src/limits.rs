@@ -49,7 +49,7 @@ pub const MAX_FETCH_IDS: usize = 1024;
 /// Items in one Offer, and so answers in its Shared (spec/wire.md §11.2).
 pub const MAX_OFFER_ITEMS: usize = 1024;
 /// Units in one Units page, addresses in one Wants or Found (spec/wire.md §11.2 Units).
-pub const MAX_MEMBERS: usize = 4096;
+pub const MAX_UNITS: usize = 4096;
 /// An opaque node-log cursor (spec/wire.md §11.2 Pull).
 pub const MAX_CURSOR_BYTES: usize = 256;
 /// A client-port bearer secret, exactly (spec/wire.md §11.2 Client port).
