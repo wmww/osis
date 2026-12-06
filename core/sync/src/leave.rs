@@ -25,7 +25,7 @@
 //! the modules: the store is the truth, what it syncs durable with its rows, so a stop a crash
 //! cut is judged again), later ones each S the sync set loses. S has left only with an entry
 //! (as synced, else as its keys hold it); rows of a unit it only deposits to (no key of it held)
-//! never leave. Nothing here is durable.
+//! never leave. This module keeps nothing durable of its own.
 
 use osis_engine::sync::Holding;
 use crate::types::Unit;
