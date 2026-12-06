@@ -223,8 +223,11 @@ pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
 /// decides it.
 fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     let core = &*tx.core;
-    // what the node's own claim gave, before it holds a grant there (`claimed`), stays
-    if super::claimed::gives(core, a).is_some() {
+    // what the node's own claim gave, before it holds a grant there (`claimed`), stays: once a
+    // claimed box gave its secret (its commit applied), never while none did (a commit that never
+    // applies, which any writer under a unit the node opens can make, pins nothing)
+    let taken = |(r, e): &(Role, osis_crypto::Epoch)| core.ix.secrets.get(a).is_some_and(|x| x.role(*r).get(e).is_some_and(|i| i.checked().is_some()));
+    if super::claimed::gives(core, a).is_some_and(|c| c.iter().any(taken)) {
         return Ok(false);
     }
     if content_unread(core, a) {

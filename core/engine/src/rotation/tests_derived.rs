@@ -736,3 +736,31 @@ fn a_node_through_the_mint_admin_takes_nothing_by_its_own_claim_spec_permissions
     assert!(super::claimed::gives(&lp.peers[0].engine.core, &d).is_none(), "nothing given by a claim");
     assert!(lp.peers[0].engine.core.ix.claimed.get(&d).is_none_or(|s| s.is_empty()), "the claimed box dropped");
 }
+
+// spec/permissions.md §3 (No secret taken back, Lost access): a box the node's own claim reached
+// in a commit that never applies gives nothing, so it keeps nothing either: peer 1, reading actor
+// D through H (D granted to H, H to peer 1) and holding a claimed box at an epoch of D it never
+// takes (the commit never applies), drops D once it leaves H. Failed while any claimed box kept
+// every secret of D.
+#[test]
+fn a_claimed_box_never_applied_keeps_nothing_spec_permissions_3() {
+    let mut lp = synced(2);
+    let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
+    let h = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    let d = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    for t in [h, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&h, &tids[1], &grant(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
+    write(&mut lp, 0, d, 1);
+    lp.sync_all().unwrap();
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "peer 1 reads D through H");
+    lp.peers[0].engine.lower(&h, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+    lp.peers[1].engine.core.ix.claimed.insert(d, (Role::Read, osis_crypto::Epoch::new(99, [7; 32]).unwrap()));
+    lp.sync_all().unwrap();
+    assert!(super::claimed::gives(&lp.peers[1].engine.core, &d).is_some(), "the claimed box stands: peer 1 holds no grant on D");
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    assert_eq!(reads(&mut lp, 1, d), None, "peer 1 reads D no more");
+    assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
+}
