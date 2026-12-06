@@ -1419,8 +1419,8 @@ impl World {
     /// it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
-    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S under a
-    /// ceiling (spec/sync-opens.md §6: the holder is served nothing past it, so never the delete).
+    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S ended
+    /// (spec/sync-opens.md §6: the holder is served no deletion).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
             return;

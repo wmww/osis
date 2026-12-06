@@ -5,7 +5,7 @@
 
 A face of issues/roster-shown-past-promise.md.
 
-**Decided:** a violation of the strict model, not to be acted on before shipping; fix it if a way comes up with no added complexity or other tradeoff. In practice a lag or ordering effect: any rotation moves a peer's head as it takes the rotation commit, and a peer at e serves the removed party's older credential only up to that epoch's end (spec/sync-opens.md §4 One open rule), so it fetches nothing later; it shows only through a peer whose head is behind e, or a grant made before the rotation spreads.
+**Decided:** a violation of the strict model, not to be acted on before shipping; fix it if a way comes up with no added complexity or other tradeoff. In practice a lag or ordering effect: any rotation moves a peer's head as it takes the rotation commit, and a peer at e serves the removed party's older credential only that epoch's ending entries (spec/sync-opens.md §6), so it fetches nothing later; it shows only through a peer whose head is behind e, or a grant made before the rotation spreads.
 
 ## The leak
 Role parts of commits giving e (spec/crypto.md §5, Who wraps under what, the exception): wrapped under the epoch e supersedes, whose roles secret X still holds, until the rotation to e reaches the peers X uses. Smallest: X removed from S at the rotation minting e; Y grants Z read on S; X opens the grant's role parts (Z's name, the box keys). The wrap exists because a recipient may hold only an older epoch and have no other way to be told.

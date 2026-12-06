@@ -117,8 +117,8 @@ fn class_of(b: u8) -> Res<SourceClass> {
     }
 }
 
-fn put_until(w: &mut Vec<u8>, until: Option<u64>) {
-    match until {
+fn put_opt(w: &mut Vec<u8>, v: Option<u64>) {
+    match v {
         Some(p) => {
             w.push(1);
             w.extend_from_slice(&p.to_be_bytes());
@@ -127,7 +127,7 @@ fn put_until(w: &mut Vec<u8>, until: Option<u64>) {
     }
 }
 
-fn get_until(r: &mut Rd<'_>) -> Res<Option<u64>> {
+fn get_opt(r: &mut Rd<'_>) -> Res<Option<u64>> {
     match r.u8()? {
         0 => Ok(None),
         1 => Ok(Some(r.u64()?)),
@@ -210,7 +210,7 @@ fn encode_open(o: &Open) -> Vec<u8> {
     put_ended(&mut w, o.ended);
     put_ended(&mut w, o.above);
     w.extend_from_slice(&o.beacon);
-    put_until(&mut w, o.found);
+    put_opt(&mut w, o.found);
     match o.bound {
         Some(k) => {
             w.push(1);
@@ -234,7 +234,7 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     let ended = get_ended(&mut r)?;
     let above = get_ended(&mut r)?;
     let beacon = r.a32()?;
-    let found = get_until(&mut r)?;
+    let found = get_opt(&mut r)?;
     let bound = match r.u8()? {
         0 => None,
         1 => Some(r.a32()?),
