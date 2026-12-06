@@ -309,7 +309,8 @@ fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
 // §3 (Step key): the grant of sync on D to peer 1's node, outside M, freezes D's derived sync
 // epoch: it writes that epoch's frozen keyset (its epoch of M) and peer 0's step entry there (as
 // it computes it from D's own secrets), and boxes M there. Peer 1, holding no read secret of D,
-// takes both valid and lists the step key in its head, as peer 0 does; no rotation of D.
+// takes both valid and lists the step key in its head, as peer 0 does; no rotation of D. A
+// second grant outside M freezes nothing again (a cost: it would write the same keyset anew).
 #[test]
 fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch_spec_crypto_4() {
     let mut lp = synced(2);
@@ -337,6 +338,10 @@ fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch_spec_crypto_4()
     assert!(head(&mut lp, 0, d).step_keys().any(|k| *k == key), "peer 0's head lists the step key");
     let rotations = lp.peers[0].engine.commit_ids().into_iter().filter(|c| lp.peers[0].engine.writes_keyset(&d, c) && lp.peers[0].engine.header(c).is_some_and(|h| h.aspects.iter().all(|a| a.ak.as_str() != "roles.0"))).count();
     assert_eq!(rotations, 0, "no rotation of D");
+    // a second grant outside M finds the epoch frozen: it writes no keyset again
+    let g = super::tests::sealable_actor(&mut lp, 0);
+    let done = lp.peers[0].engine.grant(&d, &g, &grant(Role::Sync)).unwrap();
+    assert!(!done.commits.is_empty() && done.commits.iter().all(|c| !super::members::writes_keyset(&lp.peers[0].engine.core, c)), "nothing frozen again");
 }
 
 // spec/crypto.md §4 Derived epochs (A boxed role; Holders, Stale), spec/sync-store.md §3 (Head);
