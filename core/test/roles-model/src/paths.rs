@@ -122,6 +122,9 @@ pub enum Kind {
     /// commits on it that showed at its writer. Content-class, judged as a content write along its
     /// path. A list or addendum naming it names what it carries (an own cover).
     Cover { carries: Set },
+    /// An un-making of its thing G (`actor.0` false, spec/crypto.md §3 Actors): a closing part
+    /// (`World::closes`), as a request destroying G is.
+    Close,
 }
 
 /// What a purge request names on its thing (spec/wire.md §4 field 8, `PurgeItem`).
@@ -396,6 +399,8 @@ pub struct Rules {
     /// What a drop takes of the commit it drops a part of (notes/perm-paths.md, Rejected: a
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
+    /// How a holder's close is read (spec/permissions.md §1 Close).
+    pub close: Close,
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/
     /// reference-models.md, evidence 26).
     pub answers: Answers,
@@ -429,6 +434,26 @@ pub enum Drops {
     /// keeps its leave (its need at the link's grant is admin, never met by a read grant), so a
     /// forged earlier redemption the sharer never saw burns the link for the one it saw.
     Part,
+}
+
+/// A holder's close (spec/permissions.md §1 Close): its un-making or destruction, a closing part
+/// in the walk (or its record's `expires`), after which every grant it holds gives nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Close {
+    /// The rule: an applied closing part of G ends every grant G holds, record grants included,
+    /// for every part stamped after it, whatever is written on them later; it puts nothing in
+    /// question and falls (dropped) as any grant-class part resting on its path.
+    #[default]
+    Rule,
+    /// Control (`-close-off`): a close ends no role (a request destroying G is still judged in the
+    /// walk).
+    Off,
+    /// Control (`-close-not-final`): a grant write on a closed holder's grant applied after the
+    /// close gives again.
+    NotFinal,
+    /// Control (`-close-unfallen`): a closing part is never dropped, so it stands when a removal of
+    /// its author not listing it falls on it.
+    Unfallen,
 }
 
 /// An **end**: a write giving a grant that gives admin at its `ts` a value giving admin until an
@@ -516,6 +541,7 @@ impl Rules {
             purge_at_key: false,
             own_cover: false,
             drops: Drops::Commit,
+            close: Close::Rule,
             answers: Answers::PerCut,
         }
     }
@@ -561,12 +587,15 @@ pub fn alive(v: Val, ts: u32) -> Role {
 pub struct World {
     pub records: Vec<Grant>,
     pub commits: Vec<Commit>,
+    /// Each thing's record `expires`: it is destroyed, so closed, there (spec/permissions.md §1
+    /// Close: a part stamped at or after it is after the close).
+    pub expires: BTreeMap<Thing, u32>,
 }
 
 impl World {
     /// Record grants, each admin.
     pub fn new(records: &[Grant]) -> World {
-        World { records: records.to_vec(), commits: vec![] }
+        World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new() }
     }
     /// A commit signed by its signer's own key (`own_key`); its hops are read from its stated path
     /// once, here (`World::rests`).
@@ -848,8 +877,14 @@ impl World {
     pub fn leave(&self, i: Id) -> bool {
         self.commits[i].leave
     }
+    /// A part the walk orders: a grant write or a closing part (spec/permissions.md §5.1).
     pub fn grant_class(&self, i: Id) -> bool {
-        matches!(self.commits[i].kind, Kind::Grant { .. })
+        matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Purge { names: Names::Destroy })
+    }
+    /// A closing part (spec/permissions.md §1 Close): an un-making of its thing, or a request
+    /// destroying it; the thing it closes.
+    pub fn closes(&self, i: Id) -> Option<Thing> {
+        matches!(self.commits[i].kind, Kind::Close | Kind::Purge { names: Names::Destroy }).then_some(self.commits[i].on)
     }
     /// The grant a grant write sets.
     pub fn sets(&self, i: Id) -> Option<Grant> {
@@ -955,6 +990,9 @@ pub struct Reading {
     pub cuts: BTreeSet<(Grant, Key)>,
     /// The settled walk's grant values.
     pub state: BTreeMap<Grant, Val>,
+    /// The closed things: per thing the first `ts` after its close and the close's key.
+    pub closed: BTreeMap<Thing, (u32, Key)>,
+    close: Close,
     /// Addenda vouching (valid, their writer holding write at their key).
     pub vouching: Set,
     pub dropped: Set,
@@ -1003,7 +1041,11 @@ impl Reading {
         let grants: BTreeSet<Grant> = self.hist.keys().chain(&w.records).copied().collect();
         let at = |e: Grant, t: u32| {
             let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
-            alive(self.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| k.0 < t)).map_or(rec, |x| x.1), t)
+            let last = self.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| k.0 < t));
+            if shut(&self.closed, self.close, e, t, last.map(|x| x.0)) {
+                return Role::None;
+            }
+            alive(last.map_or(rec, |x| x.1), t)
         };
         let timeline = grants.into_iter().map(|e| (e, (0..=last).map(|t| at(e, t)).collect::<Vec<Role>>())).filter(|(_, r)| r.iter().any(|&r| r > Role::None)).collect();
         let some = |m: &BTreeMap<Grant, Role>| m.iter().filter(|(_, r)| **r > Role::None).map(|(&e, &r)| (e, r)).collect();
@@ -1053,16 +1095,34 @@ struct Pass {
     /// The record grants and record key hops the world uses (`World::record_hops`), each admin
     /// from the start.
     records: BTreeSet<Grant>,
+    /// Per closed thing (`Close`): the first `ts` after its close and the close's key (its record's
+    /// `expires` at the start).
+    closed: BTreeMap<Thing, (u32, Key)>,
+    close: Close,
 }
 
 impl Pass {
     fn at(&self, e: Grant, ts: u32) -> Role {
+        let last = self.hist.get(&e).and_then(|h| h.last()).map(|x| x.0);
+        if self.shut(e, ts, last) {
+            return Role::None;
+        }
         self.state.get(&e).map_or(Role::None, |&v| alive(v, ts))
+    }
+    /// Whether grant `e` gives nothing at `ts` for its holder's close, its last write before the
+    /// point read being `last` (`Close::NotFinal`: a write after the close gives again).
+    fn shut(&self, e: Grant, ts: u32, last: Option<Key>) -> bool {
+        shut(&self.closed, self.close, e, ts, last)
     }
     /// What grant `e` lets its holder grant at `ts` (`grantable`).
     fn grantable_at(&self, e: Grant, ts: u32) -> Role {
         grantable(self.at(e, ts), self.flag.get(&e).copied().unwrap_or(false))
     }
+}
+
+/// Whether grant `e` gives nothing at `ts` for its holder's close (`Pass::shut`).
+fn shut(closed: &BTreeMap<Thing, (u32, Key)>, close: Close, e: Grant, ts: u32, last: Option<Key>) -> bool {
+    closed.get(&e.0).is_some_and(|&(from, key)| ts >= from && !(close == Close::NotFinal && last.is_some_and(|k| k > key)))
 }
 
 /// The highest role a value lets its holder grant by may-grant, as a hop of a path (G1): every
@@ -1273,7 +1333,10 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
     let (mut rounds, mut passes, mut walked, mut checked, mut from) = (0, 0, 0, 0, 0);
     loop {
         passes += 1;
-        let mut p = Pass { records: records.clone(), ..Pass::default() };
+        let mut p = Pass { records: records.clone(), close: rules.close, ..Pass::default() };
+        if rules.close != Close::Off {
+            p.closed = w.expires.iter().map(|(&t, &x)| (t, (x, (x, 0, 0)))).collect();
+        }
         for &e in &records {
             p.state.insert(e, (Role::Admin, None));
             p.restored.insert(e, Role::Admin);
@@ -1376,6 +1439,13 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 }
             }
             let Kind::Grant { holder, role, until, may_grant, .. } = &c.kind else {
+                // a closing part closes its thing from its point: every grant it holds gives
+                // nothing to a part stamped after it (spec/permissions.md §1 Close)
+                if let Some(g) = w.closes(i).filter(|_| rules.close != Close::Off) {
+                    let at = (c.ts + 1, w.key(i));
+                    let x = p.closed.entry(g).or_insert(at);
+                    *x = (*x).min(at);
+                }
                 p.applied.push(i);
                 continue;
             };
@@ -1416,7 +1486,8 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 let alone = |j: Id| {
                     let n = need(w, rules, j, e, p.by_flag.contains(&j) || !p.applied.contains(&j));
                     let (a, ag) = at(w.commits[j].ts);
-                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !listed(w, v, i, j) && n.met(restored, rgrant) && !n.met(a, ag)
+                    let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
+                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !listed(w, v, i, j) && n.met(restored, rgrant) && !n.met(a, ag)
                 };
                 // `Drops::Commit`: with another part of its commit on its thing, not dropped or void
                 let gone = |j: Id| {
@@ -1504,7 +1575,8 @@ fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
             let a = if rules.until == Until::Plain { after } else { alive((*role, *until), w.commits[j].ts) };
             let n = || need(w, rules, j, h, true);
             let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant));
-            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !listed(w, v, r, j) && unmet() {
+            let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
+            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !listed(w, v, r, j) && unmet() {
                 d.entry(j).or_insert(r);
             }
         }
@@ -1551,7 +1623,11 @@ fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32,
 /// The role grant `e` gives just before key `pos`, its `until` read at `ts`.
 fn role_at_ts(w: &World, p: &Pass, e: Grant, pos: Key, ts: u32) -> Role {
     let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
-    alive(p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos)).map_or(rec, |x| x.1), ts)
+    let last = p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos));
+    if p.shut(e, ts, last.map(|x| x.0)) {
+        return Role::None;
+    }
+    alive(last.map_or(rec, |x| x.1), ts)
 }
 
 /// The first key after which every grant gives write in the settled walk (KEY0: from the start).
@@ -1589,6 +1665,9 @@ fn first_by_right(w: &World, p: &Pass, held: &Set, at: Role) -> BTreeMap<Grant, 
 /// `ts` (`grantable`).
 fn grantable_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
     let rec = if w.is_record(e) { Role::Admin } else { Role::None };
+    if p.shut(e, pos.0, p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos)).map(|x| x.0)) {
+        return Role::None;
+    }
     p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos)).map_or(rec, |&(k, v)| {
         let flag = matches!(w.commits[k.2].kind, Kind::Grant { may_grant: true, .. });
         grantable(alive(v, pos.0), flag)
@@ -1597,7 +1676,7 @@ fn grantable_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
 
 /// The final role of each grant, every `until` counted removed.
 fn finals(p: &Pass) -> BTreeMap<Grant, Role> {
-    p.state.iter().map(|(&e, &(r, u))| (e, if u.is_some() { Role::None } else { r })).collect()
+    p.state.iter().map(|(&e, &(r, u))| (e, if u.is_some() || p.shut(e, u32::MAX, p.hist.get(&e).and_then(|h| h.last()).map(|x| x.0)) { Role::None } else { r })).collect()
 }
 
 /// The commits a node judges: those it holds, and under `Rules::cover_facts` those a held cover
@@ -1749,10 +1828,12 @@ impl Right {
 }
 
 /// `Right` of part `q`: a destruction holds the `admin` right alone (`created.0` is purgeable by
-/// admin), judged as any request.
+/// admin), where the walk applies it as a closing part (spec/permissions.md §6 Destruction).
 fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) -> Right {
-    let destroy = matches!(w.commits[q].kind, Kind::Purge { names: Names::Destroy });
-    Right { admin: holds(w, rules, v, p, valid, q, Role::Admin), write: !destroy && holds(w, rules, v, p, valid, q, Role::Write) }
+    if w.closes(q).is_some() {
+        return Right { admin: p.applied.contains(&q), write: false };
+    }
+    Right { admin: holds(w, rules, v, p, valid, q, Role::Admin), write: holds(w, rules, v, p, valid, q, Role::Write) }
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/permissions.md §6: exactly when a
@@ -1875,7 +1956,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
         };
         let purged = purges(w, rules, v, &wk.pass, &valid, &copied);
         if let Some(rights) = rights {
-            rights.extend(v.held.iter().filter(|&&q| !w.grant_class(q)).map(|&q| (q, right_of(w, rules, v, &wk.pass, &valid, q))));
+            rights.extend(v.held.iter().filter(|&&q| !w.grant_class(q) || w.closes(q).is_some()).map(|&q| (q, right_of(w, rules, v, &wk.pass, &valid, q))));
         }
         let mut dropper = wk.dropper;
         dropper.extend(d0);
@@ -1892,6 +1973,8 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             hist: wk.pass.hist.clone(),
             cuts: wk.pass.lows.iter().filter(|l| l.explicit && l.before >= Role::Write && l.after < Role::Write).map(|l| (l.grant, w.key(l.id))).collect(),
             state: wk.pass.state.clone(),
+            closed: wk.pass.closed.clone(),
+            close: rules.close,
             vouching,
             applied,
             dropped: wk.dropped,
@@ -2197,10 +2280,12 @@ pub fn current(eps: &[Epoch], s: &Side, rule: Withdraw) -> Vec<usize> {
     (0..eps.len()).filter(|&i| counts(eps, i, s, rule) && !(0..eps.len()).any(|f| counts(eps, f, s, rule) && eps[f].supersedes.contains(&i))).collect()
 }
 
+mod close;
 pub mod proofs;
 mod purge;
 pub mod rank;
 mod story;
+pub use close::{close_check, close_rules, close_run_from, close_world, CStats, CWorld};
 pub use purge::*;
 pub use story::*;
 

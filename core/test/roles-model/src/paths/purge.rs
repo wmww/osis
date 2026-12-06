@@ -456,6 +456,10 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
     let story = |q: Id, held: &Set| -> ((bool, bool), (bool, bool)) {
         let c = &w.commits[q];
         let by = |r: Role| (r == Role::Admin, r >= Role::Write);
+        // a destruction is a closing part, ordered among grant-class parts by (`ts`, signer): at
+        // the `ts` of a write by a signer ordered before X (H's grant of X at 1, its removal at 6,
+        // B's cut at 3) it comes after that write (spec/permissions.md §5.1, §6 Destruction)
+        let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
         let base = match (c.signer, c.path.as_slice()) {
             (H, _) => by(if m.rh.is_some_and(|rh| held.contains(&rh) && !w.in_frontier(rh, q)) { Role::None } else { Role::Admin }),
             (B, _) => by(Role::Admin),
@@ -465,15 +469,15 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             (X, [A2]) => by(if c.ts > 1 { xa2 } else { Role::None }),
             // X along [ORG]: past B's cut of (ORG, T1) at 3 and M's of (X, ORG), each answered by
             // its own list alone, after X's grant (stamped 1); a destruction alike (§6)
-            (X, [ORG]) => by(if c.ts > 1 && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
+            (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
             // X along [A]: before the removal, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give
-            (X, _) => by(if w.in_frontier(m.r, q) && c.ts > 1 { Role::Admin } else { Role::None }),
+            (X, _) => by(if w.in_frontier(m.r, q) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REMOVAL) { Role::Admin } else { Role::None }),
             _ => (false, false),
         };
         let mut req = base;
         // (stamped after the removal, nothing vouches for it: it is no edit made before it)
-        if c.signer == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && c.ts > 1 && c.ts <= REMOVAL && held.contains(&m.r) {
+        if c.signer == X && !destroy && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && c.ts > 1 && c.ts <= REMOVAL && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
                 if m.got(q, wit, REMOVAL) {
                     req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write);

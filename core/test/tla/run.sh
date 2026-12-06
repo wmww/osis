@@ -71,9 +71,9 @@ instances=(
   "depth0 rotation Depth0MC D0_gone_live.cfg pass" # a node's own departure blocks nothing (spec/crypto.md §4)
   "depth0 rotation Depth0MC D0_gone_role.cfg fail" # negative control: judging a holder only while in it re-seals into a leave-out
   "depth0 rotation Depth0MC D0_order.cfg pass"   # a keyset whose secret the node lacks is judged by order (spec/crypto.md §4)
-  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/crypto.md §4 Destroyed)
+  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/crypto.md §4 Closed)
   "depth0 rotation Depth0MC D0_destroyed_rec.cfg pass"  # ... two destroyed, one below the other
-  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/crypto.md §4 Destroyed)
+  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/crypto.md §4 Closed)
   "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed actor boxed as any other keeps reading through it
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key

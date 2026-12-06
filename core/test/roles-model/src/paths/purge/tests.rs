@@ -42,8 +42,9 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
 }
 
 /// A removed signer's backdated request by whole aspect, and its backdated destruction, take
-/// nothing, trusted or not; listed by the removal they stand. Read at their key alone (`-purge-at-key`,
-/// "gone means gone"), they erase what the removal holds out.
+/// nothing, trusted or not; listed by the removal they stand. The request read at its key alone
+/// (`-purge-at-key`, "gone means gone") erases what the removal holds out; a destruction is a
+/// closing part, judged by the walk whatever that variant says (spec/permissions.md §6 Destruction).
 #[test]
 fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
@@ -54,7 +55,7 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
         for trust in [vec![], vec![r]] {
             assert!(read(&w, &Rules::purging(), &trust).purged.is_empty(), "{names:?} {trust:?}");
         }
-        assert!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }, &[r]).purged.contains(&h), "{names:?}");
+        assert_eq!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }, &[r]).purged.contains(&h), names == Names::Aspect, "{names:?}");
         w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
         assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{names:?}");
     }

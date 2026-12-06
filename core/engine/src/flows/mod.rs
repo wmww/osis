@@ -248,7 +248,7 @@ impl Core {
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
-    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Destroyed); nor is a
+    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Closed); nor is a
     /// holder that is no actor (spec/crypto.md §3 Actors), by a grant or the record grant: its
     /// roles end as a destroyed holder's.
     pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {

@@ -96,7 +96,7 @@ pub(crate) fn role_for_keys(core: &Core, who: &Tid, a: &Tid) -> Option<Role> {
 }
 
 /// The grants for keys (target, holder) a role for keys does not pass through: the keyless ones
-/// (`key_access`) and those a destroyed thing holds (spec/crypto.md §4, Holds; Destroyed). The
+/// (`key_access`) and those a destroyed thing holds (spec/crypto.md §4, Holds; Closed). The
 /// keyless set itself where nothing destroyed is named as a holder.
 pub(crate) fn key_skip(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
     let keyless = key_access(core);

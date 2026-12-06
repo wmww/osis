@@ -71,7 +71,7 @@ impl Core {
     }
 
     /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md
-    /// §4 Holds, Key access, Destroyed: a keyless grant, one closing a cycle of grants, and
+    /// §4 Holds, Key access, Closed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
     /// Read on the memo clock (`role_now`).
     pub(crate) fn keyed_role_now(&self, x: &Tid, a: &Tid) -> Option<Role> {

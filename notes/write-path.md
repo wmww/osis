@@ -46,9 +46,16 @@ A delta with path P needing role r is valid iff every hop gives r just before it
 - **C2. By right**: the grantor held the role at its key in this reading (every hop it rests on gave admin, or, for a grant adding a holder, its path gave may-grant at its role; each `until` read at its `ts`), applied or later dropped alike. A party without the role decides nothing. Rejected: counting each hop's first write whatever its grantor held: a grant by a party whose own grant had ended or been removed moves a re-granted holder's first point back.
 
 ### Grant writes
-A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, or a finalize (spec/permissions.md §2). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
+A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, a finalize (spec/permissions.md §2), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
 - An applied part **rests on** its key hop and each grant of its path; a self-removal also on the grant it gives up (else a removed party's backdated leave undoes its own earlier honest writes).
 - A **lowering** gives its hop less than it gave. An **end** (an `until` put on a standing admin) is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the remover's admin by its verdict; judged with forward drops it takes more than a removal and its drops outlive it.
+
+### Closes
+A holder's close (its destruction or un-making, spec/permissions.md §1 Close) ends every role it holds, for validity, the roster and keys, from its point, and for good.
+- **Why in the walk**: the closing part (an `actor.0` false part, a request on `created.0`) is grant-class, so it is judged at its key and falls with its author's removal as a self-removal does; judged as content its right would read the walk it changes. So a destruction's right is the walk's, with no re-grant giving it back.
+- **Why no list**: the closing part is written by the holder's admin (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-removal can. It is judged as an `until` passing: writes stamped before the close stand by their stamps, and the grant as restored is untouched, so the target's admin cuts backdated writes by a lowering of the closed holder's grant with its list, and the holder's admin removes a hostile member with its list before closing.
+- **Why final**: a close that a later grant undid would bring back every old grant of the holder without the targets' admins acting (notes/adversarial-review-1.md, 5).
+- Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-removals of every grant its holder holds, by its author along its path, made final.
 
 ### Each lowering is judged once (W1-W10)
 The walk (spec/permissions.md §5.1 steps 1-5) is a run of passes over the grant-class parts in key order, carrying only a drop set D and a verdict per judged lowering.

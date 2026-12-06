@@ -1298,6 +1298,7 @@ pub fn trace(m: &Sim) -> String {
             Kind::Purge { names: Names::Author(a) } => format!("purge by author {}", name(a)),
             Kind::Purge { names } => format!("purge {names:?}"),
             Kind::Cover { carries } => format!("cover carrying {carries:?}"),
+            Kind::Close => "un-making".to_string(),
         };
         let kind = if matches!(c.kind, Kind::Content) && c.pa > 0 { format!("{kind} as {}", name(&m.w.purge_author(i))) } else { kind };
         let kind = if m.w.parts(c.cid) > 1 { format!("{kind} (commit {})", c.cid) } else { kind };
@@ -1311,6 +1312,7 @@ pub fn trace(m: &Sim) -> String {
 /// left out is dropped from its list), and the map old id -> new.
 pub fn rebuild(w: &World, keep: &[Id]) -> (World, BTreeMap<Id, Id>) {
     let mut out = World::new(&w.records);
+    out.expires = w.expires.clone();
     let map: BTreeMap<Id, Id> = keep.iter().enumerate().map(|(k, &i)| (i, k)).collect();
     let ids = |l: &Set| l.iter().filter_map(|j| map.get(j).copied()).collect::<Set>();
     for &i in keep {
@@ -1325,6 +1327,7 @@ pub fn rebuild(w: &World, keep: &[Id]) -> (World, BTreeMap<Id, Id>) {
             Kind::Purge { names: Names::Commit(j) } => Kind::Purge { names: Names::Commit(map[j]) },
             Kind::Purge { names } => Kind::Purge { names: *names },
             Kind::Cover { carries } => Kind::Cover { carries: ids(carries) },
+            Kind::Close => Kind::Close,
         };
         let j = out.put(c.key, c.signer, c.ts, &c.path, c.on, kind, &c.direct);
         out.authored(j, c.pa);
@@ -2878,6 +2881,15 @@ pub fn run(samples: u64, from: u64, mode: &str) -> u64 {
         let st = purge_run_from(from, samples, &rules);
         st.print(mode);
         return st.failures();
+    }
+    // `-- N paths-close[-control]`: a holder's close (`close_rules`)
+    if let Some(rules) = close_rules(mode) {
+        let st = close_run_from(from, samples, &rules);
+        st.print(mode);
+        if let Some((f, i)) = st.fail.first() {
+            println!("first: world {i}: {f}");
+        }
+        return st.failures;
     }
     let Some(rules) = mode_rules(mode) else {
         eprintln!("unknown mode {mode}");

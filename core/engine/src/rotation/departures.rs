@@ -242,7 +242,7 @@ pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
 /// over grants with key access only (`members::key_skip`). A role through a keyless grant or a
 /// destroyed thing is a role (a write by it is valid), but its holder never gets the secrets
 /// of `a` it reaches through them, so holds none of `a`'s epochs to judge a rotation due by: it
-/// leaves rotating to those that do (spec/crypto.md §4, Key access, Destroyed).
+/// leaves rotating to those that do (spec/crypto.md §4, Key access, Closed).
 ///
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.

@@ -81,7 +81,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
 // it: a thing relying on it, by a held creation record naming it mint admin): t, minted with the
 // node as admin and held from D, is u's mint admin; u is held from the node root and granted the
 // node admin directly, so it is read on once t is destroyed (a role through t gives no keys,
-// spec/crypto.md §4 Destroyed). t destroyed and released from the node closure keeps its record
+// spec/crypto.md §4 Closed). t destroyed and released from the node closure keeps its record
 // while u lives; u destroyed and released too, t keeps nothing once the pass ends (it lost its
 // last need), its chain topping at the node.
 #[test]

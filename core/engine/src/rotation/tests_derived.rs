@@ -103,7 +103,7 @@ fn minting_with_a_mint_admin_that_is_no_actor_is_refused_spec_perm_1() {
     e.commit(m).unwrap();
 }
 
-// spec/crypto.md §3 Actors, §4 Holders (Destroyed): a mint admin made no actor holds nothing for
+// spec/crypto.md §3 Actors, §4 Holders (Closed): a mint admin made no actor holds nothing for
 // keys by its record grant, as a destroyed one: it is no holder of D for keys and D's derived
 // epochs are not current.
 #[test]

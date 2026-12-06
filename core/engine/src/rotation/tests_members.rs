@@ -1691,7 +1691,7 @@ fn keyless_route_is_no_rotator_spec_crypto_4() {
     assert!(due(&mut lp).contains(&Role::Read), "orphaned at W: X is no rotator of M");
 }
 
-/// A destroyed holder's world (spec/crypto.md §4, Holders, Destroyed): peer 0 makes T,
+/// A destroyed holder's world (spec/crypto.md §4, Holders, Closed): peer 0 makes T,
 /// expiring at `T0 + 50 s` (mint admin peer 0, independent) and X (independent),
 /// grants T read on X; peer 2 makes G and peer 0 grants G read on T; peer 1 reads T, and peer
 /// 3 reads G; D is dependent, T its mint admin. Synced: T, X, G.
@@ -1726,7 +1726,7 @@ fn destroyed_world() -> (LocalPeer, Tid, Tid, Tid, Tid) {
 
 const T0: Time = Time(1_700_000_000_000);
 
-// spec/crypto.md §4 (Holders, Destroyed): a destroyed thing holds no keys and nobody stands
+// spec/crypto.md §4 (Holders, Closed): a destroyed thing holds no keys and nobody stands
 // in its place. Once T expires, X's admin rotates X (its box to T is a departure) boxing neither
 // T nor G, T's holder: peers 1 and 3, reading X only through T, open nothing of X's new epoch
 // from every secret they held and hold X for keys no more, while their roles through T stand
@@ -1778,7 +1778,7 @@ fn destroying_a_holder_ends_access_through_it_spec_crypto_4() {
 }
 
 // spec/commits.md §5 (Destruction: it comes back only if the purge
-// turns out invalid), spec/crypto.md §4 (Destroyed): peer 1, an admin of T, destroys it while
+// turns out invalid), spec/crypto.md §4 (Closed): peer 1, an admin of T, destroys it while
 // peer 0 removes peer 1 from T, neither holding the other's commit. Peer 2, an admin of X holding
 // the destruction alone, rotates X without T. Once the removal reaches it the destruction falls:
 // T holds X again for keys and is re-sealed, so peer 3 (through G and T) reads X's newest epoch,
