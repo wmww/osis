@@ -206,6 +206,53 @@ fn addresses_a_holders_grant_is_found_by_its_stub() {
     }
 }
 
+/// A lowering one reader missed: node 0 makes T0 and grants node 1's account read on it (and node
+/// 2's where `reader`); node 0 mints T2 with T0 and writes it, then, node 1 away, grants node 2's
+/// account read on T2 (where `reader`) and removes T0's record grant: node 0 follows T2 as a stub. Its pass
+/// with every connected node ends, node 1 none to wait for (its record gone, say: spec/sync-set.md
+/// §3 To be waited for), so its old view judges nothing more; then node 1 meets the
+/// stub side, or (`reader`) node 2 alone. Node 1 reads T2 no more only if the side holding the
+/// lowering covers T2 for it by the record grant T0 once held.
+fn lowering_missed(rule: Rule, reader: bool) -> Net {
+    let (mut net, a) = net(3);
+    net.rule = Some(rule);
+    let t0 = net.make(0, None, a[0]);
+    net.write(0, t0, Op::Grant(a[0], Some(Role::Admin)));
+    let readers: &[usize] = if reader { &[1, 2] } else { &[1] };
+    for &n in readers {
+        let g = net.write(0, t0, Op::Grant(a[n], Some(Role::Read)));
+        net.tell(n, g);
+        let root = net.nodes[n].root;
+        net.nodes[n].records.insert(t0);
+        net.write(n, root, Op::Strong(t0, true));
+    }
+    let t2 = net.make(0, Some(t0), t0);
+    net.write(0, t2, Op::Value);
+    net.settle();
+    assert_eq!(values(&net, 1, t2), 1, "node 1 reads T2 through T0");
+    if reader {
+        let g = net.write(0, t2, Op::Grant(a[2], Some(Role::Read)));
+        net.tell(2, g);
+    }
+    net.write(0, t2, Op::Grant(t0, None));
+    if reader {
+        net.exchange(0, 2);
+        net.prune(2);
+    }
+    net.prune(0);
+    net.exchange(if reader { 2 } else { 0 }, 1);
+    net.prune(1);
+    net
+}
+
+#[test]
+fn addresses_a_lowering_one_reader_missed_reaches_it() {
+    for reader in [false, true] {
+        assert_eq!(lowering_missed(Rule::SPEC, reader).check(), Vec::<String>::new(), "reader {reader}");
+        assert!(!lowering_missed(Rule { lowered_stubs: false, ..Rule::SPEC }, reader).check().is_empty(), "reader {reader}: control");
+    }
+}
+
 /// Random histories, told and untold, agree with the oracle; without wanted things they do not.
 #[test]
 fn addresses_histories_agree_and_each_control_fails() {
@@ -213,7 +260,8 @@ fn addresses_histories_agree_and_each_control_fails() {
 }
 
 /// `addresses_histories_*` over more seeds (`OSIS_HELD_SEEDS`, default 300), with each control
-/// the histories reach; the other controls fail the hand worlds alone (`holder_stubs`,
+/// the histories reach; the other controls fail the hand worlds alone (`lowered_stubs`: histories wait for every node
+/// after a node's own grant, no record modelled; `holder_stubs`,
 /// `giver_judges_stubs`, `public_through_holders`).
 #[test]
 #[ignore = "by hand: 300 seeds (OSIS_HELD_SEEDS)"]

@@ -98,6 +98,9 @@ pub struct Node {
     /// judged as then, until the next (spec/sync-set.md §3 Release; spec/sync-opens.md §6: the
     /// event that ends sharing is still sent).
     pub was: Vec<BTreeSet<C>>,
+    /// It wrote a grant since the last release: a self-removal among them binds it only once out
+    /// (spec/permissions.md §3 Own self-removal), which the model takes as a pass with every node.
+    pub granted: bool,
     /// The peers it passed with since its commits last changed: it releases once that is every
     /// other node (all are connected).
     pub since: BTreeSet<usize>,
@@ -121,6 +124,12 @@ pub struct Rule {
     /// Each holder at sync or above on the roster of a thing the node holds or follows is a stub,
     /// so its grants count and a chain through it is found without a unit carrying them.
     pub holder_stubs: bool,
+    /// For a thing unit in the stub class, an open of H also covers each thing on which a grant
+    /// the giver holds ever gave a thing H covers at sync, sync or above, whatever followed (a
+    /// peer behind on its lowering learns it so), and a giver reading X gives its role commits
+    /// where it covers X so and not at read (control off: the giver judges by the grants
+    /// standing alone).
+    pub lowered_stubs: bool,
 }
 
 /// Which things a node opens: each it holds a credential of (role at the level), covering a held
@@ -136,7 +145,7 @@ pub enum Opens {
 
 impl Rule {
     /// The spec.
-    pub const SPEC: Rule = Rule { reached_stubs: true, giver_judges_stubs: true, public_through_holders: true, wanted: true, opens: Opens::Shared, holder_stubs: true };
+    pub const SPEC: Rule = Rule { reached_stubs: true, giver_judges_stubs: true, public_through_holders: true, wanted: true, opens: Opens::Shared, holder_stubs: true, lowered_stubs: true };
 }
 
 /// What a node may hold of every thing: the facts its walk reads.
@@ -446,6 +455,7 @@ impl Net {
         let node = &mut self.nodes[n];
         let before = node.has.clone();
         node.was.push(before);
+        node.granted |= matches!(op, Op::Grant(..));
         node.has.insert(c);
         node.records.insert(on);
         node.since.clear();
@@ -535,6 +545,29 @@ impl Net {
         roles_from(&v.grants, h).get(&x).is_some_and(|&r| r >= level)
     }
 
+    /// Whether an open of `h` covers `x` in the stub class for giver `a` by view `v` (spec/sync-opens.md
+    /// §4 Covers): at sync, or (`lowered_stubs`) a grant on `x` among `a`'s commits, or `x`'s
+    /// record grant, ever gave a thing `h` covers at sync, sync or above, whatever followed.
+    fn covers_stub(&self, a: usize, v: &View, h: T, x: T) -> bool {
+        if self.covers(v, h, x, Role::Sync) {
+            return true;
+        }
+        if !self.rule().lowered_stubs {
+            return false;
+        }
+        let node = &self.nodes[a];
+        let mut ever: Set = self.parent[x].filter(|_| v.records.contains(&x)).into_iter().collect();
+        let bag = node.kept.get(&x).into_iter().flatten();
+        for &c in node.has.iter().chain(bag) {
+            if let Commit { on, op: Op::Grant(g, Some(r)) } = self.commits[c] {
+                if on == x && r >= Role::Sync {
+                    ever.insert(g);
+                }
+            }
+        }
+        ever.iter().any(|&g| self.covers(v, h, g, Role::Sync))
+    }
+
     /// The sharing points node `n` opens at `level` by view `v`: each it holds a credential of
     /// and covering a thing it holds at that level, or named by a locator it redeems.
     pub fn opens(&self, n: usize, v: &View, level: Role) -> Set {
@@ -601,15 +634,16 @@ impl Net {
             if !(vb.read.contains(&x) || vb.stubs.contains(&x) || vb.kept.contains(&x)) {
                 continue;
             }
-            let ok = if a_read && b_read {
-                self.shared((&va, &ra[1]), (&vb, &rb[1]), x, Role::Read)
-            } else if self.rule().giver_judges_stubs {
-                ra[0].intersection(&rb[0]).any(|&h| self.covers(&va, h, x, Role::Sync))
-            } else {
-                self.shared((&va, &ra[0]), (&vb, &rb[0]), x, Role::Sync) || self.shared((&va, &ra[1]), (&vb, &rb[1]), x, Role::Read)
-            };
-            if ok {
-                take.extend(on(x, !b_read || !a_read, &self.nodes[a].has));
+            let whole = a_read && b_read && self.shared((&va, &ra[1]), (&vb, &rb[1]), x, Role::Read);
+            let stub = !whole
+                && (!(a_read && b_read) || self.rule().lowered_stubs)
+                && if self.rule().giver_judges_stubs {
+                    ra[0].intersection(&rb[0]).any(|&h| self.covers_stub(a, &va, h, x))
+                } else {
+                    self.shared((&va, &ra[0]), (&vb, &rb[0]), x, Role::Sync) || self.shared((&va, &ra[1]), (&vb, &rb[1]), x, Role::Read)
+                };
+            if whole || stub {
+                take.extend(on(x, !whole, &self.nodes[a].has));
                 records.extend(std::iter::once(x).chain(self.chain(x)));
             }
         }
@@ -673,6 +707,7 @@ impl Net {
             node.kept.retain(|t, _| v.kept.contains(t));
             if before == (node.has.clone(), node.kept.clone()) {
                 node.was.clear();
+                node.granted = false;
                 return;
             }
         }
@@ -837,7 +872,7 @@ impl Rng {
 /// A random history: `nodes` nodes and an account each two nodes share, things minted with an
 /// account or another thing, grants (to node things, accounts, the public), strongs from roots
 /// and things, values, written by nodes holding what they write and interleaved with
-/// passes between random pairs; then every pair settles.
+/// passes between random pairs and passes ending with some nodes away; then every pair settles.
 pub fn history(seed: u64, nodes: usize, steps: usize, rule: Rule) -> Net {
     history_told(seed, nodes, steps, rule, true)
 }
@@ -923,6 +958,13 @@ pub fn history_told(seed: u64, nodes: usize, steps: usize, rule: Rule, tell: boo
             if a != b {
                 net.exchange(a, b);
             }
+        }
+        // a node's pass ends with the nodes connected now, the rest away: it releases what left
+        // and judges by its view alone (spec/sync-set.md §3 Release: no absent peer is waited
+        // for), but for a grant of its own, which waits for every node (`Node::granted`)
+        let m = r.below(nodes);
+        if r.below(6) == 0 && !net.nodes[m].granted {
+            net.prune(m);
         }
     }
     net.settle();
