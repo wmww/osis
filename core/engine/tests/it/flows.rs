@@ -1127,6 +1127,30 @@ fn link_redeem_single_use_spec_perm_7() {
     assert!(lp.peers[0].engine.header(&fin.commits[0]).unwrap().frontier.is_some());
 }
 
+// spec/permissions.md §7 (Finalized): a holder of K by may-grant granting L anew after its self-removal writes
+// nothing explicit, so L stays due, else any flagged joiner keeps a used link working unaudited.
+#[test]
+fn a_link_regranted_by_may_grant_is_still_finalized_spec_perm_7() {
+    let (mut lp, ps) = people(2);
+    let (pa, ps1) = (ps[0], ps[1]);
+    let d = thing_of(&mut lp, 0, pa);
+    let (link, _, _) = lp.peers[0].engine.create_link(&pa, &link_spec(d, Role::Read, None)).unwrap();
+    follow(&mut lp, &link);
+    let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
+    sync(&mut lp, 0, 1);
+    lp.peers[1].engine.redeem(&link, &ps1, true).unwrap();
+    sync(&mut lp, 1, 0);
+    lp.peers[0].engine.grant(&link.k, &ps1, &ct::Grant { role: Role::Read, until: None, may_grant: true, retain: false, floor: None }).unwrap();
+    sync(&mut lp, 0, 1);
+    lp.peers[1].engine.grant(&link.k, &l, &ct::Grant { role: Role::Read, until: None, may_grant: true, retain: false, floor: None }).unwrap();
+    sync(&mut lp, 1, 0);
+    assert!(lp.peers[0].engine.roster(&link.k).contains_key(&l), "L granted anew");
+    assert_eq!(finalize_due_after_pass(&mut lp.peers[0].engine, &link.k), vec![l]);
+    lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
+    assert!(!lp.peers[0].engine.roster(&link.k).contains_key(&l));
+    assert_eq!(finalize_due_after_pass(&mut lp.peers[0].engine, &link.k), vec![]);
+}
+
 // spec/permissions.md §7, §5.1: a forged redemption by a second seed holder, stamped before the
 // one the sharer saw, stands until the sharer finalizes; its frontier does not cover it.
 #[test]

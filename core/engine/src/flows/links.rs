@@ -298,7 +298,8 @@ impl Engine {
     /// The link keys L of link's thing `k` this node finalizes now (spec/permissions.md §7
     /// Finalized; sync's `Life` writes each, `finalize_link`): it holds the link's seed thing and
     /// admin on K; L's grant on K expired (`until`, read on the memo clock, so its passing moves
-    /// this) or was self-removed, with no explicit write on it since; and a complete pass of each
+    /// this), or its last write is not explicit (a self-removal, a finalize, a may-grant grant
+    /// renewing it); and a complete pass of each
     /// unit of K read here began after this node first judged it so (`Cause::Finalize`, noted
     /// here; spec/sync-status.md §1), so for an expiry the pass ended after `until`, and the
     /// frontier covers the joins that reached K's sources while the link worked. Idempotent
@@ -309,10 +310,13 @@ impl Engine {
         let due: Vec<Tid> = match self.core.timelines().get(k) {
             Some(tl) if !ls.is_empty() && self.core.role_now(&me, k) == Some(Role::Admin) => {
                 let edges: Vec<(Tid, Option<osis_perm::Grant>)> = ls.iter().map(|l| (*l, tl.edges_at(None).get(l, k).copied())).collect();
-                let lowered: Vec<Tid> = ls.iter().filter(|l| tl.lowered_unaudited(l, k)).copied().collect();
+                // the last write on L's grant not explicit: a self-removal, a finalize, or a
+                // may-grant grant over it once expired or removed (a seed holder's own, which
+                // would otherwise keep L live past its end)
+                let unaudited: Vec<Tid> = ls.iter().filter(|l| tl.paths().last(&osis_base::Holder::Thing(**l), k).is_some_and(|(_, a)| !a.explicit)).copied().collect();
                 self.core.time.at(|now| {
                     let ts = super::ts_at(now);
-                    let due = edges.iter().filter(|(l, e)| e.map_or(lowered.contains(l), |e| !e.alive_at(Some(ts)))).map(|(l, _)| *l).collect();
+                    let due = edges.iter().filter(|(l, e)| unaudited.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts)))).map(|(l, _)| *l).collect();
                     (due, edges.iter().filter_map(|(_, e)| e.and_then(|e| e.until)).map(|u| u.0).filter(|u| *u > now).min())
                 })
             }
