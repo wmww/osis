@@ -1,5 +1,5 @@
 # What an account's nodes add to every unit
-> Summary: Copies of certificates are cut per unit (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut`, which still models boxes to T in X's stub under T's unit.
+> Summary: Copies of certificates are cut per unit (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut`'s hand worlds.
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
@@ -15,4 +15,4 @@ After a removal each unit carries the removal's rotation cut to `keys.0`, about 
 
 ## Other gaps
 - **Large rotations**: a rotation's `secrets.0` is one delta, which pages as any (spec/crdt.md §8); no test checks one boxing thousands of holders fits `MAX_BLOB`.
-- **Models**: the engine against held-model `copy_cut`'s hand worlds: not ported. `copy_cut` still models X's stub in T's unit with its boxes to T; a stub now comes from X's own thing unit and no copy carries a box (spec/permissions.md §4).
+- **Models**: the engine against held-model `copy_cut`'s hand worlds: not ported.

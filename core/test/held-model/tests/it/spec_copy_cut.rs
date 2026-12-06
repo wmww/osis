@@ -14,12 +14,8 @@ fn differs(a: &Seen, b: &Seen) -> Option<&'static str> {
         Some("t_rotations")
     } else if a.t_blocked != b.t_blocked {
         Some("t_blocked")
-    } else if a.a_keysets != b.a_keysets {
-        Some("a_keysets")
-    } else if a.x_taken != b.x_taken {
-        Some("x_taken")
-    } else if a.x_steps != b.x_steps {
-        Some("x_steps")
+    } else if a.a_newest != b.a_newest {
+        Some("a_newest")
     } else {
         None
     }
@@ -39,20 +35,17 @@ fn failures(rule: Rule) -> Vec<(u64, &'static str)> {
 fn a_cut_copy_judges_as_the_whole_copy_spec_permissions_4() {
     let fails = failures(Rule::Spec);
     assert!(fails.is_empty(), "{} of {SEEDS} worlds read otherwise, first {:?}", fails.len(), fails.first());
-    // the cut leaves parts out, and what it keeps decides something
-    let (mut dropped, mut blocked, mut taken, mut whole_secrets, mut cut_secrets) = (0, 0, 0, 0, 0);
+    // the cut leaves every box out, and what it keeps decides something
+    let (mut dropped, mut blocked) = (0, 0);
     for s in 0..SEEDS {
         let w = world(s);
         let (wh, cu) = (w.whole(), w.cut(Rule::Spec));
-        whole_secrets += parts(&wh, Ak::Secrets);
-        cut_secrets += parts(&cu, Ak::Secrets);
-        dropped += (parts(&wh, Ak::Secrets) > parts(&cu, Ak::Secrets)) as u64;
-        let seen = judge(&w, &cu);
-        blocked += !seen.t_blocked.is_empty() as u64;
-        taken += !seen.x_taken.is_empty() as u64;
+        let outside = |h: &Held| h.iter().filter(|(c, ak)| *ak == Ak::Secrets && w.commits.iter().any(|x| x.id == *c && x.thing != T)).count();
+        assert_eq!(outside(&cu), 0, "seed {s}: a cut carries a secrets.0 part");
+        dropped += (outside(&wh) > 0) as u64;
+        blocked += !judge(&w, &cu).t_blocked.is_empty() as u64;
     }
-    assert!(dropped > 0 && blocked > 0 && taken > 0, "dropped {dropped} blocked {blocked} taken {taken}");
-    assert!(cut_secrets < whole_secrets, "secrets.0 parts: whole {whole_secrets}, cut {cut_secrets}");
+    assert!(dropped > 0 && blocked > 0, "dropped {dropped} blocked {blocked}");
 }
 
 /// A hand world: A minted with admin node 1, T with admin A; node 1 grants node 2 read with the
@@ -65,7 +58,7 @@ fn hand(admin_rotates: bool) -> World {
     let rd = |holder, epoch, keyset| BoxAt { holder, role: Role::Read, epoch, keyset };
     let mut cs = Vec::new();
     let mut c = |id, signer, thing, hops: Vec<(Id, Id)>, parts| cs.push(Commit { id, signer, thing, hops, ts: id, parts });
-    c(1, 1, A, vec![(1, A)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(vec![rd(1, 0, 0)]), Delta::Sync]);
+    c(1, 1, A, vec![(1, A)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(vec![rd(1, 0, 0)])]);
     if admin_rotates {
         c(2, 1, A, vec![(1, A)], vec![Delta::Roles(vec![Grant { holder: 2, role: Some(Role::Admin), may_grant: false }]), Delta::Secrets(vec![rd(2, 0, 0)])]);
         let b = vec![rd(1, 1, 0), rd(2, 1, 0)];
@@ -78,7 +71,7 @@ fn hand(admin_rotates: bool) -> World {
         c(5, 1, T, vec![(1, A), (A, T)], vec![Delta::Secrets(vec![rd(A, 1, 0)])]);
     }
     let known = if admin_rotates { vec![] } else { vec![4] };
-    World { commits: cs, records: [(A, 1), (T, A), (X, XA)].into(), known }
+    World { commits: cs, records: [(A, 1), (T, A)].into(), known }
 }
 
 #[test]
@@ -88,14 +81,15 @@ fn the_hand_worlds_read_as_whole_copies_spec_permissions_4() {
     }
     // node 2's rotation of A is a keyset R seals T to A at
     let w = hand(true);
-    assert!(judge(&w, &w.cut(Rule::Spec)).a_keysets.contains(&1));
+    assert!(judge(&w, &w.cut(Rule::Spec)).a_newest == Some(1));
 }
 
-/// Evidence closed over grant-class and `sync.0` parts only: a `keys.0` part whose author's grant
+/// Evidence closed over grant-class parts only: a `keys.0` part whose author's grant
 /// no other part needs is unjudgeable, so its keyset is not sealed to.
 #[test]
 fn a_keyset_without_its_evidence_reads_otherwise_spec_permissions_4() {
     let w = hand(true);
-    assert_eq!(differs(&judge(&w, &w.whole()), &judge(&w, &w.cut(Rule::NoPartEvidence))), Some("a_keysets"));
+    assert_eq!(differs(&judge(&w, &w.whole()), &judge(&w, &w.cut(Rule::NoPartEvidence))), Some("a_newest"));
     assert!(!failures(Rule::NoPartEvidence).is_empty(), "the control never reads otherwise at random");
 }
+

@@ -7,17 +7,16 @@
 //!
 //! The world: an account A (mint admin node 1) whose nodes 1..=k are granted on A, rotate their
 //! own keysets and A; T, minted with admin A, is S's thing and its whole unit; nodes write T along
-//! [node, A, T] and rotate T, boxing A at an epoch of A; X (mint admin XA) grants T read, T's unit
-//! referencing X (X's stub there: T the holder on its chain), by XA or by H, a holder of read with the may-grant flag. The reader R of S
-//! holds T's bodies, the copies S needs, and some of the nodes' keysets by another route (as a
-//! node in the nodes' own world would).
+//! [node, A, T] and rotate T, boxing A at an epoch of A. The reader R of S holds T's bodies, the
+//! copies S needs, and some of the nodes' keysets by another route (as a node in the nodes' own
+//! world would). A thing T holds a role on is read or followed by its own thing unit (spec/sync-set.md
+//! §2 Stubs), so no copy under S carries its parts and it is not modelled.
 //!
 //! What R judges (`Seen`): each body's verdict, which of T's epochs it may encrypt under (blocked
-//! where T's box to A names an epoch of A that is superseded or has a stale box at R: R holds
-//! none of A's boxes, so by order alone; a rotation's box records are for Foreign, not modelled),
-//! A's keysets it holds valid (what it seals T to A at), the epochs of X whose secret it takes
-//! from boxes to T, and X's steps. `whole` is every role-class part of each commit a cut names;
-//! `cut` is the rule (`Rule::Spec`) or a control.
+//! where T's box to A names an epoch of A that is superseded at R: R holds none of A's boxes, so
+//! by order alone; a rotation's box records are for Foreign, not modelled) and A's newest
+//! keyset it holds valid (what it seals T to A at). `whole` is every role-class part of each commit a cut
+//! names; `cut` is the rule (`Rule::Spec`) or a control.
 use crate::gen::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,9 +25,6 @@ pub type Cid = u32;
 
 pub const A: Id = 10;
 pub const T: Id = 20;
-pub const X: Id = 30;
-pub const XA: Id = 31;
-pub const H: Id = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
@@ -43,11 +39,10 @@ pub enum Ak {
     Roles,
     Secrets,
     Keys,
-    Sync,
     Content,
 }
 
-pub const ROLE_CLASS: [Ak; 4] = [Ak::Roles, Ak::Secrets, Ak::Keys, Ak::Sync];
+pub const ROLE_CLASS: [Ak; 3] = [Ak::Roles, Ak::Secrets, Ak::Keys];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Grant {
@@ -72,7 +67,6 @@ pub enum Delta {
     Secrets(Vec<BoxAt>),
     /// A keyset of `epoch` (listing every earlier epoch).
     Keys { keyset: u32 },
-    Sync,
     Content,
 }
 
@@ -82,7 +76,6 @@ impl Delta {
             Delta::Roles(_) => Ak::Roles,
             Delta::Secrets(_) => Ak::Secrets,
             Delta::Keys { .. } => Ak::Keys,
-            Delta::Sync => Ak::Sync,
             Delta::Content => Ak::Content,
         }
     }
@@ -120,8 +113,7 @@ pub struct World {
 pub enum Rule {
     /// spec/permissions.md §4 Copies.
     Spec,
-    /// Control: evidence closed over grant-class and `sync.0` parts only (a `keys.0` or `secrets.0`
-    /// part brings none).
+    /// Control: evidence closed over grant-class parts only (a `keys.0` part brings none).
     NoPartEvidence,
 }
 
@@ -163,20 +155,6 @@ impl World {
         for c in self.commits.iter().filter(|c| c.thing == T) {
             need.extend(self.evidence_of(c));
         }
-        // X's stub in T's unit: the grant writes naming T, the boxes to T, X's steps
-        for c in self.commits.iter().filter(|c| c.thing == X) {
-            for d in &c.parts {
-                let named = match d {
-                    Delta::Roles(es) => es.iter().any(|e| e.holder == T),
-                    Delta::Secrets(bs) => bs.iter().any(|b| b.holder == T),
-                    Delta::Sync => true,
-                    _ => false,
-                };
-                if named {
-                    need.insert((c.id, d.ak()));
-                }
-            }
-        }
         // A's keys (A holds a role on T): its current key commits (the newest keysets) and,
         // carried, those of the epochs T's boxes to A name
         let newest = self.commits.iter().filter(|c| c.thing == A).filter_map(|c| match c.part(Ak::Keys) {
@@ -196,14 +174,13 @@ impl World {
                 }
             }
         }
-        // a box travels with its commit's grant writes on the thing (the stub holds them already:
-        // the `roles.0` part naming its holder)
-        let deps: Vec<(Cid, Ak)> = need.iter().filter(|(c, ak)| *ak == Ak::Secrets && self.commit(*c).part(Ak::Roles).is_some()).map(|(c, _)| (*c, Ak::Roles)).collect();
+        // beside a `keys.0` part, its commit's grant writes on the thing (a removal's rotation)
+        let deps: Vec<(Cid, Ak)> = need.iter().filter(|(c, ak)| *ak == Ak::Keys && self.commit(*c).part(Ak::Roles).is_some()).map(|(c, _)| (*c, Ak::Roles)).collect();
         need.extend(deps);
         // closed over the evidence of each named part
         let mut work: Vec<(Cid, Ak)> = need.iter().copied().collect();
         while let Some((c, ak)) = work.pop() {
-            if rule == Rule::NoPartEvidence && matches!(ak, Ak::Secrets | Ak::Keys) {
+            if rule == Rule::NoPartEvidence && ak == Ak::Keys {
                 continue;
             }
             for p in self.evidence_of(self.commit(c)) {
@@ -249,11 +226,9 @@ pub struct Seen {
     /// T's rotations (their verdicts), and those whose epoch R may not encrypt under.
     pub t_rotations: BTreeMap<Cid, V>,
     pub t_blocked: BTreeSet<Cid>,
-    /// A's keysets R holds valid (what it seals T to A at).
-    pub a_keysets: BTreeSet<u32>,
-    /// The epochs of X whose secret R takes from a box to T.
-    pub x_taken: BTreeSet<u32>,
-    pub x_steps: BTreeMap<Cid, V>,
+    /// A's newest keyset R holds valid: what it seals T to A at (an older one held valid, as a
+    /// whole copy of a removal's rotation gives, is sealed to nowhere).
+    pub a_newest: Option<u32>,
 }
 
 struct Judge<'a> {
@@ -352,10 +327,9 @@ impl<'a> Judge<'a> {
         let boxes: Vec<BoxAt> = match c.part(ak) {
             Some(Delta::Secrets(bs)) => bs.clone(),
             Some(Delta::Keys { .. }) => Vec::new(),
-            Some(Delta::Sync) => return self.along(c, Role::Admin),
             _ => return V::Invalid,
         };
-        if self.held.contains(&(c.id, Ak::Roles)) && self.roles.get(&c.id) == Some(&V::Valid) {
+        if ak == Ak::Secrets && self.held.contains(&(c.id, Ak::Roles)) && self.roles.get(&c.id) == Some(&V::Valid) {
             if let Some(Delta::Roles(es)) = c.part(Ak::Roles) {
                 if boxes.iter().all(|b| es.iter().any(|e| e.holder == b.holder && e.role.is_some_and(|g| g >= b.role))) {
                     return V::Valid;
@@ -374,11 +348,11 @@ impl<'a> Judge<'a> {
         for c in w.commits.iter().filter(|c| c.thing == A) {
             if valid(c, Ak::Keys) {
                 if let Some(Delta::Keys { keyset }) = c.part(Ak::Keys) {
-                    out.a_keysets.insert(*keyset);
+                    out.a_newest = out.a_newest.max(Some(*keyset));
                 }
             }
         }
-        let newest_a = out.a_keysets.iter().max().copied();
+        let newest_a = out.a_newest;
         let blocked_a = |e: u32| newest_a.is_some_and(|n| e < n);
         // T: bodies along [node, A, T]; rotations boxing A
         for c in w.commits.iter().filter(|c| c.thing == T) {
@@ -395,17 +369,6 @@ impl<'a> Judge<'a> {
                 }
             }
         }
-        // X: the boxes to T R takes, X's steps
-        for c in w.commits.iter().filter(|c| c.thing == X) {
-            if valid(c, Ak::Secrets) {
-                if let Some(Delta::Secrets(bs)) = c.part(Ak::Secrets) {
-                    out.x_taken.extend(bs.iter().filter(|b| b.holder == T).map(|b| b.epoch));
-                }
-            }
-            if self.held.contains(&(c.id, Ak::Sync)) {
-                out.x_steps.insert(c.id, self.part(c, Ak::Sync));
-            }
-        }
         out
     }
 }
@@ -419,10 +382,8 @@ pub fn judge(w: &World, held: &Held) -> Seen {
 #[derive(Default)]
 struct Truth {
     a: BTreeMap<Id, (Role, bool)>,
-    x: BTreeMap<Id, (Role, bool)>,
     keyset: BTreeMap<Id, u32>,
     a_epoch: u32,
-    x_epoch: u32,
     t_epoch: u32,
 }
 
@@ -431,8 +392,8 @@ pub fn world(seed: u64) -> World {
     let mut r = Rng::new(seed ^ 0xC0C7);
     let k = 2 + r.below(3) as Id;
     let nodes: Vec<Id> = (1..=k).collect();
-    let mut w = World { records: BTreeMap::from([(A, 1), (T, A), (X, XA)]), ..World::default() };
-    let mut t = Truth { a: BTreeMap::from([(1, (Role::Admin, true))]), x: BTreeMap::from([(XA, (Role::Admin, true))]), ..Truth::default() };
+    let mut w = World { records: BTreeMap::from([(A, 1), (T, A)]), ..World::default() };
+    let mut t = Truth { a: BTreeMap::from([(1, (Role::Admin, true))]), ..Truth::default() };
     for n in &nodes {
         t.keyset.insert(*n, 0);
     }
@@ -445,10 +406,8 @@ pub fn world(seed: u64) -> World {
         id
     };
     let rd = |holder, epoch, keyset| BoxAt { holder, role: Role::Read, epoch, keyset };
-    // A's and X's mintings, T's first rotation boxing A
-    let b = vec![rd(1, 0, 0)];
-    push(&mut w, 1, A, vec![(1, A)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(b), Delta::Sync]);
-    push(&mut w, XA, X, vec![(XA, X)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(vec![]), Delta::Sync]);
+    // A's minting, T's first rotation boxing A
+    push(&mut w, 1, A, vec![(1, A)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(vec![rd(1, 0, 0)])]);
     push(&mut w, 1, T, vec![(1, A), (A, T)], vec![Delta::Secrets(vec![rd(A, 0, 0)])]);
     let events = 4 + r.below(11);
     for _ in 0..events {
@@ -461,7 +420,7 @@ pub fn world(seed: u64) -> World {
                 m
             }
         };
-        match r.below(12) {
+        match r.below(10) {
             0..=2 => {
                 // a grant on A: by an admin, or by a holder with the may-grant flag
                 let granters: Vec<Id> = t.a.iter().filter(|(_, (ro, mg))| *ro == Role::Admin || *mg).map(|(n, _)| *n).collect();
@@ -498,7 +457,7 @@ pub fn world(seed: u64) -> World {
                 push(&mut w, s, A, vec![(s, A)], vec![Delta::Keys { keyset: t.a_epoch }, Delta::Secrets(boxes)]);
             }
             5 => {
-                // an admin removes a node
+                // an admin removes a node, alone or with its rotation boxing the rest
                 let admins: Vec<Id> = t.a.iter().filter(|(_, (ro, _))| *ro == Role::Admin).map(|(n, _)| *n).collect();
                 let s = r.pick(&admins);
                 let others: Vec<Id> = t.a.keys().copied().filter(|n| *n != 1 && *n != s).collect();
@@ -506,8 +465,15 @@ pub fn world(seed: u64) -> World {
                     continue;
                 }
                 let g = r.pick(&others);
-                push(&mut w, s, A, vec![(s, A)], vec![Delta::Roles(vec![Grant { holder: g, role: None, may_grant: false }])]);
                 t.a.remove(&g);
+                let mut parts = vec![Delta::Roles(vec![Grant { holder: g, role: None, may_grant: false }])];
+                if r.chance(50) {
+                    t.a_epoch += 1;
+                    let holders: Vec<Id> = t.a.keys().copied().collect();
+                    parts.push(Delta::Keys { keyset: t.a_epoch });
+                    parts.push(Delta::Secrets(holders.into_iter().map(|n| rd(n, t.a_epoch, seen_keyset(&mut r, &t, n))).collect()));
+                }
+                push(&mut w, s, A, vec![(s, A)], parts);
             }
             6 => {
                 // a node rotates its keyset; R holds it, or not
@@ -524,46 +490,14 @@ pub fn world(seed: u64) -> World {
                 let n = r.pick(&nodes);
                 push(&mut w, n, T, vec![(n, A), (A, T)], vec![Delta::Content]);
             }
-            9 => {
+            _ => {
                 // a node rotates T, boxing A at A's epoch as it holds it
                 let n = r.pick(&nodes);
                 t.t_epoch += 1;
                 let e = if t.a_epoch > 0 && r.chance(30) { t.a_epoch - 1 } else { t.a_epoch };
                 push(&mut w, n, T, vec![(n, A), (A, T)], vec![Delta::Secrets(vec![rd(A, t.t_epoch, e)])]);
             }
-            10 => {
-                // a grant on X to T or H, by XA or by a may-grant holder
-                let granters: Vec<Id> = t.x.iter().filter(|(_, (ro, mg))| *ro == Role::Admin || *mg).map(|(n, _)| *n).collect();
-                let s = r.pick(&granters);
-                let g = if s == XA && r.chance(50) { H } else { T };
-                if g == s || (s != XA && t.x.contains_key(&g)) {
-                    continue;
-                }
-                let mg = g == H && r.chance(70);
-                let mut boxes = vec![rd(g, t.x_epoch, 0)];
-                if r.chance(15) {
-                    boxes.push(rd(if g == T { H } else { T }, t.x_epoch, 0));
-                }
-                push(&mut w, s, X, vec![(s, X)], vec![Delta::Roles(vec![Grant { holder: g, role: Some(Role::Read), may_grant: mg }]), Delta::Secrets(boxes)]);
-                t.x.insert(g, (Role::Read, mg));
-            }
-            _ => {
-                // X rotates (by XA, boxing its holders) or records a step (by XA, or junk by H)
-                if r.chance(60) {
-                    t.x_epoch += 1;
-                    let boxes: Vec<BoxAt> = t.x.keys().filter(|n| **n != XA).map(|n| rd(*n, t.x_epoch, 0)).collect();
-                    push(&mut w, XA, X, vec![(XA, X)], vec![Delta::Keys { keyset: t.x_epoch }, Delta::Secrets(boxes)]);
-                } else {
-                    let s = if t.x.contains_key(&H) && r.chance(40) { H } else { XA };
-                    push(&mut w, s, X, vec![(s, X)], vec![Delta::Sync]);
-                }
-            }
         }
     }
     w
-}
-
-/// Counts over a world: the parts each holding carries.
-pub fn parts(held: &Held, ak: Ak) -> usize {
-    held.iter().filter(|(_, a)| *a == ak).count()
 }
