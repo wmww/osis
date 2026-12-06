@@ -870,7 +870,7 @@ impl Engine {
     /// Stopping, so its own writes there are served first). None once released or sourced away,
     /// whatever secrets of it are held, as no pass of them comes (spec/permissions.md §3 Lost
     /// access: a node syncing none drops at once).
-    fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
+    pub(crate) fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
             return Ok(Vec::new());
         }

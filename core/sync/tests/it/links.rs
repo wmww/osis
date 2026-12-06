@@ -474,21 +474,57 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-/// The race flipped by the sharer's finalization (spec/permissions.md §7 Single use, §5.1): node 2
-/// redeems node 0's single-use link first, cut off from node 0; node 1 later, its join reaching
-/// node 0, then hears node 2's join and loses by its view. Node 0, holding node 1's join alone,
-/// finalizes: its frontier drops node 2's. Then every node is reachable again, and run to quiet.
-/// Node 1 lost its role, but its join may still stand, so it keeps dialing the sharer
-/// (`Engine::join_unsettled`). Returns the world, the link, node 1's and node 2's accounts.
+// spec/permissions.md §7 (Finalized: a sharer node finalizes an expired link once a complete pass
+// of K's units ended after `until`): node 0's link expires; with nothing else moving, node 0
+// finalizes it at its `until` (the memo clock's wake), and node 1, the joiner, holds the removal.
+#[test]
+fn an_expired_link_is_finalized_by_its_sharer_spec_permissions_7() {
+    let mut w = two_nodes();
+    let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
+    let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: Some(until), peers, single_use: false };
+    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
+    let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
+    assert_eq!(w.redeem(1, &link), Waiting::Pending);
+    w.run();
+    assert!(w.engine(1).roster(&link.k).contains_key(&a1), "joined");
+    assert!(w.now() < until && w.engine(0).held_links().unwrap().len() == 1, "not finalized before `until`");
+    w.jump(until.0 - w.now().0);
+    w.run();
+    assert!(w.engine(0).held_links().unwrap().is_empty(), "finalized: the seed thing went");
+    for i in [0, 1] {
+        let tl = w.engine(i).core.timelines().get(&link.k).cloned().unwrap();
+        assert!(tl.edges_at(None).get(&l, &link.k).is_none(), "node {i}: L removed");
+    }
+}
+
+/// The race flipped by the sharer's finalization (spec/permissions.md §7 Single use, Finalized;
+/// §5.1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
+/// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
+/// owes the finalization but waits for a complete pass of K's unit, which waits for node 3 (a peer
+/// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
+/// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
+/// finalizes by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
+/// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
+/// it keeps dialing the sharer (`Engine::join_unsettled`). Returns the world, the link, node 1's
+/// and node 2's accounts.
 fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
-    let mut w = three_nodes();
+    let mut w = fixture("links race flip", || {
+        let mut w = three_nodes();
+        w.pair(0);
+        w.run();
+        w
+    });
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
-    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
-    let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     w.partition(1, 2);
     w.partition(0, 1);
+    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
+    w.run();
+    assert_eq!(w.engine(3).held_links().unwrap().len(), 1, "node 3 holds the link");
+    w.power_off(3);
     w.redeem(2, &link);
     while !w.engine(2).roster(&link.k).contains_key(&a2) && w.step_or_wake() {}
     w.partition(0, 2);
@@ -496,14 +532,16 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     w.advance(1000);
     w.rejoin(0, 1);
     w.redeem(1, &link);
-    w.run();
+    w.advance(60_000);
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "node 1's join at the sharer");
+    assert_eq!(w.engine(0).held_links().unwrap().len(), 1, "node 0 waits for node 3 before it finalizes");
     w.partition(0, 1);
     w.rejoin(1, 2);
     w.discover(1, 2);
-    w.run();
+    w.advance(60_000);
     assert!(!w.engine(1).roster(&link.k).contains_key(&a1), "node 1 lost by its view");
-    w.write(0, |e| e.finalize_link(&link.k, &l)).unwrap();
+    w.run();
+    assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 finalized at the wait's end: the seed thing went");
     w.heal();
     w.run();
     (w, link, a1, a2)

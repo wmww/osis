@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync
 
-Staged in osis-sync: `links::race_flipped` (node 2 redeems first, cut off; node 1 later, reaching node 0, then loses by its view; node 0 finalizes holding node 1's join alone). Ignored test: `links::a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7` (`links.rs` "node 2: {... account of n2: Read ...}"). The other party (node 1, which lost by its view and wins) is fixed: it keeps the link's peers while its join may stand (spec/permissions.md §7 First contact).
+Staged in osis-sync: `links::race_flipped` (node 2 redeems first, cut off; node 1 later, reaching node 0, then loses by its view; node 0's finalization duty, held off by its complete pass waiting for an offline sibling, finalizes holding node 1's join alone). Ignored test: `links::a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7` (`links.rs` "node 2: {... account of n2: Read ...}"). The other party (node 1, which lost by its view and wins) is fixed: it keeps the link's peers while its join may stand (spec/permissions.md §7 First contact).
 
 Cause checked (`World::view` of K at each node): node 0 holds R1 (its rotation for L's self-removal by node 1's redemption, boxing node 1's account, not node 2's, unknown to it) then F (the finalization: `roles.0` only, no rotation). Node 2 holds R1, not F, and no open member of K's unit: its only credential is the epoch its redemption gave, superseded by R1, so each peer serves it up to R1 (spec/sync-opens.md §6). Not caused by deleting the link-race clauses (80efd88f65): at its parent the test fails alike.
 

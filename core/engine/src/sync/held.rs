@@ -9,7 +9,7 @@
 //! place above `n` (spec/permissions.md §3 Complete pass: a Pull sent before a commit arrived
 //! ends no pass after it), whatever the clock reads.
 //!
-//! A rule that waits for a pass after its cause (the lost-access drop) waits for one begun after the place this node first judged the cause at
+//! A rule that waits for a pass after its cause (the lost-access drop, a link's finalization) waits for one begun after the place this node first judged the cause at
 //! (`Cause`), not after the newest role arrival: role commits arriving faster than a pass ends
 //! never hold it off. The place is kept while the cause holds and forgotten once it does not.
 
@@ -34,17 +34,20 @@ const ARRIVALS: &[u8] = b"ra/";
 /// `jc/` + cause: the place this node first judged it at (u64 BE).
 const CAUSES: &[u8] = b"jc/";
 
-/// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access).
+/// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access, §7 Finalized).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Cause {
     /// Read access to the actor lost by every path (`lost_due`).
     Lost(Tid),
+    /// A link of link's thing K owed its finalization (`link_finalize_due`).
+    Finalize(Tid),
 }
 
 impl Cause {
     pub(crate) fn key(&self) -> Vec<u8> {
         match self {
             Cause::Lost(a) => [CAUSES, b"l", a.as_bytes()].concat(),
+            Cause::Finalize(k) => [CAUSES, b"f", k.as_bytes()].concat(),
         }
     }
 
@@ -52,6 +55,7 @@ impl Cause {
         let tid = |b: &[u8]| Some(Tid::from_bytes(b.try_into().ok()?));
         match k.split_first()? {
             (b'l', a) => Some(Cause::Lost(tid(a)?)),
+            (b'f', k) => Some(Cause::Finalize(tid(k)?)),
             _ => None,
         }
     }
@@ -300,10 +304,11 @@ impl Engine {
         // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
         // (spec/permissions.md §3, §4): met at a pass's end; an open setting wait on a thing S
-        // carries (spec/commits.md §5)
+        // carries (spec/commits.md §5); a link of S's actor owed its finalization
+        // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
         let a = s.tid;
-        since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
+        since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
     }
 
@@ -358,10 +363,13 @@ impl Engine {
     }
 
     /// At an open: forgets each cause whose subject went while the node was down or before its
-    /// follower judged it again (a loss of an actor no longer held): rows `jc/` stay bounded by what is held.
+    /// follower judged it again (a loss of an actor no longer held, a finalization of a link whose
+    /// seed went): rows `jc/` stay bounded by what is held.
     pub(crate) fn forget_gone_causes(&mut self) -> Result<()> {
+        let links = self.held_links()?;
         let gone: Vec<Cause> = self.core.ix.cause_at.keys().filter(|c| match c {
             Cause::Lost(a) => !self.core.ix.secrets.contains_key(a),
+            Cause::Finalize(k) => !links.iter().any(|h| h.k == *k),
         }).copied().collect();
         for c in gone {
             self.judge_cause(c, false)?;

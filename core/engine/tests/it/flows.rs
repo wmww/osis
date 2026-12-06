@@ -1217,6 +1217,18 @@ fn link_bearer_and_until_spec_perm_7() {
     assert!(sealed_write(&mut lp, 0, d, "after").is_empty(), "and reads nothing new on the target");
 }
 
+/// `link_finalize_due` of `k` once a complete pass of each unit of `k` read here ended, begun now.
+fn finalize_due_after_pass(e: &mut osis_engine::Engine, k: &Tid) -> Vec<Tid> {
+    e.link_finalize_due(k).unwrap();
+    let began = e.begin_pass();
+    if let osis_engine::sync::ThingSync::Read(ids) = e.thing_sync(k).unwrap() {
+        for s in ids {
+            e.note_complete_pass(&s, began).unwrap();
+        }
+    }
+    e.link_finalize_due(k).unwrap()
+}
+
 // spec/permissions.md §7 (link finalized), §5.1: an expired link is due for finalization on both of the sharer's
 // nodes (the seed thing is the account's); both finalize concurrently without conflict. A seed
 // holder whose clock lags signs a grant by its may-grant as L dated before `until`, after both removals:
@@ -1242,10 +1254,9 @@ fn until_link_backdated_grant_void_spec_perm_7() {
     for i in [0, 1] {
         assert!(lp.peers[i].engine.get(&keep, &ak(osis_engine::flows::LINK_SEED)).unwrap().is_some());
         assert_eq!(lp.peers[i].engine.held_links().unwrap().iter().map(|h| (h.k, h.l, h.mint_admin, h.here)).collect::<Vec<_>>(), vec![(link.k, l, p, i == 0)], "peer {i}");
-        assert!(lp.peers[i].engine.links_due().unwrap().is_empty(), "peer {i}: not expired yet");
-        assert_eq!(lp.peers[i].engine.next_link_expiry().unwrap(), Some(until.0), "peer {i}");
+        assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![], "peer {i}: not expired yet");
     }
-    assert_eq!(lp.peers[2].engine.next_link_expiry().unwrap(), None);
+    assert_eq!(lp.peers[2].engine.link_finalize_due(&link.k).unwrap(), vec![], "a joiner holds no seed");
     // sealed: the seed thing is read by the sharer's nodes alone, the joiner not among them
     assert_eq!(sealed_write(&mut lp, 0, keep, "before"), BTreeSet::from([1]));
     // the link expires everywhere but at the forger
@@ -1254,10 +1265,10 @@ fn until_link_backdated_grant_void_spec_perm_7() {
     }
     let mut removals = Vec::new();
     for i in [0, 1] {
-        assert_eq!(lp.peers[i].engine.links_due().unwrap().iter().map(|(h, u)| (h.k, h.l, *u)).collect::<Vec<_>>(), vec![(link.k, l, Some(until))], "peer {i}");
-        assert_eq!(lp.peers[i].engine.next_link_expiry().unwrap(), None);
+        assert_eq!(lp.peers[i].engine.link_finalize_due(&link.k).unwrap(), vec![], "peer {i}: no pass since it expired");
+        assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![l], "peer {i}");
         let done = lp.peers[i].engine.finalize_link(&link.k, &l).unwrap();
-        assert!(lp.peers[i].engine.links_due().unwrap().is_empty(), "peer {i}: idempotent");
+        assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![], "peer {i}: idempotent");
         removals.push((i, done.commits));
     }
     // the forger: L still alive by its clock, a grant dated before `until`
@@ -1282,7 +1293,7 @@ fn until_link_backdated_grant_void_spec_perm_7() {
         assert_eq!(lp.peers[i].engine.core.role_now(&forger, &d), None, "peer {i}");
     }
     for i in 0..5 {
-        assert!(lp.peers[i].engine.links_due().unwrap().is_empty(), "peer {i}: nothing left after both removals");
+        assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![], "peer {i}: nothing left after both removals");
     }
     // sealed: the joiner reads the target, the forger not; the seed thing went with the link's
     // end (spec/permissions.md §7)

@@ -20,6 +20,11 @@
 //! - **Joiner's leave** (spec/permissions.md §7): per thing named a holder, whether it is a link
 //!   this account joined whose K's grant on its target ended (`Engine::joined_link_ended`); one
 //!   that became so is left (`Engine::leave_link`).
+//! - **Link finalization** (spec/permissions.md §7 Finalized): per link's thing K whose seed this
+//!   node holds (`Engine::held_links`), the link keys it finalizes now
+//!   (`Engine::link_finalize_due`: expired or self-removed, a complete pass of K's units after);
+//!   each is finalized (`Engine::finalize_link`). Any node of the sharer holding the seed does it:
+//!   a second one's finalization finds the first's explicit write and owes nothing.
 //!
 //! The joiner's leave follows every thing a holder is named on (`Engine::role_things`, then its
 //! feed): what each value reads is stamped (records, timelines, passes, the clock up to the next
@@ -59,13 +64,19 @@ pub struct Life {
     pairs: Option<Feed<(Tid, Tid)>>,
     /// Per thing named a holder: a link this account joined that ended (`joined_link_ended`).
     leaves: Effects<Tid, bool>,
+    /// The link's things K whose seed this node holds (`held_links`), as last settled.
+    links: Effects<(), Vec<Tid>>,
+    /// Per K followed: the link keys due to finalize (`link_finalize_due`).
+    finals: Effects<Tid, Vec<Tid>>,
 }
 
 impl Default for Life {
     fn default() -> Life {
         let mut copies = Effects::new("life: kept copies");
         copies.want(());
-        Life { copies, lost: Effects::new("life: lost access"), actors: None, owed: Effects::new("life: role duty owed"), pairs: None, leaves: Effects::new("life: joiner's leave") }
+        let mut links = Effects::new("life: held links");
+        links.want(());
+        Life { copies, lost: Effects::new("life: lost access"), actors: None, owed: Effects::new("life: role duty owed"), pairs: None, leaves: Effects::new("life: joiner's leave"), links, finals: Effects::new("life: link finalization") }
     }
 }
 
@@ -103,7 +114,37 @@ impl Life {
                 }
             }
         }
+        if self.finalize(engine)? {
+            return Ok(true);
+        }
         self.holders(engine)
+    }
+
+    /// Finalizes each link whose K's value moved and settles due (`link_finalize_due`); a K whose
+    /// seed went is followed no more once it settles owing nothing. Whether it wrote.
+    fn finalize(&mut self, engine: &mut Engine) -> Result<bool> {
+        if !self.links.due().is_empty()
+            && let Some((_, ks)) = self.links.try_settle(&(), || isolate(engine.held_links()).map(|v| v.map(|v| v.iter().map(|h| h.k).collect()).unwrap_or_default()))?
+        {
+            for k in ks {
+                if !self.finals.wants(&k) {
+                    self.finals.want(k);
+                }
+            }
+        }
+        let mut acted = false;
+        for k in self.finals.due() {
+            match self.finals.try_settle(&k, || isolate(engine.link_finalize_due(&k)).map(Option::unwrap_or_default))? {
+                Some((_, ls)) if !ls.is_empty() => {
+                    for l in ls {
+                        acted |= wrote(engine.finalize_link(&k, &l))?;
+                    }
+                }
+                Some(_) if !isolate(engine.held_links())?.is_some_and(|v| v.iter().any(|h| h.k == k)) => self.finals.unwant(&k),
+                _ => {}
+            }
+        }
+        Ok(acted)
     }
 
     /// Writes the role commits this node owes on each held actor whose `role_duty_due` moved

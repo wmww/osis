@@ -295,50 +295,35 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// The links this node should finalize now (spec/permissions.md §7): it holds the seed and
-    /// admin on K, and L's grant on K expired (`until`, given) or was removed by a single-use
-    /// redemption, with no explicit write on it since. The caller finalizes each after a
-    /// complete pass of K's units, so the frontier covers the grants made while the link
-    /// worked that reached them. Idempotent across nodes: a finalization by any of them is
-    /// that explicit write.
-    pub fn links_due(&mut self) -> Result<Vec<(HeldLink, Option<Time>)>> {
+    /// The link keys L of link's thing `k` this node finalizes now (spec/permissions.md §7
+    /// Finalized; sync's `Life` writes each, `finalize_link`): it holds the link's seed thing and
+    /// admin on K; L's grant on K expired (`until`, read on the memo clock, so its passing moves
+    /// this) or was self-removed, with no explicit write on it since; and a complete pass of each
+    /// unit of K read here began after this node first judged it so (`Cause::Finalize`, noted
+    /// here; spec/sync-status.md §1), so for an expiry the pass ended after `until`, and the
+    /// frontier covers the joins that reached K's sources while the link worked. Idempotent
+    /// across nodes: any one's finalization is that explicit write.
+    pub fn link_finalize_due(&mut self, k: &Tid) -> Result<Vec<Tid>> {
         let me = self.core.tid();
-        let ts = super::now_ts(&self.core);
-        let mut out = Vec::new();
-        for h in self.held_links()?.iter() {
-            let (k, l) = (&h.k, &h.l);
-            let Some(tl) = self.core.timelines().get(k) else { continue };
-            let due = match tl.edges_at(None).get(l, k) {
-                Some(e) => (!e.alive_at(Some(ts))).then_some(e.until),
-                None => tl.lowered_unaudited(l, k).then_some(None),
-            };
-            if let Some(until) = due
-                && self.core.role_now(&me, k) == Some(Role::Admin)
-            {
-                out.push((*h, until));
+        let ls: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.l).collect();
+        let due: Vec<Tid> = match self.core.timelines().get(k) {
+            Some(tl) if !ls.is_empty() && self.core.role_now(&me, k) == Some(Role::Admin) => {
+                let edges: Vec<(Tid, Option<osis_perm::Grant>)> = ls.iter().map(|l| (*l, tl.edges_at(None).get(l, k).copied())).collect();
+                let lowered: Vec<Tid> = ls.iter().filter(|l| tl.lowered_unaudited(l, k)).copied().collect();
+                self.core.time.at(|now| {
+                    let ts = super::ts_at(now);
+                    let due = edges.iter().filter(|(l, e)| e.map_or(lowered.contains(l), |e| !e.alive_at(Some(ts)))).map(|(l, _)| *l).collect();
+                    (due, edges.iter().filter_map(|(_, e)| e.and_then(|e| e.until)).map(|u| u.0).filter(|u| *u > now).min())
+                })
             }
+            _ => Vec::new(),
+        };
+        let since = self.judge_cause(crate::sync::held::Cause::Finalize(*k), !due.is_empty())?;
+        if due.is_empty() {
+            return Ok(due);
         }
-        Ok(out)
-    }
-
-    /// When the next link this node may finalize expires (wall ms): the earliest
-    /// `until` of a live L grant on a K it is admin of.
-    pub fn next_link_expiry(&mut self) -> Result<Option<u64>> {
-        let me = self.core.tid();
-        let ts = super::now_ts(&self.core);
-        let mut next: Option<u64> = None;
-        for h in self.held_links()?.iter() {
-            let (k, l) = (&h.k, &h.l);
-            let Some(tl) = self.core.timelines().get(k) else { continue };
-            if let Some(e) = tl.edges_at(None).get(l, k)
-                && let Some(u) = e.until
-                && e.alive_at(Some(ts))
-                && self.core.role_now(&me, k) == Some(Role::Admin)
-            {
-                next = Some(next.map_or(u.0, |n| n.min(u.0)));
-            }
-        }
-        Ok(next)
+        let ids = self.read_ids(k)?;
+        Ok(if self.passed_after(ids.iter(), since) { due } else { Vec::new() })
     }
 
     /// Removes one joiner of a link (spec/permissions.md §7): removes the joiner and L (the
