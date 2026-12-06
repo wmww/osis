@@ -1,14 +1,13 @@
-//! The trust store (notes/disputes.md, Detection and sides): this node's sides in admin disputes,
-//! durable in one local record (`records::SIDES`), fed to the walk as its trust set. With the
-//! `osis` API the one home of dispute types outside osis-perm (the coherence rule;
-//! tools/policy.py).
+//! This node's sides in admin disputes (spec/permissions.md §5.4; notes/forks-design.md),
+//! durable in one local record (`records::SIDES`), given to the walk, which filters out what
+//! they say does not exist (`osis_perm::Timeline::set_sides`). With the `osis` API the one home
+//! of dispute types outside osis-perm (the coherence rule; tools/policy.py).
 //!
-//! A side is recorded per dispute (R, holder) by default or by `Engine::choose`
-//! (spec/permissions.md §5.4 Sides): R trusted where this node made it (its own), or where an
-//! update brought another party's seed of R while the reading before applied R (held first);
-//! with no order between R and its seeds, nothing, the dispute only told. A recorded side stays
-//! until chosen otherwise or until R is forgotten (`forget_commit`: a side's owner is R); a
-//! trusted write the walk cannot apply is void there.
+//! Every dispute gets a side as soon as it is one (Sides): with R where this node made it (its
+//! own) or where R is marked held first, else against. A held-first mark is set when an update
+//! brings another party's seed of a lowering the reading before applied (other than as a
+//! may-grant grant), whether or not it is a dispute yet. A side stays until chosen otherwise or
+//! until R is forgotten (`forget_commit`: a side's owner is R).
 
 use crate::engine::journal::{JMap, Journaled};
 use crate::engine::{records, Core, Tx};
@@ -22,15 +21,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The side taken in one dispute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Side {
-    /// R (the author's removal) is trusted; else the walk's side (the holder's).
-    pub trust: bool,
+    /// With R (the author's removal): what R contests does not exist; else R does not.
+    pub with: bool,
     /// Taken by `Engine::choose`, not by default.
     pub chosen: bool,
 }
 
-/// An open dispute as the engine reports it (`Engine::disputes`, `Event::DisputeDetected`):
-/// `author`'s grant write `op` of `commit`, lowering `holder` on `target`, which held writes
-/// `author` had not received void; trusting it turns that around.
+/// A dispute as the engine reports it (`Engine::disputes`, `Event::DisputeDetected`):
+/// `author`'s grant write `op` of `commit`, lowering `holder` on `target`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisputeInfo {
     pub commit: CommitId,
@@ -39,15 +37,23 @@ pub struct DisputeInfo {
     pub holder: Holder,
     pub target: Tid,
     pub author: Tid,
-    /// The side taken here, if any (none: the walk's, nothing recorded).
+    /// The side recorded here (none only while detection is off: `Core::detect`).
     pub side: Option<Side>,
 }
 
-/// The sides recorded per admin dispute, journaled (`Engine::run` persists them when the
-/// transaction changed any). `None`: the dispute was told and no side is recorded (no order).
+/// What is recorded of a lowering (R, holder).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rec2 {
+    /// Held first: the side it gets once it is a dispute is with it.
+    First,
+    Side(Side),
+}
+
+/// The sides and held-first marks per lowering (R, holder), journaled (`Engine::run` persists
+/// them when the transaction changed any).
 #[derive(Clone, Default)]
 pub struct Sides {
-    map: JMap<(WriteId, Holder), Option<Side>>,
+    map: JMap<(WriteId, Holder), Rec2>,
 }
 
 impl Sides {
@@ -62,8 +68,8 @@ impl Sides {
                     let commit = CommitId(c.as_slice().try_into().map_err(|_| bad())?);
                     let op = u32::try_from(*op).map_err(|_| bad())?;
                     let holder = <Holder as Rec>::from(holder).ok_or_else(bad)?;
-                    let side = (flags & 4 == 0).then_some(Side { trust: flags & 1 == 1, chosen: flags & 2 == 2 });
-                    map.insert((WriteId(commit, op), holder), side);
+                    let rec = if flags & 4 == 4 { Rec2::First } else { Rec2::Side(Side { with: flags & 1 == 1, chosen: flags & 2 == 2 }) };
+                    map.insert((WriteId(commit, op), holder), rec);
                 }
                 _ => return Err(bad()),
             }
@@ -73,42 +79,47 @@ impl Sides {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let flags = |s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1);
-        let items: Vec<Value> = self.map.iter().map(|((w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(s))])).collect();
+        let flags = |r: &Rec2| match r {
+            Rec2::First => 4,
+            Rec2::Side(s) => i64::from(s.with) | i64::from(s.chosen) << 1,
+        };
+        let items: Vec<Value> = self.map.iter().map(|((w, m), r)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(r))])).collect();
         Value::List(items).to_bytes()
     }
 
-    /// The trust set: the ops of the sides that trust R.
-    pub(crate) fn trust(&self) -> BTreeSet<WriteId> {
-        self.map.iter().filter(|(_, s)| s.is_some_and(|s| s.trust)).map(|(k, _)| k.0).collect()
+    /// The sides as the walk takes them.
+    pub(crate) fn walk_sides(&self) -> osis_perm::paths::Sides {
+        let mut out = osis_perm::paths::Sides::default();
+        for ((w, _), r) in self.map.iter() {
+            match r {
+                Rec2::Side(Side { with: true, .. }) => out.with.insert(*w),
+                Rec2::Side(Side { with: false, .. }) => out.against.insert(*w),
+                Rec2::First => false,
+            };
+        }
+        out
     }
 
     /// The side recorded in dispute (R, holder).
     pub(crate) fn get(&self, op: WriteId, holder: Holder) -> Option<Side> {
-        self.map.get(&(op, holder)).copied().flatten()
+        match self.map.get(&(op, holder)) {
+            Some(Rec2::Side(s)) => Some(*s),
+            _ => None,
+        }
     }
 
-    /// Whether commit `c` holds the R of a dispute told here.
+    fn first(&self, op: WriteId, holder: Holder) -> bool {
+        self.map.get(&(op, holder)) == Some(&Rec2::First)
+    }
+
+    /// Whether commit `c` holds the R of a side or mark recorded here.
     pub(crate) fn names(&self, c: &CommitId) -> bool {
         self.map.range(first_of(c)..).next().is_some_and(|(k, _)| k.0 .0 == *c)
     }
 
-    /// Whether dispute (R, holder) was told.
-    fn told(&self, op: WriteId, holder: Holder) -> bool {
-        self.map.contains_key(&(op, holder))
+    fn set(&mut self, op: WriteId, holder: Holder, side: Side) {
+        self.map.insert((op, holder), Rec2::Side(side));
     }
-
-    fn set(&mut self, op: WriteId, holder: Holder, side: Option<Side>) {
-        self.map.insert((op, holder), side);
-    }
-}
-
-/// The least key of commit `c`'s disputes.
-fn first_of(c: &CommitId) -> (WriteId, Holder) {
-    (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
-}
-
-impl Sides {
 
     /// The journals' lengths (`Core::rollback_to`).
     pub(crate) fn journaled(&self) -> usize {
@@ -119,6 +130,11 @@ impl Sides {
     fn changed(&self) -> bool {
         self.map.changed()
     }
+}
+
+/// The least key of commit `c`'s disputes.
+fn first_of(c: &CommitId) -> (WriteId, Holder) {
+    (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
 }
 
 impl Journaled for Sides {
@@ -138,43 +154,42 @@ impl Journaled for Sides {
     }
 }
 
-/// Records the default side of every dispute held after the timeline update that reported `c`
-/// that has no side recorded (spec/permissions.md §5.4 Sides), feeds the trust set to the walk
-/// when one trusts, and reports each dispute once (`Event::DisputeDetected`). R is trusted when
-/// this node made it (Its own: decided at the first update where trusting it matters, which
-/// reads as recording it when made), or when the update brought another party's seed of R and
-/// the reading before applied R, other than as a may-grant grant (Held first); else nothing is
-/// recorded (No order), and a later update bringing a seed may still record it.
+/// Runs `f` on the walk with this node's held set beside it.
+fn on_walk<T>(core: &mut Core, f: impl FnOnce(&mut osis_perm::Timeline, &Core) -> T) -> T {
+    core.on_walk(|tl, h| f(tl.aside(), h))
+}
+
+/// After the timeline update that reported `c` (spec/permissions.md §5.4 Sides): marks the
+/// lowerings held first, then gives every dispute a side (its own, held first, else against)
+/// and reports each once (`Event::DisputeDetected`); recording one may open another, so it runs
+/// until none is open.
 pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() {
         return;
     }
-    let found = core.timelines_mut().aside().disputes();
-    let mut trusts = false;
-    for op in found {
-        let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
-        if core.sides.get(op, holder).is_some() {
-            continue;
-        }
-        // Invariant: only `apply::apply_local` (a commit this engine built) gives `Local`, and it
-        // is kept in the commit's record, so a reopened node reads its own alike; a copy of
-        // its commit reaching it from outside is another party's (Its own). Read lazily, it
-        // stands for a record made when R was made only while nothing drops an unchosen record
-        // ("cannot stand beside", not read: notes/perm-paths.md); once that is built, record own
-        // lowerings at commit instead.
-        let own = core.ix.commits.get(&op.0).is_some_and(|m| m.origin == Origin::Local);
-        let trust = own || held_first(core, c, op);
-        let told = core.sides.told(op, holder);
-        if trust || !told {
-            core.sides.set(op, holder, trust.then_some(Side { trust, chosen: false }));
-            core.judge_gives([op.0]);
-        }
-        trusts |= trust;
-        if !told {
-            core.events.queue(Event::DisputeDetected { commit: op.0, op: op.1, holder, target, author, trust });
+    let cands = on_walk(core, |t, h| t.candidates(h));
+    for op in cands {
+        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+        if !core.sides.map.contains_key(&(op, holder)) && held_first(core, c, op) {
+            core.sides.map.insert((op, holder), Rec2::First);
         }
     }
-    if trusts {
+    for _ in 0..64 {
+        let found = on_walk(core, |t, h| t.disputes(h));
+        if found.is_empty() {
+            break;
+        }
+        for op in found {
+            let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
+            // Invariant: only `apply::apply_local` (a commit this engine built) gives `Local`, and
+            // it is kept in the commit's record, so a reopened node reads its own alike; a copy of
+            // its commit reaching it from outside is another party's (Its own).
+            let own = core.ix.commits.get(&op.0).is_some_and(|m| m.origin == Origin::Local);
+            let with = own || core.sides.first(op, holder);
+            core.sides.set(op, holder, Side { with, chosen: false });
+            core.judge_gives([op.0]);
+            core.events.queue(Event::DisputeDetected { commit: op.0, op: op.1, holder, target, author, with });
+        }
         feed(core);
     }
 }
@@ -190,39 +205,39 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
     if !was {
         return false;
     }
-    let seeds = core.timelines_mut().aside().seed_commits(&op);
+    let seeds = on_walk(core, |t, _| t.seed_commits(&op));
     seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
 }
 
-/// After a rollback restored the sides: the walk's trust set follows them (the stale flags the
-/// rollback clears; validity flags are restored with the commits).
+/// After a rollback restored the sides: the walk's follow them (the stale flags the rollback
+/// clears; validity flags are restored with the commits).
 pub(crate) fn restored(core: &mut Core) {
-    let trust = core.sides.trust();
-    core.timelines_mut().change(|t| t.set_trust(&trust));
+    let sides = core.sides.walk_sides();
+    core.on_walk(|tl, h| tl.change(|t| t.set_sides(h, sides)));
 }
 
-/// Feeds the recorded sides to the walk as its trust set; the things whose validity may have
-/// changed wait for `rejudge_all` as after any timeline change.
+/// Gives the recorded sides to the walk; the things whose validity may have changed wait for
+/// `rejudge_all` as after any timeline change.
 fn feed(core: &mut Core) {
-    let trust = core.sides.trust();
-    let changed = core.timelines_mut().change(|t| t.set_trust(&trust));
+    let sides = core.sides.walk_sides();
+    let changed = core.on_walk(|tl, h| tl.change(|t| t.set_sides(h, sides)));
     core.timelines_changed(changed);
 }
 
-/// Commit `c` is forgotten: the sides recorded in its disputes go with it (a side's owner is its
-/// removal R; a node holding R again judges its side as one that never held it).
+/// Commit `c` is forgotten: the sides and marks recorded of its lowerings go with it (a side's
+/// owner is its removal R; a node holding R again judges its side as one that never held it).
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
-    let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
-    let trusted = gone.iter().any(|(_, t)| *t);
-    for (k, _) in gone {
+    let gone: Vec<(WriteId, Holder)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, _)| *k).collect();
+    let sided = gone.iter().any(|k| core.sides.get(k.0, k.1).is_some());
+    for k in gone {
         core.sides.map.remove(&k);
     }
-    if trusted {
+    if sided {
         feed(core);
     }
 }
 
-/// Writes the record when the running transaction changed the sides; none once no side is left.
+/// Writes the record when the running transaction changed the sides; none once none is left.
 pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     if !tx.core.sides.changed() {
         return Ok(());
@@ -236,75 +251,83 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Reads the record at open and gives the walk its trust set before anything is evaluated.
+/// Reads the record at open and gives the walk its sides before anything is evaluated.
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     if let Some(b) = tx.txn.get_local(records::SIDES)? {
         tx.core.sides = Sides::decode(&b)?;
-        let trust = tx.core.sides.trust();
-        if !trust.is_empty() {
-            tx.core.timelines_mut().change(|t| t.set_trust(&trust));
+        let sides = tx.core.sides.walk_sides();
+        if sides != osis_perm::paths::Sides::default() {
+            tx.core.on_walk(|tl, h| tl.change(|t| t.set_sides(h, sides)));
         }
     }
     Ok(())
 }
 
 impl crate::engine::Engine {
-    /// The disputes this node knows: the open ones (trusting a removal closes its dispute: the
-    /// walk then applies it), and every side recorded whose removal is still held, each with the
-    /// side taken here; at most `max` open ones are listed: (disputes, those left out). Reads a
-    /// copy of the timeline (each candidate's trust is switched on and back).
+    /// The disputes this node knows: every side recorded whose removal is still held, and those
+    /// with none (only while detection is off), at most `max` of them listed: (disputes, those
+    /// left out). Reads a copy of the walk.
     pub fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
         let mut out: BTreeMap<(WriteId, Holder), DisputeInfo> = BTreeMap::new();
         let mut tl: osis_perm::Timeline = (**self.core.timelines()).clone();
-        let open = tl.disputes();
+        let open = tl.disputes(&self.core);
         let left = open.len().saturating_sub(max);
         for op in open.into_iter().take(max) {
             let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
-            out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: self.core.sides.get(op, holder) });
+            out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: None });
         }
-        for ((op, holder), side) in self.core.sides.map.iter() {
-            if out.contains_key(&(*op, *holder)) {
-                continue;
-            }
-            if let Some((author, h, target)) = tl.grant_op(op).filter(|x| x.1 == *holder) {
-                out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: h, target, author, side: *side });
-            }
+        for ((op, holder), r) in self.core.sides.map.iter() {
+            let Rec2::Side(side) = r else { continue };
+            let Some(c) = self.core.ix.held.held_commit(&op.0) else { continue };
+            let Some(o) = c.ops.get(op.1 as usize).filter(|o| o.holder == *holder) else { continue };
+            out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: *holder, target: o.target, author: c.signer, side: Some(*side) });
         }
         (out.into_values().collect(), left)
     }
 
-    /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
-    /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
-    /// What the side taken makes valid is fetched like anything newly valid: of the other side
-    /// this node kept only R, so the units it holds of the disputed thing's reach (`Held::reach`:
-    /// a side changes nothing outside it) are pulled anew. `UnknownCommit` when no held grant
-    /// write is that.
-    pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
+    /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: with it
+    /// (the author's side) or against. Stays until chosen again or R is forgotten; the held-first
+    /// marks of the lowerings whose seeds take R or that R's seeds take go (the choice answers
+    /// their fight). What the side makes newly exist is fetched like anything newly valid: the
+    /// units this node holds of the disputed thing's reach (`Held::reach`: a side changes
+    /// nothing outside it) are pulled anew. `UnknownCommit` when no held grant write is that.
+    pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, with: bool) -> Result<()> {
         let w = WriteId(commit, op);
-        let Some(target) = self.core.timelines().grant_op(&w).filter(|(_, h, _)| *h == holder).map(|x| x.2) else {
+        let Some(target) = self.core.ix.held.held_commit(&commit).and_then(|c| c.ops.get(op as usize).filter(|o| o.holder == holder).map(|o| o.target)) else {
             return Err(Error::UnknownCommit(commit));
         };
         self.run(|tx| {
-            tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
+            let marks: Vec<(WriteId, Holder)> = tx.core.sides.map.iter().filter(|(_, r)| **r == Rec2::First).map(|(k, _)| *k).collect();
+            if !marks.is_empty() {
+                let mine = on_walk(tx.core, |t, _| t.seed_commits(&w));
+                for (l, h) in marks {
+                    let theirs = on_walk(tx.core, |t, _| t.seed_commits(&l));
+                    if mine.contains(&l.0) || theirs.contains(&commit) {
+                        tx.core.sides.map.remove(&(l, h));
+                    }
+                }
+            }
+            tx.core.sides.set(w, holder, Side { with, chosen: true });
             tx.core.judge_gives([commit]);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
-            for t in tx.core.ix.held.reach(&std::iter::once(target).collect()) {
+            for t in tx.core.ix.held.reach(&std::iter::once(target).collect::<BTreeSet<_>>()) {
                 crate::flows::pull_anew(tx, &t)?;
             }
             Ok(())
         })
     }
-    /// Takes the walk's side in every dispute held where this node trusts the author, as a user
-    /// choosing it would (engine tests settling under the walk). How many sides changed.
+
+    /// Takes the side against every lowering this node sides with, as a user choosing it would
+    /// (engine tests settling under the plain walk). How many sides changed.
     #[cfg(test)]
     pub(crate) fn take_walk_sides(&mut self) -> usize {
         let (ds, _) = self.disputes(usize::MAX);
-        let trusted: Vec<DisputeInfo> = ds.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).collect();
-        for d in &trusted {
+        let with: Vec<DisputeInfo> = ds.into_iter().filter(|d| d.side.is_some_and(|s| s.with)).collect();
+        for d in &with {
             self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
         }
-        trusted.len()
+        with.len()
     }
 }
 
@@ -331,10 +354,10 @@ mod tests {
         (lp, g, tids)
     }
 
-    // spec/permissions.md §5.4 Sides (Its own; No order): H, holding X's removal of it, writes its
-    // counter-removal of X, its list leaving X's removal out (The list). H records its own
-    // lowering trusted, so its seeds take X's removal and H stands. Peer 0 held X's removal
-    // before H's: it records nothing, the dispute told with no side, and reads the walk's side.
+    // spec/permissions.md §5.4 Sides (Its own; Otherwise against): H, holding X's removal of it,
+    // writes its counter-removal of X, its list leaving X's removal out (The list). H sides with
+    // its own lowering, so X's removal, which it contests, does not exist there and H stands.
+    // Peer 0 held X's removal before H's, which applies nowhere there: it sides against H's.
     // As roles-model `a_remover_sides_with_its_own_removal`.
     #[test]
     fn a_remover_sides_with_its_own_counter_removal_spec_permissions_5_1() {
@@ -353,12 +376,12 @@ mod tests {
         let r = e.roster(&g);
         assert!(r.contains_key(&tids[1]) && !r.contains_key(&tids[2]), "H sides with its own removal: {r:?}");
         let (ds, _) = e.disputes(64);
-        assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_some_and(|s| s.trust)), "{ds:?}");
+        assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_some_and(|s| s.with)), "{ds:?}");
         lp.sync_all().unwrap();
         let r = lp.peers[0].engine.roster(&g);
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.disputes(64);
-        assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+        assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_some_and(|s| !s.with && !s.chosen)), "no order: against: {ds:?}");
     }
 
     // spec/permissions.md §5.4 What a node keeps: what a node keeps is the least set closed under
@@ -392,12 +415,12 @@ mod tests {
                 tx.core.ix.reads_from.insert(y, x);
                 tx.core.ix.read_by.insert(x, y);
             }
-            tx.core.sides.set(w, osis_base::Holder::Thing(tids[1]), None);
+            tx.core.sides.set(w, osis_base::Holder::Thing(tids[1]), super::Side { with: false, chosen: false });
             tx.core.judge_gives([a]);
             Ok(())
         })
         .unwrap();
-        assert!(e.gives(&a) && e.gives(&b), "a told, b read through by a");
+        assert!(e.gives(&a) && e.gives(&b), "a sided, b read through by a");
         e.run(|tx| {
             tx.core.sides.map.remove(&(w, osis_base::Holder::Thing(tids[1])));
             tx.core.judge_gives([a]);

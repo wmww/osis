@@ -77,7 +77,7 @@ impl Dispute {
     pub(crate) fn of(d: &DisputeInfo) -> Option<Dispute> {
         let osis_base::Holder::Thing(holder) = d.holder else { return None };
         let (side, chosen) = match d.side {
-            Some(s) => (if s.trust { Side::Author } else { Side::Holder }, s.chosen),
+            Some(s) => (if s.with { Side::Author } else { Side::Holder }, s.chosen),
             None => (Side::Holder, false),
         };
         Some(Dispute::Removal { id: DisputeId(Key::Removal { commit: d.commit, op: d.op, holder }), target: d.target, author: d.author, holder, commit: CommitId(d.commit), side, chosen })

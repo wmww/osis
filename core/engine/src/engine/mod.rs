@@ -1601,10 +1601,14 @@ impl Core {
         osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))))
     }
 
-    /// The walk to change in place (`sides`), brought up to the held set first.
-    pub(crate) fn timelines_mut(&mut self) -> &mut held::Timelines {
+    /// Runs `f` on the walk, brought up to the held set, with the held set beside it (a reading
+    /// of the walk's that reads held commits it does not hold: `crate::sides`).
+    pub(crate) fn on_walk<T>(&mut self, f: impl FnOnce(&mut held::Timelines, &Core) -> T) -> T {
         self.update_timelines();
-        &mut self.timelines
+        let mut tl = std::mem::take(&mut self.timelines);
+        let out = f(&mut tl, &*self);
+        self.timelines = tl;
+        out
     }
 
     /// Gives the walk the held set's changes since it last took them: what moved, or `None`

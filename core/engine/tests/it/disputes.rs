@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 /// must judge alike (spec/permissions.md §5.1).
 pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
     let (ds, _) = p.engine.disputes(usize::MAX);
-    for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.trust)) {
+    for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.with)) {
         p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     }
     ds.len()
@@ -98,14 +98,14 @@ fn the_dispute(f: &Fight, i: usize) -> osis_engine::sides::DisputeInfo {
 }
 
 fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
-    lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::DisputeDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
+    lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::DisputeDetected { holder, author, with, .. } = e { Some((holder.thing().unwrap(), author, with)) } else { None }).collect()
 }
 
 // spec/permissions.md §5.4; notes/disputes.md, Detection and sides (first received): a
 // node that held the honest removal first keeps its side when the backdated one arrives (the
 // removal it applied stops applying: the dispute is detected, the side taken by default and
-// told); one that got the backdated removal first stays with it, warned the same way, with no
-// side recorded (No order).
+// told); one that got the backdated removal first stays with it, warned the same way, siding
+// against the honest one (Otherwise against).
 #[test]
 fn backdated_removal_loses_where_the_honest_one_was_first_spec_permissions_5_1() {
     let mut f = fight(4);
@@ -118,7 +118,7 @@ fn backdated_removal_loses_where_the_honest_one_was_first_spec_permissions_5_1()
     assert_eq!(admins(&f, 2), (false, true), "the side it had stays");
     assert_eq!(detected(&f.lp, 2), vec![(f.a, f.lp.peers[1].engine.tid(), true)]);
     let d = the_dispute(&f, 2);
-    assert_eq!(d.side.map(|s| (s.trust, s.chosen)), Some((true, false)));
+    assert_eq!(d.side.map(|s| (s.with, s.chosen)), Some((true, false)));
     // peer 3: the backdated one first
     send_carried(&mut f.lp, 0, 3, &r);
     assert_eq!(admins(&f, 3), (true, false));
@@ -127,13 +127,13 @@ fn backdated_removal_loses_where_the_honest_one_was_first_spec_permissions_5_1()
     assert_eq!(admins(&f, 3), (true, false), "first received: the thief's side, warned");
     assert_eq!(detected(&f.lp, 3), vec![(f.a, f.lp.peers[1].engine.tid(), false)]);
     let d = the_dispute(&f, 3);
-    assert_eq!(d.side, None, "the seed held before the removal: no order, no side");
+    assert_eq!(d.side.map(|s| (s.with, s.chosen)), Some((false, false)), "the seed held before the removal: against");
     // each party sides with itself
     send_carried(&mut f.lp, 0, 1, &r);
     send_carried(&mut f.lp, 1, 0, &w);
     assert_eq!((admins(&f, 0), admins(&f, 1)), ((true, false), (false, true)));
-    assert_eq!(the_dispute(&f, 0).side, None);
-    assert_eq!(the_dispute(&f, 1).side.map(|s| s.trust), Some(true));
+    assert_eq!(the_dispute(&f, 0).side.map(|s| s.with), Some(false));
+    assert_eq!(the_dispute(&f, 1).side.map(|s| s.with), Some(true));
 }
 
 // notes/disputes.md, Detection and sides (choices): the default side is durable: after a restart the
@@ -153,7 +153,7 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
     assert_eq!(admins(&f, 2), (false, true));
     reopen(&mut f.lp, 2).unwrap();
     assert_eq!(admins(&f, 2), (false, true));
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((true, false)));
+    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.with, s.chosen)), Some((true, false)));
     assert!(detected(&f.lp, 2).is_empty(), "an open detects nothing anew");
     let d = the_dispute(&f, 2);
     let on_other = |f: &Fight| f.lp.peers[2].engine.roster(&other).get(&f.a).map(|e| e.role);
@@ -162,7 +162,7 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
     e.choose(d.commit, d.op, d.holder, false).unwrap();
     assert_eq!(admins(&f, 2), (true, false), "a's side: its removal of b counts");
     assert_eq!(on_other(&f), Some(Role::Write));
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
+    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.with, s.chosen)), Some((false, true)));
     let e = &mut f.lp.peers[2].engine;
     e.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 2), (false, true));
@@ -171,7 +171,7 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
     assert_eq!(admins(&f, 2), (true, false));
     reopen(&mut f.lp, 2).unwrap();
     assert_eq!(admins(&f, 2), (true, false), "the choice is durable");
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
+    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.with, s.chosen)), Some((false, true)));
     // an unknown removal cannot be chosen
     assert!(matches!(f.lp.peers[2].engine.choose(d.commit, 7, d.holder, true), Err(osis_engine::Error::UnknownCommit(_))));
 }
@@ -402,7 +402,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     pass_end(&mut p.engine);
     assert_eq!(p.engine.get(&y, &ak("t:reg.0")).unwrap(), None, "b's side: Y never applied");
     let (ds, _) = p.engine.disputes(usize::MAX);
-    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
+    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.with)).expect("b's side taken by default");
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     // the sync exchange: what the node counts missing, then all again where it pulls anew
     p.pulled_anew.clear();
@@ -469,7 +469,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again_spec_syn
     pass_end(&mut p.engine);
     assert!(!p.engine.closure_holds(&y) && p.engine.header(&d).is_none() && p.engine.get(&y, &ak("t:reg.0")).unwrap().is_none(), "b's side: W outside, D never received");
     let (ds, _) = p.engine.disputes(usize::MAX);
-    let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
+    let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.with)).expect("b's side taken by default");
     p.engine.choose(dp.commit, dp.op, dp.holder, false).unwrap();
     // the sync exchange: what the node counts missing, the minting where it holds none of it
     // (its signer logs it again), then all again where it pulls anew
@@ -510,7 +510,7 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     }
     let p = &mut f.lp.peers[3];
     let (ds, _) = p.engine.disputes(usize::MAX);
-    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
+    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.with)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert!(p.engine.commit_parts_missing().get(&ys[0]).is_some_and(|m| !m.is_empty()), "a's side: the minting's part on t is fetched again");
     p.engine.choose(d.commit, d.op, d.holder, true).unwrap();
@@ -555,7 +555,7 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     assert_ne!(p.engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")));
     assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| !m.contains(&reg)), "b's side: the part never received is not fetched");
     let (ds, _) = p.engine.disputes(usize::MAX);
-    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
+    let d = ds.iter().find(|d| d.side.is_some_and(|s| s.with)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| m.contains(&reg)), "a's side: it is fetched");
     send_carried(&mut f.lp, 0, 3, &[id]);

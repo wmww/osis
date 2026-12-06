@@ -1430,11 +1430,11 @@ impl Walk {
     }
 
     /// The dispute candidates (§5.4 Dispute) among the held parts but `sided`: the lowerings of
-    /// a grant whose holder is not the thing signing them that have a seed; each with whether
+    /// a grant whose holder is not the thing signing them, carrying a frontier, that have a seed; each with whether
     /// its drops include another such lowering (a reach-back candidate).
     pub(super) fn candidates(&mut self, sided: &BTreeSet<WriteId>) -> Vec<(WriteId, bool)> {
         let slots: Vec<Slot> = self.ids.values().copied().collect();
-        let shaped = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
+        let shaped = |w: &Self, s: Slot| w.it(s).lowering() && w.it(s).frontier.is_some() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
         let back: BTreeSet<Slot> = slots.iter().filter(|&&s| shaped(self, s)).filter_map(|&s| self.it(s).dropped).collect();
         let mut out = vec![];
         for s in slots {

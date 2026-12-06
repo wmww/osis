@@ -761,8 +761,8 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         Msg::Event(Event::References(rows)) => due(&rows.iter().flat_map(|(t, ak)| [Slot::Backlinks(*t, None), Slot::Backlinks(*t, Some(ak.clone()))]).collect::<Vec<_>>(), Delivery::Due),
         Msg::Event(Event::Diagnostic(d)) => due(&[Slot::Diagnostics], Delivery::Diagnostic(d.clone())),
         Msg::Status => due(&[Slot::Status], Delivery::Due),
-        Msg::Event(Event::DisputeDetected { commit, op, holder, target, author, trust }) => {
-            let side = osis_engine::sides::Side { trust: *trust, chosen: false };
+        Msg::Event(Event::DisputeDetected { commit, op, holder, target, author, with }) => {
+            let side = osis_engine::sides::Side { with: *with, chosen: false };
             match crate::Dispute::of(&osis_engine::sides::DisputeInfo { commit: *commit, op: *op, holder: *holder, target: *target, author: *author, side: Some(side) }) {
                 Some(d) => due(&[Slot::Disputes], Delivery::Dispute(d)),
                 None => Vec::new(),

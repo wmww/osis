@@ -245,7 +245,13 @@ impl<S: Store> Timeline<S> {
         let filtered = std::mem::take(&mut self.filtered);
         let mut out = self.take_in(&Exists { held, filtered: &filtered }, commits, things);
         self.filtered = filtered;
+        let before = self.filtered.clone();
         self.refilter(held, &mut out);
+        // a filtered commit that came or went (held or not) moved with no reading of the walk's
+        for c in commits.intersection(&before).filter(|c| self.filtered.contains(*c)) {
+            let ops = held.commit(c).and_then(|h| h.role).map_or(0, |r| r.ops.len());
+            out.ops.extend((0..ops as u32).map(|k| WriteId(*c, k)));
+        }
         out
     }
 
@@ -277,6 +283,11 @@ impl<S: Store> Timeline<S> {
             let moved: BTreeSet<CommitId> = f.commits.symmetric_difference(&self.filtered).copied().collect();
             let more = self.take_in(&Exists { held, filtered: &f.commits }, &moved, &BTreeSet::new());
             absorb(out, more);
+            // a grant write that stops or starts existing changes its standing
+            for c in &moved {
+                let ops = held.commit(c).and_then(|h| h.role).map_or(0, |r| r.ops.len());
+                out.ops.extend((0..ops as u32).map(|k| WriteId(*c, k)));
+            }
             self.filtered = f.commits;
         }
         self.void = f.void.iter().filter_map(|w| self.op_of(w)).collect();
@@ -430,6 +441,7 @@ impl<S: Store> Timeline<S> {
     /// Whether the timeline holds commit `id` as `held` reads it now: an update naming it would
     /// take nothing (checks that no input of a reading moved unnamed).
     pub fn reads_now(&self, held: &dyn HeldSet, id: &CommitId) -> bool {
+        let held = Exists { held, filtered: &self.filtered };
         match held.commit(id) {
             None => !self.paths.holds(id) && !self.roles.contains_key(id),
             Some(h) if self.records.link(&h.signer).is_none() => self.waiting.get(&h.signer).is_some_and(|s| s.contains(id)),

@@ -818,11 +818,12 @@ impl super::Core {
     /// `PermParts` of the components as held (`false`) or of one from-scratch evaluation.
     fn perm_parts(&self, from_scratch: bool) -> PermParts {
         let held = &self.ix.held;
-        // from scratch: one update over every held commit and record, under the same trust set
+        // from scratch: one update over every held commit and record, under the same sides
         let full = from_scratch.then(|| {
             let mut tl = self.timelines().emptied();
             let commits: BTreeSet<CommitId> = self.ix.commits.keys().copied().collect();
             let things: BTreeSet<Tid> = held.all_things().into_iter().collect();
+            tl.set_sides(self, self.timelines().sides().clone());
             tl.update(self, &commits, &things);
             tl
         });
