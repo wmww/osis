@@ -64,9 +64,10 @@ use std::sync::Arc;
 /// this side's naming and the peer's statements.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
-    /// The peer's class, as its statement names it (spec/sync-opens.md §4 Source).
+    /// The peer's class, as its statement names it, or a stub where this side names it so
+    /// (spec/sync-opens.md §4 Source).
     pub class: SourceClass,
-    /// This side's class.
+    /// This side's class, or a stub where the peer names it so.
     pub own: SourceClass,
     /// The credential of the open it is served by (`derive`).
     pub by: Credential,
@@ -158,23 +159,27 @@ fn nameable(n: &Naming, s: &Unit, p: &Tid, level: Level) -> bool {
 
 /// This side's naming of S (held as `n`) within its open of `p` at `level`, the peer's statement
 /// there naming it `peer` (spec/sync-opens.md §4 Finding units): its class, none where it does not name
-/// it. A stub's thing unit is named where `p` covers it in the stub class here, or where the peer
-/// names it in another class (it judged `p` covers it: a reader behind on a lowering learns it so
-/// from the stub side that wrote it); a thing unit held read is named where the peer names it as
-/// a stub and `p` covers it in the stub class here.
-/// Invariant (privacy): a stub is named within an open only where this side judges the open
-/// covers it or the peer named its thing there first, so a peer learns of no stub it did not name
-/// (one it names is shared with it whatever it holds: issues/stub-answers.md).
+/// it. A unit is named in its own class where `p`'s role on its thing is what it needs at a level
+/// that gives it (`nameable`); else a thing unit where `p` covers its thing in the stub class here,
+/// in the stub class: a stub's always, one held read where `p` covers its thing below read, or
+/// where the peer names it there (so a reader serves its role entries, a lowering among them, to
+/// a peer `p` gives no more than them).
+/// Invariant (privacy): a unit is named within an open only where this side judges the open
+/// covers it, never on the peer's word alone, and in no class above the one the open gives it, so
+/// a peer naming a thing it holds no role on through the open learns nothing of it.
 fn naming_of(n: Option<&Naming>, s: &Unit, p: &Tid, level: Level, peer: Option<SourceClass>) -> Option<SourceClass> {
     let n = n?;
-    let class = crate::types::class_of(n.holding);
-    let stub_covered = n.stub_covering.contains(p);
-    let names = match n.holding {
-        Holding::Stub => stub_covered || peer.is_some_and(|c| c != SourceClass::Stub),
-        Holding::Read if s.kind == osis_blob::UnitKind::Thing && peer == Some(SourceClass::Stub) => stub_covered || nameable(n, s, p, level),
-        _ => nameable(n, s, p, level),
-    };
-    names.then_some(class)
+    if nameable(n, s, p, level) {
+        return Some(crate::types::class_of(n.holding));
+    }
+    let names = s.kind == osis_blob::UnitKind::Thing
+        && n.stub_covering.contains(p)
+        && match n.holding {
+            Holding::Stub => true,
+            Holding::Read => peer.is_some() || n.covering.get(p).is_none_or(|r| *r < Role::Read),
+            _ => false,
+        };
+    names.then_some(SourceClass::Stub)
 }
 
 /// Whether class `c` fits S's kind (spec/sync-opens.md §4 The shared set): a kept unit's store or
@@ -637,11 +642,13 @@ fn points(n: &Naming) -> BTreeSet<Tid> {
     n.covering.keys().chain(n.stub_covering.iter()).copied().collect()
 }
 
-/// The sharing points whose opens a unit held as `n` is named within unasked: a stub's thing
-/// unit those covering it in the stub class, any other those covering its thing.
-fn covered_by(n: &Naming) -> Vec<Tid> {
+/// The sharing points whose opens a unit held as `n` may be named within unasked (`naming_of`): a
+/// stub's thing unit those covering it in the stub class, a thing unit held read those and those
+/// covering its thing, any other those covering its thing.
+fn covered_by(n: &Naming) -> BTreeSet<Tid> {
     match n.holding {
         Holding::Stub => n.stub_covering.iter().copied().collect(),
+        Holding::Read if !n.stub_covering.is_empty() => points(n),
         _ => n.covering.keys().copied().collect(),
     }
 }
@@ -2749,12 +2756,12 @@ impl Opens {
         let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
         let mut stubs: Vec<(Unit, Option<SourceClass>)> = Vec::new();
         let own: Vec<(Unit, SourceClass)> = self.covered.get(&p).into_iter().flatten().filter_map(|s| {
-            let n = self.naming.get(s)?;
-            if n.holding == Holding::Stub {
-                stubs.push((*s, Some(SourceClass::Stub)));
+            let c = naming_of(self.naming.get(s), s, &p, level, None)?;
+            if c == SourceClass::Stub {
+                stubs.push((*s, Some(c)));
                 return None;
             }
-            nameable(n, s, &p, level).then(|| (*s, crate::types::class_of(n.holding)))
+            Some((*s, c))
         }).collect();
         // kept units held in the store class are named whichever side lists: a reader of their
         // thing holds them only once a store names them (spec/sync-set.md §2 Kept units at
@@ -2971,6 +2978,12 @@ impl Opens {
                 if round < l.round || (round == l.round && l.own.is_none() && l.peer.is_none()) {
                     return;
                 }
+                // with no open here the round's statements go unkept: only its number counts, and
+                // this side begins the next round once it opens (`start_find`)
+                if level.is_none() {
+                    (l.round, l.own, l.peer) = (round, None, None);
+                    return;
+                }
                 let new = round > l.round;
                 if new {
                     l.round = round;
@@ -3085,25 +3098,33 @@ impl Opens {
     /// Member S of record `rid` as this side's naming and the peer's statements make it
     /// (spec/sync-opens.md §4 The shared set): shared within each P where this side's open of P
     /// stands and names S, and the peer's open of P stands and its statement names S, the two
-    /// classes fitting S's kind.
+    /// classes fitting S's kind. A thing unit either side names in the stub class within P is
+    /// a stub at both there (spec/sync-opens.md §4 Source); the member's classes are those of the
+    /// opens naming it in no stub class where there are any, and it is shared within those.
     fn member_of(&self, rid: RecordId, s: &Unit) -> Option<Member> {
         let r = self.records.get(&rid)?;
         let n = self.naming.get(s)?;
-        let own = crate::types::class_of(n.holding);
-        if !fits(s, own) {
-            return None;
-        }
         let name = s.name();
-        let mut via = BTreeSet::new();
-        let mut class = None;
+        // the opens naming it in no stub class, with their classes; those naming it as a stub
+        let (mut wide, mut stub) = ((BTreeSet::new(), None), BTreeSet::new());
         for p in r.said_in.get(&name)? {
             let (Some(o), Some(c)) = (r.opens.get(p).filter(|o| o.found.is_some()), r.said_of(p, &name)) else { continue };
-            if r.peer_opens.contains_key(p) && fits(s, c) && naming_of(Some(n), s, p, o.level, Some(c)).is_some() {
-                via.insert(*p);
-                class = Some(c);
+            if !r.peer_opens.contains_key(p) || !fits(s, c) {
+                continue;
+            }
+            let Some(own) = naming_of(Some(n), s, p, o.level, Some(c)).filter(|own| fits(s, *own)) else { continue };
+            if c == SourceClass::Stub || own == SourceClass::Stub {
+                stub.insert(*p);
+            } else {
+                wide.0.insert(*p);
+                wide.1 = Some((c, own));
             }
         }
-        let class = class?;
+        let (via, (class, own)) = match wide {
+            (via, Some(pair)) => (via, pair),
+            _ if !stub.is_empty() => (stub, (SourceClass::Stub, SourceClass::Stub)),
+            _ => return None,
+        };
         let (by, ended) = derive(&r.opens, &via, s, (class, own))?;
         Some(Member { class, own, by, ended, via })
     }

@@ -542,6 +542,24 @@ fn a_page_within_no_open_here_is_answered_empty_spec_sync_opens_4() {
     assert!(matches!(&answers[..], [Msg::Units { units, .. }] if units.is_empty()), "{answers:?}");
 }
 
+// spec/sync-opens.md §4 (Listing: rounds), §3 (Statements: kept within an open here): Adv opens K
+// and sizes round 3, naming within it, before K opens (K refused its answer, say); K keeps none
+// of that round's statements, so once it opens it begins round 4, where Adv names again (fails
+// with K answering round 3: Adv's statements of it are lost and the two sets differ).
+#[test]
+fn a_round_sized_before_this_side_opens_is_begun_anew_once_it_opens_spec_sync_opens_4() {
+    let s0 = StepKeys::new(1, 0);
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    let units = |kind, n, round, units| Msg::Units { tid: K.tid, kind, n, round, units, more: false };
+    adv.send(&mut k, units(osis_proto::UnitsKind::Open, 1, 0, vec![]));
+    adv.send(&mut k, units(osis_proto::UnitsKind::Size, 5, 3, vec![]));
+    adv.send(&mut k, units(osis_proto::UnitsKind::Name, 0, 0, vec![(K.name(), Some(SourceClass::Store))]));
+    k.sent();
+    let id = adv.id();
+    adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
+    assert_eq!(sizes_and_lists(&k.sent()).0, vec![(4, 0)], "K begins the next round at its open");
+}
+
 // spec/sync-opens.md §4: the sync proof of a step off this side's path proves nothing.
 #[test]
 fn an_older_steps_proof_proves_nothing_spec_sync_opens_4() {
@@ -2322,16 +2340,16 @@ fn a_stub_ask_outlasts_a_restart_spec_sync_opens_4() {
     assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "the ask answered at the reconnect");
 }
 
-/// `a` follows H (`nth(9)`) as a stub, covered in the stub class by Q alone, and by P too where
-/// `covered`; `b` reads H, P covering it at read, where `b_reads`. They meet under P (at read),
-/// `a` listing (it names fewer units there) unless `b_lists`: the pair, and whether any
-/// statement of `a`'s named H.
-fn stub_met(covered: bool, b_reads: bool, b_lists: bool) -> (Pair, bool) {
+/// `a` holds H (`nth(9)`) as `a_holds` (a stub, or read with no open covering it), covered in
+/// the stub class by Q alone, and by P too where `covered`; `b` reads H, P covering it at read,
+/// where `b_reads`. They meet under P (at read), `a` listing (it names fewer units there) unless
+/// `b_lists`: the pair, and whether any statement of `a`'s named H.
+fn stub_met(a_holds: osis_sync::types::Holding, covered: bool, b_reads: bool, b_lists: bool) -> (Pair, bool) {
     const Q: Tid = Tid::from_bytes([0xdd; 15]);
     let (mut a, mut b) = (Side::new(1), Side::new(2));
     holds_under_p(&mut a, 0..if b_lists { 4 } else { 1 });
     holds_under_p(&mut b, 0..1);
-    a.table.set_unit(nth(9), Some((osis_sync::types::Holding::Stub, &[])));
+    a.table.set_unit(nth(9), Some((a_holds, &[])));
     a.table.cover_stub(nth(9), Q);
     if covered {
         a.table.cover_stub(nth(9), P);
@@ -2354,19 +2372,41 @@ fn stub_met(covered: bool, b_reads: bool, b_lists: bool) -> (Pair, bool) {
 // nothing of it (fails with stubs named in every open); control: covered by P too, it is named.
 #[test]
 fn a_stub_is_named_only_within_an_open_covering_it_spec_sync_opens_4() {
-    assert!(!stub_met(false, false, true).1, "H named within P, which does not cover it");
-    assert!(stub_met(true, false, true).1, "H named within P, which covers it");
+    use osis_sync::types::Holding::Stub;
+    assert!(!stub_met(Stub, false, false, true).1, "H named within P, which does not cover it");
+    assert!(stub_met(Stub, true, false, true).1, "H named within P, which covers it");
 }
 
-// spec/sync-opens.md §4 (Finding units: a stub's thing unit is named where the peer's statement
-// names it in another class): `b` lists, naming H within P, which covers it there at read; `a`,
-// judging P does not cover its stub H, answers it as a stub and H is shared, so `a` serves `b`
-// H's role entries (a lowering `b` is behind on, say) (fails with a stub named only where this
-// side judges the open covers it).
+// spec/sync-opens.md §4 (Finding units: named only where the naming side judges the open covers
+// it, never on the peer's word): `b` lists, naming H within P as a reader; `a`, judging P does
+// not cover its stub H, names nothing of it and H is not shared, so a peer naming a thing it
+// holds no role on through P learns nothing of `a`'s stub (fails with a stub named in answer to
+// a peer naming it in another class).
 #[test]
-fn a_stub_answers_a_reader_naming_it_spec_sync_opens_4() {
-    let (p, _) = stub_met(false, true, true);
-    assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "H shared within P");
+fn a_stub_is_named_to_no_peer_naming_it_within_an_open_not_covering_it_spec_sync_opens_4() {
+    let (p, named) = stub_met(osis_sync::types::Holding::Stub, false, true, true);
+    assert!(!named, "H named within P");
+    assert!(!p.a.open(p.ca, &nth(9)) && !p.b.open(p.cb, &nth(9)), "H shared within P");
+}
+
+// spec/sync-opens.md §4 (Finding units: a thing unit held read is named in the stub class
+// within an open covering its thing in the stub class below read; Source: a stub at both), the
+// reader behind on a lowering: `a` reads H, P covering it in the stub class alone (a record
+// grant P once held, lowered), `b` reads H through P. Whichever side lists, `a` names H as a
+// stub and H is shared as a stub both ways: each is served the other's role entries alone, the
+// lowering among them (fails with a reader naming H as a stub only in answer, `a` listing).
+#[test]
+fn a_reader_names_a_thing_an_open_covers_below_read_as_a_stub_spec_sync_opens_4() {
+    for b_lists in [false, true] {
+        let (p, named) = stub_met(osis_sync::types::Holding::Read, true, true, b_lists);
+        assert!(named, "b lists {b_lists}: H named within P");
+        let (ma, mb) = (p.a.opens.member(p.ca, &nth(9)).cloned(), p.b.opens.member(p.cb, &nth(9)).cloned());
+        let stub = osis_sync::types::SourceClass::Stub;
+        for (who, m) in [("a", ma), ("b", mb)] {
+            let m = m.unwrap_or_else(|| panic!("b lists {b_lists}: H shared at {who}"));
+            assert_eq!((m.class, m.own), (stub, stub), "b lists {b_lists}: {who}'s classes of H");
+        }
+    }
 }
 
 // spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is

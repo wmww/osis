@@ -823,11 +823,26 @@ impl Core {
     /// (`covering_now`), and each sharing point on which `x`'s effective role now is sync or above
     /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin that are
     /// no leaf (`Held::reach_branching`: a leaf is no sharing point and reaches nothing), so a
-    /// node thing's search costs what its account shares, not what it holds; with `x`'s record
-    /// not held, the sharing points a peer found it within. Who writes it: the admins of `x` and
-    /// of each thing on the way, and for a found thing the peer that found it.
+    /// node thing's search costs what its account shares, not what it holds; the sharing points
+    /// covering at sync or above a thing a grant on `x` held here ever gave sync or above
+    /// (`x`'s mint admin, by its record grant, among them), whatever followed, so a peer behind
+    /// on its lowering is served it; with `x`'s record not held, the sharing points a peer found
+    /// it within. Who writes it: the admins of `x` and of each thing on the way (a grant on `x`
+    /// counts only valid by the role entries held here), and for a found thing the peer that
+    /// found it.
     pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
-        let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p).collect();
+        let sync = |m: std::collections::BTreeMap<Tid, Role>| m.into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p);
+        let mut out: std::collections::BTreeSet<Tid> = sync(self.covering_now(x)).collect();
+        let mut ever: std::collections::BTreeSet<Tid> = self.created(x).and_then(|r| r.mint_admin()).into_iter().collect();
+        if let Some(on) = self.timelines().on(x) {
+            ever.extend(on.applied().filter(|(_, o)| o.grant.as_ref().is_some_and(|g| g.role >= Role::Sync && !g.says_retain())).filter_map(|(_, o)| o.holder.thing()));
+        }
+        ever.remove(&Tid::PUBLIC);
+        ever.remove(x);
+        osis_base::costs::count("sync: stub covering holders ever judged", ever.len() as u64);
+        for h in ever {
+            out.extend(sync(self.covering_now(&h)));
+        }
         let reached = self.ix.held.reach_branching(&std::collections::BTreeSet::from([*x]));
         osis_base::costs::count("sync: stub covering things judged", reached.len() as u64);
         for p in reached {
