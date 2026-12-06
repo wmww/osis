@@ -397,6 +397,13 @@ impl Found {
         })
     }
 
+    /// The sharing points a peer found `x` within (`x` a found thing or one of its chain's): each
+    /// found chain's top, or the found thing where its chain is empty.
+    pub(crate) fn points(&self, x: &Tid) -> BTreeSet<Tid> {
+        let Some(ts) = self.by.get(x) else { return BTreeSet::new() };
+        ts.iter().filter_map(|t| Some(self.chains.get(t)?.last().copied().unwrap_or(*t))).collect()
+    }
+
     /// Sets wanted thing `t`'s chain (none: found no more).
     pub(crate) fn set(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
         let was = self.chains.remove(&t).map(|c| (t, c));
@@ -866,8 +873,8 @@ impl Engine {
 
     /// The sharing points whose open covers `s`'s thing for a peer following it as a stub
     /// (spec/sync-opens.md §4 Covers), by the role entries held: those covering it at sync or
-    /// above, and those on which it holds sync or above, through holders and record grants. A
-    /// memo per unit.
+    /// above, and those on which it holds sync or above, through holders and record grants; with
+    /// its record not held, those a peer found it within (Wanted). A memo per unit.
     pub fn stub_covering(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
     }

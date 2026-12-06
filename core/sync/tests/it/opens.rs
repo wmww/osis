@@ -2276,13 +2276,14 @@ fn a_found_lost_with_its_connection_is_sent_on_the_next_spec_sync_opens_4() {
     assert!(p.a.table.found.contains_key(&t), "found on the next connection");
 }
 
-/// `a` follows H (`nth(9)`) as a stub and names H's thing unit within P, which `b` does not
-/// sync: met, H not shared.
+/// `a` follows H (`nth(9)`) as a stub, P covering it in the stub class, and names H's thing
+/// unit within P, which `b` does not sync: met, H not shared.
 fn stub_asked() -> Pair {
     let (mut a, mut b) = (Side::new(1), Side::new(2));
     holds_under_p(&mut a, 0..1);
     holds_under_p(&mut b, 0..1);
     a.table.set_unit(nth(9), Some((osis_sync::types::Holding::Stub, &[])));
+    a.table.cover_stub(nth(9), P);
     a.settle();
     b.settle();
     let mut p = Pair::new(a, b, account(1), account(2));
@@ -2319,6 +2320,53 @@ fn a_stub_ask_outlasts_a_restart_spec_sync_opens_4() {
     p.connect(2, account(1), account(2));
     p.run();
     assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "the ask answered at the reconnect");
+}
+
+/// `a` follows H (`nth(9)`) as a stub, covered in the stub class by Q alone, and by P too where
+/// `covered`; `b` reads H, P covering it at read, where `b_reads`. They meet under P (at read),
+/// `a` listing (it names fewer units there) unless `b_lists`: the pair, and whether any
+/// statement of `a`'s named H.
+fn stub_met(covered: bool, b_reads: bool, b_lists: bool) -> (Pair, bool) {
+    const Q: Tid = Tid::from_bytes([0xdd; 15]);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..if b_lists { 4 } else { 1 });
+    holds_under_p(&mut b, 0..1);
+    a.table.set_unit(nth(9), Some((osis_sync::types::Holding::Stub, &[])));
+    a.table.cover_stub(nth(9), Q);
+    if covered {
+        a.table.cover_stub(nth(9), P);
+    }
+    if b_reads {
+        b.table.set_unit(nth(9), Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
+    }
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    let h = nth(9).name();
+    let named = p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Units { units, .. } if units.iter().any(|(n, c)| *n == h && c.is_some())));
+    (p, named)
+}
+
+// spec/sync-opens.md §4 (Finding units: a stub's thing unit is named within an open that covers
+// it in the stub class by the naming side's judgement): `a`'s stub H, covered by Q alone, is
+// named to no peer it meets under P that has not named H there, so `b`, holding no H, learns
+// nothing of it (fails with stubs named in every open); control: covered by P too, it is named.
+#[test]
+fn a_stub_is_named_only_within_an_open_covering_it_spec_sync_opens_4() {
+    assert!(!stub_met(false, false, true).1, "H named within P, which does not cover it");
+    assert!(stub_met(true, false, true).1, "H named within P, which covers it");
+}
+
+// spec/sync-opens.md §4 (Finding units: a stub's thing unit is named where the peer's statement
+// names it in another class): `b` lists, naming H within P, which covers it there at read; `a`,
+// judging P does not cover its stub H, answers it as a stub and H is shared, so `a` serves `b`
+// H's role entries (a lowering `b` is behind on, say) (fails with a stub named only where this
+// side judges the open covers it).
+#[test]
+fn a_stub_answers_a_reader_naming_it_spec_sync_opens_4() {
+    let (p, _) = stub_met(false, true, true);
+    assert!(p.a.open(p.ca, &nth(9)) && p.b.open(p.cb, &nth(9)), "H shared within P");
 }
 
 // spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is

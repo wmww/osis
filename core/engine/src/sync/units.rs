@@ -823,8 +823,9 @@ impl Core {
     /// (`covering_now`), and each sharing point on which `x`'s effective role now is sync or above
     /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin that are
     /// no leaf (`Held::reach_branching`: a leaf is no sharing point and reaches nothing), so a
-    /// node thing's search costs what its account shares, not what it holds. Who writes it: the
-    /// admins of `x` and of each thing on the way.
+    /// node thing's search costs what its account shares, not what it holds; with `x`'s record
+    /// not held, the sharing points a peer found it within. Who writes it: the admins of `x` and
+    /// of each thing on the way, and for a found thing the peer that found it.
     pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
         let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p).collect();
         let reached = self.ix.held.reach_branching(&std::collections::BTreeSet::from([*x]));
@@ -833,6 +834,10 @@ impl Core {
             if p != *x && self.sharing_point(&p) && self.roles_held_now(&p).get(x).is_some_and(|r| *r >= Role::Sync) {
                 out.insert(p);
             }
+        }
+        // nothing held judges it yet: the peer's word that found it (spec/sync-opens.md §4 Wanted)
+        if self.created(x).is_none() {
+            out.extend(self.found.points(x));
         }
         out
     }

@@ -1,5 +1,5 @@
 # Unit addresses are predictable from the tid
-> Summary: A unit's address is `kdf("address", tid)`, which anyone holding the tid computes, against spec/crypto.md "Nothing guessable" (no identifier on the wire predictable without a read key); Wants then tell every peer with a record which tids the node is fetching (a link's target, say), and any peer that knows a tid confirms a stub statement naming it (issues/stub-names-in-every-open.md).
+> Summary: A unit's address is `kdf("address", tid)`, which anyone holding the tid computes, against spec/crypto.md "Nothing guessable" (no identifier on the wire predictable without a read key); Wants then tell every peer with a record which tids the node is fetching (a link's target, say), and a peer within an open covering a stub, or that named its thing, confirms a stub statement naming it by its tid.
 > Priority: low
 > Tags: security, sync, crypto, spec
 

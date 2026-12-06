@@ -158,15 +158,18 @@ fn nameable(n: &Naming, s: &Unit, p: &Tid, level: Level) -> bool {
 
 /// This side's naming of S (held as `n`) within its open of `p` at `level`, the peer's statement
 /// there naming it `peer` (spec/sync-opens.md §4 Finding units): its class, none where it does not name
-/// it. A stub's thing unit is named in every open, but where the peer names it as a stub too only
-/// where `p` covers it in the stub class here; a thing unit held read is named where the peer
-/// names it as a stub and `p` covers it in the stub class here (the stub side cannot judge).
+/// it. A stub's thing unit is named where `p` covers it in the stub class here, or where the peer
+/// names it in another class (it judged `p` covers it: a reader behind on a lowering learns it so
+/// from the stub side that wrote it); a thing unit held read is named where the peer names it as
+/// a stub and `p` covers it in the stub class here.
+/// Invariant (privacy): a stub is named within an open only where this side judges the open
+/// covers it or the peer named its thing there first, so a peer learns no stub it did not name.
 fn naming_of(n: Option<&Naming>, s: &Unit, p: &Tid, level: Level, peer: Option<SourceClass>) -> Option<SourceClass> {
     let n = n?;
     let class = crate::types::class_of(n.holding);
     let stub_covered = n.stub_covering.contains(p);
     let names = match n.holding {
-        Holding::Stub => peer != Some(SourceClass::Stub) || stub_covered,
+        Holding::Stub => stub_covered || peer.is_some_and(|c| c != SourceClass::Stub),
         Holding::Read if s.kind == osis_blob::UnitKind::Thing && peer == Some(SourceClass::Stub) => stub_covered || nameable(n, s, p, level),
         _ => nameable(n, s, p, level),
     };
@@ -594,28 +597,21 @@ struct Conn {
 struct HeldLog {
     at: BTreeMap<Unit, u64>,
     by_point: BTreeMap<Tid, BTreeSet<(u64, Unit)>>,
-    stubs: BTreeSet<(u64, Unit)>,
     /// The end: the position of the latest change.
     end: u64,
 }
 
 impl HeldLog {
-    /// The units within an open of P logged past `from`, in log order: those P covers here (in
-    /// the stub class included) and the stubs. O(those units).
+    /// The units within an open of P logged past `from`, in log order: those P covers here, in
+    /// the stub class included. O(those units).
     fn past(&self, p: &Tid, from: u64) -> Vec<Unit> {
-        let after = |set: &BTreeSet<(u64, Unit)>| set.range((from + 1, Unit::thing(Tid::from_bytes([0; 15])))..).copied().collect::<Vec<_>>();
-        let mut out = after(&self.stubs);
-        out.extend(self.by_point.get(p).map(after).unwrap_or_default());
-        out.sort();
-        out.into_iter().map(|(_, s)| s).collect()
+        let Some(set) = self.by_point.get(p) else { return Vec::new() };
+        set.range((from + 1, Unit::thing(Tid::from_bytes([0; 15])))..).map(|(_, s)| *s).collect()
     }
 
     /// S's entry moves to `pos`, held as `now` (none: it left).
     fn set(&mut self, s: Unit, old: Option<&Naming>, now: Option<&Naming>, pos: Option<u64>) {
         if let (Some(x), Some(n)) = (self.at.remove(&s), old) {
-            if n.holding == Holding::Stub {
-                self.stubs.remove(&(x, s));
-            }
             for p in points(n) {
                 if let Some(set) = self.by_point.get_mut(&p) {
                     set.remove(&(x, s));
@@ -628,12 +624,8 @@ impl HeldLog {
         let (Some(n), Some(pos)) = (now, pos) else { return };
         self.end = self.end.max(pos);
         self.at.insert(s, pos);
-        if n.holding == Holding::Stub {
-            self.stubs.insert((pos, s));
-        } else {
-            for p in points(n) {
-                self.by_point.entry(p).or_default().insert((pos, s));
-            }
+        for p in points(n) {
+            self.by_point.entry(p).or_default().insert((pos, s));
         }
     }
 }
@@ -642,6 +634,15 @@ impl HeldLog {
 /// thing, in the stub class included (spec/sync-opens.md §4 Finding units).
 fn points(n: &Naming) -> BTreeSet<Tid> {
     n.covering.keys().chain(n.stub_covering.iter()).copied().collect()
+}
+
+/// The sharing points whose opens a unit held as `n` is named within unasked: a stub's thing
+/// unit those covering it in the stub class, any other those covering its thing.
+fn covered_by(n: &Naming) -> Vec<Tid> {
+    match n.holding {
+        Holding::Stub => n.stub_covering.iter().copied().collect(),
+        _ => n.covering.keys().copied().collect(),
+    }
 }
 
 /// `Conn::tested_ix`: beacon -> P, and per P its beacons.
@@ -792,13 +793,12 @@ pub struct Opens {
     /// Sharing points whose heads heard (`Conn::heard`) moved by a connection going: handed to
     /// the engine at the next tick.
     heard_touched: BTreeSet<Tid>,
-    /// Per sharing point, the units it covers here, stubs' thing units aside.
+    /// Per sharing point, the units it covers here: a stub's thing unit in the stub class, any
+    /// other as its holding needs.
     covered: BTreeMap<Tid, BTreeSet<Unit>>,
-    /// The thing units this node holds as stubs: named in every open.
-    stubs: BTreeSet<Unit>,
     /// The held-set log (spec/sync-opens.md §4): per unit synced the position of its latest
-    /// change (the store's `held_note`), and by it, per sharing point covering a unit, and for
-    /// stubs (named in every open). A unit leaving the sync set leaves the log.
+    /// change (the store's `held_note`), and by it, per sharing point covering a unit. A unit
+    /// leaving the sync set leaves the log.
     log: HeldLog,
     /// The records in memory holding each unit as a member, whether a connection holds them
     /// or not (`on` says which): what a change of S judges.
@@ -878,7 +878,6 @@ impl Default for Opens {
             kept_touched: BTreeSet::new(),
             heard_touched: BTreeSet::new(),
             covered: BTreeMap::new(),
-            stubs: BTreeSet::new(),
             log: HeldLog::default(),
             held: BTreeMap::new(),
             held_points: BTreeMap::new(),
@@ -1942,7 +1941,7 @@ impl Opens {
         }
     }
 
-    /// Keeps `naming`, `covered`, `stubs` and the held-set log as S is now held: S's log
+    /// Keeps `naming`, `covered` and the held-set log as S is now held: S's log
     /// position moves where how it is held moved since the store last noted it (a restart finds
     /// the rest where they were).
     fn set_naming(&mut self, ctx: &mut Ctx, s: Unit, now: Option<Naming>) {
@@ -1964,23 +1963,18 @@ impl Opens {
             self.founding_touched.insert(Unit::kept(s.tid));
         }
         if let Some(old) = self.naming.remove(&s) {
-            for p in old.covering.keys() {
-                if let Some(set) = self.covered.get_mut(p) {
+            for p in covered_by(&old) {
+                if let Some(set) = self.covered.get_mut(&p) {
                     set.remove(&s);
                     if set.is_empty() {
-                        self.covered.remove(p);
+                        self.covered.remove(&p);
                     }
                 }
             }
-            self.stubs.remove(&s);
         }
         if let Some(n) = now {
-            if n.holding == Holding::Stub {
-                self.stubs.insert(s);
-            } else {
-                for p in n.covering.keys() {
-                    self.covered.entry(*p).or_default().insert(s);
-                }
+            for p in covered_by(&n) {
+                self.covered.entry(p).or_default().insert(s);
             }
             self.naming.insert(s, n);
         }
@@ -2739,21 +2733,26 @@ impl Opens {
     }
 
     /// Starts finding the units of the open of P on `conn` (spec/sync-opens.md §4 Listing): this
-    /// side's size, then the thing units of its stubs named; the side naming fewer lists once
-    /// both sizes of the round are read. A peer's round this side has not answered is answered;
-    /// else a round one past the highest sent or read begins. Cost: O(the units P covers here),
-    /// and the stubs.
+    /// side's size, then the thing units of the stubs P covers named; the side naming fewer lists
+    /// once both sizes of the round are read. A peer's round this side has not answered is
+    /// answered; else a round one past the highest sent or read begins. Cost: O(the units P
+    /// covers here).
     fn start_find(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         let Some(l) = self.conns.get(&conn).map(|c| c.listing.get(&p).cloned().unwrap_or_default()) else { return };
         let round = if l.own.is_none() && l.peer.is_some() { l.round } else { l.round + 1 };
         self.size_at(ctx, conn, p, round);
     }
 
-    /// Sends this side's size of P's listing at `round` and names its stubs there.
+    /// Sends this side's size of P's listing at `round` and names the stubs P covers there.
     fn size_at(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, round: u64) {
         let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
+        let mut stubs: Vec<(Unit, Option<SourceClass>)> = Vec::new();
         let own: Vec<(Unit, SourceClass)> = self.covered.get(&p).into_iter().flatten().filter_map(|s| {
             let n = self.naming.get(s)?;
+            if n.holding == Holding::Stub {
+                stubs.push((*s, Some(SourceClass::Stub)));
+                return None;
+            }
             nameable(n, s, &p, level).then(|| (*s, crate::types::class_of(n.holding)))
         }).collect();
         // kept units held in the store class are named whichever side lists: a reader of their
@@ -2766,7 +2765,6 @@ impl Opens {
         if !kept.is_empty() {
             self.send_names(ctx, conn, p, kept.into_iter().map(|(s, c)| (s, Some(c))).collect(), None);
         }
-        let stubs: Vec<(Unit, Option<SourceClass>)> = self.stubs.iter().map(|s| (*s, Some(SourceClass::Stub))).collect();
         if !stubs.is_empty() {
             self.send_names(ctx, conn, p, stubs, None);
         }

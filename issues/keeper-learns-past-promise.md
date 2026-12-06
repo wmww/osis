@@ -8,7 +8,7 @@ What a keeper sees is decided by how delivery works (one ciphertext per blob acr
 
 ## Faces
 - **Units linked at rest**: one blob wrapped under each carrying unit shows a keeper of T's and D's kept units D's entries as a subset of T's (issues/sync-units-linked-at-rest.md).
-- **Stub names in every open**: a peer learns the addresses of the node's stubs (teams, contacts, linked docs) and, by the class answered, that it reads them (issues/stub-names-in-every-open.md).
+- **Stub answers**: a reader answering a stub statement shows it reads the thing (issues/stub-answers.md).
 - **Holder stubs follow upward**: a store keeping a team doc unread follows every member account's roster, keysets and rotation timing (issues/holder-stubs-follow-upward.md).
 - **Addresses are guessable**: anyone holding a tid computes its unit's address, confirming stub statements and Wants (issues/addresses-guessable.md).
 - **Headers of role commits**: a sync holder opens each role commit's header, naming every thing and aspect it writes (issues/sync-holder-sees.md; issues/per-thing-headers.md would close it).
