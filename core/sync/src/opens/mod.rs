@@ -921,7 +921,7 @@ impl Adm {
         // tested proofs are newest first
         let at = |k: &[u8; 32]| self.tests.iter().position(|t| matches!(t, Tested::Proof(_, x) if x == k));
         match by {
-            Credential::ReadProof(m) => self.read_head.contains(m),
+            Credential::ReadProof(m) => self.head.is_none() || self.read_head.contains(m),
             Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
             Credential::ClaimKey(k) => self.shows.contains(&Shown::ClaimKey(*k)) || self.tests.iter().any(|t| matches!(t, Tested::ClaimKey { key, .. } if key.verifying_key().to_bytes() == *k)),
         }
