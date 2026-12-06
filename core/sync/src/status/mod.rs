@@ -217,6 +217,9 @@ pub trait Ground: Net {
     /// The entries of S here holding a blob of `c` (the engine's `commit_blobs`, the store's
     /// entries: both stamped).
     fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>>;
+    /// The blobs of `c` holding S's body (the engine's `holds_body`) that S holds no entry of
+    /// here: another node's log of it, shown at a source.
+    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>>;
     /// Where this node's log first held entry `b` of S.
     fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>>;
     /// Whether a source was recorded holding entry `b` of S, durably.
@@ -1100,11 +1103,11 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
     };
     let mut sources = Some(sources);
     let mut srcs = Vec::new();
-    for b in g.commit_entries(s, c)? {
-        if g.elsewhere(s, &b)? {
+    for (b, own) in carriers(g, s, c)? {
+        if own && g.elsewhere(s, &b)? {
             return Ok(Held::Yes(None));
         }
-        let first = g.first_logged(s, &b)?;
+        let first = if own { g.first_logged(s, &b)? } else { None };
         if let Some(f) = sources.take() {
             srcs = f();
         }
@@ -1115,11 +1118,22 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
                 continue;
             }
             if holds_entry(g, s, &b, first, conn, &src, left) {
-                return Ok(Held::Yes(Some(b)));
+                return Ok(Held::Yes(own.then_some(b)));
             }
         }
     }
     Ok(if must { Held::No } else { Held::Yes(None) })
+}
+
+/// The blobs that hold `c`'s parts S must hold in an entry (spec/sync-status.md §2), each with
+/// whether S holds an entry of it here: this node's entries of `c` under S, then every other
+/// blob of `c` holding S's body. A source holding the body in an entry this node does not keep
+/// (its own stamped log, where this node keeps its unstamped one) holds it elsewhere by what it
+/// shows (`known`) alone: no position of this node's log stands for that entry.
+fn carriers(g: &mut impl Ground, s: &Unit, c: &CommitId) -> Result<Vec<(BlobId, bool)>> {
+    let own = g.commit_entries(s, c)?.into_iter().map(|b| (b, true));
+    let other = g.other_bodies(s, c)?.into_iter().map(|b| (b, false));
+    Ok(own.chain(other).collect())
 }
 
 /// Whether source `src` on `conn` (with where it stood as it left, for one that left since the
@@ -1151,11 +1165,11 @@ fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item =
         // node keeps S, and the secrets `c` lapses, until each such peer holds it, however it is
         // held elsewhere. Who holds it is each source's own stream (`holds_entry`), never a word
         // a peer could forge for another.
-        let entries = g.commit_entries(s, c)?;
+        let entries = carriers(g, s, c)?;
         let mut holding = BTreeSet::new();
         for (conn, src, left) in sources(s) {
-            for b in &entries {
-                let first = g.first_logged(s, b)?;
+            for (b, own) in &entries {
+                let first = if *own { g.first_logged(s, b)? } else { None };
                 if holds_entry(g, s, b, first, conn, &src, left) {
                     holding.insert(conn);
                     break;

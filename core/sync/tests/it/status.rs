@@ -80,6 +80,8 @@ struct Fake {
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
     verdicts: Stamped<(Unit, CommitId), Verdict>,
     entries: Stamped<(Unit, CommitId), Vec<BlobId>>,
+    /// Blobs holding a commit's body under a unit that it holds no entry of (`other_bodies`).
+    others: Stamped<(Unit, CommitId), Vec<BlobId>>,
     first: Stamped<(Unit, BlobId), Position>,
     elsewhere: StampedSet<(Unit, BlobId)>,
     /// Units some peer other than this account's own nodes is to be waited for on (opens'
@@ -186,6 +188,9 @@ impl Ground for Fake {
     }
     fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
         Ok(self.entries.get(&(*s, *c)).cloned().unwrap_or_default())
+    }
+    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
+        Ok(self.others.get(&(*s, *c)).cloned().unwrap_or_default())
     }
     fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         Ok(self.first.get(&(*s, *b)).copied())
@@ -951,6 +956,26 @@ fn self_removal_waits_for_a_leaving_peer_to_hold_it_spec_perm_3() {
     t.g.reported.insert((A, S), 1);
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)], "the leaving peer holds it");
+}
+
+// spec/sync-status.md §2 (held elsewhere: the parts S must hold in an entry at a source): a
+// source holding the body in another entry (its stamped log, where this node keeps its own
+// unstamped one) holds it once its stream shows that entry; a report past this node's log
+// position stands for no entry this node does not hold, and nothing is recorded on it.
+#[test]
+fn a_self_removal_held_in_another_entry_is_held_elsewhere_spec_sync_status_2() {
+    let mut t = removal_under(&[S], cid(1));
+    t.g.shared.insert(S);
+    t.g.others.insert((S, cid(1)), vec![blob(2)]);
+    t.join(S, B, reader(RB, 2));
+    t.g.until.insert((B, S), 0);
+    t.g.reported.insert((B, S), 9);
+    t.settle();
+    assert!(t.g.told_held.is_empty(), "its ceiling is below this node's entry, and the other entry is not shown");
+    t.g.knows.insert((Source::Record(RB), S, blob(2)));
+    t.settle();
+    assert_eq!(t.g.told_held, vec![cid(1)], "the source's stream shows the other entry");
+    assert!(t.g.elsewhere.is_empty(), "no entry here to record it on");
 }
 
 // spec/permissions.md §3 (Own self-removal): done once, under each, it is

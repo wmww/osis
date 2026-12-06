@@ -153,6 +153,15 @@ impl Ground for Live<'_, '_> {
         }
         Ok(out)
     }
+    fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
+        let mut out = Vec::new();
+        for b in self.cx.engine.commit_blobs(c)?.iter() {
+            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.holds_body(s, b)? {
+                out.push(*b);
+            }
+        }
+        Ok(out)
+    }
     fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         self.cx.store.first_logged(s, b)
     }
