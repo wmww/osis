@@ -200,7 +200,7 @@ impl Engine {
     /// How this node syncs thing `t` of `sync_things` (spec/sync-set.md §2 Sync set): its thing
     /// unit while it is held read or followed as a stub, or followed by a link, with its kept
     /// unit while read and sync's records found it (Kept units at readers); its kept unit while
-    /// it is kept unread. A thing that left the node closure and is not released is synced as it
+    /// it is kept unread, with its thing unit as a stub (Stubs). A thing that left the node closure and is not released is synced as it
     /// was when it left: its units wait to stop by the release's timing and are judged and logged
     /// into until then (spec/sync-set.md §3 Release, Stopping), so an own write on it made as it
     /// left is served first. Reads `t`'s place in the node closure.
@@ -210,15 +210,15 @@ impl Engine {
         Ok(match cl.left_at(t).or_else(|| cl.class(t)) {
             Some(Class::Read) if self.core.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),
             Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
-            Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t)]),
+            Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t), Unit::thing(*t)]),
             None if crate::per_unit::actors::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),
             None => ThingSync::Unsyncable,
         })
     }
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held
-    /// (spec/sync.md §3): its thing unit read, or as a stub where it is held as a stub alone (its
-    /// role entries alone); its kept unit kept unread.
+    /// (spec/sync.md §3): its thing unit read, or as a stub where it is held as a stub or kept
+    /// unread (its role entries alone); its kept unit kept unread.
     pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Unit, Holding)>> {
         // a thing followed outside the node closure (a link's K, a locator's target) is held
         // read only once a read secret of it is held, else as a stub; one followed for a wanted
@@ -228,7 +228,7 @@ impl Engine {
         let read = if self.core.ix.closure.stub_only(t) || outside { Holding::Stub } else { Holding::Read };
         Ok(match self.thing_sync(t)? {
             ThingSync::Read(ids) => ids.into_iter().map(|s| (s, read)).collect(),
-            ThingSync::Unread(ids) => ids.into_iter().map(|s| (s, Holding::Unread)).collect(),
+            ThingSync::Unread(ids) => ids.into_iter().map(|s| (s, if s.is_kept() { Holding::Unread } else { Holding::Stub })).collect(),
             ThingSync::Unsyncable => Vec::new(),
         })
     }

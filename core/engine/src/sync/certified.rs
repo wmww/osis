@@ -7,7 +7,6 @@
 //! derives those of the things whose inputs moved since the last and writes the rows that
 //! changed. It returns at once at its fixed point (`memo::Quiet`).
 
-use super::ThingSync;
 use crate::Engine;
 use crate::error::Result;
 use crate::evidence::held::Ev;
@@ -276,7 +275,8 @@ impl Engine {
         let mut out = Vec::new();
         for t in things.iter() {
             let Some(n) = self.core.certified.of.get(&(*c, *t)).cloned() else { continue };
-            if let ThingSync::Read(ids) = self.thing_sync(t)? {
+            let ids = self.thing_sync(t)?.opened();
+            if !ids.is_empty() {
                 out.push((*t, n, ids));
             }
         }

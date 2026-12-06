@@ -3462,11 +3462,22 @@ impl Opens {
         }
         let mut answers = Vec::with_capacity(items.len());
         let mut opened = Vec::new();
+        let mut hit = BTreeSet::new();
         for item in items {
             let a = match item {
-                OfferItem::Hit { hit, sig, level } => {
-                    let (a, p) = self.accept_hit(ctx, conn, &hit, sig.as_ref(), level, moved);
-                    opened.extend(p);
+                OfferItem::Hit { hit: h, sig, level } => {
+                    let (a, acc) = self.accept_hit(ctx, conn, &h, sig.as_ref(), level, moved);
+                    // a tester Hits only P it holds no live open of at that level (each of its
+                    // credentials of P in one Offer): P open here at it before this Offer is this
+                    // side's alone (the tester's credential went before an earlier answer), and
+                    // what was named within it reached no open, so its units are found again
+                    // (spec/sync-opens.md §5 Opening)
+                    if let Some(x) = acc {
+                        let first = hit.insert(x.p);
+                        if (x.opened || first && x.alone) && !opened.contains(&x.p) {
+                            opened.push(x.p);
+                        }
+                    }
                     a
                 }
                 // taken only for S shared here (spec/sync-opens.md §4 What a request is
@@ -3499,7 +3510,7 @@ impl Opens {
     }
 
     /// A Hit (spec/sync-opens.md §5 Opening); `level`: the level the peer declared in it.
-    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, level: Level, moved: &mut Vec<Moved>) -> (SharedItem, Option<Tid>) {
+    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, level: Level, moved: &mut Vec<Moved>) -> (SharedItem, Option<Accepted>) {
         let refuse = (SharedItem::code(Code::DECLINED), None);
         let Some(c) = self.conns.get(&conn) else { return refuse };
         // a filter's false positive (spec/sync-opens.md §5 Testing): a Hit on nothing shown
@@ -3527,8 +3538,9 @@ impl Opens {
             return refuse;
         }
         let bound = answer_sig.is_some().then_some(adm.head).flatten();
-        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, until: None, found: None }, moved).then_some(p);
-        (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, opened)
+        let alone = self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.until.is_none() && o.level >= level);
+        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, until: None, found: None }, moved);
+        (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, Some(Accepted { p, opened, alone }))
     }
 
     // ---- opens, members, ending and Lost (§6) ----
@@ -4035,6 +4047,15 @@ impl Opens {
 /// The tester's proof of the replier (spec/sync-opens.md §5 Proof an answer carries): a sync
 /// proof's tag is its own proof; a claim's answer carries an open signature by the sync key of
 /// the step the claim is at.
+/// A Hit accepted on P (`accept_hit`): whether it opened P (or rose), and whether P was open
+/// here at its level already.
+#[derive(Clone, Copy)]
+struct Accepted {
+    p: Tid,
+    opened: bool,
+    alone: bool,
+}
+
 fn replier_proved(bind: &Bind, s: &Tid, cred: &Tested, a: &SharedItem) -> bool {
     match cred {
         Tested::Proof(..) | Tested::Read(_) => true,

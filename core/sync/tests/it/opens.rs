@@ -691,6 +691,25 @@ fn each_listing_round_pairs_its_own_sizes_spec_sync_opens_4() {
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "an earlier round: ignored");
 }
 
+// spec/sync-opens.md §5 (Opening: a Hit on P open here at its level is the tester's with no open
+// of P): Adv Hits K's proof and K opens, sizing round 1 and naming its kept unit; Adv, whose
+// credential went before the answer, opened nothing and Hits again. K finds P's units again,
+// sizing round 2 and naming its kept unit anew (failed: K, open already, sent nothing, so what it
+// had named into no open was never found; a reader never held the store's kept unit).
+#[test]
+fn a_hit_on_a_point_open_here_finds_its_units_again_spec_sync_opens_5() {
+    let s0 = StepKeys::new(1, 0);
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    let named = |sent: &[(osis_sync::types::ConnId, Msg)]| sent.iter().filter(|(_, m)| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Name, units, .. } if units.iter().any(|(n, _)| *n == K.name()))).count();
+    for round in 1..=2 {
+        let id = adv.id();
+        adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
+        let sent = k.sent();
+        assert_eq!(sizes_and_lists(&sent).0, vec![(round, 0)], "Hit {round}: a round begins");
+        assert_eq!(named(&sent), 1, "Hit {round}: the kept unit named");
+    }
+}
+
 // spec/sync-opens.md §4 (Listing), spec/wire.md §11.2 (Units): each list or name page is answered
 // by one answer page, an empty one where the receiver holds no open there, so a page sent while
 // the peer's open closed leaves the answers in order.

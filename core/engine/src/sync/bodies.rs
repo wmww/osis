@@ -450,9 +450,7 @@ impl Engine {
         things.extend(self.certified(c)?.into_iter().map(|x| x.0));
         let mut ids = BTreeSet::new();
         for g in things {
-            if let ThingSync::Read(x) = self.thing_sync(&g)? {
-                ids.extend(x);
-            }
+            ids.extend(self.thing_sync(&g)?.opened());
         }
         for g in &touched {
             for s in self.kept_over(g) {
@@ -638,7 +636,7 @@ impl Engine {
     /// `read_thing` derived anew.
     pub(crate) fn read_thing_now(&mut self, s: &Unit) -> Result<Option<Tid>> {
         let Some(t) = self.unit_thing(s)? else { return Ok(None) };
-        Ok(matches!(self.thing_sync(&t)?, ThingSync::Read(ids) if ids.contains(s)).then_some(t))
+        Ok(self.thing_sync(&t)?.opened().contains(s).then_some(t))
     }
 
     /// `s`'s thing where its read secrets open and act for `s` here: it reads `s`, or a read

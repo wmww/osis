@@ -416,7 +416,7 @@ fn tell_bob(w: &mut World, t: Tid) {
 /// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     let s = t;
-    [Unit::thing(s), Unit::kept(s)].iter().find_map(|u| w.engine(1).sync_holder(u).unwrap())
+    [Unit::kept(s), Unit::thing(s)].iter().find_map(|u| w.engine(1).sync_holder(u).unwrap())
 }
 
 // spec/sync-store.md §2 (Unit), spec/permissions.md §3 (Lost access): Alice grants Bob read on

@@ -317,3 +317,18 @@ fn an_ask_is_answered_once_the_public_comes_to_hold_a_role_spec_sync_opens_4() {
     let t = w.history.things[0].0;
     assert!(crate::harness::history::reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 0");
 }
+
+
+// spec/sync-set.md §2 (Stubs: a node keeping X unread follows X as a stub, serving its role
+// entries), spec/sync-opens.md §4 (Wanted): node 3's thing is read by the public, then lowered to
+// sync, so node 2 keeps it unread; node 4, paired to node 2's account and reaching node 2 alone,
+// strongs it, its record not held. Node 2 finds it, and serves its thing unit in the stub class:
+// node 4 gets the record and the role entries and keeps the thing unread too (failed: node 2
+// synced no thing unit of it, so node 4 followed it as a stub that nothing served, for good).
+#[test]
+fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread_spec_sync_set_2() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 3, 4, &[New(3), Run, Give(0, 0, Holder::Public, Reads), Run, Pair(2), Lower(3, 0, Holder::Public, Syncs), Run, Strong(4, None, 0)], String::new(), false);
+    let t = w.history.things[0].0;
+    assert_eq!(w.engine(4).sync_holder(&osis_engine::sync::Unit::kept(t)).unwrap(), Some(osis_engine::sync::Holding::Unread), "node 4 keeps the thing unread");
+}

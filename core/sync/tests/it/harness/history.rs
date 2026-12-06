@@ -1320,10 +1320,11 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
             // under its own units
             let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
             let held: Vec<Holding> = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).collect();
+            // a node keeping it unread follows it as a stub too (spec/sync-set.md §2 Stubs)
             let held = held.iter().copied().max_by_key(|h| match h {
                 Holding::Read => 2,
-                Holding::Stub => 1,
-                Holding::Unread => 0,
+                Holding::Unread => 1,
+                Holding::Stub => 0,
             });
             // a node keeping a thing unread cannot read its removal: it stops at the step its
             // secrets no longer derive, its entries dropped and its path kept

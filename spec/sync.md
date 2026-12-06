@@ -27,7 +27,7 @@
 ## 3. Holdings
 A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 Own things) and the secrets it holds:
 - **Read**: it holds a read secret of T. It holds T's thing unit, judging every entry by the full rules (spec/sync-judgement.md §2-§5), and acts on it. Where it serves a keeper of T it holds T's kept unit too, judged alike (spec/sync-set.md §2 Kept units at readers).
-- **Kept unread**: it holds a sync secret of T and no read secret. It holds T's kept unit: T's role entries, opened by its sync secrets and judged as a reader judges them (spec/permissions.md §4 Stub), its head T's current epochs there (spec/sync-store.md §3); of the rest of the unit it keeps ciphertext, relays it, verifies stamps, deposit signatures, claim blocks and delete signatures (spec/sync-judgement.md §6).
+- **Kept unread**: it holds a sync secret of T and no read secret. It follows T as a stub too (spec/sync-set.md §2 Stubs), and holds T's kept unit: T's role entries, opened by its sync secrets and judged as a reader judges them (spec/permissions.md §4 Stub), its head T's current epochs there (spec/sync-store.md §3); of the rest of the unit it keeps ciphertext, relays it, verifies stamps, deposit signatures, claim blocks and delete signatures (spec/sync-judgement.md §6).
 - **Stub**: it follows T's role entries alone (spec/sync-set.md §2 Stubs): T's thing unit in the stub class (spec/sync-opens.md §4 Source), none of T's content.
 - One predicate decides read and kept unread: read exactly while a read secret of T is held. A change of holding never empties a store (spec/sync-judgement.md §6 Read and unread move).
 

@@ -424,10 +424,23 @@ pub enum ThingSync {
     /// Its thing unit: read, or, where the thing is held as a stub, for role entries alone
     /// (`Engine::thing_holdings` tells which).
     Read(Vec<Unit>),
-    /// Kept unread: its kept unit, by a sync secret alone (spec/sync.md §3).
+    /// Kept unread: its kept unit, by a sync secret alone (spec/sync.md §3), and its thing unit
+    /// as a stub (spec/sync-set.md §2 Stubs).
     Unread(Vec<Unit>),
     /// Held, with no unit this node may hold.
     Unsyncable,
+}
+
+impl ThingSync {
+    /// The units this node opens and judges as a reader does: each of a thing read or followed
+    /// as a stub, and the thing unit a node keeping the thing unread follows as a stub.
+    pub fn opened(&self) -> Vec<Unit> {
+        match self {
+            ThingSync::Read(ids) => ids.clone(),
+            ThingSync::Unread(ids) => ids.iter().filter(|s| !s.is_kept()).copied().collect(),
+            ThingSync::Unsyncable => Vec::new(),
+        }
+    }
 }
 
 /// How a node holds a unit (spec/sync.md §3).

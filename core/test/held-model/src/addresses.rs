@@ -28,7 +28,7 @@
 //! that level and holds a thing H covers at it. Two nodes share X's thing unit when an open both
 //! hold covers X at both: at read for two readers, at any level where one side holds X as a stub
 //! (the side holding X judges, the other cannot before it holds the role entries the unit
-//! brings). A reader shares T's kept unit with a node keeping T unread under any open covering T
+//! brings); a node keeping X unread follows X as a stub too. A reader shares T's kept unit with a node keeping T unread under any open covering T
 //! (readers hold kept units only toward keepers; between readers it carries nothing a thing unit
 //! does not, so it is not modelled). A wanted thing is shared by a peer holding it that judges an
 //! open both hold covers it, as a stub. A stub gets role commits alone; a keeper stores what a
@@ -595,9 +595,10 @@ impl Net {
         let mut records: Set = Set::new();
         let mut kept: Vec<(T, C)> = vec![];
         // Thing units.
-        for &x in va.read.iter().chain(&va.stubs) {
+        // a node keeping X unread follows X as a stub too (spec/sync-set.md §2 Stubs)
+        for &x in va.read.iter().chain(&va.stubs).chain(&va.kept) {
             let (a_read, b_read) = (va.read.contains(&x), vb.read.contains(&x));
-            if !(vb.read.contains(&x) || vb.stubs.contains(&x)) {
+            if !(vb.read.contains(&x) || vb.stubs.contains(&x) || vb.kept.contains(&x)) {
                 continue;
             }
             let ok = if a_read && b_read {

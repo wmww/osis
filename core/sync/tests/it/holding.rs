@@ -133,7 +133,11 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     let set = w.engine(i).sync_set().unwrap();
     let h: Vec<Holding> = set.ids.iter().filter(|(s, _)| s.tid == *t).map(|(_, h)| *h).collect();
-    h.iter().copied().max_by_key(|h| matches!(h, Holding::Read))
+    h.iter().copied().max_by_key(|h| match h {
+        Holding::Read => 2,
+        Holding::Unread => 1,
+        Holding::Stub => 0,
+    })
 }
 
 // spec/sync-set.md §2, spec/permissions.md §3: a strong grants nothing; removing a
