@@ -1,6 +1,8 @@
 # Certificates
 > Summary: Why signed role commits are the certificates (spec/permissions.md §4), what they leak, why a copy counts per unit, the cut (a copy holds the parts its unit's readers read, closed over evidence; boxes cut per holder, the sync-only cut without a header, its models and what is left), current `keys.0` and its measured cost, how long certificates a node took are kept (needs, dropped at a pass end), and the rejected alternatives. Which copies a unit requires: notes/evidence-derivation.md.
 
+Proposed simplification (not built): notes/evidence-design.md (a kept unit's walk's cut and `secrets.0` pieces go).
+
 Principle: **signed role commits are the certificates** and travel under the units where they are needed: checking a write on N needs the role grants of N's record chain and of the things the author acts through, which only holders can read. No verify role, no certificate format, no extra key.
 
 ## What travels

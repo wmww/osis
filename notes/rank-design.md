@@ -22,3 +22,4 @@ The dispute layer: trust sets, dispute detection and sides (engine `sides.rs`, `
 - A model (roles-model `paths`) of rank with backdating and holders, failing under weakened rules.
 - Account shapes (devices at one rank with or without a senior recovery holder) in osis-account and the app.
 - The API: rank on `grant`, re-rank, the default.
+- "With several paths, the most senior" must mean the writer states the most senior path: evidence holds only the stated path's grants (notes/evidence-design.md, What each party needs). Certificate-blob "rank" (spec/crypto.md §5) needs another name.
