@@ -648,6 +648,81 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing_spec_sync_opens_6
     }
 }
 
+// spec/sync-opens.md §6 (Served out: its credential stays spent while what decides its ending
+// entries is as when it closed): a proof whose epoch is not held here serves nothing, so a
+// removed holder's open by it is served out at once; once its epoch comes to be held (what it
+// serves may grow) the proof opens again.
+#[test]
+fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held_spec_sync_opens_6() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.table.epochs.insert(s1.pk(), 1);
+    k.table.removed.insert(K.tid);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+    k.settle();
+    assert!(!k.open(adv.peer, &K), "served out");
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "spent");
+    // a new head with s0's epoch held, the rotations superseding it as they were
+    let s2 = StepKeys::new(1, 2);
+    k.table.epochs.insert(s0.pk(), 0);
+    k.table.epochs.insert(s2.pk(), 2);
+    k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
+    k.settle();
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "its epoch held: it opens again");
+}
+
+/// Store `a` at step 1 keeps `n` things unread and holds no role for `b` on any; store `b` never
+/// acts on its removal: it holds step 0 alone, so every open is ended at `a`. Once each member
+/// is served out (`Reported::Served`), the pair reconnects with nothing changed: `a`'s opens work,
+/// its members on the new connection and the Hits `b` sends.
+fn removed_reconnect(n: u8) -> (osis_sync::opens::Work, usize, usize) {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let ks: Vec<Unit> = (0..n).map(|i| Unit::kept(Tid::from_bytes([i; 15]))).collect();
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    a.table.epochs.insert(s0.pk(), 0);
+    a.table.epochs.insert(s1.pk(), 1);
+    for k in &ks {
+        a.table.set(*k, Some(store_with(&s1, &[&s0])));
+        a.table.removed.insert(k.tid);
+        b.table.set(*k, Some(store(&s0)));
+    }
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.settle();
+    assert!(ks.iter().all(|k| p.a.opens.members(p.ca).get(k).is_some_and(|m| m.ended.is_some())), "ended at a");
+    for k in &ks {
+        p.a.opens.reported(osis_sync::opens::Reported::Served(p.ca, *k));
+    }
+    p.settle();
+    assert!(p.a.opens.members(p.ca).is_empty() && p.b.opens.members(p.cb).is_empty(), "served out: closed both sides");
+    p.close();
+    let before = p.a.opens.work();
+    let delivered = p.log.len();
+    p.connect(2, account(1), account(2));
+    p.run();
+    let hits = p.log[delivered..].iter().filter(|(ab, m)| !ab && matches!(m, Msg::Offer { .. })).map(|(_, m)| offered_hits(&[(p.cb, m.clone())])).sum();
+    (since(p.a.opens.work(), before), p.a.opens.members(p.ca).len(), hits)
+}
+
+// spec/sync-opens.md §6 (Served out), §5 (Testing: a Hit refused is tried again only once P is
+// re-marked): a removed store that never acts on its removal, once
+// served out, costs a reconnect as much at 10n things as at n: no ended member is told or read
+// again, and it Hits nothing (failed while an ended open stayed for good: one member per thing
+// at each reconnect).
+#[test]
+fn a_removed_store_served_out_reconnects_flat_spec_sync_opens_6() {
+    let (small, large) = (removed_reconnect(10), removed_reconnect(100));
+    assert_eq!((small.1, small.2), (0, 0), "no member, no Hit: {small:?}");
+    assert_eq!(small, large);
+}
+
 // spec/sync-opens.md §5 (Opening: a credential below an ended open's level replaces it, the units
 // needing that level staying ended): a reader lowered to sync Hits
 // its sync proof, of the head, on its read open ended by the read rotation; the thing unit, which

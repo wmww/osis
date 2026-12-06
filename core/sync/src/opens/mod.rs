@@ -3893,15 +3893,20 @@ impl Opens {
     }
 
     /// Judges the spent credential of P in record `rid` again: it goes once it would open P
-    /// otherwise than ended at the same service (no longer admissible, of the head here, or its
-    /// epoch's ending entries may have grown), and P is tested again.
+    /// otherwise than ended at the same service (no longer admissible, of the head here, its
+    /// epoch held where it was not, or its epoch's ending entries may have grown), and P is
+    /// tested again.
     fn judge_spent(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid) {
         let Some(x) = self.records.get(&rid).and_then(|r| r.spent.get(&p)).cloned() else { return };
         let stays = self.admissible(&p).is_some_and(|adm| {
             let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, ended: None, above: None, found: None, relist: false };
             let shown = adm.shows.iter().any(|y| y.credential() == x.by) || adm.tests.iter().any(|t| t.credential() == x.by) || matches!(x.by, Credential::ClaimKey(_));
             shown && !open_of_head(&adm, &o)
-        }) && x.at.0.map_or([0; 32], |at| ctx.holds.ending_mark(&p, at)) == x.mark;
+        }) && match x.at.0 {
+            Some(at) => ctx.holds.ending_mark(&p, at) == x.mark,
+            // no epoch held for it when it closed: it served nothing, so it goes once one is
+            None => ctx.holds.ended(&p, &x.by, x.bound) == x.at,
+        };
         if stays {
             return;
         }
