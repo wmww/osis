@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: reads unlike the reference, a thing's own units held unlike the model, store entries under a thing not held, a thing kept unread behind its readers' head, a caught-up reader lacking a must-hold body, a storm and a hang at full size, writes gone alike under a cover that turned invalid, an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: reads unlike the reference, a thing's own units held unlike the model, store entries under a thing not held, a thing kept unread behind its readers' head, a caught-up reader lacking a must-hold body, a storm at full size, writes gone alike under a cover that turned invalid, an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -7,17 +7,16 @@ Its classes are faces of issues/diverged-while-held.md.
 
 Each class is either a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; the 100 full-size seeds run in two `tools/heavy` holds of 50, about 120 s wall each). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`).
 
-Seen with the oracle on the current design (every thing under its own address); full size is 100 seeds, 21 failing and one hung.
+Seen with the oracle on the current design (every thing under its own address); full size is 100 seeds, 15 failing.
 
 | Class | Seeds failing |
 |---|---|
-| A node reads a thing unlike the reference | full size 5, 9, 15, 26, 31, 34, 44, 57, 64, 81, 83, 84, 95 |
+| A node reads a thing unlike the reference | full size 9, 15, 31, 57, 81, 83, 95 |
 | A thing's own units held unlike the model | full size 23 (none, model kept unread), 63 (none, model stub) |
 | Store entries under a thing the node does not hold | full size 3, 66 |
 | A thing kept unread behind its readers' head | small 3 (tools/known_failures.txt); full size 48, 85 |
 | A caught-up reader lacks a must-hold body at quiet | full size 13 |
 | A storm past the delivery cap | full size 52 |
-| A hang | full size 79: hangs with the model off too (`quiet_model` returning none, end checks off), so not the oracle |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | An engine Corrupt at the end of a history | none now |
 
