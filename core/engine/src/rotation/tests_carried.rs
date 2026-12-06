@@ -767,3 +767,33 @@ fn own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto
     },
     );
 }
+
+// spec/crypto.md §4 (Carried lowerings: judged on the lowered grant's own target): X holds read
+// on G, and W, an admin of X, also holds write on G directly; B removes W from X. A's next
+// rotation of G carries that removal, though W still writes G: the fork filter
+// (spec/permissions.md §5.4) drops a side's epochs by the lowering they carry. Failed when the
+// cut was judged by W's role on G.
+#[test]
+fn an_admin_removal_below_a_reader_is_carried_spec_crypto_4() {
+    let mut lp = synced(4);
+    let w = lp.peers[W].engine.tid();
+    let x = sealable_actor(&mut lp, B);
+    lp.peers[B].engine.grant(&x, &w, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    let g = sealable_actor(&mut lp, A);
+    lp.peers[A].engine.grant(&g, &x, &grant(Role::Read)).unwrap();
+    lp.peers[A].engine.grant(&g, &w, &grant(Role::Write)).unwrap();
+    lp.refer(B, x, g);
+    lp.sync_all().unwrap();
+    let before = commit_ids(&mut lp, B);
+    lp.peers[B].engine.lower(&x, &Lowering { holder: w, new: None, retain: None }).unwrap();
+    let rm: BTreeSet<CommitId> = commit_ids(&mut lp, B).difference(&before).copied().collect();
+    lp.sync_all().unwrap();
+    let a = lp.peers[A].engine.tid();
+    let before = commit_ids(&mut lp, A);
+    lp.peers[A].engine.run(|tx| super::rotate_now(tx, a, g, &[Role::Read].into())).unwrap();
+    let rot = *commit_ids(&mut lp, A).difference(&before).next().unwrap();
+    let carried: BTreeSet<CommitId> = lp.peers[A].engine.core.keysets_of(&g).filter(|(_, _, k)| k.since.is_some_and(|p| p.commit == rot)).flat_map(|(_, _, k)| k.lowerings.iter().copied()).collect();
+    assert_eq!(lp.peers[A].engine.core.role_now(&w, &g), Some(Role::Write), "W still writes G");
+    assert!(!rm.is_disjoint(&carried), "G's keyset carries W's removal from X");
+}

@@ -124,21 +124,23 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 }
 
 /// The lowerings a rotation of `a` carries (spec/crypto.md §4, Carried lowerings): the commits
-/// of the explicit lowerings on `a` held here that took a party below write or admin there, its
-/// own or through an actor below `a` at any depth (the walk records a lowering on everything the
-/// lowered grant's target reaches, spec/permissions.md §5.1 step 4), and that the party has not
-/// regained. A reader's removal records none: it stays hidden from what holds `a`.
+/// of the explicit lowerings held applied here on `a` or on anything below it at any depth (the
+/// walk records a lowering on everything the lowered grant's target reaches, spec/permissions.md
+/// §5.1 step 4) that took their holder below write or admin on their own target, which it has
+/// not regained there. The fork filter reads them (spec/permissions.md §5.4 Filter): a side's
+/// rotations after a fight carry its own lowering at every level above the fought thing. A
+/// reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-    // the cuts (spec/permissions.md §5.2) of the grants on `a` and into what reaches it, whose
-    // holder holds less on `a` at the end than the cut took
     let now = tl.roles_on(a, At::END);
     let mut out = BTreeSet::new();
     for t in now.keys().chain([a]).collect::<BTreeSet<_>>() {
+        let on_t = tl.roles_on(t, At::END);
         for (w, mc, op) in tl.held_on(t) {
             let Some(x) = tl.applied(&w) else { continue };
-            let below = if x.cuts(Role::Write) { Role::Write } else if x.cuts(Role::Admin) { Role::Admin } else { continue };
-            if op.holder.thing().and_then(|h| now.get(&h).copied()) < Some(below) {
+            // the highest of write and admin it cut the hop below
+            let Some(cut) = [Role::Admin, Role::Write].into_iter().find(|r| x.cuts(*r)) else { continue };
+            if op.holder.thing().and_then(|h| on_t.get(&h).copied()) < Some(cut) {
                 out.insert(mc.id);
             }
         }
