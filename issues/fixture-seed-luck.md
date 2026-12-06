@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: tests, sync
 
-Found by running osis-sync's default tests at `OSIS_SYNC_SALT=1..7` and with 1 to 5 store draws planted. Others it found: issues/fork-removal-unserved.md; the known failures `first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4` (passes at salt 1) and `growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3` (passes at salt 6).
+Found by running osis-sync's default tests at `OSIS_SYNC_SALT=1..7` and with 1 to 5 store draws planted. Others it found: issues/fork-removal-unserved.md, and the known failure `first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4` passing at salt 1.
 
 - **`differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1`**: its case (a pass begun while quiet waits out another) comes only at some draws: at salts 1, 2, 3, 6 and 3 planted draws, differential.rs:223 "quiet waited for a pass begun while it waited (0 waits)". At salts 4 and 5 a storm instead: harness/mod.rs:1084, "storm: past the cap of 2000 deliveries in one run ... node 3 stepped most (993 deliveries) ... partitioned {(0, 3), (1, 3)}". The storm is a bug of its own, untraced; the test wants its case constructed.
 - **`first::a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4`**: with 4 planted draws, first.rs:165 "node 0 fetched from node 2 again under one holding: [(BlobId(b5f266fe6cf10c98..), [Some(Read), Some(Read)])]". A double fetch some order reaches; untraced.
