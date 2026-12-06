@@ -1,6 +1,8 @@
 # Admin rank
 > Summary: Design (Tess's direction, modelled, not built): every admin grant carries a rank; an admin may touch only grants of holders it outranks, so no two admins can remove each other and admin disputes (forks) disappear. Verdict of the model, the rules (with what the model added), what follows, the deletion plan with what replaces each piece, the spec text for permissions §1-§2, the API and account shapes, open points. Replaces the forks proposal (issues/forks.md).
 
+**On hold (Tess): rank alone does not solve the double-spend problem.** One key can equivocate about its own past (two backdated handovers, each omitting the other), and without a witness nothing tells the genuine one from a fabricated one. Rank makes conflicts between different admins deterministic, but for a key's self-equivocation it picks "the timestamp decides": any key once senior can backdate a takeover, forever. The choices are: changing admin permanently impossible (rank alone); old admins keep the power to lock or destroy; forks; an external trust provider (rejected before). Rank is held until that choice is made.
+
 ## Verdict
 Rank works, with five walk rules the notes lacked. roles-model `paths::rank` (300,000 worlds with backdating, lists, holders and recovery commits; README, Rank) finds no failure: every node reads one roster from the commits alone (no trust set), no lowering's fate is a choice, a junior's backdated acts never survive a senior's lowering that did not list them, the abilities below work, and honest histories read as today's wherever rank did not act. Each of eight weakened rules fails a property. The trust set, sides, disputes and everything resting on them can go; nothing replaces them.
 
