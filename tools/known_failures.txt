@@ -23,4 +23,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=35853987846,OSIS_SYNC_SEEDS=1 issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/paired-node-no-account-role.md paired by node \d+, holds no role on its account at quiet
-osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/idle-reconnect-streams-rows-boxed.md store rows read <- streams
+osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/idle-reconnect-two-branches.md store rows read <- streams
