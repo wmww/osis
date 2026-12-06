@@ -374,6 +374,12 @@ impl Streams {
             Some(a) => ctx.store.position(a.as_bytes())?.is_none(),
             None => false,
         };
+        // a cursor or anchor of a history this store does not hold: the peer read a later store
+        // than this one, so the record's statements here are older than the peer's
+        // (spec/sync-opens.md §3 Statements: this side lists each open again)
+        if lost || own == Some(None) {
+            ctx.reported.push(Reported::Older(conn));
+        }
         let named = own.iter().chain(joins.iter().filter_map(|(_, _, p)| p.as_ref()));
         let mut whole = own.is_none() || own == Some(None) || lost;
         let mut trimmed = false;

@@ -777,6 +777,9 @@ pub struct Opens {
     /// Opens whose found state moved this step: what they share is computed again at the step's
     /// end of opens' part (`settle_pending`).
     pending: BTreeSet<(RecordId, Tid)>,
+    /// Connections whose peer named a cursor of a history this store does not hold
+    /// (`Reported::Older`): their found opens are listed again at the next tick.
+    older: BTreeSet<ConnId>,
     /// The memo effects the product's `Holds` settles.
     fx: holds::Fx,
     /// Stamped per connection as its reported positions move (`reported_at`: status follows it).
@@ -847,6 +850,7 @@ impl Default for Opens {
             ended: BTreeSet::new(),
             ceilings_at: 0,
             pending: BTreeSet::new(),
+            older: BTreeSet::new(),
 
             fx: holds::Fx::default(),
             reports: osis_base::memo::Stamps::named("opens: reports"),
@@ -1423,6 +1427,12 @@ impl Opens {
     /// Streams' word: the peer reported a position on `conn`.
     pub fn reported(&mut self, r: Reported) {
         let conn = r.conn();
+        if matches!(r, Reported::Older(_)) {
+            if self.conns.contains_key(&conn) {
+                self.older.insert(conn);
+            }
+            return;
+        }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.reported.take(r);
         self.reports.wrote(&conn, true);
@@ -1737,6 +1747,9 @@ impl Opens {
             if self.ok(read).is_none() {
                 return false;
             }
+        }
+        for conn in std::mem::take(&mut self.older) {
+            self.list_again(ctx, conn);
         }
         self.ceilings(ctx, moved);
         let conns: Vec<ConnId> = self.conns.keys().copied().collect();
@@ -2591,6 +2604,21 @@ impl Opens {
                 Some(f) => self.name_past(ctx, conn, p, f),
                 None => self.start_find(ctx, conn, p),
             }
+        }
+    }
+
+    /// Lists again each found open of `conn`'s record (spec/sync-opens.md §3 Statements): this
+    /// store is older than the one the peer read (restored, or a copy), so the peer may hold
+    /// statements of this side's that its held-set log no longer has, and this side lacks some of
+    /// the peer's; a listing round's answers replace both. Invariant: no statement either side
+    /// holds outlives a regression of the other's store past it. O(opens), and the listing.
+    fn list_again(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let found: Vec<Tid> = self.records.get(&rid).map(|r| r.opens.iter().filter(|(_, o)| o.found.is_some()).map(|(p, _)| *p).collect()).unwrap_or_default();
+        osis_base::trace::note(|| format!("opens: this store is older than the peer read on {conn:?}: listing {} opens again", found.len()));
+        for p in found {
+            self.unfound(rid, p);
+            self.start_find(ctx, conn, p);
         }
     }
 

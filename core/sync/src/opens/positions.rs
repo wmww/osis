@@ -16,12 +16,15 @@ pub enum Reported {
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
     Merged(ConnId, Unit),
+    /// The peer named a cursor of a history this store does not hold (restored from before what
+    /// the peer read, or a copy): this side's record is older than the peer's.
+    Older(ConnId),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Older(c) => *c,
         }
     }
 }
@@ -60,6 +63,7 @@ impl Positions {
                 }
                 Some(s)
             }
+            Reported::Older(_) => None,
         }
     }
 
