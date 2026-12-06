@@ -144,8 +144,8 @@ impl Core {
 
     /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
     /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
-    /// epochs of `r` stay current here until that commit is held elsewhere (spec/crypto.md §4
-    /// Established and current, Exception), so the node logs that very commit under them.
+    /// epochs of `r` stay current here until that commit is out (spec/permissions.md §3 Own
+    /// self-removal), so the node logs that very commit under them and keeps its units open.
     /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
     /// the holders through the mint admin, who learn from it alone that they hold the thing no
     /// more. Who writes it: the self-removal is the node's own (made here, signed as an own thing,

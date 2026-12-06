@@ -157,8 +157,8 @@ fn a_left_unit_stops_after_the_pass_in_flight_spec_sync_set_3() {
     assert_eq!(g.shredded.len(), 2, "once");
 }
 
-// spec/sync-set.md §3 (Release), spec/permissions.md §3 (Lost access: an own self-removal waits
-// until held elsewhere): a unit that left with an own self-removal waiting under it stays
+// spec/sync-set.md §3 (Release), spec/permissions.md §3 (Own self-removal: it waits until
+// out): a unit that left with an own self-removal waiting under it stays
 // synced, with no source or after its pass, until the wait ends; then it stops.
 #[test]
 fn a_left_unit_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3() {

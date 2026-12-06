@@ -139,7 +139,7 @@ fn a_stolen_node_removed_writes_nothing_valid_after_spec_permissions_8() {
     assert!(new_read.iter().all(|e| ep.role(Role::Read).secret(e).is_none()), "X holds no epoch of A made after its removal");
 }
 
-// spec/crypto.md §4 Exception (security; roles-model `leave`, control `-rotating`): node 0 makes
+// spec/permissions.md §3 Own self-removal (security; roles-model `leave`, control `-rotating`): node 0 makes
 // account A leave T while it may rotate T (it writes T directly, a node thing's write grant);
 // its leave holds back its encrypting there, so it rotates T before writing, and A's other node,
 // holding T through A alone, opens nothing written after the leave.

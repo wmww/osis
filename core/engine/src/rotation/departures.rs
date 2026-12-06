@@ -290,9 +290,9 @@ fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<o
 }
 
 /// Whether applied write `op` of `mc` on `a`, the newest changing the holder's grant there, is this
-/// node's own self-removal (spec/permissions.md §2, §3 Lost access): it lowers the grant, it is a
+/// node's own self-removal (spec/permissions.md §2, §3 Own self-removal): it lowers the grant, it is a
 /// self-removal, and it was made here, or by an own thing, or of a holder its own things
-/// administer (the account), whichever node made it: it waits for it to be held elsewhere.
+/// administer (the account), whichever node made it: it waits for it to be out.
 fn own_leaving_write(core: &Core, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {
     let Some(h) = op.holder.thing() else { return false };
     let own = own_author(core, &mc.id, &mc.signer) || administered(core, &h);
@@ -305,7 +305,7 @@ fn own_author(core: &Core, c: &osis_base::CommitId, signer: &Tid) -> bool {
 }
 
 /// Whether this node's own things administer `h` (its account): a self-removal of `h` is the
-/// node's own, whichever of `h`'s nodes made it (spec/crypto.md §4 Exception).
+/// node's own, whichever of `h`'s nodes made it (spec/permissions.md §3 Own self-removal).
 fn administered(core: &Core, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }

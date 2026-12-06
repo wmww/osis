@@ -20,9 +20,8 @@
 //!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
-//! - per self-removal the engine waits on: done once, under each read S it has a body under, it
-//!   is held elsewhere or no peer but this account's own nodes shares S (spec/permissions.md §3
-//!   Lost access); with no such S, at once. Told to the engine (`removal_done`);
+//! - per self-removal the engine waits on: whether it is out (spec/permissions.md §3 Own
+//!   self-removal, `removal_done`). Told to the engine (`Engine::removal_done`);
 //! - complete passes (§1) of each unit the engine wants one of, a fresh Pull at each source,
 //!   ended by every source caught up since and every recorded peer read at its next connection,
 //!   or `PASS_WAIT_MS` on the monotonic clock; each end told to the engine
@@ -1133,7 +1132,7 @@ fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position
     shown || src.class == SourceClass::Reader && first.is_some_and(|f| at.is_some_and(|p| p >= f) && until.is_none_or(|u| f <= u))
 }
 
-/// Whether sync is done waiting for self-removal `c` (spec/permissions.md §3 Lost access): under
+/// Whether self-removal `c` is out (spec/permissions.md §3 Own self-removal): under
 /// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it (§2) to
 /// wait for (`Opens::waited`), and no peer leaving by it (the account's other nodes, a group's
 /// members) sharing S that does not hold it (`Ground::leavers_waited`). With no such S, done at

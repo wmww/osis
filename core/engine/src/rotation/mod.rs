@@ -266,14 +266,14 @@ pub(crate) fn uncovered_by<'d>(tx: &mut Tx<'_>, x: &Tid, r: Role, k: &osis_crypt
 /// encrypting (spec/crypto.md §4, Encrypting under). Counted, a node removed from holder M
 /// before M's new keyset reached it left M out of what it rotated and, gone from M, could never
 /// re-seal it. Also less a departure made by this node's own self-removal of another holder (an
-/// actor it administers, a link key) while sync waits on it (`held_wait`, spec/crypto.md §4
-/// Exception): the self-removal carries no rotation, so counted it would keep the node from
+/// actor it administers, a link key) not yet out (`held_wait`, spec/permissions.md §3 Own
+/// self-removal): the self-removal carries no rotation, so counted it would keep the node from
 /// logging that very commit, and the wait it is held for would end with no peer told.
 ///
-/// The self-removal exception holds only for a node that may not rotate the role (`r`; `None`:
-/// every role the departure concerns): one that may rotates first, and logs its leave under the
-/// new epoch, so what it writes after the leave is never sealed to the party that left
-/// (spec/crypto.md §4 Exception; roles-model `leave`, control `-rotating`).
+/// Left out only for a role the node may not rotate (`r`; `None`: every role the departure
+/// concerns): one that may rotates first, and logs its leave under the new epoch, so what it
+/// writes after the leave is never sealed to the party that left (roles-model `leave`, control
+/// `-rotating`).
 pub(crate) fn others(core: &Core, x: &Tid, r: Option<Role>, deps: Vec<Departure>) -> Vec<Departure> {
     let me = core.tid();
     let rot = may_rotate(core, &me, x);

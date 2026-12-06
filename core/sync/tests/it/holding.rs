@@ -370,8 +370,8 @@ fn removing_the_only_path_parks_its_entries_spec_permissions_3() {
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
 }
 
-// spec/permissions.md §3 (Lost access: a node that lost read through its own self-removal drops
-// once the commit is held elsewhere): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
+// spec/permissions.md §3 (Own self-removal: a node that lost read through its own self-removal
+// drops once the commit is out): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
 // secrets and store until Bob holds the removal, so Bob's roster loses T0 as the reference's.
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
@@ -390,8 +390,8 @@ fn a_self_removal_of_the_only_path_reaches_the_reader_spec_permissions_3() {
     assert_eq!(roster, vec![bob], "Bob holds the removal");
 }
 
-// spec/sync-set.md §3 (Release; Stopping), spec/permissions.md §3 (Lost access): as above, but
-// Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
+// spec/sync-set.md §3 (Release; Stopping), spec/permissions.md §3 (Own self-removal): as above,
+// but Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
 // keeps syncing it until Bob, back, holds the removal.
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
@@ -689,9 +689,9 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
     w.run();
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/commits.md §4 (Outside the node closure), spec/crypto.md
-// §4 (Exception: the derived epochs a self-removal of the record grant lapses stay current at its
-// author until it is held elsewhere), spec/sync-set.md §3 (To be waited for: a peer with no role on
+// spec/sync-set.md §2 (T's keys open), spec/commits.md §4 (Outside the node closure), spec/permissions.md
+// §3 (Own self-removal: the derived epochs a self-removal of the record grant lapses stay current
+// at its author until it is out), spec/sync-set.md §3 (To be waited for: a peer with no role on
 // T2 is none for that self-removal): Bob's node 1 makes T0 and grants Alice read on it; his node 2
 // mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 (T2 made
 // independent) and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,

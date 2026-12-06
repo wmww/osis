@@ -3,7 +3,7 @@
 
 Spec: spec/sync-set.md §3. Overview: notes/sync.md. What leaves is the node closure's (notes/node-closure.md).
 
-**Principle:** a thing goes when its last reference goes, after the pass in flight with the connected sources; nothing waits for an absent peer, the node's own writes not held elsewhere included; only an own self-removal keeps each unit it has a body under synced while it waits (spec/permissions.md §3 Lost access), so it still reaches the peers it waits for.
+**Principle:** a thing goes when its last reference goes, after the pass in flight with the connected sources; nothing waits for an absent peer, the node's own writes not held elsewhere included; only an own self-removal keeps each unit it has a body under synced until it is out (spec/permissions.md §3 Own self-removal), so it still reaches the peers it waits for.
 
 ## What this node syncs
 One value: the sync set, and each unit that left it while it waits to stop. `leave` alone follows the engine's sync set (`Engine::sync_held_added`, then `sync_held` per key) and writes the value into the store (`Store::set_holdings`, stamped per S, fed by `Store::syncs_feed`). Every other module follows the store's value, never the engine's sync set: store, opens and dials by their own `set::SyncsFollow`, unread by its own, status by `Store::syncs` whole, read, streams and deposits by `Store::synced`/`holding`. So a waiting S stays open, served, logged into and judged as before, with no per-module case. `leave` settles first in each round, so no module sees S drop and come back.
