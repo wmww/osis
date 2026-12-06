@@ -126,6 +126,11 @@ pub struct EpochInfo {
     /// no frozen keyset: current here, due a rotation by a node that may rotate the role. Set on
     /// the view, never stored.
     pub unkeyed: bool,
+    /// A frozen epoch that is not the derivation at the epoch of the mint admin its frozen keyset
+    /// names, at a node deriving there (spec/crypto.md §4 Derived epochs, Freezing: a junk
+    /// keyset's own epoch): current, due a rotation by a node that may rotate the role. Set on the
+    /// view, never stored.
+    pub junk: bool,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/crypto.md §4 Lists): the epochs (only
@@ -1108,12 +1113,18 @@ impl ActorEpochs {
             // through the mint admin without a current epoch, whatever it names or boxes)
             let junk: BTreeSet<Epoch> = re.map.values().filter_map(|i| i.rotations.values().find_map(|l| l.frozen).filter(|b| i.derived.is_none_or(|d| d.base != *b))).collect();
             let unkeyed: BTreeSet<Epoch> = re.map.iter().filter(|(_, i)| !i.is_frozen() && i.secret.is_some() && i.derived.is_some_and(|d| junk.contains(&d.base))).map(|(e, _)| *e).collect();
+            // the epochs of the mint admin this node derives at
+            let deriving: BTreeSet<Epoch> = re.map.values().filter(|i| i.secret.is_some()).filter_map(|i| i.derived.map(|d| d.base)).collect();
             for (e, i) in re.map.iter_mut() {
                 // a derived epoch supersedes no frozen one: concurrent freezes fork
-                i.supersedes.retain(|x| !frozen.contains(x) && !unkeyed.contains(x));
+                if i.derived.is_some() {
+                    i.supersedes.retain(|x| !frozen.contains(x) && !unkeyed.contains(x));
+                }
                 if frozen.contains(e) {
                     i.established = None;
                     i.lapsed = false;
+                    // a junk keyset's own epoch, where this node derives at the epoch it names
+                    i.junk = i.rotations.values().find_map(|l| l.frozen).is_some_and(|b| deriving.contains(&b) && i.derived.is_none_or(|d| d.base != b));
                     continue;
                 }
                 if unkeyed.contains(e) {
@@ -1160,8 +1171,10 @@ impl ActorEpochs {
                 }
             }
             // a salt's epochs: derived ones, and its salt rotation's own (known by its commit where
-            // the base's secret is not held)
-            let by_salt: BTreeMap<[u8; 16], BTreeSet<Epoch>> = re.map.iter().flat_map(|(e, i)| i.derived.map(|d| d.salt).into_iter().chain(i.rotations.values().filter_map(|l| l.salt.map(|s| s.salt))).map(move |s| (s, *e))).fold(BTreeMap::new(), |mut m, (s, e)| {
+            // the base's secret is not held); a frozen one counts as of the zero salt at every node,
+            // whether it derives there or not, so a rotation listing it supersedes it alike
+            let frozen = |i: &EpochInfo| i.is_frozen().then_some(ZERO_SALT);
+            let by_salt: BTreeMap<[u8; 16], BTreeSet<Epoch>> = re.map.iter().flat_map(|(e, i)| i.derived.map(|d| d.salt).into_iter().chain(frozen(i)).chain(i.rotations.values().filter_map(|l| l.salt.map(|s| s.salt))).map(move |s| (s, *e))).fold(BTreeMap::new(), |mut m, (s, e)| {
                 m.entry(s).or_insert_with(BTreeSet::new).insert(e);
                 m
             });
@@ -1207,6 +1220,7 @@ impl ActorEpochs {
                 i.lapsed = false;
                 i.unfrozen = false;
                 i.unkeyed = false;
+                i.junk = false;
             }
         }
         self

@@ -337,9 +337,9 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
     let roles: Vec<Role> = ROLES.into_iter().filter(|r| may.contains(r) && !kept.contains(r) && role_boxed(tx.core, a, *r).is_some() && (!epochs.role(*r).current().is_empty() || lapsed(*r))).collect();
     for r in roles {
         let held = tx.core.names_held(a);
-        // a frozen epoch no frozen keyset names (a junk keyset's, spec/crypto.md §4 Derived
-        // epochs, Freezing): outside the mint admin nobody knows it
-        let unkeyed = epochs.role(r).current().iter().any(|e| epochs.role(r).get(e).is_some_and(|i| i.unkeyed));
+        // a frozen epoch no frozen keyset names, or a junk keyset's own (spec/crypto.md §4 Derived
+        // epochs, Freezing): outside the mint admin nobody knows the one, inside it the other
+        let unkeyed = epochs.role(r).current().iter().any(|e| epochs.role(r).get(e).is_some_and(|i| i.unkeyed || i.junk));
         let mut due = blocked.contains(&r) || lapsed(r) || unkeyed;
         // any current epoch, not only the newest, missing a known departure: a fork made unaware
         // of it stays current otherwise and may win the (n, nonce) order, and a holder

@@ -1002,8 +1002,8 @@ fn a_junk_step_entry_leaves_others_claims_found_spec_sync_store_3() {
 }
 
 /// Peer `i`'s hostile grant to `h` of read on D, freezing D's read and sync each at a made-up
-/// epoch (a secret of its choosing) at its newest held derived epoch's n and epoch of M, H boxed
-/// it and M boxed junk. The made-up epochs, by role.
+/// epoch (a secret of its choosing) at its newest held epoch's n and its newest held epoch of M,
+/// H boxed it and M boxed junk. The made-up epochs, by role.
 fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::collections::BTreeMap<Role, osis_crypto::Epoch> {
     let me = lp.peers[i].engine.tid();
     let v = lp.peers[i].engine.epochs(&d).unwrap();
@@ -1011,7 +1011,7 @@ fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::col
     let (mut frozen, mut out) = (Vec::new(), std::collections::BTreeMap::new());
     for (r, seed) in [(Role::Read, 7u8), (Role::Sync, 8)] {
         let (e, _) = v.role(r).newest_held().unwrap();
-        let base = v.role(r).get(&e).and_then(|x| x.derived).unwrap().base;
+        let base = lp.peers[i].engine.epochs(&m).unwrap().role(r).newest_held().unwrap().0;
         let s = osis_crypto::Secret32::from_bytes([seed; 32]);
         let x = osis_crypto::Epoch::derive(&d, r, e.n(), &s).unwrap();
         // junk for M: a box of another epoch, keyed at x
@@ -1103,4 +1103,140 @@ fn a_junk_freezes_derivation_is_rotated_away_spec_crypto_4() {
     lp.sync_all().unwrap();
     let p1 = lp.peers[1].engine.tid();
     assert!(lp.peers[1].engine.run(|tx| super::blocked_roles(tx, &p1, &d)).unwrap().contains(&Role::Read), "peer 1's derivation blocked");
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing: a freeze arriving after a random rotation is
+// superseded on arrival); model freeze. D's read and sync go random (peer 0 rotates them); then
+// peer 1, a reader of M with may-grant and of D, writes a junk freeze with its grant to H. On a
+// random thing a reader makes no epoch: the made-up epochs must not be current at either peer.
+#[test]
+fn a_junk_freeze_after_a_random_rotation_gives_nothing_spec_crypto_4() {
+    let (mut lp, m, d, h) = may_grant_through(Role::Read);
+    let p1 = lp.peers[1].engine.tid();
+    lp.peers[0].engine.grant(&d, &p1, &grant(Role::Read)).unwrap();
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+    lp.sync_all().unwrap();
+    assert!(!derived_current(&lp, 1, d, Role::Read), "D's read random");
+    let junk = junk_freeze(&mut lp, 1, d, m, h);
+    for i in 0..2 {
+        let v = lp.peers[i].engine.epochs(&d).unwrap();
+        for (r, x) in &junk {
+            assert!(!v.role(*r).is_current(x), "{r:?}: the made-up epoch current at peer {i}");
+        }
+    }
+}
+
+// spec/crypto.md §4 Encrypting under (a junk keyset's own epoch is due a rotation where the node
+// derives at its epoch of M), Derived epochs (Freezing); model freeze (`Due`: a writer through M
+// rotates a current epoch it does not hold). D frozen by peer 0's grant to G; then peer 1 junk-
+// freezes with its grant to H, whose keys peer 0 lacks. Peer 0, which may rotate D, rotates before
+// it writes, superseding the made-up epochs at both peers. Failed with the junk epoch due nothing
+// (current at every node until some other rotation was due).
+#[test]
+fn a_junk_freeze_after_an_honest_one_is_rotated_away_spec_crypto_4() {
+    let (mut lp, m, d, _) = may_grant_through(Role::Read);
+    let g = super::tests::sealable_actor(&mut lp, 0);
+    let h = super::tests::sealable_actor(&mut lp, 1);
+    lp.sync_all().unwrap();
+    lp.peers[0].engine.grant(&d, &g, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    let junk = junk_freeze(&mut lp, 1, d, m, h);
+    for (r, x) in &junk {
+        assert!(lp.peers[0].engine.epochs(&d).unwrap().role(*r).reading_secret(x).is_none(), "{r:?}: peer 0 holds no made-up secret");
+    }
+    write(&mut lp, 0, d, 5);
+    lp.sync_all().unwrap();
+    assert!(keyset(&mut lp, 0, d, Role::Read).is_some_and(|k| k.frozen.is_none() && k.salt.is_none()), "D's read rotated random before the write");
+    for i in 0..2 {
+        let v = lp.peers[i].engine.epochs(&d).unwrap();
+        for (r, x) in &junk {
+            assert!(!v.role(*r).is_current(x), "{r:?}: the made-up epoch current at peer {i}");
+        }
+    }
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(5)), "peer 1 reads the write");
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing), spec/permissions.md (Same thing, other cost); model
+// freeze, controls `E_box`, `E_first`. A differential: one random script on D derived (unshared)
+// and on D random (boxed to M from a first grant and rotation): peer 0 (M's admin) and peer 1 (M's
+// reader with may-grant) grant read to fresh actors, peer 1 also freezes junk to actors only it
+// holds, M rotates, peer 0 writes, with syncs between at random. After each step's sync, in both
+// worlds, both peers hold a current read and sync epoch of D and peer 1 reads the last write; an
+// honest grantee granted before any junk freeze and boxed at a current read epoch on the random D
+// is so on the derived one. Failed when a node through
+// M held the frozen epoch its box carried (a junk freeze left it nothing current). Seeds:
+// OSIS_FREEZE_START, OSIS_FREEZE_SEEDS (default 0..32).
+#[test]
+#[ignore = "property"]
+fn a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4() {
+    use osis_crypto::{RngCore, SeededRng};
+    let replay = |s: u64| format!("OSIS_FREEZE_START={s} OSIS_FREEZE_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4");
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_FREEZE_START", "OSIS_FREEZE_SEEDS", 0..32);
+    seeds.run("rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4", replay, |seed| {
+        let mut rng = SeededRng::from_u64(seed ^ 0x6672_7a65);
+        let script: Vec<Vec<(u64, bool)>> = (0..4).map(|_| (0..1 + rng.next_u64() % 3).map(|_| (rng.next_u64() % 5, rng.next_u64() % 2 == 0)).collect()).collect();
+        let worlds: Vec<Vec<Vec<bool>>> = [false, true].into_iter().map(|rnd| {
+            let (mut lp, m, d, x0) = may_grant_through(Role::Read);
+            let honest: Vec<Tid> = (0..6).map(|_| super::tests::sealable_actor(&mut lp, 0)).collect();
+            let hostile: Vec<Tid> = (0..4).map(|_| super::tests::sealable_actor(&mut lp, 1)).collect();
+            if rnd {
+                lp.peers[0].engine.grant(&d, &x0, &grant(Role::Read)).unwrap();
+                rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+            }
+            lp.sync_all().unwrap();
+            assert_eq!(derived_current(&lp, 0, d, Role::Read), !rnd, "seed {seed}: the world");
+            let (mut granted, mut hi, mut ji, mut last) = (Vec::new(), 0, 0, None);
+            let mut out = Vec::new();
+            for (s, ops) in script.iter().enumerate() {
+                for (op, sync) in ops {
+                    match op {
+                        0 | 1 if hi < honest.len() => {
+                            lp.peers[*op as usize].engine.grant(&d, &honest[hi], &grant(Role::Read)).unwrap();
+                            // after a junk freeze, the rotation it costs a writer through M may
+                            // strand a grantee boxed concurrently until a re-seal (issue
+                            // junk-freeze-costs-a-rotation)
+                            if ji == 0 {
+                                granted.push(honest[hi]);
+                            }
+                            hi += 1;
+                        }
+                        2 if ji < hostile.len() => {
+                            junk_freeze(&mut lp, 1, d, m, hostile[ji]);
+                            ji += 1;
+                        }
+                        3 => {
+                            rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+                        }
+                        4 => {
+                            let v = last.as_ref().map_or(1, |x| if let osis_base::Value::Int(n) = x { n + 1 } else { 1 });
+                            write(&mut lp, 0, d, v);
+                            last = Some(osis_base::Value::Int(v));
+                        }
+                        _ => {}
+                    }
+                    if *sync {
+                        lp.sync_all().unwrap();
+                    }
+                }
+                lp.sync_all().unwrap();
+                let at = format!("seed {seed}, rnd {rnd}, step {s} of {script:?}");
+                for i in 0..2 {
+                    let v = lp.peers[i].engine.epochs(&d).unwrap();
+                    for r in [Role::Read, Role::Sync] {
+                        assert!(v.role(r).newest_held().is_some(), "{at}: peer {i} holds no current {r:?} epoch");
+                    }
+                }
+                if last.is_some() {
+                    assert_eq!(reads(&mut lp, 1, d), last, "{at}: peer 1 reads the last write");
+                }
+                let current = lp.peers[0].engine.epochs(&d).unwrap().read.current();
+                out.push(granted.iter().map(|g| boxed_at(&mut lp, 0, d, *g, Role::Read).iter().any(|e| current.contains(e))).collect());
+            }
+            out
+        }).collect();
+        // a random D pays a rotation where M's rotation made its box to M stale, stranding a
+        // grantee boxed concurrently until a re-seal; a derived D never strands more
+        let (der, rnd) = (worlds[0].concat(), worlds[1].concat());
+        assert!(der.iter().zip(&rnd).all(|(d, r)| *d || !*r), "seed {seed}: a grantee holding a current epoch on a random D, none on a derived one: {der:?} vs {rnd:?}, over {script:?}");
+    });
 }

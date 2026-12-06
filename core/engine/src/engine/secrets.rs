@@ -120,9 +120,8 @@ impl Core {
         let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
         e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
         e.establish(&self.names_held(tid));
-        if let Some(b) = base {
-            e.settle_derived(b);
-        }
+        // with no epoch of the mint admin held, frozen epochs are superseded by salt alike
+        e.settle_derived(base.unwrap_or(&ActorEpochs::default()));
         crate::rotation::floors::set(self, tid, &mut e);
         crate::rotation::members::set_foreign(self, tid, &mut e);
         Some(e)

@@ -23,4 +23,4 @@ Properties: `NoRefuse` (whoever may grant can), `HeldNoWriter` (no writer acting
 
 A junk freeze is no difference from a random thing: its grantee holds a secret nobody else does (as a reader boxing junk to its grantee there), and nothing else changes.
 
-Not modelled: read apart from sync, floors, forks of D other than freezes, writes.
+Not modelled: read apart from sync, floors, forks of D other than freezes, writes, the zero salt (in the engine a freeze arriving after a random rotation is superseded on arrival; here a blind one stands until the next rotation).
