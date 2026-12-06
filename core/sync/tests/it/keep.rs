@@ -403,3 +403,22 @@ fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone_spec_permissions_4
     }
     assert!(w.engine(0).certificate_records(&kept).unwrap().is_empty(), "T's kept unit carries records");
 }
+
+// spec/permissions.md §4 (Evidence of a unit: the evidence of each body under S, for each thing
+// of S's scope it has a part on): T strongs D, which grants T read; node 1 keeps T unread and
+// node 2 reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on
+// D (on no path T's writers write along), writes D: node 2 takes it from T's kept unit with its
+// evidence (node 4's record and its account's grant to it) and reads it.
+#[ignore = "issues/kept-unit-evidence-only-its-thing.md"]
+#[test]
+fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_spec_permissions_4() {
+    use crate::harness::script::*;
+    let mut w = crate::harness::history::world_of(0, 4, 4);
+    w.cap = crate::harness::WIDE_CAP;
+    let steps = [New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads), Strong(0, Some(0), 1), Grant(0, 1, 3, Writes), Run, Partition(2, 0), Partition(2, 3), Pair(3), Partition(2, 4), Run, Write(4, 1), Run];
+    let _ = crate::harness::play(&mut w, &steps, String::new());
+    let d = w.history.things[1].0;
+    let want = crate::harness::history::reads(w.engine(4), &d).value;
+    assert_eq!(crate::harness::history::reads(w.engine(0), &d).value, want, "node 0 reads node 4's write");
+    assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
+}

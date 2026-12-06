@@ -9,7 +9,7 @@ Encoding: spec/wire.md §4. Fields:
 - Kind: content or role (§2); compaction-snapshot marker.
 - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3).
 - Optional `expires` (§6), the expiry of every delta of the commit.
-- Aspect list: per touched `(tid, ak)`: counter range `[lo, hi)`, purge-by (§5), the delta hash of its one delta (of each piece, for a `secrets.0` written per holder, spec/wire.md §4 Pieces), and for a durable signal's delta optionally the fire it `replaces` (§5 Signals).
+- Aspect list: per touched `(tid, ak)`: counter range `[lo, hi)`, purge-by (§5), the delta hash of its one delta, and for a durable signal's delta optionally the fire it `replaces` (§5 Signals).
 - Optional purge request (§5), optional `undoes: commit ID` (§7).
 - A 16-byte random blind (spec/crypto.md §4 Names, §5 Path entry).
 - Lowerings made as explicit writes only: the frontier (spec/permissions.md §5.1 Frontier), inline or as a link to a chunk tree when it exceeds `CHUNK_THRESHOLD` (spec/data-model.md §6).
@@ -174,7 +174,7 @@ Every delta carries its **purge-by** on the wire: who may purge it; its commit c
   - a write of a delta invalid here does not die (spec/crdt.md §4.6).
 
 ### Covered
-- A body is **covered** by a valid snapshot the node holds (spec/permissions.md §5.2) when joining each of its deltas into the snapshot's fragment of that aspect (a pieced snapshot's: the join of its valid pieces the node holds, their tables joined, spec/wire.md §4 Pieces) leaves its canonical bytes unchanged (spec/crdt.md §3.3): every live write of the body is in the snapshot, and canonical form carries no dead content. A held body is judged by this join whatever the snapshot's tables say.
+- A body is **covered** by a valid snapshot the node holds (spec/permissions.md §5.2) when joining each of its deltas into the snapshot's fragment of that aspect leaves its canonical bytes unchanged (spec/crdt.md §3.3): every live write of the body is in the snapshot, and canonical form carries no dead content. A held body is judged by this join whatever the snapshot's tables say.
   - A node MUST NOT count a body covered unless the snapshot holds each live write of the body with the body's payload: a copy held with another payload leaves the body uncovered whichever wins the copy order (spec/crdt.md §4.1).
   - A snapshot body is covered only if it is stamped no later than the covering snapshot.
   - A cover lasts as long as what it covers: a snapshot with an expiry T (spec/crdt.md §8) covers only a body whose commit expires no later than T; one without covers any.

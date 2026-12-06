@@ -1,5 +1,5 @@
 # What an account's nodes add to every unit
-> Summary: Copies of certificates are cut per unit (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); `Contents` paging is unbuilt, so a rotation of about 6,000 holders passes `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut` and `box_cut`'s sync-only world; a stub holder fetches a holder's rotation commits whole.
+> Summary: Copies of certificates are cut per unit (spec/permissions.md §4 Copies; notes/certificates.md The cut). Left: a held copy holding more than S's cut stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut`, which still models boxes to T in X's stub under T's unit.
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
@@ -14,6 +14,5 @@ Such a held blob is no log of the body (`body_held_by` takes exactly the cut) bu
 After a removal each unit carries the removal's rotation cut to `keys.0`, about 130 B per box record, four roles a node: 526 B a node. They serve Foreign alone (spec/crypto.md §4 Box records). Lever: one record per holder per rotation, a quarter of the bytes.
 
 ## Other gaps
-- **`Contents` paging** (spec/wire.md §4 Pieces): a section's `[Part*]` is not paged.
-- **Models**: the engine against held-model `copy_cut`'s hand worlds and `box_cut`'s sync-only world: not ported.
-- **A stub holder's own rotation pieces**: it fetches a holder's rotation commits whole (spec/sync-store.md §6 Role entries); picking out its piece needs a way to name a holder's piece to it alone.
+- **Large rotations**: a rotation's `secrets.0` is one delta, which pages as any (spec/crdt.md §8); no test checks one boxing thousands of holders fits `MAX_BLOB`.
+- **Models**: the engine against held-model `copy_cut`'s hand worlds: not ported. `copy_cut` still models X's stub in T's unit with its boxes to T; a stub now comes from X's own thing unit and no copy carries a box (spec/permissions.md §4).

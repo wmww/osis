@@ -1,10 +1,12 @@
 # A kept unit carries its thing's certificates only
-> Summary: Guessed from reading, not reproduced: the engine names certificate copies per read thing with its unit {T} (`evidence::kept`, `Engine::certified_of`), and `bodies_at` gives a kept unit T's certificates alone, filtered by `outside`. spec/permissions.md §4 Evidence of a unit wants the evidence of every body under the kept unit, so a closure thing D whose writers write along paths T's writers do not would pend at a reader served by keepers alone.
+> Summary: A reader of T served by a keeper alone pends a closure thing D's commit written by a node on no path T's writers write along: T's kept unit lacks that commit's evidence (the writer's record, its account's grant), because the engine derives a kept unit's certificates as T's thing unit's (`evidence::kept` joins each read thing with itself alone; `bodies_at` filters them by `outside`). spec/permissions.md §4 Evidence of a unit wants the evidence of every body under the unit.
 > Priority: normal
 > Tags: engine, sync
 
-Cause: guessed (`core/engine/src/sync/bodies.rs` `sync_bodies_read`, `bodies_at`; `core/engine/src/evidence/kept.rs` adds each read thing as a unit joined with itself alone).
+Checked: osis-sync `keep::a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_*` (ignored on this issue) fails at core/sync/tests/it/keep.rs:423, "node 2 reads node 4's write by T's kept unit": node 2 holds the commit pending as `MissingChain(node 4's tid)`. Node 4 is paired after node 2 is cut off from every node but the keeper.
 
-Test first: T strongs D. Account B (not T's writers) holds write on D, and B's node writes D along [B's node, B, D]. A reader of T whose only peer is a keeper of T then fetches T's kept unit. Expected by spec: B's grant to its node, as a copy under T's kept unit, so D's commit applies. Suspected: it is missing and the commit pends.
+Cause (consistent with the failure, not traced line by line): certificates are derived per read thing (`Certified` keyed by `Tid`, `Engine::certified_of(c, t)`), over an evidence derivation whose unit for `t` is `{t}` (`core/engine/src/evidence/kept.rs`). A kept unit shares its thing unit's certificates, so the evidence of a body on D reaches the bag only where T's certificates happen to name it too.
 
-Design context: notes/evidence-design.md (Cost findings touching evidence).
+Fix direction: the derivation's units keyed by `Unit`, a kept unit read here (`kept_at_readers`) a unit of its own with its readable closure as scope; `Certified`, `CertRecords` and the walk keyed alike (a kept unit has no walk's cut, spec/permissions.md §4 Copies).
+
+Design context: notes/evidence-design.md.
