@@ -749,7 +749,8 @@ impl Engine {
 
     /// The role whose epochs certificate `cert` of `g`'s units (carrying `parts` of its
     /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
-    /// (`Certs::walk`), else read.
+    /// (`Certs::walk`), else read. A kept unit carries no certificate the walk reads
+    /// (`Engine::bodies_for`, `Engine::certificate_records`), so its are all read's.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();

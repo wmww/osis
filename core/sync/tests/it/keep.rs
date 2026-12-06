@@ -342,7 +342,7 @@ fn commits_of(w: &mut World, i: usize, blobs: impl IntoIterator<Item = osis_base
 // T's kept unit's scope its readable closure): node 0 makes T and X, X written `k` times;
 // node 1 keeps T unread, node 2 (never meeting node 1, so holding no kept unit) reads T and X, and
 // T reads X. Node 0 attaches X to T (T's strong to X): node 2, a reader of both, takes the
-// strong's commit alone, and node 1 takes every commit of X under T's kept unit, whatever `k`
+// strong's commit alone, and node 1 takes every body of X under T's kept unit, whatever `k`
 // (fails with a kept unit carrying only its own thing's commits: node 1 takes the strong alone).
 #[test]
 fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_set_2() {
@@ -356,7 +356,10 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_s
         let (t, x) = (w.history.things[0].0, w.history.things[1].0);
         let kept = osis_blob::Unit::kept(t);
         let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
-        let x_commits = commits_of(&mut w, 0, x_blobs);
+        // X's bodies, not the certificates its thing unit carries: T's keepers take those of T's
+        // walk by T's thing unit
+        let xu = osis_blob::Unit::thing(x);
+        let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, None)).is_some_and(|m| !m.certificate)).collect();
         let (before1, before2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
         let _ = crate::harness::play(&mut w, &[Strong(0, Some(0), 1), Run], String::new());
         let (after1, after2) = (held_blobs(&mut w, 1), held_blobs(&mut w, 2));
@@ -371,4 +374,32 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_s
         assert!(missing.is_empty(), "k {k}: node 1 takes X's {} commits under T's kept unit: {} missing", x_commits.len(), missing.len());
         assert!(new1.difference(&x_commits).count() == 1 && new1.contains(new2.first().unwrap()), "k {k}: node 1 takes X and the strong alone");
     }
+}
+
+// spec/permissions.md §4 (Copies: a kept unit carries S's cut where it holds a part the walk's cut
+// does not, and nothing under a sync roles secret but its thing's role entries), spec/sync-set.md
+// §2 (Stubs: a keeper follows T's thing unit as a stub, whose walk's cut serves it): node 1 keeps
+// T unread and node 2 reads it, reaching node 1 alone. Node 3, newly paired to T's admin account,
+// gives the public sync on T: the evidence of that role entry (the account's grant to node 3)
+// goes in T's thing unit's walk's cut and in no copy of T's kept unit, and both node 1 and node 2
+// judge the grant. Every certificate T's kept unit needs here is the walk's (T's writers write
+// T's content along the paths they grant along), so it carries none: no copy, header-only copy
+// or record (fails with a kept unit carrying the walk's copies, its header-only copies or its
+// records).
+#[test]
+fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone_spec_permissions_4() {
+    use crate::harness::script::*;
+    let (mut w, t, _) = crate::harness::history::three(Reads, 2);
+    w.cap = crate::harness::WIDE_CAP;
+    w.partition(0, 2);
+    let _ = crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run], String::new());
+    for i in [0, 1, 2] {
+        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Tid::PUBLIC), "node {i} judges node 3's grant");
+    }
+    let kept = osis_blob::Unit::kept(t);
+    for c in w.engine(0).commit_ids() {
+        let bodies = w.engine(0).sync_bodies(&c).unwrap();
+        assert!(!bodies.iter().any(|((s, _), m)| *s == kept && m.certificate), "T's kept unit carries a certificate of {c:?}");
+    }
+    assert!(w.engine(0).certificate_records(&kept).unwrap().is_empty(), "T's kept unit carries records");
 }

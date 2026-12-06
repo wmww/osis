@@ -42,8 +42,9 @@ pub struct Certs {
     pub role_records: BTreeSet<Tid>,
     /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
     /// role entries and its holders' public key records, copies by commit with their parts (a
-    /// header-only copy: none) and records. Wrapped under a sync epoch's roles secret, the rest
-    /// under a read epoch's (spec/crypto.md §5 Who wraps under what).
+    /// header-only copy: none) and records. Carried by the thing unit alone, wrapped under a sync
+    /// epoch's roles secret; the rest under a read epoch's (spec/crypto.md §5 Who wraps under
+    /// what).
     pub walk: Walk,
 }
 
@@ -252,12 +253,12 @@ impl Engine {
     /// its `keys.0` and `actor.0`. Beside a `keys.0` part, the commit's grant-class parts on
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
-    /// Invariant (security): nothing outside `x`; a box part only beside its grant-class parts.
+    /// Invariant (security): nothing outside `x`, and no `secrets.0` part: a copy carries no box.
     pub(crate) fn cut_parts(&mut self, c: &CommitId, x: &Tid, cut: Cut) -> Parts {
         let Some(h) = self.header(c) else { return Parts::new() };
         let grant = |ak: &str| crate::apply::validity::grant_ak(ak);
         let mut out = Parts::new();
-        let mut boxes = false;
+        let mut keys = false;
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
             let take = match cut {
@@ -265,11 +266,11 @@ impl Engine {
                 Cut::Keys => KEY_AKS.contains(&ak),
             };
             if take {
-                boxes |= matches!(ak, "secrets.0" | "keys.0");
+                keys |= ak == "keys.0";
                 out.insert(i);
             }
         }
-        if boxes {
+        if keys {
             out.extend(h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x && grant(a.ak.as_str())).map(|(i, _)| i));
         }
         out

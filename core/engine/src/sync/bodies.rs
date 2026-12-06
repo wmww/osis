@@ -535,10 +535,10 @@ impl Engine {
 
     /// Commit `c` under read thing `t`'s units: its closure body; per thing, the certificate
     /// copies of the held parts on it `t`'s certificates name that the closure body does not
-    /// carry (spec/permissions.md §4 Copies: the walk's, of those a node keeping `t` unread
-    /// reads, and, where they hold a part the walk does not read, one of them all); and the
-    /// header-only copy its certificates name (a rotation, a request, a minting), which goes
-    /// where no other body of the commit does. Only a commit with a part certificates
+    /// carry (spec/permissions.md §4 Copies: in a thing unit the walk's, of those a node keeping
+    /// `t` unread reads; and, where they hold a part the walk does not read, one of them all); and
+    /// the header-only copy its certificates name (a rotation, a request, a minting), which goes
+    /// where no other body of the commit does (in a kept unit, where the walk names none). Only a commit with a part certificates
     /// are made of (a role-class part or a
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
@@ -566,18 +566,21 @@ impl Engine {
             }
         }
         let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
+        // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
+        // stub, whose walk's cut holds all of it (spec/permissions.md §4 Copies)
+        let kept = s.kind == crate::sync::UnitKind::Kept;
         let mut copies = Vec::new();
         for (x, parts) in by {
             let walk: PartSet = parts.iter().filter(|ai| named.walk.contains(ai)).copied().collect();
             if walk.len() < parts.len() {
                 copies.push((CopyOf { thing: x, walk: false }, meta(parts)));
             }
-            if !walk.is_empty() {
+            if !walk.is_empty() && !kept {
                 copies.push((CopyOf { thing: x, walk: true }, meta(walk)));
             }
         }
         // a header copy that is a request goes as one, whatever it mints
-        let header = (named.header || !named.mints.is_empty()).then(|| BodyMeta { parts: PartSet::new(), expires, order, copy: true, certificate: true, header_only: true, mints: if named.header { BTreeSet::new() } else { named.mints.clone() } });
+        let header = ((named.header || !named.mints.is_empty()) && !(kept && named.walked)).then(|| BodyMeta { parts: PartSet::new(), expires, order, copy: true, certificate: true, header_only: true, mints: if named.header { BTreeSet::new() } else { named.mints.clone() } });
         Ok((closure, copies, header))
     }
 

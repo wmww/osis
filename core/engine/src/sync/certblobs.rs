@@ -206,13 +206,19 @@ impl Engine {
     /// certificates name (`certified_records`) whose `created.0` no body there carries (only `s`'s
     /// thing's own, minted by no commit giving it epochs, `minted_unrotated`, at or above the
     /// seal floor, `minted_above_floor`, is so carried) or that its role entries' evidence names (`Certs::role_records`: a
-    /// holder of the stub takes role entries alone), held here. A read of the rows of `s`'s read
-    /// things alone.
+    /// holder of the stub takes role entries alone), held here; of a kept unit, none its thing's
+    /// walk reads (its thing unit carries those, spec/permissions.md §4 Copies). A read of the
+    /// rows of `s`'s read thing alone.
     pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_cert_records()?;
         let mut out = BTreeSet::new();
         if let Some(t) = self.read_thing(s)? {
-            out.extend(self.core.cert_records.rows.get(&t).into_iter().flat_map(|x| x.iter().copied()));
+            let walk = match s.kind {
+                crate::sync::UnitKind::Kept => self.core.certified.walk.get(&t).cloned(),
+                crate::sync::UnitKind::Thing => None,
+            };
+            let walked = |x: &Tid| walk.as_ref().is_some_and(|w| w.records.contains(x));
+            out.extend(self.core.cert_records.rows.get(&t).into_iter().flat_map(|x| x.iter().copied()).filter(|x| !walked(x)));
         }
         Ok(Arc::new(out))
     }
