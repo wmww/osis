@@ -522,13 +522,9 @@ fn an_unjudgeable_grant_write_is_no_evidence_spec_commits_4() {
     assert_eq!(e1.get(&x, &ak("t:reg.0")).unwrap(), Some(s("as q again")));
 }
 
-/// A role commit signed by peer `by`'s key writing `v` to `ak` on `t`, built by hand past
-/// the writer-side rules; its counters start at `lo`.
-pub(crate) fn forge_role_commit(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &Value, lo: u64) -> Vec<u8> {
-    forge_commit(lp, by, t, ak, v, lo, osis_commit::Kind::Role)
-}
-
-/// `forge_role_commit` of any kind; an AK the core schema does not declare is written untyped.
+/// A commit of kind `kind` signed by peer `by`'s key writing `v` to `ak` on `t`, built by hand
+/// past the writer-side rules; its counters start at `lo`. An AK the core schema does not
+/// declare is written untyped.
 fn forge_commit(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &Value, lo: u64, kind: osis_commit::Kind) -> Vec<u8> {
     forge_by(lp, by, t, ak, v, lo, kind, osis_commit::Path::default())
 }
@@ -544,46 +540,6 @@ pub(crate) fn forge_by(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak
     aw.purge_by = osis_commit::retention::write_purge_by(ak.as_str(), None, None).unwrap();
     cb.aspects.push(aw);
     crate::common::seal(lp, by, cb, &[t]).encode()
-}
-
-// spec/permissions.md §3 (lost access): only an unfinalized single-use link race defers a
-// loss. Bob, who held read with the may-grant flag on D, left on his own; his later grant of Carol (forged past his
-// writer rules) is void because he left, yet it is no redemption: once Alice removes Carol,
-// Carol drops D's secrets.
-#[test]
-fn void_grant_by_leaver_keeps_no_secrets_spec_perm_3() {
-    let mut lp = net(3, 0);
-    lp.sync_all().unwrap();
-    // minted with the account as admin: independent from its creation
-    let d = {
-        let me = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        let d = lp.peers[0].engine.new_thing(&mut m, me);
-        m.set(d, &REG, &s("new")).unwrap();
-        lp.peers[0].commit(m).unwrap();
-        lp.hold(d);
-        d
-    };
-    let (b, c) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-    let flagged = osis_schema::core_types::Grant { may_grant: true, ..grant(Role::Read) };
-    lp.peers[0].engine.grant(&d, &b, &flagged).unwrap();
-    lp.peers[0].engine.grant(&d, &c, &grant(Role::Read)).unwrap();
-    lp.sync_all().unwrap();
-    lp.advance(1_000);
-    lp.peers[1].engine.lower(&d, &osis_engine::flows::Lowering { holder: b, new: None, retain: None }).unwrap();
-    lp.advance(1_000);
-    let grant = Value::Map(osis_base::ValueMap::from([(Value::Weak(c), grant(Role::Read).to_value())]));
-    let forged = forge_role_commit(&mut lp, 1, d, &ak("roles.0"), &grant, 1 << 40);
-    lp.sync_all().unwrap();
-    lp.peers[2].receive(&forged, Vec::new()).unwrap();
-    assert!(!lp.peers[2].engine.roster(&d).contains_key(&b), "Bob left");
-    lp.advance(1_000);
-    lp.peers[0].engine.lower(&d, &osis_engine::flows::Lowering { holder: c, new: None, retain: None }).unwrap();
-    lp.sync_all().unwrap();
-    assert_eq!(lp.peers[2].engine.role_on(&d), None);
-    lp.peers[2].engine.drop_lost_secrets().unwrap();
-    // the epochs of D's mint admin Carol observed (its keysets, as evidence) derive no secret
-    assert!(!lp.peers[2].engine.epochs(&d).is_some_and(|e| e.holds_any()), "Carol kept D's secrets");
 }
 
 // spec/permissions.md §5.2 (admin-only): a writer's node refuses its write of a `^` aspect,

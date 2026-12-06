@@ -620,7 +620,7 @@ impl Engine {
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of an actor it cannot read now.
     /// Content is left out here; a role-class part is taken because each is judged as it is used:
-    /// `secrets.0` boxes by `rotation::may_take` as they open; `roles.0`, `keys.0`,
+    /// `secrets.0` boxes by `rotation::may_take_role` as they open; `roles.0`, `keys.0`,
     /// `listing.0` and `account.0` are certificate material.
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {
         let actor = *g;

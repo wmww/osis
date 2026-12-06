@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn whole_read_keeps_only_what_live_entries_say() {
         let mut lp = crate::local_peer::LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-        // a thing the node reads (its mint admin): boxes give it secrets (`rotation::may_take`)
+        // a thing the node reads (its mint admin): boxes give it secrets (`rotation::may_take_role`)
         let e = &mut lp.peers[0].engine;
         let mut m = crate::Mutation::new();
         let me = e.tid();

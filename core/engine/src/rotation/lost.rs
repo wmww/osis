@@ -189,23 +189,12 @@ fn may_hold(core: &Core, a: &Tid) -> bool {
     readable(core, a)
 }
 
-/// Whether a box may give this node secrets of `a` (spec/permissions.md §3: a node holds
-/// no secret of an actor it cannot read): its roles give them (`may_hold`), or an unfinalized link
-/// race keeps what reaches `a` (`contested`, as `judge` keeps it). Every applied box is opened by
-/// this rule (`Core::ingest_view`), so no box gives back what the trigger dropped.
-pub(crate) fn may_take(core: &Core, a: &Tid) -> bool {
-    may_hold(core, a) || {
-        let chain = core.record_chain(a).filter_map(|s| s.thing());
-        let holders = core.grant_holders(a).into_iter().map(|(m, _)| m).filter(|m| core.role_now(m, a).is_some());
-        chain.chain(holders).any(|k| contested(core, &k))
-    }
-}
-
 /// Whether a box may give this node `a`'s secret of role `r` (spec/permissions.md §3 No secret
-/// taken back): every role's where it may take (`may_take`), the sync secret where its roles
-/// give only sync.
+/// taken back): every role's where its roles give them (`may_hold`), the sync secret where
+/// they give only sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
+/// box gives back what the trigger dropped.
 pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
-    may_take(core, a) || r == Role::Sync && holds_sync(core, a)
+    may_hold(core, a) || r == Role::Sync && holds_sync(core, a)
 }
 
 /// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/permissions.md
@@ -393,8 +382,8 @@ fn may_grant(core: &Core, author: &Tid, x: &Tid) -> bool {
 }
 
 /// Of `cands`, the actors this node holds a secret of and lost read access to
-/// (spec/permissions.md §3): no role on them by any path now and no pending grant or
-/// `contested` thing reaching them. Each actor is judged on its own, so what the node reached
+/// (spec/permissions.md §3): no role on them by any path now and no pending grant
+/// reaching them. Each actor is judged on its own, so what the node reached
 /// only through a lost one is lost with it. (Epochs observed without a secret are no access.)
 /// An actor this node holds checked secrets of is kept only by a plausible grant: anyone can
 /// send a pending commit, which is kept until it applies, so any other would keep a node that
@@ -414,8 +403,7 @@ fn judge(tx: &mut Tx<'_>, cands: Vec<Tid>) -> Result<Vec<Tid>> {
     let core = &*tx.core;
     let sourced: Vec<Tid> = core.ix.secrets.iter().filter(|(_, e)| ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.sources().any(|u| core.waits.read_any(&u.commit))))).map(|(t, _)| *t).collect();
     let checked = |a: &Tid| core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| e.role(*r).held().next().is_some()));
-    let held: Vec<Tid> = unread.iter().filter(|k| contested(core, k)).copied().collect();
-    let kept = |a: &Tid| (!checked(a) && sourced.iter().any(|x| reaches(core, x, a))) || held.iter().any(|x| reaches(core, x, a));
+    let kept = |a: &Tid| !checked(a) && sourced.iter().any(|x| reaches(core, x, a));
     Ok(unread.into_iter().filter(|a| !kept(a)).collect())
 }
 
@@ -435,31 +423,6 @@ fn own_leaving(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<osis_base::CommitId>
         }
     }
     Ok(out)
-}
-
-/// Whether `k` is a thing where a held single-use redemption granting one of ours stands void
-/// only because an applied redemption by the same signer removed the signer's grant first, with
-/// no explicit write on that grant since: a link race the sharer has not finalized
-/// (spec/permissions.md §3, §7). The finalization may drop the competing redemption and make
-/// ours stand, so until it arrives the loser keeps the secrets (and with them follows the
-/// units) it would get back. A redemption is a commit removing its signer's own grant on `k`
-/// beside a grant: a plain leave followed by a void grant (a leaver's forgery) defers nothing.
-fn contested(core: &Core, k: &Tid) -> bool {
-    // what it reads is `k`'s grant writes, their standing and the history of `k`'s grants
-    let Some(tl) = core.timelines().on(k).map(|o| o.grants()) else { return false };
-    let op = |mc: &osis_perm::RoleCommit, i: usize| osis_perm::WriteId(mc.id, i as u32);
-    // the index of the redemption's self-removal
-    let leave = |mc: &osis_perm::RoleCommit| {
-        let signer = osis_base::Holder::Thing(mc.signer);
-        let j = mc.ops.iter().position(|o| o.target == *k && o.holder == signer && o.grant.is_none())?;
-        mc.ops.iter().any(|o| o.target == *k && o.holder != signer && o.grant.is_some()).then_some(j)
-    };
-    let reds: Vec<_> = core.on_thing(k).filter_map(|c| tl.role_commit(&c)).filter_map(|mc| Some((mc, leave(mc)?))).collect();
-    reds.iter().any(|(mc, j)| {
-        tl.lowered_unaudited(&mc.signer, k)
-            && mc.ops.iter().enumerate().any(|(i, o)| i != *j && o.target == *k && o.grant.is_some() && o.holder.thing().is_some_and(|h| ours(core, &h)) && !tl.is_applied(&op(mc, i)))
-            && reds.iter().any(|(w, jw)| w.signer == mc.signer && w.id != mc.id && tl.is_applied(&op(w, *jw)))
-    })
 }
 
 /// One way a lost actor's copy may hang on holder `via`.
@@ -838,7 +801,7 @@ impl Engine {
     }
 
     /// Whether held actor `a`'s drop is due (spec/permissions.md §3 Lost access): this node
-    /// lost read access to it by every path (no pending grant or link race keeping it), no own
+    /// lost read access to it by every path (no pending grant keeping it), no own
     /// self-removal behind it still waits for sync (`removal_done`), and not by an `until`
     /// passing alone. A value of the state, read without a transaction, so a follower (sync's
     /// `Life`, one key per held actor) is due again when anything it read moves; the memo clock is
@@ -1022,8 +985,7 @@ pub(crate) fn explain_due(tx: &mut Tx<'_>, a: &Tid) -> Result<String> {
         out.push_str(&format!("; by an until alone {timed}"));
     }
     if over && !lost {
-        let why = if contested(core, a) { "an unfinalized link race on it" } else { "a pending grant or contested holder reaching it (`judge`)" };
-        out.push_str(&format!(" (kept by {why})"));
+        out.push_str(" (kept by a pending grant reaching it, `judge`)");
     }
     let leaving = own_leaving(tx, a)?;
     let waiting: Vec<String> = leaving.iter().filter(|c| tx.core.ix.held_wait.contains(c)).map(|c| format!("{c:?}")).collect();

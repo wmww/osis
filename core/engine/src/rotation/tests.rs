@@ -475,7 +475,7 @@ fn a_sync_holder_takes_the_sync_secret_in_any_order_spec_permissions_3() {
 // it holds receiving them in order: every current read epoch as a reader, nothing once removed;
 // O holds none. Packages travel unsealed here, so what a node can read is what it holds
 // secrets for. Fails when a pending read hides a kept-out box from `flows::retake`, without
-// `retake`, or with boxes taken past `may_take`. The quick size (a property): seeds 0..5.
+// `retake`, or with boxes taken past `may_take_role`. The quick size (a property): seeds 0..5.
 #[test]
 #[ignore = "property"]
 fn arrival_order_holds_alike_plain_spec_permissions_3() {

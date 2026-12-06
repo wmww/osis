@@ -1148,12 +1148,12 @@ fn single_use_finalization_audits_spec_perm_7() {
 }
 
 // spec/permissions.md §7, §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
-// peer 1 later; peer 1 sees both and loses by its view, but keeps K's and the target's secrets
-// (so it keeps following their units) while L's self-removal is not finalized. The sharer saw
-// only peer 1's redemption: its finalization drops peer 2's and peer 1 is in. Peer 2, the loser
-// once the finalization arrives, drops them.
+// peer 1 later; peer 1 sees both, loses by its view and drops K's and the target's secrets as
+// any loser of a void grant. The sharer saw only peer 1's redemption: its finalization drops
+// peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
+// boxes its redemption holds give once its roles do). Peer 2 drops them then.
 #[test]
-fn single_use_loser_keeps_secrets_until_finalized_spec_perm_7() {
+fn single_use_loser_reads_again_once_finalized_spec_perm_7() {
     let (mut lp, [_, ps1, ps2], d, link) = read_link_followed();
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     let early = lp.peers[2].engine.redeem(&link, &ps2, true).unwrap().commits;
@@ -1161,8 +1161,8 @@ fn single_use_loser_keeps_secrets_until_finalized_spec_perm_7() {
     let late = lp.peers[1].engine.redeem(&link, &ps1, true).unwrap().commits;
     send_carried(&mut lp, 2, 1, &early);
     assert!(!lp.peers[1].engine.roster(&link.k).contains_key(&ps1), "peer 1 lost by its view");
-    lp.peers[1].engine.drop_lost_secrets().unwrap();
-    assert!(lp.peers[1].engine.epochs(&link.k).is_some() && lp.peers[1].engine.epochs(&d).is_some(), "kept until finalized");
+    let dropped = lp.peers[1].engine.drop_lost_secrets().unwrap();
+    assert!(dropped.contains(&link.k) && dropped.contains(&d), "{dropped:?}");
     send_carried(&mut lp, 1, 0, &late);
     lp.peers[0].clock.advance(2000);
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
@@ -1173,17 +1173,14 @@ fn single_use_loser_keeps_secrets_until_finalized_spec_perm_7() {
         assert!(r.contains_key(&ps1) && !r.contains_key(&ps2) && !r.contains_key(&l), "peer {i}: {r:?}");
     }
     assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Read));
-    assert!(lp.peers[1].engine.drop_lost_secrets().unwrap().is_empty());
-    // the loser holds its own redemption only until the finalization reaches it
-    lp.peers[2].engine.drop_lost_secrets().unwrap();
-    assert!(lp.peers[2].engine.epochs(&link.k).is_some(), "peer 2 won by its view");
     send_carried(&mut lp, 1, 2, &late);
-    lp.peers[2].engine.drop_lost_secrets().unwrap();
-    assert!(lp.peers[2].engine.epochs(&link.k).is_some(), "lost by its view, not finalized");
     send_carried(&mut lp, 0, 2, &fin.commits);
     assert!(!lp.peers[2].engine.roster(&link.k).contains_key(&ps2));
     let dropped = lp.peers[2].engine.drop_lost_secrets().unwrap();
     assert!(dropped.contains(&link.k), "{dropped:?}");
+    // peer 1 fetches again what it dropped, now that it syncs K's units
+    spread(&mut lp);
+    assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");
 }
 
 // spec/permissions.md §7: bearer use reads without writing; `until` expires the link.
