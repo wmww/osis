@@ -873,8 +873,9 @@ impl Engine {
 
     /// The sharing points whose open covers `s`'s thing for a peer following it as a stub
     /// (spec/sync-opens.md §4 Covers), by the role entries held: those covering it at sync or
-    /// above, and those on which it holds sync or above, through holders and record grants; with
-    /// its record not held, those a peer found it within (Wanted). A memo per unit.
+    /// above, those on which it holds sync or above, through holders and record grants, and those
+    /// covering at sync a thing a grant on it ever gave sync or above; with its record not held,
+    /// those a peer found it within (Wanted). A memo per unit.
     pub fn stub_covering(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
     }

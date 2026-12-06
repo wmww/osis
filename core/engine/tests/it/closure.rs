@@ -1774,3 +1774,26 @@ fn a_signal_then_a_reference_outlives_the_signal_spec_sync_set_2() {
     assert!(lp.peers[1].engine.closure_holds(&t), "and after a restart");
     assert_eq!(lp.peers[1].engine.get(&t, &crate::common::REG.name()).unwrap(), Some(Value::Str("new".into())));
 }
+
+// spec/sync-opens.md §4 Covers (in the stub class: a grant ever given a thing the open covers at
+// sync, whatever followed): T, a sharing point, held read on X, then is removed: an open of T
+// covers X no more, but still in the stub class, so a peer of T behind on the removal is served
+// it (fails with the stub class judged by the grants standing alone).
+#[test]
+fn a_removed_holders_open_still_covers_the_thing_as_a_stub_spec_sync_opens_4() {
+    use osis_base::Role;
+    let (mut lp, acc) = crate::scale::account_nodes(2);
+    let node = lp.peers[0].engine.tid();
+    let mut m = Mutation::new();
+    let t = lp.peers[0].engine.new_actor_in(&mut m, acc.thing);
+    let x = lp.peers[0].engine.new_thing(&mut m, acc.thing);
+    lp.peers[0].commit(m).unwrap().unwrap();
+    let e = &mut lp.peers[0].engine;
+    e.grant(&t, &node, &crate::common::grant(Role::Read)).unwrap();
+    e.grant(&x, &t, &crate::common::grant(Role::Read)).unwrap();
+    let unit = osis_engine::sync::Unit::thing(x);
+    assert!(e.covering(&unit).unwrap().contains_key(&t), "T covers X");
+    e.remove_holders(&x, &t, &[]).unwrap();
+    assert!(!e.covering(&unit).unwrap().contains_key(&t), "T covers X no more");
+    assert!(e.stub_covering(&unit).unwrap().contains(&t), "T covers X in the stub class");
+}
