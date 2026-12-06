@@ -319,8 +319,8 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 3 | has content | `[tid] -> bool` |
     | 4 | has record | `[tid] -> bool` (its creation is held) |
     | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's thing may read |
-    | 6 | grants | `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now]*]` |
-    | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
+    | 6 | grants | `[tid] -> [[holder, role, Opt(until), retain_copy, may_grant, from_now, Opt(rank)]*]`, rank on an admin grant |
+    | 7 | role on | `[tid] -> Opt([role, Opt(rank)])`, the session's thing's, rank at admin: the most senior over its paths |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
     | 10 | write | `[nonce, acts_as, [ak*], [op*], Opt(expiry)] -> Opt(commit)`, `acts_as` the thing its paths go through |
@@ -341,7 +341,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 25 | holds | `[holder, tid] -> bool`: `holder`'s `holds.0` holds a strong to `tid`; false for a holder the session's thing may not read |
     | 26 | retained copies | `[] -> [tid*]`: the things retained after a removal (spec/permissions.md §3 Retain); for a client's thing those it reads |
     | 28 | drop retained copy | `[tid] -> []`; main only |
-    | 30 | grant | `[target, holder, role, opts] -> []`, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`, reads 0 as kept, 1 from now, 2 all; main only |
+    | 30 | grant | `[target, holder, role, opts] -> []`, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless, Opt(rank)]`, reads 0 as kept, 1 from now, 2 all, rank an admin grant's (absent: the granter's rank + 10); main only |
     | 31 | set role | `[target, holder, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
     | 32 | leave | `[holder, target, opts] -> []`, opts as row 31; a client's session only for `holder` its client's thing (else code 3) |
     | 33 | keys | `[tid] -> keys text`; main only |
@@ -350,8 +350,6 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 38 | end link | `[link] -> []`; main only |
     | 39 | publish dial on | `[[tid*]] -> []`; main only |
     | 40 | rotate peer address | `[] -> []`; main only |
-    | 41 | disputes | `[] -> [[dispute*], left out]`, a dispute `[id text, target, author, holder, commit id, side, chosen]`, side 0 author, 1 holder; main only |
-    | 42 | choose side | `[id text, side] -> []`; main only |
     | 43 | add client | `[admin, Opt(until)] -> [thing, secret]`; main only |
     | 44 | clients | `[] -> [[thing, Opt(until)]*]`; main only |
     | 45 | remove client | `[thing] -> bool`; main only |
@@ -371,7 +369,6 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | `[5, method, [arg*]]` | `[]` | `[0, value]` or `[1, code, detail*]`: the row's outcome, once, whatever the room; an Unsub or the connection's end cancels it; main only |
     | `[6, address]` | `[]` | `[0, commit id, Opt(commit)]` a commit reading otherwise at the address (as row 17 reads it then), `[1]` read the address again, `[2, code, detail*]` ended |
     | `[7, tid, query]` | as row 5 | as row 5 |
-    | `[8]` | `[]` | a dispute as row 41, one per dispute the node finds over a thing it reads; main only |
 
     A Notify of filters 0-3 and 7 goes only when its value reads otherwise than the last one sent (an error read always goes); every Notify is read as the session's thing when it is sent. A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
   - **Outcome error codes**: an unknown method is `[1, 11, text]`.
@@ -394,6 +391,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
     | 16 | leaves no admin: the write would leave the thing with no standing admin and carries no adminless mark (spec/permissions.md §1, The last admin) | `[tid]` |
+    | 17 | outranked: the write touches a grant whose holder its path's rank does not outrank, or writes an admin rank senior to it (spec/permissions.md §2 Rank) | `[tid]` |
 
   - **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
   - **Flow control**: spec/sync-streams.md §1; Notifies follow the push rule (spec/sync-streams.md §2).

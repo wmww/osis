@@ -89,6 +89,9 @@ type grant = struct {
     /// Granted without earlier history: the holder reads from this change of secrets on
     /// (spec/crypto.md §4).
     floor 4: option<int>,
+    /// An admin grant's rank, 0 the most senior; absent: 0. Read on an admin grant alone
+    /// (spec/permissions.md §1 Rank).
+    rank 5: option<int>,
 };
 
 /// Who holds which roles on the thing, by holder.
