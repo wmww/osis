@@ -33,6 +33,8 @@ pub(super) struct Dirty {
     pub asks: BTreeSet<[u8; 32]>,
     /// The peer's stub asks to write as memory holds them, by sharing point and address.
     pub stub_asks: BTreeSet<(Tid, [u8; 32])>,
+    /// The peer's kept asks to write as memory holds them, by address.
+    pub kept_asks: BTreeSet<[u8; 32]>,
 }
 
 /// Generations of the peer's filter arrived (`true`: the first was whole, replacing every row
@@ -203,7 +205,7 @@ fn decode_open(v: &[u8]) -> Res<Open> {
 /// read at a take).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false, wants_at: 0, asks: BTreeSet::new(), stub_asks: BTreeSet::new() };
+    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false, wants_at: 0, asks: BTreeSet::new(), stub_asks: BTreeSet::new(), kept_asks: BTreeSet::new() };
     if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
         let mut d = Rd(&v);
         r.acked_pos = d.u64()?;
@@ -226,10 +228,15 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
         let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
         r.opens.insert(p, decode_open(&v)?);
     }
-    // a wanted thing's address alone, a stub ask's sharing point then address
+    // a wanted thing's address alone, a kept ask's address after a 1, a stub ask's sharing point
+    // then address
     for (k, _) in t.record_wide_rows(id, ASK)? {
         match k.len() {
             32 => drop(r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?)),
+            33 => match k.split_first() {
+                Some((1, a)) => drop(r.kept_asks.insert(a.try_into().map_err(|_| corrupt())?)),
+                _ => return Err(corrupt()),
+            },
             47 => {
                 let (p, a) = k.split_at(15);
                 r.stub_asks.insert((Tid::from_bytes(p.try_into().map_err(|_| corrupt())?), a.try_into().map_err(|_| corrupt())?));
@@ -295,6 +302,13 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         match r.asks.contains(&a) {
             true => t.record_put_wide_row(id, ASK, &a, Vec::new())?,
             false => drop(t.record_remove_wide_row(id, ASK, &a)?),
+        }
+    }
+    for a in d.kept_asks {
+        let k = [&[1u8][..], &a].concat();
+        match r.kept_asks.contains(&a) {
+            true => t.record_put_wide_row(id, ASK, &k, Vec::new())?,
+            false => drop(t.record_remove_wide_row(id, ASK, &k)?),
         }
     }
     for (p, a) in d.stub_asks {

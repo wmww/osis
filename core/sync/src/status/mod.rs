@@ -231,6 +231,10 @@ pub trait Ground: Net {
     /// Some peer is to be waited for on S (`Opens::waited`); `own`: this account's own nodes
     /// count (a self-removal skips them). Stamped.
     fn waited(&mut self, s: &Unit, own: bool) -> Result<bool>;
+    /// Some peer leaving by a self-removal under S (the rosters give it no role on S's thing, as
+    /// `waited` skips it for one) has S open on a connection not in `holding`, or a kept record
+    /// holding S as a member (`Opens::leavers_waited`). Stamped.
+    fn leavers_waited(&mut self, s: &Unit, holding: &BTreeSet<ConnId>) -> Result<bool>;
     /// Tells the engine sync is done waiting for a self-removal (it drops the secrets).
     fn removal_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
@@ -798,8 +802,9 @@ impl Status {
         // judgement can only keep it waiting)
         for c in self.release_fx.due() {
             self.work.removals += 1;
-            let (by_commit, held) = (&self.by_commit, &self.held_pairs);
-            let r = self.release_fx.try_settle(&c, || removal_done(g, &c, by_commit.get(&c).into_iter().flatten(), held));
+            let (by_commit, held, members, up, leaving) = (&self.by_commit, &self.held_pairs, &self.members, &self.up, &self.leaving);
+            let srcs = |s: &Unit| sources_of(members, up, s).into_iter().map(|(k, v)| (k, v, None)).chain(leaving.get(s).into_iter().flatten().map(|(k, (v, at))| (*k, *v, Some(*at)))).collect();
+            let r = self.release_fx.try_settle(&c, || removal_done(g, &c, by_commit.get(&c).into_iter().flatten(), held, srcs));
             if let Some((_, true)) = r? {
                 g.removal_done(&c)?;
                 acted = true;
@@ -1107,13 +1112,7 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
             if !g.counts_for(c, src.node) {
                 continue;
             }
-            let shown = g.knows(src.at, conn, s, &b);
-            let (at, until) = match left {
-                Some(l) => (l.reported, l.until),
-                None => (g.reported(conn, s), g.until(conn, s)),
-            };
-            let reported = src.class == SourceClass::Reader && first.is_some_and(|f| at.is_some_and(|p| p >= f) && until.is_none_or(|u| f <= u));
-            if shown || reported {
+            if holds_entry(g, s, &b, first, conn, &src, left) {
                 return Ok(Held::Yes(Some(b)));
             }
         }
@@ -1121,14 +1120,47 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
     Ok(if must { Held::No } else { Held::Yes(None) })
 }
 
+/// Whether source `src` on `conn` (with where it stood as it left, for one that left since the
+/// last settle) holds entry `b` of S, first logged here at `first`: shown present there
+/// (`known`), or reported by a reader at or past `first` (for a member being ended, an entry first
+/// logged at or below its `until`).
+fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
+    let shown = g.knows(src.at, conn, s, b);
+    let (at, until) = match left {
+        Some(l) => (l.reported, l.until),
+        None => (g.reported(conn, s), g.until(conn, s)),
+    };
+    shown || src.class == SourceClass::Reader && first.is_some_and(|f| at.is_some_and(|p| p >= f) && until.is_none_or(|u| f <= u))
+}
+
 /// Whether sync is done waiting for self-removal `c` (spec/permissions.md §3 Lost access): under
-/// each read S it has a body under (`ids`), held elsewhere or no peer but this account's own
-/// nodes (which leave by the same commit, §2) to wait for (`Opens::waited`). With no such S, done at once: no
-/// peer could take it.
-fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>) -> Result<bool> {
+/// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it (§2) to
+/// wait for (`Opens::waited`), and no peer leaving by it (the account's other nodes, a group's
+/// members) sharing S that does not hold it (`Ground::leavers_waited`). With no such S, done at
+/// once: no peer could take it. `sources` gives S's sources as `held_at` takes them.
+fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>, sources: impl Fn(&Unit) -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<bool> {
     for s in ids {
         let held = held_pairs.contains(&(*s, *c));
         if !held && g.waited(s, false)? {
+            return Ok(false);
+        }
+        // Invariant (convergence): a peer leaving by `c` learns of it only from a node still
+        // sharing S with it, as those staying share S with it no more once they hold `c`: this
+        // node keeps S, and the secrets `c` lapses, until each such peer holds it, however it is
+        // held elsewhere. Who holds it is each source's own stream (`holds_entry`), never a word
+        // a peer could forge for another.
+        let entries = g.commit_entries(s, c)?;
+        let mut holding = BTreeSet::new();
+        for (conn, src, left) in sources(s) {
+            for b in &entries {
+                let first = g.first_logged(s, b)?;
+                if holds_entry(g, s, b, first, conn, &src, left) {
+                    holding.insert(conn);
+                    break;
+                }
+            }
+        }
+        if g.leavers_waited(s, &holding)? {
             return Ok(false);
         }
     }

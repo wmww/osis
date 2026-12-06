@@ -742,10 +742,36 @@ fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes_spec_sync
     later_reader_reads_nothing(None);
 }
 
-#[ignore = "issues/units-stop-at-once.md: Alice never gets node 2's grant and lowering"]
+#[ignore = "issues/units-stop-at-once.md: node 2's kept unit never carries its grant and lowering"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_longer_gives_spec_sync_set_2() {
     later_reader_reads_nothing(Some(Role::Sync));
+}
+
+// spec/sync-set.md §2 (Kept units at readers: a keeper's naming founds the unit at a reader on a
+// connection up now): on `contacts`, Bob makes T0 and grants Alice sync on it (she keeps it
+// unread); he mints T with admin T0 (T0 strongs it), grants Alice read on T, untold, and lowers
+// T0's record grant to sync: he keeps T unread and names its kept unit within T0's open while
+// Alice holds no T. Only then does he raise Alice to read on T0: she comes to read T, and the
+// naming she kept founds T's kept unit at her, by which alone she gets T's content.
+#[test]
+fn a_keepers_naming_founds_the_kept_unit_once_the_reader_comes_to_read_spec_sync_set_2() {
+    let mut w = contacts();
+    let alice = w.node(0).account.unwrap();
+    let t0 = make_actor(&mut w, 1, None, "t0");
+    w.told(1, t0, alice, &grant(Role::Sync)).unwrap();
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    let t = make_in(&mut w, 1, t0, "t");
+    w.write(1, |e| e.grant(&t, &alice, &grant(Role::Read))).unwrap();
+    lower_record_grant(&mut w, 1, t, t0, Some(Role::Sync));
+    w.run();
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
+    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
+    w.run();
+    assert!(w.engine(0).kept_at_readers().contains(&t), "T's kept unit founded at Alice");
+    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
 }
 
 // spec/permissions.md §3 (Lost access), spec/sync-set.md §2 (T's keys open): Bob makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0, grants his account

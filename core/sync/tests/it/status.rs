@@ -87,6 +87,9 @@ struct Fake {
     shared: StampedSet<Unit>,
     /// Units only this account's own nodes are to be waited for on.
     own_shared: StampedSet<Unit>,
+    /// Per unit, the connections of the peers leaving by a self-removal under it that share it
+    /// (`leavers_waited`).
+    leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
     /// (self-removal, node): a peer proving the node holds no role on what the leave left
     /// (`counts_for`).
@@ -196,6 +199,9 @@ impl Ground for Fake {
     }
     fn waited(&mut self, s: &Unit, own: bool) -> Result<bool> {
         Ok(self.shared.contains(s) || (own && self.own_shared.contains(s)))
+    }
+    fn leavers_waited(&mut self, s: &Unit, holding: &BTreeSet<ConnId>) -> Result<bool> {
+        Ok(self.leavers.get(s).is_some_and(|ls| !ls.is_subset(holding)))
     }
     fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool {
         node.is_none_or(|n| !self.leaving.contains(&(*c, n)))
@@ -926,6 +932,26 @@ fn self_removal_waits_while_a_peer_shares_spec_perm_3() {
     t.g.shared.remove(&S);
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)]);
+}
+
+// spec/permissions.md §3 (Lost access), spec/sync-set.md §3 (To be waited for): a peer leaving by
+// the self-removal (the account's other node) that shares S keeps it waiting until its own stream
+// shows it holding it, held elsewhere by a staying reader or not: no staying holder shares S with
+// it once it holds the removal.
+#[test]
+fn self_removal_waits_for_a_leaving_peer_to_hold_it_spec_perm_3() {
+    let mut t = removal_under(&[S], cid(1));
+    t.g.leaving.insert((cid(1), tid(1)));
+    t.g.leavers.insert(S, [A].into());
+    t.join(S, A, reader(RA, 1));
+    t.join(S, B, reader(RB, 2));
+    t.g.reported.insert((B, S), 1);
+    t.settle();
+    assert!(t.st.held(&cid(1)), "held at the staying reader");
+    assert!(t.g.told_held.is_empty(), "the leaving peer does not hold it yet");
+    t.g.reported.insert((A, S), 1);
+    t.settle();
+    assert_eq!(t.g.told_held, vec![cid(1)], "the leaving peer holds it");
 }
 
 // spec/permissions.md §3 (Lost access): done once, under each, it is
