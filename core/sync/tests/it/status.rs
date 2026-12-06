@@ -968,10 +968,10 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere_spec_sync_status_2() {
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
     t.join(S, B, reader(RB, 2));
-    t.g.until.insert((B, S), 0);
+    t.g.ended.insert((B, S), true);
     t.g.reported.insert((B, S), 9);
     t.settle();
-    assert!(t.g.told_held.is_empty(), "its ceiling is below this node's entry, and the other entry is not shown");
+    assert!(t.g.told_held.is_empty(), "an ended member's position says nothing, and the other entry is not shown");
     t.g.knows.insert((Source::Record(RB), S, blob(2)));
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)], "the source's stream shows the other entry");
