@@ -542,6 +542,28 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     assert!(k.opens.members(adv.peer)[&K].ceiling.is_some(), "ended");
 }
 
+// spec/sync-opens.md §5 (Opening), §6 (ceiling: never raised by the log moving on): an ended
+// open shown again by its own credential, its epoch's end not read here, keeps the ceiling it ended at.
+#[test]
+fn an_ended_open_shown_again_keeps_its_ceiling_spec_sync_opens_6() {
+    use osis_sync::opens::holds::Until;
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    let hit = |adv: &Adv| OfferItem::Hit { hit: adv.hit_on(&s0.proof, &K), sig: None, level: osis_proto::Level::Sync };
+    let h = hit(&adv);
+    assert_eq!(adv.offer(&mut k, vec![h])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    k.table.until = Until::Now(100);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.settle();
+    assert_eq!(k.opens.members(adv.peer)[&K].ceiling, Some(100), "ended");
+    k.table.until = Until::Now(150);
+    let h = hit(&adv);
+    adv.offer(&mut k, vec![h]);
+    k.settle();
+    assert_eq!(k.opens.members(adv.peer)[&K].ceiling, Some(100), "shown again: no rise");
+}
+
 // spec/sync-opens.md §6 (ceiling: computed from what this node holds now, it rises as an entry
 // ending its epoch is logged later), NetMember MN_caphold's shape (issues/
 // differential-classes.md seed 13): b's open by a's read secret ends with a's rotation while b is

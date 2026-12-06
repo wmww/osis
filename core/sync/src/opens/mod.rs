@@ -3703,17 +3703,22 @@ impl Opens {
 
     /// Opens P on `conn`'s record, raises an open of P at sync to read (spec/sync-opens.md §4: a
     /// rise to read lists its units again), or replaces an ended open's credential by `o`'s where
-    /// that one is whole here or ends later (§5 Opening). Whether it opened or rose.
+    /// that one is whole here or its epoch's end is read here and later (§5 Opening). Whether it opened or rose.
     fn open_point(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, mut o: Open, moved: &mut Vec<Moved>) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
         let Some(r) = self.records.get(&rid) else { return false };
         if let Some(x) = r.opens.get(&p).filter(|x| x.level >= o.level) {
             let Some(was) = x.ceiling else { return false };
             let Some(adm) = self.admissible(&p) else { return false };
-            let ceiling = (!open_of_head(&adm, &o)).then(|| ceiling_now(ctx, &p, &o, None));
-            if ceiling.is_some_and(|c| c <= was) {
-                return false;
-            }
+            // not of the head: replaced only by one whose epoch's end is read here and later; one
+            // ending "now" would raise the ceiling by the log moving on (§6)
+            let ceiling = match open_of_head(&adm, &o) {
+                true => None,
+                false => match ctx.holds.until(&p, &o.by, o.bound) {
+                    Until::Ending(at) if at > was => Some(at),
+                    _ => return false,
+                },
+            };
             if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
                 (x.by, x.beacon, x.bound) = (o.by, o.beacon, o.bound);
             }
