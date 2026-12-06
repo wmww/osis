@@ -135,8 +135,8 @@ held "a failure ends nothing" "exit 1: == sh -c echo 1 >> ran|== sh -c echo out;
 # replays start before the stages, side by side with them (the stage waits for the second replay's
 # file, the first replay for the stage's), output and results in order, log numbers by place
 rm -f b t1
-printf '%s\n' 'run gate.replay i=0; while [ ! -e t1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e t1 ] && echo A >> ran' 'run t i=0; while [ ! -e b ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1' 'run gate.replay touch b; echo B >> ran; exit 3' > runs
-held "replays side by side" "exit 1: == sh -c i=0; while [ ! -e b ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1|== sh -c i=0; while [ ! -e t1 ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e t1 ] && echo A >> ran|== sh -c touch b; echo B >> ran; exit 3|ran: B 1 A res: t 0 gate.replay 0 gate.replay 3 " HEAVY_HELD=1
+printf '%s\n' 'run gate.replay i=0; while [ ! -e t1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e t1 ] && echo A >> ran' 'run t i=0; while [ ! -e b ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1' 'run gate.replay echo B >> ran; touch b; exit 3' > runs
+held "replays side by side" "exit 1: == sh -c i=0; while [ ! -e b ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1|== sh -c i=0; while [ ! -e t1 ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e t1 ] && echo A >> ran|== sh -c echo B >> ran; touch b; exit 3|ran: B 1 A res: t 0 gate.replay 0 gate.replay 3 " HEAVY_HELD=1
 [ -e runs.2.log ] || { echo "FAIL held: the stage's log is not runs.2.log"; fail=1; }
 [ ! -e runs.1.out ] && [ ! -e runs.3.res ] || { echo "FAIL held: replay scratch files left"; fail=1; }
 # a result written before the hold (the GUI tests') kept; with --base the base replays run last
