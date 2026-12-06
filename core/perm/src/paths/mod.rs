@@ -296,6 +296,8 @@ pub struct Changed {
     pub purges: BTreeSet<Scope>,
     /// Of `parts`, the grant-class parts the walk applied before the update.
     pub was_applied: BTreeSet<WriteId>,
+    /// Things whose close by a closing part moved (spec/permissions.md §1 Close).
+    pub closes: BTreeSet<Tid>,
 }
 
 /// The walk over a held set of commits, under a trust set, reading delta facts through `S`.

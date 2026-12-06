@@ -749,6 +749,11 @@ impl Walk {
         }
         for ((e, k), was) in j.hist {
             if self.ed(e).close {
+                if let Holder::Thing(g) = self.ed(e).name.0
+                    && was.is_some() != self.ed(e).hist.contains_key(&k)
+                {
+                    ch.closes.insert(g);
+                }
                 continue;
             }
             let now = self.ed(e).hist.get(&k).copied();

@@ -265,7 +265,7 @@ impl Core {
     /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1 Close): for
     /// good, whatever its `actor.0` says.
     pub(crate) fn closed(&self, tid: &Tid) -> bool {
-        self.timelines().paths().closed(tid, None)
+        self.timelines().closed(tid)
     }
 
     /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`

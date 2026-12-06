@@ -194,8 +194,9 @@ fn a_forgotten_body_closes_again_only_when_it_was_the_last_on_an_edge() {
     assert_eq!(s10, s1000);
     assert_eq!((s10.closes, s10.visits, s10.atoms), (0, 0, 2), "{s10:?}");
     assert_eq!((l10.closes, l1000.closes), (1, 1));
-    // the close takes every edge and copy in again: m visits, m + 2 edges, however few it lost
-    assert_eq!((l10.visits, l1000.visits, l10.edges, l1000.edges), (10, 1000, 12, 1002), "{l10:?} {l1000:?}");
+    // the close takes every edge and copy in again: m visits, m + 2 edges and each one's holder's
+    // close (m + 1 more), however few it lost
+    assert_eq!((l10.visits, l1000.visits, l10.edges, l1000.edges), (10, 1000, 23, 2003), "{l10:?} {l1000:?}");
 }
 
 /// A compaction dropping the last bodies of many writers at once (`forget_all`): one close of D,

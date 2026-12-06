@@ -819,6 +819,7 @@ fn merge(w: &mut paths::Changed, o: paths::Changed) {
     w.carried.extend(o.carried);
     w.carried.retain(|c| !w.named.contains(c));
     w.purges.extend(o.purges);
+    w.closes.extend(o.closes);
     // applied before the first update: the second's reading before is the first's after
     w.was_applied.extend(o.was_applied.into_iter().filter(|p| !had.contains(p)));
 }

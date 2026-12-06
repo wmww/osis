@@ -646,6 +646,7 @@ struct TlStamps {
     things: Stamps,
     known: Stamps,
     keyless: Stamps,
+    closed: Stamps,
 }
 
 impl Default for TlStamps {
@@ -657,6 +658,7 @@ impl Default for TlStamps {
             things: Stamps::named("timelines: things").undoable(),
             known: Stamps::named("timelines: known").undoable(),
             keyless: Stamps::named("timelines: keyless").undoable(),
+            closed: Stamps::named("timelines: closed").undoable(),
         }
     }
 }
@@ -670,10 +672,11 @@ impl TlStamps {
             Read::Things => &self.things,
             Read::Known(_) => &self.known,
             Read::Keyless => &self.keyless,
+            Read::Closed(_) => &self.closed,
         }
     }
-    fn all(&self) -> [&Stamps; 6] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.keyless]
+    fn all(&self) -> [&Stamps; 7] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.keyless, &self.closed]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -706,6 +709,8 @@ enum Read {
     Known(Tid),
     /// `Timelines::keyless`: moved when it changes.
     Keyless,
+    /// Whether a closing part closes a thing (`osis_perm::paths::Changed::closes`).
+    Closed(Tid),
 }
 
 impl std::ops::Deref for Timelines {
@@ -792,6 +797,13 @@ impl Timelines {
     #[cfg(debug_assertions)]
     pub(crate) fn behind<'a>(&self, held: &dyn osis_perm::HeldSet, mut ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
         ids.find(|c| !self.of.reads_now(held, c)).copied()
+    }
+
+    /// Whether a closing part the walk applies closes `thing` (spec/permissions.md §1 Close),
+    /// read alone.
+    pub fn closed(&self, thing: &Tid) -> bool {
+        self.stamps.read(&Read::Closed(*thing));
+        self.of.paths().closed(thing, None)
     }
 
     /// The timeline where it knows `thing` (a record or a grant write on it held), read whole.
@@ -910,6 +922,9 @@ impl Timelines {
         // a thing is known by its record or a grant write on it: both are its held inputs
         for t in &c.known {
             self.stamps.wrote(&Read::Known(*t), true);
+        }
+        for t in &w.closes {
+            self.stamps.wrote(&Read::Closed(*t), true);
         }
         if !c.known.is_empty() {
             self.stamps.wrote(&Read::Things, true);
