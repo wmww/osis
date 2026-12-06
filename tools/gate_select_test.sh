@@ -132,10 +132,12 @@ held "every run, stdin closed" "exit 0: == sh -c echo 1 >> ran|== sh -c cat; ech
 printf '%s\n' "run a echo 1 >> ran" "run b echo out; exit 7" "run c echo 3 >> ran" > runs
 held "a failure ends nothing" "exit 1: == sh -c echo 1 >> ran|== sh -c echo out; exit 7|out|== sh -c echo 3 >> ran|ran: 1 3 res: a 0 b 7 c 0 " HEAVY_HELD=1
 [ "$(cat runs.2.log)" = out ] || { echo "FAIL held: runs.2.log is '$(cat runs.2.log)', want 'out'"; fail=1; }
-# replays side by side after the rest (the first waits for the second's file), output and results in order
-rm -f b
-printf '%s\n' 'run gate.replay i=0; while [ ! -e b ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e b ] && echo A >> ran' 'run t echo 1 >> ran' 'run gate.replay touch b; echo B >> ran; exit 3' > runs
-held "replays side by side" "exit 1: == sh -c echo 1 >> ran|== sh -c i=0; while [ ! -e b ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e b ] && echo A >> ran|== sh -c touch b; echo B >> ran; exit 3|ran: 1 B A res: t 0 gate.replay 0 gate.replay 3 " HEAVY_HELD=1
+# replays start before the stages, side by side with them (the stage waits for the second replay's
+# file, the first replay for the stage's), output and results in order, log numbers by place
+rm -f b t1
+printf '%s\n' 'run gate.replay i=0; while [ ! -e t1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e t1 ] && echo A >> ran' 'run t i=0; while [ ! -e b ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1' 'run gate.replay touch b; echo B >> ran; exit 3' > runs
+held "replays side by side" "exit 1: == sh -c i=0; while [ ! -e b ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1|== sh -c i=0; while [ ! -e t1 ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e t1 ] && echo A >> ran|== sh -c touch b; echo B >> ran; exit 3|ran: B 1 A res: t 0 gate.replay 0 gate.replay 3 " HEAVY_HELD=1
+[ -e runs.2.log ] || { echo "FAIL held: the stage's log is not runs.2.log"; fail=1; }
 [ ! -e runs.1.out ] && [ ! -e runs.3.res ] || { echo "FAIL held: replay scratch files left"; fail=1; }
 # a result written before the hold (the GUI tests') kept; with --base the base replays run last
 # (tools/gate_base.py, its own test: here no NEW seed, so nothing built)

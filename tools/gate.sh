@@ -59,8 +59,10 @@ tested() {
 # selection file SEL as a test stage, every one run; results in SEL.res, logs SEL.N.log; exits 1
 # if any failed. Internal: the gate calls itself this way under tools/heavy, which sets
 # HEAVY_HELD; without it this would run the tests unlocked. The `gate.replay` runs (one seed each,
-# mostly on one thread) run side by side after the rest, each in its own subshell (its `times`
-# start at 0), their output and results printed in order once all end: their wall is the slowest's.
+# mostly on one thread) start first, side by side with the stages, each in its own subshell (its
+# `times` start at 0, and its CPU reaches the hold's at the `wait`), so their wall overlaps the
+# stages' instead of following it; their output and results are printed in order once all end.
+# Each run keeps its log number from its place in SEL.
 # Last, with --base, each NEW seed the stages found replayed on the base's binary (tools/gate_base.py:
 # its build checks the base out and back, so nothing after it in the gate builds).
 if [ -n "$held" ]; then
@@ -71,6 +73,13 @@ if [ -n "$held" ]; then
     case "$l" in
       "run gate.replay "*) l=${l#run }; i=$((i + 1)); side="$side $i"
         ( results=$held.$i.res; : > "$results"; tested "${l%% *}" "$held.$i.log" sh -c "${l#* }" ) > "$held.$i.out" 2>&1 & ;;
+      "run "*) i=$((i + 1)) ;;
+    esac
+  done < "$held"
+  i=0
+  while IFS= read -r l; do
+    case "$l" in
+      "run gate.replay "*) i=$((i + 1)) ;;
       "run "*) l=${l#run }; i=$((i + 1)); results=$held.res; tested "${l%% *}" "$held.$i.log" sh -c "${l#* }" ;;
     esac
   done < "$held"
