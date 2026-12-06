@@ -24,4 +24,5 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=35853987846,OSIS_SYNC_SEEDS=1 issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/paired-node-no-account-role.md paired by node \d+, holds no role on its account at quiet
 osis-sync/stubs::a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4 - issues/boxed-roles-sync-failures.md T0 read
-osis-sync/links::a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7 - issues/boxed-roles-sync-failures.md node 1: \{
+osis-sync/holding::lowering_the_only_path_to_sync_keeps_the_thing_unread_spec_permissions_3 - issues/boxed-roles-sync-failures.md Alice lost read on T1
+osis-sync/keep::an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_set_2 - issues/boxed-roles-sync-failures.md node 2 takes one commit, the strong
