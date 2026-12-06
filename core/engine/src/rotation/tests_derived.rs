@@ -670,3 +670,32 @@ fn a_mint_admins_reader_drops_the_thing_once_its_record_grant_is_lowered_spec_pe
         assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "by {by}, to {to:?}: peer 1 holds D's content");
     }
 }
+
+// spec/crypto.md §4 Derived epochs (A derived role: its rotations are derived, by a rotator holding
+// an established current epoch of M not blocked at it; one holding none waits), Derived and boxed
+// roles (nothing differs between M and another admin): D minted with actor A, whose read epoch e1
+// is blocked at peer 0 (study C2's fork: e1 does not name a removal peer 0 made). A rotation of D's
+// read asked there derives nothing and rotates nothing: D's read stays derived (failed: it rotated
+// random, a role derived by its history holding a random epoch boxed to A).
+#[test]
+fn a_derived_role_rotates_derived_or_not_at_all_spec_crypto_4() {
+    use super::tests::{blocked_at, granted, newest_read, rotate_leaving_out, send_skipping};
+    let read = BTreeSet::from([Role::Read]);
+    let (mut lp, a, tids) = granted(3, &[(1, Role::Admin)]);
+    let d = thing(&mut lp, 0, a);
+    lp.hold(d);
+    lp.peers[0].engine.grant(&a, &tids[2], &grant(Role::Read)).unwrap();
+    rotate_leaving_out(&mut lp, 1, a, &read, &[]);
+    rotate_leaving_out(&mut lp, 1, a, &read, &[]);
+    let e1 = newest_read(&lp, 1, a).unwrap();
+    send_skipping(&mut lp, 0, 2, &BTreeSet::new());
+    lp.peers[0].engine.lower(&a, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+    send_skipping(&mut lp, 1, 0, &BTreeSet::new());
+    assert_eq!(newest_read(&lp, 0, a), Some(e1), "peer 0 takes e1 as newest");
+    assert!(blocked_at(&mut lp, 0, a).contains(&Role::Read), "e1 does not name the removal");
+    assert!(super::role_boxed(&lp.peers[0].engine.core, &d, Role::Read).is_none(), "D's read derived");
+    let me = tids[0];
+    lp.peers[0].engine.run(|tx| super::rotate_now(tx, me, d, &read)).unwrap();
+    let e = lp.peers[0].engine.epochs(&d).unwrap();
+    assert!(e.read.current().iter().all(|x| e.read.provenance(x) == Some(Provenance::Derived)), "D's read derived: {:?}", e.read.current().iter().map(|x| e.read.provenance(x)).collect::<Vec<_>>());
+}

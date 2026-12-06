@@ -331,7 +331,10 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
     // role, spec/crypto.md §4 Covers): not current, and nothing covers it; the role rotates
     // random (May derive)
     let lapsed = |r: Role| !epochs.role(r).lapsed().is_empty();
-    let roles: Vec<Role> = ROLES.into_iter().filter(|r| may.contains(r) && !kept.contains(r) && (!epochs.role(*r).current().is_empty() || lapsed(*r))).collect();
+    // a derived role is due nothing (spec/crypto.md §4 Derived epochs): every holder holds it
+    // through M, so a departure from it makes it boxed or is M's, and its epochs move with M's
+    // rotations; a rotation of it here would be a state no other admin of M is in
+    let roles: Vec<Role> = ROLES.into_iter().filter(|r| may.contains(r) && !kept.contains(r) && role_boxed(tx.core, a, *r).is_some() && (!epochs.role(*r).current().is_empty() || lapsed(*r))).collect();
     for r in roles {
         let held = tx.core.names_held(a);
         let mut due = blocked.contains(&r) || lapsed(r);
@@ -509,6 +512,10 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
         true => osis_keys::Derive::default(),
         false => derive_from(tx, &a, roles)?,
     };
+    // a derived role rotates derived or not at all: one this node derives nothing for (no
+    // established current epoch of M unblocked here) waits for M's epochs, never drawn random
+    let random_ok = cut || seed.is_some() || tx.random.contains(&a);
+    let roles: &BTreeSet<Role> = &roles.iter().copied().filter(|r| random_ok || derive.roles.contains_key(r) || role_boxed(tx.core, &a, *r).is_some()).collect();
     let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &derive, &names, cut, seed, &mut *tx.rng)?;
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
