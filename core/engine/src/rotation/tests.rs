@@ -161,7 +161,6 @@ pub(crate) fn sealable_actor(lp: &mut LocalPeer, i: usize) -> Tid {
     let g = lp.peers[i].engine.new_thing(&mut m, me);
     lp.peers[i].commit(m).unwrap();
     lp.sealable(i, g);
-    lp.peers[i].engine.set_actor(&g, true).unwrap();
     lp.hold(g);
     g
 }

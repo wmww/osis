@@ -112,8 +112,6 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let me = tx.core.tid();
     if !holder.is_public() {
         rotation::ensure_rotated(tx, me, holder, &mut done)?;
-        // KEM keys at every role, rotated in here where missing and this node may
-        rotation::kem::rotate_due(tx, holder, &mut done)?;
     }
     let mut roles = roles_up_to(grant.role);
     // a renewal of an ended grant is not finalized first: the grant writes it anew

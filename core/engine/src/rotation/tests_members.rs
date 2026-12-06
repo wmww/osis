@@ -1115,7 +1115,6 @@ fn rotator_lacking_read_rotates_read_too_spec_permissions_3() {
     lp.grant_through(0, a, m, &grant(Role::Write));
     lp.grant_through(0, a, e, &grant(Role::Write));
     lp.sync_all().unwrap();
-    // M's keysets gain KEM keys at its admin's pass end (KEM key due), then A re-seals to M
     settle(&mut lp, &[2, 0], &[m, a]);
     assert!(newest_read(&lp, 1, a).is_some(), "P reads A through M");
     rotate_skipping(&mut lp, 0, a, &BTreeSet::from([Role::Read]), &[m]);

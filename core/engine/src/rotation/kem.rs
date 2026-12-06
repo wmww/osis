@@ -1,99 +1,19 @@
-//! Published KEM keys (spec/crypto.md §3): which keysets carry a KEM key when written (`bare`),
-//! and when a thing's rotation is due for one (`due`), made at a pass's end or in a grant's
-//! transaction for its holder where the granter may (`rotate_due`).
+//! Published KEM keys (spec/crypto.md §3): which keysets carry a KEM key when written (`bare`).
 //!
-//! Invariant: every keyset of a thing carries a KEM key wherever something may seal to it
-//! without its secret: it is an actor (only an actor holds a role), or made one in this
-//! transaction; and wherever the keyset it supersedes carries one (core/test/tla/rotation/KemKeys.tla
-//! `sticky`). Nothing seals to a keyset without one (`members::sealing_at`: no candidate, so a
-//! newer KEM-less keyset leaves the holder out rather than sealing at an older one, which a party
-//! removed since may hold).
-//! Who writes each input: the actor mark its admins' (judged by the timelines); the creation
-//! record its minting's.
+//! Invariant: a keyset carries a KEM key iff its thing is an actor with its write: making an
+//! actor rotates all four roles with KEM keys, and every rotation of an actor writes them.
+//! Nothing seals to a keyset without one (`members::sealing_at`: no candidate, so a newer
+//! KEM-less keyset leaves the holder out rather than sealing at an older one, which a party
+//! removed since may hold). Who writes each input: the actor mark its admins' (judged by the
+//! timelines); the creation record its minting's.
 
-use super::may_rotate;
 use crate::engine::Tx;
-use crate::error::Result;
 use osis_base::{Role, Tid};
-use osis_keys::ROLES;
 use std::collections::BTreeSet;
 
-/// Whether a keyset of role `r` of `t` written now carries its KEM key (spec/crypto.md §3,
-/// Published KEM keys), judged by what this node holds and what the transaction gives things
-/// (`Tx::publishing`): an actor (minted with a key, or marked), or its current keyset of `r`
-/// carrying one (sticky: a holder granted beside this node's knowledge stays sealable).
-pub(crate) fn publishes(tx: &mut Tx<'_>, t: &Tid, r: Role) -> Result<bool> {
-    let cheap = tx.core.is_actor(t) || tx.publishing.contains(t);
-    Ok(cheap || carries(tx, t, r)?)
-}
-
-/// The roles of `roles` a rotation of `a` now writes without a KEM key (`publishes`).
-pub(crate) fn bare(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> Result<BTreeSet<Role>> {
-    let mut out = BTreeSet::new();
-    for r in roles {
-        if !publishes(tx, a, *r)? {
-            out.insert(*r);
-        }
-    }
-    Ok(out)
-}
-
-/// Whether `a`'s current keyset of role `r` lacks a KEM key `publishes` gives one written now
-/// (spec/crypto.md §3, KEM key due): a current epoch of `r`, not foreign, whose held keyset
-/// carries none. An epoch whose keyset is not held is judged once it is.
-pub(crate) fn due(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
-    let Some(epochs) = tx.core.epochs(a) else { return Ok(false) };
-    let lacking = epochs.role(r).current().into_iter().filter(|e| !epochs.role(r).is_foreign(e)).any(|e| tx.core.keyset(a, r, &e).is_some_and(|k| k.kem_in.is_none()));
-    Ok(lacking && publishes(tx, a, r)?)
-}
-
-/// The rotation KEM key due makes (`due`) of the roles of `a` this node may rotate, made now
-/// rather than at the next pass's end (spec/permissions.md §3: it may rotate eagerly); a grant to
-/// `a` makes it in its transaction (spec/permissions.md §2 Granting to a
-/// thing). Any other role is left as it is: a holder is left out there until KEM key due rotates
-/// it.
-pub(crate) fn rotate_due(tx: &mut Tx<'_>, a: Tid, done: &mut crate::flows::Done) -> Result<()> {
-    let me = tx.core.tid();
-    let may = may_rotate(tx.core, &me, &a);
-    let mut roles = BTreeSet::new();
-    for r in ROLES.into_iter().filter(|r| may.contains(r)) {
-        if due(tx, &a, r)? {
-            roles.insert(r);
-        }
-    }
-    if roles.is_empty() {
-        return Ok(());
-    }
-    super::rotate_alone(tx, me, a, &roles, done)
-}
-
-impl crate::engine::Engine {
-    /// Whether a current keyset of held actor `a`, of a role this node may rotate, lacks the KEM
-    /// key the rule gives (`due`; spec/crypto.md §3 KEM key due): noted as a cause a complete pass
-    /// waits after (`Cause::Kem`), so one is wanted (`pass_wanted`) and its end makes the rotation
-    /// (`pass_end`), whatever else wants a pass: what makes it due (a role for keys) may be an own
-    /// write, which wants none otherwise. A value of the
-    /// state, followed per held actor by sync's `Life`; the place is forgotten once not due.
-    pub fn kem_due(&mut self, a: &Tid) -> Result<bool> {
-        let a = *a;
-        let due_now = self.read(|tx| {
-            let me = tx.core.tid();
-            let may = may_rotate(tx.core, &me, &a);
-            for r in ROLES.into_iter().filter(|r| may.contains(r)) {
-                if due(tx, &a, r)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })?;
-        self.judge_cause(crate::sync::held::Cause::Kem(a), due_now)?;
-        Ok(due_now)
-    }
-}
-
-/// Whether `a`'s current keyset of role `r`, as its `keys.0` holds it here, carries a KEM key
-/// (none held: none to seal to).
-fn carries(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<bool> {
-    let keys = crate::engine::Core::keys_in(tx, a)?;
-    Ok(keys.as_ref().and_then(|k| osis_keys::aspects::keyset_of(k, r)).is_some_and(|ks| ks.kem_key.is_some()))
+/// The roles of `roles` a rotation of `a` now writes without a KEM key: all of them unless `a`
+/// is an actor (minted with a key, or marked) by what this node holds or what the transaction
+/// makes (`Tx::publishing`).
+pub(crate) fn bare(tx: &Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> BTreeSet<Role> {
+    if tx.core.is_actor(a) || tx.publishing.contains(a) { BTreeSet::new() } else { roles.clone() }
 }

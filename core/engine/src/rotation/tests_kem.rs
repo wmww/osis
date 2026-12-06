@@ -1,10 +1,7 @@
-//! Published KEM keys (spec/crypto.md §3): every keyset of a thing something may seal to, none
-//! of one nothing does; a grant rotating them in where the granter may (spec/permissions.md §2
-//! Granting to a thing); the sticky clause (KemKeys.tla `KK_sticky_untold`).
+//! Published KEM keys (spec/crypto.md §3): every keyset of an actor carries one, at every role.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, rotate_as, synced};
-use crate::flows::Lowering;
+use super::tests::{grant, synced};
 use crate::local_peer::LocalPeer;
 use crate::Mutation;
 use osis_base::{Role, Tid};
@@ -55,34 +52,6 @@ fn an_actor_publishes_every_kem_key_spec_crypto_3() {
     assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
     let me = lp.peers[0].engine.tid();
     assert_eq!(kem_roles(&mut lp, 0, me), ROLES.into_iter().collect());
-}
-
-// spec/crypto.md §3 (Published KEM keys: sticky), KemKeys.tla `KK_sticky_untold`: peer 1 grants
-// M read on A, sealing at M's keyset k1 (with KEM keys: M read X). M leaves X, and peer 0, M's
-// admin, rotates M (k2) before the grant reaches it: knowing of no role of M's, it still writes
-// a KEM key, since k1 carries one, so peer 1 seals A to M at k2 at once. Fails without the sticky
-// clause: k2 carries none and M is left out of A.
-#[test]
-fn a_keyset_carries_a_kem_key_where_the_one_it_supersedes_did_spec_crypto_3() {
-    let mut lp = synced(2);
-    let p1 = lp.peers[1].engine.tid();
-    let m = plain(&mut lp, 0, &[0, 1]);
-    let x = plain(&mut lp, 0, &[0]);
-    lp.peers[0].engine.grant(&x, &m, &grant(Role::Read)).unwrap();
-    lp.peers[0].engine.grant(&m, &p1, &grant(Role::Read)).unwrap();
-    lp.sync_all().unwrap();
-    let a = plain(&mut lp, 1, &[0, 1]);
-    lp.peers[1].engine.grant(&a, &m, &grant(Role::Read)).unwrap();
-    lp.peers[0].engine.lower(&x, &Lowering { holder: m, new: None, retain: None }).unwrap();
-    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
-    assert!(kem_roles(&mut lp, 0, m).contains(&Role::Read), "k2 carries a KEM key");
-    lp.sync_all().unwrap();
-    let k = read_epoch(&mut lp, 1, m);
-    rotate_as(&mut lp, 1, a, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
-    let ae = read_epoch(&mut lp, 1, a);
-    let sealed = keys(&mut lp, 1, a).sealed;
-    let named = sealed.get(&ct::BoxKey { holder: m.into(), role: Role::Read, epoch: ae }).cloned().unwrap_or_default();
-    assert!(named.contains(&k), "A boxes M at its newest keyset: {named:?}, {k:?}");
 }
 
 // spec/crypto.md §3 (Published KEM keys: any role): H holds only read on X, so every keyset of
