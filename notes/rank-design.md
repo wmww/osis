@@ -2,7 +2,7 @@
 > Summary: Design direction (Tess, not built): every admin grant carries a rank; an admin may touch only grants of holders it outranks, so no two admins can remove each other and admin disputes (forks) disappear. The rules, the words, what it deletes, accounts and recovery, open points. Replaces the forks proposal (issues/forks.md).
 
 ## Rules
-- An admin grant carries a **rank**: an unsigned byte, **0 the most senior**. A mint admin's record grant is rank 0. Say **outranks**, **senior**, **junior**; never above/higher/lower for rank.
+- An admin grant carries a **rank**: an unsigned integer (u32), **0 the most senior**. A mint admin's record grant is rank 0. Say **outranks**, **senior**, **junior**; never above/higher/lower for rank.
 - A write may touch a grant (lower, remove, re-rank, set `until`) only if its author outranks that grant's holder, or is that holder (a holder may lower or remove its own grant, its rank included).
 - A grant of admin gives any rank up to the granter's own. Default for a plain admin grant: the granter's rank + 10 (an admin you add, you can remove; Tess: user-facing, "put this new admin at 15" beats re-ranking).
 - A commit's grant writes are judged against the state before it, so one commit may grant or re-rank another at its author's rank and lower its author: the way to put someone senior to yourself (a recovery key senior to the mint admin).
