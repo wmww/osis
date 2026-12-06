@@ -247,3 +247,22 @@ fn an_epochs_history_is_its_states_whatever_the_roles_spec_crypto_4() {
     assert!(late.iter().all(|c| lp.peers[1].engine.commit_ids().contains(c)), "all applied");
     lp.peers[1].engine.check_index();
 }
+
+// spec/permissions.md §3 (Lost access): stranger S (1) reads g only through the public (every
+// party's grant, so S's too), by a locator. Once the admin (0) removes the public's grant and S
+// holds the removal, S sees it lost g: the drop sync carries out is due.
+#[test]
+fn the_publics_removal_is_a_loss_to_a_node_reading_through_it_spec_permissions_3() {
+    let (mut lp, g, tids) = granted(2, &[]);
+    lp.peers[0].engine.grant(&g, &Tid::PUBLIC, &grant(Role::Read)).unwrap();
+    put_on(&mut lp, 0, g, "open", 1);
+    lp.sync_all().unwrap();
+    let link = lp.peers[0].engine.locator(&g, Vec::new()).unwrap().unwrap();
+    lp.peers[1].engine.redeem_locator(&link, &tids[1]).unwrap();
+    lp.sync_all().unwrap();
+    assert!(reads_key(&mut lp, 1, g, "open"), "S reads g by the link");
+    assert!(!lp.peers[1].engine.lost_due(&g).unwrap());
+    lp.peers[0].engine.lower(&g, &Lowering { holder: Tid::PUBLIC, new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    assert!(lp.peers[1].engine.lost_due(&g).unwrap(), "{}", lp.peers[1].engine.why_role(&g));
+}

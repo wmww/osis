@@ -56,7 +56,7 @@ pub(crate) use snapshot::write_snapshot;
 
 pub(crate) use replace::settle_none;
 pub(crate) use pending::{emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
-use pending::{purge_pending, strip_pending};
+use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, load_owed, note_requests, purged_aspects, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
@@ -1033,13 +1033,11 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
 /// no writes of its own: one a request names stays held, its copies of what the request takes
 /// stripped by the rebuild that request runs (spec/commits.md §5), so a purge never drops a
 /// cover. A part of
-/// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, it is held
-/// gone there too, as `pending_drops` holds it (`purge_pending`). A part missing is gone by
-/// the list alone (a copy joins stripped).
+/// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, the request's
+/// wake of the copy (`Wake::Thing`) holds it gone there as `pending_drops` does. A part missing
+/// is gone by the list alone (a copy joins stripped).
 fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    if purged {
-        purge_pending(tx, c, ai)?;
-    } else {
+    if !purged {
         strip_pending(tx, c, ai)?;
     }
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };

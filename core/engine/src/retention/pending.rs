@@ -201,15 +201,6 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
     Ok(())
 }
 
-/// The parts of aspect `ai` waiting in the stored pending copy of applied commit `c` (aside), a
-/// purge request naming them just applied (`purge_one`): held as `pending_drops` holds them.
-pub(super) fn purge_pending(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    let Some(h) = tx.core.ix.commits.get(c).map(|m| (*m.header).clone()).filter(|_| tx.core.ix.pending.contains_key(c)) else { return Ok(()) };
-    let Some(osis_store::Pending { bytes, .. }) = tx.txn.get_pending(c)? else { return Ok(()) };
-    let Ok(mut blob) = osis_commit::CommitBlob::decode_stored(&bytes) else { return Ok(()) };
-    strip_purged(tx, c, &mut blob, &h, ai)
-}
-
 /// What the slot of a part gone holds in the pending copy (`strip_purged`): an empty
 /// delta, which never hashes to a header entry.
 pub(crate) fn emptied() -> Vec<u8> {
