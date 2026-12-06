@@ -56,8 +56,9 @@ impl std::str::FromStr for DisputeId {
 pub enum Dispute {
     /// Between admins over `target`: `author` removed (or lowered) `holder` in `commit` without
     /// having seen writes of `holder`'s side that make the removal not count, so `holder` stays
-    /// unless a node takes `author`'s side. By default a node takes the side its own role
-    /// exists on, else whichever write it held first.
+    /// unless a node takes `author`'s side. By default a node takes `author`'s side where it
+    /// wrote the removal itself or held it before the writes it makes not count, else
+    /// `holder`'s.
     Removal { id: DisputeId, target: Tid, author: Tid, holder: Tid, commit: CommitId, side: Side, chosen: bool },
 }
 
@@ -141,7 +142,8 @@ impl Osis {
 
     /// Takes a side in a dispute, for this node, until chosen again: `Author` or `Holder` of a
     /// removal. Switching may re-read everything the dispute touches and is slow on a long
-    /// history. `Invalid` when no such removal is held; `Unsupported` on a client with a thing of its own.
+    /// history. `Invalid` when this node knows no such removal; `Unsupported` on a client with a
+    /// thing of its own.
     pub fn choose_side(&self, id: DisputeId, side: Side) -> Result<()> {
         if let Some(at) = self.process_at("choose_side")? {
             return self.forward(&at, crate::port::method::CHOOSE_SIDE, (id, side));
